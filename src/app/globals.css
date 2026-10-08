@@ -1,0 +1,621 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* All About Pawz brand tokens */
+  --color-cream: var(--cream);
+  --color-cream-deep: var(--cream-deep);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-gold: var(--gold);
+  --color-gold-deep: var(--gold-deep);
+  --color-gold-light: var(--gold-light);
+  --color-on-dark: var(--on-dark);
+  --color-on-dark-muted: var(--on-dark-muted);
+  --color-brown: oklch(0.36 0.055 55);
+}
+
+:root {
+  --radius: 0.125rem;
+
+  /* Brand fonts — loaded via Google Fonts CDN in layout.tsx */
+  --font-display: "Playfair Display", serif;
+  --font-script: "Great Vibes", cursive;
+  --font-body: "Lato", sans-serif;
+  --background: oklch(0.972 0.011 88);
+  --foreground: oklch(0.26 0.012 60);
+  --card: oklch(0.985 0.008 88);
+  --card-foreground: oklch(0.26 0.012 60);
+  --popover: oklch(0.985 0.008 88);
+  --popover-foreground: oklch(0.26 0.012 60);
+  --primary: oklch(0.64 0.088 66);
+  --primary-foreground: oklch(0.985 0.008 88);
+  --secondary: oklch(0.94 0.015 85);
+  --secondary-foreground: oklch(0.26 0.012 60);
+  --muted: oklch(0.945 0.012 85);
+  --muted-foreground: oklch(0.5 0.013 62);
+  --accent: oklch(0.94 0.015 85);
+  --accent-foreground: oklch(0.26 0.012 60);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(0.984 0.003 247.858);
+  --border: oklch(0.885 0.014 84);
+  --input: oklch(0.885 0.014 84);
+  --ring: oklch(0.64 0.088 66);
+
+  /* Brand tokens — exact from the source site */
+  --cream: oklch(0.972 0.011 88);
+  --cream-deep: oklch(0.949 0.016 87);
+  --ink: oklch(0.17 0.006 60);
+  --ink-soft: oklch(0.223 0.008 62);
+  --gold: oklch(0.68 0.098 68);
+  --gold-deep: oklch(0.6 0.093 62);
+  --gold-light: oklch(0.79 0.075 76);
+  --on-dark: oklch(0.955 0.012 88);
+  --on-dark-muted: oklch(0.8 0.014 84);
+
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: oklch(0.978 0.009 88);
+  --sidebar-foreground: oklch(0.26 0.012 60);
+  --sidebar-primary: oklch(0.64 0.088 66);
+  --sidebar-primary-foreground: oklch(0.985 0.008 88);
+  --sidebar-accent: oklch(0.94 0.015 85);
+  --sidebar-accent-foreground: oklch(0.26 0.012 60);
+  --sidebar-border: oklch(0.885 0.014 84);
+  --sidebar-ring: oklch(0.64 0.088 66);
+}
+
+.dark {
+  --background: oklch(0.129 0.042 264.695);
+  --foreground: oklch(0.984 0.003 247.858);
+  --card: oklch(0.208 0.042 265.755);
+  --card-foreground: oklch(0.984 0.003 247.858);
+  --popover: oklch(0.208 0.042 265.755);
+  --popover-foreground: oklch(0.984 0.003 247.858);
+  --primary: oklch(0.929 0.013 255.508);
+  --primary-foreground: oklch(0.208 0.042 265.755);
+  --secondary: oklch(0.279 0.041 260.031);
+  --secondary-foreground: oklch(0.984 0.003 247.858);
+  --muted: oklch(0.279 0.041 260.031);
+  --muted-foreground: oklch(0.704 0.04 256.788);
+  --accent: oklch(0.279 0.041 260.031);
+  --accent-foreground: oklch(0.984 0.003 247.858);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: oklch(0.984 0.003 247.858);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.551 0.027 264.364);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.208 0.042 265.755);
+  --sidebar-foreground: oklch(0.984 0.003 247.858);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
+  --sidebar-accent: oklch(0.279 0.041 260.031);
+  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.551 0.027 264.364);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-body);
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+}
+
+/* ---- Shop rail (sidebar) rows — categories are navigation, not filters ---- */
+@utility sectionLabel {
+  font-size: 0.5625rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: color-mix(in oklab, var(--ink) 55%, transparent);
+}
+
+/* Hide the horizontal scrollbar on the Petco-style department carousels —
+   the carousel still scrolls (mouse drag, trackpad, keyboard), the visible
+   scrollbar would just look ugly next to the edge fade gradient. */
+@utility no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Thin, unobtrusive scrollbar for the shop mega menu / flyout panels — the
+   live taxonomy tree is tall (6 animals, 60+ departments), so the panel
+   scrolls, but the scrollbar should stay quiet against the white sheet. */
+@utility shop-nav-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(31, 27, 24, 0.25) transparent;
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: rgba(31, 27, 24, 0.25);
+    border-radius: 8px;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background: rgba(31, 27, 24, 0.4);
+  }
+}
+
+/* ---- Brand utilities (exact from the source site) ---- */
+@utility eyebrow {
+  font-family: var(--font-body);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--gold-deep);
+}
+@utility eyebrow-dark {
+  font-family: var(--font-body);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+@utility script {
+  font-family: var(--font-script);
+  color: var(--gold-deep);
+  font-weight: 400;
+  line-height: 1.2;
+}
+/* Explicit body-font utility — headings (h1–h4) default to the display font
+   via the base layer, so non-heading text that becomes a heading (or lives
+   inside one) needs this to keep rendering in Lato. */
+@utility type-body {
+  font-family: var(--font-body);
+}
+@utility btn-gold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background-color: var(--gold-deep);
+  color: var(--on-dark);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  padding: 0.9rem 1.75rem;
+  cursor: pointer;
+  transition: background-color 0.25s ease;
+  &:hover { background-color: var(--ink); }
+}
+@utility btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  border: 1px solid var(--gold-deep);
+  color: var(--ink);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  padding: 0.9rem 1.75rem;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  &:hover { background-color: var(--gold-deep); color: var(--on-dark); }
+}
+@utility btn-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background-color: var(--ink);
+  color: var(--on-dark);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  padding: 0.9rem 1.75rem;
+  cursor: pointer;
+  transition: background-color 0.25s ease;
+  &:hover { background-color: var(--gold-deep); }
+}
+@utility marble {
+  background-image:
+    radial-gradient(
+      ellipse 60% 40% at 20% 15%,
+      color-mix(in oklab, var(--gold-light) 12%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 50% 35% at 85% 70%,
+      color-mix(in oklab, var(--gold-light) 10%, transparent),
+      transparent
+    );
+}
+
+/* shadcn defaults already applied; ensure inputs use body font */
+input, textarea, select { font-family: var(--font-body); }
+
+/* ==========================================================================
+   Desktop-mode phones (html.dm-phone)
+   --------------------------------------------------------------------------
+   When a phone browser runs in "Request desktop site" mode (Chrome/Firefox
+   Android: 1024px layout viewport; iOS Safari: 980px), every md:/lg:
+   breakpoint fires while the page is squeezed onto a ~414px screen — the
+   pricing cards render three-squeezed-wide and type becomes unreadable.
+   The inline <head> script tags exactly those sessions (phone UA + viewport
+   ≥ 768). These unlayered rules then serve the mobile layout:
+
+     1. zoom the body so the page lays out at a true phone width (~430px)
+        and type renders at real phone sizes;
+     2. neutralize the prefixed grid templates — the site is mobile-first,
+        so each element's base class already encodes the intended phone
+        layout (grid-template-columns: revert falls back to the single
+        implicit column; explicit restores keep the designed 2/3-col
+        mobile grids such as the add-ons and the 2×2 size price grid);
+     3. keep split rows stacked (band heroes, CTA strips, footer);
+     4. mobile chrome on (hamburger), desktop-only rails off;
+     5. rescale viewport-unit heights, which double-count under zoom.
+
+   Everything is wrapped in (min-width: 48rem) so the overrides retire the
+   moment a real mobile viewport returns (desktop mode off / re-layout).
+   Real desktops never carry the class. Real phones below 768px are
+   untouched — their base classes already produce this exact layout.
+   ========================================================================== */
+@media (min-width: 48rem) {
+  html.dm-phone body { zoom: var(--dm-zoom, 2.4); }
+
+  html.dm-phone [class*=":grid-cols-"] { grid-template-columns: revert; }
+  html.dm-phone .grid-cols-2[class*=":grid-cols-"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html.dm-phone .grid-cols-3[class*=":grid-cols-"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  html.dm-phone .lg\:flex-row { flex-direction: column; }
+
+  /* Desktop-only rails are hidden above — retire the 232px gutter the fixed
+     sidebar carves out of <main> so content spans the full mobile width. */
+  html.dm-phone .lg\:pl-\[232px\] { padding-left: 0; }
+
+  html.dm-phone .lg\:hidden { display: block; }
+  html.dm-phone .flex.lg\:hidden { display: flex; }
+  html.dm-phone .inline-flex.lg\:hidden { display: inline-flex; }
+  html.dm-phone .hidden.lg\:flex,
+  html.dm-phone .hidden.lg\:block,
+  html.dm-phone .hidden.lg\:grid,
+  html.dm-phone .hidden.xl\:block { display: none; }
+
+  /* sm:-revealed affordances (wizard step labels, ≥640 form layouts) are
+     sized for a ≥640 canvas; at the ~430px effective width they must stay
+     in their compact mobile form. */
+  html.dm-phone .hidden.sm\:block,
+  html.dm-phone .hidden.sm\:flex { display: none; }
+
+  html.dm-phone .min-h-screen { min-height: calc(100vh / var(--dm-zoom, 1)); }
+}
+
+/* ============================================================================
+   ALL ABOUT PAWZ OS — PORTALS DESIGN SYSTEM (scoped under .pawz-theme)
+   Applies ONLY inside the (portals) route group (admin OS, groomer station,
+   customer portal, and the five bifurcated auth pages). The public website's
+   :root tokens above are never touched.
+   Fonts: --font-bar = Montserrat (sidebar/topbar), --font-sans = Hanken
+   Grotesk (canvas) — both loaded via next/font in (portals)/layout.tsx.
+   Palette per client spec: canvas #FFFFFF, bars #4A4A4A, primary teal
+   #007C7D, brand terracotta #AA3F15 (logo mark only).
+   ============================================================================ */
+
+@theme inline {
+  /* Portal-only color utilities (bg-topbar, bg-quick, bg-brand, …) */
+  --color-topbar: var(--topbar);
+  --color-topbar-foreground: var(--topbar-foreground);
+  --color-topbar-border: var(--topbar-border);
+  --color-quick: var(--quick);
+  --color-quick-foreground: var(--quick-foreground);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+
+  /* Portal font utilities — resolve against the .pawz-theme scoped vars */
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-bar: var(--font-bar), var(--font-sans), ui-sans-serif, system-ui,
+    sans-serif;
+}
+
+.pawz-theme {
+  /* Surfaces */
+  --radius: 0.5rem;
+  --background: #ffffff;
+  --foreground: #111827;
+  --card: #ffffff;
+  --card-foreground: #111827;
+  --popover: #ffffff;
+  --popover-foreground: #111827;
+
+  /* Brand actions — TEAL per mockup + client revision */
+  --primary: #007c7d;
+  --primary-foreground: #ffffff;
+  --quick: #007c7d;
+  --quick-foreground: #ffffff;
+
+  /* Brand accent — terracotta (logo mark / identity only, NOT buttons) */
+  --brand: #aa3f15;
+  --brand-foreground: #fbfcfd;
+
+  /* Sidebar / topbar chrome — gray per client spec */
+  --sidebar: #4a4a4a;
+  --sidebar-foreground: #fbfcfd;
+  --sidebar-primary: #5a5a5a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #5a5a5a;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #3d3d3d;
+  --sidebar-ring: #007c7d;
+
+  --topbar: #4a4a4a;
+  --topbar-foreground: #fbfcfd;
+  --topbar-border: #3d3d3d;
+
+  /* Neutral surfaces */
+  --secondary: #f5f5f4;
+  --secondary-foreground: #111827;
+  --muted: #f4f4f3;
+  --muted-foreground: #6b7280;
+  --accent: #efedec;
+  --accent-foreground: #111827;
+
+  /* Semantic */
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --success: #15803d;
+  --success-foreground: #ffffff;
+  --warning: #b45309;
+  --warning-foreground: #ffffff;
+  --info: #007c7d;
+  --info-foreground: #ffffff;
+
+  --border: #e5e7eb;
+  --input: #d1d5db;
+  --ring: #007c7d;
+
+  --chart-1: #007c7d;
+  --chart-2: #aa3f15;
+  --chart-3: #15803d;
+  --chart-4: #b45309;
+  --chart-5: #6b7280;
+
+  /* Portal canvas font (Hanken Grotesk via next/font) */
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+/* Portal base rules (scoped — never leak to the public site) */
+.pawz-theme *,
+.pawz-theme *::before,
+.pawz-theme *::after {
+  border-color: var(--border);
+}
+.pawz-theme h1,
+.pawz-theme h2,
+.pawz-theme h3,
+.pawz-theme h4,
+.pawz-theme h5 {
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.011em;
+}
+.pawz-theme .font-bar,
+.pawz-theme [data-slot="sidebar"],
+.pawz-theme header[class*="bg-topbar"],
+.pawz-theme aside[class*="bg-sidebar"] {
+  font-family: var(--font-bar), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Enterprise polish utilities (minimalist — per mockup) */
+.pawz-theme .shadow-card {
+  box-shadow: 0 1px 3px 0 rgb(15 23 42 / 0.06), 0 0 0 1px rgb(15 23 42 / 0.02);
+}
+.pawz-theme .shadow-card-md {
+  box-shadow: 0 4px 6px -1px rgb(15 23 42 / 0.07), 0 0 0 1px rgb(15 23 42 / 0.02);
+}
+.pawz-theme .shadow-popover {
+  box-shadow:
+    0 10px 15px -3px rgb(15 23 42 / 0.1),
+    0 4px 6px -2px rgb(15 23 42 / 0.05),
+    0 0 0 1px rgb(15 23 42 / 0.03);
+}
+.pawz-theme .focus-ring {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+.pawz-theme .focus-ring:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: calc(var(--radius) - 4px);
+}
+
+/* Portal placeholders + scrollbar */
+.pawz-theme input::placeholder,
+.pawz-theme textarea::placeholder {
+  color: color-mix(in srgb, var(--muted-foreground) 85%, transparent);
+  font-size: 0.875rem;
+}
+.pawz-theme ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.pawz-theme ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.pawz-theme ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted-foreground) 25%, transparent);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.pawz-theme ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
+  background-clip: padding-box;
+}
+
+/* FullCalendar harmonized with the portal brand */
+.pawz-theme .fullcalendar-custom-wrapper .fc {
+  font-family: var(--font-sans), sans-serif;
+  --fc-border-color: var(--border);
+  --fc-button-bg-color: var(--primary);
+  --fc-button-border-color: var(--primary);
+  --fc-button-hover-bg-color: color-mix(in srgb, var(--primary) 92%, black);
+  --fc-button-hover-border-color: color-mix(in srgb, var(--primary) 92%, black);
+  --fc-button-active-bg-color: color-mix(in srgb, var(--primary) 85%, black);
+  --fc-button-active-border-color: color-mix(in srgb, var(--primary) 85%, black);
+  --fc-today-bg-color: color-mix(in srgb, var(--primary) 6%, white);
+}
+.pawz-theme .fullcalendar-custom-wrapper .fc-theme-standard td,
+.pawz-theme .fullcalendar-custom-wrapper .fc-theme-standard th {
+  border-color: var(--border) !important;
+}
+.pawz-theme .fullcalendar-custom-wrapper .fc-toolbar-title {
+  font-size: 1.125rem !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.018em;
+  color: var(--foreground) !important;
+}
+.pawz-theme .fullcalendar-custom-wrapper .fc-col-header-cell {
+  background-color: var(--muted) !important;
+  padding: 8px 0 !important;
+  font-weight: 600 !important;
+  font-size: 0.75rem !important;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground) !important;
+}
+
+@keyframes pawz-fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.pawz-theme .animate-fade-in-up {
+  animation: pawz-fade-in-up 0.2s ease-out both;
+}
+.pawz-theme .brand-dot::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--primary);
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+/* ---------------------------------------------------------------------------
+   Cookie consent overlay — entrance motion + dialog scrollbar.
+   Scoped by class so nothing leaks into other surfaces.
+--------------------------------------------------------------------------- */
+@keyframes pawz-consent-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.consent-rise {
+  animation: pawz-consent-rise 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .consent-rise {
+    animation: none;
+  }
+}
+.consent-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--gold) var(--cream-deep);
+}
+.consent-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.consent-scroll::-webkit-scrollbar-track {
+  background: var(--cream-deep);
+}
+.consent-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--gold-deep) 70%, transparent);
+  border-radius: 9999px;
+}
+.consent-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--gold-deep);
+}
