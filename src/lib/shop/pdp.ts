@@ -70,26 +70,37 @@ export async function loadPdpData(slug: string): Promise<PdpData | null> {
 
 async function loadPdpDataUncached(slug: string): Promise<PdpData | null> {
   try {
-    // 1 — ENTERPRISE catalog (normalized tables — source of truth). Cached.
-    const legacy = await getCatalogProductBySlug(slug).catch((err) => {
+    const clean = slug.trim().toLowerCase()
+    if (!clean) return null
+
+    // 1 — ENTERPRISE catalog
+    const legacy = await getCatalogProductBySlug(clean).catch((err) => {
       console.error("[pdp] getCatalogProductBySlug failed:", err)
       return null
     })
     if (legacy) {
       try {
-        return await mapLegacyToPdp(legacy, slug)
+        return await mapLegacyToPdp(legacy, clean)
       } catch (err) {
         console.error("[pdp] mapLegacyToPdp failed:", err)
       }
     }
 
-    // 2 — live feed catalog fallback (flat tables; retained until the flat
-    // drop, then this path simply returns null).
-    const feed = await getTaxPdpData(slug).catch((err) => {
+    // 2 — live feed catalog fallback
+    const feed = await getTaxPdpData(clean).catch((err) => {
       console.error("[pdp] getTaxPdpData failed:", err)
       return null
     })
     if (feed) return feed
+
+    // 3 — slug normalization fallback (e.g. trailing hashes or codes)
+    if (clean.includes("-")) {
+      const stripped = clean.replace(/-[a-z0-9]{4,8}$/, "")
+      if (stripped && stripped !== clean) {
+        const feedStripped = await getTaxPdpData(stripped).catch(() => null)
+        if (feedStripped) return feedStripped
+      }
+    }
 
     return null
   } catch (err) {
