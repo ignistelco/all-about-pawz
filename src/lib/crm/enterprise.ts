@@ -31,20 +31,26 @@ export async function withPg<T>(fn: (client: pg.Client) => Promise<T>): Promise<
   const cs = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION
   if (!cs) return null
   let client: pg.Client | null = null
-  for (let attempt = 0; attempt < 3 && !client; attempt++) {
+  for (let attempt = 0; attempt < 5 && !client; attempt++) {
     const c = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } })
     try {
       await c.connect()
       client = c
     } catch (e) {
       await c.end().catch(() => {})
-      if (attempt === 2) throw e
-      await new Promise((r) => setTimeout(r, 300 * (attempt + 1) ** 2))
+      if (attempt === 4) {
+        console.error("[withPg] Connection failed after 5 attempts:", e instanceof Error ? e.message : String(e))
+        return null
+      }
+      await new Promise((r) => setTimeout(r, 200 * (attempt + 1) ** 2))
     }
   }
   if (!client) return null
   try {
     return await fn(client)
+  } catch (e) {
+    console.error("[withPg] Query execution failed:", e instanceof Error ? e.message : String(e))
+    return null
   } finally {
     await client.end().catch(() => {})
   }

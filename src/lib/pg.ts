@@ -103,11 +103,11 @@ export async function getPg(): Promise<PoolClient> {
 }
 
 // Run a parameterized query and return rows; never throws (logs + returns []).
-const TRANSIENT = /too many clients|connection terminated|timeout|ECONNRESET|ECONNREFUSED|EAI_AGAIN|remaining connection slots/i;
+const TRANSIENT = /too many clients|connection|terminated|timeout|ECONNRESET|ECONNREFUSED|EAI_AGAIN|remaining connection slots|08006|08001|08003|08004|08007/i;
 
 async function runWithRetry<T>(text: string, params: unknown[]): Promise<T[]> {
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const client = await getPool().connect();
       try {
