@@ -91,7 +91,7 @@ let treeCacheAt = 0
 let treeCache: TaxAnimal[] | null = null
 
 async function fetchTree(): Promise<TaxAnimal[]> {
-  const nodeRows = await pgQueryStrict<{
+  const nodeRows = await pgQuery<{
     id: string; parent_id: string | null; node_type: string; name: string;
     display_name: string | null; slug: string; depth: number; sort_order: number;
     hero_image_url: string | null;
@@ -103,7 +103,7 @@ async function fetchTree(): Promise<TaxAnimal[]> {
   )
 
   // Live per-node product counts from products.category_id.
-  const countRows = await pgQueryStrict<{ node_id: string; n: number }>(
+  const countRows = await pgQuery<{ node_id: string; n: number }>(
     `SELECT p.category_id AS node_id, count(*)::int AS n
        FROM products p
       WHERE p.category_id IS NOT NULL AND COALESCE(p.status, 'published') <> 'archived'
@@ -1354,7 +1354,7 @@ export async function flattenTaxonomyDb(): Promise<{ path: string; name: string;
 
 /** Every published node path at any depth (for pre-building all category pages). */
 export async function allPublishedTaxonomyPaths(): Promise<string[]> {
-  const rows = await pgQueryStrict<{ id: string; parent_id: string | null; slug: string; depth: number }>(
+  const rows = await pgQuery<{ id: string; parent_id: string | null; slug: string; depth: number }>(
     `SELECT id, parent_id, slug, depth FROM taxonomy_nodes WHERE status = 'published'`,
   )
   const byId = new Map(rows.map((r) => [r.id, r]))
