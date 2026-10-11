@@ -102,18 +102,12 @@ async function fetchTree(): Promise<TaxAnimal[]> {
       ORDER BY sort_order, name`,
   )
 
-  // Live per-node product counts — product_nodes join table UNION the
-  // products.category_id direct column (both verified against live data).
+  // Live per-node product counts from products.category_id.
   const countRows = await pgQueryStrict<{ node_id: string; n: number }>(
-    `SELECT node_id, count(*)::int AS n FROM (
-        SELECT pn.node_id, pn.product_id
-          FROM product_nodes pn
-          JOIN products p ON p.id = pn.product_id AND p.status = 'published'
-        UNION
-        SELECT p.category_id AS node_id, p.id AS product_id
-          FROM products p
-         WHERE p.status = 'published' AND p.category_id IS NOT NULL
-      ) t GROUP BY node_id`,
+    `SELECT p.category_id AS node_id, count(*)::int AS n
+       FROM products p
+      WHERE p.category_id IS NOT NULL AND COALESCE(p.status, 'published') <> 'archived'
+      GROUP BY p.category_id`,
   )
   const countByNode = new Map<string, number>()
   for (const r of countRows) countByNode.set(r.node_id, Number(r.n) || 0)
@@ -573,12 +567,8 @@ async function resolveTaxPathUncached(segments: string[]): Promise<ResolvedTaxPa
       if (rec && rec.slug === rawSubSlug) {
         const childCount = (nodes.childrenMap.get(rec.id) ?? []).length
         const cnt = await pgQuery<{ n: number }>(
-          `SELECT count(*)::int AS n FROM (
-             SELECT pn.product_id FROM product_nodes pn WHERE pn.node_id = ANY($1::uuid[])
-             UNION
-             SELECT p.id FROM products p
-              WHERE p.category_id = ANY($1::uuid[]) AND p.status = 'published'
-           ) t`,
+          `SELECT count(*)::int AS n FROM products p
+            WHERE p.category_id = ANY($1::uuid[]) AND COALESCE(p.status, 'published') <> 'archived'`,
           [[rec.id]],
         )
         sub = {
@@ -617,12 +607,8 @@ async function resolveTaxPathUncached(segments: string[]): Promise<ResolvedTaxPa
           if (rec && rec.slug === targetSlug) {
             const childCount = (nodes.childrenMap.get(rec.id) ?? []).length
             const cnt = await pgQuery<{ n: number }>(
-              `SELECT count(*)::int AS n FROM (
-                 SELECT pn.product_id FROM product_nodes pn WHERE pn.node_id = ANY($1::uuid[])
-                 UNION
-                 SELECT p.id FROM products p
-                  WHERE p.category_id = ANY($1::uuid[]) AND p.status = 'published'
-               ) t`,
+              `SELECT count(*)::int AS n FROM products p
+                WHERE p.category_id = ANY($1::uuid[]) AND COALESCE(p.status, 'published') <> 'archived'`,
               [[rec.id]],
             )
             return {
@@ -789,9 +775,7 @@ const PLP_ROWS_SQL = `
     SELECT n.id FROM taxonomy_nodes n JOIN sub s ON n.parent_id = s.id
   ),
   scope AS (
-    SELECT pn.product_id FROM product_nodes pn JOIN sub ON sub.id = pn.node_id
-    UNION
-    SELECT p.id FROM products p JOIN sub ON sub.id = p.category_id WHERE p.status = 'published'
+    SELECT p.id AS product_id FROM products p WHERE p.category_id IN (SELECT id FROM sub) AND COALESCE(p.status, 'published') <> 'archived'
   ),
   filtered AS (
     SELECT p.id, p.slug, COALESCE(p.title, p.name) AS name, p.brand,
@@ -838,9 +822,7 @@ const SCOPE_COUNT_SQL = `
     SELECT n.id FROM taxonomy_nodes n JOIN sub s ON n.parent_id = s.id
   ),
   scope AS (
-    SELECT pn.product_id FROM product_nodes pn JOIN sub ON sub.id = pn.node_id
-    UNION
-    SELECT p.id FROM products p JOIN sub ON sub.id = p.category_id WHERE p.status = 'published'
+    SELECT p.id AS product_id FROM products p WHERE p.category_id IN (SELECT id FROM sub) AND COALESCE(p.status, 'published') <> 'archived'
   )
   SELECT count(DISTINCT COALESCE(p.variant_group_key, p.id::text))::int AS n
     FROM products p
@@ -1726,9 +1708,7 @@ async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
          SELECT n.id FROM taxonomy_nodes n JOIN sub s ON n.parent_id = s.id
        ),
        scope AS (
-         SELECT pn.product_id FROM product_nodes pn JOIN sub ON sub.id = pn.node_id
-         UNION
-         SELECT pp.id FROM products pp JOIN sub ON sub.id = pp.category_id WHERE pp.status = 'published'
+         SELECT pp.id AS product_id FROM products pp WHERE pp.category_id IN (SELECT id FROM sub) AND COALESCE(pp.status, 'published') <> 'archived'
        )
        ${RAIL_SELECT}
        JOIN scope ON scope.product_id = p2.id
