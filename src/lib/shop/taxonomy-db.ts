@@ -1582,17 +1582,40 @@ export async function getTaxPdpData(slug: string): Promise<PdpData | null> {
 }
 
 async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
-  // 1 — the product row.
-  const rows = await pgQuery<Record<string, unknown>>(
+  const clean = slug.trim().toLowerCase()
+  if (!clean) return null
+
+  // 1 — the product row (case-insensitive slug / ID match).
+  let rows = await pgQuery<Record<string, unknown>>(
     `SELECT p.id, p.slug, COALESCE(p.title, p.name) AS name,
             p.short_description, p.details, p.specifications, p.directions, p.warnings,
             p.brand, p.brand_id, p.is_new, p.is_sale, p.is_best_seller,
             p.category_id, p.variant_group_key, p.created_at
        FROM products p
-      WHERE p.slug = $1 AND p.status = 'published'
+      WHERE (LOWER(TRIM(p.slug)) = $1 OR p.id::text = $1)
+        AND COALESCE(p.status, 'published') <> 'archived'
+      ORDER BY (CASE WHEN p.status = 'published' THEN 0 ELSE 1 END), p.created_at DESC
       LIMIT 1`,
-    [slug],
+    [clean],
   )
+  if (!rows[0] && clean.length >= 5) {
+    // Exact slug without hyphens/underscores match
+    const normalized = clean.replace(/[^a-z0-9]/g, "")
+    if (normalized.length >= 5) {
+      rows = await pgQuery<Record<string, unknown>>(
+        `SELECT p.id, p.slug, COALESCE(p.title, p.name) AS name,
+                p.short_description, p.details, p.specifications, p.directions, p.warnings,
+                p.brand, p.brand_id, p.is_new, p.is_sale, p.is_best_seller,
+                p.category_id, p.variant_group_key, p.created_at
+           FROM products p
+          WHERE LOWER(REGEXP_REPLACE(p.slug, '[^a-zA-Z0-9]', '', 'g')) = $1
+            AND COALESCE(p.status, 'published') <> 'archived'
+          ORDER BY (CASE WHEN p.status = 'published' THEN 0 ELSE 1 END), p.created_at DESC
+          LIMIT 1`,
+        [normalized],
+      )
+    }
+  }
   const p = rows[0]
   if (!p) return null
 
@@ -1827,6 +1850,7 @@ async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
     frequentlyBoughtTogether: fbt.map(toMini).filter((m) => m.priceCents != null),
     alsoBought: alsoBoughtRows.map(toMini),
     alsoViewed: alsoViewedRows.map(toMini),
+    mayLike: [],
     bestSellersForPet,
     trending: trendingRows.map(toMini),
     articles: [],

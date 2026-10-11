@@ -9,11 +9,15 @@ export const revalidate = 300
 export const dynamicParams = true
 
 export async function generateStaticParams() {
-  const paths = await allPublishedTaxonomyPaths()
-  return paths
-    .map((p) => p.replace(/^\/shop\//, "").split("/"))
-    .filter((slug) => slug.length > 0 && slug[0])
-    .map((slug) => ({ slug }))
+  try {
+    const paths = await allPublishedTaxonomyPaths()
+    return paths
+      .map((p) => p.replace(/^\/shop\//, "").split("/"))
+      .filter((slug) => slug.length > 0 && slug[0])
+      .map((slug) => ({ slug }))
+  } catch {
+    return []
+  }
 }
 
 export async function generateMetadata(props: CategoryPageProps): Promise<Metadata> {

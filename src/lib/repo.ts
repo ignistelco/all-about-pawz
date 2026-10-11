@@ -103,6 +103,7 @@ const CUSTOM_ORDER: Partial<Record<CmsResource, string>> = {
   // Legacy camelCase tables — order by their actual camelCase column.
   orders: '"createdAt".desc',
   order_items: '"createdAt".asc',
+  product_reviews: '"createdAt".desc',
   products: "sort_order.asc",
 }
 
@@ -191,7 +192,14 @@ export const repo: Repo = {
     if (!supabaseReady) return []
     const t = TABLE[r]
     const order = CUSTOM_ORDER[r] ?? (ORDERED.has(r) ? "order.asc" : "createdAt.desc")
-    const fetchRows = async () => (await sb<Row[]>(`${t}?order=${order}`)) || []
+    const fetchRows = async () => {
+      try {
+        return (await sb<Row[]>(`${t}?order=${order}`)) || []
+      } catch (e) {
+        console.error(`[repo] list failed for ${r}:`, e instanceof Error ? e.message : String(e))
+        return []
+      }
+    }
     // Chrome/public lists render per page view — 60s TTL, invalidated on write.
     if (CACHEABLE_LISTS.has(r)) return cached(`cms:list:${r}`, READ_CACHE_TTL_MS, fetchRows)
     return fetchRows()

@@ -148,10 +148,12 @@ export async function listCatalogProducts(): Promise<CatalogProduct[]> {
 }
 
 export async function getCatalogProductBySlug(slug: string): Promise<CatalogProduct | null> {
+  const clean = slug.trim().toLowerCase()
+  if (!clean) return null
   return (await withPg(async (client) => {
     const { rows } = await client.query(
-      `${LIST_SQL} AND ci.metadata->>'slug' = $2 ${LIST_ORDER} LIMIT 1`,
-      [DEFAULT_TENANT(), slug],
+      `${LIST_SQL} AND (LOWER(TRIM(ci.metadata->>'slug')) = $2 OR ci.id::text = $2 OR LOWER(TRIM(ci.name)) = $2) ${LIST_ORDER} LIMIT 1`,
+      [DEFAULT_TENANT(), clean],
     )
     return rows[0] ? rowToCatalogProduct(rows[0]) : null
   })) ?? null
