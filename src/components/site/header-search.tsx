@@ -13,11 +13,19 @@
 // dropdown + close button.
 //
 // Type-ahead dropdown (appears when query length >= 2):
-//   1. Shop Categories  — up to 5 matching cat + dog departments
-//   2. Subcategories    — up to 5 matching subcategories
-//   3. Guides           — up to 3 matching grooming guides
-//   4. Popular Searches — always shown (Dog Food, Cat Litter, Flea & Tick,
+//   1. Products         — top 6 DB-ranked product hits via /api/shop/search
+//      (the same enterprise search RPC the /shop results page uses:
+//      trigram + ILIKE over the normalized catalog), plus a
+//      "See all results for …" row that submits to /shop?q=…
+//   2. Shop Categories  — up to 5 matching cat + dog departments
+//   3. Subcategories    — up to 5 matching subcategories
+//   4. Guides           — up to 3 matching grooming guides
+//   5. Popular Searches — always shown (Dog Food, Cat Litter, Flea & Tick,
 //      Dog Beds, Cat Treats, Grooming)
+//
+// The product section is fetched per debounced term (abortable, memoized per
+// term in a small LRU-ish map), so brand searches like "sportmix" surface
+// actual products instead of the old "No matches" dead end.
 //
 // Behavior: 150ms debounce; Esc / outside-click / blur (with 150ms grace for
 // click capture) closes the dropdown; Up/Down moves the highlight, Enter
@@ -77,11 +85,20 @@ const POPULAR_SEARCHES: { label: string; query: string }[] = [
 type CategoryResult = { label: string; href: string; animalName: string; rank: number }
 type SubResult = { label: string; href: string; parentLabel: string; rank: number }
 type GuideResult = { label: string; href: string; rank: number }
+type ProductResult = {
+  id: string
+  slug: string
+  name: string
+  brand: string | null
+  image: string | null
+  priceCents: number
+}
 
 type SearchResults = {
   categories: CategoryResult[]
   subcategories: SubResult[]
   guides: GuideResult[]
+  products: ProductResult[]
   hasAny: boolean
 }
 
@@ -89,6 +106,8 @@ type FlatRow =
   | { kind: "category"; href: string; label: string }
   | { kind: "subcategory"; href: string; label: string }
   | { kind: "guide"; href: string; label: string }
+  | { kind: "product"; href: string; label: string; product: ProductResult }
+  | { kind: "all"; label: string }
   | { kind: "popular"; query: string; label: string }
 
 // ---------------------------------------------------------------------------
@@ -206,6 +225,55 @@ function SearchField({
     return () => clearTimeout(t)
   }, [query])
 
+  // Product type-ahead — same debounced term, fetched from /api/shop/search
+  // (server-side enterprise search RPC). Abortable: each new term cancels the
+  // previous request. Memoized per term so backspacing doesn't refetch.
+  const [products, setProducts] = useState<ProductResult[]>([])
+  const [productsLoading, setProductsLoading] = useState(false)
+  const suggestCache = useRef<Map<string, ProductResult[]>>(new Map())
+
+  // Clear stale product hits as the term shrinks below 2 chars — React's
+  // "adjust state during render" pattern (avoids setState-in-effect), the
+  // same approach this file uses for lastPath / lastDebounced.
+  const trimmedTerm = debouncedQuery.trim()
+  const [lastTerm, setLastTerm] = useState(trimmedTerm)
+  if (trimmedTerm !== lastTerm) {
+    setLastTerm(trimmedTerm)
+    if (trimmedTerm.length < 2) {
+      setProducts([])
+      setProductsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    const q = debouncedQuery.trim()
+    if (q.length < 2) return
+    const key = q.toLowerCase()
+    const hit = suggestCache.current.get(key)
+    if (hit) {
+      setProducts(hit)
+      setProductsLoading(false)
+      return
+    }
+    const ctrl = new AbortController()
+    setProductsLoading(true)
+    fetch(`/api/shop/search?q=${encodeURIComponent(q)}&limit=6`, { signal: ctrl.signal })
+      .then((res) => (res.ok ? res.json() : { items: [] }))
+      .then((data: { items?: ProductResult[] }) => {
+        const items = Array.isArray(data.items) ? data.items : []
+        if (suggestCache.current.size > 50) suggestCache.current.clear()
+        suggestCache.current.set(key, items)
+        setProducts(items)
+        setProductsLoading(false)
+      })
+      .catch(() => {
+        // Aborted (newer keystroke) or network hiccup — the taxonomy rows
+        // remain the answer; never block the dropdown on this.
+        setProductsLoading(false)
+      })
+    return () => ctrl.abort()
+  }, [debouncedQuery])
+
   // Close on route change — React's recommended "adjust state during
   // render when a prop/value changes" pattern (avoids setState-in-effect).
   // See https://react.dev/learn/you-might-not-need-an-effect#resetting-all-state-when-a-prop-changes
@@ -239,20 +307,31 @@ function SearchField({
     }
   }, [])
 
-  const results = useMemo(() => buildResults(debouncedQuery), [debouncedQuery])
+  const results = useMemo(() => {
+    const r = buildResults(debouncedQuery)
+    return { ...r, products, hasAny: r.hasAny || products.length > 0 }
+  }, [debouncedQuery, products])
 
   const flatList = useMemo<FlatRow[]>(() => {
     const flat: FlatRow[] = []
+    for (const p of results.products) {
+      flat.push({ kind: "product", href: `/products/${p.slug}`, label: p.name, product: p })
+    }
+    if (results.products.length > 0) {
+      flat.push({ kind: "all", label: `See all results for “${debouncedQuery.trim()}”` })
+    }
     for (const c of results.categories) flat.push({ kind: "category", href: c.href, label: c.label })
     for (const s of results.subcategories) flat.push({ kind: "subcategory", href: s.href, label: s.label })
     for (const g of results.guides) flat.push({ kind: "guide", href: g.href, label: g.label })
     for (const p of POPULAR_SEARCHES) flat.push({ kind: "popular", query: p.query, label: p.label })
     return flat
-  }, [results])
+  }, [results, debouncedQuery])
 
   // Section start offsets into flatList (for ID + active-row lookup).
-  const catStart = 0
-  const subStart = results.categories.length
+  const prodStart = 0
+  const allStart = results.products.length
+  const catStart = allStart + (results.products.length > 0 ? 1 : 0)
+  const subStart = catStart + results.categories.length
   const guideStart = subStart + results.subcategories.length
   const popStart = guideStart + results.guides.length
 
@@ -298,6 +377,8 @@ function SearchField({
         const row = flatList[activeIndex]
         if (row.kind === "popular") {
           submitSearch(row.query)
+        } else if (row.kind === "all") {
+          submitSearch(debouncedQuery)
         } else {
           navigateTo(row.href)
         }
@@ -374,13 +455,72 @@ function SearchField({
           role="listbox"
           className="custom-scrollbar absolute left-0 right-0 top-full z-50 mt-1 max-h-[60vh] overflow-y-auto rounded-none border border-gold/35 bg-white shadow-lg"
         >
-          {!results.hasAny && (
+          {!results.hasAny && productsLoading && (
+            <div className="px-3 py-3 text-[11px] leading-relaxed text-ink-soft" role="status">
+              Searching products…
+            </div>
+          )}
+
+          {!results.hasAny && !productsLoading && (
             <div className="px-3 py-3 text-[11px] leading-relaxed text-ink-soft">
               No matches — try{" "}
               <span className="font-semibold text-ink">&ldquo;dog food&rdquo;</span>,{" "}
               <span className="font-semibold text-ink">&ldquo;cat litter&rdquo;</span>,{" "}
               <span className="font-semibold text-ink">&ldquo;flea &amp; tick&rdquo;</span>…
             </div>
+          )}
+
+          {results.products.length > 0 && (
+            <SearchSection label="Products">
+              {results.products.map((p, i) => {
+                const idx = prodStart + i
+                return (
+                  <SearchRow
+                    key={`prod-${p.id}`}
+                    id={`${inputId}-opt-${idx}`}
+                    active={idx === activeIndex}
+                    onClick={() => navigateTo(`/products/${p.slug}`)}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                  >
+                    {p.image ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={p.image}
+                        alt=""
+                        loading="lazy"
+                        className="h-9 w-9 shrink-0 rounded-sm border border-ink/10 object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-ink/10 bg-cream">
+                        <PawPrint className="h-4 w-4 text-ink-soft" strokeWidth={1.5} aria-hidden="true" />
+                      </span>
+                    )}
+                    <span className="flex-1 truncate">
+                      <span className="font-semibold">{p.name}</span>
+                      {p.brand && (
+                        <span className="ml-2 text-[10px] uppercase tracking-[0.12em] text-ink-soft">
+                          {p.brand}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-[12px] font-bold text-ink">
+                      ${(p.priceCents / 100).toFixed(2)}
+                    </span>
+                  </SearchRow>
+                )
+              })}
+              <SearchRow
+                id={`${inputId}-opt-${allStart}`}
+                active={allStart === activeIndex}
+                onClick={() => submitSearch(debouncedQuery)}
+                onMouseEnter={() => setActiveIndex(allStart)}
+              >
+                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-black" strokeWidth={1.7} aria-hidden="true" />
+                <span className="flex-1 truncate font-semibold">
+                  See all results for &ldquo;{debouncedQuery.trim()}&rdquo;
+                </span>
+              </SearchRow>
+            </SearchSection>
           )}
 
           {results.categories.length > 0 && (

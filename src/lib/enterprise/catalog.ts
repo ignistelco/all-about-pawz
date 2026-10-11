@@ -936,3 +936,59 @@ function revalidateShopPaths() {
     revalidatePath("/", "page")
   } catch { /* non-fatal during build */ }
 }
+
+// ---------------------------------------------------------------------------
+// Header type-ahead suggestions — light query for the search dropdown.
+// Same search_enterprise_products() RPC as the /shop results page, hydrated
+// with the RETAIL price and primary image per hit. One card per slug.
+// ---------------------------------------------------------------------------
+export type EntSuggestion = {
+  id: string
+  slug: string
+  name: string
+  brand: string | null
+  image: string | null
+  priceCents: number
+}
+
+export async function searchEnterpriseSuggestions(qRaw: string, limit = 8): Promise<EntSuggestion[]> {
+  const q = qRaw.trim().slice(0, 120)
+  if (q.length < 2) return []
+  return (await withPg(async (client) => {
+    const hits = await client.query(
+      `SELECT catalog_item_id FROM search_enterprise_products($1, $2, 0, $3::uuid)`,
+      [q, limit, DEFAULT_TENANT()],
+    )
+    const ids: string[] = hits.rows.map((r: any) => String(r.catalog_item_id))
+    if (!ids.length) return [] as EntSuggestion[]
+
+    const { rows } = await client.query(
+      `SELECT ci.id, ci.metadata->>'slug' AS slug, ci.name, ci.brand,
+              COALESCE(cp.price, es.unit_price) AS price,
+              (SELECT m.url FROM commerce_product_media m WHERE m.catalog_item_id = ci.id
+                ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST LIMIT 1) AS image
+         FROM commerce_catalog_items ci
+         JOIN erp_product_skus es ON es.id = ci.sku_id
+         LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
+           AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
+           AND (cp.valid_to IS NULL OR cp.valid_to >= now())
+        WHERE ci.id = ANY($1::uuid[]) AND COALESCE(ci.metadata->>'slug','') <> ''
+          AND COALESCE(cp.price, es.unit_price) > 0`,
+      [ids],
+    )
+    const byId = new Map(rows.map((r: any) => [String(r.id), r]))
+    const items: EntSuggestion[] = []
+    const seen = new Set<string>()
+    for (const id of ids) {
+      const r: any = byId.get(id)
+      if (!r || seen.has(r.slug)) continue
+      seen.add(r.slug)
+      items.push({
+        id, slug: String(r.slug), name: String(r.name || ""), brand: r.brand || null,
+        image: r.image || null, priceCents: Math.round(Number(r.price) * 100),
+      })
+      if (items.length >= limit) break
+    }
+    return items
+  })) ?? []
+}
