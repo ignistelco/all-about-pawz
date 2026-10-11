@@ -1560,7 +1560,7 @@ const RESHIP = { firstOrderPct: 35, firstOrderCapCents: 2000, ongoingPct: 5 }
 
 // ----------------------------- PDP cache -----------------------------------
 
-const PDP_TTL_MS = 60_000
+const PDP_TTL_MS = 300_000
 
 // ----------------------------- QA composer ---------------------------------
 

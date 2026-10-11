@@ -105,13 +105,23 @@ export async function getPg(): Promise<PoolClient> {
 // Run a parameterized query and return rows; never throws (logs + returns []).
 const TRANSIENT = /too many clients|connection|terminated|timeout|ECONNRESET|ECONNREFUSED|EAI_AGAIN|remaining connection slots|08006|08001|08003|08004|08007/i;
 
+// Circuit breaker to prevent retry storms during DB outages (Oct 2026 incident:
+// 5 retries x 7 queries per PDP x concurrent views = DB overload, egress 220%)
+let circuitBreakerUntil = 0;
+let consecutiveFailures = 0;
+
 async function runWithRetry<T>(text: string, params: unknown[]): Promise<T[]> {
+  // Fail fast if circuit breaker is open - prevents hammering a struggling DB
+  if (Date.now() < circuitBreakerUntil) {
+    throw new Error("[pg] circuit breaker open - DB overloaded, failing fast");
+  }
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const client = await getPool().connect();
       try {
         const { rows } = await client.query(text, params);
+        consecutiveFailures = 0;
         return rows as T[];
       } finally {
         client.release();
@@ -119,8 +129,18 @@ async function runWithRetry<T>(text: string, params: unknown[]): Promise<T[]> {
     } catch (e) {
       lastErr = e;
       const msg = e instanceof Error ? e.message : String(e);
-      if (!TRANSIENT.test(msg)) break;
-      await new Promise((r) => setTimeout(r, 300 * (attempt + 1) ** 2));
+      if (!TRANSIENT.test(msg)) {
+        consecutiveFailures = 0;
+        break;
+      }
+      consecutiveFailures++;
+      if (consecutiveFailures >= 10) {
+        circuitBreakerUntil = Date.now() + 30000;
+        console.error("[pg] circuit breaker opened - too many consecutive failures");
+      }
+      if (attempt < 1) {
+        await new Promise((r) => setTimeout(r, 300 * (attempt + 1) ** 2));
+      }
     }
   }
   throw lastErr;

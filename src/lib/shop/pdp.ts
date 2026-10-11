@@ -65,7 +65,7 @@ export async function loadPdpData(slug: string): Promise<PdpData | null> {
   // full-review-table reads) ran twice per view. Cached 60s with SWR:
   // repeat views render instantly, one background refresh keeps stock and
   // price current.
-  return cached(`pdp:${slug.toLowerCase()}`, 60_000, () => loadPdpDataUncached(slug))
+  return cached(`pdp:${slug.toLowerCase()}`, 300_000, () => loadPdpDataUncached(slug))
 }
 
 async function loadPdpDataUncached(slug: string): Promise<PdpData | null> {
