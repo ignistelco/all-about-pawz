@@ -2,6 +2,10 @@ import type { Metadata } from "next"
 import { PageHeader } from "@/components/site/site-chrome"
 import { Divider } from "@/components/site/brand"
 import { SITE_URL } from "@/lib/site-url"
+import { GiftCardForm } from "@/components/site/islands/gift-card-form"
+import { listGiftCardDesigns } from "@/lib/gift-card-designs"
+
+export const revalidate = 60
 
 export const metadata: Metadata = {
   title: "Gift Cards | All About Pawz — Memphis, TN",
@@ -9,8 +13,8 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/gift-cards` },
 }
 
-export default function GiftCardsPage() {
-  const amounts = [25, 50, 75, 100, 150, 250]
+export default async function GiftCardsPage() {
+  const designs = await listGiftCardDesigns(true).catch(() => [])
   return (
     <>
       <PageHeader n="06" label="GIFT CARDS" />
@@ -23,27 +27,8 @@ export default function GiftCardsPage() {
             retail products, and everything in between at our Memphis salon. Available in any amount.
           </p>
 
-          {/* Amount selection */}
-          <div className="mt-10">
-            <h2 className="text-lg font-bold text-ink">Choose an Amount</h2>
-            <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-              {amounts.map(amt => (
-                <div key={amt} className="cursor-pointer rounded-lg border-2 border-gold/30 p-6 text-center transition hover:border-gold-deep hover:bg-cream/20">
-                  <p className="text-2xl font-bold text-ink">${amt}</p>
-                </div>
-              ))}
-              <div className="cursor-pointer rounded-lg border-2 border-gold/30 p-6 text-center transition hover:border-gold-deep hover:bg-cream/20">
-                <p className="text-sm font-bold text-ink-soft">Custom<br/>Amount</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Purchase CTA */}
-          <div className="mt-10 rounded-lg bg-cream/20 border border-gold/20 p-8 text-center">
-            <h2 className="text-lg font-bold text-ink">Ready to Purchase?</h2>
-            <p className="mt-2 text-sm text-ink-soft">Gift cards are delivered by email and can be redeemed online or in-store at 699 Waring Rd, Memphis, TN 38122.</p>
-            <a href="/book/appointment" className="mt-4 inline-flex items-center gap-2 rounded bg-gold-deep px-6 py-3 text-sm font-bold text-cream hover:bg-gold">Purchase Gift Card</a>
-          </div>
+          <GiftCardForm designs={designs} />
+          <p className="mt-4 text-sm text-ink-soft">Gift cards are delivered by email and redeemed in store at 699 Waring Rd, Memphis, TN 38122.</p>
 
           {/* How it works */}
           <div className="mt-12">
@@ -59,7 +44,7 @@ export default function GiftCardsPage() {
               </div>
               <div>
                 <h3 className="font-bold text-ink">3. They Redeem</h3>
-                <p className="mt-2 text-sm text-ink-soft">Use it online for grooming, retail, or in-store at our Memphis salon.</p>
+                <p className="mt-2 text-sm text-ink-soft">Show the card number at our Memphis salon for grooming or retail.</p>
               </div>
             </div>
           </div>

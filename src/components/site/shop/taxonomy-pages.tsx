@@ -6,8 +6,9 @@ import { SITE_URL } from "@/lib/site-url"
 import { breadcrumbSchema } from "@/lib/business"
 import { Plp } from "./plp"
 import { CategoryCarousel } from "./category-carousel"
-import { ShopPromoBanner } from "./shop-promo-banner"
+import { ShopHero } from "./shop-hero"
 import { findSeoCopy } from "@/lib/shop/seo-copy"
+import { categoryPhotos } from "@/lib/shop/category-media"
 
 // ---------------------------------------------------------------------------
 // Taxonomy page templates — Petco-style. NO narrative. NO sidebar on
@@ -76,68 +77,19 @@ const DEPARTMENT_DESCRIPTION: Record<string, string> = {
 }
 
 function descriptionFor(deptPath: string): string {
-  return DEPARTMENT_DESCRIPTION[deptPath] || "Shop the collection at All About Pawz Memphis."
+  return DEPARTMENT_DESCRIPTION[deptPath] || ""
 }
 
-// Per-department image lookup — generated with z-ai image CLI, lives at
-// /public/Shop/departments/{animal}-{department-slug}.jpeg. Keyed by the
-// full dept path segment "{animal}/{dept}" so it works for both the
-// animal landing pages (which list departments) and the department pages
-// (which list subcategories — the subcategory cards inherit their parent
-// department's image as a sensible fallback).
-const DEPARTMENT_IMAGE: Record<string, string> = {
-  // cat departments
-  "cat/beds-bedding": "/Shop/departments/cat-beds-bedding.jpeg",
-  "cat/bowls-feeders": "/Shop/departments/cat-bowls-feeders.jpeg",
-  "cat/carriers-containment": "/Shop/departments/cat-carriers-containment.jpeg",
-  "cat/cleaners-waste-disposal": "/Shop/departments/cat-cleaners-waste-disposal.jpeg",
-  "cat/clothing-accessories": "/Shop/departments/cat-clothing-accessories.jpeg",
-  "cat/food": "/Shop/departments/cat-food.jpeg",
-  "cat/flea-tick": "/Shop/departments/cat-flea-tick.jpeg",
-  "cat/furniture-scratchers": "/Shop/departments/cat-furniture-scratchers.jpeg",
-  "cat/grooming-bathing": "/Shop/departments/cat-grooming-bathing.jpeg",
-  "cat/health-wellness": "/Shop/departments/cat-health-wellness-extra.jpeg",
-  "cat/litter-litter-boxes-accessories": "/Shop/departments/cat-litter.jpeg",
-  "cat/steps-ramps": "/Shop/departments/cat-steps-ramps.jpeg",
-  "cat/toys": "/Shop/departments/cat-toys.jpeg",
-  "cat/training-behavior": "/Shop/departments/cat-training-behavior.jpeg",
-  "cat/treats": "/Shop/departments/cat-treats.jpeg",
-  // dog departments
-  "dog/apparel-accessories": "/Shop/departments/dog-apparel-accessories.jpeg",
-  "dog/beds-bedding": "/Shop/departments/dog-beds-bedding.jpeg",
-  "dog/bowls-feeding": "/Shop/departments/dog-bowls-feeding.jpeg",
-  "dog/cleaning-potty-supplies": "/Shop/departments/dog-cleaning-potty-supplies.jpeg",
-  "dog/collars-harnesses-leashes": "/Shop/departments/dog-collars-harnesses-leashes.jpeg",
-  "dog/crates-containment": "/Shop/departments/dog-crates-containment.jpeg",
-  "dog/flea-tick": "/Shop/departments/dog-flea-tick.jpeg",
-  "dog/food": "/Shop/departments/dog-food.jpeg",
-  "dog/grooming-bathing": "/Shop/departments/dog-grooming-bathing.jpeg",
-  "dog/health-wellness": "/Shop/departments/dog-health-wellness.jpeg",
-  "dog/outdoor-travel-gear": "/Shop/departments/dog-outdoor-travel-gear.jpeg",
-  "dog/toys": "/Shop/departments/dog-toys.jpeg",
-  "dog/treats-chews": "/Shop/departments/dog-treats-chews.jpeg",
-}
-
-// Fallback breed portraits for departments WITHOUT a generated image.
-// Applied per-card index when DEPARTMENT_IMAGE has no entry for the
-// card's dept path. (Cat carriers, cat cleaners, cat clothing, cat health,
-// cat steps, cat training, flea & tick — and the dog equivalents.)
-const FALLBACK_IMAGES = [
-  "/Shop/heroes/beagle.jpeg",
-  "/Shop/heroes/cocker-spaniel.jpeg",
-  "/Shop/heroes/pomeranian.jpeg",
-  "/Shop/heroes/husky.jpeg",
-  "/Shop/heroes/french-bulldog.jpeg",
-  "/Shop/heroes/german-shepherd.jpeg",
-  "/Shop/heroes/shih-tzu.jpeg",
-  "/Shop/heroes/poodle.jpeg",
-  "/Shop/heroes/border-collie.jpeg",
-]
-
-function imageForCard(deptPath: string | undefined, fallbackIndex: number): string | undefined {
-  if (deptPath && DEPARTMENT_IMAGE[deptPath]) return DEPARTMENT_IMAGE[deptPath]
-  if (deptPath && !deptPath.startsWith("cat/") && !deptPath.startsWith("dog/")) return undefined
-  return FALLBACK_IMAGES[fallbackIndex % FALLBACK_IMAGES.length]
+function PageHeading({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
+  return (
+    <section className="px-6 pb-5 pt-5 lg:px-12">
+      <div className="mx-auto max-w-7xl">
+        <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[#002B5C]/70">{eyebrow}</p>
+        <h1 className="mt-1.5 font-display text-[32px] font-bold leading-tight text-[#002B5C] sm:text-[42px]">{title}</h1>
+        <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-neutral-700 lg:text-[16px]">{description}</p>
+      </div>
+    </section>
+  )
 }
 
 function TaxonomyHero({
@@ -233,12 +185,15 @@ export async function AnimalLandingPage({
     })),
   }
 
-  const departmentCards = animal.departments.map((d, i) => ({
+  const liveDepts = animal.departments.filter((d) => d.productCount == null || d.productCount > 0)
+  const photos = await categoryPhotos(liveDepts.map((d) => `${animal.slug}/${d.slug}`))
+  const departmentCards = liveDepts.map((d) => ({
     name: d.name,
     description: descriptionFor(`${animal.slug}/${d.slug}`),
+    count: d.productCount,
     href: departmentPath(animal.slug, d.slug),
-    image: imageForCard(`${animal.slug}/${d.slug}`, i),
-    imageAlt: `${d.name} — All About Pawz Memphis`,
+    image: photos.get(`${animal.slug}/${d.slug}`) ?? undefined,
+    imageAlt: d.name,
   }))
 
   return (
@@ -258,18 +213,8 @@ export async function AnimalLandingPage({
         </div>
       </section>
 
-      <TaxonomyHero
-        eyebrow="SHOP BY ANIMAL"
-        title={seo?.h1 || animal.name}
-        description={animal.tagline}
-        image={imageForCard(`${animal.slug}/${animal.departments[0]?.slug}`, 0)}
-        imageAlt={`${animal.name} collection at All About Pawz`}
-      />
-      <ShopPromoBanner
-        image={imageForCard(`${animal.slug}/${animal.departments[0]?.slug}`, 0)}
-        imageAlt={`${animal.name} shop offer`}
-        href={path}
-      />
+      <PageHeading eyebrow="SHOP BY ANIMAL" title={seo?.h1 || animal.name} description={animal.tagline} />
+            <ShopHero nodeIds={scopeNodeIds && scopeNodeIds.length > 0 ? scopeNodeIds : nodeId ? [nodeId] : []} heading={`${animal.name} deals`} />
 
       <CategoryCarousel id="shop-category-carousel" title={`Shop ${animal.name.replace(" Supplies", "")} by Department`} cards={departmentCards} />
 
@@ -278,7 +223,7 @@ export async function AnimalLandingPage({
           AND the sidebar+grid here for actual shopping. The sidebar's
           Categories section shows ONLY this animal's departments (the
           Plp filters by current path). */}
-      <section className="border-t border-neutral-200 px-6 pb-14 pt-6 lg:px-12">
+      <section id="shop-grid" className="scroll-mt-16 border-t border-neutral-200 px-6 pb-14 pt-6 lg:px-12">
         <div className="mx-auto max-w-7xl">
           <Plp
             scope={scopeNodeIds && scopeNodeIds.length > 0
@@ -363,20 +308,15 @@ export async function DepartmentPage({
     })),
   }
 
-  // Subcategory cards inherit their parent department's image AND
-  // description as a sensible fallback — there's no per-subcategory image
-  // or description yet, but at least the card shows a relevant picture +
-  // summary (e.g. "Bolster Cat Beds" shows the cat-beds image + the
-  // cat-beds-department description).
   const parentDeptPath = `${animal.slug}/${dept.slug}`
-  const parentImage = imageForCard(parentDeptPath, 0)
-  const parentDescription = descriptionFor(parentDeptPath)
-  const subcategoryCards = dept.subcategories.map((s) => ({
-    name: s.name,
-    description: parentDescription,
-    href: subcategoryPath(animal.slug, dept.slug, s.slug),
-    image: parentImage,
-    imageAlt: `${s.name} — All About Pawz Memphis`,
+  const liveSubs = dept.subcategories.filter((x) => x.productCount == null || x.productCount > 0)
+  const photos = await categoryPhotos(liveSubs.map((x) => `${parentDeptPath}/${x.slug}`))
+  const subcategoryCards = liveSubs.map((x) => ({
+    name: x.name,
+    count: x.productCount,
+    href: subcategoryPath(animal.slug, dept.slug, x.slug),
+    image: photos.get(`${parentDeptPath}/${x.slug}`) ?? undefined,
+    imageAlt: x.name,
   }))
 
   return (
@@ -398,27 +338,17 @@ export async function DepartmentPage({
         </div>
       </section>
 
-      <TaxonomyHero
-        eyebrow={animal.name}
-        title={seo?.h1 || dept.name}
-        description={descriptionFor(`${animal.slug}/${dept.slug}`)}
-        image={parentImage}
-        imageAlt={`${dept.name} at All About Pawz`}
-      />
-      <ShopPromoBanner image={parentImage} imageAlt={`${dept.name} shop offer`} href={path} />
+      <PageHeading eyebrow={animal.name} title={seo?.h1 || dept.name} description={descriptionFor(`${animal.slug}/${dept.slug}`)} />
+            <ShopHero nodeIds={scopeNodeIds ?? []} heading={`${dept.name} deals`} />
 
       {subcategoryCards.length > 0 && (
-        <CategoryCarousel
-          id="shop-category-carousel"
-          title="Shop by Category"
-          cards={subcategoryCards}
-        />
+        <CategoryCarousel id="shop-category-carousel" title="Shop by Category" cards={subcategoryCards} />
       )}
 
       {/* The PLP — sidebar (categories + filters) + product grid.
           EVERY shop page has BOTH: the carousel above for browse-by-image,
           AND the sidebar+grid here for actual shopping. */}
-      <section className="border-t border-neutral-200 px-6 pb-14 pt-6 lg:px-12">
+      <section id="shop-grid" className="scroll-mt-16 border-t border-neutral-200 px-6 pb-14 pt-6 lg:px-12">
         <div className="mx-auto max-w-7xl">
           <Plp
             scope={scopeNodeIds && scopeNodeIds.length > 0
@@ -495,15 +425,16 @@ export async function SubcategoryPage({
     { name: dept.name, url: departmentPath(animal.slug, dept.slug) },
     { name: subName, url: path },
   ])
-  const parentImage = imageForCard(`${animal.slug}/${dept.slug}`, 0)
-  const siblingCards = dept.subcategories.map((sub) => ({
-    name: sub.name,
-    description: descriptionFor(`${animal.slug}/${dept.slug}`),
-    href: subcategoryPath(animal.slug, dept.slug, sub.slug),
-    image: parentImage,
-    imageAlt: `${sub.name} at All About Pawz`,
+  const deptPath = `${animal.slug}/${dept.slug}`
+  const liveSiblings = dept.subcategories.filter((x) => x.slug !== subSlug && (x.productCount == null || x.productCount > 0))
+  const photos = await categoryPhotos(liveSiblings.map((x) => `${deptPath}/${x.slug}`))
+  const siblingCards = liveSiblings.map((x) => ({
+    name: x.name,
+    count: x.productCount,
+    href: subcategoryPath(animal.slug, dept.slug, x.slug),
+    image: photos.get(`${deptPath}/${x.slug}`) ?? undefined,
+    imageAlt: x.name,
   }))
-  const quickLinks = siblingCards.filter((card) => card.href !== path)
 
   return (
     <article className="bg-white">
@@ -525,15 +456,8 @@ export async function SubcategoryPage({
         </div>
       </section>
 
-      <TaxonomyHero
-        eyebrow={dept.name}
-        title={seo?.h1 || subName}
-        description={`Shop ${subName.toLowerCase()} at All About Pawz Memphis, selected for quality and everyday use.`}
-        image={parentImage}
-        imageAlt={`${subName} at All About Pawz`}
-        quickLinks={quickLinks.length > 0 ? quickLinks : [{ name: `All ${dept.name}`, href: departmentPath(animal.slug, dept.slug), image: parentImage, imageAlt: dept.name }]}
-      />
-      <ShopPromoBanner image={parentImage} imageAlt={`${subName} shop offer`} href={path} />
+      <PageHeading eyebrow={dept.name} title={seo?.h1 || subName} description={`Shop ${subName.toLowerCase()} at All About Pawz Memphis, selected for quality and everyday use.`} />
+            <ShopHero nodeIds={scopeNodeIds ?? []} heading={`${subName} deals`} />
       {siblingCards.length > 0 && (
         <CategoryCarousel id="shop-category-carousel" title={`More in ${dept.name}`} cards={siblingCards} />
       )}

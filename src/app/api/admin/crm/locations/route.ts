@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
 export async function GET(req: NextRequest) {
-  const g = await requireAdminApi(); if (g) return g;
+  const g = await requireModuleApi("administration", "read"); if (g) return g;
   return withPg(async (c) => {
     const r = await c.query("SELECT id::text, name, code, address_line1, address_line2, city, state, postal_code, country, phone, email, is_active FROM public.crm_locations WHERE tenant_id = $1 ORDER BY name", [TENANT_ID()]);
     return NextResponse.json({ locations: r.rows, total: r.rows.length });

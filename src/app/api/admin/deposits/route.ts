@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { repo } from "@/lib/repo";
 import pg from "pg";
 
@@ -13,7 +13,7 @@ import pg from "pg";
 // The booking reference rides in `notes` (JSON) and joins back to bookings
 // for pet/service/appt; the ledger row provides the auth code.
 export async function GET() {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("deposits", "read");
   if (gate) return gate;
 
   try {

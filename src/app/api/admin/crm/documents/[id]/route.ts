@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
 
 // PATCH /api/admin/crm/documents/[id] — update a document's status.
 // Body: { status?, rejectionReason? }
 // Used by CustomerDetailsView handleVerifyDocument to mark a document as verified.
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const gate = await requireAdminApi(); if (gate) return gate;
+  const gate = await requireModuleApi("customers", "write"); if (gate) return gate;
   const { id } = await ctx.params;
   let body: any; try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
   return withPg(async (client) => {

@@ -277,3 +277,43 @@ export const SAMPLE_RENEWAL_REMINDER: SubscriptionRenewalReminderData = {
   bathsUsed: 2,
   bathsIncluded: 4,
 }
+
+// ---- Shipped notice -------------------------------------------------------------
+
+export interface OrderShippedData {
+  firstName: string
+  orderNumber: string
+  carrier?: string
+  trackingNumber?: string
+  trackingUrl?: string
+  itemNames: string[]
+}
+
+export const SAMPLE_ORDER_SHIPPED: OrderShippedData = {
+  firstName: "Alex",
+  orderNumber: "mus4dytw-sdq6er",
+  carrier: "UPS",
+  trackingNumber: "1Z999AA10123456784",
+  trackingUrl: "https://www.ups.com/track?tracknum=1Z999AA10123456784",
+  itemNames: ["Plush Squeaky Duck", "Oatmeal Shampoo 16oz"],
+}
+
+export function orderShippedHtml(d: OrderShippedData): string {
+  return frame({
+    preheader: `Order ${esc(d.orderNumber)} is on its way.`,
+    body: [
+      eyebrow("On its way"),
+      h1(`Your order has shipped, ${esc(d.firstName)}`),
+      taglineFlourish(),
+      p(`Good news — ${d.itemNames.length === 1 ? "your item is" : "your items are"} on the way:`),
+      p(d.itemNames.map((n) => esc(n)).join("<br/>")),
+      detailsCard("Shipment", [
+        { label: "Order number", value: esc(d.orderNumber) },
+        ...(d.carrier ? [{ label: "Carrier", value: esc(d.carrier) }] : []),
+        ...(d.trackingNumber ? [{ label: "Tracking", value: esc(d.trackingNumber) }] : []),
+      ]),
+      button(d.trackingUrl || BRAND.portalUrl, d.trackingUrl ? "Track my package" : "View my order"),
+    ].join(""),
+    reason: `You're receiving this because you placed an order at aapawz.com.`,
+  })
+}

@@ -29,6 +29,9 @@ import {
   type BuyBoxProduct,
 } from "@/components/site/islands/product-detail"
 import { ProductCard } from "@/components/site/shop/product-card"
+import { PdpTabs } from "@/components/site/shop/pdp-tabs"
+import { TrackViewItem } from "@/components/site/islands/track-view"
+import { DeliveryEstimate } from "@/components/site/shop/delivery-estimate"
 import { SITE_URL } from "@/lib/site-url"
 
 // ---------------------------------------------------------------------------
@@ -638,9 +641,91 @@ export default async function ProductPage({ params }: Params) {
         <div className="min-w-0 self-start lg:sticky lg:top-20 lg:border-l lg:border-neutral-200 lg:pl-9">
           {/* key remounts the island on variant navigation → qty/added state reset */}
           <ProductBuyBox key={product.id} product={buyBoxProduct} />
+          <DeliveryEstimate slug={product.slug} />
         </div>
         </div>
       </section>
+
+      {/* Product information switcher */}
+      <TrackViewItem item={{ item_id: product.id, item_name: product.name, price: product.priceCents != null ? product.priceCents / 100 : undefined }} />
+      <PdpTabs
+        tabs={[
+          hasText(product.description) ? { id: "details", label: "Details", content: (<>
+          <Prose>
+            <p className="whitespace-pre-line">{cleanText(product.description)}</p>
+          </Prose>
+</>) } : null,
+          specs.length > 0 ? { id: "attributes", label: "Attributes", content: (<>
+          <div className="max-w-3xl overflow-x-auto">
+            <table className="w-full border-collapse overflow-hidden rounded-lg border border-neutral-200 text-[13.5px]">
+              <thead>
+                <tr className="bg-[#002B5C] text-white">
+                  <th
+                    scope="col"
+                    className="w-2/5 rounded-tl-lg px-4 py-2.5 text-left text-[11px] font-bold uppercase tracking-[0.12em]"
+                  >
+                    Attributes
+                  </th>
+                  <th
+                    scope="col"
+                    className="rounded-tr-lg px-4 py-2.5 text-left text-[11px] font-bold uppercase tracking-[0.12em]"
+                  >
+                    Specifications
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {specs.map((row, i) => (
+                  <tr key={`${row.attr}-${i}`} className={i % 2 === 1 ? "bg-neutral-50" : "bg-white"}>
+                    <th
+                      scope="row"
+                      className="border-t border-neutral-200 px-4 py-2.5 text-left align-top font-semibold text-neutral-900"
+                    >
+                      {row.attr}
+                    </th>
+                    <td className="border-t border-neutral-200 px-4 py-2.5 align-top text-neutral-700">
+                      {row.value}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+</>) } : null,
+          hasText(product.ingredients) ? { id: "ingredients", label: "Ingredients & Analysis", content: (<>
+          <Prose>
+            <p>{freeOf?.main ?? cleanText(product.ingredients)}</p>
+          </Prose>
+          {freeOf?.freeOf && (
+            <div className="mt-4">
+              <p className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#002B5C]">
+                Free from
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {freeOf.freeOf.map((f) => (
+                  <span
+                    key={f}
+                    className="rounded border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-700"
+                  >
+                    {f}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+</>) } : null,
+          hasText(product.warranty) ? { id: "warranty", label: "Warranty", content: (<>
+          <Prose>
+            <p className="border-l-2 border-[#002B5C] pl-4">{cleanText(product.warranty)}</p>
+          </Prose>
+</>) } : null,
+          hasText(product.directions) ? { id: "directions", label: "Directions", content: (<>
+          <Prose>
+            <p>{cleanText(product.directions)}</p>
+          </Prose>
+</>) } : null,
+        ].filter((t): t is NonNullable<typeof t> => t !== null)}
+      />
 
       {/* 7 — At a glance */}
       {glance.length > 0 && (
@@ -687,6 +772,51 @@ export default async function ProductPage({ params }: Params) {
               </p>
             </div>
           )}
+        </PdpSection>
+      )}
+
+      {product.alsoBought.length > 0 && (
+        <PdpSection eyebrow="COMPLETE THE ROUTINE" title="Customers Also Bought" tone="muted">
+          <Rail items={product.alsoBought} />
+        </PdpSection>
+      )}
+
+      {/* Mid-page call to action */}
+      <section className="bg-[#002B5C] px-4 py-8 text-white sm:px-6 lg:px-10">
+        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#F2C500]">Reship &amp; save</p>
+            <p className="mt-1 font-display text-[22px] font-bold leading-tight lg:text-[26px]">
+              Never run out — reship the essentials and save on every order.
+            </p>
+          </div>
+          <Link href="/free-shipping" className="inline-flex min-h-11 items-center gap-2 bg-[#F2C500] px-5 text-[12px] font-bold uppercase tracking-[0.1em] text-[#002B5C] hover:bg-white">
+            See how it works
+          </Link>
+        </div>
+      </section>
+
+      {product.bestSellersForPet.length > 0 && (
+        <PdpSection eyebrow="TOP RATED" title={`Best Sellers for Your ${product.petKind ?? "Pet"}`} tone="muted">
+          <Rail items={product.bestSellersForPet} />
+        </PdpSection>
+      )}
+
+      {(product.mayLike ?? []).length > 0 && (
+        <PdpSection eyebrow="PICKED FOR YOU" title="You May Also Like" tone="muted">
+          <Rail items={product.mayLike ?? []} />
+        </PdpSection>
+      )}
+
+      {product.trending.length > 0 && (
+        <PdpSection eyebrow="TRENDING NOW" title={`Trending Products for Your ${product.petKind ?? "Pet"}`} tone="muted">
+          <Rail items={product.trending} />
+        </PdpSection>
+      )}
+
+      {product.alsoViewed.length > 0 && (
+        <PdpSection eyebrow="KEEP BROWSING" title="Customers Also Viewed" tone="muted">
+          <Rail items={product.alsoViewed} />
         </PdpSection>
       )}
 
@@ -764,121 +894,6 @@ export default async function ProductPage({ params }: Params) {
           <ReviewForm productId={product.id} />
         </div>
       </PdpSection>
-
-      {/* 11 — Attributes & specifications */}
-      {specs.length > 0 && (
-        <PdpSection eyebrow="FULL DETAILS" title="Attributes & Specifications">
-          <div className="max-w-3xl overflow-x-auto">
-            <table className="w-full border-collapse overflow-hidden rounded-lg border border-neutral-200 text-[13.5px]">
-              <thead>
-                <tr className="bg-[#002B5C] text-white">
-                  <th
-                    scope="col"
-                    className="w-2/5 rounded-tl-lg px-4 py-2.5 text-left text-[11px] font-bold uppercase tracking-[0.12em]"
-                  >
-                    Attributes
-                  </th>
-                  <th
-                    scope="col"
-                    className="rounded-tr-lg px-4 py-2.5 text-left text-[11px] font-bold uppercase tracking-[0.12em]"
-                  >
-                    Specifications
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {specs.map((row, i) => (
-                  <tr key={`${row.attr}-${i}`} className={i % 2 === 1 ? "bg-neutral-50" : "bg-white"}>
-                    <th
-                      scope="row"
-                      className="border-t border-neutral-200 px-4 py-2.5 text-left align-top font-semibold text-neutral-900"
-                    >
-                      {row.attr}
-                    </th>
-                    <td className="border-t border-neutral-200 px-4 py-2.5 align-top text-neutral-700">
-                      {row.value}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </PdpSection>
-      )}
-
-      {/* 12 — Ingredients */}
-      {hasText(product.ingredients) && (
-        <PdpSection eyebrow="INSIDE THE PRODUCT" title="Ingredients">
-          <Prose>
-            <p>{freeOf?.main ?? cleanText(product.ingredients)}</p>
-          </Prose>
-          {freeOf?.freeOf && (
-            <div className="mt-4">
-              <p className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#002B5C]">
-                Free from
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {freeOf.freeOf.map((f) => (
-                  <span
-                    key={f}
-                    className="rounded border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-700"
-                  >
-                    {f}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </PdpSection>
-      )}
-
-      {/* 13 — Product directions */}
-      {hasText(product.directions) && (
-        <PdpSection eyebrow="HOW TO USE" title="Product Directions">
-          <Prose>
-            <p>{cleanText(product.directions)}</p>
-          </Prose>
-        </PdpSection>
-      )}
-
-      {/* 14 — Warranty */}
-      {hasText(product.warranty) && (
-        <PdpSection eyebrow="PEACE OF MIND" title="Warranty">
-          <Prose>
-            <p className="border-l-2 border-[#002B5C] pl-4">{cleanText(product.warranty)}</p>
-          </Prose>
-        </PdpSection>
-      )}
-
-      {/* 15 — The details — product.details, the trigger-written plain text */}
-      {hasText(product.description) && (
-        <PdpSection eyebrow="OVERVIEW" title="The Details">
-          <Prose>
-            <p className="whitespace-pre-line">{cleanText(product.description)}</p>
-          </Prose>
-        </PdpSection>
-      )}
-
-      {/* 16 — Customers also bought */}
-      {product.alsoBought.length > 0 && (
-        <PdpSection eyebrow="COMPLETE THE ROUTINE" title="Customers Also Bought" tone="muted">
-          <Rail items={product.alsoBought} />
-        </PdpSection>
-      )}
-
-      {/* 17 — You may also like */}
-      {product.trending.length > 0 && (
-        <PdpSection eyebrow="TRENDING NOW" title="You May Also Like" tone="muted">
-          <Rail items={product.trending} />
-        </PdpSection>
-      )}
-
-      {/* 18 — Best sellers for your pet (only when non-empty) */}
-      {product.bestSellersForPet.length > 0 && (
-        <PdpSection eyebrow="TOP RATED" title={`Best Sellers for Your ${product.petKind ?? "Pet"}`} tone="muted">
-          <Rail items={product.bestSellersForPet} />
-        </PdpSection>
-      )}
 
       {/* 20 — Structured data */}
       <script

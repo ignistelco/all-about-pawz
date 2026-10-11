@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { revalidateShop } from "@/lib/admin/revalidate-shop"
 import {
   updateCatalogProduct,
@@ -26,7 +26,7 @@ function parsePriceToDollars(v: any): number | null {
 }
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "write")
   if (gate) return gate
 
   const { id } = await ctx.params
@@ -97,7 +97,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 }
 
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "write")
   if (gate) return gate
 
   const { id } = await ctx.params

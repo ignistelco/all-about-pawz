@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
 
 // PATCH /api/admin/crm/pets/[id] — update a pet record.
 // Body: { name?, breed?, sex?, color?, weight?, handlingNotes?, isPrimary? }
 // When isPrimary=true, demotes other primary pets for the same customer.
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const gate = await requireAdminApi(); if (gate) return gate;
+  const gate = await requireModuleApi("customers", "write"); if (gate) return gate;
   const { id } = await ctx.params;
   let body: any; try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
   return withPg(async (client) => {

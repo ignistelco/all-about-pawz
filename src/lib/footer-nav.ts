@@ -59,7 +59,6 @@ export const FOOTER_NAV: FooterColumn[] = [
   {
     heading: "Corporate",
     links: [
-      { label: "Careers", href: "/careers" },
       { label: "About Us", href: "/about", children: [
         { label: "Code of Ethics", href: "/about#code-of-ethics" },
       ]},
@@ -69,7 +68,7 @@ export const FOOTER_NAV: FooterColumn[] = [
       { label: "Gift Cards", href: "/gift-cards" },
       { label: "Coupons and Promos", href: "/pricing" },
       { label: "Investors", href: "/contact" },
-      { label: "Sustainability", href: "/sustainability" },
+      { label: "Sustainability", href: "/policies/sustainability" },
       { label: "Advertise with Us", href: "/contact" },
       { label: "Pricing", href: "/pricing" },
       { label: "Services", href: "/services" },

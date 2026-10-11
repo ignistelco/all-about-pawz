@@ -16,7 +16,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { pgQuery } from "@/lib/pg";
 import { TENANT_ID } from "@/lib/crm/enterprise";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
@@ -25,7 +25,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("reports", "write");
   if (gate) return gate;
 
   let action = "";

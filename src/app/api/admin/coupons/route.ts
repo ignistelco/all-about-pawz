@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { revalidateShop } from "@/lib/admin/revalidate-shop"
 import {
   listCoupons,
@@ -29,7 +29,7 @@ function toIso(v: any): string | null {
 }
 
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "read")
   if (gate) return gate
 
   const promotionId = req.nextUrl.searchParams.get("promotionId") || undefined
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "write")
   if (gate) return gate
 
   let body: Record<string, any>

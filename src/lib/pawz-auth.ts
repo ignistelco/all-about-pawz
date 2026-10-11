@@ -231,6 +231,26 @@ function rest<T = any>(client: SupabaseClient): { from: SupabaseClient["from"] }
 }
 
 /**
+ * True when Supabase marks this auth user as an admin: a platform admin, or an
+ * active owner/admin/manager tenant membership. The single source of truth for
+ * admin access; no environment allow-list.
+ */
+export async function isSupabaseAdmin(authUserId: string): Promise<boolean> {
+  const admin = getSupabaseAdmin();
+  if (!admin || !authUserId) return false;
+  try {
+    const { data: pa } = await admin.from("platform_admins").select("user_id").eq("user_id", authUserId).limit(1);
+    if (pa && pa.length > 0) return true;
+  } catch { /* table may not exist */ }
+  try {
+    const { data: ms } = await admin.from("tenant_memberships").select("role, status").eq("user_id", authUserId);
+    return (ms || []).some((m: any) => m.status !== "suspended" && ADMIN_ROLES.includes(String(m.role || "").toLowerCase()));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Resolves the portal identity of an authenticated Supabase auth user:
  * platform_admins → tenant_memberships → staff → portal_customer_accounts →
  * customers.userId → user metadata fallback.
@@ -250,24 +270,6 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
     (authUser?.user_metadata as any)?.firstName ||
     email.split("@")[0];
   const avatarUrl = authUser?.user_metadata?.avatar_url || authUser?.user_metadata?.picture;
-
-  // 0. Owner-declared admins (ADMIN_EMAILS) — first and final word. The owner's
-  //    account is an admin regardless of table state; no provisioning row can
-  //    demote it, and an account created directly in Supabase by the owner
-  //    still resolves as admin.
-  const declaredAdmins = (process.env.ADMIN_EMAILS || "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  if (declaredAdmins.includes(email)) {
-    // Prefer the salon's own staff record for the display name (best-effort).
-    let name = nameFromMeta;
-    try {
-      const { data: staffRow } = await admin.from("staff").select("name").ilike("email", email).limit(1);
-      if (staffRow && staffRow.length > 0 && (staffRow[0] as any).name) name = (staffRow[0] as any).name;
-    } catch { /* best-effort */ }
-    return { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: "owner" };
-  }
 
   // 1. Platform admins (cross-tenant super admins)
   try {

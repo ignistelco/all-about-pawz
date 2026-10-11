@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
 
 // ============================================================================
@@ -21,7 +21,7 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "write")
   if (gate) return gate
 
   if (!supabaseReady) {

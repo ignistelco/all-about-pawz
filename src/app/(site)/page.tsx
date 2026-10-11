@@ -7,6 +7,7 @@ import { HomeHeroCopy, HomeHeroSubtitle, HomeTestimonial } from "@/components/si
 import { FeaturedServicesGrid } from "@/components/site/islands/featured-services-grid"
 import { NewsletterForm } from "@/components/site/islands/newsletter-form"
 import { HomeShopBento } from "@/components/site/islands/home-shop-bento"
+import { HomePawzsly } from "@/components/site/islands/home-pawzsly"
 import { SITE_URL } from "@/lib/site-url"
 
 const STEPS = [
@@ -92,6 +93,9 @@ export default function HomePage() {
         </div>
       </section>
 
+
+      {/* Tele-triage banner: opens the Pawzsly side card in place. */}
+      <HomePawzsly />
 
       {/* SHOP VISUALS — the full-bleed pet-type bento. */}
       <HomeShopBento />

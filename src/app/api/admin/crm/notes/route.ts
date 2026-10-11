@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
 
 const VALID_NOTE_TYPES = new Set(["internal","customer_visible","appointment","pet_handling","system"]);
 function toIso(v: any): string | null { if (!v) return null; const d = new Date(v); return isNaN(d.getTime()) ? String(v) : d.toISOString(); }
 
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi(); if (gate) return gate;
+  const gate = await requireModuleApi("customers", "read"); if (gate) return gate;
   const { searchParams } = new URL(req.url);
   const customerId = searchParams.get("customerId") || "";
   if (!customerId) return NextResponse.json({ error: "customerId required" }, { status: 400 });
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi(); if (gate) return gate;
+  const gate = await requireModuleApi("customers", "write"); if (gate) return gate;
   let body: any; try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
   const customerId = String(body.customerId || ""); if (!customerId) return NextResponse.json({ error: "customerId required" }, { status: 400 });
   const noteBody = String(body.body || ""); if (!noteBody) return NextResponse.json({ error: "body required" }, { status: 400 });

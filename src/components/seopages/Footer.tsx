@@ -269,17 +269,16 @@ export function SiteFooter() {
           <div className="px-6">
             <h3 className="text-sm font-bold tracking-[0.18em] text-gold-deep">CORPORATE</h3>
             <div className="mt-4 space-y-3">
-              <Link href="/careers" className="block text-base text-on-dark-muted hover:text-gold-deep">Careers</Link>
               <Expandable label="About Us" href="/about" subItems={[
                 { label: "Code of Ethics", href: "/about#code-of-ethics" },
               ]} />
               <Expandable label="Sellers" href="/seller" subItems={[
                 { label: "Seller Program", href: "/seller" },
               ]} />
-              <Link href="/shop/collections/gift-cards" className="block text-base text-on-dark-muted hover:text-gold-deep">Gift Cards</Link>
+              <Link href="/gift-cards" className="block text-base text-on-dark-muted hover:text-gold-deep">Gift Cards</Link>
               <Link href="/pricing" className="block text-base text-on-dark-muted hover:text-gold-deep">Coupons and Promos</Link>
               <Link href="/contact" className="block text-base text-on-dark-muted hover:text-gold-deep">Investors</Link>
-              <Link href="/sustainability" className="block text-base text-on-dark-muted hover:text-gold-deep">Sustainability</Link>
+              <Link href="/policies/sustainability" className="block text-base text-on-dark-muted hover:text-gold-deep">Sustainability</Link>
               <Link href="/contact" className="block text-base text-on-dark-muted hover:text-gold-deep">Advertise with Us</Link>
             </div>
           </div>

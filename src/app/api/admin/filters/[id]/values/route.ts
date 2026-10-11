@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { revalidateShop } from "@/lib/admin/revalidate-shop"
 import { repo, supabaseReady } from "@/lib/repo"
 
@@ -20,7 +20,7 @@ function slugify(s: string): string {
 }
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "write")
   if (gate) return gate
 
   const { id: filterId } = await ctx.params

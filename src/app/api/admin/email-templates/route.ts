@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { EMAIL_TEMPLATES, TEMPLATE_GROUPS } from "@/lib/email/templates"
 import { sendTemplateTest } from "@/lib/email"
 import { SITE_URL } from "@/lib/site-url"
@@ -30,7 +30,7 @@ function toPreviewHtml(html: string): string {
 }
 
 export async function GET() {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("communications", "read")
   if (gate) return gate
 
   return NextResponse.json({
@@ -52,7 +52,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("communications", "write")
   if (gate) return gate
 
   try {

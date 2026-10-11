@@ -17,7 +17,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { TENANT_ID } from "@/lib/crm/enterprise";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
@@ -84,7 +84,7 @@ async function apptEmailContext(appointmentId: string): Promise<ApptEmailContext
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("appointments", "write");
   if (gate) return gate;
 
   let action = "";

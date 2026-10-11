@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { updatePromo, type PromoInput } from "@/lib/promos"
 
 // ============================================================================
@@ -34,7 +34,7 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "write")
   if (gate) return gate
 
   const { id } = await params

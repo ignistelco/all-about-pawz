@@ -6,6 +6,7 @@ import { pgQuery } from "@/lib/pg"
 import { getCatalogProductById, type CatalogProduct } from "@/lib/enterprise/catalog"
 import { sendOrderPlacedAlert } from "@/lib/email"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
+import { hasFreeShipping } from "@/lib/shipping-club"
 
 // POST /api/shop/checkout
 // Body: { items: [{productId, quantity}], deliveryMethod: "ship"|"pickup",
@@ -125,7 +126,9 @@ export async function POST(req: NextRequest) {
                     WHERE mm.catalog_item_id = ci.id
                     ORDER BY mm.is_primary DESC, mm.sort_order ASC NULLS LAST
                     LIMIT 1) AS image,
-                  COALESCE(cp.price, es.unit_price) AS price
+                  COALESCE(cp.price, es.unit_price) AS price,
+                  COALESCE(cp.shipping_cost, 0) AS ship,
+                  COALESCE((ep.metadata->>'autoship_eligible')::bool, false) AS consumable
              FROM erp_products ep
              JOIN erp_product_skus es ON es.product_id = ep.id AND es.is_active = true
              JOIN commerce_catalog_items ci ON ci.sku_id = es.id
@@ -145,7 +148,9 @@ export async function POST(req: NextRequest) {
                     WHERE mm.catalog_item_id = ci.id
                     ORDER BY mm.is_primary DESC, mm.sort_order ASC NULLS LAST
                     LIMIT 1) AS image,
-                  COALESCE(cp.price, es.unit_price) AS price
+                  COALESCE(cp.price, es.unit_price) AS price,
+                  COALESCE(cp.shipping_cost, 0) AS ship,
+                  COALESCE((SELECT (epx.metadata->>'autoship_eligible')::bool FROM erp_products epx WHERE epx.id = es.product_id), false) AS consumable
              FROM commerce_catalog_items ci
              JOIN erp_product_skus es ON es.id = ci.sku_id AND es.is_active = true
              LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
@@ -163,6 +168,8 @@ export async function POST(req: NextRequest) {
     const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = []
     const orderItems: { productId: string; name: string; quantity: number; unitPrice: string }[] = []
     let subtotalCents = 0
+    // Free Shipping Club / Bath Club members get the baked-in shipping credited back per unit.
+    const freeShipping = await hasFreeShipping(user.email).catch(() => false)
 
     for (const it of items) {
       const pid = String(it.productId || it.id || "")
@@ -178,6 +185,8 @@ export async function POST(req: NextRequest) {
         name = String(feed.name ?? "")
         const fp = Number(feed.price)
         cents = Number.isFinite(fp) && fp > 0 ? Math.round(fp * 100) : null
+        const shipCents = Math.round(Number(feed.ship || 0) * 100)
+        if (freeShipping && feed.consumable === true && cents != null && shipCents > 0) cents = Math.max(50, cents - shipCents)
         stripePriceId = null
         image = (feed.image as string) || null
       } else {

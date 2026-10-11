@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
 import pg from "pg";
 
@@ -89,7 +89,7 @@ function toUiInvoice(r: any, items: any[]) {
 }
 
 export async function GET() {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("invoices", "read");
   if (gate) return gate;
 
   const cs = POOLER();
@@ -176,7 +176,7 @@ function normalizeCreate(body: any): { ok: true; value: NormalizedCreate } | { o
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("invoices", "write");
   if (gate) return gate;
 
   let body: any;

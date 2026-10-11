@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { flattenTaxonomyDb } from "@/lib/shop/taxonomy-db"
+import { allPublishedTaxonomyPaths } from "@/lib/shop/taxonomy-db"
 import { CategoryView, categoryMetadata, type CategoryPageProps } from "../category-view"
 
 // Pre-built (ISR) category pages served from the CDN. Requests carrying a
@@ -9,9 +9,9 @@ export const revalidate = 300
 export const dynamicParams = true
 
 export async function generateStaticParams() {
-  const nodes = await flattenTaxonomyDb()
-  return nodes
-    .map((n) => n.path.replace(/^\/shop\//, "").split("/"))
+  const paths = await allPublishedTaxonomyPaths()
+  return paths
+    .map((p) => p.replace(/^\/shop\//, "").split("/"))
     .filter((slug) => slug.length > 0 && slug[0])
     .map((slug) => ({ slug }))
 }

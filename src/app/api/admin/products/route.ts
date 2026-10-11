@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { revalidateShop } from "@/lib/admin/revalidate-shop"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
 import {
@@ -42,7 +42,7 @@ function slugify(s: string): string {
 }
 
 export async function GET(_req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "read")
   if (gate) return gate
 
   // listCatalogProducts returns the unified CatalogProduct shape (joined
@@ -65,7 +65,7 @@ export async function GET(_req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "write")
   if (gate) return gate
 
   // --- Image-upload branch (?upload=image) -------------------------------

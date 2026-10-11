@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
 
 function toIso(v: any): string | null { if (!v) return null; const d = new Date(v); return isNaN(d.getTime()) ? String(v) : d.toISOString(); }
 
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi(); if (gate) return gate;
+  const gate = await requireModuleApi("customers", "read"); if (gate) return gate;
   const { searchParams } = new URL(req.url);
   const customerId = searchParams.get("customerId") || "";
   const petId = searchParams.get("petId") || "";

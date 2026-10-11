@@ -1,2 +1,2 @@
-import { OnboardingFlow } from '@/components/onboarding/OnboardingFlow';
-export default function Page(){return <OnboardingFlow initialStep={1}/>}
+import { EnrollingSoon } from '@/components/learn/enrolling-soon';
+export default function Page(){return <EnrollingSoon/>}

@@ -10,6 +10,7 @@ import { SHOP_ANIMALS, SHOP_NAV_TAXONOMY, departmentPath, subcategoryPath, type 
 // ShopFlyout — full-screen category menu with image-led department cards.
 // ---------------------------------------------------------------------------
 
+import { animalImage, categoryImage, departmentImage } from "@/lib/shop/category-images"
 const ANIMALS = SHOP_ANIMALS
 const DEPARTMENT_IMAGES: Record<string, string> = {
   "cat/beds-bedding": "cat-beds-bedding",
@@ -152,20 +153,25 @@ export function ShopFlyout({ onClose }: { onClose: () => void }) {
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {tiles.map((tile) => {
                   const imageName = DEPARTMENT_IMAGES[tile.imageKey]
+                  const tileImage =
+                    departmentImage(animal.slug, tile.name) ||
+                    (imageName ? `/Shop/departments/${imageName}.jpeg` : null) ||
+                    categoryImage(tile.key) ||
+                    animalImage(animal.slug)
                   const expanded = expandedDepartment === tile.key
                   return (
                     <article key={tile.key} className="min-w-0 border border-stone-200 bg-white transition-colors hover:border-orange-600">
                       <Link href={tile.href} onClick={onClose} className="relative block aspect-[16/9] overflow-hidden bg-stone-100">
-                        {imageName && (
+                        {tileImage && (
                           <Image
-                            src={`/Shop/departments/${imageName}.jpeg`}
+                            src={tileImage}
                             alt={tile.name}
                             fill
                             sizes="(min-width: 1280px) 24vw, (min-width: 1024px) 32vw, 48vw"
                             className="object-cover transition-transform duration-300 hover:scale-[1.03]"
                           />
                         )}
-                        {!imageName && <span className="absolute inset-0 flex items-center justify-center text-[11px] font-bold uppercase tracking-[0.16em] text-stone-400">Category</span>}
+                        {!tileImage && <span className="absolute inset-0 flex items-center justify-center text-[11px] font-bold uppercase tracking-[0.16em] text-stone-400">Category</span>}
                       </Link>
                       <Link href={tile.href} onClick={onClose} className="flex min-h-12 items-center px-3 text-[16px] font-semibold leading-snug text-neutral-900 underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline">
                         {tile.name}

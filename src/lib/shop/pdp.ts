@@ -17,7 +17,9 @@
 
 import type { PdpData, MiniRec, PdpReview } from "@/lib/shop/taxonomy-db"
 import { getTaxPdpData } from "@/lib/shop/taxonomy-db"
-import { getCatalogProductBySlug } from "@/lib/enterprise/catalog"
+import { getCatalogProductBySlug, queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
+import { pgQuery } from "@/lib/pg"
+import { subtreeNodeIds } from "@/lib/shop/taxonomy-db"
 import { repo } from "@/lib/repo"
 import { cached } from "@/lib/cache"
 
@@ -79,6 +81,108 @@ async function loadPdpDataUncached(slug: string): Promise<PdpData | null> {
   return null
 }
 
+
+const toMini = (i: EntGridItem): MiniRec => ({
+  id: i.id, slug: i.slug, name: i.name, brand: i.brand, image: i.image,
+  shortDescription: i.shortDescription, priceCents: i.priceCents,
+  isBestseller: i.isBestseller, isOnSale: i.isOnSale, isNew: i.isNew,
+})
+
+type Scores = { trending: Map<string, number>; best: Map<string, number>; coViewed: Map<string, number>; coBought: Map<string, number> }
+
+/** Real shopper behaviour from the first-party analytics_events log (last 60 days). Empty maps until traffic exists. */
+async function behaviorScores(selfId: string): Promise<Scores> {
+  const out: Scores = { trending: new Map(), best: new Map(), coViewed: new Map(), coBought: new Map() }
+  const rows = await pgQuery<{ kind: string; item: string; n: string }>(
+    `WITH ev AS (
+       SELECT e.event_name, e.session_id, e.created_at, it->>'item_id' AS item
+       FROM analytics_events e, jsonb_array_elements(CASE WHEN jsonb_typeof(e.event_data->'items') = 'array' THEN e.event_data->'items' ELSE '[]'::jsonb END) it
+       WHERE e.created_at > now() - interval '60 days'
+         AND e.event_name IN ('view_item','add_to_cart','purchase') AND it->>'item_id' IS NOT NULL)
+     SELECT 'trending' AS kind, item, count(*)::text AS n FROM ev
+       WHERE event_name IN ('view_item','add_to_cart') AND created_at > now() - interval '14 days' GROUP BY item
+     UNION ALL
+     SELECT 'best', item, sum(CASE event_name WHEN 'purchase' THEN 5 WHEN 'add_to_cart' THEN 2 ELSE 0 END)::text FROM ev GROUP BY item
+     UNION ALL
+     SELECT 'coViewed', b.item, count(DISTINCT b.session_id)::text FROM ev a JOIN ev b ON a.session_id = b.session_id AND a.session_id <> ''
+       WHERE a.item = $1 AND b.item <> $1 AND a.event_name = 'view_item' AND b.event_name = 'view_item' GROUP BY b.item
+     UNION ALL
+     SELECT 'coBought', b.item, count(DISTINCT b.session_id)::text FROM ev a JOIN ev b ON a.session_id = b.session_id AND a.session_id <> ''
+       WHERE a.item = $1 AND b.item <> $1 AND a.event_name IN ('add_to_cart','purchase') AND b.event_name IN ('add_to_cart','purchase') GROUP BY b.item`,
+    [selfId],
+  ).catch(() => [])
+  for (const r of rows) {
+    const n = Number(r.n)
+    if (n > 0) out[r.kind as keyof Scores].set(r.item, n)
+  }
+  return out
+}
+
+/** Highest behaviour score first; items without data keep their original order after the scored ones. */
+const byScore = (pool: EntGridItem[], m: Map<string, number>) =>
+  m.size ? pool.slice().sort((a, b) => (m.get(b.id) ?? 0) - (m.get(a.id) ?? 0)) : pool
+
+/** Breadcrumb, pet kind and the five merchandising rails for an enterprise product. */
+async function enterpriseMerch(selfId: string, nodeIds: string[], brand: string | null) {
+  const empty = { breadcrumb: [{ name: "Shop", path: "/shop" }], petKind: null as string | null, alsoBought: [] as MiniRec[], alsoViewed: [] as MiniRec[], bestSellersForPet: [] as MiniRec[], trending: [] as MiniRec[], mayLike: [] as MiniRec[] }
+  if (!nodeIds[0]) return empty
+  try {
+    const chain = await pgQuery<{ id: string; name: string; slug: string; d: number }>(
+      `WITH RECURSIVE a AS (
+         SELECT id, parent_id, name, slug, 0 AS d FROM taxonomy_nodes WHERE id = $1
+         UNION ALL SELECT n.id, n.parent_id, n.name, n.slug, a.d + 1 FROM taxonomy_nodes n JOIN a ON n.id = a.parent_id)
+       SELECT id, name, slug, d FROM a ORDER BY d DESC`,
+      [nodeIds[0]],
+    )
+    if (!chain.length) return empty
+    const crumbs: PdpData["breadcrumb"] = [{ name: "Shop", path: "/shop" }]
+    const slugs: string[] = []
+    let last = ""
+    for (const n of chain) {
+      if (n.name === last) continue
+      last = n.name
+      slugs.push(n.slug)
+      crumbs.push({ name: n.name, path: `/shop/${slugs.join("/")}` })
+    }
+    const root = chain[0]
+    const petKind = root.name.replace(/\s+supplies$/i, "")
+    const animalScope = await subtreeNodeIds(root.id)
+    const [near, wide] = await Promise.all([
+      queryEnterpriseTaxProducts({ nodeIds: nodeIds.slice(0, 1), perPage: 24 }),
+      queryEnterpriseTaxProducts({ nodeIds: animalScope, perPage: 36 }),
+    ])
+    const scores = await behaviorScores(selfId)
+    const used = new Set<string>([selfId])
+    const take = (pool: EntGridItem[], n: number, pred?: (i: EntGridItem) => boolean) => {
+      const out: MiniRec[] = []
+      for (const i of pool) {
+        if (out.length >= n) break
+        if (used.has(i.id) || !i.image || (pred && !pred(i))) continue
+        used.add(i.id)
+        out.push(toMini(i))
+      }
+      return out
+    }
+    const sameBrand = (i: EntGridItem) => !!brand && i.brand === brand
+    const pool = [...near.items, ...wide.items]
+    const alsoBought = take(byScore(pool, scores.coBought).filter((i) => scores.coBought.has(i.id)), 6)
+      .concat(take(near.items, 6, sameBrand), take(near.items, 6))
+    const bestSellersForPet = take(byScore(wide.items, scores.best).filter((i) => scores.best.has(i.id)), 6)
+      .concat(take(wide.items.filter((i) => i.isBestseller || i.isSalonFavorite), 6), take(wide.items, 6))
+    return {
+      breadcrumb: crumbs,
+      petKind,
+      alsoBought: alsoBought.slice(0, 6),
+      mayLike: take(near.items, 6).concat(take(wide.items, 6)).slice(0, 6),
+      bestSellersForPet: bestSellersForPet.slice(0, 6),
+      trending: take(byScore(wide.items, scores.trending).filter((i) => scores.trending.has(i.id)), 6).concat(take(wide.items.slice().reverse(), 6)).slice(0, 6),
+      alsoViewed: take(byScore(pool, scores.coViewed).filter((i) => scores.coViewed.has(i.id)), 6).concat(take(wide.items, 6)).slice(0, 6),
+    }
+  } catch {
+    return empty
+  }
+}
+
 async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getCatalogProductBySlug>>>, slug: string): Promise<PdpData> {
   const [allReviews] = await Promise.all([repo.list("product_reviews")])
   const reviews: PdpReview[] = (allReviews as Record<string, unknown>[])
@@ -96,8 +200,9 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
     }))
   const avg = reviews.length > 0 ? reviews.reduce((s, r) => s + r.rating, 0) / reviews.length : null
 
-  const alsoBought = ((legacy as unknown as { alsoBought?: MiniRec[] }).alsoBought ?? []) as MiniRec[]
-  const alsoViewed = ((legacy as unknown as { alsoViewed?: MiniRec[] }).alsoViewed ?? []) as MiniRec[]
+  const merch = await enterpriseMerch(String(legacy.id), legacy.taxonomyNodeIds ?? [], legacy.brand ?? null)
+  const alsoBought = merch.alsoBought
+  const alsoViewed = merch.alsoViewed
 
   return {
     id: String(legacy.id),
@@ -126,15 +231,16 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
     ratingCount: reviews.length,
     reviews,
     media: (legacy.media ?? []).map((m) => ({ url: String(m.url), alt: (m as { altText?: string | null }).altText ?? null })),
-    breadcrumb: [{ name: "Shop", path: "/shop" }],
-    petKind: null,
+    breadcrumb: merch.breadcrumb,
+    petKind: merch.petKind,
     ownVariants: [],
     siblingOptions: [],
     frequentlyBoughtTogether: alsoBought.filter((m) => m.priceCents != null).slice(0, 2),
     alsoBought: alsoBought.slice(0, 6),
     alsoViewed: alsoViewed.slice(0, 6),
-    bestSellersForPet: [],
-    trending: [],
+    bestSellersForPet: merch.bestSellersForPet,
+    trending: merch.trending,
+    mayLike: merch.mayLike,
     articles: [],
     qa: composeLegacyQa({
       name: legacy.name,

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import {
   listPromos, createPromo, redemptionStats,
   type PromoInput, type PromoType,
@@ -44,7 +44,7 @@ function toStrArray(v: any): string[] | undefined {
 }
 
 export async function GET() {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "read")
   if (gate) return gate
 
   try {
@@ -56,7 +56,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "write")
   if (gate) return gate
 
   let body: Record<string, any>

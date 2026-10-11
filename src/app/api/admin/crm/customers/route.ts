@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { handleCrmList, handleCrmCreate } from "@/lib/crm/handlers";
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { NextResponse } from "next/server";
 import { platformAudit } from "@/lib/crm/enterprise";
 
@@ -39,7 +39,7 @@ function toUiCustomer(row: any, pets: any[] = [], tags: string[] = []) {
 }
 
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("customers", "read");
   if (gate) return gate;
   const { searchParams } = new URL(req.url);
   const search = (searchParams.get("search") || "").trim();
@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("customers", "write");
   if (gate) return gate;
   let body: any;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }

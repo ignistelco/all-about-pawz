@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
 export async function GET(req: NextRequest) {
-  const g = await requireAdminApi(); if (g) return g;
+  const g = await requireModuleApi("customers", "read"); if (g) return g;
   return withPg(async (c) => {
     const r = await c.query("SELECT id::text, customer_id::text, pet_id::text, service_id::text, priority, status, notes, requested_start_at, created_at FROM public.crm_waitlist WHERE tenant_id = $1 ORDER BY priority DESC, created_at ASC", [TENANT_ID()]);
     return NextResponse.json({ waitlist: r.rows, total: r.rows.length });
   }).then((r) => r ?? NextResponse.json({ error: "DB unavailable" }, { status: 503 })).catch((e) => NextResponse.json({ error: e?.message }, { status: 500 }));
 }
 export async function POST(req: NextRequest) {
-  const g = await requireAdminApi(); if (g) return g;
+  const g = await requireModuleApi("customers", "write"); if (g) return g;
   let body: any; try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
   return withPg(async (c) => {
     await c.query("BEGIN");

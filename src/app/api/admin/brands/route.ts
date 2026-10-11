@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { revalidateShop } from "@/lib/admin/revalidate-shop"
 import { repo, supabaseConfig, supabaseReady } from "@/lib/repo"
 
@@ -51,14 +51,14 @@ async function uploadLogo(file: File): Promise<string | null> {
 }
 
 export async function GET(_req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "read")
   if (gate) return gate
   const brands = await repo.list("commerce_brands")
   return NextResponse.json({ brands })
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "write")
   if (gate) return gate
 
   if (!supabaseReady) {

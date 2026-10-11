@@ -1,6 +1,4 @@
-"use client";
-import Classroom from "@/components/classroom";
-import "@/app/learn/classroom.css";
+import { EnrollingSoon } from "@/components/learn/enrolling-soon";
 export default function ClassroomPage() {
-  return <Classroom />;
+  return <EnrollingSoon />;
 }

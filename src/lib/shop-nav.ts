@@ -16,12 +16,14 @@
 export type ShopNavSubcategory = {
   slug: string
   name: string
+  productCount?: number
   children?: ShopNavSubcategory[]
 }
 
 export type ShopNavDepartment = {
   slug: string
   name: string
+  productCount?: number
   subcategories: ShopNavSubcategory[]
 }
 
@@ -56,7 +58,6 @@ export const SHOP_NAV_TAXONOMY: ShopNavAnimal[] = [
           { slug: "bolster-cat-beds", name: "Bolster Cat Beds" },
           { slug: "cat-blankets-throws", name: "Cat Blankets & Throws" },
           { slug: "cat-cave-beds-hideaways", name: "Cat Cave Beds & Hideaways" },
-          { slug: "designer-cat-beds", name: "Designer Cat Beds" },
           { slug: "heated-cat-beds", name: "Heated Cat Beds" },
           { slug: "pillow-cat-beds", name: "Pillow Cat Beds" },
         ],
@@ -88,12 +89,6 @@ export const SHOP_NAV_TAXONOMY: ShopNavAnimal[] = [
         slug: "clothing-accessories",
         name: "Cat Clothing & Accessories",
         subcategories: [
-          { slug: "cat-collars-leashes-harnesses", name: "Cat Collars, Leashes & Harnesses", children: [
-            { slug: "cat-collar-charms-accessories", name: "Cat Collar Charms & Accessories" },
-            { slug: "cat-harnesses", name: "Cat Harnesses" },
-            { slug: "cat-id-tags", name: "Cat ID Tags" },
-            { slug: "cat-leashes", name: "Cat Leashes" },
-          ]},
         ],
       },
       {
@@ -102,10 +97,6 @@ export const SHOP_NAV_TAXONOMY: ShopNavAnimal[] = [
         subcategories: [
           { slug: "cat-broths-toppers", name: "Cat Broths & Toppers" },
           { slug: "fresh-frozen-freeze-dried-cat-food", name: "Fresh, Frozen, & Freeze-Dried Cat Food" },
-          { slug: "highest-quality-cat-food", name: "Highest Quality Cat Food" },
-          { slug: "shop-cat-food-by-dietary-preference", name: "Shop Cat Food By Dietary Preference" },
-          { slug: "shop-cat-food-by-health-condition", name: "Shop Cat Food By Health Condition" },
-          { slug: "shop-cat-food-by-life-stage", name: "Shop Cat Food By Life Stage" },
           { slug: "veterinary-diet-cat-food", name: "Veterinary Diet Cat Food" },
           { slug: "wet-cat-food", name: "Wet Cat Food" },
         ],
@@ -149,7 +140,6 @@ export const SHOP_NAV_TAXONOMY: ShopNavAnimal[] = [
         slug: "litter-litter-boxes-accessories",
         name: "Cat Litter, Litter Boxes & Accessories",
         subcategories: [
-          { slug: "litter-boxes-accessories", name: "Cat Litter Boxes & Accessories" },
           { slug: "cat-litter", name: "Cat Litter" },
         ],
       },
@@ -183,12 +173,8 @@ export const SHOP_NAV_TAXONOMY: ShopNavAnimal[] = [
           { slug: "cat-dental-treats-chews", name: "Cat Dental Treats & Chews" },
           { slug: "catnip-cat-grass", name: "Catnip & Cat Grass" },
           { slug: "crunchy-cat-treats", name: "Crunchy Cat Treats" },
-          { slug: "kitten-treats", name: "Kitten Treats" },
-          { slug: "natural-cat-treats", name: "Natural Cat Treats" },
-          { slug: "prescription-cat-treats", name: "Prescription Cat Treats" },
           { slug: "puree-lickable-cat-treats", name: "Puree & Lickable Cat Treats" },
           { slug: "soft-chewy-cat-treats", name: "Soft & Chewy Cat Treats" },
-          { slug: "weight-management-cat-treats", name: "Weight Management Cat Treats" },
         ],
       },
       {
@@ -230,7 +216,6 @@ export const SHOP_NAV_TAXONOMY: ShopNavAnimal[] = [
           { slug: "cooling-dog-beds-pads", name: "Cooling Dog Beds & Pads" },
           { slug: "covered-dog-beds", name: "Covered Dog Beds" },
           { slug: "customizable-dog-beds", name: "Customizable Dog Beds" },
-          { slug: "dog-bed-pet-size", name: "Dog Bed Pet Size" },
           { slug: "dog-couches-sofa-beds", name: "Dog Couches & Sofa Beds" },
           { slug: "dog-crate-mats-pads", name: "Dog Crate Mats & Pads" },
           { slug: "elevated-dog-beds-raised-cots", name: "Elevated Dog Beds & Raised Cots" },
@@ -293,11 +278,6 @@ export const SHOP_NAV_TAXONOMY: ShopNavAnimal[] = [
           { slug: "dog-food-toppers", name: "Dog Food Toppers" },
           { slug: "dry-dog-food-kibble", name: "Dry Dog Food & Kibble" },
           { slug: "fresh-frozen-freeze-dried-dog-food", name: "Fresh, Frozen, & Freeze Dried Dog Food" },
-          { slug: "highest-quality-dog-food", name: "Highest Quality Dog Food" },
-          { slug: "shop-dog-food-by-breed-size", name: "Shop Dog Food By Breed Size" },
-          { slug: "shop-dog-food-by-dietary-preference", name: "Shop Dog Food By Dietary Preference" },
-          { slug: "shop-dog-food-by-health-condition", name: "Shop Dog Food By Health Condition" },
-          { slug: "shop-dog-food-by-life-stage", name: "Shop Dog Food By Life Stage" },
           { slug: "wet-dog-food", name: "Wet Dog Food" },
         ],
       },
@@ -319,7 +299,6 @@ export const SHOP_NAV_TAXONOMY: ShopNavAnimal[] = [
           { slug: "dog-allergy-medicine-itch-relief", name: "Dog Allergy Medicine & Itch Relief" },
           { slug: "dog-calming-aids-and-supplements", name: "Dog Calming Aids and Supplements" },
           { slug: "dog-dental-care", name: "Dog Dental Care" },
-          { slug: "dog-dewormers-worm-medicine", name: "Dog Dewormers & Worm Medicine" },
           { slug: "dog-ear-eye-care", name: "Dog Ear & Eye Care" },
           { slug: "dog-first-aid-recovery", name: "Dog First Aid & Recovery" },
           { slug: "dog-pill-capsules", name: "Dog Pill Capsules" },
@@ -367,11 +346,7 @@ export const SHOP_NAV_TAXONOMY: ShopNavAnimal[] = [
           { slug: "dog-bones-chews", name: "Dog Bones & Chews" },
           { slug: "dog-training-treats", name: "Dog Training Treats" },
           { slug: "freeze-dried-dog-treats", name: "Freeze-Dried Dog Treats" },
-          { slug: "grain-free-dog-treats", name: "Grain Free Dog Treats" },
           { slug: "jerky-dog-treats", name: "Jerky Dog Treats" },
-          { slug: "prescription-dog-treats", name: "Prescription Dog Treats" },
-          { slug: "puppy-treats", name: "Puppy Treats" },
-          { slug: "soft-chewy-dog-treats", name: "Soft & Chewy Dog Treats" },
         ],
       },
       {
@@ -379,9 +354,7 @@ export const SHOP_NAV_TAXONOMY: ShopNavAnimal[] = [
         name: "Flea & Tick Solutions for Dogs",
         subcategories: [
           { slug: "dog-flea-tick-combs", name: "Dog Flea & Tick Combs" },
-          { slug: "dog-flea-sprays-for-houses-yards", name: "Dog Flea Sprays for Houses & Yards" },
           { slug: "flea-tick-prevention-collars-for-dogs", name: "Flea & Tick Prevention Collars for Dogs" },
-          { slug: "flea-tick-treatment-sprays-for-dogs", name: "Flea & Tick Treatment Sprays for Dogs" },
           { slug: "flea-bombs-foggers-for-dogs", name: "Flea Bombs & Foggers for Dogs" },
           { slug: "topical-flea-tick-treatment-for-dogs", name: "Topical Flea & Tick Treatment" },
         ],

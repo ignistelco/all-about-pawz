@@ -25,8 +25,9 @@ import {
   type MerchKey,
 } from "@/lib/shop/catalog"
 import { resolveTaxPath } from "@/lib/shop/taxonomy-db"
+import { canonicalGroups } from "@/lib/shop/nav-groups"
 import { SalonFavoritesCollection } from "@/components/site/shop/salon-favorites-collection"
-import { departmentPath, subcategoryPath, SHOP_NAV_TAXONOMY, type ShopNavAnimal } from "@/lib/shop-nav"
+import { SHOP_NAV_TAXONOMY, type ShopNavAnimal } from "@/lib/shop-nav"
 import { SITE_URL } from "@/lib/site-url"
 import { findSeoCopy } from "@/lib/shop/seo-copy"
 
@@ -58,11 +59,12 @@ export async function categoryMetadata({ params }: PageProps): Promise<Metadata>
   // ---- LIVE taxonomy resolution (Supabase taxonomy_nodes — every animal,
   // department and subcategory in the feed tree) ----
   const resolved = await resolveTaxPath(slug || [])
+  const requestedPath = `/shop/${(slug || []).join("/")}`
   if (resolved) {
-    if (resolved.notFound) return { title: "Shop — All About Pawz" }
+    if (resolved.notFound || (segmentsRedirect(resolved, slug || []))) return { title: "Page not found | All About Pawz" }
     if (!resolved.group) {
       const a = resolved.animal
-      const path = `/shop/${a.slug}`
+      const path = requestedPath
       const seo = findSeoCopy(path)
       return {
         title: seo?.title || `${a.name} in Memphis, TN | All About Pawz`,
@@ -72,7 +74,7 @@ export async function categoryMetadata({ params }: PageProps): Promise<Metadata>
     }
     if (!resolved.sub) {
       const animalName = resolved.animal.name.replace(" Supplies", "")
-      const path = departmentPath(resolved.animal.slug, resolved.group.slug)
+      const path = requestedPath
       const seo = findSeoCopy(path)
       return {
         title: seo?.title || `${resolved.group.name} for ${animalName}s in Memphis, TN | All About Pawz`,
@@ -80,7 +82,7 @@ export async function categoryMetadata({ params }: PageProps): Promise<Metadata>
         alternates: { canonical: `${SITE_URL}${path}` },
       }
     }
-    const path = subcategoryPath(resolved.animal.slug, resolved.group.slug, resolved.sub.slug)
+    const path = requestedPath
     const seo = findSeoCopy(path)
     return {
       title: seo?.title || `${resolved.sub.name} | All About Pawz – Memphis`,
@@ -119,6 +121,12 @@ export async function categoryMetadata({ params }: PageProps): Promise<Metadata>
     // Filter/sort query variants consolidate onto the canonical category URL.
     alternates: { canonical: `${SITE_URL}${resolvedLegacy.node.path}` },
   }
+}
+
+// A taxonomy hit reached through an alias (canonicalPath) is only valid when
+// the requested URL is one of the owner's spec-tree URLs; renamed/old slugs 404.
+function segmentsRedirect(resolved: { canonicalPath: string | null }, segments: string[]) {
+  return !!resolved.canonicalPath && !staticShopFallback(segments)
 }
 
 function merchKey(seg: string | undefined): MerchKey | null {
@@ -173,6 +181,9 @@ export async function CategoryView({ params, searchParams }: PageProps) {
 
   if (segments.length === 0) notFound()
 
+  // The old /shop/category/... URL shape is retired — it 404s.
+  if (segments[0] === "category") notFound()
+
   // ---- LIVE taxonomy resolution (Supabase taxonomy_nodes) ----
   // Every animal landing, department and subcategory in the feed tree —
   // fish/bird/reptile/small-animal (the 12/9/13/16 spec subcategories),
@@ -182,7 +193,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
   const resolved = await resolveTaxPath(segments)
   if (resolved) {
     if (resolved.notFound) notFound()
-    if (resolved.canonicalPath) permanentRedirect(resolved.canonicalPath)
+    if (segmentsRedirect(resolved, segments)) notFound()
     // Adapt the LIVE taxonomy animal (TaxAnimal — Supabase taxonomy_nodes with
     // `groups`) to the nav-tree shape (ShopNavAnimal — `departments` +
     // `tagline`) the three templates render from. Without this the animal /
@@ -191,9 +202,10 @@ export async function CategoryView({ params, searchParams }: PageProps) {
       slug: resolved.animal.slug,
       name: resolved.animal.name,
       tagline: `Shop ${resolved.animal.name} at All About Pawz Memphis`,
-      departments: resolved.animal.groups.map((g) => ({
+      departments: canonicalGroups(resolved.animal.groups).map((g) => ({
         slug: g.slug,
         name: g.name,
+        productCount: g.productCount,
         subcategories: g.subcategories,
       })),
     }

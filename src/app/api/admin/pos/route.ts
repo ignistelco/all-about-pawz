@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import {
   getPosCatalog,
   getPosPaymentMethods,
@@ -32,7 +32,7 @@ export const dynamic = "force-dynamic"
 // ============================================================================
 
 export async function GET(_req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("payments", "read")
   if (gate) return gate
 
   const [catalogData, paymentMethods, registers, todaySummary] = await Promise.all([
@@ -59,7 +59,7 @@ export async function GET(_req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("payments", "write")
   if (gate) return gate
 
   try {

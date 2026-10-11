@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { InventoryView } from '@/components/pawz/InventoryView';
+import { InventoryTabs } from '@/components/pawz/InventoryTabs';
 import ProductsPage from '@/app/(portals)/admin/products/page';
 import CategoriesPage from '@/app/(portals)/admin/categories/page';
 import BrandsPage from '@/app/(portals)/admin/brands/page';
@@ -64,7 +64,7 @@ export default function InventoryPage() {
 
       {/* Tab body */}
       <div className="flex-1 overflow-y-auto">
-        {tab === 'inventory' && <InventoryView />}
+        {tab === 'inventory' && <InventoryTabs />}
         {tab === 'products' && <ProductsPage />}
         {tab === 'categories' && <CategoriesPage />}
         {tab === 'brands' && <BrandsPage />}

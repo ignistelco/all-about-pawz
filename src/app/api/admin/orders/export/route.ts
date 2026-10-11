@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 
 export const runtime = "nodejs"
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic"
 // ============================================================================
 
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("payments", "read")
   if (gate) return gate
 
   const status = req.nextUrl.searchParams.get("status") || ""

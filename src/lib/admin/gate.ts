@@ -7,14 +7,13 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/pawz-auth"
 //
 // Access is granted when EITHER:
 //   1. the caller is signed in via Supabase Auth and passes isAdmin()
-//      (ADMIN_EMAILS restricts to specific addresses when set), or
+//      (admin status comes from Supabase), or
 //   2. the caller carries the server-signed portal session cookie
 //      (pawz_session, HMAC-SHA256 with the service-role key) resolving to
 //      an admin — this is the session a GOOGLE sign-in receives: the OAuth
 //      callback hosts its own cookie and never creates Supabase SSR
 //      cookies, so without this path every /api/admin/* call after Google
-//      sign-in returned 401. The same ADMIN_EMAILS restriction applies, and
-//      the HMAC verification is server-side (unforgeable without the key), or
+//      sign-in returned 401. The HMAC verification is server-side (unforgeable without the key), or
 //   3. ALLOW_OPEN_ADMIN_API=1 is set in the environment — a local
 //      development convenience flag (.env is gitignored, so it never
 //      reaches production).
@@ -24,11 +23,6 @@ async function isPortalAdmin(): Promise<boolean> {
     const payload = verifySessionToken(token)
     if (!payload) return false
     if (payload.role !== "admin" || payload.scope !== "admin") return false
-    const list = (process.env.ADMIN_EMAILS || "")
-      .split(",")
-      .map((e) => e.trim().toLowerCase())
-      .filter(Boolean)
-    if (list.length > 0 && !list.includes((payload.email || "").toLowerCase())) return false
     return true
   } catch {
     return false

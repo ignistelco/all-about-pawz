@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { repo } from "@/lib/repo"
 import {
   trackPackage,
@@ -26,7 +26,7 @@ function nowIso() {
 // ============================================================================
 
 export async function GET() {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("inventory", "read")
   if (gate) return gate
 
   try {
@@ -92,7 +92,7 @@ export async function GET() {
 // ============================================================================
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("inventory", "write")
   if (gate) return gate
 
   try {

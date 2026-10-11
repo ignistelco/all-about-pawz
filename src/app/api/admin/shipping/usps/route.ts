@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { repo } from "@/lib/repo"
 import { applyUspsTrackingToOrder } from "@/lib/shipping/usps"
 
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic"
 // ============================================================================
 // POST /api/admin/shipping/usps — single-order USPS tracking lookup.
 //   Body: { orderId, trackingNumber }
-//   Gated by requireAdminApi().
+//   Gated by requireModuleApi("inventory").
 //
 // Looks up the USPS tracking status for the given tracking number (live API
 // if USPS_USER_ID is set, otherwise a deterministic simulation for dev),
@@ -25,7 +25,7 @@ export const dynamic = "force-dynamic"
 // ============================================================================
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("inventory", "write")
   if (gate) return gate
 
   try {

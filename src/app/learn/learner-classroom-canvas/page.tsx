@@ -1,2 +1,2 @@
-import Classroom from '@/components/classroom';
-export default function Page(){return <Classroom/>}
+import { EnrollingSoon } from '@/components/learn/enrolling-soon';
+export default function Page(){return <EnrollingSoon/>}

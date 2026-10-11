@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
 export async function GET(req: NextRequest) {
-  const g = await requireAdminApi(); if (g) return g;
+  const g = await requireModuleApi("customers", "read"); if (g) return g;
   const { searchParams } = new URL(req.url);
   const customerId = searchParams.get("customerId") || "";
   return withPg(async (c) => {

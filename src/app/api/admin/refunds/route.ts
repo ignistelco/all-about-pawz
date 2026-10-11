@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
 
 // ============================================================================
@@ -9,7 +9,7 @@ import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
 // ============================================================================
 
 export async function GET() {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("refunds_disputes", "read");
   if (gate) return gate;
 
   const rows = await withPg(async (client) => {
@@ -73,7 +73,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi(); if (gate) return gate;
+  const gate = await requireModuleApi("refunds_disputes", "write"); if (gate) return gate;
 
   let body: any; try { body = await req.json(); } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });

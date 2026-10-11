@@ -4,8 +4,9 @@ import Link from "next/link"
 import { useState } from "react"
 import { Star, ShoppingBag } from "lucide-react"
 import { useCart } from "@/lib/wizard/cart-store"
+import { cleanText } from "@/lib/shop/clean-text"
 
-const NAVY = "#1c1917"
+const NAVY = "#002B5C"
 
 // ---------------------------------------------------------------------------
 // ProductCard — the ONE global card component per enterprise-page-spec.md §6.
@@ -29,6 +30,8 @@ type ProductData = {
   alt?: string | null
   badge?: string | null
   category?: string | null
+  /** Clean plain-text blurb, shown as a 2-line clamp so every card keeps the same height. */
+  shortDescription?: string | null
   isOnSale?: boolean
   isNew?: boolean
   isBestseller?: boolean
@@ -48,6 +51,10 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
     : product.isNew ? "NEW"
     : product.isBestseller ? "BEST SELLER"
     : null
+
+  // A blurb that only repeats the title adds nothing — hide it.
+  const rawBlurb = cleanText(product.shortDescription)
+  const blurb = rawBlurb && rawBlurb.toLowerCase().replace(/[^a-z0-9]/g, "") !== product.name.toLowerCase().replace(/[^a-z0-9]/g, "") ? rawBlurb : ""
 
   // Discount percentage
   const discountPct = product.compareAtPriceCents && product.priceCents
@@ -121,6 +128,13 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
         >
           {product.name}
         </Link>
+
+        {/* 4b. Short description */}
+        {blurb && (
+          <p className="mt-1.5 line-clamp-2 text-[13px] leading-[1.5] text-neutral-600">
+            {blurb}
+          </p>
+        )}
 
         {/* 5. Stars + count — empty state: unfilled stars */}
         <div className="mt-2 flex items-center gap-1.5">

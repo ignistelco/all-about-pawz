@@ -1,0 +1,51 @@
+import { NextResponse } from "next/server"
+import { cookies } from "next/headers"
+import { requireAdminApi } from "@/lib/admin/gate"
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/pawz-auth"
+import { getCurrentUser } from "@/lib/auth/server"
+import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+
+// Module permissions: the owner assigns these per employee in Admin → Staff
+// (platform_module_permissions). Admins always pass. An employee passes when
+// their crm_staff record carries a grant at or above the required level.
+// "owner" staff records are treated as full access.
+export type ModuleCode =
+  | "customers" | "appointments" | "communications" | "payments" | "invoices" | "deposits"
+  | "refunds_disputes" | "gift_cards_credits" | "inventory" | "products_services" | "purchasing"
+  | "reports" | "staff_groomer_management" | "administration"
+export type AccessLevel = "read" | "write" | "full"
+
+const RANK: Record<string, number> = { none: 0, read: 1, write: 2, full: 3 }
+
+export async function requireModuleApi(module: ModuleCode, level: AccessLevel): Promise<NextResponse | null> {
+  const admin = await requireAdminApi()
+  if (!admin) return null
+
+  try {
+    const payload = verifySessionToken((await cookies()).get(SESSION_COOKIE_NAME)?.value)
+    let email = payload?.email?.toLowerCase()
+    if (!email) email = (await getCurrentUser())?.email?.toLowerCase()
+    if (email) {
+      const granted = await withPg(async (c) => {
+        const { rows } = await c.query(
+          `SELECT s.role, p.access_level
+             FROM public.crm_staff s
+             LEFT JOIN public.platform_module_permissions p
+               ON p.staff_id = s.id AND p.module_code = $2
+            WHERE lower(s.email) = $1 AND s.is_active
+            ORDER BY (s.tenant_id = $3) DESC
+            LIMIT 1`,
+          [email, module, TENANT_ID()],
+        )
+        const r = rows[0]
+        if (!r) return false
+        if (r.role === "owner") return true
+        return (RANK[r.access_level || "none"] ?? 0) >= RANK[level]
+      })
+      if (granted) return null
+    }
+  } catch {
+    // fall through to the admin denial
+  }
+  return admin
+}

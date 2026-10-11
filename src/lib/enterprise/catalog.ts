@@ -368,6 +368,94 @@ export async function queryEnterpriseTaxProducts(opts: {
   })) ?? { items: [], total: 0, page, pages: 1 }
 }
 
+export type EntSearchResult = {
+  items: EntGridItem[]
+  total: number
+  page: number
+  pages: number
+  brands: { name: string; count: number }[]
+}
+
+/**
+ * Storefront search — calls the search_enterprise_products() RPC (name, brand
+ * and description, with trigram typo tolerance), then hydrates each hit with
+ * the same price / image / slug the category grid uses. Brand and price
+ * filters, sort and paging run over the ranked hits.
+ */
+export async function searchEnterpriseProducts(opts: {
+  q: string
+  page?: number
+  perPage?: number
+  sort?: string
+  brands?: string[]
+  minPrice?: number
+  maxPrice?: number
+}): Promise<EntSearchResult> {
+  const q = opts.q.trim().slice(0, 120)
+  const perPage = Math.max(1, Math.min(48, opts.perPage ?? 24))
+  const page = Math.max(1, opts.page ?? 1)
+  const empty: EntSearchResult = { items: [], total: 0, page, pages: 1, brands: [] }
+  if (q.length < 2) return empty
+
+  return (await withPg(async (client) => {
+    const hits = await client.query(
+      `SELECT catalog_item_id, rank FROM search_enterprise_products($1, 240, 0, $2::uuid)`,
+      [q, DEFAULT_TENANT()],
+    )
+    const ids: string[] = hits.rows.map((r: any) => String(r.catalog_item_id))
+    if (!ids.length) return empty
+
+    const { rows } = await client.query(
+      `SELECT ci.id, ci.metadata->>'slug' AS slug, ci.name, ci.brand, ci.short_description, ci.created_at,
+              COALESCE(cp.price, es.unit_price) AS price, cp.compare_at_price AS compare_at,
+              COALESCE((ev.attributes->>'in_stock')::bool, true) AS in_stock,
+              (SELECT m.url FROM commerce_product_media m WHERE m.catalog_item_id = ci.id
+                ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST LIMIT 1) AS image
+         FROM commerce_catalog_items ci
+         JOIN erp_product_skus es ON es.id = ci.sku_id
+         LEFT JOIN erp_product_variants ev ON ev.id = es.variant_id
+         LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
+           AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
+           AND (cp.valid_to IS NULL OR cp.valid_to >= now())
+        WHERE ci.id = ANY($1::uuid[]) AND COALESCE(ci.metadata->>'slug','') <> ''
+          AND COALESCE(cp.price, es.unit_price) > 0`,
+      [ids],
+    )
+    const byId = new Map(rows.map((r: any) => [String(r.id), r]))
+    const seen = new Set<string>()
+    let items: EntGridItem[] = []
+    for (const id of ids) {
+      const r: any = byId.get(id)
+      if (!r || seen.has(r.slug)) continue
+      seen.add(r.slug)
+      const priceCents = Math.round(Number(r.price) * 100)
+      const compareCents = r.compare_at != null ? Math.round(Number(r.compare_at) * 100) : null
+      items.push({
+        id: String(r.id), slug: String(r.slug), name: String(r.name || ""), brand: r.brand || null,
+        image: r.image || null, shortDescription: r.short_description || null, priceCents,
+        compareAtPriceCents: compareCents, isOnSale: compareCents != null && compareCents > priceCents,
+        isNew: false, isBestseller: false, isSalonFavorite: false, inStock: r.in_stock !== false,
+        createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
+      })
+    }
+
+    const brandCounts = new Map<string, number>()
+    for (const it of items) if (it.brand) brandCounts.set(it.brand, (brandCounts.get(it.brand) || 0) + 1)
+    const brands = [...brandCounts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 30)
+
+    if (opts.brands?.length) items = items.filter((i) => i.brand && opts.brands!.includes(i.brand))
+    if (opts.minPrice != null) items = items.filter((i) => i.priceCents >= opts.minPrice! * 100)
+    if (opts.maxPrice != null) items = items.filter((i) => i.priceCents <= opts.maxPrice! * 100)
+    if (opts.sort === "price-asc") items.sort((a, b) => a.priceCents - b.priceCents)
+    else if (opts.sort === "price-desc") items.sort((a, b) => b.priceCents - a.priceCents)
+
+    const total = items.length
+    const pages = Math.max(1, Math.ceil(total / perPage))
+    const cur = Math.min(page, pages)
+    return { items: items.slice((cur - 1) * perPage, cur * perPage), total, page: cur, pages, brands }
+  })) ?? empty
+}
+
 /** Facet source rows for the scoped set (brand / price / stock) — no pagination. */
 export async function queryEnterpriseFacetRows(nodeIds: string[]): Promise<
   { brand: string | null; priceCents: number; inStock: boolean }[]

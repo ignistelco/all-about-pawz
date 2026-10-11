@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
 
 function num(v: any): number { return Math.round((parseFloat(String(v ?? "0")) || 0) * 100) / 100; }
 
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi(); if (gate) return gate;
+  const gate = await requireModuleApi("payments", "read"); if (gate) return gate;
   const { searchParams } = new URL(req.url);
   const limit = Math.min(parseInt(searchParams.get("limit") || "200") || 200, 500);
   return withPg(async (client) => {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
 
 function num(v: any): number { return Math.round((parseFloat(String(v ?? "0")) || 0) * 100) / 100; }
@@ -23,7 +23,7 @@ function toUiPet(row: any) {
 }
 
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("customers", "read");
   if (gate) return gate;
   const { searchParams } = new URL(req.url);
   const customerId = searchParams.get("customerId") || "";
@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("customers", "write");
   if (gate) return gate;
   let body: any;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }

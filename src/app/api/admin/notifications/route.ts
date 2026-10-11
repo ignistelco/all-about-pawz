@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import type { Client } from "pg"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg, platformAudit, TENANT_ID } from "@/lib/crm/enterprise"
 import { getCurrentUser } from "@/lib/auth/server"
 import { clearSalonAlertSettingsCache } from "@/lib/email"
@@ -176,7 +176,7 @@ async function buildPayload(client: Client): Promise<NotificationsPayload> {
 }
 
 export async function GET() {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("administration", "read")
   if (gate) return gate
 
   try {
@@ -195,7 +195,7 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("administration", "write")
   if (gate) return gate
 
   let body: Record<string, any>

@@ -72,6 +72,9 @@ export async function POST(request: NextRequest) {
         console.error("[stripe/webhook] signature verification failed:", err?.message)
         return NextResponse.json({ error: "Invalid signature" }, { status: 400 })
       }
+    } else if (process.env.NODE_ENV === "production") {
+      console.error("[stripe/webhook] missing signature or STRIPE_WEBHOOK_SECRET — rejecting")
+      return NextResponse.json({ error: "Signature required" }, { status: 400 })
     } else {
       // Dev fallback — no secret configured, parse directly
       console.warn("[stripe/webhook] STRIPE_WEBHOOK_SECRET not set — skipping signature verification (dev only)")
@@ -94,6 +97,10 @@ export async function POST(request: NextRequest) {
         break
       case "invoice.upcoming":
         await handleInvoiceUpcoming(supabase, event)
+        break
+      case "customer.subscription.updated":
+      case "customer.subscription.deleted":
+        await handleShippingClubSubscription(event)
         break
       case "customer.updated":
         await handleCustomerUpdated(supabase, event)
@@ -135,6 +142,33 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
   const amountTotal = session?.amount_total ? session.amount_total / 100 : 0
 
   console.log(`[stripe/webhook] checkout.session.completed: flow=${sourceFlow} type=${stripeMetaType} email=${customerEmail} amount=$${amountTotal}`)
+
+  // ---- GIFT CARD PURCHASES ----
+  // Failures throw so Stripe retries; issuance is idempotent per session id.
+  if (stripeMetaType === "gift_card") {
+    const { issueGiftCardFromSession } = await import("@/lib/gift-cards")
+    const issued = await issueGiftCardFromSession(session as any)
+    console.log(`[stripe/webhook] gift card ${issued ? (issued.created ? "issued" : "already issued") : "rejected"}: ${session?.id}`)
+    return
+  }
+
+  // ---- FREE SHIPPING CLUB (subscription mode) ----
+  if (stripeMetaType === "shipping_club") {
+    try {
+      const { pgQuery } = await import("@/lib/pg")
+      const subId = typeof session?.subscription === "string" ? session.subscription : (session?.subscription as any)?.id ?? null
+      const custId = typeof session?.customer === "string" ? session.customer : (session?.customer as any)?.id ?? null
+      await pgQuery(
+        `UPDATE shipping_memberships SET stripe_subscription_id = $2, stripe_customer_id = $3, status = 'active', updated_at = now()
+          WHERE stripe_checkout_session_id = $1`,
+        [session?.id, subId, custId],
+      )
+      console.log(`[stripe/webhook] shipping club activated: ${session?.id}`)
+    } catch (e: any) {
+      console.error("[stripe/webhook] shipping club activation failed:", e?.message)
+    }
+    return
+  }
 
   // ---- BATH CLUB SIGNUPS (subscription mode) ----
   // metadata.type bath_club_signup: activate the PENDING membership and
@@ -271,6 +305,18 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
       if (cartItems.length > 0) {
         const { decrementInventoryForCartItems } = await import("@/lib/enterprise/catalog")
         await decrementInventoryForCartItems(cartItems, commerceOrderId)
+      }
+
+      // 3b. Queue dropship items for the supplier-orders desk.
+      try {
+        const { createSupplierOrders } = await import("@/lib/supplier-orders")
+        const { data: ord } = await supabase.from("commerce_orders").select("shipping_address,email").eq("id", commerceOrderId).maybeSingle()
+        await createSupplierOrders(String(commerceOrderId), cartItems, {
+          shipTo: (ord as any)?.shipping_address,
+          email: (ord as any)?.email || customerEmail,
+        })
+      } catch (e: any) {
+        console.error("[stripe/webhook] supplier order queue failed:", e?.message)
       }
 
       // 4. Log fulfillment event
@@ -628,4 +674,24 @@ async function postStripePaymentToGl(session: Stripe.Checkout.Session, amount: n
   }).catch((e) => {
     console.error("[stripe/webhook] GL posting failed:", e?.message || e)
   })
+}
+
+// ============================================================================
+// customer.subscription.updated / deleted — keep the Free Shipping Club cache
+// in step with Stripe (cancellations, failed renewals, resumes).
+// ============================================================================
+async function handleShippingClubSubscription(event: Stripe.Event) {
+  const sub = event.data?.object as Stripe.Subscription
+  if (sub?.metadata?.type !== "shipping_club") return
+  try {
+    const { pgQuery } = await import("@/lib/pg")
+    const end = (sub as any).current_period_end ?? sub.items?.data?.[0]?.current_period_end
+    await pgQuery(
+      `UPDATE shipping_memberships SET status = $2, current_period_end = $3, updated_at = now()
+        WHERE stripe_subscription_id = $1`,
+      [sub.id, event.type === "customer.subscription.deleted" ? "canceled" : sub.status, end ? new Date(end * 1000).toISOString() : null],
+    )
+  } catch (e: any) {
+    console.error("[stripe/webhook] shipping club status sync failed:", e?.message)
+  }
 }

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import fs from "node:fs"
 import path from "node:path"
+import { canonicalGroups } from "@/lib/shop/nav-groups"
+import { animalImage, departmentImage } from "@/lib/shop/category-images"
 import { getTaxonomyTree, staticDeptKeyForLive } from "@/lib/shop/taxonomy-db"
 
 // ---------------------------------------------------------------------------
@@ -101,13 +103,17 @@ export async function GET() {
         { dir: "categories", file: `${imgAnimal}.jpg` },
       ])
 
-      const departments = a.groups.map((g) => {
+      const groups = canonicalGroups(a.groups)
+
+      const departments = groups.map((g) => {
         const deptImage =
+          departmentImage(imgAnimal, `${g.slug} ${g.name}`) ??
           pickImage(files, [
-            { dir: "departments", file: `${imgAnimal}-${g.slug}.jpeg` },
-            { dir: "departments", file: `${imgAnimal}-${g.slug}.png` },
             { dir: "categories", file: `${imgAnimal}-${g.slug}.jpg` },
-          ]) ?? g.heroImageUrl ?? heroImage
+          ]) ??
+          (imgAnimal === "dog" || imgAnimal === "cat" ? null : g.heroImageUrl) ??
+          animalImage(imgAnimal) ??
+          heroImage
 
         const subcategories = g.subcategories.map((s) => ({
           slug: s.slug,
@@ -117,7 +123,10 @@ export async function GET() {
           image:
             pickImage(files, [
               { dir: "categories", file: `${imgAnimal}-${g.slug}-${s.slug}.jpg` },
-            ]) ?? s.heroImageUrl ?? deptImage,
+            ]) ??
+            departmentImage(imgAnimal, `${s.slug} ${s.name}`) ??
+            (imgAnimal === "dog" || imgAnimal === "cat" ? null : s.heroImageUrl) ??
+            deptImage,
         }))
 
         return {

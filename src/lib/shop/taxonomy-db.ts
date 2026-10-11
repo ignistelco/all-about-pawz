@@ -17,7 +17,8 @@
 // in-process with a TTL so a burst of page views costs one round trip.
 // ---------------------------------------------------------------------------
 
-import { pgQuery } from "@/lib/pg"
+import { canonicalGroups } from "./nav-groups"
+import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { cached, invalidate } from "@/lib/cache"
 import { SHOP_NAV_TAXONOMY } from "@/lib/shop-nav"
 import {
@@ -90,7 +91,7 @@ let treeCacheAt = 0
 let treeCache: TaxAnimal[] | null = null
 
 async function fetchTree(): Promise<TaxAnimal[]> {
-  const nodeRows = await pgQuery<{
+  const nodeRows = await pgQueryStrict<{
     id: string; parent_id: string | null; node_type: string; name: string;
     display_name: string | null; slug: string; depth: number; sort_order: number;
     hero_image_url: string | null;
@@ -103,7 +104,7 @@ async function fetchTree(): Promise<TaxAnimal[]> {
 
   // Live per-node product counts — product_nodes join table UNION the
   // products.category_id direct column (both verified against live data).
-  const countRows = await pgQuery<{ node_id: string; n: number }>(
+  const countRows = await pgQueryStrict<{ node_id: string; n: number }>(
     `SELECT node_id, count(*)::int AS n FROM (
         SELECT pn.node_id, pn.product_id
           FROM product_nodes pn
@@ -262,7 +263,14 @@ export function canonicalDeptSlug(animalSlug: string, groupSlug: string): string
 /** Cached live taxonomy tree (TTL + per-process). */
 export async function getTaxonomyTree(): Promise<TaxAnimal[]> {
   if (treeCache && Date.now() - treeCacheAt < TREE_TTL_MS) return treeCache
-  const tree = await fetchTree()
+  let tree: TaxAnimal[]
+  try {
+    tree = await fetchTree()
+  } catch (e) {
+    // Serve the last good tree on a DB blip; with none, fail loudly.
+    if (treeCache) return treeCache
+    throw e
+  }
   if (tree.length > 0) {
     treeCache = tree
     treeCacheAt = Date.now()
@@ -359,7 +367,7 @@ const ANIMAL_GROUP_ALIASES: Record<string, string> = {
   // Legacy numeric-category departments (the old DB nav tree advertised
   // "Wellness" / "Travel"; their concepts live in these aisles).
   "dog/wellness": "health-wellness",
-  "dog/travel": "outdoor-travel-gear",
+  "dog/travel": "dog-outdoor-travel-gear",
   // Static-nav slugs whose canonical live node differs per animal.
   "dog/treats-chews": "dog-treats",
   "dog/bowls-feeding-supplies": "bowls-feeding",
@@ -367,7 +375,11 @@ const ANIMAL_GROUP_ALIASES: Record<string, string> = {
   "dog/grooming-supplies": "grooming",
   "dog/training-behavior-supplies": "training-behavior",
   "dog/flea-tick-solutions": "flea-tick",
-  "cat/treats": "cat-cat-treats",
+  "cat/treats": "cat-treats",
+  "cat/clothing-accessories": "cat-clothing-accessories",
+  "cat/steps-ramps": "cat-steps-ramps",
+  "dog/clothes-accessories": "dog-clothes-accessories",
+  "dog/outdoor-travel-gear": "dog-outdoor-travel-gear",
   "cat/carriers-containment": "carriers-travel",
   "cat/grooming-bathing": "grooming",
   "cat/flea-tick-solutions": "flea-tick",
@@ -1320,7 +1332,7 @@ export async function buildNavFromTaxonomyDb(): Promise<NavLike[]> {
     count: a.productCount,
     rawIds: [a.id],
     parentKey: null,
-    children: a.groups.map((g) => ({
+    children: canonicalGroups(a.groups).map((g) => ({
       key: `${a.slug}/${g.slug}`,
       displayName: g.name,
       path: `/shop/${a.slug}/${g.slug}`,
@@ -1356,6 +1368,25 @@ export async function flattenTaxonomyDb(): Promise<{ path: string; name: string;
     }
   }
   return out
+}
+
+/** Every published node path at any depth (for pre-building all category pages). */
+export async function allPublishedTaxonomyPaths(): Promise<string[]> {
+  const rows = await pgQueryStrict<{ id: string; parent_id: string | null; slug: string; depth: number }>(
+    `SELECT id, parent_id, slug, depth FROM taxonomy_nodes WHERE status = 'published'`,
+  )
+  const byId = new Map(rows.map((r) => [r.id, r]))
+  const paths = new Set<string>()
+  for (const r of rows) {
+    const segs: string[] = []
+    let cur: typeof r | undefined = r
+    while (cur) {
+      segs.unshift(cur.slug)
+      cur = cur.parent_id ? byId.get(cur.parent_id) : undefined
+    }
+    if (segs.length === r.depth && segs.every(Boolean)) paths.add(`/shop/${segs.join("/")}`)
+  }
+  return [...paths]
 }
 
 // ----------------------------- PDP detail ---------------------------------
@@ -1450,6 +1481,7 @@ export type PdpData = {
   alsoBought: MiniRec[]
   /** "More from this brand" — 6. */
   alsoViewed: MiniRec[]
+  mayLike?: MiniRec[]
   /** Best sellers scoped to the product's animal (Best sellers for your pet). */
   bestSellersForPet: MiniRec[]
   /** Storewide trending picks (Trending products). */

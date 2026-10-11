@@ -14,11 +14,12 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react"
 import Link from "next/link"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { ChevronLeft, ChevronRight, PawPrint } from "lucide-react"
 
 export type CategoryCard = {
   name: string
-  description: string
+  description?: string
+  count?: number
   href: string
   image?: string
   imageAlt?: string
@@ -131,25 +132,27 @@ export function CategoryCarousel({
                 role="listitem"
                 className="group w-[240px] shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-white transition-all hover:border-[#F2C500] hover:shadow-md sm:w-[260px] lg:w-[280px]"
               >
-                {/* Image (full-bleed, 4:3 aspect). */}
-                <div className="aspect-[4/3] overflow-hidden bg-neutral-100">
+                <div className="relative aspect-[4/3] overflow-hidden bg-white">
                   {c.image ? (
                     <img
                       src={c.image}
-                      alt={c.imageAlt || `${c.name} — All About Pawz Memphis`}
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      alt={c.imageAlt || c.name}
+                      loading="lazy"
+                      className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-105"
                     />
                   ) : (
-                    <div className="flex h-full items-center justify-center bg-[#f1f2ed] text-[10px] font-bold uppercase tracking-[0.16em] text-stone-400">
-                      Category image
+                    <div className="flex h-full items-center justify-center bg-[#F4F6FA] text-[#002B5C]/35">
+                      <PawPrint className="h-12 w-12" strokeWidth={1.2} aria-hidden="true" />
                     </div>
                   )}
                 </div>
-                <div className="p-4">
-                  <h3 className="text-[17px] font-semibold text-ink underline-offset-4 decoration-[#F2C500] decoration-2 group-hover:underline">{c.name}</h3>
-                  {c.description && (
-                    <p className="mt-1.5 text-[14px] leading-snug text-ink-soft line-clamp-2">{c.description}</p>
-                  )}
+                <div className="border-t border-neutral-100 p-4">
+                  <h3 className="text-[16px] font-semibold leading-snug text-ink underline-offset-4 decoration-[#F2C500] decoration-2 group-hover:underline">{c.name}</h3>
+                  {c.description ? (
+                    <p className="mt-1.5 text-[13.5px] leading-snug text-ink-soft line-clamp-2">{c.description}</p>
+                  ) : c.count ? (
+                    <p className="mt-1 text-[12.5px] text-neutral-500">{c.count.toLocaleString()} products</p>
+                  ) : null}
                 </div>
               </Link>
             ))}

@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/site/site-chrome"
 import { LEGAL_DOCUMENTS } from "@/lib/legal-documents"
 import { SITE_URL } from "@/lib/site-url"
 
-const GROUPS = ["Appointments & salon", "Shopping & orders", "Privacy & website"] as const
+const GROUPS = ["Appointments & salon", "Shopping & orders", "Privacy & website", "Company & community"] as const
 
 export const metadata = {
   title: "Legal Center | All About Pawz",

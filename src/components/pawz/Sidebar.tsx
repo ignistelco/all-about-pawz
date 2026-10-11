@@ -154,6 +154,7 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
           { id: 'shipping', label: 'Shipping Station', icon: Truck },
           { id: 'returns', label: 'Returns & RMA', icon: ArrowDownLeft },
           { id: 'purchase-orders', label: 'Purchase Orders', icon: Inbox },
+          { id: 'supplier-orders', label: 'Supplier Orders', icon: Truck },
         ],
       },
       {
@@ -290,6 +291,7 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
       { label: 'Reship', icon: Repeat, href: '/customer/orders/reship' },
       { label: 'Subscriptions', icon: CalendarClock, href: '/customer/orders/subscriptions' },
       { label: 'Perks Dashboard', icon: Gift, href: '/customer/orders/perks' },
+      { label: 'Gift Cards', icon: Gift, href: '/customer/orders/gift-cards' },
     ],
   },
   {

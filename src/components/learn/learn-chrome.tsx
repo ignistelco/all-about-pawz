@@ -17,9 +17,6 @@ import { SiteChrome } from "@/components/site/site-chrome"
 const APP_PREFIXES = [
   "/learn/admin",
   "/learn/instructor",
-  "/learn/classroom",
-  "/learn/learner-classroom-canvas",
-  "/learn/learner-enroll-onboarding-steps",
 ]
 
 export function LearnChrome({ children }: { children: React.ReactNode }) {

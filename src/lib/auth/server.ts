@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr"
 import { cookies } from "next/headers"
+import { isSupabaseAdmin } from "@/lib/pawz-auth"
 
 export async function createServerSupabase() {
   const cookieStore = await cookies()
@@ -40,15 +41,10 @@ export async function getCurrentUser() {
   return session.user
 }
 
-// Check if current user is admin.
-// Default: any authenticated account is admin (private salon system — the
-// admin portal is itself gated by Supabase Auth sign-in). Optionally set
-// ADMIN_EMAILS to restrict admin access to specific addresses; when unset,
-// the gate is simply "signed in".
+// Check if current user is an admin. Admin status lives in Supabase
+// (platform_admins / tenant_memberships) — see isSupabaseAdmin.
 export async function isAdmin() {
   const user = await getCurrentUser()
   if (!user) return false
-  const list = (process.env.ADMIN_EMAILS || "").split(",").map(e => e.trim().toLowerCase()).filter(Boolean)
-  if (list.length === 0) return true
-  return list.includes((user.email || "").toLowerCase())
+  return isSupabaseAdmin(user.id)
 }

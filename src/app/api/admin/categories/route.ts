@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { revalidateShop } from "@/lib/admin/revalidate-shop"
 import { repo, supabaseReady } from "@/lib/repo"
 
@@ -24,7 +24,7 @@ function slugify(s: string): string {
 }
 
 export async function GET(_req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "read")
   if (gate) return gate
 
   const rows = await repo.list("pet_product_categories")
@@ -43,7 +43,7 @@ export async function GET(_req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("products_services", "write")
   if (gate) return gate
 
   if (!supabaseReady) {

@@ -131,6 +131,7 @@ export const Header: React.FC<HeaderProps> = ({
       case 'shipping':
       case 'returns':
       case 'purchase-orders':
+      case 'supplier-orders':
         return 'ORDERS';
       case 'books':
       case 'invoices':
@@ -173,6 +174,7 @@ export const Header: React.FC<HeaderProps> = ({
       { id: 'shipping', label: 'Shipping' },
       { id: 'returns', label: 'Returns' },
       { id: 'purchase-orders', label: 'Purchase Orders' },
+      { id: 'supplier-orders', label: 'Supplier Orders' },
     ],
     ACCOUNTING: [
       { id: 'books', label: 'Books & Records' },

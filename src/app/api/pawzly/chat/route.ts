@@ -1,0 +1,242 @@
+import { NextRequest, NextResponse } from "next/server"
+import { repo } from "@/lib/repo"
+import { sessionForSiteFlow } from "@/lib/portal-session-scope"
+import { searchEnterpriseProducts } from "@/lib/enterprise/catalog"
+import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
+
+// POST /api/pawzly/chat
+//   Triage + shopping assistant. Triage (urgency, red flags, vet escalation)
+//   comes from the deployed `triage-chat` edge function; product picks are
+//   resolved HERE against the live enterprise catalog (search_enterprise_
+//   products), because the edge function still reads the legacy `products`
+//   table and returns nothing. Signed-in customers also get their pets on
+//   file as context and their conversation saved; guests can still chat.
+
+export const dynamic = "force-dynamic"
+export const maxDuration = 45
+
+const SUPABASE_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "")
+const ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || ""
+const GATEWAY_KEY = process.env.AI_GATEWAY_API_KEY || ""
+// Free model first; the paid model only answers if the free one is down or empty.
+const MODELS = ["inclusionai/ling-3.1-flash-free", "openai/gpt-4o-mini"]
+
+const hits = new Map<string, { n: number; t: number }>()
+function limited(ip: string): boolean {
+  const now = Date.now()
+  const h = hits.get(ip)
+  if (!h || now - h.t > 60_000) {
+    hits.set(ip, { n: 1, t: now })
+    return false
+  }
+  return ++h.n > 20
+}
+
+async function gateway(messages: { role: string; content: string }[], maxTokens = 400, json = false) {
+  if (!GATEWAY_KEY) return null
+  for (const model of MODELS) {
+    try {
+      const r = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${GATEWAY_KEY}` },
+        body: JSON.stringify({
+          model,
+          messages,
+          max_tokens: model.endsWith("-free") ? maxTokens + 600 : maxTokens,
+          temperature: 0.2,
+          ...(json ? { response_format: { type: "json_object" } } : {}),
+        }),
+        signal: AbortSignal.timeout(model.endsWith("-free") ? 12_000 : 20_000),
+      })
+      if (!r.ok) continue
+      const j = await r.json()
+      const out = (j.choices?.[0]?.message?.content as string) || ""
+      if (out.trim()) return out
+    } catch {
+      continue
+    }
+  }
+  return null
+}
+
+async function petContext(user: { email?: string; authUserId?: string }): Promise<string> {
+  try {
+    const email = String(user.email || "").toLowerCase()
+    const customers = (await repo.list("customers").catch(() => [])) as any[]
+    const customer = customers.find((c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId)
+    if (!customer) return ""
+    const dogs = (await repo.list("dogs").catch(() => [])) as any[]
+    const mine = dogs.filter((d) => d.customerId === customer.id).slice(0, 4)
+    if (!mine.length) return ""
+    return mine
+      .map((d) => {
+        const bits = [d.breedName || d.breed, d.weightLbs ? `${d.weightLbs} lb` : null, d.birthDate ? `born ${String(d.birthDate).slice(0, 10)}` : null]
+        return `${d.name} (${bits.filter(Boolean).join(", ") || "dog"})`
+      })
+      .join("; ")
+  } catch {
+    return ""
+  }
+}
+
+async function productQuery(message: string, reply: string, pets: string) {
+  const out = await gateway(
+    [
+      {
+        role: "system",
+        content:
+          'You pick a pet-store search for a shopper. Reply JSON only: {"shop":boolean,"query":string,"reason":string}. shop=true only if the shopper asks for or would clearly benefit from buying a product. query = 2-5 plain words a store search would match (include dog or cat if known). reason = under 10 words.',
+      },
+      { role: "user", content: `Shopper: ${message}\nPets on file: ${pets || "none"}\nAssistant reply: ${reply.slice(0, 400)}` },
+    ],
+    120,
+    true,
+  )
+  if (!out) return null
+  try {
+    const j = JSON.parse(out)
+    return j.shop && typeof j.query === "string" && j.query.trim() ? { query: j.query.trim().slice(0, 80), reason: String(j.reason || "").slice(0, 80) } : null
+  } catch {
+    return null
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "anon"
+  if (limited(ip)) return NextResponse.json({ message: "You're sending messages quickly — give me a moment and try again." }, { status: 429 })
+
+  let body: any
+  try {
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 })
+  }
+  const message = String(body?.message || "").trim().slice(0, 1500)
+  if (!message) return NextResponse.json({ error: "message_required" }, { status: 400 })
+  const history = (Array.isArray(body?.history) ? body.history : [])
+    .slice(-8)
+    .map((h: any) => ({ role: h.role === "user" ? "user" : "assistant", content: String(h.content || "").slice(0, 1200) }))
+
+  const { user } = await sessionForSiteFlow().catch(() => ({ user: null as any }))
+  const pets = user ? await petContext(user) : ""
+
+  // 1) Triage + conversational reply
+  let triage: any = null
+  if (SUPABASE_URL && ANON) {
+    try {
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/triage-chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json", apikey: ANON, Authorization: `Bearer ${ANON}` },
+        body: JSON.stringify({
+          message: pets ? `${message}\n\n(Context from the customer's account — pets on file: ${pets})` : message,
+          conversation_history: history,
+        }),
+        signal: AbortSignal.timeout(30_000),
+      })
+      if (r.ok) triage = await r.json()
+    } catch {
+      /* fall through to the gateway reply */
+    }
+  }
+
+  let reply: string = triage?.message || ""
+  if (!reply) {
+    reply =
+      (await gateway([
+        {
+          role: "system",
+          content:
+            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store.",
+        },
+        ...history,
+        { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
+      ])) || ""
+  }
+  if (!reply) {
+    return NextResponse.json({ message: "I couldn't reach the assistant just now. Please try again in a moment — and for anything urgent, call your vet.", urgency: "INFO", products: [] })
+  }
+
+  const urgency: string = triage?.urgency || "INFO"
+  const escalate = Boolean(triage?.escalate_to_vet) || urgency === "EMERGENCY"
+
+  // 2) Products from the live enterprise catalog (skipped for emergencies)
+  let products: any[] = []
+  if (urgency !== "EMERGENCY") {
+    const pick = await productQuery(message, reply, pets)
+    if (pick) {
+      const res = await searchEnterpriseProducts({ q: pick.query, perPage: 4 }).catch(() => null)
+      products = (res?.items || []).slice(0, 4).map((p) => ({
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        brand: p.brand || "",
+        short_description: p.shortDescription || "",
+        price: p.priceCents,
+        image: p.image,
+        reason: pick.reason || "Matches what you asked about",
+      }))
+    }
+  }
+
+  // 2b) Ground the final wording on the real products so the reply never
+  // invents a brand or product line. Emergencies keep the triage text as-is.
+  if (triage?.message && urgency !== "EMERGENCY") {
+    const list = products.map((p) => `- ${p.name} (${p.brand})`).join("\n")
+    const grounded = await gateway(
+      [
+        {
+          role: "system",
+          content:
+            "You are Pawzly, the friendly pet-care and shopping helper for All About Pawz in Memphis. Rewrite the draft answer for the shopper in under 110 words. Keep every safety point. Rules: never invent products, brands or product lines. " +
+            (products.length
+              ? "You may mention ONLY these store products by name, and only when relevant:\n" + list
+              : "Do not name any specific product or brand; describe the type of product instead.") +
+            " You are not a veterinarian and must not diagnose.",
+        },
+        { role: "user", content: `Shopper: ${message}\nPets on file: ${pets || "none"}\nDraft answer: ${reply}` },
+      ],
+      260,
+    )
+    if (grounded) reply = grounded.trim()
+  }
+
+  // 3) Persist for signed-in customers
+  let sessionId: string | null = null
+  if (user?.authUserId) {
+    try {
+      sessionId = await withPg(async (c) => {
+        let sid: string | null = body?.sessionId && /^[0-9a-f-]{36}$/i.test(body.sessionId) ? body.sessionId : null
+        if (sid) {
+          const ok = await c.query(`SELECT 1 FROM pawzly_chat_sessions WHERE id=$1 AND auth_user_id=$2`, [sid, user.authUserId])
+          if (!ok.rowCount) sid = null
+        }
+        if (!sid) {
+          const s = await c.query(
+            `INSERT INTO pawzly_chat_sessions (tenant_id, auth_user_id, email, title) VALUES ($1,$2,$3,$4) RETURNING id`,
+            [TENANT_ID(), user.authUserId, user.email || null, message.slice(0, 80)],
+          )
+          sid = s.rows[0].id
+        }
+        await c.query(`INSERT INTO pawzly_chat_messages (session_id, role, content) VALUES ($1,'user',$2)`, [sid, message])
+        await c.query(
+          `INSERT INTO pawzly_chat_messages (session_id, role, content, urgency, red_flags, products, triage_id) VALUES ($1,'assistant',$2,$3,$4,$5,$6)`,
+          [sid, reply, urgency, JSON.stringify(triage?.red_flags || []), JSON.stringify(products), triage?.triage_id || null],
+        )
+        return sid
+      })
+    } catch (e) {
+      console.error("[pawzly/chat] persist failed", e)
+    }
+  }
+
+  return NextResponse.json({
+    message: reply,
+    urgency,
+    red_flags: triage?.red_flags || [],
+    escalate_to_vet: escalate,
+    products,
+    triage_id: triage?.triage_id || null,
+    session_id: sessionId,
+    signed_in: Boolean(user),
+  })
+}

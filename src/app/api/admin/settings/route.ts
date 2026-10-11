@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import pg from "pg";
 import { DEFAULT_SETTINGS, SystemSettings } from "@/lib/settings-types";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { getCurrentUser } from "@/lib/auth/server";
 import { TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
 
@@ -20,7 +20,7 @@ async function getPgClient() {
 // Storage: the owner's cms_global_content table (content_group general/
 // contact/social/hours/footer) — no parallel key-value table.
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("administration", "read");
   if (gate) return gate;
 
   try {
@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
 // POST /api/admin/settings - Update or upsert multiple settings keys.
 // Every commit is audited into the owner's platform_audit_log.
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("administration", "write");
   if (gate) return gate;
 
   try {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import pg from "pg";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { TENANT_ID } from "@/lib/crm/enterprise";
 
 async function getPgClient() {
@@ -17,7 +17,7 @@ async function getPgClient() {
 // permission changes). There are NO seeded/fake rows — an empty list means
 // nothing has happened yet, which is the truth.
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("administration", "read");
   if (gate) return gate;
 
   try {

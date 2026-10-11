@@ -1,17 +1,36 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { ChevronRight, ArrowRight, PawPrint } from "lucide-react"
+import { ChevronRight, PawPrint } from "lucide-react"
 import { SITE_URL } from "@/lib/site-url"
 import { findSeoCopy } from "@/lib/shop/seo-copy"
 import { BUSINESS } from "@/lib/business"
 import { SHOP_ANIMALS, SHOP_NAV_TAXONOMY } from "@/lib/shop-nav"
-import { ShopPromoBanner } from "@/components/site/shop/shop-promo-banner"
+import { ShopHero } from "@/components/site/shop/shop-hero"
+import { TopSellers } from "@/components/site/shop/top-sellers"
+import { categoryPhotos } from "@/lib/shop/category-media"
+import { SearchResults } from "@/components/site/shop/search-results"
+import { getTaxonomyTree, resolveTaxPath } from "@/lib/shop/taxonomy-db"
+import { canonicalGroups } from "@/lib/shop/nav-groups"
+import { animalImage } from "@/lib/shop/category-images"
 
-export const metadata: Metadata = {
+const baseMetadata: Metadata = {
   title: "Dog & Cat Supplies, grooming & shopping in Memphis, TN | All About Pawz",
   description:
     "Shop dog and cat supplies, book grooming, and find Memphis deals at All About Pawz — Memphis' full-service grooming and shopping destination.",
   alternates: { canonical: `${SITE_URL}/shop` },
+}
+
+export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
+  const sp = await searchParams
+  const q = Array.isArray(sp.q) ? sp.q[0] : sp.q
+  if (q) {
+    return {
+      title: `Search: ${q} | All About Pawz`,
+      robots: { index: false, follow: true },
+      alternates: { canonical: `${SITE_URL}/shop` },
+    }
+  }
+  return baseMetadata
 }
 
 // ---------------------------------------------------------------------------
@@ -25,8 +44,13 @@ type PageProps = {
 }
 
 export default async function ShopPage({ searchParams }: PageProps) {
-  await searchParams // searchParams read for stability; not used in landing
+  const sp = await searchParams
+  const q = (Array.isArray(sp.q) ? sp.q[0] : sp.q)?.trim()
+  if (q) return <SearchResults searchParams={sp} />
   const seo = findSeoCopy("/shop")
+
+  const tree = await getTaxonomyTree().catch(() => [] as Awaited<ReturnType<typeof getTaxonomyTree>>)
+  const liveBySlug = new Map(tree.map((a) => [a.slug === "small-animal" ? "small-pet" : a.slug, a] as const))
 
   const animalCards = SHOP_ANIMALS.map((animal) => {
     const taxonomy = SHOP_NAV_TAXONOMY.find((entry) => entry.slug === animal.slug)
@@ -34,13 +58,31 @@ export default async function ShopPage({ searchParams }: PageProps) {
       ...animal,
       description: taxonomy?.tagline || "Browse the full collection.",
       departments: taxonomy?.departments || [],
-      image: animal.slug === "cat"
-        ? "/Shop/departments/cat-food.jpeg"
-        : animal.slug === "dog"
-          ? "/Shop/departments/dog-food.jpeg"
-          : null,
+      count: liveBySlug.get(animal.slug)?.productCount ?? 0,
+      image: animalImage(animal.slug),
     }
   })
+
+  const mosaicRows = await Promise.all(
+    ["dog", "cat"].map(async (slug) => {
+      const a = liveBySlug.get(slug)
+      if (!a) return null
+      const groups = canonicalGroups(a.groups).filter((g) => g.productCount > 0).slice(0, 8)
+      const photos = await categoryPhotos(groups.map((g) => `${slug}/${g.slug}`))
+      return {
+        slug,
+        name: slug === "dog" ? "Dog" : "Cat",
+        depts: groups.map((g) => ({
+          name: g.name,
+          href: `/shop/${slug}/${g.slug}`,
+          count: g.productCount,
+          image: photos.get(`${slug}/${g.slug}`) ?? null,
+        })),
+      }
+    }),
+  ).then((r) => r.filter((x): x is NonNullable<typeof x> => !!x))
+
+  const topNodeIds = (await Promise.all(["dog", "cat"].map((s) => resolveTaxPath([s]).then((r) => r?.nodeIds ?? []).catch(() => [])))).flat()
 
   return (
     <article className="bg-white">
@@ -76,37 +118,73 @@ export default async function ShopPage({ searchParams }: PageProps) {
         </div>
       </section>
 
-      <section className="px-6 py-8 lg:px-12 lg:py-10">
+      <ShopHero heading="All About Pawz shop offers" />
+
+      <section className="px-4 pb-2 lg:px-12" aria-label="Member perks">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-3 md:grid-cols-4">
+          {[
+            { t: "Free Shipping Club", d: "Free shipping on reship essentials", h: "/free-shipping" },
+            { t: "Reship & save", d: "Food and treats, on your schedule", h: "/free-shipping" },
+            { t: "Book a groom", d: "Bath from $45 · Haircut from $75", h: "/book/appointment" },
+            { t: "Talk to a vet", d: "Tele-vet follow-up from home", h: "/book/vet" },
+          ].map((x) => (
+            <Link key={x.t} href={x.h} className="border border-neutral-200 bg-white px-4 py-3 transition-colors hover:border-[#F2C500]">
+              <p className="text-[14px] font-bold text-[#002B5C]">{x.t}</p>
+              <p className="mt-0.5 text-[12px] text-neutral-600">{x.d}</p>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <TopSellers nodeIds={topNodeIds} title="Top sellers" />
+
+      <section className="px-4 py-8 lg:px-12">
         <div className="mx-auto max-w-7xl">
-          <h2 className="font-display text-[20px] font-bold text-[#002B5C] lg:text-[24px]">Shop by Animal</h2>
-          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <h2 className="font-display text-[22px] font-bold text-[#002B5C] lg:text-[26px]">Shop by pet</h2>
+          <div className="mt-5 flex flex-wrap justify-center gap-x-8 gap-y-6 sm:justify-start">
             {animalCards.map((c) => (
-              <Link key={c.href} href={c.href} className="group block border border-neutral-200 bg-white transition-colors hover:border-[#F2C500]">
-                <div>
-                  <div className="relative aspect-[16/9] overflow-hidden bg-neutral-100">
-                    {c.image ? (
-                      <img src={c.image} alt={c.name} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
-                    ) : (
-                      <div className="flex h-full items-center justify-center text-[#002B5C]/45">
-                        <PawPrint className="h-10 w-10" strokeWidth={1.3} aria-hidden="true" />
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex min-h-14 items-center justify-between gap-3 px-4 py-3 transition-colors group-hover:bg-[#FFF9D9]">
-                    <div>
-                      <h3 className="text-[13px] font-bold text-[#002B5C]">{c.name}</h3>
-                      <p className="mt-1 text-[11px] text-neutral-600">{c.description}</p>
-                    </div>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-[#002B5C]" aria-hidden="true" />
-                  </div>
-                </div>
+              <Link key={c.href} href={c.href} className="group flex w-[112px] flex-col items-center text-center">
+                <span className="flex h-[104px] w-[104px] items-center justify-center overflow-hidden rounded-full border-2 border-neutral-200 bg-[#F4F6FA] transition-colors group-hover:border-[#F2C500]">
+                  {c.image ? (
+                    <img src={c.image} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  ) : (
+                    <PawPrint className="h-9 w-9 text-[#002B5C]/40" aria-hidden="true" />
+                  )}
+                </span>
+                <span className="mt-2 text-[13.5px] font-semibold text-[#002B5C] group-hover:underline">{c.name}</span>
               </Link>
             ))}
           </div>
         </div>
       </section>
 
-      <ShopPromoBanner image="/Shop/departments/cat-food.jpeg" imageAlt="All About Pawz shop offer" href="/shop" />
+      {mosaicRows.map((row) => (
+        <section key={row.slug} className="border-t border-neutral-200 px-4 py-8 lg:px-12">
+          <div className="mx-auto max-w-7xl">
+            <div className="flex items-end justify-between">
+              <h2 className="font-display text-[22px] font-bold text-[#002B5C] lg:text-[26px]">Popular {row.name} categories</h2>
+              <Link href={`/shop/${row.slug}`} className="text-[13px] font-bold text-[#002B5C] underline decoration-[#F2C500] decoration-2 underline-offset-4">All {row.name} supplies</Link>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+              {row.depts.map((d) => (
+                <Link key={d.href} href={d.href} className="group block overflow-hidden border border-neutral-200 bg-white transition-colors hover:border-[#F2C500]">
+                  <div className="relative aspect-[4/3] bg-white">
+                    {d.image ? (
+                      <img src={d.image} alt={d.name} loading="lazy" className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-105" />
+                    ) : (
+                      <div className="flex h-full items-center justify-center bg-[#F4F6FA]"><PawPrint className="h-10 w-10 text-[#002B5C]/35" aria-hidden="true" /></div>
+                    )}
+                  </div>
+                  <div className="border-t border-neutral-100 px-3 py-2.5">
+                    <p className="text-[14px] font-semibold leading-snug text-[#002B5C]">{d.name}</p>
+                    <p className="text-[11.5px] text-neutral-500">{d.count.toLocaleString()} products</p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      ))}
 
       {/* Grooming cross-sell — single line, no box */}
       <section className="border-t border-neutral-200 bg-neutral-50 px-6 py-8 lg:px-12">

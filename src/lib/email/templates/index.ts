@@ -39,6 +39,8 @@ import {
 import {
   paymentConfirmationHtml,
   orderConfirmationHtml,
+  orderShippedHtml,
+  SAMPLE_ORDER_SHIPPED,
   subscriptionBillingHtml,
   membershipActiveHtml,
   subscriptionRenewalReminderHtml,
@@ -46,6 +48,12 @@ import {
   SAMPLE_ORDER,
   SAMPLE_RENEWAL_REMINDER,
 } from "./commerce"
+import {
+  giftCardDeliveryHtml,
+  giftCardPurchaseHtml,
+  SAMPLE_GIFT_CARD_DELIVERY,
+  SAMPLE_GIFT_CARD_PURCHASE,
+} from "./gift-cards"
 import {
   customerWelcomeHtml,
   newAccountCreatedHtml,
@@ -348,6 +356,26 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     wired: "Sent automatically for deposits and payments (checkout + webhook).",
   },
   {
+    id: "gift_card_delivery",
+    name: "Gift card — delivered to recipient",
+    group: "commerce",
+    channel: "resend",
+    description: "The gift card itself: design, value, redemption code and the sender's message.",
+    subject: "Alex sent you an All About Pawz gift card",
+    html: giftCardDeliveryHtml(SAMPLE_GIFT_CARD_DELIVERY),
+    wired: "Sent automatically when a gift card is purchased (Stripe webhook).",
+  },
+  {
+    id: "gift_card_purchase_confirmation",
+    name: "Gift card — buyer receipt",
+    group: "commerce",
+    channel: "resend",
+    description: "Receipt to the buyer with the card number, when the card goes to someone else.",
+    subject: "Your All About Pawz gift card is on its way",
+    html: giftCardPurchaseHtml(SAMPLE_GIFT_CARD_PURCHASE),
+    wired: "Sent automatically when a gift card is purchased for another person.",
+  },
+  {
     id: "order_confirmation",
     name: "Order confirmation",
     group: "commerce",
@@ -356,6 +384,16 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     subject: "Order ORD-10248 confirmed — thank you!",
     html: orderConfirmationHtml(SAMPLE_ORDER),
     wired: "Sent automatically when a shop order is paid (Stripe webhook).",
+  },
+  {
+    id: "order_shipped",
+    name: "Order shipped",
+    group: "commerce",
+    channel: "resend",
+    description: "Tracking notice sent when a supplier order is marked shipped.",
+    subject: "Your All About Pawz order is on its way",
+    html: orderShippedHtml(SAMPLE_ORDER_SHIPPED),
+    wired: "Sent from Admin → Supplier Orders when tracking is entered.",
   },
   {
     id: "subscription_billing_notice",

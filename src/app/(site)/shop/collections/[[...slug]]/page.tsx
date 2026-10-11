@@ -43,7 +43,8 @@ export default async function CollectionsPage({ params }: PageProps) {
       </>
     )
   }
-  if (path && !collectionTheme(path)) notFound()
+  // Gift cards live at /gift-cards only.
+  if (path === "gift-cards" || (path && !collectionTheme(path))) notFound()
   const theme = path ? collectionTheme(path) : null
 
   if (!theme) {

@@ -1,11 +1,11 @@
-import { SignInView } from '@/components/lms-design-system/SignInView';
+import { EnrollingSoon } from '@/components/learn/enrolling-soon';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Sign In | LEASHED Vocational Academy',
-  description: 'Sign in to access your active Classroom Canvas, daily lesson agenda, assignments, and AI instructor.',
+  title: 'Learning Center — Enrolling Soon | All About Pawz',
+  robots: { index: false },
 };
 
 export default function SignInPage() {
-  return <SignInView />;
+  return <EnrollingSoon />;
 }

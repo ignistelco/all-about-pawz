@@ -35,7 +35,7 @@ import { pgQuery } from "@/lib/pg"
 import { SHOP_NAV_TAXONOMY, departmentPath, subcategoryPath } from "@/lib/shop-nav"
 import { getAllSlugs, getGuideDataBySlug, getProductCategoryPaths } from "@/lib/pawzsly-u/taxonomy-data"
 import { SHOP_SEO_COPY } from "@/lib/shop/seo-copy"
-import { flattenTaxonomyDb } from "@/lib/shop/taxonomy-db"
+import { flattenTaxonomyDb, resolveTaxPath } from "@/lib/shop/taxonomy-db"
 
 // GATE: Tier 1 (v_sitemap) is disabled until Wave 1 pages have real content.
 // Flip to true per-wave when pages pass §11a (products + unique copy).
@@ -74,6 +74,8 @@ const STATIC_ROUTES: RouteDef[] = [
   { path: "/book/appointment",  label: "Book Appointment",    pageType: "static", changeFrequency: "monthly", priority: 0.9 },
   { path: "/book/consultation", label: "Free Consultation",   pageType: "static", changeFrequency: "monthly", priority: 0.8 },
   // Seller program — the only seller URL that is a public page.
+  { path: "/veterinary-partners", label: "Veterinary Partners", pageType: "static", changeFrequency: "monthly", priority: 0.5 },
+  { path: "/shop/brands", label: "Shop by Brand", pageType: "static", changeFrequency: "weekly", priority: 0.6 },
   { path: "/seller",     label: "Seller Program",     pageType: "seller",        changeFrequency: "monthly", priority: 0.5 },
 ]
 
@@ -98,7 +100,6 @@ const LEARN_ROUTES: RouteDef[] = [
   { path: "/learn/courses/veterinary-technician",             label: "Veterinary Technician",             pageType: "course", changeFrequency: "monthly", priority: 0.6 },
   { path: "/learn/courses/veterinary-technology",             label: "Veterinary Technology",              pageType: "course", changeFrequency: "monthly", priority: 0.6 },
   { path: "/learn/courses/zookeeper-assistant",               label: "Zookeeper Assistant",               pageType: "course", changeFrequency: "monthly", priority: 0.6 },
-  { path: "/learn/courses/positive-dog-training",             label: "Positive Dog Training",              pageType: "course", changeFrequency: "monthly", priority: 0.6 },
 ]
 
 // Special Occasions collections (/shop/collections/*)
@@ -402,6 +403,8 @@ async function policyEntries(): Promise<SitemapEntry[]> {
     ["Matted Coats", "/policies/matted-coats"],
     ["Refunds & Returns", "/policies/refunds-returns"],
     ["Shipping & Delivery", "/policies/shipping-delivery"],
+    ["Your Privacy Choices", "/policies/privacy-choices"],
+    ["Sustainability", "/policies/sustainability"],
   ]
   try {
     const policies = (await getResource<{ id: string; title: string }>("policies")) || []
@@ -451,7 +454,8 @@ async function policyEntries(): Promise<SitemapEntry[]> {
 // URLs known to redirect (Phase 2 will populate this). For now, empty —
 // the redirect audit hasn't run yet.
 const KNOWN_REDIRECT_PATHS = new Set<string>([
-  // Phase 2 will add the 5 redirecting URLs here.
+  "/shop/collections/gift-cards", // → /gift-cards
+  "/sustainability", // → /policies/sustainability
 ])
 
 export async function buildSitemap(
@@ -526,9 +530,28 @@ export async function buildSitemap(
 
   // Merge + dedupe by path + exclude known redirects.
   const all = [...staticEntries, ...locationEntries, ...taxonomyEntries, ...categoryEntries, ...learnEntries, ...collectionEntries, ...guideEntries, ...vSitemap, ...catalogEntries, ...policyEntriesResolved]
+  // Only URLs that render a real page are advertised: every category path is
+  // resolved against the live taxonomy; unpublished or unknown ones are dropped.
+  const isTaxonomyPath = (path: string) =>
+    path.startsWith("/shop/") && !/^\/shop\/(collections|category|new-arrivals|sale|bag|brands)(\/|$)/.test(path)
+  const dead = new Set<string>()
+  try {
+    const taxPaths = [...new Set(all.map((e) => e.path).filter(isTaxonomyPath))]
+    for (let i = 0; i < taxPaths.length; i += 8) {
+      await Promise.all(
+        taxPaths.slice(i, i + 8).map(async (path) => {
+          const hit = await resolveTaxPath(path.replace(/^\/shop\//, "").split("/"))
+          if (!hit || hit.notFound) dead.add(path)
+        }),
+      )
+    }
+  } catch {
+    dead.clear()
+  }
   const seen = new Set<string>()
   const deduped = all
     .filter((e) => {
+      if (dead.has(e.path)) return false
       if (KNOWN_REDIRECT_PATHS.has(e.path)) return false
       if (seen.has(e.path)) return false
       seen.add(e.path)

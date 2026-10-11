@@ -103,29 +103,52 @@ export async function getPg(): Promise<PoolClient> {
 }
 
 // Run a parameterized query and return rows; never throws (logs + returns []).
+const TRANSIENT = /too many clients|connection terminated|timeout|ECONNRESET|ECONNREFUSED|EAI_AGAIN|remaining connection slots/i;
+
+async function runWithRetry<T>(text: string, params: unknown[]): Promise<T[]> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const client = await getPool().connect();
+      try {
+        const { rows } = await client.query(text, params);
+        return rows as T[];
+      } finally {
+        client.release();
+      }
+    } catch (e) {
+      lastErr = e;
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!TRANSIENT.test(msg)) break;
+      await new Promise((r) => setTimeout(r, 300 * (attempt + 1) ** 2));
+    }
+  }
+  throw lastErr;
+}
+
+// Never throws: failures are logged and surface as []. Use pgQueryStrict where
+// an empty result would be wrong to cache (ISR pages, static params).
 export async function pgQuery<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
 ): Promise<T[]> {
   if (!connectionString) return [];
-  // NOTE: pool.connect() is INSIDE the try — when the remote Supavisor is at
-  // its pool_size ceiling (15 slots are shared with the production deploy),
-  // connect() rejects. An uncaught rejection here was surfacing as
-  // "unhandledRejection" + "Application error: a server-side exception"
-  // on every SSR page in the request burst; the never-throws contract
-  // requires the connect attempt to be guarded too.
   try {
-    const client = await getPool().connect();
-    try {
-      const { rows } = await client.query(text, params);
-      return rows as T[];
-    } finally {
-      client.release();
-    }
+    return await runWithRetry<T>(text, params);
   } catch (e) {
     console.error("[pg] query failed:", e instanceof Error ? e.message : String(e));
     return [];
   }
+}
+
+// Same as pgQuery but throws after retries, so Next keeps the last good ISR
+// page instead of caching an empty one.
+export async function pgQueryStrict<T = Record<string, unknown>>(
+  text: string,
+  params: unknown[] = [],
+): Promise<T[]> {
+  if (!connectionString) throw new Error("[pg] no connection string configured");
+  return runWithRetry<T>(text, params);
 }
 
 // Run a parameterized write (INSERT/UPDATE/DELETE); returns rows affected; never throws.

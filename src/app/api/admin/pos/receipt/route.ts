@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminApi } from "@/lib/admin/gate"
+import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { generateReceiptPdf, emailReceipt, type ReceiptData } from "@/lib/enterprise/receipt"
 
@@ -87,7 +87,7 @@ async function loadSaleData(saleId: string): Promise<ReceiptData | null> {
 
 // ---- GET: return the PDF file ----
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("payments", "read")
   if (gate) return gate
 
   const saleId = req.nextUrl.searchParams.get("saleId")
@@ -108,7 +108,7 @@ export async function GET(req: NextRequest) {
 
 // ---- POST: email the receipt ----
 export async function POST(req: NextRequest) {
-  const gate = await requireAdminApi()
+  const gate = await requireModuleApi("payments", "write")
   if (gate) return gate
 
   const body = await req.json().catch(() => ({}))

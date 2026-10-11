@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/site/site-chrome"
 import { getResource } from "@/lib/site-data"
 import { SITE_URL } from "@/lib/site-url"
 import { legalDocumentBySlug } from "@/lib/legal-documents"
+import { findSeoCopy } from "@/lib/shop/seo-copy"
 
 type Policy = { id: string; title: string; body?: string }
 
@@ -52,13 +53,20 @@ const BUILTIN_PRIVACY = {
   ].join("\n"),
 }
 
+// Privacy Choices ships with approved copy in the SEO copy library.
+function privacyChoicesBody(slug: string) {
+  if (slug !== "privacy-choices") return null
+  const copy = findSeoCopy("/policies/privacy-choices")
+  return copy ? copy.copyParagraphs.join("\n") : null
+}
+
 function unpublishedDocument(slug: string) {
   const document = legalDocumentBySlug(slug)
   if (!document) return null
   return {
     id: `placeholder-${document.slug}`,
     title: document.title,
-    body: `${document.description}\n\nThis document is being prepared for publication. Please contact help@aapawz.com if you need the current version before it is published here.`,
+    body: document.body ?? privacyChoicesBody(slug) ?? `${document.description}\n\nThis document is being prepared for publication. Please contact help@aapawz.com if you need the current version before it is published here.`,
   }
 }
 

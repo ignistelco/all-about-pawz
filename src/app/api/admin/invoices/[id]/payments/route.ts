@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { TENANT_ID, platformAudit, writeCommercePayment } from "@/lib/crm/enterprise";
 import pg from "pg";
 
@@ -25,7 +25,7 @@ function money(n: number): string {
 }
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("invoices", "write");
   if (gate) return gate;
 
   const { id } = await ctx.params;

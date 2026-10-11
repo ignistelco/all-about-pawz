@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { OpenPawzslyButton } from "./open-pawzsly-button"
 import { ArrowRight, Stethoscope, ShoppingBag, ShieldAlert } from "lucide-react"
 
 // ---------------------------------------------------------------------------
@@ -38,19 +39,17 @@ export function HomePawzsly() {
           <div className="max-w-[640px]">
             <p className="eyebrow-dark">MEET PAWZLY 🐾</p>
             <h2 id="home-pawzsly-heading" className="mt-2 font-display text-[30px] leading-[1.15] text-on-dark">
-              Not sure if it&apos;s an emergency? Ask Pawzsly first.
+              Need tele-triage? Pawzsly is here.
             </h2>
             <p className="mt-3 text-[12.5px] leading-[1.75] text-on-dark-muted">
-              Our AI triage assistant is on every page — tap the paw button, describe any symptom,
+              Our AI triage assistant follows you across the site — describe any symptom
               and get an urgency read in seconds. It never diagnoses and always errs on the side of caution.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-4">
-            <span className="inline-flex items-center gap-2 border border-gold/40 bg-cream px-4 py-2.5 text-[11px] font-bold tracking-[0.12em] text-ink">
-              🐾 TAP THE PAW — BOTTOM RIGHT
-            </span>
-            <Link href="/book" className="btn-gold">
-              BOOK A CONSULT
+            <OpenPawzslyButton />
+            <Link href="/book/vet" className="btn-gold">
+              BOOK A VET CONSULT
             </Link>
           </div>
         </div>

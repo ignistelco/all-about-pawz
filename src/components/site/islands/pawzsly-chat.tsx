@@ -27,6 +27,7 @@ interface Product {
   brand: string;
   short_description: string;
   price: number | null;
+  image?: string | null;
   reason: string;
 }
 
@@ -57,6 +58,7 @@ export default function PawzslyChat() {
   const [messages, setMessages] = useState<Message[]>([GREETING]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [history, setHistory] = useState<Array<{ role: string; content: string }>>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -69,18 +71,26 @@ export default function PawzslyChat() {
         const saved = JSON.parse(raw);
         if (Array.isArray(saved.messages) && saved.messages.length) setMessages(saved.messages);
         if (Array.isArray(saved.history)) setHistory(saved.history);
+        if (typeof saved.sessionId === "string") setSessionId(saved.sessionId);
         if (typeof saved.open === "boolean") setOpen(saved.open);
       }
     } catch {}
     setHydrated(true);
   }, []);
 
+  // Any page can open the side card (home banner, PDP links, etc.).
+  useEffect(() => {
+    const openCard = () => setOpen(true);
+    window.addEventListener("pawzsly:open", openCard);
+    return () => window.removeEventListener("pawzsly:open", openCard);
+  }, []);
+
   useEffect(() => {
     if (!hydrated) return;
     try {
-      sessionStorage.setItem(STORE_KEY, JSON.stringify({ open, messages, history }));
+      sessionStorage.setItem(STORE_KEY, JSON.stringify({ open, messages, history, sessionId }));
     } catch {}
-  }, [hydrated, open, messages, history]);
+  }, [hydrated, open, messages, history, sessionId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -95,20 +105,11 @@ export default function PawzslyChat() {
     setLoading(true);
 
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/triage-chat`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-          },
-          body: JSON.stringify({
-            message: text,
-            conversation_history: history,
-          }),
-        }
-      );
+      const res = await fetch("/api/pawzly/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, history, sessionId }),
+      });
       const data = await res.json();
 
       const reply: Message = {
@@ -119,6 +120,7 @@ export default function PawzslyChat() {
         escalate_to_vet: data.escalate_to_vet,
       };
 
+      if (data.session_id) setSessionId(data.session_id);
       setMessages((m) => [...m, reply]);
       setHistory((h) => [
         ...h.slice(-6),
@@ -205,8 +207,13 @@ export default function PawzslyChat() {
                           href={`/products/${p.slug}`}
                           className="block bg-gray-50 border border-gray-200 rounded-lg p-2 hover:border-indigo-300 transition"
                         >
-                          <div className="font-medium text-sm text-gray-900 truncate">{p.name}</div>
-                          <div className="text-xs text-gray-500">{p.brand}</div>
+                          <div className="flex items-center gap-2">
+                            {p.image && <img src={p.image} alt="" className="h-12 w-12 shrink-0 rounded object-cover" loading="lazy" />}
+                            <div className="min-w-0">
+                              <div className="font-medium text-sm text-gray-900 truncate">{p.name}</div>
+                              <div className="text-xs text-gray-500">{p.brand}</div>
+                            </div>
+                          </div>
                           <div className="flex items-center justify-between mt-1">
                             <span className="text-xs text-indigo-600">{p.reason}</span>
                             {p.price && (

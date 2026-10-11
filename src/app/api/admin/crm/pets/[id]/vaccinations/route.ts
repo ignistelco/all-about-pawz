@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
 
 const VALID_STATUS = new Set(["current","expired","waived","missing"]);
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const gate = await requireAdminApi(); if (gate) return gate;
+  const gate = await requireModuleApi("customers", "read"); if (gate) return gate;
   const { id: petId } = await ctx.params;
   return withPg(async (client) => {
     const r = await client.query(
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 }
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const gate = await requireAdminApi(); if (gate) return gate;
+  const gate = await requireModuleApi("customers", "write"); if (gate) return gate;
   const { id: petId } = await ctx.params;
   let body: any; try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
   const status = String(body.status || "current").toLowerCase(); if (!VALID_STATUS.has(status)) return NextResponse.json({ error: "Invalid status" }, { status: 400 });

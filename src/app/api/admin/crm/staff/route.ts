@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/admin/gate";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
 
 function toUiStaff(row: any) {
@@ -20,7 +20,7 @@ function toUiStaff(row: any) {
 }
 
 export async function GET(req: NextRequest) {
-  const gate = await requireAdminApi();
+  const gate = await requireModuleApi("staff_groomer_management", "read");
   if (gate) return gate;
   const { searchParams } = new URL(req.url);
   const search = searchParams.get("search") || "";
