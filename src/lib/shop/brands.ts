@@ -1,5 +1,5 @@
 import "server-only"
-import { pgQueryStrict } from "@/lib/pg"
+import { pgQuery } from "@/lib/pg"
 import { DEFAULT_TENANT } from "@/lib/enterprise/catalog"
 
 export type ShopBrand = { name: string; slug: string; count: number }
@@ -9,7 +9,7 @@ export const brandSlug = (name: string) =>
 
 /** Every brand with at least one sellable product, from the enterprise catalog. */
 export async function listShopBrands(): Promise<ShopBrand[]> {
-  const rows = await pgQueryStrict<{ brand: string; n: number }>(
+  const rows = await pgQuery<{ brand: string; n: number }>(
     `SELECT ci.brand, COUNT(DISTINCT ci.metadata->>'slug')::int AS n
        FROM commerce_catalog_items ci
       WHERE ci.tenant_id = $1::uuid
