@@ -1007,6 +1007,44 @@ export type TaxQueryResult = {
   pages: number
 }
 
+async function queryFeedTaxProducts(opts: {
+  nodeIds: string[]
+  sort?: string
+  page?: number
+  perPage?: number
+  filters?: { minPrice?: number; maxPrice?: number; priceBucket?: string | null; rating?: number | null; availability?: string[]; q?: string | null; brands?: string[]; facets?: Record<string, string[]> }
+}): Promise<TaxQueryResult> {
+  const perPage = Math.max(1, Math.min(48, opts.perPage ?? 12))
+  const page = Math.max(1, opts.page ?? 1)
+  const sortKey = SORT_SQL[opts.sort || "best-selling"] ? (opts.sort || "best-selling") : "best-selling"
+  const sortSql = SORT_SQL[sortKey]
+  const offset = (page - 1) * perPage
+
+  const params: unknown[] = [opts.nodeIds]
+  const whereSql = buildWhere(opts.filters ?? {}, params, WHERE_COLS_RANKED)
+
+  const rowsSql = `${PLP_ROWS_SQL}
+    SELECT * FROM ranked
+     WHERE rn = 1 ${whereSql}
+     ORDER BY ${sortSql}
+     LIMIT ${perPage} OFFSET ${offset}`
+
+  const countParams: unknown[] = [opts.nodeIds]
+  const countWhereSql = buildWhere(opts.filters ?? {}, countParams, WHERE_COLS_DEFAULT)
+  const countSql = `${SCOPE_COUNT_SQL} ${countWhereSql}`
+
+  const [rows, countRows] = await Promise.all([
+    pgQuery<Record<string, unknown>>(rowsSql, params),
+    pgQuery<{ n: number }>(countSql, countParams),
+  ])
+
+  const total = Number(countRows[0]?.n) || rows.length
+  const items = rows.map(mapProduct)
+  const pages = Math.max(1, Math.ceil(total / perPage))
+
+  return { items, total, page: Math.min(page, pages), pages }
+}
+
 export async function queryTaxProducts(opts: {
   nodeIds: string[]
   sort?: string
@@ -1018,39 +1056,42 @@ export async function queryTaxProducts(opts: {
   const page = Math.max(1, opts.page ?? 1)
   const sort = SORT_SQL[opts.sort || "best-selling"] ? (opts.sort || "best-selling") : "best-selling"
 
-  // Grid cache — identical (scope, sort, page, filter) requests within the
-  // TTL reuse the same result. Key includes every filter dimension.
-  const cacheKey = `ent:grid:${[...opts.nodeIds].sort().join(",")}|${sort}|${page}|${perPage}|${JSON.stringify(opts.filters ?? {})}`
-  // ENTERPRISE SOURCE — the grid reads commerce_catalog_items ⋈ erp_product_skus
-  // ⋈ erp_products (+ commerce_prices / commerce_product_media / variant
-  // attributes), scoped via metadata.taxonomy_node_ids jsonb ?| (the migration
-  // replaced the product_nodes join). Paged SQL — never loads the full catalog.
+  const cacheKey = `tax:grid:${[...opts.nodeIds].sort().join(",")}|${sort}|${page}|${perPage}|${JSON.stringify(opts.filters ?? {})}`
   const { facets: _dropped, ...entFilters } = opts.filters ?? {}
+
   return cached(cacheKey, GRID_TTL_MS, async () => {
-    const res = await queryEnterpriseTaxProducts({
-      nodeIds: opts.nodeIds,
-      sort,
-      page,
-      perPage,
-      filters: entFilters,
-    })
-    const items: TaxProduct[] = res.items.map((it) => ({
-      id: it.id,
-      name: it.name,
-      slug: it.slug,
-      brand: it.brand,
-      image: it.image,
-      shortDescription: it.shortDescription,
-      priceCents: it.priceCents,
-      compareAtPriceCents: it.compareAtPriceCents,
-      isOnSale: it.isOnSale,
-      isNew: it.isNew,
-      isBestseller: it.isBestseller || it.isSalonFavorite,
-      inStock: it.inStock,
-      ratingAvg: null,
-      ratingCount: 0,
-    }))
-    return { items, total: res.total, page: Math.min(res.page, res.pages), pages: res.pages }
+    try {
+      const res = await queryEnterpriseTaxProducts({
+        nodeIds: opts.nodeIds,
+        sort,
+        page,
+        perPage,
+        filters: entFilters,
+      })
+      if (res.total > 0) {
+        const items: TaxProduct[] = res.items.map((it) => ({
+          id: it.id,
+          name: it.name,
+          slug: it.slug,
+          brand: it.brand,
+          image: it.image,
+          shortDescription: it.shortDescription,
+          priceCents: it.priceCents,
+          compareAtPriceCents: it.compareAtPriceCents,
+          isOnSale: it.isOnSale,
+          isNew: it.isNew,
+          isBestseller: it.isBestseller || it.isSalonFavorite,
+          inStock: it.inStock,
+          ratingAvg: null,
+          ratingCount: 0,
+        }))
+        return { items, total: res.total, page: Math.min(res.page, res.pages), pages: res.pages }
+      }
+    } catch (e) {
+      console.error("[queryTaxProducts] Enterprise query fallback to feed products:", e)
+    }
+
+    return queryFeedTaxProducts(opts)
   })
 }
 
@@ -1065,64 +1106,103 @@ export type TaxFacets = {
 }
 
 export async function getTaxFacets(nodeIds: string[]): Promise<TaxFacets> {
-  // Facet counts scope to the FULL node set — cache keyed on the sorted ids.
-  // ENTERPRISE SOURCE — same scoped set as the grid, from the normalized tables.
-  const key = `ent:facets:${[...nodeIds].sort().join(",")}`
+  const key = `tax:facets:${[...nodeIds].sort().join(",")}`
   return cached(key, FACET_TTL_MS, async () => {
-  const facetRows = await queryEnterpriseFacetRows(nodeIds)
-  const products = facetRows.map((r) => ({
-    brand: r.brand,
-    priceCents: r.priceCents,
-    inStock: r.inStock,
-    ratingAvg: null as number | null,
-    ratingCount: 0,
-  }))
-  const priced = products.filter((p) => p.priceCents != null)
+    let products: { brand: string | null; priceCents: number | null; inStock: boolean; ratingAvg: number | null; ratingCount: number }[] = []
 
-  const brandCounts = new Map<string, number>()
-  for (const p of products) {
-    if (!p.brand) continue
-    brandCounts.set(p.brand, (brandCounts.get(p.brand) || 0) + 1)
-  }
-  const brands = [...brandCounts.entries()]
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-    .slice(0, 12)
+    try {
+      const facetRows = await queryEnterpriseFacetRows(nodeIds)
+      if (facetRows.length > 0) {
+        products = facetRows.map((r) => ({
+          brand: r.brand,
+          priceCents: r.priceCents,
+          inStock: r.inStock,
+          ratingAvg: null,
+          ratingCount: 0,
+        }))
+      }
+    } catch (e) {
+      console.error("[getTaxFacets] Enterprise facets fallback to feed products:", e)
+    }
 
-  const bucketDefs: { value: string; label: string; min: number | null; max: number | null }[] = [
-    { value: "under-10", label: "Under $10", min: null, max: 1000 },
-    { value: "10-25", label: "$10 – $25", min: 1000, max: 2500 },
-    { value: "25-50", label: "$25 – $50", min: 2500, max: 5001 },
-    { value: "50-100", label: "$50 – $100", min: 5001, max: 10001 },
-    { value: "over-100", label: "$100 & up", min: 10001, max: null },
-  ]
-  const priceBuckets = bucketDefs
-    .map((b) => ({
-      value: b.value,
-      label: b.label,
-      count: priced.filter((p) => {
-        const c = p.priceCents!
-        return (b.min == null || c >= b.min) && (b.max == null || c < b.max)
-      }).length,
-    }))
-    .filter((b) => b.count > 0)
+    if (products.length === 0) {
+      const feedRows = await pgQuery<{ brand: string | null; price: unknown; compare_at: unknown; in_stock: boolean | null; review_avg: unknown; review_n: unknown }>(
+        `WITH RECURSIVE sub AS (
+           SELECT id FROM taxonomy_nodes WHERE id = ANY($1::uuid[])
+           UNION ALL
+           SELECT n.id FROM taxonomy_nodes n JOIN sub s ON n.parent_id = s.id
+         )
+         SELECT p.brand, v.price, v.in_stock, review.avg AS review_avg, review.n AS review_n
+           FROM products p
+           JOIN sub ON sub.id = p.category_id
+           LEFT JOIN LATERAL (
+             SELECT min(vv.price) AS price, bool_or(vv.in_stock) AS in_stock
+               FROM product_variants vv
+              WHERE vv.product_id = p.id AND vv.status = 'active' AND vv.price IS NOT NULL
+           ) v ON true
+           LEFT JOIN LATERAL (
+             SELECT count(*)::int AS n, avg(rr.rating) AS avg
+               FROM product_reviews rr
+              WHERE rr."productId" = p.id::text AND rr.visible = true
+           ) review ON true
+          WHERE COALESCE(p.status, 'published') <> 'archived'`,
+        [nodeIds],
+      )
+      products = feedRows.map((r) => ({
+        brand: r.brand || null,
+        priceCents: toCents(r.price),
+        inStock: r.in_stock !== false,
+        ratingAvg: r.review_avg != null ? Number(r.review_avg) : null,
+        ratingCount: Number(r.review_n) || 0,
+      }))
+    }
 
-  const rated = products.filter((p) => p.ratingCount > 0 && p.ratingAvg != null)
-  const ratingRows = [4, 3, 2, 1]
-    .map((floor) => ({
-      value: String(floor),
-      label: `${floor}★ & up`,
-      count: rated.filter((p) => (p.ratingAvg as number) >= floor).length,
-    }))
-    .filter((r) => r.count > 0)
+    const priced = products.filter((p) => p.priceCents != null)
 
-  return {
-    brands,
-    priceBuckets,
-    ratingRows,
-    inStock: products.filter((p) => p.inStock).length,
-    outStock: products.filter((p) => !p.inStock).length,
-  }
+    const brandCounts = new Map<string, number>()
+    for (const p of products) {
+      if (!p.brand) continue
+      brandCounts.set(p.brand, (brandCounts.get(p.brand) || 0) + 1)
+    }
+    const brands = [...brandCounts.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, 12)
+
+    const bucketDefs: { value: string; label: string; min: number | null; max: number | null }[] = [
+      { value: "under-10", label: "Under $10", min: null, max: 1000 },
+      { value: "10-25", label: "$10 – $25", min: 1000, max: 2500 },
+      { value: "25-50", label: "$25 – $50", min: 2500, max: 5001 },
+      { value: "50-100", label: "$50 – $100", min: 5001, max: 10001 },
+      { value: "over-100", label: "$100 & up", min: 10001, max: null },
+    ]
+    const priceBuckets = bucketDefs
+      .map((b) => ({
+        value: b.value,
+        label: b.label,
+        count: priced.filter((p) => {
+          const c = p.priceCents!
+          return (b.min == null || c >= b.min) && (b.max == null || c < b.max)
+        }).length,
+      }))
+      .filter((b) => b.count > 0)
+
+    const rated = products.filter((p) => p.ratingCount > 0 && p.ratingAvg != null)
+    const ratingRows = [4, 3, 2, 1]
+      .map((floor) => ({
+        value: String(floor),
+        label: `${floor}★ & up`,
+        count: rated.filter((p) => (p.ratingAvg as number) >= floor).length,
+      }))
+      .filter((r) => r.count > 0)
+
+    return {
+      brands,
+      priceBuckets,
+      ratingRows,
+      inStock: products.filter((p) => p.inStock).length,
+      outStock: products.filter((p) => !p.inStock).length,
+    }
   })
 }
 
