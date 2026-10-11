@@ -62,10 +62,18 @@ function composeLegacyQa(p: {
 export async function loadPdpData(slug: string): Promise<PdpData | null> {
   // The PDP route resolves the slug in BOTH generateMetadata and the page
   // component — without this wrapper the legacy fallback (full-catalog +
-  // full-review-table reads) ran twice per view. Cached 60s with SWR:
-  // repeat views render instantly, one background refresh keeps stock and
-  // price current.
-  return cached(`pdp:${slug.toLowerCase()}`, 300_000, () => loadPdpDataUncached(slug))
+  // full-review-table reads) ran twice per view. Cached 5min with SWR.
+  // Hard 8s timeout: if DB is throttled/hanging, fail fast to notFound()
+  // instead of spinning forever (Oct 2026 incident).
+  const timeout = new Promise<null>((_, reject) =>
+    setTimeout(() => reject(new Error("[pdp] timeout after 8s")), 8000)
+  );
+  return cached(`pdp:${slug.toLowerCase()}`, 300_000, () =>
+    Promise.race([loadPdpDataUncached(slug), timeout]).catch((err) => {
+      console.error("[pdp] loadPdpData failed fast:", err instanceof Error ? err.message : String(err));
+      return null;
+    })
+  );
 }
 
 async function loadPdpDataUncached(slug: string): Promise<PdpData | null> {
