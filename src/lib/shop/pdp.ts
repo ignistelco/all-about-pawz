@@ -69,16 +69,33 @@ export async function loadPdpData(slug: string): Promise<PdpData | null> {
 }
 
 async function loadPdpDataUncached(slug: string): Promise<PdpData | null> {
-  // 1 — ENTERPRISE catalog (normalized tables — source of truth). Cached.
-  const legacy = await getCatalogProductBySlug(slug)
-  if (legacy) return mapLegacyToPdp(legacy, slug)
+  try {
+    // 1 — ENTERPRISE catalog (normalized tables — source of truth). Cached.
+    const legacy = await getCatalogProductBySlug(slug).catch((err) => {
+      console.error("[pdp] getCatalogProductBySlug failed:", err)
+      return null
+    })
+    if (legacy) {
+      try {
+        return await mapLegacyToPdp(legacy, slug)
+      } catch (err) {
+        console.error("[pdp] mapLegacyToPdp failed:", err)
+      }
+    }
 
-  // 2 — live feed catalog fallback (flat tables; retained until the flat
-  // drop, then this path simply returns null).
-  const feed = await getTaxPdpData(slug)
-  if (feed) return feed
+    // 2 — live feed catalog fallback (flat tables; retained until the flat
+    // drop, then this path simply returns null).
+    const feed = await getTaxPdpData(slug).catch((err) => {
+      console.error("[pdp] getTaxPdpData failed:", err)
+      return null
+    })
+    if (feed) return feed
 
-  return null
+    return null
+  } catch (err) {
+    console.error("[pdp] loadPdpDataUncached failed:", err)
+    return null
+  }
 }
 
 

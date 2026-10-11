@@ -1827,6 +1827,7 @@ async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
     frequentlyBoughtTogether: fbt.map(toMini).filter((m) => m.priceCents != null),
     alsoBought: alsoBoughtRows.map(toMini),
     alsoViewed: alsoViewedRows.map(toMini),
+    mayLike: [],
     bestSellersForPet,
     trending: trendingRows.map(toMini),
     articles: [],
