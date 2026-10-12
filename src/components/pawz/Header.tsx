@@ -403,14 +403,14 @@ export const Header: React.FC<HeaderProps> = ({
                   </>
                 )}
                 <DropdownMenuItem
-                  onClick={() => onNavigateSection('settings')}
+                  onClick={() => window.location.href = '/admin'}
                   className="cursor-pointer text-[13px]"
                 >
                   <Settings className="size-4" />
                   Admin Settings
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => onNavigateSection('settings')}
+                  onClick={() => onNavigateSection('profile')}
                   className="cursor-pointer text-[13px]"
                 >
                   <UserCog className="size-4" />
