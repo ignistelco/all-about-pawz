@@ -505,7 +505,9 @@ function SearchField({
                       )}
                     </span>
                     <span className="shrink-0 text-[12px] font-bold text-ink">
-                      ${(p.priceCents / 100).toFixed(2)}
+                      {p.priceCents > 0 ? (
+                        <span className="text-[12px] font-semibold text-ink">${(p.priceCents / 100).toFixed(2)}</span>
+                      ) : null}
                     </span>
                   </SearchRow>
                 )
