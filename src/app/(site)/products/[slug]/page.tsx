@@ -55,6 +55,17 @@ import { SITE_URL } from "@/lib/site-url"
 
 type Params = { params: Promise<{ slug: string }> }
 
+// ISR: Build ZERO product pages. 11k pages × 10 queries = 120k DB hits
+// during build, which throttles Supabase and times out (60s × 3 attempts).
+// Instead: render on-demand on first request, cache for 1 hour.
+// First visitor waits ~2s (loading.tsx skeleton shows "one moment"),
+// everyone after gets the cached page instantly.
+export async function generateStaticParams() {
+  return []
+}
+export const dynamicParams = true
+export const revalidate = 3600
+
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params
   const product = await loadPdpData(slug)
