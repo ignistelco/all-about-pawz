@@ -52,7 +52,7 @@ const pathMap = cached("prod:canonical-paths", 300_000, async () => {
   return m
 })
 
-/** Canonical /shop/**/{slug} URL for a product, or null when it has no
+/** Canonical /shop/<chain>/{slug} URL for a product, or null when it has no
  *  taxonomy home (caller falls back to /products/{slug}). */
 export async function canonicalProductPath(slug: string): Promise<string | null> {
   const clean = slug.trim().toLowerCase()
