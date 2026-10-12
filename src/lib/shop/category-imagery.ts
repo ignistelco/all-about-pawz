@@ -108,7 +108,7 @@ export async function getNodeImageCandidates(nodeId: string, limit = 5): Promise
        JOIN best_media bm ON bm.catalog_item_id = a.id
       ORDER BY a.is_salon_favorite DESC, a.created_at DESC
       LIMIT 200`,
-    [nodeId, process.env.SUPABASE_TENANT_ID || "00000000-0000-0000-0000-000000000001"],
+    [nodeId, process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"],
   )
 
   return rows

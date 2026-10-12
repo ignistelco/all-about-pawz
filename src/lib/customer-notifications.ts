@@ -40,7 +40,7 @@ export interface CustomerNotification {
   createdAt: string
 }
 
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "00000000-0000-0000-0000-000000000001"
+const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
 
 // template id → (notification type, portal deep link, friendly one-liner).
 // The TITLE is always the email subject (already customer-readable, e.g.

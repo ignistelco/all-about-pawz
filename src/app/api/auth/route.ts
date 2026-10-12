@@ -4,7 +4,7 @@ import { Client as PgClient } from "pg"
 
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
-const TENANT_ID = "00000000-0000-0000-0000-000000000001"
+const TENANT_ID = "b2a3b20c-9816-5518-92db-f9395c063acd"
 const DB_CONN = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION
 
 function getSupabase() {

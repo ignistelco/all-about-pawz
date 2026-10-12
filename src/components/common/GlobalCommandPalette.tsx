@@ -283,7 +283,7 @@ function PayloadFormModal({ action, isLoading, onClose, onExecute }: PayloadForm
               value={jsonText}
               onChange={(e) => setJsonText(e.target.value)}
               className="w-full min-h-[180px] rounded-md border border-input bg-background px-3 py-2 text-sm font-mono"
-              placeholder={'{\n  "customer_id": "00000000-0000-0000-0000-000000000001",\n  "amount": 25.00\n}'}
+              placeholder={'{\n  "customer_id": "b2a3b20c-9816-5518-92db-f9395c063acd",\n  "amount": 25.00\n}'}
             />
           )}
           {validationError && (

@@ -26,6 +26,13 @@ export default async function BrandsPage() {
       <PageHeader n="06" label="SHOP / BRANDS" />
       <section className="bg-white px-8 py-12 lg:px-12">
         <div className="mx-auto max-w-7xl">
+          <nav className="mb-4 flex flex-wrap items-center gap-2 text-[12px] text-ink-soft" aria-label="Breadcrumb">
+            <Link href="/" className="hover:text-black">Home</Link>
+            <span className="text-black/40" aria-hidden="true">›</span>
+            <Link href="/shop" className="hover:text-black">Shop</Link>
+            <span className="text-black/40" aria-hidden="true">›</span>
+            <span className="text-ink">Brands</span>
+          </nav>
           <p className="eyebrow">SHOP</p>
           <h1 className="mt-2 font-display text-[40px] leading-[1.1] text-ink lg:text-[52px]">Shop by brand</h1>
           <p className="mt-4 max-w-xl text-[14px] leading-[1.8] text-ink-soft">{brands.length} brands, A to Z.</p>

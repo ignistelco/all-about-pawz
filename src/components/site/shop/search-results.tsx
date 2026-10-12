@@ -1,7 +1,8 @@
 import Link from "next/link"
-import { Search } from "lucide-react"
+import { ChevronRight, Search } from "lucide-react"
 import { searchEnterpriseProducts } from "@/lib/enterprise/catalog"
 import { ProductCard } from "./product-card"
+import { displayBrand } from "@/lib/shop/supplier-blocklist"
 
 type SP = Record<string, string | string[] | undefined>
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? ""
@@ -44,6 +45,13 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
   return (
     <section className="px-6 py-8 lg:px-12">
       <div className="mx-auto max-w-7xl">
+        <nav className="mb-4 flex flex-wrap items-center gap-2 text-[12px] text-ink-soft" aria-label="Breadcrumb">
+          <Link href="/" className="hover:text-black">Home</Link>
+          <ChevronRight className="h-3 w-3 text-black/40" aria-hidden="true" />
+          <Link href="/shop" className="hover:text-black">Shop</Link>
+          <ChevronRight className="h-3 w-3 text-black/40" aria-hidden="true" />
+          <span className="text-ink">Search{q ? `: “${q}”` : ""}</span>
+        </nav>
         <h1 className="font-display text-[26px] font-bold text-[#002B5C] lg:text-[32px]">
           {res.total > 0 ? (res.total >= 240 ? `Results for “${q}”` : `${res.total} result${res.total === 1 ? "" : "s"} for “${q}”`) : `Search results for “${q}”`}
         </h1>
@@ -137,11 +145,13 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
                         compareAtPriceCents: p.compareAtPriceCents,
                         image: p.image,
                         alt: p.name,
-                        category: p.brand,
+                        category: displayBrand(p.brand),
                         shortDescription: p.shortDescription,
                         isOnSale: p.isOnSale,
                         isNew: p.isNew,
                         isBestseller: p.isBestseller,
+                        ratingAvg: p.ratingAvg,
+                        ratingCount: p.ratingCount,
                       }}
                     />
                   ))}

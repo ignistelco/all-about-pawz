@@ -42,7 +42,7 @@ function getStripe(): Stripe {
   return _stripe
 }
 
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "00000000-0000-0000-0000-000000000001"
+const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
 
 const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`
 

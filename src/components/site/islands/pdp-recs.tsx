@@ -5,6 +5,7 @@ import Link from "next/link"
 import { Check, PawPrint, Sparkle } from "@phosphor-icons/react"
 import { useCart, formatCents } from "@/lib/wizard/cart-store"
 import type { MiniRec } from "@/lib/shop/taxonomy-db"
+import { isSupplierName } from "@/lib/shop/supplier-blocklist"
 
 // ---------------------------------------------------------------------------
 // PDP recommendation rails — modern cards, white canvas, hover quick-add.
@@ -13,27 +14,10 @@ import type { MiniRec } from "@/lib/shop/taxonomy-db"
 // alsoBought, mayLike, bestSellersForPet, trending, alsoViewed). No Algolia
 // on the PDP — Algolia is the search bar only.
 //
-// SUPPLIER NAMES ARE NEVER PUBLIC. isSupplierName() suppresses any brand
-// value that matches a known supplier/f fulfillment source.
+// SUPPLIER NAMES ARE NEVER PUBLIC. isSupplierName() (shared helper in
+// lib/shop/supplier-blocklist.ts) suppresses any brand value that matches a
+// known supplier/fulfillment source.
 // ---------------------------------------------------------------------------
-
-/** Supplier/fulfillment names that must never appear as a public brand. */
-const SUPPLIER_BLOCKLIST = [
-  "cj dropshipping",
-  "cj",
-  "cjdropshipping",
-  "aliexpress",
-  "alibaba",
-  "dhgate",
-  "supplier",
-  "dropship",
-]
-
-function isSupplierName(brand: string | null | undefined): boolean {
-  if (!brand) return false
-  const b = brand.toLowerCase().trim()
-  return SUPPLIER_BLOCKLIST.some((s) => b === s || b.includes(s))
-}
 
 export function PdpRecCard({ item, aiPick = false }: { item: MiniRec; aiPick?: boolean }) {
   const s = useCart()

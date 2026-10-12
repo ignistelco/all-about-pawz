@@ -2,9 +2,10 @@
 
 import Link from "next/link"
 import { useState } from "react"
-import { ShoppingBag } from "lucide-react"
+import { ShoppingBag, Star, PawPrint } from "lucide-react"
 import { useCart } from "@/lib/wizard/cart-store"
 import { cleanText } from "@/lib/shop/clean-text"
+import { isSupplierName } from "@/lib/shop/supplier-blocklist"
 
 const NAVY = "#002B5C"
 
@@ -12,12 +13,14 @@ const NAVY = "#002B5C"
 // ProductCard — the ONE global card component per enterprise-page-spec.md §6.
 // Used everywhere: PLP grid, sliders, compact rows.
 // Anatomy (top → bottom):
-//   1. Image (65-70% of card height, hover quick-add overlay)
+//   1. Image (65-70% of card height, hover quick-add overlay; branded PawPrint
+//      fallback when no image)
 //   2. Badge (SALE red / NEW black / BEST SELLER black / LOW STOCK red, one max)
-//   3. Category eyebrow (small caps, links to category)
-//   4. Product name (16px, 2-line clamp, links to PDP)
-//   5. Price (18px bold + ~~$Y~~ muted + -N% badge IF compare_at)
-//   6. Hover quick-add (appears on hover, not always visible)
+//   3. Category eyebrow (small caps, links to category; hidden if supplier name — R5)
+//   4. Product name (18px, 2-line clamp, links to PDP)
+//   5. Stars from real review data (item 26; "No reviews yet" when zero — never fake)
+//   6. Price (21px bold + ~~$Y~~ muted + -N% badge IF compare_at)
+//   7. Hover quick-add (appears on hover, always visible on touch)
 // ---------------------------------------------------------------------------
 
 type ProductData = {
@@ -38,6 +41,10 @@ type ProductData = {
   compareAtPriceCents?: number | null
   priceCents?: number | null
   basePriceCents?: number | null
+  /** Real review aggregates. Prefer these; `rating` is the legacy ShopProduct shape. */
+  ratingAvg?: number | null
+  ratingCount?: number
+  rating?: { avg: number; count: number } | null
 }
 
 export function ProductCard({ product, priority = false }: { product: ProductData; priority?: boolean }) {
@@ -61,6 +68,19 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
   const discountPct = product.compareAtPriceCents && product.priceCents
     ? Math.round((1 - product.priceCents / product.compareAtPriceCents) * 100)
     : null
+
+  // R5: supplier names must never appear in public UI. Some listing pages pass
+  // the product brand through as `category`; hide the eyebrow entirely if the
+  // value matches a known supplier (e.g. "CJ DROPSHIPPING").
+  const showCategory = product.category && !isSupplierName(product.category) ? product.category : null
+
+  // Item 26: stars driven by REAL review data. Normalize both data shapes
+  // (enterprise EntGridItem ratingAvg/ratingCount, legacy ShopProduct rating).
+  // Zero reviews → honest "No reviews yet", never a fake rating.
+  const ratingCount = product.ratingCount ?? product.rating?.count ?? 0
+  const ratingAvgRaw = product.ratingAvg ?? product.rating?.avg ?? null
+  const ratingAvg = ratingAvgRaw != null && ratingCount > 0 ? ratingAvgRaw : null
+  const filledStars = ratingAvg != null ? Math.round(ratingAvg) : 0
 
   // Strike price
   const strikePrice = product.isOnSale && product.compareAtPriceCents
@@ -89,7 +109,7 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
       <div className="relative aspect-[4/5] overflow-hidden bg-white p-3 sm:p-5">
         {badge && (
           <span
-            className="absolute left-0 top-0 z-10 px-3 py-1.5 text-[12px] font-bold tracking-[0.1em] text-white uppercase"
+            className="absolute left-0 top-0 z-10 px-3.5 py-2 text-[13px] font-bold tracking-[0.1em] text-white uppercase"
             style={{ backgroundColor: badge.bg }}
           >
             {badge.text}
@@ -106,16 +126,17 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
               className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
             />
           ) : (
-            <div className="flex h-full items-center justify-center">
-              <span className="text-[14px] text-neutral-400">No image</span>
+            <div className="flex h-full flex-col items-center justify-center gap-2 bg-neutral-50">
+              <PawPrint className="h-12 w-12 text-neutral-300" aria-hidden="true" />
+              <span className="text-[12px] font-medium text-neutral-400">Image coming soon</span>
             </div>
           )}
         </Link>
-        {/* Hover quick-add — appears on hover */}
+        {/* Hover quick-add — appears on hover; always visible on touch devices */}
         <button
           onClick={handleAddToCart}
           disabled={added}
-          className="absolute bottom-3 left-3 right-3 flex items-center justify-center gap-2 bg-black py-2.5 text-[11px] font-bold tracking-[0.1em] text-white uppercase opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+          className="absolute bottom-3 left-3 right-3 flex items-center justify-center gap-2 bg-black py-3 text-[12px] font-bold tracking-[0.1em] text-white uppercase opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
           style={{ backgroundColor: added ? "#16a34a" : "#000" }}
         >
           {added ? (
@@ -129,40 +150,60 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
       </div>
 
       {/* 2-7. Info block */}
-      <div className="flex flex-1 flex-col p-5">
-        {/* 3. Category eyebrow */}
-        {product.category && (
+      <div className="flex flex-1 flex-col p-6">
+        {/* 3. Category eyebrow — hidden when value is a supplier name (R5) */}
+        {showCategory && (
           <Link
-            href={`/shop?category=${encodeURIComponent(product.category)}`}
-            className="text-[10px] font-bold tracking-[0.16em] text-stone-500 uppercase underline-offset-4 decoration-orange-600 decoration-2 hover:underline"
+            href={`/shop?category=${encodeURIComponent(showCategory)}`}
+            className="text-[11px] font-bold tracking-[0.16em] text-stone-500 uppercase underline-offset-4 decoration-orange-600 decoration-2 hover:underline"
           >
-            {product.category}
+            {showCategory}
           </Link>
         )}
 
         {/* 4. Product name — 2-line clamp */}
         <Link
           href={href}
-          className="mt-2 text-[16px] leading-[1.35] font-semibold text-stone-950 underline-offset-4 decoration-orange-600 decoration-2 hover:underline line-clamp-2"
+          className="mt-2 text-[18px] leading-[1.4] font-semibold text-stone-950 underline-offset-4 decoration-orange-600 decoration-2 hover:underline line-clamp-2"
         >
           {product.name}
         </Link>
 
         {/* 4b. Short description */}
         {blurb && (
-          <p className="mt-1.5 line-clamp-2 text-[13px] leading-[1.5] text-neutral-600">
+          <p className="mt-1.5 line-clamp-2 text-[14px] leading-[1.5] text-neutral-600">
             {blurb}
           </p>
         )}
 
+        {/* 4c. Stars — real review data only; honest empty state, never fake */}
+        {ratingAvg != null ? (
+          <div
+            className="mt-2 flex items-center gap-1.5"
+            aria-label={`Rated ${ratingAvg} out of 5 from ${ratingCount} review${ratingCount === 1 ? "" : "s"}`}
+          >
+            <span className="flex items-center gap-0.5" aria-hidden="true">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <Star
+                  key={i}
+                  className={`h-4 w-4 ${i < filledStars ? "fill-amber-400 text-amber-400" : "fill-neutral-200 text-neutral-200"}`}
+                />
+              ))}
+            </span>
+            <span className="text-[13px] font-semibold text-neutral-600">({ratingCount})</span>
+          </div>
+        ) : (
+          <p className="mt-2 text-[12.5px] text-neutral-400">No reviews yet</p>
+        )}
+
         {/* 5. Price row */}
         <div className="mt-2 flex items-center gap-2">
-          <span className="text-[18px] font-bold text-stone-950">{product.price}</span>
+          <span className="text-[21px] font-bold text-stone-950">{product.price}</span>
           {strikePrice && (
-            <span className="text-[14px] text-neutral-500 line-through">{strikePrice}</span>
+            <span className="text-[15px] text-neutral-500 line-through">{strikePrice}</span>
           )}
           {discountPct && discountPct > 0 && (
-            <span className="text-[13px] font-bold text-orange-800">-{discountPct}%</span>
+            <span className="text-[14px] font-bold text-orange-800">-{discountPct}%</span>
           )}
         </div>
       </div>

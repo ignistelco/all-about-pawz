@@ -89,7 +89,7 @@ async function handle(req: NextRequest) {
             AND COALESCE(ci.metadata->>'slug','') <> ''
             AND NOT EXISTS (SELECT 1 FROM product_page_queue q WHERE q.product_id = ep.id)
           LIMIT $1`,
-        [enqueueMissing, process.env.SUPABASE_TENANT_ID || "00000000-0000-0000-0000-000000000001"],
+        [enqueueMissing, process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"],
       )
       enqueued = ins.length
     }

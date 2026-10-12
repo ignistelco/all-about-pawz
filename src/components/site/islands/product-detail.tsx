@@ -17,6 +17,7 @@ import { Elements, ExpressCheckoutElement, useElements, useStripe } from "@strip
 import { useCart, parsePriceToCents, formatCents } from "@/lib/wizard/cart-store"
 import { track, priceToDollars } from "@/lib/analytics"
 import type { PdpOption } from "@/lib/shop/taxonomy-db"
+import { isSupplierName } from "@/lib/shop/supplier-blocklist"
 
 // ---------------------------------------------------------------------------
 // Product page islands — PDP rebuilt to the owner-approved mockup (Oct 2026).
@@ -37,23 +38,7 @@ import type { PdpOption } from "@/lib/shop/taxonomy-db"
 const BLACK = "#0A0A0A"
 const RED = "#E53935"
 
-/** Supplier names that must never render as a public brand. Keep in sync with pdp-recs.tsx. */
-const SUPPLIER_BLOCKLIST = [
-  "cj dropshipping",
-  "cj",
-  "cjdropshipping",
-  "aliexpress",
-  "alibaba",
-  "dhgate",
-  "supplier",
-  "dropship",
-]
-
-function isSupplierName(brand: string | null | undefined): boolean {
-  if (!brand) return false
-  const b = brand.toLowerCase().trim()
-  return SUPPLIER_BLOCKLIST.some((s) => b === s || b.includes(s))
-}
+/** Supplier names must never render as a public brand (shared helper). */
 
 export type BuyBoxProduct = {
   id: string
@@ -76,6 +61,12 @@ export type BuyBoxProduct = {
   alt?: string | null
   /** One-line subtitle under the price (from shortDescription). */
   shortDescription?: string | null
+  /** Full tab copy (wired from PdpData). Null → the tab shows an honest empty state. */
+  description?: string | null
+  ingredients?: string | null
+  directions?: string | null
+  specifications?: string | null
+  warranty?: string | null
   breadcrumb: { name: string; path: string }[]
   /** In-listing variants (size/color picks). Empty → picker hidden. */
   ownVariants: PdpOption[]

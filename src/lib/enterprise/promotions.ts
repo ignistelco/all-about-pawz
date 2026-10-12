@@ -13,7 +13,7 @@ import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 // value/type/minimum_subtotal/maximum_discount to compute a discount.
 //
 // Every function uses withPg + TENANT_ID() (the default tenant is
-// 00000000-0000-0000-0000-000000000001). No PostgREST repo — the promotions
+// b2a3b20c-9816-5518-92db-f9395c063acd). No PostgREST repo — the promotions
 // schema needs proper SQL.
 // ============================================================================
 

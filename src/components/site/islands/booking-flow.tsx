@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import Link from "next/link"
 import { createClient } from "@/lib/auth/client"
 import { useBookingFlow, tierFromWeightLbs, type PayMode, type SizeTier } from "@/lib/booking/flow-store"
+import { usePetProfile } from "@/lib/pet-store"
 import { googleCalendarUrl, outlookCalendarUrl } from "@/lib/booking/ics"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -667,6 +668,16 @@ export function BookingFlow() {
       birthDate: p.birthDate || "",
       weightLbs: p.weightLbs || "",
     })
+    // Cross-app pet profile (spec item 77): the pet chosen in booking becomes
+    // the active shopping pet, so the shop reflects it on return.
+    usePetProfile.getState().setActivePet({
+      id: p.id,
+      name: p.name,
+      species: "dog",
+      breed: p.breed,
+      size: p.size,
+      weightLbs: p.weightLbs,
+    })
   }, [])
 
   // The magic-link return: Supabase dropped tokens in the hash — install the
@@ -741,6 +752,21 @@ export function BookingFlow() {
       alive = false
     }
   }, [session, reloadPets, selectPet])
+
+  // Guests: if they set up a pet in the shop ("Shop by pet"), carry it into
+  // booking — the pet step pre-fills instead of starting blank (item 77).
+  useEffect(() => {
+    if (!sessionChecked || session) return
+    const s = useBookingFlow.getState()
+    if (s.dogId || s.dogName.trim()) return
+    const pet = usePetProfile.getState().activePet
+    if (!pet || pet.species !== "dog") return
+    useBookingFlow.getState().patch({
+      dogName: pet.name,
+      breedName: pet.breed || "",
+      weightLbs: pet.weightLbs != null ? String(pet.weightLbs) : "",
+    })
+  }, [sessionChecked, session])
 
   const tier: SizeTier | null = tierFromWeightLbs(flow.weightLbs)
   const pawLevel = pawLevelFromWeight(flow.weightLbs)

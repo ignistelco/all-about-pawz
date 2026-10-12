@@ -329,7 +329,7 @@ function stripNulls(data: Row): Row {
 
 // ---- site settings helpers (cms_global_content) ----
 const TENANT_ID =
-  process.env.SUPABASE_TENANT_ID || "00000000-0000-0000-0000-000000000001"
+  process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
 
 function contentGroupFor(key: string): string {
   if (["phone", "email", "addressLine1", "addressLine2", "address", "city", "state", "postalCode"].includes(key)) return "contact"

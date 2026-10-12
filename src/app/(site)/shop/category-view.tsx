@@ -336,7 +336,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
     return (
       <>
         <PageHeader n="06" label={`SHOP / ${node.displayName.toUpperCase()}`} />
-        
+        <Breadcrumbs chain={chain} />
         <ParentHero node={node} />
         <CategoryOrbit id="orbit-departments" title={`${node.displayName.toUpperCase()} DEPARTMENTS`} items={orbitItemsFor(node)} />
         <CategoryCards title="SHOP BY CATEGORY" nodes={node.children} />
@@ -357,7 +357,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
     return (
       <>
         <PageHeader n="06" label={`SHOP / ${node.displayName.toUpperCase()}`} />
-        
+        <Breadcrumbs chain={chain} />
         <PrimaryHero node={node} />
         {node.children.length > 0 && (
           <CategoryOrbit id="orbit-subcategories" title="SUBCATEGORIES" items={orbitItemsFor(node)} />
@@ -378,6 +378,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
   return (
     <>
       <PageHeader n="06" label={`SHOP / ${node.displayName.toUpperCase()}`} />
+      <Breadcrumbs chain={chain} />
       {/* The department bar on EVERY /shop route — leaf pages too: a shopper
           deep in Shampoos & Conditioners keeps the whole taxonomy one hover
           away, and the bar carries the active department highlight. */}
