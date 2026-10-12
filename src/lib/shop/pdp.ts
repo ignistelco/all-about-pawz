@@ -17,7 +17,7 @@
 
 import type { PdpData, MiniRec, PdpReview } from "@/lib/shop/taxonomy-db"
 import { getTaxPdpData } from "@/lib/shop/taxonomy-db"
-import { getCatalogProductBySlug, queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
+import { getCatalogProductBySlug, getProductVariantsByCjPid, queryEnterpriseTaxProducts, type EntGridItem } from "@/lib/enterprise/catalog"
 import { pgQuery } from "@/lib/pg"
 import { subtreeNodeIds } from "@/lib/shop/taxonomy-db"
 import { repo } from "@/lib/repo"
@@ -241,6 +241,25 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
   const alsoBought = merch.alsoBought
   const alsoViewed = merch.alsoViewed
 
+  // Fetch variants for CJ products (grouped by cj_pid)
+  // This populates the variant selector in the buy box (color/size options)
+  let ownVariants: PdpData["ownVariants"] = []
+  if (legacy.cjPid) {
+    try {
+      const variants = await getProductVariantsByCjPid(legacy.cjPid)
+      ownVariants = variants.map((v) => ({
+        id: v.id,
+        label: v.label,
+        priceCents: v.priceCents,
+        compareAtPriceCents: v.compareAtPriceCents,
+        image: v.image,
+        inStock: v.inStock,
+      }))
+    } catch (err) {
+      console.error("[pdp] getProductVariantsByCjPid failed:", err)
+    }
+  }
+
   return {
     id: String(legacy.id),
     source: "legacy",
@@ -270,7 +289,7 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
     media: (legacy.media ?? []).map((m) => ({ url: String(m.url), alt: (m as { altText?: string | null }).altText ?? null })),
     breadcrumb: merch.breadcrumb,
     petKind: merch.petKind,
-    ownVariants: [],
+    ownVariants,
     siblingOptions: [],
     frequentlyBoughtTogether: alsoBought.filter((m) => m.priceCents != null).slice(0, 2),
     alsoBought: alsoBought.slice(0, 6),

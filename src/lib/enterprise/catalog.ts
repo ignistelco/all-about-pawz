@@ -86,6 +86,8 @@ export type CatalogProduct = {
   // timestamps
   createdAt: string
   updatedAt: string
+  // CJ Dropshipping product ID (for variant grouping)
+  cjPid: string | null
 }
 
 // ============================================================================
@@ -164,6 +166,74 @@ export async function getCatalogProductById(id: string): Promise<CatalogProduct 
     const { rows } = await client.query(`${LIST_SQL} AND ci.id = $2 ${LIST_ORDER} LIMIT 1`, [DEFAULT_TENANT(), id])
     return rows[0] ? rowToCatalogProduct(rows[0]) : null
   })) ?? null
+}
+
+export type ProductVariantOption = {
+  id: string
+  label: string
+  priceCents: number | null
+  compareAtPriceCents: number | null
+  image: string | null
+  inStock: boolean
+  isActive: boolean
+  cjVid: string | null
+}
+
+/**
+ * Fetch all variants for a product by cj_pid (including inactive ones).
+ * Used by the PDP to populate the variant selector in the buy box.
+ * One product = one cj_pid = multiple variant records.
+ */
+export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductVariantOption[]> {
+  if (!cjPid) return []
+  return (await withPg(async (client) => {
+    const { rows } = await client.query(
+      `SELECT ci.id,
+              ci.name,
+              ci.metadata->>'cj_vid' as cj_vid,
+              ci.active,
+              COALESCE(cp.price, es.unit_price, 0)::int as price_cents,
+              COALESCE(cp.compare_at_price, 0)::int as compare_at_cents,
+              (SELECT url FROM commerce_product_media WHERE catalog_item_id = ci.id ORDER BY sort_order ASC LIMIT 1) as image,
+              COALESCE((SELECT SUM(quantity) FROM erp_inventory_movements WHERE sku_id = es.id), 0) > 0 as in_stock
+         FROM commerce_catalog_items ci
+         LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id AND cp.price_list_id = 'retail'
+         LEFT JOIN erp_product_skus es ON es.id = (ci.metadata->>'erp_sku_id')::uuid
+        WHERE ci.tenant_id = $1
+          AND ci.metadata->>'cj_pid' = $2
+        ORDER BY price_cents ASC`,
+      [DEFAULT_TENANT(), cjPid]
+    )
+    return rows.map((r: Record<string, unknown>) => ({
+      id: String(r.id),
+      label: extractVariantLabel(String(r.name)),
+      priceCents: r.price_cents ? Number(r.price_cents) : null,
+      compareAtPriceCents: r.compare_at_cents ? Number(r.compare_at_cents) : null,
+      image: r.image ? String(r.image) : null,
+      inStock: Boolean(r.in_stock),
+      isActive: Boolean(r.active),
+      cjVid: r.cj_vid ? String(r.cj_vid) : null,
+    }))
+  })) ?? []
+}
+
+/**
+ * Extract a clean variant label from the product name.
+ * e.g. "Cross-Border Yegbong Dog Anti-Chewing Spray, Blue" -> "Blue"
+ * Falls back to the full name if no variant pattern is found.
+ */
+function extractVariantLabel(name: string): string {
+  // Try to find color/size at the end after comma or dash
+  const patterns = [
+    /,\s*([A-Za-z]+(?:\s+[A-Za-z]+)?)\s*$/,  // ", Blue" or ", Light Blue"
+    /-\s*([A-Za-z]+(?:\s+[A-Za-z]+)?)\s*$/,   // "- Blue"
+    /\b(XXS|XS|S|M|L|XL|XXL|XXXL|\d+\s*(?:oz|ml|g|kg|lb|in|cm))\b/i,  // sizes
+  ]
+  for (const p of patterns) {
+    const m = name.match(p)
+    if (m) return m[1].trim()
+  }
+  return name.slice(0, 40)
 }
 
 // ============================================================================
@@ -551,6 +621,7 @@ function rowToCatalogProduct(r: any): CatalogProduct {
     isSalonFavorite: epMeta.is_salon_favorite === true,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+    cjPid: ciMeta.cj_pid || null,
   }
 }
 
