@@ -33,7 +33,6 @@ export async function TopSellers({ nodeIds, title, limit = 6 }: { nodeIds: strin
                 isOnSale: p.isOnSale,
                 isNew: p.isNew,
                 isBestseller: p.isBestseller,
-                rating: { avg: 0, count: 0 },
               }}
             />
           ))}

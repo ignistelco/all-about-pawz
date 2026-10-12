@@ -195,14 +195,7 @@ export function ShopSidebar({ data, onClose }: { data: SidebarData; onClose?: ()
                     {node.displayName}
                   </CategoryLink>
                 </li>
-                {showChildren &&
-                  node.children.map((child) => (
-                    <li key={child.key}>
-                      <CategoryLink href={child.path} active={pathname === child.path} indent>
-                        {child.displayName}
-                      </CategoryLink>
-                    </li>
-                  ))}
+                {showChildren && <CategoryChildren nodes={node.children} pathname={pathname} depth={1} />}
               </Fragment>
             ))}
             {otherMerch.map((item) => (
@@ -349,6 +342,39 @@ function CategoryLink({
     >
       {children}
     </Link>
+  )
+}
+
+/** Recursively render category children to full L4 depth. */
+function CategoryChildren({
+  nodes,
+  pathname,
+  depth,
+}: {
+  nodes: NavCategory[]
+  pathname: string
+  depth: number
+}) {
+  if (!nodes || nodes.length === 0) return null
+  return (
+    <>
+      {nodes.map((child) => (
+        <Fragment key={child.key}>
+          <li>
+            <CategoryLink
+              href={child.path}
+              active={pathname === child.path}
+              indent
+            >
+              <span style={{ paddingLeft: `${(depth - 1) * 12}px` }}>
+                {child.displayName}
+              </span>
+            </CategoryLink>
+          </li>
+          <CategoryChildren nodes={child.children} pathname={pathname} depth={depth + 1} />
+        </Fragment>
+      ))}
+    </>
   )
 }
 

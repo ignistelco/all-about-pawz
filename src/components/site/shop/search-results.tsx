@@ -142,7 +142,6 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
                         isOnSale: p.isOnSale,
                         isNew: p.isNew,
                         isBestseller: p.isBestseller,
-                        rating: { avg: 0, count: 0 },
                       }}
                     />
                   ))}

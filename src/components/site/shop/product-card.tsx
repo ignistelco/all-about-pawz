@@ -85,11 +85,14 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
 
   return (
     <article className="group flex flex-col overflow-hidden border border-stone-200 bg-white transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-1 hover:border-orange-600 hover:shadow-[0_14px_30px_rgba(28,25,23,0.10)]">
-      {/* Preserve source image proportions instead of forcing a square crop. */}
+      {/* Image — 65-70% of card, hover quick-add overlay */}
       <div className="relative aspect-[4/5] overflow-hidden bg-white p-3 sm:p-5">
         {badge && (
-          <span className="absolute left-0 top-0 z-10 bg-stone-950 px-3 py-1.5 text-[12px] font-bold tracking-[0.1em] text-white uppercase">
-            {badge}
+          <span
+            className="absolute left-0 top-0 z-10 px-3 py-1.5 text-[12px] font-bold tracking-[0.1em] text-white uppercase"
+            style={{ backgroundColor: badge.bg }}
+          >
+            {badge.text}
           </span>
         )}
         <Link href={href} aria-label={`View ${product.name}`} className="block h-full w-full cursor-pointer">
@@ -108,6 +111,21 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
             </div>
           )}
         </Link>
+        {/* Hover quick-add — appears on hover */}
+        <button
+          onClick={handleAddToCart}
+          disabled={added}
+          className="absolute bottom-3 left-3 right-3 flex items-center justify-center gap-2 bg-black py-2.5 text-[11px] font-bold tracking-[0.1em] text-white uppercase opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+          style={{ backgroundColor: added ? "#16a34a" : "#000" }}
+        >
+          {added ? (
+            <>ADDED!</>
+          ) : (
+            <>
+              <ShoppingBag className="h-4 w-4" /> QUICK ADD
+            </>
+          )}
+        </button>
       </div>
 
       {/* 2-7. Info block */}
@@ -125,7 +143,7 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
         {/* 4. Product name — 2-line clamp */}
         <Link
           href={href}
-          className="mt-2 text-[17px] leading-[1.35] font-semibold text-stone-950 underline-offset-4 decoration-orange-600 decoration-2 hover:underline line-clamp-2"
+          className="mt-2 text-[16px] leading-[1.35] font-semibold text-stone-950 underline-offset-4 decoration-orange-600 decoration-2 hover:underline line-clamp-2"
         >
           {product.name}
         </Link>
@@ -137,29 +155,9 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
           </p>
         )}
 
-        {/* 5. Stars + count — empty state: unfilled stars */}
-        <div className="mt-2 flex items-center gap-1.5">
-          <span className="flex items-center gap-[2px]" aria-label={`Rated ${product.rating?.avg?.toFixed(1) || 0} out of 5`}>
-            {Array.from({ length: 5 }).map((_, i) => (
-              <Star
-                key={i}
-                className={`h-[15px] w-[15px] ${
-                  product.rating && product.rating.count > 0 && i < Math.round(product.rating.avg)
-                    ? "fill-orange-600 text-orange-600"
-                    : "fill-none text-stone-300"
-                }`}
-                strokeWidth={1.5}
-              />
-            ))}
-          </span>
-          <span className="text-[13px] text-stone-600">
-            ({product.rating?.count || 0})
-          </span>
-        </div>
-
-        {/* 6. Price row */}
+        {/* 5. Price row */}
         <div className="mt-2 flex items-center gap-2">
-          <span className="text-[20px] font-bold text-stone-950">{product.price}</span>
+          <span className="text-[18px] font-bold text-stone-950">{product.price}</span>
           {strikePrice && (
             <span className="text-[14px] text-neutral-500 line-through">{strikePrice}</span>
           )}
@@ -167,27 +165,6 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
             <span className="text-[13px] font-bold text-orange-800">-{discountPct}%</span>
           )}
         </div>
-
-        {/* 7. ADD TO CART — full-width, always visible */}
-        <button
-          onClick={handleAddToCart}
-          disabled={added}
-          className="mt-4 flex w-full items-center justify-center gap-2 border border-black py-3 text-[12px] font-bold tracking-[0.1em] uppercase transition-colors hover:bg-neutral-800"
-          style={{
-            backgroundColor: added ? "#16a34a" : "#000",
-            color: "#fff",
-          }}
-        >
-          {added ? (
-            <>
-              <ShoppingBag className="h-4 w-4" /> ADDED!
-            </>
-          ) : (
-            <>
-              <ShoppingBag className="h-4 w-4" /> ADD TO CART
-            </>
-          )}
-        </button>
       </div>
     </article>
   )
