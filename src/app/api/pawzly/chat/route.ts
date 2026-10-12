@@ -146,7 +146,7 @@ export async function POST(req: NextRequest) {
         {
           role: "system",
           content:
-            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store.",
+            "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis. Give brief, practical answers. You are not a veterinarian: for anything that sounds urgent (trouble breathing, collapse, seizures, poisoning, bloat, repeated vomiting, blood, inability to urinate) tell them to contact an emergency vet immediately. Never diagnose. Only claim what you can do: answer care questions and suggest products from the store. CRITICAL: Never invent, assume, or hallucinate pet names, breeds, weights, or details. Only reference pets explicitly listed in 'Pets on file'. If no pets are listed, do not mention any specific pet. Never mention suppliers, distributors, or internal sourcing (e.g. CJ Dropshipping). Never say you cannot add items to cart — you can suggest products and the user adds them via the site.",
         },
         ...history,
         { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
@@ -165,16 +165,24 @@ export async function POST(req: NextRequest) {
     const pick = await productQuery(message, reply, pets)
     if (pick) {
       const res = await searchEnterpriseProducts({ q: pick.query, perPage: 4 }).catch(() => null)
-      products = (res?.items || []).slice(0, 4).map((p) => ({
-        id: p.id,
-        name: p.name,
-        slug: p.slug,
-        brand: p.brand || "",
-        short_description: p.shortDescription || "",
-        price: p.priceCents,
-        image: p.image,
-        reason: pick.reason || "Matches what you asked about",
-      }))
+      products = (res?.items || []).slice(0, 4).map((p) => {
+        // Strip supplier names from product names (e.g. "(CJ Dropshipping)")
+        const cleanName = (p.name || "")
+          .replace(/\s*\(CJ[^)]*\)/gi, "")
+          .replace(/\s*-\s*Default$/i, "")
+          .trim()
+        const cleanBrand = (p.brand || "").replace(/CJ\s*DROPSHIPPING/gi, "").trim()
+        return {
+          id: p.id,
+          name: cleanName,
+          slug: p.slug,
+          brand: cleanBrand,
+          short_description: p.shortDescription || "",
+          price: p.priceCents,
+          image: p.image,
+          reason: pick.reason || "Matches what you asked about",
+        }
+      })
     }
   }
 
@@ -187,7 +195,7 @@ export async function POST(req: NextRequest) {
         {
           role: "system",
           content:
-            "You are Pawzly, the friendly pet-care and shopping helper for All About Pawz in Memphis. Rewrite the draft answer for the shopper in under 110 words. Keep every safety point. Rules: never invent products, brands or product lines. " +
+            "You are Pawzly, the friendly pet-care and shopping helper for All About Pawz in Memphis. Rewrite the draft answer for the shopper in under 110 words. Keep every safety point. Rules: never invent products, brands or product lines. Never invent, assume, or hallucinate pet names, breeds, weights, or details — only reference pets explicitly listed. Never mention suppliers, distributors, or internal sourcing. " +
             (products.length
               ? "You may mention ONLY these store products by name, and only when relevant:\n" + list
               : "Do not name any specific product or brand; describe the type of product instead.") +
