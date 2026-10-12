@@ -81,6 +81,8 @@ export type BuyBoxProduct = {
   ownVariants: PdpOption[]
   /** Site-wide Reship program; null hides the Reship option. */
   reship?: { firstOrderPct: number; firstOrderCapCents: number; ongoingPct: number } | null
+  /** Product reviews for the reviews section. */
+  reviews?: { id: string; rating: number; title?: string | null; body?: string | null; authorName?: string | null; createdAt?: string | null }[]
 }
 
 // ---- Variant grouping ------------------------------------------------------
@@ -242,7 +244,9 @@ export function ExpressCheckoutButtons({
         })
         const data = await res.json().catch(() => ({}))
         if (res.status === 401) {
-          window.location.href = `/access-customer?redirect=${encodeURIComponent(`/products/${productSlug}`)}`
+          // Guest user — hide express wallets, don't bounce them to login.
+          // Add to Bag (guest checkout) still works.
+          setHidden(true)
           return
         }
         if (!res.ok || !data.clientSecret) {

@@ -34,6 +34,32 @@ import { ExpressCheckoutButtons } from "./product-detail"
 const RED = "#ff242d"
 const INK = "#101820"
 
+// SUPPLIER NAMES ARE NEVER PUBLIC. isSupplierName() suppresses any brand
+// value that matches a known supplier/fulfillment source.
+/** Supplier/fulfillment names that must never appear as a public brand. */
+const SUPPLIER_BLOCKLIST = [
+  "cj dropshipping",
+  "cj",
+  "cjdropshipping",
+  "aliexpress",
+  "alibaba",
+  "dhgate",
+  "supplier",
+  "dropship",
+]
+
+function isSupplierName(brand: string | null | undefined): boolean {
+  if (!brand) return false
+  const b = brand.toLowerCase().trim()
+  return SUPPLIER_BLOCKLIST.some((s) => b === s || b.includes(s))
+}
+
+/** Return the brand for display, or null if it's a supplier name. */
+function displayBrand(brand: string | null | undefined): string | null {
+  if (!brand || isSupplierName(brand)) return null
+  return brand
+}
+
 function cleanProductName(name: string): string {
   return name
     .replace(/\s*\(CJ[^)]*\)/gi, "")
@@ -232,8 +258,7 @@ export function PdpOwnerDesign({
 
           <button
             onClick={() => setAdded(true)}
-            className="mt-[11px] flex w-full items-center justify-center gap-2 rounded-[13px] py-[13px] text-[14px] font-extrabold text-white"
-            style={{ background: RED }}
+            className="mt-[11px] flex w-full items-center justify-center gap-2 rounded-[13px] bg-black py-[13px] text-[14px] font-extrabold text-white"
           >
             {added ? <Check size={18} /> : <ShoppingBag size={18} />}
             {added ? "Added to Bag" : "Add to Bag"}
@@ -260,7 +285,10 @@ export function PdpOwnerDesign({
             <span>
               Members earn <b style={{ color: RED }}>2x Pawz Points</b> on this item
             </span>
-            <button className="ml-auto whitespace-nowrap rounded-[20px] px-[12px] py-[7px] font-extrabold text-white" style={{ background: RED }}>
+            <button
+              onClick={() => window.location.href = "/customer/orders/subscriptions"}
+              className="ml-auto whitespace-nowrap rounded-[20px] bg-black px-[12px] py-[7px] font-extrabold text-white"
+            >
               Join Pawz Club
             </button>
           </div>
@@ -415,7 +443,7 @@ export function PdpOwnerDesign({
                     <div className="grid h-[93px] place-items-center bg-[#f8f5f2] text-[11px] text-[#77808d]">No image</div>
                   )}
                   <b className="mt-[3px] block truncate text-[11px]">{cleanProductName(r.name)}</b>
-                  {r.brand && <small className="text-[11px] text-[#647084]">{r.brand}</small>}
+                  {displayBrand(r.brand) && <small className="text-[11px] text-[#647084]">{r.brand}</small>}
                 </a>
                 <div className="mt-1">
                   <span className="text-[13px] font-bold" style={{ color: RED }}>
@@ -435,48 +463,65 @@ export function PdpOwnerDesign({
       )}
 
       {/* Reviews */}
-      <section className="mx-auto mt-4 grid max-w-[1440px] grid-cols-[1fr_1.2fr_3fr] gap-[18px] border-t border-[#eee] px-[38px] pt-3">
-        <div>
-          <h2 className="mb-[6px] text-[16px] font-bold">Customer Reviews</h2>
-          <div className="text-[28px] font-extrabold">
-            4.8
-          </div>
-          <div className="text-[#536174]">2,347 reviews</div>
+      <section className="mx-auto mt-4 max-w-[1440px] border-t border-[#eee] px-[38px] pt-3">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-[16px] font-black">Customer Reviews</h2>
+          <a
+            href={`/products/${product.slug}/reviews/new`}
+            className="rounded-[8px] bg-black px-4 py-2 text-[13px] font-bold text-white"
+          >
+            Write a Review
+          </a>
         </div>
-        <div className="border-r border-[#eee] pr-4">
-          {[
-            { star: 5, pct: 88 },
-            { star: 4, pct: 8 },
-            { star: 3, pct: 2 },
-            { star: 2, pct: 1 },
-            { star: 1, pct: 1 },
-          ].map((b) => (
-            <div key={b.star} className="my-1 flex items-center gap-[7px] text-[11px]">
-              {b.star} ★
-              <span className="h-[6px] flex-1 rounded-[6px] bg-[#eee]">
-                <i className="block h-full rounded-[6px] bg-[#101820]" style={{ width: `${b.pct}%` }} />
-              </span>
-              {b.pct}%
+        {product.reviews && product.reviews.length > 0 ? (
+          <div className="grid grid-cols-[1fr_1.2fr_3fr] gap-[18px]">
+            <div>
+              <div className="text-[28px] font-extrabold">
+                {(product.reviews.reduce((s, r) => s + r.rating, 0) / product.reviews.length).toFixed(1)}
+              </div>
+              <div className="text-[#536174]">{product.reviews.length} reviews</div>
             </div>
-          ))}
-        </div>
-        <div className="flex gap-3 rounded-[8px] border border-[#e7e8eb] p-3">
-          <div className="grid h-8 w-8 flex-none place-items-center rounded-full bg-[#d5b79b] font-extrabold">S</div>
-          <div className="flex-1 text-[11px]">
-            <b>
-              Sarah M. · <span className="font-normal text-[#667085]">Verified Purchase</span>
-            </b>
-            <b className="block">My dog goes crazy for these!</b>
-            <p className="my-[5px] text-[#485568]">
-              My golden retriever absolutely loves these beef liver bites. They're the perfect size for
-              training, and I love that they're just one ingredient. Will definitely buy again!
-            </p>
-            <small className="text-[#667085]">Apr 18, 2025</small>
+            <div className="border-r border-[#eee] pr-4">
+              {[5, 4, 3, 2, 1].map((star) => {
+                const count = product.reviews!.filter((r) => r.rating === star).length
+                const pct = Math.round((count / product.reviews!.length) * 100)
+                return (
+                  <div key={star} className="my-1 flex items-center gap-[7px] text-[11px]">
+                    {star} ★
+                    <span className="h-[6px] flex-1 rounded-[6px] bg-[#eee]">
+                      <i className="block h-full rounded-[6px] bg-[#101820]" style={{ width: `${pct}%` }} />
+                    </span>
+                    {pct}%
+                  </div>
+                )
+              })}
+            </div>
+            <div className="space-y-3">
+              {product.reviews.slice(0, 3).map((review) => (
+                <div key={review.id} className="flex gap-3 rounded-[8px] border border-[#e7e8eb] p-3">
+                  <div className="grid h-8 w-8 flex-none place-items-center rounded-full bg-[#d5b79b] font-extrabold">
+                    {(review.authorName || "A")[0].toUpperCase()}
+                  </div>
+                  <div className="flex-1 text-[11px]">
+                    <b>
+                      {review.authorName || "Anonymous"} ·{" "}
+                      <span className="font-normal text-[#667085]">Verified Purchase</span>
+                    </b>
+                    <b className="block">{review.title}</b>
+                    <p className="my-[5px] text-[#485568]">{review.body}</p>
+                    <small className="text-[#667085]">
+                      {review.createdAt ? new Date(review.createdAt).toLocaleDateString() : ""}
+                    </small>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="grid h-[80px] w-[118px] flex-none place-items-center rounded-[7px] bg-[#f8f5f2] text-[11px] text-[#77808d]">
-            Photo
+        ) : (
+          <div className="py-8 text-center text-[#536174]">
+            <p className="text-[15px]">No reviews yet. Be the first to review this product!</p>
           </div>
-        </div>
+        )}
       </section>
 
       {/* Below the fold: Customers Also Bought — real data */}

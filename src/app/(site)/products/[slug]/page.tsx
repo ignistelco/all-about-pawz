@@ -5,6 +5,7 @@ import type { PdpData } from "@/lib/shop/taxonomy-db"
 import { cleanText } from "@/lib/shop/clean-text"
 import { SITE_URL } from "@/lib/site-url"
 import { PdpOwnerDesign } from "@/components/site/islands/pdp-owner-design"
+import { PdpPawzsly } from "@/components/site/islands/pdp-pawzsly"
 import { type BuyBoxProduct } from "@/components/site/islands/product-detail"
 
 // ---------------------------------------------------------------------------
@@ -98,6 +99,7 @@ export default async function ProductPage({ params }: Params) {
     breadcrumb: product.breadcrumb,
     ownVariants: product.ownVariants,
     reship: product.reship,
+    reviews: product.reviews,
   }
 
   const highlights = aiHighlights(product)
@@ -164,6 +166,16 @@ export default async function ProductPage({ params }: Params) {
         images={product.media.slice(0, 8).map((m) => ({ url: m.url, alt: m.alt }))}
         alsoBought={product.alsoBought || []}
         mayLike={picks}
+      />
+
+      <PdpPawzsly
+        product={{
+          id: product.id,
+          name: product.name,
+          brand: product.brand || null,
+          priceCents: product.priceCents || null,
+        }}
+        recommendations={picks}
       />
 
       {/* Structured data */}
