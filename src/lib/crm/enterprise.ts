@@ -65,15 +65,21 @@ export function parseMoney(v: any): number {
 
 // App booking status → crm_appointments.status (his CHECK enum).
 export function mapAppointmentStatus(appStatus: any): string {
-  const s = String(appStatus || "").toUpperCase()
+  // P0-6: Normalize spaces to underscores BEFORE comparing. Kanban writes
+  // 'Checked In' (Title Case w/ space) → was uppercased to "CHECKED IN" which
+  // !== "CHECKED_IN", silently falling through to 'scheduled'. Every check-in
+  // was reverting.
+  const s = String(appStatus || "").toUpperCase().replace(/[\s-]+/g, "_")
   if (!s) return "scheduled"
   if (s === "PAYMENT_PENDING" || s === "PENDING" || s === "REQUESTED") return "precheck"
   if (s === "CONFIRMED" || s === "SCHEDULED" || s === "ASSIGNED") return "confirmed"
   if (s === "COMPLETED" || s === "CHECKOUT" || s === "COMPLETED_CHECKOUT") return "completed"
   if (s.includes("CANCEL")) return "cancelled"
-  if (s.includes("NO_SHOW") || s === "NO SHOW" || s === "MISSING") return "no_show"
+  if (s.includes("NO_SHOW") || s === "MISSING") return "no_show"
   if (s === "IN_SERVICE" || s === "CHECKED_IN") return "in_service"
   if (s === "RESCHEDULED") return "rescheduled"
+  if (s === "IN_PROGRESS") return "in_service"
+  if (s === "READY_FOR_PICKUP") return "completed"
   return "scheduled"
 }
 
