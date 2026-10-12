@@ -138,7 +138,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
   const handleRebut = () => {
     alert('SYSTEM TRANSACTION: Evidence bundle compiled. Rebuttal package uploaded and sent to card issuer network.');
     if (selectedDisputeId) {
-      setRefundsAndDisputes(prev => prev.map(item => {
+      setRefunds(prev => prev.map(item => {
         if (item.id === selectedDisputeId) {
           return { ...item, status: 'DISPUTE_UNDER_REVIEW', refundStatus: 'EVIDENCE_SUBMITTED' };
         }
@@ -152,7 +152,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
     if (conf) {
       alert('SYSTEM TRANSACTION: Dispute accepted. Ledger accounts adjusted.');
       if (selectedDisputeId) {
-        setRefundsAndDisputes(prev => prev.map(item => {
+        setRefunds(prev => prev.map(item => {
           if (item.id === selectedDisputeId) {
             return { ...item, status: 'DISPUTE_LOST', refundStatus: 'CHARGEBACK_ENFORCED' };
           }

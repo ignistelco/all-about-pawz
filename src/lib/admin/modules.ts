@@ -12,7 +12,8 @@ import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 export type ModuleCode =
   | "customers" | "appointments" | "communications" | "payments" | "invoices" | "deposits"
   | "refunds_disputes" | "gift_cards_credits" | "inventory" | "products_services" | "purchasing"
-  | "reports" | "staff_groomer_management" | "administration"
+  | "sellers"
+  | "reports" | "staff_groomer_management" | "administration" | "policies"
 export type AccessLevel = "read" | "write" | "full"
 
 const RANK: Record<string, number> = { none: 0, read: 1, write: 2, full: 3 }

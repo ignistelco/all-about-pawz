@@ -187,6 +187,32 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
           { id: 'subscriptions', label: 'Subscriptions', icon: Repeat },
         ],
       },
+      {
+        category: 'MARKETPLACE',
+        categoryDefaultSection: 'sellers',
+        items: [
+          { id: 'sellers', label: 'Sellers', icon: Store },
+          { id: 'listings', label: 'Listings Review', icon: Package },
+          { id: 'catalog-review', label: 'Catalog Review', icon: ClipboardCheck },
+          { id: 'fees', label: 'Fees', icon: Coins },
+        ],
+      },
+      {
+        category: 'TRUST & SAFETY',
+        categoryDefaultSection: 'trust-safety',
+        items: [
+          { id: 'trust-safety', label: 'Trust & Safety', icon: ShieldCheck },
+          { id: 'policies', label: 'Policies', icon: FileText },
+        ],
+      },
+      {
+        category: 'SYSTEM',
+        categoryDefaultSection: 'ai-ops',
+        items: [
+          { id: 'ai-ops', label: 'AI Ops', icon: Terminal },
+          { id: 'audit', label: 'Audit Log', icon: FileSearch },
+        ],
+      },
     ],
   },
 

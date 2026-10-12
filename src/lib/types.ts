@@ -48,7 +48,16 @@ export type DawgNavSection =
   | "in-progress"
   | "completed"
   | "certificates"
-  | "resources";
+  | "resources"
+  | "sellers"
+  | "listings"
+  | "catalog-review"
+  | "fees"
+  | "trust-safety"
+  | "policies"
+  | "ai-ops"
+  | "audit"
+  | "profile";
 
 export type Area = {
   area: string;
