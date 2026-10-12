@@ -1,3 +1,5 @@
+'use client'
+
 import { SellerSectionShell } from "@/components/pawz/seller/SellerSectionShell"
 import { Package, Building2, Tag, Gauge, AlertTriangle, CalendarCheck } from "lucide-react"
 

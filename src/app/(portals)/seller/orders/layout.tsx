@@ -1,3 +1,5 @@
+'use client'
+
 import { SellerSectionShell } from "@/components/pawz/seller/SellerSectionShell"
 import { Inbox, Truck, Clock, XCircle } from "lucide-react"
 

@@ -1,3 +1,5 @@
+'use client'
+
 import { SellerSectionShell } from "@/components/pawz/seller/SellerSectionShell"
 import { LayoutDashboard, Inbox, ScrollText, Wallet, ShieldAlert, BarChart3 } from "lucide-react"
 
