@@ -64,14 +64,45 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
   ]);
   const [fleetCmd, setFleetCmd] = useState('');
 
-  // Dummy payments list
-  const [paymentsList, setPaymentsList] = useState([
-    { id: 'TXN-9021', customer: 'Alice Cooper', pet: 'Rockstar (Retriever)', service: 'Full Groom + Deshedding', invoice: 'INV-2025-901', amount: 145.00, method: 'CREDIT_CARD', date: '2025-05-12', time: '14:21', status: 'PAID', details: 'Stripe Terminal #L1-PAX-A920' },
-    { id: 'TXN-9022', customer: 'David Bowie', pet: 'Starman (Poodle)', service: 'Breed Standard Cut', invoice: 'INV-2025-902', amount: 125.00, method: 'CASH', date: '2025-05-12', time: '13:05', status: 'PAID', details: 'Register Till Drawer A' },
-    { id: 'TXN-9023', customer: 'Freddie Mercury', pet: 'Balsara (Persian)', service: 'De-matting & Bath', invoice: 'INV-2025-903', amount: 110.00, method: 'E_STORE_AUTOPAY', date: '2025-05-11', time: '16:45', status: 'PAID', details: 'Stripe Storefront Online Webhook' },
-    { id: 'TXN-9024', customer: 'Iggy Pop', pet: 'WildOne (Bulldog)', service: 'Nail Grinding Accrual', invoice: 'INV-2025-904', amount: 35.00, method: 'CREDIT_CARD', date: '2025-05-11', time: '10:12', status: 'PAID', details: 'Stripe Terminal #L2-S700' },
-    { id: 'TXN-9025', customer: 'Robert Plant', pet: 'Zeppelin (Malamute)', service: 'Blowout & Brush', invoice: 'INV-2025-905', amount: 165.00, method: 'CREDIT_CARD', date: '2025-05-12', time: '09:14', status: 'PENDING_AUTH', details: 'Pre-auth escrow reservation lock' },
-  ]);
+  // Real payments from /api/admin/payments (was hardcoded dummy data)
+  const [paymentsList, setPaymentsList] = useState<any[]>([]);
+  const [paymentsLoading, setPaymentsLoading] = useState(true);
+  const [paymentsError, setPaymentsError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    let alive = true;
+    fetch('/api/admin/payments?limit=200', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!alive) return;
+        if (d?.error) {
+          setPaymentsError(d.error);
+          return;
+        }
+        // Map API shape to UI shape
+        const mapped = (d.payments || []).map((p: any) => ({
+          id: p.id,
+          customer: p.customer,
+          pet: p.staff && p.staff !== '—' ? `Staff: ${p.staff}` : '',
+          service: p.tender || '',
+          invoice: '',
+          amount: p.amount,
+          method: (p.tender || 'OTHER').toUpperCase().replace(/\s+/g, '_'),
+          date: p.date || '',
+          time: p.time || '',
+          status: p.status,
+          details: p.reference || '',
+        }));
+        setPaymentsList(mapped);
+      })
+      .catch((e) => {
+        if (alive) setPaymentsError(e instanceof Error ? e.message : 'Failed to load');
+      })
+      .finally(() => {
+        if (alive) setPaymentsLoading(false);
+      });
+    return () => { alive = false; };
+  }, []);
 
   // Dummy checkouts queue
   const [checkoutQueue, setCheckoutQueue] = useState([
@@ -309,7 +340,13 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
                 </tr>
               </thead>
               <tbody className="divide-y divide-border font-medium">
-                {filteredPayments.map((p) => (
+                {paymentsLoading ? (
+                  <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading payments…</td></tr>
+                ) : paymentsError ? (
+                  <tr><td colSpan={8} className="p-8 text-center text-destructive">Failed to load: {paymentsError}</td></tr>
+                ) : filteredPayments.length === 0 ? (
+                  <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">No payments found.</td></tr>
+                ) : filteredPayments.map((p) => (
                   <tr key={p.id} className="hover:bg-accent/50 transition-colors">
                     <td className="p-3 border-r border-border font-semibold tabular-nums">{p.id}</td>
                     <td className="p-3 border-r border-border">
