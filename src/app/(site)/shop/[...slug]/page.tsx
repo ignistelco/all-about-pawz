@@ -2,10 +2,10 @@ import type { Metadata } from "next"
 import { allPublishedTaxonomyPaths } from "@/lib/shop/taxonomy-db"
 import { CategoryView, categoryMetadata, type CategoryPageProps } from "../category-view"
 
-// Pre-built (ISR) category pages served from the CDN. Requests carrying a
-// query string (filters/sort/page) are rewritten by src/proxy.ts to
-// /shop-filtered/*, which renders dynamically. Nothing here reads searchParams.
-export const revalidate = 300
+// Force dynamic: DB is unavailable during build (products table dropped,
+// Supabase throttled). Pre-rendering 1726 pages times out the build.
+// Pages render on demand at request time instead.
+export const dynamic = 'force-dynamic'
 export const dynamicParams = true
 
 export async function generateStaticParams() {

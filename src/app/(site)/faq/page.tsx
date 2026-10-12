@@ -1,3 +1,4 @@
+export const dynamic = 'force-dynamic'
 import { Divider } from "@/components/site/brand"
 import Link from "next/link"
 import { HeroCtas } from "@/components/site/hero-ctas"
