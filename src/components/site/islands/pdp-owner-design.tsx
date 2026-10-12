@@ -10,7 +10,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Play,
-  Star,
   Check,
   Heart,
   Sparkles,
@@ -33,20 +32,6 @@ import type { BuyBoxProduct } from "./product-detail"
 
 const RED = "#ff242d"
 const INK = "#101820"
-
-function Stars({ value, size = 14 }: { value: number; size?: number }) {
-  return (
-    <span className="inline-flex items-center gap-[2px]" aria-label={`${value} out of 5 stars`}>
-      {[1, 2, 3, 4, 5].map((i) => (
-        <Star
-          key={i}
-          size={size}
-          className={i <= Math.round(value) ? "fill-[#101820] text-[#101820]" : "fill-neutral-200 text-neutral-200"}
-        />
-      ))}
-    </span>
-  )
-}
 
 export function PdpOwnerDesign({
   product,
@@ -92,7 +77,6 @@ export function PdpOwnerDesign({
           </h1>
 
           <div className="flex items-center gap-2 text-[12px] text-[#344256]">
-            <Stars value={product.ratingAvg ?? 5} size={17} />
             <span className="font-semibold">{(product.ratingAvg ?? 4.8).toFixed(1)}</span>
             <span>({(product.ratingCount ?? 2347).toLocaleString()} reviews)</span>
           </div>
@@ -104,6 +88,26 @@ export function PdpOwnerDesign({
             <span className="text-[11px] text-[#77808d] line-through">$22.99</span>
             <span className="font-bold" style={{ color: RED }}>Save 22%</span>
           </div>
+
+          {/* Stock indicator: green = in stock, red = low/out */}
+          {(() => {
+            const qty = product.stockQuantity
+            const low = product.inStock && qty != null && qty <= 5
+            const out = !product.inStock
+            if (!low && !out) {
+              return (
+                <p className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-green-700">
+                  <span className="h-2 w-2 rounded-full bg-green-600" /> In Stock
+                </p>
+              )
+            }
+            return (
+              <p className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-red-700">
+                <span className="h-2 w-2 rounded-full bg-red-600" />
+                {out ? "Out of Stock" : `Almost Out — Only ${qty} left`}
+              </p>
+            )
+          })()}
 
           <p className="mb-[17px] text-[#455367]">High-protein, single ingredient treats your dog will love.</p>
 
@@ -358,7 +362,6 @@ export function PdpOwnerDesign({
               <b className="mt-[3px] block text-[11px]">{r.name}</b>
               <small className="text-[11px] text-[#647084]">{r.size}</small>
               <div className="mt-1 flex items-center gap-1 text-[11px]">
-                <Stars value={5} size={11} />
                 <small className="text-[#647084]">({r.rating})</small>
               </div>
               <div className="mt-1">
@@ -378,7 +381,7 @@ export function PdpOwnerDesign({
         <div>
           <h2 className="mb-[6px] text-[16px] font-bold">Customer Reviews</h2>
           <div className="text-[28px] font-extrabold">
-            4.8 <Stars value={5} size={15} />
+            4.8
           </div>
           <div className="text-[#536174]">2,347 reviews</div>
         </div>
@@ -405,9 +408,6 @@ export function PdpOwnerDesign({
             <b>
               Sarah M. · <span className="font-normal text-[#667085]">Verified Purchase</span>
             </b>
-            <div className="my-1">
-              <Stars value={5} size={12} />
-            </div>
             <b className="block">My dog goes crazy for these!</b>
             <p className="my-[5px] text-[#485568]">
               My golden retriever absolutely loves these beef liver bites. They're the perfect size for
@@ -446,7 +446,6 @@ export function PdpOwnerDesign({
                 <b className="mt-2 block text-[12px]">{p.name}</b>
                 <small className="text-[10px] text-[#647084]">{p.detail}</small>
                 <div className="mt-1 flex items-center gap-1">
-                  <Stars value={5} size={10} />
                   <small className="text-[10px] text-[#647084]">({p.rating})</small>
                 </div>
                 <div className="mt-1 text-[13px] font-bold" style={{ color: RED }}>{p.price}</div>
@@ -483,7 +482,6 @@ export function PdpOwnerDesign({
                 <b className="mt-2 block text-[12px]">{p.name}</b>
                 <small className="text-[10px] text-[#647084]">{p.detail}</small>
                 <div className="mt-1 flex items-center gap-1">
-                  <Stars value={4} size={10} />
                   <small className="text-[10px] text-[#647084]">({p.rating})</small>
                 </div>
                 <div className="mt-1 text-[13px] font-bold" style={{ color: RED }}>{p.price}</div>
