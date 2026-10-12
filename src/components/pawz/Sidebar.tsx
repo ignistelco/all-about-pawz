@@ -161,18 +161,21 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
       },
       {
         category: 'ACCOUNTING',
-        categoryDefaultSection: 'books',
+        categoryDefaultSection: 'invoices',
         items: [
-          { id: 'books', label: 'Books & Records', icon: BookOpen },
+          // P0-4: Hidden — no backend (was mock/fiction). Re-enable when wired.
+          // { id: 'books', label: 'Books & Records', icon: BookOpen },
           { id: 'invoices', label: 'Invoices & Sales', icon: FileText },
           { id: 'payments', label: 'Payments & Register', icon: CreditCard },
           { id: 'deposits', label: 'Deposits & Escrow', icon: Coins },
           { id: 'refunds', label: 'Refunds & Disputes', icon: RotateCcw },
           { id: 'gift-cards', label: 'Gift Cards & Credits', icon: Gift },
           { id: 'payroll', label: 'Payroll & Commissions', icon: Users },
-          { id: 'taxes', label: 'Taxes & Compliance', icon: Scale },
+          // P0-4: Hidden — hardcoded Oklahoma, no backend.
+          // { id: 'taxes', label: 'Taxes & Compliance', icon: Scale },
           { id: 'reports', label: 'Financial Reports', icon: BarChart3 },
-          { id: 'financial-settings', label: 'Financial Settings', icon: Settings },
+          // P0-4: Hidden — Save button was alert(). Re-enable when wired.
+          // { id: 'financial-settings', label: 'Financial Settings', icon: Settings },
           { id: 'stripe-connections', label: 'Stripe Connections', icon: Terminal },
         ],
       },
