@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardDescription, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { ONBOARDING_STEPS, OnboardingShell } from "@/components/pawz/seller/OnboardingWizard"
 
@@ -34,7 +34,7 @@ export default function OnboardingOverviewPage() {
         <div className="space-y-3">
           {ONBOARDING_STEPS.slice(1).map((step, i) => (
             <Card key={step.slug} className="py-4">
-              <CardContent className="flex items-center gap-4 !py-0">
+              <div className="flex items-center gap-4 px-6">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-sm font-semibold text-muted-foreground">
                   {i + 2}
                 </span>
@@ -50,7 +50,7 @@ export default function OnboardingOverviewPage() {
                 >
                   Start
                 </Link>
-              </CardContent>
+              </div>
             </Card>
           ))}
         </div>
