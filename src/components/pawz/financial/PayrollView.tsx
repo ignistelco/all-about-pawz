@@ -86,7 +86,12 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   const [selectedPunchId, setSelectedPunchId] = useState<string>('EMP-0104');
   const [adjustedTime, setAdjustedTime] = useState<string>('17:00 EST');
 
-  const selectedEmployee = employeesList.find(e => e.id === selectedEmpId) || employeesList[0] || null;
+  const selectedEmployee = employeesList.find(e => e.id === selectedEmpId) || employeesList[0] || {
+    id: '', name: '—', role: '—', class: '—', baseWage: 0, commissionRate: 0,
+    otMultiplier: 1, w4Status: '—', account: '—', routing: '—', status: '—',
+    ytdGross: 0, ytdNet: 0, ytdTax: 0, regHours: 0, otHours: 0,
+    commissionAmt: 0, tipsAmt: 0, appointmentCount: 0,
+  };
   const selectedPunch = timesheetPunches.find(p => p.id === selectedPunchId) || timesheetPunches[0];
 
   // Helper calculations for active batch run
