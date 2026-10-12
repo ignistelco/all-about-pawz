@@ -20,6 +20,7 @@ import {
   Info,
 } from "lucide-react"
 import type { BuyBoxProduct } from "./product-detail"
+import { ExpressCheckoutButtons } from "./product-detail"
 
 // ---------------------------------------------------------------------------
 // PDP — Owner's HTML design converted to React.
@@ -32,6 +33,14 @@ import type { BuyBoxProduct } from "./product-detail"
 
 const RED = "#ff242d"
 const INK = "#101820"
+
+function cleanProductName(name: string): string {
+  return name
+    .replace(/\s*\(CJ[^)]*\)/gi, "")
+    .replace(/\s*-\s*Default$/i, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
 
 export function PdpOwnerDesign({
   product,
@@ -55,9 +64,15 @@ export function PdpOwnerDesign({
 
   return (
     <div className="bg-white text-[#101820]">
-      {/* Breadcrumb */}
+      {/* Breadcrumb — from product data, not hardcoded */}
       <nav className="mx-auto max-w-[1440px] px-[38px] py-3 text-[11px] text-[#506071]">
-        Home › Dogs › Treats › Freeze-Dried Treats
+        <a href="/" className="hover:underline">Home</a>
+        {product.breadcrumb.slice(0, 4).map((b) => (
+          <span key={b.path}>
+            {" › "}
+            <a href={b.path} className="hover:underline">{b.name}</a>
+          </span>
+        ))}
       </nav>
 
       {/* Product: buy box + gallery */}
@@ -73,7 +88,7 @@ export function PdpOwnerDesign({
           </div>
 
           <h1 className="mb-[7px] mt-3 text-[26px] font-extrabold leading-[1.12] tracking-[-0.8px]">
-            {product.name}
+            {cleanProductName(product.name)}
           </h1>
 
           <div className="flex items-center gap-2 text-[12px] text-[#344256]">
@@ -109,73 +124,81 @@ export function PdpOwnerDesign({
             )
           })()}
 
-          <p className="mb-[17px] text-[#455367]">High-protein, single ingredient treats your dog will love.</p>
+          <p className="mb-[17px] text-[#455367]">{product.shortDescription || "Quality pet product from All About Pawz."}</p>
 
-          <p className="mb-[7px] mt-[13px] text-[11px] font-extrabold">Pack Size</p>
-          <div className="grid grid-cols-3 gap-2">
-            {packs.map((p, i) => (
+          {/* Pack Size — only for products with variants (not furniture/hardware) */}
+          {product.ownVariants && product.ownVariants.length > 0 && (
+            <>
+              <p className="mb-[7px] mt-[13px] text-[11px] font-extrabold">Pack Size</p>
+              <div className="grid grid-cols-3 gap-2">
+                {packs.map((p, i) => (
+                  <button
+                    key={p.label}
+                    onClick={() => setPack(i)}
+                    className={`min-h-[60px] rounded-[9px] border p-[11px_13px] text-left ${
+                      pack === i ? "bg-[#fffafa]" : "border-[#e7e8eb]"
+                    }`}
+                    style={pack === i ? { border: `1.5px solid ${RED}` } : undefined}
+                  >
+                    <b className="block text-[13px]">{p.label}</b>
+                    <span className="mt-[2px] block text-[13px] text-[#4b5869]">{p.price}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* Purchase options — Reship only if available for this product */}
+          {product.reship ? (
+            <div className="mt-[10px] grid grid-cols-[1fr_1.2fr] gap-2">
               <button
-                key={p.label}
-                onClick={() => setPack(i)}
-                className={`min-h-[60px] rounded-[9px] border p-[11px_13px] text-left ${
-                  pack === i ? "bg-[#fffafa]" : "border-[#e7e8eb]"
+                onClick={() => setPlan("once")}
+                className={`flex items-start gap-[10px] rounded-[9px] border p-[10px_11px] text-left ${
+                  plan === "once" ? "bg-[#fffafa]" : "border-[#e7e8eb]"
                 }`}
-                style={pack === i ? { border: `1.5px solid ${RED}` } : undefined}
+                style={plan === "once" ? { borderColor: RED } : undefined}
               >
-                <b className="block text-[13px]">{p.label}</b>
-                <span className="mt-[2px] block text-[13px] text-[#4b5869]">{p.price}</span>
+                <span
+                  className="mt-[2px] h-[15px] w-[15px] flex-none rounded-full"
+                  style={{
+                    border: `1.5px solid ${plan === "once" ? RED : "#bac2cc"}`,
+                    background: plan === "once" ? RED : "transparent",
+                    boxShadow: plan === "once" ? "inset 0 0 0 2px white" : "none",
+                  }}
+                />
+                <span>
+                  <b className="block text-[13px]">One-time purchase</b>
+                  <b className="block text-[13px]">{product.price}</b>
+                </span>
               </button>
-            ))}
-          </div>
-
-          <div className="mt-[10px] grid grid-cols-[1fr_1.2fr] gap-2">
-            <button
-              onClick={() => setPlan("once")}
-              className={`flex items-start gap-[10px] rounded-[9px] border p-[10px_11px] text-left ${
-                plan === "once" ? "bg-[#fffafa]" : "border-[#e7e8eb]"
-              }`}
-              style={plan === "once" ? { borderColor: RED } : undefined}
-            >
-              <span
-                className="mt-[2px] h-[15px] w-[15px] flex-none rounded-full"
-                style={{
-                  border: `1.5px solid ${plan === "once" ? RED : "#bac2cc"}`,
-                  background: plan === "once" ? RED : "transparent",
-                  boxShadow: plan === "once" ? "inset 0 0 0 2px white" : "none",
-                }}
-              />
-              <span>
-                <b className="block text-[13px]">One-time purchase</b>
-                <b className="block text-[13px]">$17.99</b>
-              </span>
-            </button>
-            <button
-              onClick={() => setPlan("reship")}
-              className={`flex items-start gap-[10px] rounded-[9px] border p-[10px_11px] text-left ${
-                plan === "reship" ? "bg-[#fffafa]" : "border-[#e7e8eb]"
-              }`}
-              style={plan === "reship" ? { borderColor: RED } : undefined}
-            >
-              <span
-                className="mt-[2px] h-[15px] w-[15px] flex-none rounded-full"
-                style={{
-                  border: `1.5px solid ${plan === "reship" ? RED : "#bac2cc"}`,
-                  background: plan === "reship" ? RED : "transparent",
-                  boxShadow: plan === "reship" ? "inset 0 0 0 2px white" : "none",
-                }}
-              />
-              <span>
-                <b className="block text-[13px]">
-                  Reship & Save 5%{" "}
-                  <span className="rounded-[20px] px-[7px] py-[2px] text-[10px] text-white" style={{ background: RED }}>
-                    Save 5%
-                  </span>
-                </b>
-                <b className="block text-[13px]">$17.09</b>
-                <small className="text-[#687587]">Never run out</small>
-              </span>
-            </button>
-          </div>
+              <button
+                onClick={() => setPlan("reship")}
+                className={`flex items-start gap-[10px] rounded-[9px] border p-[10px_11px] text-left ${
+                  plan === "reship" ? "bg-[#fffafa]" : "border-[#e7e8eb]"
+                }`}
+                style={plan === "reship" ? { borderColor: RED } : undefined}
+              >
+                <span
+                  className="mt-[2px] h-[15px] w-[15px] flex-none rounded-full"
+                  style={{
+                    border: `1.5px solid ${plan === "reship" ? RED : "#bac2cc"}`,
+                    background: plan === "reship" ? RED : "transparent",
+                    boxShadow: plan === "reship" ? "inset 0 0 0 2px white" : "none",
+                  }}
+                />
+                <span>
+                  <b className="block text-[13px]">
+                    Reship & Save {product.reship.ongoingPct}%{" "}
+                    <span className="rounded-[20px] px-[7px] py-[2px] text-[10px] text-white" style={{ background: RED }}>
+                      Save {product.reship.ongoingPct}%
+                    </span>
+                  </b>
+                  <b className="block text-[13px]">{product.price}</b>
+                  <small className="text-[#687587]">Never run out</small>
+                </span>
+              </button>
+            </div>
+          ) : null}
 
           <p className="mb-[7px] mt-[13px] text-[11px] font-extrabold">Quantity</p>
           <div className="flex w-max items-center overflow-hidden rounded-[13px] border border-[#e7e8eb]">
@@ -197,6 +220,17 @@ export function PdpOwnerDesign({
             {added ? "Added to Bag" : "Add to Bag"}
           </button>
 
+          {/* Express checkout: Apple Pay, Google Pay, Klarna, etc. */}
+          <div className="mt-3">
+            <ExpressCheckoutButtons
+              productId={product.id}
+              productSlug={product.slug}
+              quantity={qty}
+              plan={plan}
+              canBuy={true}
+            />
+          </div>
+
           <div className="my-[10px] flex items-center gap-[9px] text-[11px]">
             <Truck size={16} className="shrink-0" />
             Free shipping on orders over $49 · Ships in 1–2 days
@@ -215,11 +249,15 @@ export function PdpOwnerDesign({
 
         {/* Gallery */}
         <div className="min-w-0">
-          <div className="h-[420px] overflow-hidden rounded-[12px] bg-[#f5eee8]">
+          <div className="overflow-hidden rounded-[12px] bg-[#f5eee8]">
             {images[activeImg] ? (
-              <img src={images[activeImg].url} alt={images[activeImg].alt || product.name} className="block h-full w-full object-cover" />
+              <img
+                src={images[activeImg].url}
+                alt={images[activeImg].alt || cleanProductName(product.name)}
+                className="block max-h-[520px] w-full object-contain"
+              />
             ) : (
-              <div className="grid h-full place-items-center text-[#77808d]">No image</div>
+              <div className="grid h-[400px] place-items-center text-[#77808d]">No image</div>
             )}
           </div>
           <div className="flex items-center gap-3 px-[6px] pt-[10px]">

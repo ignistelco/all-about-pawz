@@ -204,7 +204,7 @@ function ExpressCheckoutInner({
   )
 }
 
-function ExpressCheckoutButtons({
+export function ExpressCheckoutButtons({
   productId,
   productSlug,
   quantity,
