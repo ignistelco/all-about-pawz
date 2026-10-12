@@ -1462,6 +1462,7 @@ export type MiniRec = {
   image: string | null
   shortDescription: string | null
   priceCents: number | null
+  compareAtPriceCents?: number | null
   isBestseller: boolean
   isOnSale: boolean
   isNew: boolean
@@ -1620,6 +1621,8 @@ const RAIL_SELECT = `
 
 function toMini(r: Record<string, unknown>): MiniRec {
   const price = r.price != null ? Number(r.price) : NaN
+  const capRaw = r.compare_at ?? r.compare_at_price ?? null
+  const cap = capRaw != null ? Number(capRaw) : NaN
   return {
     id: String(r.id),
     slug: String(r.slug ?? ""),
@@ -1628,6 +1631,7 @@ function toMini(r: Record<string, unknown>): MiniRec {
     image: (r.image as string) || null,
     shortDescription: ((r.short_description as string) || null),
     priceCents: Number.isFinite(price) && price > 0 ? Math.round(price * 100) : null,
+    compareAtPriceCents: Number.isFinite(cap) && cap > 0 ? Math.round(cap * 100) : null,
     isBestseller: r.is_best_seller === true,
     isOnSale: r.is_sale === true,
     isNew: r.is_new === true,

@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import {
-  ArrowsCounterClockwise,
   Check,
+  Info,
   Minus,
+  PawPrint,
+  Play,
   Plus,
   ShoppingBag,
-  Sparkle,
+  Truck,
 } from "@phosphor-icons/react"
 import { loadStripe } from "@stripe/stripe-js"
 import { Elements, ExpressCheckoutElement, useElements, useStripe } from "@stripe/react-stripe-js"
@@ -17,20 +19,41 @@ import { track, priceToDollars } from "@/lib/analytics"
 import type { PdpOption } from "@/lib/shop/taxonomy-db"
 
 // ---------------------------------------------------------------------------
-// Product page islands — modern Apple-style PDP (rebuilt Oct 2026).
+// Product page islands — PDP rebuilt to the owner-approved mockup (Oct 2026).
 //
-//   <ProductBuyBox /> — the full LEFT buy column: breadcrumb, title, stars,
-//                       price, AI microcopy, variant pills, Reship / One-time
-//                       toggle, qty stepper, ADD TO BAG (black) / BUY NOW
-//                       (outline), delivery line, Pawz Club strip.
+//   <ProductBuyBox /> — LEFT buy column: brand eyebrow + Bestseller badge,
+//                       title, stars, RED price + save %, subtitle,
+//                       Pack Size cards, One-time/Reship cards, qty stepper,
+//                       express wallets, ADD TO BAG (red), BUY NOW (outline),
+//                       shipping line, Pawz Club strip.
 //   <ReviewForm />    — "WRITE A REVIEW" form → POST /api/shop/reviews.
-//   <ProductGallery />— main image + thumbnails, zoom on hover, white canvas.
+//   <ProductGallery />— main image + thumbnails w/ chevrons, red active ring,
+//                       video play overlay.
 //
-// Palette: black #0A0A0A CTAs · red #E53935 (sale / urgency / AI) · white.
+// Palette: red #E53935 (price / CTAs / sale / AI) · black #0A0A0A (text /
+// secondary CTAs) · white · warm neutrals. Dense, not airy.
 // ---------------------------------------------------------------------------
 
 const BLACK = "#0A0A0A"
 const RED = "#E53935"
+
+/** Supplier names that must never render as a public brand. Keep in sync with pdp-recs.tsx. */
+const SUPPLIER_BLOCKLIST = [
+  "cj dropshipping",
+  "cj",
+  "cjdropshipping",
+  "aliexpress",
+  "alibaba",
+  "dhgate",
+  "supplier",
+  "dropship",
+]
+
+function isSupplierName(brand: string | null | undefined): boolean {
+  if (!brand) return false
+  const b = brand.toLowerCase().trim()
+  return SUPPLIER_BLOCKLIST.some((s) => b === s || b.includes(s))
+}
 
 export type BuyBoxProduct = {
   id: string
@@ -51,6 +74,8 @@ export type BuyBoxProduct = {
   ratingCount?: number
   image?: string | null
   alt?: string | null
+  /** One-line subtitle under the price (from shortDescription). */
+  shortDescription?: string | null
   breadcrumb: { name: string; path: string }[]
   /** In-listing variants (size/color picks). Empty → picker hidden. */
   ownVariants: PdpOption[]
@@ -101,7 +126,7 @@ export function PdpStars({ value, size = 16 }: { value: number; size?: number })
           height={size}
           viewBox="0 0 24 24"
           aria-hidden
-          className={i <= rounded ? "fill-[#E53935] text-[#E53935]" : "fill-neutral-200 text-neutral-200"}
+          className={i <= rounded ? "fill-neutral-900 text-neutral-900" : "fill-neutral-200 text-neutral-200"}
         >
           <path d="M12 2l2.9 6.26 6.6.56-5 4.36 1.5 6.45L12 16.9 5.99 19.63l1.5-6.45-5-4.36 6.6-.56L12 2z" />
         </svg>
@@ -302,26 +327,10 @@ export function ProductBuyBox({
   const [added, setAdded] = useState(false)
   const [buyingNow, setBuyingNow] = useState(false)
   const [buyNowError, setBuyNowError] = useState<string | null>(null)
-  const [petName, setPetName] = useState<string | null>(null)
-
-  // AI microcopy — first pet on file, honestly omitted when none exists.
-  useEffect(() => {
-    let cancelled = false
-    fetch("/api/customer/pets", { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!cancelled && d?.pets?.[0]?.name) setPetName(String(d.pets[0].name))
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   // Active price/image — variant overrides when selected.
   const baseCents = product.priceCents ?? parsePriceToCents(product.price) ?? 0
   const unitCents = selectedVariant?.priceCents ?? baseCents
-  const activeImage = selectedVariant?.image || product.image || null
 
   const a = product.reship ?? null
   const reshipAvailable = a != null && unitCents > 0
@@ -357,6 +366,10 @@ export function ProductBuyBox({
     product.isOnSale && product.compareAtPriceCents != null && product.compareAtPriceCents > unitCents
       ? product.compareAtPriceCents
       : null
+  const savePct =
+    strikeCents != null && unitCents > 0
+      ? Math.round((1 - unitCents / strikeCents) * 100)
+      : null
 
   const cartName = selectedVariant ? `${product.name} — ${selectedVariant.label}` : product.name
   const cartId = selectedVariant ? selectedVariant.productId : product.id
@@ -368,7 +381,7 @@ export function ProductBuyBox({
       productId: cartId,
       name: cartName,
       price: finalPriceStr,
-      image: activeImage,
+      image: selectedVariant?.image || product.image,
       alt: product.alt,
       category: product.brand,
     })
@@ -376,7 +389,6 @@ export function ProductBuyBox({
       s.setQty(cartId, Math.min(MAX_PER_ITEM, (existing?.quantity ?? 0) + qty))
     }
     setAdded(true)
-    // Algolia Insights conversion for Recommend model training.
     try {
       window.dispatchEvent(new CustomEvent("pdp:converted", { detail: { objectID: product.id } }))
     } catch {}
@@ -419,172 +431,220 @@ export function ProductBuyBox({
   }
 
   const variantGroups = groupVariants(product.ownVariants)
+  const sizeGroup = variantGroups.find((g) => g.heading === "Size") ?? null
+  const otherGroups = variantGroups.filter((g) => g !== sizeGroup)
+  // Active pack = selected size variant, else the current/base one, else first.
+  const activePack =
+    (selectedVariant && sizeGroup?.options.includes(selectedVariant) ? selectedVariant : null) ??
+    sizeGroup?.options.find((v) => v.isCurrent) ??
+    sizeGroup?.options[0] ??
+    null
 
-  const radioCircle = (checked: boolean) => (
+  const brand = product.brand && !isSupplierName(product.brand) ? product.brand : null
+
+  const radioDot = (checked: boolean) => (
     <span
       aria-hidden
       className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-        checked ? "border-black" : "border-neutral-300"
+        checked ? "border-[#E53935]" : "border-neutral-300"
       }`}
     >
-      <span className={`h-2.5 w-2.5 rounded-full ${checked ? "bg-black" : "bg-transparent"}`} />
+      <span className={`h-2.5 w-2.5 rounded-full ${checked ? "bg-[#E53935]" : "bg-transparent"}`} />
     </span>
   )
 
   return (
     <div className="min-w-0">
-      {/* 1 — Breadcrumb */}
-      <nav aria-label="Breadcrumb">
-        <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-neutral-400">
-          <li>
-            <Link href="/" className="hover:text-neutral-900 hover:underline">
-              Home
-            </Link>
-          </li>
-          {product.breadcrumb.slice(0, 3).map((b) => (
-            <li key={b.path} className="flex items-center gap-1.5">
-              <span aria-hidden>/</span>
-              <Link href={b.path} className="hover:text-neutral-900 hover:underline">
-                {b.name}
-              </Link>
-            </li>
-          ))}
-        </ol>
-      </nav>
+      {/* 1 — Brand eyebrow + Bestseller */}
+      <div className="flex items-center justify-between gap-3">
+        <p className="flex items-center gap-1.5 text-[13px] font-semibold text-neutral-700">
+          <PawPrint size={15} weight="fill" className="text-[#E53935]" aria-hidden />
+          {brand ?? "All About Pawz"}
+        </p>
+        {product.isBestseller && (
+          <span className="rounded-full bg-[#E53935] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.06em] text-white">
+            Bestseller
+          </span>
+        )}
+      </div>
 
       {/* 2 — Title */}
-      <h1 className="mt-3 text-[30px] font-bold leading-[1.15] tracking-[-0.01em] text-neutral-900 lg:text-[34px]">
+      <h1 className="mt-2 text-[28px] font-bold leading-[1.18] tracking-[-0.01em] text-neutral-900 lg:text-[32px]">
         {product.name}
       </h1>
 
       {/* 3 — Rating */}
-      <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px]">
-        <PdpStars value={product.ratingAvg ?? 0} />
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]">
+        <PdpStars value={product.ratingAvg ?? 0} size={15} />
         {product.ratingCount != null && product.ratingCount > 0 && product.ratingAvg != null ? (
-          <>
-            <span className="font-bold text-neutral-900">{product.ratingAvg.toFixed(1)}</span>
-            <a href="#reviews" className="text-neutral-500 underline-offset-2 hover:text-neutral-900 hover:underline">
-              {product.ratingCount} {product.ratingCount === 1 ? "review" : "reviews"}
+          <p className="text-neutral-600">
+            <span className="font-bold text-neutral-900">{product.ratingAvg.toFixed(1)}</span>{" "}
+            <a href="#reviews" className="hover:underline">
+              ({product.ratingCount.toLocaleString()} reviews)
             </a>
-          </>
+          </p>
         ) : (
           <span className="text-neutral-400">No reviews yet</span>
         )}
       </div>
 
       {/* 4 — Price */}
-      <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span
-          className={`text-[28px] font-bold leading-none tracking-[-0.01em] ${
-            product.isOnSale ? "text-[#E53935]" : "text-neutral-900"
-          }`}
-        >
+      <div className="mt-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+        <span className="text-[30px] font-bold leading-none tracking-[-0.01em] text-[#E53935]">
           {unitCents > 0 ? formatCents(unitCents) : product.price || "—"}
         </span>
         {strikeCents != null && (
-          <span className="text-[17px] font-medium text-neutral-400 line-through">
+          <span className="text-[16px] font-medium text-neutral-400 line-through">
             {formatCents(strikeCents)}
           </span>
         )}
+        {savePct != null && savePct > 0 && (
+          <span className="text-[14px] font-bold text-[#E53935]">Save {savePct}%</span>
+        )}
       </div>
 
-      {/* 5 — AI microcopy (only when a pet profile exists) */}
-      {petName && (
-        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1.5 text-[13px] font-semibold text-[#E53935]">
-          <Sparkle size={14} weight="fill" aria-hidden />
-          Good fit for {petName}
+      {/* 5 — Subtitle */}
+      {product.shortDescription && (
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-neutral-500">
+          {product.shortDescription}
         </p>
       )}
 
-      {/* 6 — Variant pickers */}
-      {variantGroups.length > 0 && (
-        <div className="mt-6 space-y-4">
-          {variantGroups.map((g) => (
-            <div key={g.heading}>
-              <p className="text-[13px] text-neutral-900">
-                <span className="font-bold">{g.heading}:</span>{" "}
-                <span className="text-neutral-500">
-                  {selectedVariant && g.options.includes(selectedVariant)
-                    ? selectedVariant.label
-                    : `Select ${g.heading.toLowerCase()}`}
-                </span>
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {g.options.map((v) => {
-                  const isActive = selectedVariant?.productId === v.productId && selectedVariant?.label === v.label
-                  return (
-                    <button
-                      key={`${v.productId}-${v.label}`}
-                      type="button"
-                      onClick={() => onSelectVariant(isActive ? null : v)}
-                      disabled={!v.inStock}
-                      aria-pressed={isActive}
-                      className={`min-h-[44px] rounded-full border px-4 py-2 text-[13.5px] font-semibold transition-colors ${
-                        isActive
-                          ? "border-black bg-black text-white"
-                          : v.inStock
-                            ? "border-neutral-300 bg-white text-neutral-900 hover:border-black"
-                            : "cursor-not-allowed border-neutral-200 bg-neutral-50 text-neutral-400 line-through"
-                      }`}
-                    >
-                      {v.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          ))}
+      {/* 6 — Pack Size cards */}
+      {sizeGroup && sizeGroup.options.length > 0 && (
+        <div className="mt-4">
+          <p className="text-[13px] font-bold text-neutral-900">Pack Size</p>
+          <div className="mt-2 grid grid-cols-3 gap-2.5" role="radiogroup" aria-label="Pack size">
+            {sizeGroup.options.map((v, i) => {
+              const isActive = activePack?.label === v.label && activePack?.productId === v.productId
+              const vPrice = v.priceCents ?? baseCents
+              return (
+                <button
+                  key={`${v.productId}-${v.label}`}
+                  type="button"
+                  role="radio"
+                  aria-checked={isActive}
+                  onClick={() => onSelectVariant(isActive ? null : v)}
+                  disabled={!v.inStock}
+                  className={`relative cursor-pointer rounded-xl border-2 bg-white px-3 py-2.5 text-left transition-colors ${
+                    isActive ? "border-[#E53935]" : "border-neutral-200 hover:border-neutral-400"
+                  } ${!v.inStock ? "cursor-not-allowed opacity-50" : ""}`}
+                >
+                  {i === 0 && (
+                    <span className="absolute -top-2.5 left-2 rounded-full bg-[#E53935] px-2 py-px text-[9px] font-bold uppercase tracking-[0.04em] text-white">
+                      Most Popular
+                    </span>
+                  )}
+                  <span className="block text-[13.5px] font-bold text-neutral-900">{v.label}</span>
+                  <span className="mt-0.5 block text-[13px] font-medium text-neutral-600">
+                    {vPrice > 0 ? formatCents(vPrice) : ""}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
         </div>
       )}
 
-      {/* 7 — Purchase type toggle */}
-      {reshipAvailable ? (
-        <div role="radiogroup" aria-label="Purchase options" className="mt-6 space-y-2.5">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={plan === "once"}
-            onClick={() => setPlan("once")}
-            className={`block w-full cursor-pointer rounded-xl border bg-white p-4 text-left transition-colors ${
-              plan === "once" ? "border-black ring-1 ring-black" : "border-neutral-200 hover:border-neutral-400"
-            }`}
-          >
-            <span className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-2.5">
-                {radioCircle(plan === "once")}
-                <span className="text-[14.5px] font-bold text-neutral-900">One-time</span>
-              </span>
-              <span className="text-[17px] font-bold text-neutral-900">{formatCents(unitCents)}</span>
+      {/* Other variant groups (color etc.) as pills */}
+      {otherGroups.map((g) => (
+        <div key={g.heading} className="mt-4">
+          <p className="text-[13px] font-bold text-neutral-900">
+            {g.heading}:{" "}
+            <span className="font-medium text-neutral-500">
+              {selectedVariant && g.options.includes(selectedVariant)
+                ? selectedVariant.label
+                : `Select ${g.heading.toLowerCase()}`}
             </span>
-          </button>
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {g.options.map((v) => {
+              const isActive = selectedVariant?.productId === v.productId && selectedVariant?.label === v.label
+              return (
+                <button
+                  key={`${v.productId}-${v.label}`}
+                  type="button"
+                  onClick={() => onSelectVariant(isActive ? null : v)}
+                  disabled={!v.inStock}
+                  aria-pressed={isActive}
+                  className={`min-h-[40px] rounded-full border px-4 py-1.5 text-[13px] font-semibold transition-colors ${
+                    isActive
+                      ? "border-[#E53935] bg-[#E53935] text-white"
+                      : v.inStock
+                        ? "border-neutral-300 bg-white text-neutral-900 hover:border-neutral-500"
+                        : "cursor-not-allowed border-neutral-200 bg-neutral-50 text-neutral-400 line-through"
+                  }`}
+                >
+                  {v.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+
+      {/* 7 — Purchase type cards */}
+      <div className="mt-4 grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Purchase options">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={plan === "once"}
+          onClick={() => setPlan("once")}
+          className={`cursor-pointer rounded-xl border-2 bg-white p-3 text-left transition-colors ${
+            plan === "once" ? "border-[#E53935]" : "border-neutral-200 hover:border-neutral-400"
+          }`}
+        >
+          <span className="flex items-start gap-2">
+            {radioDot(plan === "once")}
+            <span>
+              <span className="block text-[13.5px] font-bold leading-tight text-neutral-900">
+                One-time purchase
+              </span>
+              <span className="mt-1 block text-[14px] font-bold text-neutral-900">
+                {formatCents(unitCents)}
+              </span>
+            </span>
+          </span>
+        </button>
+        {reshipAvailable ? (
           <button
             type="button"
             role="radio"
             aria-checked={plan === "reship"}
             onClick={() => setPlan("reship")}
-            className={`block w-full cursor-pointer rounded-xl border bg-white p-4 text-left transition-colors ${
-              plan === "reship" ? "border-black ring-1 ring-black" : "border-neutral-200 hover:border-neutral-400"
+            className={`cursor-pointer rounded-xl border-2 bg-white p-3 text-left transition-colors ${
+              plan === "reship" ? "border-[#E53935]" : "border-neutral-200 hover:border-neutral-400"
             }`}
           >
-            <span className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-2.5">
-                {radioCircle(plan === "reship")}
-                <span>
-                  <span className="block text-[14.5px] font-bold text-neutral-900">
-                    Reship &amp; Save <span className="font-semibold text-[#E53935]">({a!.ongoingPct}% off)</span>
+            <span className="flex items-start gap-2">
+              {radioDot(plan === "reship")}
+              <span>
+                <span className="block text-[13.5px] font-bold leading-tight text-neutral-900">
+                  Reship &amp; Save {a!.ongoingPct}%
+                  <span className="ml-1.5 rounded-full bg-[#E53935] px-1.5 py-px align-middle text-[9px] font-bold uppercase text-white">
+                    Save {a!.ongoingPct}%
                   </span>
-                  <span className="mt-0.5 block text-[12.5px] text-neutral-500">Never run out</span>
                 </span>
+                <span className="mt-1 block text-[14px] font-bold text-neutral-900">
+                  {formatCents(firstOrderCents)}
+                </span>
+                <span className="block text-[11.5px] text-neutral-500">Never run out</span>
               </span>
-              <span className="text-[17px] font-bold text-neutral-900">{formatCents(firstOrderCents)}</span>
             </span>
           </button>
-        </div>
-      ) : null}
+        ) : (
+          <div className="rounded-xl border-2 border-dashed border-neutral-200 p-3">
+            <p className="text-[12.5px] font-medium text-neutral-400">
+              Reship &amp; Save coming soon for this item
+            </p>
+          </div>
+        )}
+      </div>
 
       {/* 8 — Quantity */}
-      <div className="mt-6">
-        <div className="inline-flex items-center rounded-full border border-neutral-300 bg-white">
+      <div className="mt-4">
+        <p className="text-[13px] font-bold text-neutral-900">Quantity</p>
+        <div className="mt-1.5 inline-flex items-center rounded-full border border-neutral-300 bg-white">
           <button
             type="button"
             onClick={() => {
@@ -593,11 +653,11 @@ export function ProductBuyBox({
             }}
             disabled={qty <= 1}
             aria-label="Decrease quantity"
-            className="flex h-12 w-12 cursor-pointer items-center justify-center text-neutral-900 transition-colors hover:text-black disabled:cursor-not-allowed disabled:opacity-30"
+            className="flex h-10 w-10 cursor-pointer items-center justify-center text-neutral-900 transition-colors hover:text-black disabled:cursor-not-allowed disabled:opacity-30"
           >
-            <Minus size={16} weight="bold" />
+            <Minus size={15} weight="bold" />
           </button>
-          <span className="w-10 text-center text-[15px] font-bold text-neutral-900" aria-live="polite">
+          <span className="w-8 text-center text-[14px] font-bold text-neutral-900" aria-live="polite">
             {qty}
           </span>
           <button
@@ -608,14 +668,14 @@ export function ProductBuyBox({
             }}
             disabled={qty >= MAX_PER_ITEM}
             aria-label="Increase quantity"
-            className="flex h-12 w-12 cursor-pointer items-center justify-center text-neutral-900 transition-colors hover:text-black disabled:cursor-not-allowed disabled:opacity-30"
+            className="flex h-10 w-10 cursor-pointer items-center justify-center text-neutral-900 transition-colors hover:text-black disabled:cursor-not-allowed disabled:opacity-30"
           >
-            <Plus size={16} weight="bold" />
+            <Plus size={15} weight="bold" />
           </button>
         </div>
       </div>
 
-      {/* 9 — Express checkout (Apple Pay / Google Pay / Link) */}
+      {/* 9 — Express checkout (Apple Pay / Google Pay / Link / wallets) */}
       <ExpressCheckoutButtons
         productId={cartId}
         productSlug={product.slug}
@@ -624,13 +684,13 @@ export function ProductBuyBox({
         canBuy={canBuy}
       />
 
-      {/* 10 — Add to Bag */}
+      {/* 10 — Add to Bag (RED) */}
       <button
         type="button"
         onClick={addToBag}
         disabled={!canBuy}
-        className={`mt-4 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full px-6 text-[15px] font-bold tracking-[0.01em] transition-colors ${
-          canBuy ? "cursor-pointer bg-[#0A0A0A] text-white hover:bg-neutral-800" : "cursor-not-allowed bg-neutral-200 text-neutral-500"
+        className={`mt-3 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl px-6 text-[15px] font-bold tracking-[0.01em] transition-colors ${
+          canBuy ? "cursor-pointer bg-[#E53935] text-white hover:bg-[#d32f2f]" : "cursor-not-allowed bg-neutral-200 text-neutral-500"
         }`}
       >
         {!inStock ? (
@@ -642,17 +702,17 @@ export function ProductBuyBox({
         ) : (
           <span className="inline-flex items-center gap-2">
             <ShoppingBag size={17} weight="fill" />
-            Add to Bag{finalCents > 0 ? ` — ${formatCents(finalCents * qty)}` : ""}
+            Add to Bag
           </span>
         )}
       </button>
 
-      {/* 11 — Buy Now */}
+      {/* 11 — Buy Now (kept) */}
       <button
         type="button"
         onClick={buyNow}
         disabled={!canBuy || buyingNow}
-        className={`mt-2.5 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full border-2 border-black bg-white px-6 text-[15px] font-bold tracking-[0.01em] transition-colors ${
+        className={`mt-2.5 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border-2 border-black bg-white px-6 text-[15px] font-bold tracking-[0.01em] transition-colors ${
           canBuy && !buyingNow ? "cursor-pointer text-black hover:bg-neutral-100" : "cursor-not-allowed border-neutral-200 text-neutral-400"
         }`}
       >
@@ -665,7 +725,7 @@ export function ProductBuyBox({
       )}
       {added && (
         <p className="mt-3 flex items-center gap-2 text-[13.5px] text-neutral-700">
-          <Check size={15} weight="bold" className="text-black" />
+          <Check size={15} weight="bold" className="text-[#E53935]" />
           Added to your bag.
           <Link href="/shop/bag" className="font-bold text-black underline underline-offset-4">
             View bag
@@ -673,44 +733,39 @@ export function ProductBuyBox({
         </p>
       )}
 
-      {/* 12 — Stock + delivery */}
-      <div className="mt-5 space-y-2 text-[13.5px]">
-        <p className="flex flex-wrap items-center gap-2">
-          <span
-            aria-hidden
-            className={`inline-block h-2 w-2 rounded-full ${inStock ? "bg-[#E53935]" : "bg-neutral-300"}`}
-          />
-          <span className={`font-bold ${inStock ? "text-neutral-900" : "text-neutral-500"}`}>
-            {inStock ? "In Stock" : "Out of Stock"}
-          </span>
-          <span className="text-neutral-500">· Free 1–3 day delivery</span>
+      {/* Low-stock urgency (only when scarce) */}
+      {inStock && product.stockQuantity != null && product.stockQuantity <= 5 && product.stockQuantity > 0 && (
+        <p role="status" className="mt-3 text-[13px] font-bold text-[#E53935]">
+          Only {product.stockQuantity} left — order soon
         </p>
-        {product.stockQuantity != null && inStock && product.stockQuantity <= 5 && product.stockQuantity > 0 && (
-          <p role="status" className="font-bold text-[#E53935]">
-            Only {product.stockQuantity} left — order soon
-          </p>
-        )}
-        <p className="flex items-center gap-2 text-neutral-500">
-          <ArrowsCounterClockwise size={15} className="shrink-0" />
-          Free 365-day returns
-        </p>
-      </div>
+      )}
+
+      {/* 12 — Shipping line */}
+      <p className="mt-4 flex items-center gap-2 text-[13px] text-neutral-600">
+        <Truck size={16} aria-hidden className="shrink-0" />
+        Free shipping on orders over $49 <span aria-hidden className="text-neutral-300">·</span> Ships in 1–2 days
+      </p>
 
       {/* 13 — Pawz Club strip */}
-      <div className="mt-5 rounded-xl border border-neutral-200 bg-white p-4">
-        <p className="text-[13.5px] font-bold text-neutral-900">
-          Pawz Club members earn <span className="text-[#E53935]">2x points</span> on this item
+      <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-[#FDECEA] px-4 py-3">
+        <p className="flex items-center gap-2 text-[13px] font-semibold text-neutral-800">
+          <PawPrint size={16} weight="fill" className="shrink-0 text-[#E53935]" aria-hidden />
+          <span>
+            Members earn <span className="font-bold text-[#E53935]">2x Pawz Points</span> on this item
+          </span>
+          <Info size={14} className="shrink-0 text-neutral-400" aria-hidden />
         </p>
         <Link
           href="/pawz-club"
-          className="mt-1 inline-block text-[13px] font-semibold text-neutral-900 underline underline-offset-4 hover:text-[#E53935]"
+          className="shrink-0 rounded-full bg-[#E53935] px-4 py-2 text-[12.5px] font-bold text-white transition-colors hover:bg-[#d32f2f]"
         >
-          Join free
+          Join Pawz Club
         </Link>
       </div>
     </div>
   )
 }
+
 
 // ===========================================================================
 // Review form — posts with visible:false (pending salon moderation)
@@ -886,6 +941,7 @@ export function ProductGallery({
   const [zooming, setZooming] = useState(false)
   const [origin, setOrigin] = useState("50% 50%")
   const frameRef = useRef<HTMLDivElement>(null)
+  const stripRef = useRef<HTMLDivElement>(null)
 
   // When a variant picks its own image, jump the gallery to it.
   useEffect(() => {
@@ -903,6 +959,12 @@ export function ProductGallery({
     const y = ((e.clientY - rect.top) / rect.height) * 100
     setOrigin(`${x.toFixed(1)}% ${y.toFixed(1)}%`)
   }
+
+  const scrollStrip = (dir: 1 | -1) => {
+    stripRef.current?.scrollBy({ left: dir * 220, behavior: "smooth" })
+  }
+
+  const isVideo = (url: string) => /\.(mp4|webm|mov)(\?|$)/i.test(url)
 
   if (!main) {
     return (
@@ -948,33 +1010,63 @@ export function ProductGallery({
         />
       </div>
       {images.length > 1 && (
-        <div
-          className="no-scrollbar mt-4 flex gap-3 overflow-x-auto pb-1"
-          role="tablist"
-          aria-label={`${name} images`}
-        >
-          {images.slice(0, 8).map((img, i) => (
-            <button
-              key={`${img.url}-${i}`}
-              type="button"
-              role="tab"
-              aria-selected={i === active}
-              aria-label={`Show image ${i + 1} of ${name}`}
-              onClick={() => setActive(i)}
-              className={`h-[72px] w-[72px] shrink-0 overflow-hidden rounded-xl bg-white transition-all ${
-                i === active ? "ring-2 ring-black ring-offset-2" : "opacity-70 hover:opacity-100"
-              }`}
-            >
-              <img
-                src={img.url}
-                alt=""
-                width={144}
-                height={144}
-                loading="lazy"
-                className="h-full w-full object-contain"
-              />
-            </button>
-          ))}
+        <div className="relative mt-4">
+          <button
+            type="button"
+            onClick={() => scrollStrip(-1)}
+            aria-label="Previous images"
+            className="absolute -left-3 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-neutral-200 bg-white shadow-md transition-colors hover:border-neutral-400"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden>
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <div
+            ref={stripRef}
+            className="no-scrollbar flex gap-3 overflow-x-auto px-6 pb-1"
+            role="tablist"
+            aria-label={`${name} images`}
+          >
+            {images.slice(0, 8).map((img, i) => (
+              <button
+                key={`${img.url}-${i}`}
+                type="button"
+                role="tab"
+                aria-selected={i === active}
+                aria-label={`Show image ${i + 1} of ${name}`}
+                onClick={() => setActive(i)}
+                className={`relative h-[76px] w-[76px] shrink-0 overflow-hidden rounded-xl bg-white transition-all ${
+                  i === active ? "ring-2 ring-[#E53935] ring-offset-2" : "opacity-80 hover:opacity-100"
+                }`}
+              >
+                <img
+                  src={img.url}
+                  alt=""
+                  width={152}
+                  height={152}
+                  loading="lazy"
+                  className="h-full w-full object-contain"
+                />
+                {isVideo(img.url) && (
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/25">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90">
+                      <Play size={13} weight="fill" className="ml-0.5 text-neutral-900" aria-hidden />
+                    </span>
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => scrollStrip(1)}
+            aria-label="Next images"
+            className="absolute -right-3 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-neutral-200 bg-white shadow-md transition-colors hover:border-neutral-400"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden>
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+          </button>
         </div>
       )}
     </div>

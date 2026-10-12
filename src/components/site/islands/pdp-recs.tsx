@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Check, ShoppingBag } from "@phosphor-icons/react"
+import { Check, PawPrint, Sparkle } from "@phosphor-icons/react"
 import { useCart, formatCents } from "@/lib/wizard/cart-store"
-import { PdpStars } from "@/components/site/islands/product-detail"
 import type { MiniRec } from "@/lib/shop/taxonomy-db"
 
 // ---------------------------------------------------------------------------
@@ -40,6 +39,13 @@ export function PdpRecCard({ item, aiPick = false }: { item: MiniRec; aiPick?: b
   const s = useCart()
   const [added, setAdded] = useState(false)
 
+  const strike =
+    item.compareAtPriceCents != null &&
+    item.priceCents != null &&
+    item.compareAtPriceCents > item.priceCents
+      ? item.compareAtPriceCents
+      : null
+
   return (
     <div className="group relative flex flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white transition-shadow hover:shadow-lg">
       <Link
@@ -54,27 +60,22 @@ export function PdpRecCard({ item, aiPick = false }: { item: MiniRec; aiPick?: b
       >
         <div className="absolute left-3 top-3 z-10 flex flex-col items-start gap-1.5">
           {aiPick && (
-            <span className="rounded-full bg-[#E53935] px-2.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-white">
-              AI Pick
+            <span className="flex items-center gap-1 rounded-full bg-[#E53935] px-2.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.06em] text-white">
+              <Sparkle size={10} weight="fill" aria-hidden /> AI Pick
             </span>
           )}
-          {item.isOnSale && (
-            <span className="rounded-full bg-[#E53935] px-2.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-white">
-              Sale
-            </span>
-          )}
-          {item.isBestseller && (
-            <span className="rounded-full bg-black px-2.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-white">
+          {item.isBestseller && !aiPick && (
+            <span className="rounded-full bg-black px-2.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.06em] text-white">
               Bestseller
             </span>
           )}
-          {item.isNew && !item.isOnSale && (
-            <span className="rounded-full border border-black px-2.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-black">
-              New
+          {item.isBestseller && aiPick && (
+            <span className="rounded-full bg-black px-2.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.06em] text-white">
+              Bestseller
             </span>
           )}
         </div>
-        <div className="flex h-60 items-center justify-center sm:h-64">
+        <div className="flex h-44 items-center justify-center sm:h-48">
           {item.image ? (
             <img
               src={item.image}
@@ -89,17 +90,20 @@ export function PdpRecCard({ item, aiPick = false }: { item: MiniRec; aiPick?: b
           )}
         </div>
       </Link>
-      <div className="flex flex-1 flex-col p-5 pt-2">
-        {item.brand && !isSupplierName(item.brand) && (
-          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-neutral-400">{item.brand}</p>
-        )}
-        <Link href={`/products/${item.slug}`} className="mt-1 hover:underline">
-          <p className="line-clamp-2 text-[14px] font-semibold leading-snug text-neutral-900">{item.name}</p>
+      <div className="flex flex-1 flex-col px-4 pb-4">
+        <Link href={`/products/${item.slug}`} className="hover:underline">
+          <p className="line-clamp-2 min-h-[2.6em] text-[13.5px] font-semibold leading-snug text-neutral-900">{item.name}</p>
         </Link>
-        <p className="mt-2 text-[16px] font-bold text-neutral-900">
-          {item.priceCents != null ? formatCents(item.priceCents) : ""}
+        <p className="mt-1.5 flex items-baseline gap-2">
+          <span className="text-[15px] font-bold text-[#E53935]">
+            {item.priceCents != null ? formatCents(item.priceCents) : ""}
+          </span>
+          {strike != null && (
+            <span className="text-[12.5px] font-medium text-neutral-400 line-through">
+              {formatCents(strike)}
+            </span>
+          )}
         </p>
-        {/* Quick-add reveals on hover (desktop); always visible on touch */}
         <button
           type="button"
           onClick={() => {
@@ -116,11 +120,9 @@ export function PdpRecCard({ item, aiPick = false }: { item: MiniRec; aiPick?: b
             } catch {}
           }}
           disabled={added}
-          aria-label={`Quick add ${item.name} to bag`}
-          className={`mt-3 flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-full text-[13px] font-bold transition-all ${
-            added
-              ? "bg-neutral-100 text-neutral-500"
-              : "cursor-pointer bg-black text-white hover:bg-neutral-800 md:translate-y-1 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100"
+          aria-label={`Add ${item.name} to bag`}
+          className={`mt-2.5 flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-full text-[13px] font-bold transition-colors ${
+            added ? "bg-neutral-100 text-neutral-500" : "bg-black text-white hover:bg-neutral-800"
           }`}
         >
           {added ? (
@@ -128,9 +130,7 @@ export function PdpRecCard({ item, aiPick = false }: { item: MiniRec; aiPick?: b
               <Check size={14} weight="bold" /> Added
             </>
           ) : (
-            <>
-              <ShoppingBag size={14} weight="fill" /> Quick Add
-            </>
+            "Add to Bag"
           )}
         </button>
       </div>
@@ -163,26 +163,171 @@ export function PawzslyPicksHeading({ petKind }: { petKind: string | null }) {
 export function PdpRailSection({
   eyebrow,
   title,
+  subtitle,
   items,
   aiPick = false,
   tone = "white",
+  seeAllHref,
 }: {
   eyebrow: string
   title: React.ReactNode
+  subtitle?: string
   items: MiniRec[]
   aiPick?: boolean
   tone?: "white" | "muted"
+  seeAllHref?: string
 }) {
   if (items.length === 0) return null
   return (
-    <section className={`px-4 py-12 sm:px-6 lg:px-10 lg:py-16 ${tone === "muted" ? "bg-neutral-50" : "bg-white"}`}>
+    <section className={`px-4 py-8 sm:px-6 lg:px-10 lg:py-10 ${tone === "muted" ? "bg-neutral-50" : "bg-white"}`}>
       <div className="mx-auto max-w-7xl">
-        <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-neutral-400">{eyebrow}</p>
-        <h2 className="mt-2 text-[24px] font-bold tracking-[-0.01em] text-neutral-900 lg:text-[28px]">{title}</h2>
-        <div className="mt-8 grid grid-cols-2 gap-5 sm:gap-6 lg:grid-cols-3 lg:gap-8">
-          {items.slice(0, 6).map((item) => (
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="flex items-center gap-1.5 text-[13px] font-bold text-neutral-900">
+              {aiPick && <PawPrint size={16} weight="fill" className="text-[#E53935]" aria-hidden />}
+              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-400">{eyebrow}</span>
+            </p>
+            <h2 className="mt-1 text-[22px] font-bold tracking-[-0.01em] text-neutral-900 lg:text-[24px]">{title}</h2>
+            {subtitle && <p className="mt-0.5 text-[13.5px] text-neutral-500">{subtitle}</p>}
+          </div>
+          {seeAllHref && (
+            <Link href={seeAllHref} className="shrink-0 text-[13px] font-semibold text-neutral-600 hover:text-neutral-900 hover:underline">
+              See all recommendations →
+            </Link>
+          )}
+        </div>
+        <div className="mt-6 grid grid-cols-2 gap-4 sm:gap-5 lg:grid-cols-4 lg:gap-5">
+          {items.slice(0, 4).map((item) => (
             <PdpRecCard key={item.id} item={item} aiPick={aiPick} />
           ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Frequently Bought Together — checkbox mini-cards with "+" separators and
+// a pink summary card: black "Add all to Bag", total + save %.
+// ---------------------------------------------------------------------------
+
+export function FbtSection({ items }: { items: MiniRec[] }) {
+  const s = useCart()
+  const [checked, setChecked] = useState<Record<string, boolean>>({})
+  const [addedAll, setAddedAll] = useState(false)
+
+  const withPrice = items.filter((m) => m.priceCents != null && m.priceCents > 0).slice(0, 3)
+  useEffect(() => {
+    // Default: everything checked (matches the mockup's pre-checked state).
+    setChecked(Object.fromEntries(withPrice.map((m) => [m.id, true])))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.length])
+
+  if (withPrice.length === 0) return null
+
+  const selected = withPrice.filter((m) => checked[m.id])
+  const total = selected.reduce((sum, m) => sum + (m.priceCents ?? 0), 0)
+  const totalStrike = selected.reduce((sum, m) => sum + (m.compareAtPriceCents ?? m.priceCents ?? 0), 0)
+  const savePct = totalStrike > total && total > 0 ? Math.round((1 - total / totalStrike) * 100) : null
+
+  const toggle = (id: string) => {
+    setChecked((c) => ({ ...c, [id]: !c[id] }))
+    setAddedAll(false)
+  }
+
+  const addAll = () => {
+    for (const m of selected) {
+      s.add({
+        productId: m.id,
+        name: m.name,
+        price: m.priceCents != null ? formatCents(m.priceCents) : "",
+        image: m.image,
+        category: m.brand,
+      })
+    }
+    setAddedAll(true)
+  }
+
+  return (
+    <section className="bg-white px-4 py-8 sm:px-6 lg:px-10 lg:py-10" aria-label="Frequently bought together">
+      <div className="mx-auto max-w-7xl">
+        <h2 className="text-[20px] font-bold tracking-[-0.01em] text-neutral-900 lg:text-[22px]">
+          Frequently Bought Together
+        </h2>
+        <div className="mt-5 flex flex-col gap-4 lg:flex-row lg:items-stretch">
+          {withPrice.map((m, i) => {
+            const strike =
+              m.compareAtPriceCents != null && m.priceCents != null && m.compareAtPriceCents > m.priceCents
+                ? m.compareAtPriceCents
+                : null
+            return (
+              <div key={m.id} className="flex flex-1 items-stretch gap-4">
+                {i > 0 && (
+                  <span aria-hidden className="flex items-center text-[20px] font-bold text-neutral-300">
+                    +
+                  </span>
+                )}
+                <div
+                  className={`relative flex-1 rounded-2xl border bg-white p-4 transition-colors ${
+                    checked[m.id] ? "border-neutral-300" : "border-neutral-200 opacity-60"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={!!checked[m.id]}
+                    aria-label={`Include ${m.name}`}
+                    onClick={() => toggle(m.id)}
+                    className={`absolute left-3 top-3 z-10 flex h-5 w-5 cursor-pointer items-center justify-center rounded border-2 transition-colors ${
+                      checked[m.id] ? "border-neutral-900 bg-neutral-900" : "border-neutral-300 bg-white"
+                    }`}
+                  >
+                    {checked[m.id] && <Check size={12} weight="bold" className="text-white" aria-hidden />}
+                  </button>
+                  <Link href={`/products/${m.slug}`} className="block pt-4" aria-label={m.name}>
+                    <div className="flex h-32 items-center justify-center">
+                      {m.image ? (
+                        <img src={m.image} alt="" width={240} height={240} loading="lazy" className="max-h-full max-w-full object-contain" />
+                      ) : (
+                        <span className="text-[11px] text-neutral-400">No image</span>
+                      )}
+                    </div>
+                    <p className="mt-2 line-clamp-2 min-h-[2.6em] text-[13px] font-semibold leading-snug text-neutral-900">
+                      {m.name}
+                    </p>
+                    <p className="mt-1 flex items-baseline gap-1.5">
+                      <span className="text-[14px] font-bold text-[#E53935]">
+                        {m.priceCents != null ? formatCents(m.priceCents) : ""}
+                      </span>
+                      {strike != null && (
+                        <span className="text-[12px] text-neutral-400 line-through">{formatCents(strike)}</span>
+                      )}
+                    </p>
+                  </Link>
+                </div>
+              </div>
+            )
+          })}
+          {/* Summary card */}
+          <div className="flex flex-col justify-center rounded-2xl bg-[#FDECEA] p-5 lg:w-64 lg:shrink-0">
+            <button
+              type="button"
+              onClick={addAll}
+              disabled={selected.length === 0 || addedAll}
+              className={`flex min-h-[46px] w-full cursor-pointer items-center justify-center rounded-full text-[14px] font-bold transition-colors ${
+                addedAll ? "bg-neutral-200 text-neutral-500" : "bg-black text-white hover:bg-neutral-800"
+              }`}
+            >
+              {addedAll ? "Added to Bag" : `Add all to Bag`}
+            </button>
+            <p className="mt-3 text-center text-[14px] text-neutral-700">
+              <span className="font-bold text-neutral-900">Total: {formatCents(total)}</span>{" "}
+              {totalStrike > total && (
+                <span className="text-neutral-400 line-through">{formatCents(totalStrike)}</span>
+              )}{" "}
+              {savePct != null && <span className="font-bold text-[#E53935]">Save {savePct}%</span>}
+            </p>
+          </div>
         </div>
       </div>
     </section>

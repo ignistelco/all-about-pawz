@@ -121,6 +121,7 @@ async function loadPdpDataUncached(slug: string): Promise<PdpData | null> {
 const toMini = (i: EntGridItem): MiniRec => ({
   id: i.id, slug: i.slug, name: i.name, brand: i.brand, image: i.image,
   shortDescription: i.shortDescription, priceCents: i.priceCents,
+  compareAtPriceCents: i.compareAtPriceCents,
   isBestseller: i.isBestseller, isOnSale: i.isOnSale, isNew: i.isNew,
 })
 
