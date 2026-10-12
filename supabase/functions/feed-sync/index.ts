@@ -135,6 +135,23 @@ async function upsertEnterpriseProduct(sb: any, feed: any, supplierId: string, n
     }, { onConflict: "sku_id" });
     if (cErr) throw new Error(`commerce_catalog_items: ${cErr.message}`);
 
+    // 4b. Enqueue sync job for Stripe/Algolia (the triangle)
+    // Get the catalog item ID we just upserted
+    const { data: catItem } = await sb.from("commerce_catalog_items").select("id").eq("sku_id", skuId).single();
+    if (catItem?.id) {
+      // Enqueue for both Stripe and Algolia sync
+      // The sync-worker will process this within 5 minutes
+      await sb.rpc('enqueue_sync_job', {
+        p_tenant_id: TENANT_ID,
+        p_catalog_item_id: catItem.id,
+        p_target: 'both',
+        p_operation: 'upsert'
+      }).then(
+        () => {},
+        (err) => console.error(`Failed to enqueue sync job for ${catItem.id}:`, err.message)
+      );
+    }
+
     // 5. Upsert commerce_product_media
     for (let i = 0; i < (feed.images || []).length; i++) {
       await sb.from("commerce_product_media").upsert({
