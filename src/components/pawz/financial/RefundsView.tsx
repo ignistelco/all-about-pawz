@@ -10,84 +10,109 @@ interface RefundsViewProps {
 }
 
 export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) => {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'all' | 'pending' | 'disputes' | 'credit' | 'policies'>('disputes');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'all' | 'pending' | 'disputes' | 'credit' | 'policies'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [stageFilter, setStageFilter] = useState('ALL CHARGEBACKS & INQUIRIES');
+  const [stageFilter, setStageFilter] = useState('ALL');
   const [showIssueModal, setShowIssueModal] = useState(false);
-  const [selectedDisputeId, setSelectedDisputeId] = useState<string | null>('DISP-0841-A');
+  const [selectedDisputeId, setSelectedDisputeId] = useState<string | null>(null);
 
-  const initialRefundsAndDisputes = [
-    {
-      id: 'DISP-0841-A',
-      customer: 'Sarah Gallagher',
-      phone: '+1 (555) 304-4412',
-      email: 's.gallagher@example.com',
-      service: 'SVC: ROYAL PEKINESE MASSAGE PACK [PKG-05]',
-      amount: 175.00,
-      origTxId: 'TXN-901842',
-      origTxDate: '2025-05-02',
-      disputeDate: '2025-05-10',
-      reasonCode: '10.4 // SERVICES NOT AS DESCRIBED',
-      acquirerRef: 'ARN: 7421008420199410319',
-      status: 'DISPUTE_UNDER_REVIEW',
-      evidenceFile: 'EXHIBIT_A_HAIRCUT_TIMESTAMP.PNG',
-      refundStatus: 'PENDING_REBUTTAL'
-    },
-    {
-      id: 'RFND-0244-X',
-      customer: 'Gregory Peck',
-      phone: '+1 (555) 120-4491',
-      email: 'gregory@peckstudios.co',
-      service: 'SVC: EXPRESS DESHEDDING TREATMENT',
-      amount: 85.00,
-      origTxId: 'TXN-901501',
-      origTxDate: '2025-05-01',
-      disputeDate: '2025-05-08',
-      reasonCode: '04 // UNINTENTIONAL DUPLICATE CHARGE',
-      acquirerRef: 'ARN: 8812004291040182741',
-      status: 'REFUNDED',
-      evidenceFile: 'SYSTEM_AUTODETECT_LOGS.PDF',
-      refundStatus: 'COMPLETED'
-    },
-    {
-      id: 'DISP-0839-C',
-      customer: 'Valerie Adams',
-      phone: '+1 (555) 782-9011',
-      email: 'v.adams@colemancare.net',
-      service: 'SVC: SPA DAY DE LUXE [ADDONS_INCL]',
-      amount: 220.00,
-      origTxId: 'TXN-900812',
-      origTxDate: '2025-04-28',
-      disputeDate: '2025-05-07',
-      reasonCode: '83 // NO SHOW CHARGE INCORRECTLY APPLIED',
-      acquirerRef: 'ARN: 3310492810041289304',
-      status: 'DISPUTE_LOST',
-      evidenceFile: 'CUSTOMER_WIFI_CHECKIN_LOG.TXT',
-      refundStatus: 'CHARGEBACK_ENFORCED'
-    },
-    {
-      id: 'RFND-0241-K',
-      customer: 'Tobias Jenkins',
-      phone: '+1 (555) 881-2201',
-      email: 'tjenk@jenkinslaw.com',
-      service: 'SVC: NAIL GRINDING + TEETH CLEANING',
-      amount: 45.00,
-      origTxId: 'TXN-899120',
-      origTxDate: '2025-04-25',
-      disputeDate: '2025-05-02',
-      reasonCode: '12 // CUSTOMER SATISFACTION REFUND',
-      acquirerRef: 'ARN: 5510429104829304122',
-      status: 'REFUNDED',
-      evidenceFile: 'REASON_VERBAL_COMPLAINT.TXT',
-      refundStatus: 'STORE_CREDIT_CONVERTED'
+  // Real data from /api/admin/refunds
+  const [refunds, setRefunds] = useState<any[]>([]);
+  const [disputes, setDisputes] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Issue-refund form state
+  const [formTxn, setFormTxn] = useState('');
+  const [formAmount, setFormAmount] = useState('');
+  const [formReason, setFormReason] = useState('requested_by_customer');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const loadData = React.useCallback(() => {
+    setLoading(true);
+    setError(null);
+    fetch('/api/admin/refunds', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.error) { setError(d.error); return; }
+        setRefunds(d.refunds || []);
+        setDisputes(d.disputes || []);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  React.useEffect(() => { loadData(); }, [loadData]);
+
+  const submitRefund = async () => {
+    const amount = parseFloat(formAmount);
+    if (!amount || amount <= 0) { setSubmitError('Enter a valid amount'); return; }
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await fetch('/api/admin/refunds', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount,
+          reason: formReason,
+          reference: formTxn || undefined,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || d?.error) throw new Error(d?.error || `HTTP ${res.status}`);
+      setShowIssueModal(false);
+      setFormTxn(''); setFormAmount('');
+      loadData();
+    } catch (e) {
+      setSubmitError(e instanceof Error ? e.message : 'Refund failed');
+    } finally {
+      setSubmitting(false);
     }
-  ];
+  };
 
-  const [refundsAndDisputes, setRefundsAndDisputes] = useState(initialRefundsAndDisputes);
+  // Unified list for display: refunds + disputes
+  const refundsAndDisputes = [
+    ...refunds.map((r: any) => ({
+      id: r.refund_number || r.id,
+      customer: r.customer_email || '—',
+      phone: '',
+      email: r.customer_email || '',
+      service: (r.lines || []).map((l: any) => l.item_name).join(', ') || 'Refund',
+      amount: parseFloat(String(r.amount || 0)),
+      origTxId: r.processor_reference || '',
+      origTxDate: (r.created_at || '').slice(0, 10),
+      disputeDate: (r.created_at || '').slice(0, 10),
+      reasonCode: r.reason || '',
+      acquirerRef: r.processor_reference || '',
+      status: String(r.status || '').toUpperCase(),
+      evidenceFile: '',
+      refundStatus: String(r.status || '').toUpperCase(),
+      kind: 'refund' as const,
+    })),
+    ...disputes.map((d: any) => ({
+      id: d.dispute_number || d.id,
+      customer: '—',
+      phone: '',
+      email: '',
+      service: d.reason || 'Dispute',
+      amount: parseFloat(String(d.amount || 0)),
+      origTxId: d.processor_dispute_id || '',
+      origTxDate: (d.created_at || '').slice(0, 10),
+      disputeDate: (d.created_at || '').slice(0, 10),
+      reasonCode: d.reason || '',
+      acquirerRef: d.processor_dispute_id || '',
+      status: String(d.status || '').toUpperCase(),
+      evidenceFile: '',
+      refundStatus: String(d.status || '').toUpperCase(),
+      kind: 'dispute' as const,
+    })),
+  ];
 
   const filteredItems = refundsAndDisputes.filter((item) => {
     // Tab filter
-    if (activeTab === 'disputes' && !item.id.startsWith('DISP')) return false;
+    if (activeTab === 'disputes' && item.kind !== 'dispute') return false;
     if (activeTab === 'pending' && item.status !== 'DISPUTE_UNDER_REVIEW') return false;
     if (activeTab === 'credit' && item.refundStatus !== 'STORE_CREDIT_CONVERTED') return false;
 
@@ -244,7 +269,16 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-muted text-muted-foreground border border-border">FIFO Order</span>
             </div>
             <div className="divide-y divide-border max-h-[600px] overflow-y-auto custom-scrollbar">
-              {filteredItems.map((item) => {
+              {loading ? (
+                <div className="p-8 text-center text-muted-foreground text-[13px]">Loading refunds…</div>
+              ) : error ? (
+                <div className="p-8 text-center">
+                  <p className="text-[13px] text-destructive">Failed to load: {error}</p>
+                  <button onClick={loadData} className="mt-2 text-[12px] underline cursor-pointer">Retry</button>
+                </div>
+              ) : filteredItems.length === 0 ? (
+                <div className="p-8 text-center text-muted-foreground text-[13px]">No refunds or disputes found.</div>
+              ) : filteredItems.map((item) => {
                 const isSelected = selectedDisputeId === item.id;
                 return (
                   <div
@@ -407,23 +441,25 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               </button>
             </div>
             <div className="p-4 space-y-4">
+              {submitError && (
+                <p className="text-[12px] text-destructive border border-destructive/30 bg-destructive/10 px-3 py-2 rounded">{submitError}</p>
+              )}
               <div>
                 <label className="block text-[11px] text-muted-foreground mb-1 uppercase">TARGET INVOICE / TXN REFERENCE //*</label>
-                <input className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" placeholder="e.g. TXN-901842" />
+                <input value={formTxn} onChange={(e) => setFormTxn(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" placeholder="e.g. TXN-901842" />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[11px] text-muted-foreground mb-1 uppercase">REFUND REASON CATEGORY //*</label>
-                  <select className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md">
-                    <option>01 // CUSTOMER SATISFACTION REFUND</option>
-                    <option>02 // INTENTIONAL RE-SCHEDULING ESCROW</option>
-                    <option>03 // PRICING DISCREPANCY ADJUSTMENT</option>
-                    <option>04 // DUPLICATE TXN REVERSION</option>
+                  <select value={formReason} onChange={(e) => setFormReason(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md">
+                    <option value="requested_by_customer">01 // CUSTOMER SATISFACTION REFUND</option>
+                    <option value="duplicate">04 // DUPLICATE TXN REVERSION</option>
+                    <option value="fraudulent">10 // FRAUDULENT</option>
                   </select>
                 </div>
                 <div>
                   <label className="block text-[11px] text-muted-foreground mb-1 uppercase">REVERSAL AMOUNT ($USD) //*</label>
-                  <input className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" defaultValue="50.00" />
+                  <input value={formAmount} onChange={(e) => setFormAmount(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" placeholder="50.00" />
                 </div>
               </div>
               <div>
@@ -441,14 +477,12 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               >
                 ABORT
               </button>
-              <button 
-                onClick={() => {
-                  setShowIssueModal(false);
-                  alert('SYSTEM NOTIFICATION: Reversal authorized. Stripe gateway refund pending bank clearance.');
-                }}
-                className="border border-border bg-primary text-primary-foreground hover:bg-muted hover:text-foreground px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-md cursor-pointer"
+              <button
+                onClick={submitRefund}
+                disabled={submitting}
+                className="border border-border bg-primary text-primary-foreground hover:bg-muted hover:text-foreground px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-md cursor-pointer disabled:opacity-50"
               >
-                AUTHORIZE REFUND
+                {submitting ? 'PROCESSING…' : 'AUTHORIZE REFUND'}
               </button>
             </div>
           </div>
