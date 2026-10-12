@@ -190,6 +190,41 @@ export default function PosPage() {
     } catch { setError('Sale failed'); } finally { setBusy(false); }
   };
 
+  // P0-8: Close register — was server-only, drawer couldn't be closed from UI.
+  const closeRegister = async () => {
+    if (!activeSession || busy) return;
+    const closingCash = prompt('Enter closing cash count:', String(activeSession.expectedCash ?? ''));
+    if (closingCash === null) return;
+    setBusy(true); setError(null);
+    try {
+      const res = await fetch('/api/admin/pos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'close_register', registerSessionId: activeSession.id, closingCash: Number(closingCash) }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error || 'Close failed'); return; }
+      load();
+    } catch { setError('Close failed'); } finally { setBusy(false); }
+  };
+
+  // P0-8: Cash movement (in/out) — was server-only.
+  const cashMovement = async () => {
+    if (!activeSession || busy) return;
+    const amount = prompt('Cash movement amount (positive = in, negative = out):', '0');
+    if (amount === null) return;
+    const reason = prompt('Reason:', 'Petty cash') || 'Petty cash';
+    setBusy(true); setError(null);
+    try {
+      const res = await fetch('/api/admin/pos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cash_movement', registerSessionId: activeSession.id, amount: Number(amount), reason }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error || 'Movement failed'); return; }
+      load();
+    } catch { setError('Movement failed'); } finally { setBusy(false); }
+  };
+
   // ---- thermal receipt printing (raw ESC/POS via Web Serial) ----
   const printReceipt = async (receiptRaw: string) => {
     // Try Web Serial API (Chrome) for direct thermal printer connection.
@@ -342,6 +377,19 @@ export default function PosPage() {
               </span>
             )}
           </div>
+          {/* P0-8: Register session controls — close, cash in/out */}
+          {activeSession && (
+            <div className="flex gap-1.5 mb-2">
+              <button onClick={cashMovement} disabled={busy}
+                className="flex-1 py-1.5 border border-border rounded-lg text-[11px] font-medium hover:bg-muted cursor-pointer disabled:opacity-50">
+                Cash In/Out
+              </button>
+              <button onClick={closeRegister} disabled={busy}
+                className="flex-1 py-1.5 border border-destructive/50 text-destructive rounded-lg text-[11px] font-medium hover:bg-destructive/10 cursor-pointer disabled:opacity-50">
+                Close Register
+              </button>
+            </div>
+          )}
           {/* Customer */}
           <div className="relative">
             <User className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
