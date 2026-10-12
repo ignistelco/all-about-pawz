@@ -42,6 +42,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     filters?: Record<string, string[]>
     manufacturer?: string
     country_of_origin?: string
+    supplier_name?: string
+    supplier_sku?: string
+    supplier_reorder_url?: string
   }
   try {
     body = await req.json()
@@ -52,6 +55,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const filters = body.filters ?? {}
   const manufacturer = (body.manufacturer ?? "").trim()
   const countryOfOrigin = (body.country_of_origin ?? "").trim()
+  const supplierName = (body.supplier_name ?? "").trim()
+  const supplierSku = (body.supplier_sku ?? "").trim()
+  const supplierReorderUrl = (body.supplier_reorder_url ?? "").trim()
 
   try {
     // --- Resolve query_param → attributes.id --------------------------------
@@ -104,10 +110,19 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     }
 
     // --- Manufacturing → erp_products.metadata --------------------------------
-    if (manufacturer || countryOfOrigin) {
-      const meta: Record<string, string> = {}
-      if (manufacturer) meta.manufacturer = manufacturer
-      if (countryOfOrigin) meta.country_of_origin = countryOfOrigin
+    // --- Supplier (internal only) → erp_products.metadata --------------------
+    const meta: Record<string, string> = {}
+    if (manufacturer) meta.manufacturer = manufacturer
+    if (countryOfOrigin) meta.country_of_origin = countryOfOrigin
+    // Supplier fields are namespaced as internal — never exposed publicly.
+    if (supplierName || supplierSku || supplierReorderUrl) {
+      const supplier: Record<string, string> = { _internal: "true" }
+      if (supplierName) supplier.name = supplierName
+      if (supplierSku) supplier.sku = supplierSku
+      if (supplierReorderUrl) supplier.reorder_url = supplierReorderUrl
+      meta.supplier_internal = JSON.stringify(supplier)
+    }
+    if (Object.keys(meta).length > 0) {
       await pgQuery(
         `UPDATE erp_products ep
          SET metadata = COALESCE(ep.metadata, '{}'::jsonb) || $2::jsonb,

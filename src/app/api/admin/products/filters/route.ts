@@ -163,11 +163,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: `Failed to load filters: ${msg}` }, { status: 502 })
   }
 
-  // --- Existing selections + manufacturing (edit mode) ---------------------------
+  // --- Existing selections + manufacturing + supplier (edit mode) ---------------
   let selections: Record<string, string[]> = {}
   let manufacturing: { manufacturer: string; country_of_origin: string } = {
     manufacturer: "",
     country_of_origin: "",
+  }
+  let supplier: { supplier_name: string; supplier_sku: string; supplier_reorder_url: string } = {
+    supplier_name: "",
+    supplier_sku: "",
+    supplier_reorder_url: "",
   }
   if (productId) {
     try {
@@ -188,9 +193,10 @@ export async function GET(req: NextRequest) {
       selections = {}
     }
     try {
-      const mRows = await pgQuery<{ manufacturer: string | null; country_of_origin: string | null }>(
+      const mRows = await pgQuery<{ manufacturer: string | null; country_of_origin: string | null; supplier_internal: string | null }>(
         `SELECT ep.metadata->>'manufacturer' AS manufacturer,
-                ep.metadata->>'country_of_origin' AS country_of_origin
+                ep.metadata->>'country_of_origin' AS country_of_origin,
+                ep.metadata->>'supplier_internal' AS supplier_internal
          FROM erp_products ep
          JOIN erp_product_skus sku ON sku.product_id = ep.id
          JOIN commerce_catalog_items ci ON ci.sku_id = sku.id
@@ -203,11 +209,21 @@ export async function GET(req: NextRequest) {
           manufacturer: mRows[0].manufacturer ?? "",
           country_of_origin: mRows[0].country_of_origin ?? "",
         }
+        try {
+          const s = JSON.parse(mRows[0].supplier_internal ?? "{}")
+          supplier = {
+            supplier_name: s.name ?? "",
+            supplier_sku: s.sku ?? "",
+            supplier_reorder_url: s.reorder_url ?? "",
+          }
+        } catch {
+          // no supplier data
+        }
       }
     } catch {
       // best-effort
     }
   }
 
-  return NextResponse.json({ node_id: nodeId, filters, selections, product_node_id: nodeId, manufacturing })
+  return NextResponse.json({ node_id: nodeId, filters, selections, product_node_id: nodeId, manufacturing, supplier })
 }

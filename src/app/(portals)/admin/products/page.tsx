@@ -73,6 +73,9 @@ type FilterExtras = {
   filters: Record<string, string[]>;
   manufacturer: string;
   country_of_origin: string;
+  supplier_name: string;
+  supplier_sku: string;
+  supplier_reorder_url: string;
 };
 
 export default function ProductsPage() {
@@ -247,6 +250,9 @@ export default function ProductsPage() {
                 filters: extras.filters || {},
                 manufacturer: extras.manufacturer || '',
                 country_of_origin: extras.country_of_origin || '',
+                supplier_name: extras.supplier_name || '',
+                supplier_sku: extras.supplier_sku || '',
+                supplier_reorder_url: extras.supplier_reorder_url || '',
               }),
             }
           );
@@ -447,6 +453,9 @@ function ProductForm({
     visible: product?.visible ?? true,
     manufacturer: '',
     country_of_origin: '',
+    supplier_name: '',
+    supplier_sku: '',
+    supplier_reorder_url: '',
   });
   const [imageFile, setImageFile] = useState<File | null>(null);
 
@@ -478,6 +487,9 @@ function ProductForm({
             ...f,
             manufacturer: json.manufacturing.manufacturer || f.manufacturer,
             country_of_origin: json.manufacturing.country_of_origin || f.country_of_origin,
+            supplier_name: json.supplier?.supplier_name || f.supplier_name,
+            supplier_sku: json.supplier?.supplier_sku || f.supplier_sku,
+            supplier_reorder_url: json.supplier?.supplier_reorder_url || f.supplier_reorder_url,
           }));
         }
       } catch (e) {
@@ -513,6 +525,9 @@ function ProductForm({
                 ...f,
                 manufacturer: json.manufacturing.manufacturer || '',
                 country_of_origin: json.manufacturing.country_of_origin || '',
+                supplier_name: json.supplier?.supplier_name || '',
+                supplier_sku: json.supplier?.supplier_sku || '',
+                supplier_reorder_url: json.supplier?.supplier_reorder_url || '',
               }));
             }
           }
@@ -727,6 +742,54 @@ function ProductForm({
                 placeholder="USA"
               />
             </div>
+          </div>
+        </div>
+
+        {/* ------------------------- Supplier (Internal Only) ------------------------- */}
+        <div className="border border-amber-200 rounded-lg p-4 space-y-3 bg-amber-50/50">
+          <h3 className="text-sm font-bold flex items-center gap-2">
+            Supplier
+            <span className="text-[10px] font-bold uppercase bg-amber-200 text-amber-800 px-2 py-0.5 rounded">
+              Internal only — never public
+            </span>
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            Where this product comes from and how to reorder. Never shown on the storefront or in search.
+          </p>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold uppercase text-muted-foreground">
+                Supplier Name
+              </label>
+              <input
+                value={form.supplier_name}
+                onChange={(e) => setForm({ ...form, supplier_name: e.target.value })}
+                className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
+                placeholder="CJ Dropshipping"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold uppercase text-muted-foreground">
+                Supplier SKU / Product ID
+              </label>
+              <input
+                value={form.supplier_sku}
+                onChange={(e) => setForm({ ...form, supplier_sku: e.target.value })}
+                className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
+                placeholder="CJ-12345"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-xs font-bold uppercase text-muted-foreground">
+              Reorder URL
+            </label>
+            <input
+              value={form.supplier_reorder_url}
+              onChange={(e) => setForm({ ...form, supplier_reorder_url: e.target.value })}
+              className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
+              placeholder="https://…"
+            />
           </div>
         </div>
 
