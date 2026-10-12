@@ -270,7 +270,7 @@ export function ProductBuyBox({ product }: { product: BuyBoxProduct }) {
               : `Add ${qty} ${qty === 1 ? "unit" : "units"} of ${product.name} to bag`
           }
           className={`flex min-h-[50px] w-full items-center justify-center gap-2 rounded-md px-4 text-[14px] font-bold uppercase tracking-[0.08em] transition-colors ${
-            canBuy ? "bg-[#002B5C] text-white hover:bg-[#0A3D7C]" : "cursor-not-allowed bg-neutral-200 text-neutral-500"
+            canBuy ? "bg-black text-white hover:bg-neutral-800" : "cursor-not-allowed bg-neutral-200 text-neutral-500"
           }`}
         >
           {!inStock ? (
@@ -323,7 +323,7 @@ export function ProductBuyBox({ product }: { product: BuyBoxProduct }) {
             role="status"
             className={`rounded-md border px-3 py-2 text-[12.5px] font-bold ${
               product.urgency.tone === "urgent"
-                ? "border-[#F2C500]/60 bg-[#F2C500]/15 text-[#7A5A00]"
+                ? "border-orange-500/60 bg-orange-50 text-orange-700"
                 : "border-[#002B5C]/20 bg-[#002B5C]/5 text-[#002B5C]"
             }`}
           >
