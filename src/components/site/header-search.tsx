@@ -128,7 +128,7 @@ function rankName(q: string, name: string): number {
 function buildResults(query: string): SearchResults {
   const q = query.trim().toLowerCase()
   if (q.length < 2) {
-    return { categories: [], subcategories: [], guides: [], hasAny: false }
+    return { categories: [], subcategories: [], guides: [], products: [], hasAny: false }
   }
 
   const cats: CategoryResult[] = []
@@ -186,6 +186,7 @@ function buildResults(query: string): SearchResults {
     categories: topCats,
     subcategories: topSubs,
     guides: topGuides,
+    products: [],
     hasAny: topCats.length + topSubs.length + topGuides.length > 0,
   }
 }
@@ -488,11 +489,11 @@ function SearchField({
                         src={p.image}
                         alt=""
                         loading="lazy"
-                        className="h-9 w-9 shrink-0 rounded-sm border border-ink/10 object-cover"
+                        className="h-14 w-14 shrink-0 rounded-sm border border-ink/10 object-cover"
                       />
                     ) : (
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-ink/10 bg-cream">
-                        <PawPrint className="h-4 w-4 text-ink-soft" strokeWidth={1.5} aria-hidden="true" />
+                      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-sm border border-ink/10 bg-cream">
+                        <PawPrint className="h-6 w-6 text-ink-soft" strokeWidth={1.5} aria-hidden="true" />
                       </span>
                     )}
                     <span className="flex-1 truncate">

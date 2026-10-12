@@ -18,6 +18,7 @@ import { useState, useRef, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { Sparkle, X } from "@phosphor-icons/react";
 import { useCart } from "@/lib/wizard/cart-store";
+import { usePetProfile } from "@/lib/pet-store";
 
 const RED = "#E53935";
 const STORE_KEY = "pawzsly:v1";
@@ -61,6 +62,8 @@ const SITE_SUGGESTIONS = [
 ];
 
 function ProductCardWithAdd({ product }: { product: Product }) {
+  // NO STARS — user hates star ratings in chat. Do not add Star icons, rating
+  // displays, or review counts to this component. Ever.
   const cart = useCart();
   const [added, setAdded] = useState(false);
 
@@ -119,6 +122,7 @@ export default function PawzslyChat() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [history, setHistory] = useState<Array<{ role: string; content: string }>>([]);
   const [mode, setMode] = useState<"pet" | "general">("pet");
+  const { activePet } = usePetProfile();
   const bottomRef = useRef<HTMLDivElement>(null);
 
   // Restore the conversation + open state so context follows the visitor
@@ -167,7 +171,7 @@ export default function PawzslyChat() {
       const res = await fetch("/api/pawzly/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg, history, sessionId, mode }),
+        body: JSON.stringify({ message: msg, history, sessionId, mode, activePet }),
       });
       const data = await res.json();
 
@@ -215,9 +219,9 @@ export default function PawzslyChat() {
         </button>
       )}
 
-      {/* Open: docked side card, persists across pages */}
+      {/* Open: drawer slides in from right edge, full height */}
       {open && (
-        <div className="fixed bottom-0 right-0 z-50 w-full sm:w-[380px] h-[70vh] sm:h-[calc(100vh-6rem)] sm:max-h-[720px] sm:right-4 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2 bg-white sm:rounded-2xl shadow-2xl flex flex-col border border-neutral-200 overflow-hidden">
+        <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-[400px] bg-white shadow-2xl flex flex-col border-l border-neutral-200 overflow-hidden transform transition-transform duration-300 ease-out">
           {/* Header */}
           <div className="flex items-start justify-between gap-3 border-b border-neutral-200 p-5">
             <div className="min-w-0">
