@@ -338,13 +338,33 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       propOnUpdateStatus(id, newStatus as any);
     }
 
-    // Persist to Supabase if valid UUID / Supabase record
+    // P0-7: Persist via the real transition API (was POST /api/bookings
+    // with arbitrary status — no state machine, no history).
+    // Maps UI Title Case → API action verbs.
+    const ACTION_MAP: Record<string, string> = {
+      'Checked In': 'check_in',
+      'In Progress': 'in_service',
+      'Completed': 'complete',
+      'No Show': 'no_show',
+      'Cancelled': 'cancel',
+      'Confirmed': 'confirm',
+      'Scheduled': 'confirm',
+    };
+    const action = ACTION_MAP[newStatus];
+    if (!action) {
+      console.log('Status update stored in local session (no API action):', newStatus);
+      return;
+    }
     try {
-      await fetch('/api/bookings', {
+      const res = await fetch('/api/admin/crm/appointments/actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status: newStatus }),
+        body: JSON.stringify({ action, payload: { appointment_id: id } }),
       });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d?.error) {
+        console.error('Status transition failed:', d?.error || res.status);
+      }
     } catch (e) {
       console.log('Status update stored in local session:', e);
     }
