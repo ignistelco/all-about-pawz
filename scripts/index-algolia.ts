@@ -115,6 +115,9 @@ async function main() {
     }
 
     // Build Algolia objects
+    // NOTE: supplier (dropshipper) is INTERNAL ONLY — never indexed publicly.
+    // Customers see brand (manufacturer). Exposing the dropshipper gives
+    // competitors your supply chain.
     const objects = items.map((item) => {
       const price = priceMap.get(item.id);
       const itemMedia = mediaMap.get(item.id) || [];
@@ -125,7 +128,7 @@ async function main() {
         name: item.name,
         slug: item.metadata?.slug || '',
         brand: item.metadata?.brand || '',
-        supplier: item.metadata?.supplier || '',
+        // supplier deliberately omitted — internal fulfillment source
         price_cents: price ? Math.round(Number(price.price) * 100) : 0,
         compare_at_cents: price?.compare_at_price ? Math.round(Number(price.compare_at_price) * 100) : null,
         image: primary?.url || null,
@@ -141,11 +144,12 @@ async function main() {
   }
 
   // Configure index settings for faceting and ranking
+  // Note: supplier is NOT a facet — internal only
   await client.setSettings({
     indexName: ALGOLIA_INDEX,
     indexSettings: {
-      searchableAttributes: ['name', 'brand', 'supplier'],
-      attributesForFaceting: ['brand', 'supplier', 'taxonomy_node_ids'],
+      searchableAttributes: ['name', 'brand'],
+      attributesForFaceting: ['brand', 'taxonomy_node_ids'],
       customRanking: ['desc(price_cents)'],
     },
   });
