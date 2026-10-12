@@ -5,83 +5,155 @@ import Link from "next/link"
 import {
   ArrowsCounterClockwise,
   Check,
-  MapPin,
   Minus,
-  PawPrint,
   Plus,
   ShoppingBag,
-  Truck,
+  Sparkle,
 } from "@phosphor-icons/react"
 import { useCart, parsePriceToCents, formatCents } from "@/lib/wizard/cart-store"
 import { track, priceToDollars } from "@/lib/analytics"
+import type { PdpOption } from "@/lib/shop/taxonomy-db"
 
 // ---------------------------------------------------------------------------
-// Product page islands (used ONLY by /products/[slug] — internals may change,
-// export names are the public contract).
+// Product page islands — modern Apple-style PDP (rebuilt Oct 2026).
 //
-//   <ProductBuyBox /> — the whole right buy column: price header, Reship /
-//                       Buy-once purchase options (Chewy-style radios), qty
-//                       stepper + ADD TO BAG / START RESHIP, stock +
-//                       delivery lines, and the pickup block.
-//   <ReviewForm />    — "WRITE A REVIEW" form → POST /api/shop/reviews
-//                       (reviews land with visible:false, pending moderation).
-//   <ProductGallery />— main image + thumbnail strip (up to 8).
+//   <ProductBuyBox /> — the full LEFT buy column: breadcrumb, title, stars,
+//                       price, AI microcopy, variant pills, Reship / One-time
+//                       toggle, qty stepper, ADD TO BAG (black) / BUY NOW
+//                       (outline), delivery line, Pawz Club strip.
+//   <ReviewForm />    — "WRITE A REVIEW" form → POST /api/shop/reviews.
+//   <ProductGallery />— main image + thumbnails, zoom on hover, white canvas.
 //
-// Palette: explicit navy #002B5C / gold #F2C500 on white/neutral — never the
-// oklch cream/gold-deep tokens (they render brown; owner rejected brown).
+// Palette: black #0A0A0A CTAs · red #E53935 (sale / urgency / AI) · white.
 // ---------------------------------------------------------------------------
 
-const NAVY = "#002B5C"
+const BLACK = "#0A0A0A"
+const RED = "#E53935"
 
 export type BuyBoxProduct = {
   id: string
+  slug: string
   name: string
-  /** Active display price ("$24.99") — the "Buy once" price. */
+  brand: string | null
+  /** Active display price ("$24.99"). */
   price: string
   /** Same price in cents (authoritative); null → fall back to parsing `price`. */
   priceCents: number | null
   compareAtPriceCents?: number | null
   isOnSale?: boolean
-  /** True when the listing's own variants span multiple prices → "From $X". */
-  showFromPrice?: boolean
+  isNew?: boolean
+  isBestseller?: boolean
+  inStock: boolean
+  stockQuantity?: number | null
+  ratingAvg?: number | null
+  ratingCount?: number
   image?: string | null
   alt?: string | null
-  badge?: string | null
-  category?: string | null
-  inStock: boolean
-  /** Stock urgency strip — computed SERVER-SIDE from app_settings stock.*
-   *  keys (stock.low_threshold / stock.show_exact_count /
-   *  stock.allow_backorder). null hides the strip. */
-  urgency?: { message: string; tone: "urgent" | "backorder" } | null
+  breadcrumb: { name: string; path: string }[]
+  /** In-listing variants (size/color picks). Empty → picker hidden. */
+  ownVariants: PdpOption[]
   /** Site-wide Reship program; null hides the Reship option. */
   reship?: { firstOrderPct: number; firstOrderCapCents: number; ongoingPct: number } | null
 }
 
-type PurchasePlan = "reship" | "once"
+// ---- Variant grouping ------------------------------------------------------
 
+const COLOR_WORDS = new Set([
+  "black", "white", "blue", "red", "green", "pink", "purple", "orange", "yellow",
+  "brown", "gray", "grey", "beige", "tan", "navy", "teal", "charcoal", "silver",
+  "gold", "cream", "turquoise", "lavender", "burgundy", "mint", "coral", "multi",
+])
+
+const SIZE_WORD_RE =
+  /\b\d+(\.\d+)?\s?(oz|ounce|lb|lbs|pound|pounds|kg|g|ml|l)\b|\b(count|pack|packs|small|medium|large|x-small|extra-small|xs|sm|md|lg|xl|xxl|2xl|3xl|giant|jumbo|mini|petite|tall|short)\b/i
+
+type VariantGroup = { heading: string; options: PdpOption[] }
+
+function groupVariants(variants: PdpOption[]): VariantGroup[] {
+  const sizes = variants.filter((v) => SIZE_WORD_RE.test(v.label))
+  const colors = variants.filter(
+    (v) => !SIZE_WORD_RE.test(v.label) && v.label.toLowerCase().split(/[^a-z0-9]+/).some((w) => COLOR_WORDS.has(w)),
+  )
+  const rest = variants.filter((v) => !sizes.includes(v) && !colors.includes(v))
+  const groups: VariantGroup[] = []
+  if (sizes.length > 0) groups.push({ heading: "Size", options: sizes })
+  if (colors.length > 0) groups.push({ heading: "Color", options: colors })
+  if (rest.length > 0) groups.push({ heading: groups.length > 0 ? "Options" : "Options", options: rest })
+  return groups
+}
+
+// ---- Stars -----------------------------------------------------------------
+
+export function PdpStars({ value, size = 16 }: { value: number; size?: number }) {
+  const rounded = Math.max(0, Math.min(5, Math.round(value)))
+  return (
+    <span
+      className="inline-flex items-center gap-[3px]"
+      role="img"
+      aria-label={`Rated ${value.toFixed(1)} out of 5`}
+    >
+      {[1, 2, 3, 4, 5].map((i) => (
+        <svg
+          key={i}
+          width={size}
+          height={size}
+          viewBox="0 0 24 24"
+          aria-hidden
+          className={i <= rounded ? "fill-[#E53935] text-[#E53935]" : "fill-neutral-200 text-neutral-200"}
+        >
+          <path d="M12 2l2.9 6.26 6.6.56-5 4.36 1.5 6.45L12 16.9 5.99 19.63l1.5-6.45-5-4.36 6.6-.56L12 2z" />
+        </svg>
+      ))}
+    </span>
+  )
+}
+
+// ===========================================================================
+// Buy column — the left purchase column (client island)
+// ===========================================================================
+
+type PurchasePlan = "reship" | "once"
 const MAX_PER_ITEM = 10
 
-const inputCls =
-  "w-full rounded-md border border-neutral-300 bg-white px-3.5 py-3 text-[14px] text-neutral-900 placeholder:text-neutral-400 focus:border-[#002B5C] focus:outline-none focus:ring-2 focus:ring-[#002B5C]/25"
-const labelCls = "mb-1.5 block text-[11px] font-bold tracking-[0.12em] text-[#002B5C] uppercase"
-
-// ===========================================================================
-// Buy box — the right-hand purchase column (client island)
-// ===========================================================================
-
-export function ProductBuyBox({ product }: { product: BuyBoxProduct }) {
+export function ProductBuyBox({
+  product,
+  selectedVariant,
+  onSelectVariant,
+}: {
+  product: BuyBoxProduct
+  selectedVariant: PdpOption | null
+  onSelectVariant: (v: PdpOption | null) => void
+}) {
   const s = useCart()
   const [qty, setQty] = useState(1)
   const [added, setAdded] = useState(false)
+  const [buyingNow, setBuyingNow] = useState(false)
+  const [buyNowError, setBuyNowError] = useState<string | null>(null)
+  const [petName, setPetName] = useState<string | null>(null)
 
-  const unitCents = product.priceCents ?? parsePriceToCents(product.price) ?? 0
+  // AI microcopy — first pet on file, honestly omitted when none exists.
+  useEffect(() => {
+    let cancelled = false
+    fetch("/api/customer/pets", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.pets?.[0]?.name) setPetName(String(d.pets[0].name))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Active price/image — variant overrides when selected.
+  const baseCents = product.priceCents ?? parsePriceToCents(product.price) ?? 0
+  const unitCents = selectedVariant?.priceCents ?? baseCents
+  const activeImage = selectedVariant?.image || product.image || null
+
   const a = product.reship ?? null
   const reshipAvailable = a != null && unitCents > 0
-  const [plan, setPlan] = useState<PurchasePlan>("reship")
-  // NOTE: when navigating between sibling variants the page keys this island
-  // with key={product.id}, which remounts it and resets qty/added state.
+  const [plan, setPlan] = useState<PurchasePlan>("once")
 
-  // Reship math: first-order discount = pct off, capped; ongoing = pct off.
   const firstDiscount =
     a != null ? Math.min(Math.round((unitCents * a.firstOrderPct) / 100), a.firstOrderCapCents) : 0
   const firstOrderCents = a != null ? Math.max(0, unitCents - firstDiscount) : unitCents
@@ -100,138 +172,246 @@ export function ProductBuyBox({ product }: { product: BuyBoxProduct }) {
     track.viewItem({
       item_id: product.id,
       item_name: product.name,
-      item_category: product.category ?? undefined,
+      item_category: product.brand ?? undefined,
       price: priceToDollars(finalPriceStr || product.price),
     })
-  }, [product.id, product.name, product.category, finalPriceStr, product.price])
+  }, [product.id, product.name, product.brand, finalPriceStr, product.price])
 
-  const inStock = product.inStock
+  const inStock = selectedVariant ? selectedVariant.inStock : product.inStock
   const canBuy = inStock && finalCents > 0
 
   const strikeCents =
     product.isOnSale && product.compareAtPriceCents != null && product.compareAtPriceCents > unitCents
       ? product.compareAtPriceCents
       : null
-  const saveCents = strikeCents != null ? strikeCents - unitCents : 0
+
+  const cartName = selectedVariant ? `${product.name} — ${selectedVariant.label}` : product.name
+  const cartId = selectedVariant ? selectedVariant.productId : product.id
 
   const addToBag = () => {
     if (!canBuy) return
-    const existing = s.items.find((i) => i.productId === product.id)
+    const existing = s.items.find((i) => i.productId === cartId)
     s.add({
-      productId: product.id,
-      name: product.name,
+      productId: cartId,
+      name: cartName,
       price: finalPriceStr,
-      image: product.image,
+      image: activeImage,
       alt: product.alt,
-      badge: product.badge,
-      category: product.category,
+      category: product.brand,
     })
     if (qty > 1) {
-      s.setQty(product.id, Math.min(MAX_PER_ITEM, (existing?.quantity ?? 0) + qty))
+      s.setQty(cartId, Math.min(MAX_PER_ITEM, (existing?.quantity ?? 0) + qty))
     }
     setAdded(true)
+    // Algolia Insights conversion for Recommend model training.
+    try {
+      window.dispatchEvent(new CustomEvent("pdp:converted", { detail: { objectID: product.id } }))
+    } catch {}
   }
+
+  const buyNow = async () => {
+    if (!canBuy || buyingNow) return
+    setBuyingNow(true)
+    setBuyNowError(null)
+    try {
+      const res = await fetch("/api/shop/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          items: [{ productId: cartId, quantity: qty }],
+          deliveryMethod: "ship",
+          email: s.email || undefined,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.status === 401) {
+        window.location.href = `/access-customer?redirect=${encodeURIComponent(`/products/${product.slug}`)}`
+        return
+      }
+      if (!res.ok) {
+        setBuyNowError(data.error || "Checkout failed. Please try again.")
+        return
+      }
+      if (data.url) {
+        window.location.href = data.url
+        return
+      }
+      setBuyNowError("Checkout failed. Please try again.")
+    } catch {
+      setBuyNowError("Network error — please try again.")
+    } finally {
+      setBuyingNow(false)
+    }
+  }
+
+  const variantGroups = groupVariants(product.ownVariants)
 
   const radioCircle = (checked: boolean) => (
     <span
       aria-hidden
       className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-        checked ? "border-[#002B5C]" : "border-neutral-400"
+        checked ? "border-black" : "border-neutral-300"
       }`}
     >
-      <span className={`h-2.5 w-2.5 rounded-full ${checked ? "bg-[#F2C500]" : "bg-transparent"}`} />
+      <span className={`h-2.5 w-2.5 rounded-full ${checked ? "bg-black" : "bg-transparent"}`} />
     </span>
   )
 
-  const bullet = "flex items-start gap-2 text-[12.5px] leading-snug text-neutral-600"
-
   return (
-    <div>
-      {/* Price header */}
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        {product.showFromPrice && (
-          <span className="text-[14px] font-medium text-neutral-500">From</span>
+    <div className="min-w-0">
+      {/* 1 — Breadcrumb */}
+      <nav aria-label="Breadcrumb">
+        <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-neutral-400">
+          <li>
+            <Link href="/" className="hover:text-neutral-900 hover:underline">
+              Home
+            </Link>
+          </li>
+          {product.breadcrumb.slice(0, 3).map((b) => (
+            <li key={b.path} className="flex items-center gap-1.5">
+              <span aria-hidden>/</span>
+              <Link href={b.path} className="hover:text-neutral-900 hover:underline">
+                {b.name}
+              </Link>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      {/* 2 — Title */}
+      <h1 className="mt-3 text-[30px] font-bold leading-[1.15] tracking-[-0.01em] text-neutral-900 lg:text-[34px]">
+        {product.name}
+      </h1>
+
+      {/* 3 — Rating */}
+      <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px]">
+        <PdpStars value={product.ratingAvg ?? 0} />
+        {product.ratingCount != null && product.ratingCount > 0 && product.ratingAvg != null ? (
+          <>
+            <span className="font-bold text-neutral-900">{product.ratingAvg.toFixed(1)}</span>
+            <a href="#reviews" className="text-neutral-500 underline-offset-2 hover:text-neutral-900 hover:underline">
+              {product.ratingCount} {product.ratingCount === 1 ? "review" : "reviews"}
+            </a>
+          </>
+        ) : (
+          <span className="text-neutral-400">No reviews yet</span>
         )}
-        <span className="text-[32px] font-bold leading-none text-[#002B5C]">
+      </div>
+
+      {/* 4 — Price */}
+      <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span
+          className={`text-[28px] font-bold leading-none tracking-[-0.01em] ${
+            product.isOnSale ? "text-[#E53935]" : "text-neutral-900"
+          }`}
+        >
           {unitCents > 0 ? formatCents(unitCents) : product.price || "—"}
         </span>
         {strikeCents != null && (
-          <span className="text-[16px] font-medium text-neutral-400 line-through">
+          <span className="text-[17px] font-medium text-neutral-400 line-through">
             {formatCents(strikeCents)}
-          </span>
-        )}
-        {saveCents > 0 && (
-          <span className="rounded bg-[#F2C500] px-2 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-[#002B5C]">
-            Save {formatCents(saveCents)}
           </span>
         )}
       </div>
 
-      {/* Purchase options — Reship (Chewy-style) vs Buy once */}
-      {a != null && unitCents > 0 && (
-        <div role="radiogroup" aria-label="Purchase options" className="mt-5 space-y-2.5">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={plan === "reship"}
-            onClick={() => setPlan("reship")}
-            className={`block w-full cursor-pointer rounded-lg border bg-white p-4 text-left transition-colors ${
-              plan === "reship"
-                ? "border-[#002B5C] ring-1 ring-[#002B5C]"
-                : "border-neutral-300 hover:border-[#002B5C]/50"
-            }`}
-          >
-            <span className="flex items-start justify-between gap-3">
-              <span className="flex items-start gap-2.5">
-                {radioCircle(plan === "reship")}
-                <span className="text-[14px] font-bold text-neutral-900">Save with Reship</span>
-              </span>
-              <span className="text-[18px] font-bold text-[#002B5C]">
-                {formatCents(firstOrderCents)}
-              </span>
-            </span>
-            <span className="mt-2.5 ml-8 inline-block rounded bg-[#002B5C] px-2 py-1 text-[10px] font-bold uppercase tracking-[0.06em] text-white">
-              {a.firstOrderPct}% off first order (up to {formatCents(a.firstOrderCapCents)})
-            </span>
-            <span className="mt-2.5 ml-8 block space-y-1.5">
-              <span className={bullet}>
-                <Check size={13} weight="bold" className="mt-1 shrink-0 text-[#002B5C]" />
-                Save {a.ongoingPct}% on all future Reship orders
-              </span>
-              <span className={bullet}>
-                <Check size={13} weight="bold" className="mt-1 shrink-0 text-[#002B5C]" />
-                Get your delivery on your schedule. Change it or skip it anytime
-              </span>
-            </span>
-          </button>
+      {/* 5 — AI microcopy (only when a pet profile exists) */}
+      {petName && (
+        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1.5 text-[13px] font-semibold text-[#E53935]">
+          <Sparkle size={14} weight="fill" aria-hidden />
+          Good fit for {petName}
+        </p>
+      )}
 
+      {/* 6 — Variant pickers */}
+      {variantGroups.length > 0 && (
+        <div className="mt-6 space-y-4">
+          {variantGroups.map((g) => (
+            <div key={g.heading}>
+              <p className="text-[13px] text-neutral-900">
+                <span className="font-bold">{g.heading}:</span>{" "}
+                <span className="text-neutral-500">
+                  {selectedVariant && g.options.includes(selectedVariant)
+                    ? selectedVariant.label
+                    : `Select ${g.heading.toLowerCase()}`}
+                </span>
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {g.options.map((v) => {
+                  const isActive = selectedVariant?.productId === v.productId && selectedVariant?.label === v.label
+                  return (
+                    <button
+                      key={`${v.productId}-${v.label}`}
+                      type="button"
+                      onClick={() => onSelectVariant(isActive ? null : v)}
+                      disabled={!v.inStock}
+                      aria-pressed={isActive}
+                      className={`min-h-[44px] rounded-full border px-4 py-2 text-[13.5px] font-semibold transition-colors ${
+                        isActive
+                          ? "border-black bg-black text-white"
+                          : v.inStock
+                            ? "border-neutral-300 bg-white text-neutral-900 hover:border-black"
+                            : "cursor-not-allowed border-neutral-200 bg-neutral-50 text-neutral-400 line-through"
+                      }`}
+                    >
+                      {v.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 7 — Purchase type toggle */}
+      {reshipAvailable ? (
+        <div role="radiogroup" aria-label="Purchase options" className="mt-6 space-y-2.5">
           <button
             type="button"
             role="radio"
             aria-checked={plan === "once"}
             onClick={() => setPlan("once")}
-            className={`block w-full cursor-pointer rounded-lg border bg-white p-4 text-left transition-colors ${
-              plan === "once"
-                ? "border-[#002B5C] ring-1 ring-[#002B5C]"
-                : "border-neutral-300 hover:border-[#002B5C]/50"
+            className={`block w-full cursor-pointer rounded-xl border bg-white p-4 text-left transition-colors ${
+              plan === "once" ? "border-black ring-1 ring-black" : "border-neutral-200 hover:border-neutral-400"
             }`}
           >
             <span className="flex items-center justify-between gap-3">
               <span className="flex items-center gap-2.5">
                 {radioCircle(plan === "once")}
-                <span className="text-[14px] font-bold text-neutral-900">Buy once</span>
+                <span className="text-[14.5px] font-bold text-neutral-900">One-time</span>
               </span>
-              <span className="text-[18px] font-bold text-neutral-900">
-                {formatCents(unitCents)}
+              <span className="text-[17px] font-bold text-neutral-900">{formatCents(unitCents)}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={plan === "reship"}
+            onClick={() => setPlan("reship")}
+            className={`block w-full cursor-pointer rounded-xl border bg-white p-4 text-left transition-colors ${
+              plan === "reship" ? "border-black ring-1 ring-black" : "border-neutral-200 hover:border-neutral-400"
+            }`}
+          >
+            <span className="flex items-center justify-between gap-3">
+              <span className="flex items-center gap-2.5">
+                {radioCircle(plan === "reship")}
+                <span>
+                  <span className="block text-[14.5px] font-bold text-neutral-900">
+                    Reship &amp; Save <span className="font-semibold text-[#E53935]">({a!.ongoingPct}% off)</span>
+                  </span>
+                  <span className="mt-0.5 block text-[12.5px] text-neutral-500">Never run out</span>
+                </span>
               </span>
+              <span className="text-[17px] font-bold text-neutral-900">{formatCents(firstOrderCents)}</span>
             </span>
           </button>
         </div>
-      )}
+      ) : null}
 
-      {/* Quantity + add to bag */}
-      <div className="mt-5 flex flex-col gap-3">
-        <div className="inline-flex items-center self-start rounded-md border border-neutral-300 bg-white">
+      {/* 8 — Quantity */}
+      <div className="mt-6">
+        <div className="inline-flex items-center rounded-full border border-neutral-300 bg-white">
           <button
             type="button"
             onClick={() => {
@@ -240,9 +420,9 @@ export function ProductBuyBox({ product }: { product: BuyBoxProduct }) {
             }}
             disabled={qty <= 1}
             aria-label="Decrease quantity"
-            className="flex h-11 w-11 cursor-pointer items-center justify-center text-neutral-900 transition-colors hover:text-[#002B5C] disabled:cursor-not-allowed disabled:opacity-30"
+            className="flex h-12 w-12 cursor-pointer items-center justify-center text-neutral-900 transition-colors hover:text-black disabled:cursor-not-allowed disabled:opacity-30"
           >
-            <Minus size={15} weight="bold" />
+            <Minus size={16} weight="bold" />
           </button>
           <span className="w-10 text-center text-[15px] font-bold text-neutral-900" aria-live="polite">
             {qty}
@@ -255,108 +435,97 @@ export function ProductBuyBox({ product }: { product: BuyBoxProduct }) {
             }}
             disabled={qty >= MAX_PER_ITEM}
             aria-label="Increase quantity"
-            className="flex h-11 w-11 cursor-pointer items-center justify-center text-neutral-900 transition-colors hover:text-[#002B5C] disabled:cursor-not-allowed disabled:opacity-30"
+            className="flex h-12 w-12 cursor-pointer items-center justify-center text-neutral-900 transition-colors hover:text-black disabled:cursor-not-allowed disabled:opacity-30"
           >
-            <Plus size={15} weight="bold" />
+            <Plus size={16} weight="bold" />
           </button>
         </div>
-        <button
-          type="button"
-          onClick={addToBag}
-          disabled={!canBuy}
-          aria-label={
-            reshipSelected
-              ? `Start Reship for ${product.name} at ${finalPriceStr}`
-              : `Add ${qty} ${qty === 1 ? "unit" : "units"} of ${product.name} to bag`
-          }
-          className={`flex min-h-[50px] w-full items-center justify-center gap-2 rounded-md px-4 text-[14px] font-bold uppercase tracking-[0.08em] transition-colors ${
-            canBuy ? "bg-black text-white hover:bg-neutral-800" : "cursor-not-allowed bg-neutral-200 text-neutral-500"
-          }`}
-        >
-          {!inStock ? (
-            "Out of stock"
-          ) : added ? (
-            <span className="inline-flex items-center gap-1.5">
-              <Check size={15} weight="bold" /> Added to bag
-            </span>
-          ) : reshipSelected ? (
-            <span className="inline-flex items-center gap-1.5">
-              <ShoppingBag size={15} weight="fill" />
-              Start Reship{finalCents > 0 ? ` — ${formatCents(finalCents * qty)}` : ""}
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5">
-              <ShoppingBag size={15} weight="fill" />
-              Add to bag{finalCents > 0 ? ` — ${formatCents(finalCents * qty)}` : ""}
-            </span>
-          )}
-        </button>
       </div>
 
+      {/* 9 — Add to Bag */}
+      <button
+        type="button"
+        onClick={addToBag}
+        disabled={!canBuy}
+        className={`mt-4 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full px-6 text-[15px] font-bold tracking-[0.01em] transition-colors ${
+          canBuy ? "cursor-pointer bg-[#0A0A0A] text-white hover:bg-neutral-800" : "cursor-not-allowed bg-neutral-200 text-neutral-500"
+        }`}
+      >
+        {!inStock ? (
+          "Out of stock"
+        ) : added ? (
+          <span className="inline-flex items-center gap-2">
+            <Check size={17} weight="bold" /> Added to bag
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-2">
+            <ShoppingBag size={17} weight="fill" />
+            Add to Bag{finalCents > 0 ? ` — ${formatCents(finalCents * qty)}` : ""}
+          </span>
+        )}
+      </button>
+
+      {/* 10 — Buy Now */}
+      <button
+        type="button"
+        onClick={buyNow}
+        disabled={!canBuy || buyingNow}
+        className={`mt-2.5 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full border-2 border-black bg-white px-6 text-[15px] font-bold tracking-[0.01em] transition-colors ${
+          canBuy && !buyingNow ? "cursor-pointer text-black hover:bg-neutral-100" : "cursor-not-allowed border-neutral-200 text-neutral-400"
+        }`}
+      >
+        {buyingNow ? "Starting checkout…" : "Buy Now"}
+      </button>
+      {buyNowError && (
+        <p role="alert" className="mt-2 text-[13px] font-medium text-[#E53935]">
+          {buyNowError}
+        </p>
+      )}
       {added && (
-        <p className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-neutral-700">
-          <Check size={14} weight="bold" className="text-[#002B5C]" />
+        <p className="mt-3 flex items-center gap-2 text-[13.5px] text-neutral-700">
+          <Check size={15} weight="bold" className="text-black" />
           Added to your bag.
-          <Link
-            href="/shop/bag"
-            className="font-bold text-[#002B5C] underline underline-offset-4 hover:text-[#0A3D7C]"
-          >
-            VIEW BAG
+          <Link href="/shop/bag" className="font-bold text-black underline underline-offset-4">
+            View bag
           </Link>
         </p>
       )}
 
-      {/* Stock + delivery + returns */}
-      <div className="mt-4 space-y-2 text-[13px]">
+      {/* 11 — Stock + delivery */}
+      <div className="mt-5 space-y-2 text-[13.5px]">
         <p className="flex flex-wrap items-center gap-2">
           <span
             aria-hidden
-            className={`inline-block h-2 w-2 rounded-full ${inStock ? "bg-[#F2C500]" : "bg-neutral-300"}`}
+            className={`inline-block h-2 w-2 rounded-full ${inStock ? "bg-[#E53935]" : "bg-neutral-300"}`}
           />
-          <span className={`font-bold ${inStock ? "text-[#002B5C]" : "text-neutral-500"}`}>
+          <span className={`font-bold ${inStock ? "text-neutral-900" : "text-neutral-500"}`}>
             {inStock ? "In Stock" : "Out of Stock"}
           </span>
-          <span className="text-neutral-600">· FREE 1-3 day delivery</span>
+          <span className="text-neutral-500">· Free 1–3 day delivery</span>
         </p>
-        {product.urgency && (
-          <p
-            role="status"
-            className={`rounded-md border px-3 py-2 text-[12.5px] font-bold ${
-              product.urgency.tone === "urgent"
-                ? "border-orange-500/60 bg-orange-50 text-orange-700"
-                : "border-[#002B5C]/20 bg-[#002B5C]/5 text-[#002B5C]"
-            }`}
-          >
-            {product.urgency.message}
+        {product.stockQuantity != null && inStock && product.stockQuantity <= 5 && product.stockQuantity > 0 && (
+          <p role="status" className="font-bold text-[#E53935]">
+            Only {product.stockQuantity} left — order soon
           </p>
         )}
-        <p className="flex items-center gap-2 text-neutral-600">
-          <ArrowsCounterClockwise size={15} className="shrink-0 text-[#002B5C]" />
+        <p className="flex items-center gap-2 text-neutral-500">
+          <ArrowsCounterClockwise size={15} className="shrink-0" />
           Free 365-day returns
         </p>
       </div>
 
-      {/* Pickup / ships-from block */}
-      <div className="mt-5 rounded-lg border border-neutral-200 bg-neutral-50 p-4 text-[13px]">
-        <p className="flex items-start gap-2.5">
-          <MapPin size={17} className="mt-0.5 shrink-0 text-[#002B5C]" />
-          <span>
-            <span className="block font-bold text-neutral-900">Pickup at 699 Waring Rd</span>
-            <span className="block text-neutral-600">Ready in 2 hours during store hours</span>
-          </span>
+      {/* 12 — Pawz Club strip */}
+      <div className="mt-5 rounded-xl border border-neutral-200 bg-white p-4">
+        <p className="text-[13.5px] font-bold text-neutral-900">
+          Pawz Club members earn <span className="text-[#E53935]">2x points</span> on this item
         </p>
-        <p className="mt-3 flex items-start gap-2.5 border-t border-neutral-200 pt-3">
-          <Truck size={17} className="mt-0.5 shrink-0 text-[#002B5C]" />
-          <span>
-            <span className="block font-bold text-neutral-900">Ships from Memphis, TN</span>
-            <span className="block text-neutral-600">1-3 day delivery</span>
-          </span>
-        </p>
+        <Link
+          href="/pawz-club"
+          className="mt-1 inline-block text-[13px] font-semibold text-neutral-900 underline underline-offset-4 hover:text-[#E53935]"
+        >
+          Join free
+        </Link>
       </div>
-
-      <p className="mt-4 flex items-center gap-1.5 text-[11px] text-neutral-400">
-        <PawPrint size={12} aria-hidden /> All About Pawz · Memphis pet supplies since 2019
-      </p>
     </div>
   )
 }
@@ -400,27 +569,28 @@ export function ReviewForm({ productId }: { productId: string }) {
 
   if (done) {
     return (
-      <div className="rounded-lg border border-[#F2C500] bg-neutral-50 p-7 text-center">
-        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#002B5C]">
+      <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-8 text-center">
+        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-black">
           <Check size={20} weight="bold" className="text-white" />
         </div>
-        <p className="mt-3 text-[13px] font-bold tracking-[0.04em] text-neutral-900">
+        <p className="mt-3 text-[14px] font-bold text-neutral-900">
           Thank you — your review is pending approval.
         </p>
-        <p className="mx-auto mt-1.5 max-w-sm text-[12px] leading-[1.7] text-neutral-600">
-          Our salon team reads every review before it appears on the site. Watch for yours soon.
+        <p className="mx-auto mt-1.5 max-w-sm text-[13px] leading-relaxed text-neutral-500">
+          Our salon team reads every review before it appears on the site.
         </p>
       </div>
     )
   }
 
+  const inputCls =
+    "w-full rounded-lg border border-neutral-300 bg-white px-4 py-3 text-[14px] text-neutral-900 placeholder:text-neutral-400 focus:border-black focus:outline-none focus:ring-2 focus:ring-black/10"
+  const labelCls = "mb-1.5 block text-[11px] font-bold uppercase tracking-[0.12em] text-neutral-500"
+
   return (
-    <div className="rounded-lg border border-neutral-200 bg-white p-6 lg:p-8">
-      <p className="eyebrow">WRITE A REVIEW</p>
-      <h3 className="mt-2 font-display text-[20px] text-neutral-900">Share your experience</h3>
-      <p className="mt-1 text-[12.5px] text-neutral-600">
-        Tell other pet parents how it worked for your pup.
-      </p>
+    <div className="rounded-xl border border-neutral-200 bg-white p-6 lg:p-8">
+      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-400">Write a review</p>
+      <h3 className="mt-2 text-[20px] font-bold text-neutral-900">Share your experience</h3>
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <div>
@@ -438,7 +608,7 @@ export function ReviewForm({ productId }: { productId: string }) {
         </div>
         <div>
           <span className={labelCls}>Your rating *</span>
-          <div className="flex min-h-[46px] items-center gap-1" role="radiogroup" aria-label="Rating">
+          <div className="flex min-h-[46px] items-center gap-1.5" role="radiogroup" aria-label="Rating">
             {[1, 2, 3, 4, 5].map((n) => (
               <button
                 key={n}
@@ -447,16 +617,15 @@ export function ReviewForm({ productId }: { productId: string }) {
                 role="radio"
                 aria-checked={rating === n}
                 aria-label={`Rate ${n} out of 5`}
-                className={`h-11 w-11 cursor-pointer rounded-md border text-[13px] font-bold transition-colors ${
+                className={`h-11 w-11 cursor-pointer rounded-lg border text-[13px] font-bold transition-colors ${
                   n === rating
-                    ? "border-[#F2C500] bg-[#F2C500] text-[#002B5C]"
-                    : "border-neutral-300 bg-white text-neutral-500 hover:border-[#F2C500]"
+                    ? "border-black bg-black text-white"
+                    : "border-neutral-300 bg-white text-neutral-500 hover:border-black"
                 }`}
               >
                 {n}
               </button>
             ))}
-            <span className="ml-2 text-[15px] font-bold text-[#002B5C]">{rating.toFixed(1)}</span>
           </div>
         </div>
       </div>
@@ -491,10 +660,7 @@ export function ReviewForm({ productId }: { productId: string }) {
       </div>
 
       {error && (
-        <p
-          role="alert"
-          className="mt-3 rounded-md border border-neutral-300 bg-neutral-50 px-4 py-2 text-[12.5px] font-medium text-[#002B5C]"
-        >
+        <p role="alert" className="mt-3 rounded-lg bg-red-50 px-4 py-2.5 text-[13px] font-medium text-[#E53935]">
           {error}
         </p>
       )}
@@ -503,69 +669,105 @@ export function ReviewForm({ productId }: { productId: string }) {
         type="button"
         onClick={submit}
         disabled={submitting}
-        className={`mt-5 inline-flex min-h-[46px] items-center justify-center gap-2 rounded-md px-6 text-[12px] font-bold uppercase tracking-[0.1em] transition-colors ${
-          submitting ? "cursor-wait bg-neutral-300 text-neutral-600" : "cursor-pointer bg-[#002B5C] text-white hover:bg-[#0A3D7C]"
+        className={`mt-5 inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-full px-8 text-[13px] font-bold uppercase tracking-[0.08em] transition-colors ${
+          submitting ? "cursor-wait bg-neutral-200 text-neutral-500" : "bg-black text-white hover:bg-neutral-800"
         }`}
       >
-        <PawPrint size={14} weight="fill" /> {submitting ? "SUBMITTING…" : "SUBMIT REVIEW"}
+        {submitting ? "Submitting…" : "Submit review"}
       </button>
-      <p className="mt-2.5 text-[11px] text-neutral-500">
-        Reviews are moderated by our salon team before being published.
-      </p>
     </div>
   )
 }
 
 // ---------------------------------------------------------------------------
-// <ProductGallery /> — main image + thumbnail strip (up to 8, from
-// product_media). Click a thumb to swap the main image. Server page hands
-// us the media array; the island only owns which one is showing.
+// <ProductGallery /> — main image + thumbnails, zoom on hover, pure white
+// canvas so product shots feel transparent. Badges top-left.
 // ---------------------------------------------------------------------------
 
 export type GalleryImage = { url: string; alt: string | null }
 
+export type GalleryBadge = { label: string; tone: "black" | "red" }
+
 export function ProductGallery({
   images,
   name,
-  badge,
+  badges,
+  activeImage,
 }: {
   images: GalleryImage[]
   name: string
-  badge?: string | null
+  badges?: GalleryBadge[]
+  /** Variant-selected image overrides the thumbnail state. */
+  activeImage?: string | null
 }) {
   const [active, setActive] = useState(0)
+  const [zooming, setZooming] = useState(false)
+  const [origin, setOrigin] = useState("50% 50%")
+  const frameRef = useRef<HTMLDivElement>(null)
+
+  // When a variant picks its own image, jump the gallery to it.
+  useEffect(() => {
+    if (!activeImage) return
+    const idx = images.findIndex((im) => im.url === activeImage)
+    if (idx >= 0) setActive(idx)
+  }, [activeImage, images])
+
   const main = images[active] ?? images[0]
+
+  const onMove = (e: React.MouseEvent) => {
+    const rect = frameRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const x = ((e.clientX - rect.left) / rect.width) * 100
+    const y = ((e.clientY - rect.top) / rect.height) * 100
+    setOrigin(`${x.toFixed(1)}% ${y.toFixed(1)}%`)
+  }
 
   if (!main) {
     return (
-      <div className="flex h-[320px] w-full items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 sm:h-[420px] lg:h-[480px]">
-        <PawPrint className="h-10 w-10 text-[#002B5C]/30" weight="regular" aria-hidden="true" />
+      <div className="flex h-[320px] w-full items-center justify-center rounded-2xl bg-white sm:h-[440px] lg:h-[540px]">
+        <span className="text-[13px] text-neutral-400">No image available</span>
       </div>
     )
   }
 
   return (
     <div>
-      <div className="relative overflow-hidden rounded-lg border border-neutral-200 bg-white">
-        {badge && (
-          <span
-            className="absolute left-4 top-4 z-10 rounded px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-white"
-            style={{ backgroundColor: NAVY }}
-          >
-            {badge}
-          </span>
+      <div
+        ref={frameRef}
+        className="relative cursor-zoom-in overflow-hidden rounded-2xl bg-white"
+        onMouseEnter={() => setZooming(true)}
+        onMouseLeave={() => setZooming(false)}
+        onMouseMove={onMove}
+      >
+        {badges && badges.length > 0 && (
+          <div className="absolute left-5 top-5 z-10 flex flex-col items-start gap-2">
+            {badges.map((b) => (
+              <span
+                key={b.label}
+                className={`rounded-full px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-white ${
+                  b.tone === "red" ? "bg-[#E53935]" : "bg-black"
+                }`}
+              >
+                {b.label}
+              </span>
+            ))}
+          </div>
         )}
         <img
           src={main.url}
           alt={main.alt || name}
-          width={900}
-          height={900}
-          className="h-[320px] w-full bg-white object-contain sm:h-[420px] lg:h-[480px]"
+          width={1000}
+          height={1000}
+          className="h-[320px] w-full bg-white object-contain transition-transform duration-200 sm:h-[440px] lg:h-[540px]"
+          style={{
+            transform: zooming ? "scale(1.8)" : "scale(1)",
+            transformOrigin: origin,
+          }}
         />
       </div>
       {images.length > 1 && (
         <div
-          className="no-scrollbar mt-3 flex gap-2.5 overflow-x-auto pb-1"
+          className="no-scrollbar mt-4 flex gap-3 overflow-x-auto pb-1"
           role="tablist"
           aria-label={`${name} images`}
         >
@@ -577,17 +779,17 @@ export function ProductGallery({
               aria-selected={i === active}
               aria-label={`Show image ${i + 1} of ${name}`}
               onClick={() => setActive(i)}
-              className={`h-16 w-16 shrink-0 overflow-hidden rounded-md border-2 bg-white transition-colors ${
-                i === active ? "border-[#002B5C]" : "border-neutral-200 hover:border-[#F2C500]"
+              className={`h-[72px] w-[72px] shrink-0 overflow-hidden rounded-xl bg-white transition-all ${
+                i === active ? "ring-2 ring-black ring-offset-2" : "opacity-70 hover:opacity-100"
               }`}
             >
               <img
                 src={img.url}
                 alt=""
-                width={128}
-                height={128}
+                width={144}
+                height={144}
                 loading="lazy"
-                className="h-full w-full object-cover"
+                className="h-full w-full object-contain"
               />
             </button>
           ))}
