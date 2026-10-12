@@ -25,9 +25,12 @@ export default function ProductLoading() {
             <div className="h-4 w-1/2 rounded bg-neutral-200" />
             <div className="h-12 w-full rounded bg-neutral-200" />
             <div className="h-10 w-full rounded-md bg-[#002B5C]/20" />
-            <p className="text-center text-sm text-neutral-500">
-              One moment — loading product details…
-            </p>
+            <div className="flex items-center justify-center gap-2 py-4">
+              <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#002B5C] border-t-transparent" />
+              <p className="text-sm font-medium text-[#002B5C]">
+                One moment — loading product details…
+              </p>
+            </div>
           </div>
         </div>
 

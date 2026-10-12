@@ -91,7 +91,7 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
             {badge}
           </span>
         )}
-        <Link href={href} aria-label={`View ${product.name}`} className="block h-full w-full">
+        <Link href={href} aria-label={`View ${product.name}`} className="block h-full w-full cursor-pointer">
           {product.image ? (
             <img
               src={product.image}
