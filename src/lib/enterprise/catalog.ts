@@ -439,7 +439,7 @@ async function queryEnterpriseTaxProductsUncached(opts: {
   const tenant = DEFAULT_TENANT()
   const filters = opts.filters ?? {}
 
-  return (await withPg(async (client) => {
+  const result = await withPg(async (client) => {
     const paramsRows: unknown[] = []
     const where = gridFilterWhere(filters, paramsRows, 2)
     const rowsParams = [opts.nodeIds, tenant, ...paramsRows]
@@ -483,7 +483,14 @@ async function queryEnterpriseTaxProductsUncached(opts: {
       }
     })
     return { items, total, page, pages: Math.max(1, Math.ceil(total / perPage)) }
-  })) ?? { items: [], total: 0, page, pages: 1 }
+  })
+  // withPg swallows query errors into null (throttle cancels, pooler 504s…).
+  // Returning an empty grid here would get PARKED in the 5-min SWR cache —
+  // one transient timeout would serve "no products" to every visitor.
+  // Throwing instead: cached() never caches rejections, stale results keep
+  // being served, and every caller already .catch(() => null).
+  if (!result) throw new Error("[ent:taxgrid] db read failed — refusing to cache an empty grid")
+  return result
 }
 
 export type EntSearchResult = {
