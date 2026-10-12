@@ -24,7 +24,7 @@ import {
   MERCH_META,
   type MerchKey,
 } from "@/lib/shop/catalog"
-import { resolveTaxPath, taxonomyChildrenOfPath } from "@/lib/shop/taxonomy-db"
+import { resolveTaxPath } from "@/lib/shop/taxonomy-db"
 import { CategoryOrbit, type OrbitItem } from "@/components/site/shop/category-orbit"
 import { categoryImage } from "@/lib/shop/category-images"
 import { canonicalGroups } from "@/lib/shop/nav-groups"
@@ -60,105 +60,21 @@ type PageProps = CategoryPageProps
  * taxonomy level — departments on animal pages, subcategories on department
  * pages, sub-subcategories on leaf pages). Leaf nodes with no children fall
  * back to their siblings so the strip never goes empty.
- *
- * CONVENTION: the rail shows CATEGORY circles only; each circle carries its
- * own subcategories so the CategoryOrbit can reveal them on hover.
- *
- * The legacy nav tree is only 2 levels deep, so each circle's subcategories
- * are enriched from the LIVE taxonomy via resolveTaxPath (cached, alias-
- * aware): animal → groups, group → subcategories, sub → L4 children.
  */
-type OrbitSourceNode = {
-  displayName: string
-  path: string
-  children?: { displayName: string; path: string }[]
-}
-
-function orbitIconKey(path: string): string {
-  return path.replace(/^\/shop\//, "")
-}
-
-async function orbitChildrenFor(path: string): Promise<OrbitItem[]> {
-  const segs = path.replace(/^\/shop\//, "").split("/")
-  const orbitKid = (
-    name: string,
-    animal: string,
-    group: string,
-    sub: string | null,
-    hero: string | null,
-  ): OrbitItem => {
-    const href = sub ? `/shop/${animal}/${group}/${sub}` : `/shop/${animal}/${group}`
-    return { name, href, image: hero ?? categoryImage(href) ?? null, iconKey: orbitIconKey(href) }
-  }
-
-  // Depth 2 — departments/categories: BFS the live taxonomy for the item's
-  // slug (the legacy slugs target the `category` seeds whose L3 children the
-  // tree builder skips) and take its published children.
-  if (segs.length === 2) {
-    const kids = await taxonomyChildrenOfPath(segs)
-    if (kids.length > 0) {
-      return kids.map((k) => orbitKid(k.name, segs[0], segs[1], k.slug, k.heroImageUrl))
-    }
-    // Department-seed fallback: the resolver exposes `food`-style groups with
-    // their own subcategories when the category seed has none.
-    const tx = await resolveTaxPath(segs).catch(() => null)
-    if (tx?.group && tx.group.subcategories.length > 0) {
-      return tx.group.subcategories.slice(0, 14).map((s) =>
-        orbitKid(s.name, tx.animal.slug, tx.group!.slug, s.slug, s.heroImageUrl),
-      )
-    }
-    return []
-  }
-
-  // Depth 1 — animal circles: the animal's live departments.
-  if (segs.length === 1) {
-    const tx = await resolveTaxPath(segs).catch(() => null)
-    if (!tx) return []
-    return tx.animal.groups.slice(0, 14).map((g) =>
-      orbitKid(g.name, tx.animal.slug, g.slug, null, g.heroImageUrl),
-    )
-  }
-
-  // Depth 3 — L4 refinement under a resolved subcategory.
-  if (segs.length >= 3) {
-    const tx = await resolveTaxPath(segs).catch(() => null)
-    if (!tx || tx.notFound || !tx.sub || tx.sub.children.length === 0) return []
-    return tx.sub.children.slice(0, 14).map((l4) =>
-      orbitKid(l4.name, tx.animal.slug, tx.group!.slug, `${tx.sub!.slug}/${l4.slug}`, l4.heroImageUrl),
-    )
-  }
-  return []
-}
-
-async function orbitItemsFor(
-  node: { path: string; children: OrbitSourceNode[] },
+function orbitItemsFor(
+  node: { path: string; children: { displayName: string; path: string }[] },
   fallback: { key: string; displayName: string; path: string }[] = [],
-): Promise<OrbitItem[]> {
-  const toOrbit = async (c: OrbitSourceNode): Promise<OrbitItem> => {
-    // Prefer legacy-tree children when present (pre-flattened L3+); else the
-    // live taxonomy enrichment supplies the hover panel.
-    const legacyKids = (c.children ?? []).filter((gc) => gc.path !== c.path).slice(0, 14)
-    const kids = legacyKids.length > 0
-      ? legacyKids.map((gc) => ({
-          name: gc.displayName,
-          href: gc.path,
-          image: categoryImage(gc.path) ?? null,
-          iconKey: orbitIconKey(gc.path),
-        }))
-      : await orbitChildrenFor(c.path)
-    return {
-      name: c.displayName,
-      href: c.path,
-      image: categoryImage(c.path) ?? null,
-      iconKey: orbitIconKey(c.path),
-      children: kids,
-    }
-  }
+): OrbitItem[] {
   const source =
     node.children.length > 0
       ? node.children
       : fallback.filter((s) => s.path !== node.path)
-  return Promise.all(source.map(toOrbit))
+  return source.map((c) => ({
+    name: c.displayName,
+    href: c.path,
+    image: categoryImage(c.path) ?? null,
+    iconKey: c.path.replace(/^\/shop\//, ""),
+  }))
 }
 
 export async function categoryMetadata({ params }: PageProps): Promise<Metadata> {
@@ -422,7 +338,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
         <PageHeader n="06" label={`SHOP / ${node.displayName.toUpperCase()}`} />
         <Breadcrumbs chain={chain} />
         <ParentHero node={node} />
-        <CategoryOrbit id="orbit-departments" title={`${node.displayName.toUpperCase()} DEPARTMENTS`} items={await orbitItemsFor(node)} />
+        <CategoryOrbit id="orbit-departments" title={`${node.displayName.toUpperCase()} DEPARTMENTS`} items={orbitItemsFor(node)} />
         <CategoryCards title="SHOP BY CATEGORY" nodes={node.children} />
         <ProductRail
           title="BEST SELLERS"
@@ -444,7 +360,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
         <Breadcrumbs chain={chain} />
         <PrimaryHero node={node} />
         {node.children.length > 0 && (
-          <CategoryOrbit id="orbit-subcategories" title="SUBCATEGORIES" items={await orbitItemsFor(node)} />
+          <CategoryOrbit id="orbit-subcategories" title="SUBCATEGORIES" items={orbitItemsFor(node)} />
         )}
         {node.children.length > 0 && (
           <CategoryCards title="SHOP BY CATEGORY" nodes={node.children} variant="rail" />

@@ -10,7 +10,6 @@ import { CategoryOrbit } from "./category-orbit"
 import { ShopHero } from "./shop-hero"
 import { findSeoCopy } from "@/lib/shop/seo-copy"
 import { categoryPhotos } from "@/lib/shop/category-media"
-import { taxonomyChildrenOfPath } from "@/lib/shop/taxonomy-db"
 
 // ---------------------------------------------------------------------------
 // Taxonomy page templates — Petco-style. NO narrative. NO sidebar on
@@ -221,23 +220,13 @@ export async function AnimalLandingPage({
       <CategoryOrbit
         id="orbit-departments"
         title={`${animal.name.replace(" Supplies", "").toUpperCase()} DEPARTMENTS`}
-        items={await Promise.all(
-          departmentCards.map(async (c) => ({
-            name: c.name,
-            href: c.href,
-            image: c.image ?? null,
-            iconKey: `${animal.slug}/${c.href.split("/").pop()}`,
-            count: c.count,
-            children: (await taxonomyChildrenOfPath([animal.slug, c.href.split("/").pop()!])).map(
-              (k) => ({
-                name: k.name,
-                href: `${c.href}/${k.slug}`,
-                image: k.heroImageUrl ?? null,
-                iconKey: `${c.href.replace("/shop/", "")}/${k.slug}`,
-              }),
-            ),
-          })),
-        )}
+        items={departmentCards.map((c) => ({
+          name: c.name,
+          href: c.href,
+          image: c.image ?? null,
+          iconKey: `${animal.slug}/${c.href.split("/").pop()}`,
+          count: c.count,
+        }))}
       />
 
       <CategoryCarousel id="shop-category-carousel" title={`Shop ${animal.name.replace(" Supplies", "")} by Department`} cards={departmentCards} />
@@ -369,23 +358,13 @@ export async function DepartmentPage({
         <CategoryOrbit
           id="orbit-subcategories"
           title="SUBCATEGORIES"
-          items={await Promise.all(
-            subcategoryCards.map(async (c) => ({
-              name: c.name,
-              href: c.href,
-              image: c.image ?? null,
-              iconKey: c.href.replace("/shop/", ""),
-              count: c.count,
-              children: (await taxonomyChildrenOfPath(
-                c.href.replace("/shop/", "").split("/").slice(0, 3),
-              )).map((k) => ({
-                name: k.name,
-                href: `${c.href}/${k.slug}`,
-                image: k.heroImageUrl ?? null,
-                iconKey: `${c.href.replace("/shop/", "")}/${k.slug}`,
-              })),
-            })),
-          )}
+          items={subcategoryCards.map((c) => ({
+            name: c.name,
+            href: c.href,
+            image: c.image ?? null,
+            iconKey: c.href.replace("/shop/", ""),
+            count: c.count,
+          }))}
         />
       )}
 

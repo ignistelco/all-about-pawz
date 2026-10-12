@@ -87,20 +87,23 @@ export default async function ShopPage({ searchParams }: PageProps) {
 
   const topNodeIds = (await Promise.all(["dog", "cat"].map((s) => resolveTaxPath([s]).then((r) => r?.nodeIds ?? []).catch(() => [])))).flat()
 
-  // Overhead circle strip — CATEGORY circles only (one per animal); each
-  // animal's departments ride along as hover-reveal subcategory circles.
-  const orbitItems: OrbitItem[] = tree.map((a) => ({
-    name: a.name,
-    href: `/shop/${a.slug}`,
-    image: animalImage(a.slug),
-    iconKey: a.slug,
-    children: a.groups.slice(0, 14).map((g) => ({
-      name: g.name,
-      href: `/shop/${a.slug}/${g.slug}`,
-      image: g.heroImageUrl ?? categoryImage(`/${a.slug}/${g.slug}`) ?? null,
-      iconKey: `${a.slug}/${g.slug}`,
+  // Overhead circle strip — every animal + live department as a round chip.
+  const orbitItems: OrbitItem[] = [
+    ...tree.map((a) => ({
+      name: a.name,
+      href: `/shop/${a.slug}`,
+      image: animalImage(a.slug),
+      iconKey: a.slug,
     })),
-  }))
+    ...tree.flatMap((a) =>
+      a.groups.map((g) => ({
+        name: g.name,
+        href: `/shop/${a.slug}/${g.slug}`,
+        image: g.heroImageUrl ?? categoryImage(`/${a.slug}/${g.slug}`) ?? null,
+        iconKey: `${a.slug}/${g.slug}`,
+      })),
+    ),
+  ]
 
   return (
     <article className="bg-white">

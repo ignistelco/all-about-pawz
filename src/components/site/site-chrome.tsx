@@ -479,6 +479,12 @@ export function SiteChrome({ children, settings: initialSettings }: { children: 
   const [open, setOpen] = useState(false)
   const [shopOpen, setShopOpen] = useState(false)
 
+  // SHOP-ONLY header furniture: the Dogs/Cats/Small Pets/Brands/Deals row,
+  // the Shop By Pet pill, and the favorites heart belong on the SHOP pages
+  // only (owner convention — the home page and the rest of the public site
+  // render the original minimal header bar).
+  const isShop = pathname === "/shop" || pathname.startsWith("/shop/")
+
   const toggleShopFlyout = () => setShopOpen((current) => !current)
   const closeShopFlyout = () => {
     setShopOpen(false)
@@ -525,16 +531,17 @@ export function SiteChrome({ children, settings: initialSettings }: { children: 
           <button onClick={() => setOpen((o) => !o)} aria-label="Open menu" className="flex h-9 w-9 items-center justify-center rounded text-ink hover:bg-black/5">
             <Menu className="h-5 w-5" />
           </button>
-          <ShopByPetButton />
+          {isShop && <ShopByPetButton />}
           <HeaderSearch />
           <div className="ml-auto flex items-center gap-3">
-            <HeaderFavoritesLink variant="icon" />
+            {isShop && <HeaderFavoritesLink variant="icon" />}
             <HeaderAccountLink variant="icon" />
             <HeaderBagLink variant="icon" />
           </div>
         </div>
-        {/* Restored top header navigation (spec item 20). */}
-        <ShopNavRow />
+        {/* Shop-only top navigation: Dogs / Cats / Small Pets / Brands / Deals
+            with department hover dropdowns — never rendered outside /shop. */}
+        {isShop && <ShopNavRow />}
       </div>
       {/* Species-specific pet profile: adopts the returning shopper's
           registry pet (74); first-visit "add your pet" nudge (75). */}
