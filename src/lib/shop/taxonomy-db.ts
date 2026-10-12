@@ -53,6 +53,14 @@ export type TaxNodeRow = {
   sortOrder: number
 }
 
+export type TaxL4 = {
+  id: string
+  slug: string
+  name: string
+  productCount: number
+  heroImageUrl: string | null
+}
+
 export type TaxSub = {
   id: string
   slug: string
@@ -62,6 +70,8 @@ export type TaxSub = {
   hasChildren: boolean
   /** Selection-function hero (category-imagery pipeline); null until run. */
   heroImageUrl: string | null
+  /** L4 sub-subcategories. */
+  children: TaxL4[]
 }
 
 export type TaxGroup = {
@@ -149,8 +159,7 @@ async function fetchTree(): Promise<TaxAnimal[]> {
   for (const r of roots) rollup(r)
 
   // Animals = depth-1 nodes. Groups = depth-2 children. Subs = depth-3
-  // children (their own children stay in the product scope via the CTE but
-  // are not nav-rendered).
+  // children. L4 = depth-4 children (sub-subcategories).
   const animals: TaxAnimal[] = []
   for (const a of roots.filter((n) => n.depth === 1)) {
     const groups: TaxGroup[] = a.children.map((g) => ({
@@ -167,6 +176,13 @@ async function fetchTree(): Promise<TaxAnimal[]> {
         productCount: s.productCount,
         hasChildren: s.children.length > 0,
         heroImageUrl: s.heroImageUrl,
+        children: s.children.map((l4) => ({
+          id: l4.id,
+          slug: l4.slug,
+          name: l4.displayName,
+          productCount: l4.productCount,
+          heroImageUrl: l4.heroImageUrl,
+        })),
       })),
     }))
     animals.push({
@@ -577,6 +593,7 @@ async function resolveTaxPathUncached(segments: string[]): Promise<ResolvedTaxPa
           name: rec.name,
           productCount: Number(cnt[0]?.n) || 0,
           hasChildren: childCount > 0,
+          children: [],
           heroImageUrl: rec.heroImageUrl,
         }
         break
@@ -620,6 +637,7 @@ async function resolveTaxPathUncached(segments: string[]): Promise<ResolvedTaxPa
                 name: rec.name,
                 productCount: Number(cnt[0]?.n) || 0,
                 hasChildren: childCount > 0,
+                children: [],
                 heroImageUrl: rec.heroImageUrl,
               },
               nodeIds: subtreeIds([rec.id], childrenOf),
@@ -1410,7 +1428,16 @@ export async function buildNavFromTaxonomyDb(): Promise<NavLike[]> {
         count: s.productCount,
         rawIds: [s.id],
         parentKey: `${a.slug}/${g.slug}`,
-        children: [],
+        children: (s.children || []).map((l4) => ({
+          key: `${a.slug}/${g.slug}/${s.slug}/${l4.slug}`,
+          displayName: l4.name,
+          path: `/shop/${a.slug}/${g.slug}/${s.slug}/${l4.slug}`,
+          level: 3,
+          count: l4.productCount,
+          rawIds: [l4.id],
+          parentKey: `${a.slug}/${g.slug}/${s.slug}`,
+          children: [],
+        })),
       })),
     })),
   }))
