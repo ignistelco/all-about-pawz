@@ -1050,6 +1050,9 @@ function ProductForm({
                 filters: filterSelections,
                 manufacturer: form.manufacturer,
                 country_of_origin: form.country_of_origin,
+                supplier_name: form.supplier_name,
+                supplier_sku: form.supplier_sku,
+                supplier_reorder_url: form.supplier_reorder_url,
               })
             }
             className="px-6 py-2 bg-ink text-white rounded-lg text-sm font-semibold"

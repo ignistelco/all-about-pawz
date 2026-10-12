@@ -164,6 +164,8 @@ function ExpressCheckoutInner({
           googlePay: "always",
           link: "auto",
           klarna: "auto",
+          paypal: "auto",
+          amazonPay: "auto",
         },
       }}
       onConfirm={handleConfirm}
