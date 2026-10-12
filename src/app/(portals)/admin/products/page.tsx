@@ -53,6 +53,28 @@ type Category = {
   parent_id: number | null;
 };
 
+type TaxNode = { id: string; name: string; slug: string; path: string };
+
+type FilterSection = {
+  query_param: string;
+  display_name: string;
+  sort_order: number;
+  value_source: string;
+  display_type: string;
+  is_required: boolean;
+  allow_new_values: boolean;
+  selectable: boolean;
+  allowed_values: { value: string; slug: string }[];
+  inherited: boolean;
+  defined_on_node_id: string | null;
+};
+
+type FilterExtras = {
+  filters: Record<string, string[]>;
+  manufacturer: string;
+  country_of_origin: string;
+};
+
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
@@ -161,7 +183,7 @@ export default function ProductsPage() {
     }
   }
 
-  async function saveProduct(data: Partial<Product>, imageFile: File | null) {
+  async function saveProduct(data: Partial<Product>, imageFile: File | null, extras?: FilterExtras) {
     setBusy(true);
     try {
       let imageUrl = data.image ?? null;
@@ -184,6 +206,7 @@ export default function ProductsPage() {
       delete (payload as any).id;
       delete (payload as any).created_at;
 
+      let savedId: string | null = editing?.id ?? null;
       if (editing) {
         const res = await fetch(`/api/admin/products/${editing.id}`, {
           method: 'PATCH',
@@ -207,8 +230,35 @@ export default function ProductsPage() {
           flash(`Create failed: ${e.error || res.statusText}`);
           return;
         }
+        const json = await res.json().catch(() => ({}));
+        savedId = json?.product?.id ?? null;
         flash('Product created');
       }
+
+      // --- Filters & manufacturing: separate POST after the product saves ----
+      if (savedId && extras) {
+        try {
+          const fRes = await fetch(
+            `/api/admin/products/${encodeURIComponent(savedId)}/filters`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                filters: extras.filters || {},
+                manufacturer: extras.manufacturer || '',
+                country_of_origin: extras.country_of_origin || '',
+              }),
+            }
+          );
+          if (!fRes.ok) {
+            const e = await fRes.json().catch(() => ({}));
+            flash(`Product saved, but filters failed: ${e.error || fRes.statusText}`);
+          }
+        } catch (e) {
+          flash(`Product saved, but filters failed: ${e instanceof Error ? e.message : 'network error'}`);
+        }
+      }
+
       setShowForm(false);
       setEditing(null);
       await loadProducts();
@@ -367,7 +417,7 @@ function ProductForm({
   product: Product | null;
   brands: Brand[];
   categories: Category[];
-  onSave: (data: any, imageFile: File | null) => void;
+  onSave: (data: any, imageFile: File | null, extras?: FilterExtras) => void;
   onClose: () => void;
 }) {
   const [form, setForm] = useState({
@@ -395,8 +445,114 @@ function ProductForm({
     featured: product?.featured ?? false,
     is_hidden: product?.is_hidden ?? false,
     visible: product?.visible ?? true,
+    manufacturer: '',
+    country_of_origin: '',
   });
   const [imageFile, setImageFile] = useState<File | null>(null);
+
+  // --- Filters & Facets ------------------------------------------------------
+  const [filterNodes, setFilterNodes] = useState<TaxNode[]>([]);
+  const [filterNodeId, setFilterNodeId] = useState('');
+  const [filterSections, setFilterSections] = useState<FilterSection[]>([]);
+  const [filterSelections, setFilterSelections] = useState<Record<string, string[]>>({});
+  const [filtersLoading, setFiltersLoading] = useState(false);
+  const [filtersError, setFiltersError] = useState<string | null>(null);
+  const [nodesLoading, setNodesLoading] = useState(true);
+
+  const loadFiltersForNode = useCallback(
+    async (nodeId: string, prodId?: string) => {
+      setFiltersLoading(true);
+      setFiltersError(null);
+      try {
+        const qs = new URLSearchParams({ node_id: nodeId });
+        if (prodId) qs.set('product_id', prodId);
+        const res = await fetch(`/api/admin/products/filters?${qs.toString()}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        setFilterSections(json.filters || []);
+        if (json.selections) setFilterSelections(json.selections);
+        if (json.manufacturing) {
+          setForm((f) => ({
+            ...f,
+            manufacturer: json.manufacturing.manufacturer || f.manufacturer,
+            country_of_origin: json.manufacturing.country_of_origin || f.country_of_origin,
+          }));
+        }
+      } catch (e) {
+        setFiltersError(e instanceof Error ? e.message : 'Failed to load filters');
+        setFilterSections([]);
+      } finally {
+        setFiltersLoading(false);
+      }
+    },
+    []
+  );
+
+  // Mount: load node picker options; in edit mode also resolve the product's
+  // own node + existing selections + manufacturing.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        if (product?.id) {
+          const res = await fetch(
+            `/api/admin/products/filters?product_id=${encodeURIComponent(product.id)}`,
+            { cache: 'no-store' }
+          );
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await res.json();
+          if (cancelled) return;
+          if (json.node_id) {
+            setFilterNodeId(json.node_id);
+            setFilterSections(json.filters || []);
+            setFilterSelections(json.selections || {});
+            if (json.manufacturing) {
+              setForm((f) => ({
+                ...f,
+                manufacturer: json.manufacturing.manufacturer || '',
+                country_of_origin: json.manufacturing.country_of_origin || '',
+              }));
+            }
+          }
+        }
+        const nRes = await fetch('/api/admin/products/filters', { cache: 'no-store' });
+        if (cancelled) return;
+        if (nRes.ok) {
+          const nJson = await nRes.json();
+          setFilterNodes(nJson.nodes || []);
+        }
+      } catch (e) {
+        if (!cancelled) setFiltersError(e instanceof Error ? e.message : 'Failed to load filters');
+      } finally {
+        if (!cancelled) setNodesLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [product?.id]);
+
+  const handleNodeChange = (nodeId: string) => {
+    setFilterNodeId(nodeId);
+    setFilterSelections({});
+    if (nodeId) {
+      loadFiltersForNode(nodeId, product?.id || undefined);
+    } else {
+      setFilterSections([]);
+    }
+  };
+
+  const toggleFilterValue = (queryParam: string, slug: string) => {
+    setFilterSelections((prev) => {
+      const current = prev[queryParam] || [];
+      const next = current.includes(slug)
+        ? current.filter((s) => s !== slug)
+        : [...current, slug];
+      return { ...prev, [queryParam]: next };
+    });
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -447,6 +603,131 @@ function ProductForm({
             rows={3}
             className="w-full border border-border rounded-lg p-2 mt-1"
           />
+        </div>
+
+        {/* ------------------------- Filters & Facets ------------------------- */}
+        <div className="border border-border rounded-lg p-4 space-y-3 bg-muted/30">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold">Filters & Facets</h3>
+            <span className="text-xs text-muted-foreground">
+              Appear as shop filters for this category
+            </span>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold uppercase text-muted-foreground">
+              Taxonomy Category
+            </label>
+            <select
+              value={filterNodeId}
+              onChange={(e) => handleNodeChange(e.target.value)}
+              className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
+              disabled={nodesLoading}
+            >
+              <option value="">— Select a category —</option>
+              {filterNodes.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.path}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {!filterNodeId && !filtersLoading && (
+            <p className="text-sm text-muted-foreground">
+              Select a category to see applicable filters.
+            </p>
+          )}
+
+          {filtersLoading && (
+            <p className="text-sm text-muted-foreground">Loading filters…</p>
+          )}
+
+          {filtersError && (
+            <p className="text-sm text-red-600">Couldn&apos;t load filters: {filtersError}</p>
+          )}
+
+          {!filtersLoading && !filtersError && filterNodeId && filterSections.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              No filters defined for this category.
+            </p>
+          )}
+
+          {filterSections
+            .filter((s) => s.selectable)
+            .map((section) => (
+              <div key={section.query_param}>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-xs font-bold uppercase text-muted-foreground">
+                    {section.display_name}
+                  </span>
+                  {section.is_required && (
+                    <span className="text-xs text-red-600 font-semibold">required</span>
+                  )}
+                </div>
+                {section.allowed_values.length === 0 ? (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    No values defined for this filter yet.
+                  </p>
+                ) : (
+                  <div
+                    className="flex flex-wrap gap-2 mt-1"
+                    role="group"
+                    aria-label={section.display_name}
+                  >
+                    {section.allowed_values.map((v) => {
+                      const active = (filterSelections[section.query_param] || []).includes(
+                        v.slug
+                      );
+                      return (
+                        <button
+                          key={v.slug}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleFilterValue(section.query_param, v.slug)}
+                          className={`px-3 py-1.5 rounded-full text-sm border transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-black ${
+                            active
+                              ? 'bg-black text-white border-black font-semibold'
+                              : 'bg-white text-foreground border-border hover:border-black'
+                          }`}
+                        >
+                          {v.value}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ))}
+        </div>
+
+        {/* ------------------------- Manufacturing ------------------------- */}
+        <div className="border border-border rounded-lg p-4 space-y-3 bg-muted/30">
+          <h3 className="text-sm font-bold">Manufacturing</h3>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold uppercase text-muted-foreground">
+                Manufacturer
+              </label>
+              <input
+                value={form.manufacturer}
+                onChange={(e) => setForm({ ...form, manufacturer: e.target.value })}
+                className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
+                placeholder="Real manufacturer (not supplier)"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold uppercase text-muted-foreground">
+                Country of Origin
+              </label>
+              <input
+                value={form.country_of_origin}
+                onChange={(e) => setForm({ ...form, country_of_origin: e.target.value })}
+                className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
+                placeholder="USA"
+              />
+            </div>
+          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-4">
@@ -701,7 +982,13 @@ function ProductForm({
 
         <div className="flex gap-3 pt-4 border-t">
           <button
-            onClick={() => onSave(form, imageFile)}
+            onClick={() =>
+              onSave(form, imageFile, {
+                filters: filterSelections,
+                manufacturer: form.manufacturer,
+                country_of_origin: form.country_of_origin,
+              })
+            }
             className="px-6 py-2 bg-ink text-white rounded-lg text-sm font-semibold"
           >
             {product ? 'Save Changes' : 'Create Product'}
