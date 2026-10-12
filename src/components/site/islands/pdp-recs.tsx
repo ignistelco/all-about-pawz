@@ -13,7 +13,28 @@ import type { MiniRec } from "@/lib/shop/taxonomy-db"
 // Data comes from the EXISTING analytics-driven merch logic (PdpData rails:
 // alsoBought, mayLike, bestSellersForPet, trending, alsoViewed). No Algolia
 // on the PDP — Algolia is the search bar only.
+//
+// SUPPLIER NAMES ARE NEVER PUBLIC. isSupplierName() suppresses any brand
+// value that matches a known supplier/f fulfillment source.
 // ---------------------------------------------------------------------------
+
+/** Supplier/fulfillment names that must never appear as a public brand. */
+const SUPPLIER_BLOCKLIST = [
+  "cj dropshipping",
+  "cj",
+  "cjdropshipping",
+  "aliexpress",
+  "alibaba",
+  "dhgate",
+  "supplier",
+  "dropship",
+]
+
+function isSupplierName(brand: string | null | undefined): boolean {
+  if (!brand) return false
+  const b = brand.toLowerCase().trim()
+  return SUPPLIER_BLOCKLIST.some((s) => b === s || b.includes(s))
+}
 
 export function PdpRecCard({ item, aiPick = false }: { item: MiniRec; aiPick?: boolean }) {
   const s = useCart()
@@ -69,7 +90,7 @@ export function PdpRecCard({ item, aiPick = false }: { item: MiniRec; aiPick?: b
         </div>
       </Link>
       <div className="flex flex-1 flex-col p-5 pt-2">
-        {item.brand && (
+        {item.brand && !isSupplierName(item.brand) && (
           <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-neutral-400">{item.brand}</p>
         )}
         <Link href={`/products/${item.slug}`} className="mt-1 hover:underline">

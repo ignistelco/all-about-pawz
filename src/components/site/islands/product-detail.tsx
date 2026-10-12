@@ -247,15 +247,10 @@ function ExpressCheckoutButtons({
     )
   }
 
-  // Honest failure: hide the wallet row entirely (Add to Bag / Buy Now
-  // still work) except for real payment errors, which get a message.
-  if (error) {
-    return (
-      <p role="alert" className="mt-4 text-[13px] font-medium text-neutral-500">
-        Express checkout unavailable — Add to Bag still works.
-      </p>
-    )
-  }
+  // Silent failure: hide the wallet row entirely. Add to Bag / Buy Now
+  // still work. No error message — a missing wallet row is not an error
+  // the shopper needs to see.
+  if (error) return null
 
   if (!intent) return null
 

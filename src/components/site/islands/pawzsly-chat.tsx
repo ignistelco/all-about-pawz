@@ -18,7 +18,7 @@ import { useState, useRef, useEffect } from "react";
 import { usePathname } from "next/navigation";
 
 const STORE_KEY = "pawzsly:v1";
-const HIDDEN_PREFIXES = ["/admin", "/groomer", "/seller", "/access-", "/learn", "/auth"];
+const HIDDEN_PREFIXES = ["/admin", "/groomer", "/seller", "/access-", "/learn", "/auth", "/products/"];
 
 interface Product {
   id: string;
