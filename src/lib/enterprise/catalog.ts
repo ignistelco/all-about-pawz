@@ -2,6 +2,7 @@ import "server-only"
 import pg from "pg"
 import { revalidatePath } from "next/cache"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
+import { cached } from "@/lib/cache"
 
 // ============================================================================
 // enterprise/catalog.ts — the read/write layer for the NORMALIZED catalog.
@@ -324,7 +325,34 @@ function gridFilterWhere(filters: EntGridFilters, params: unknown[], startIdx: n
   return clauses.length > 0 ? ` AND ${clauses.join(" AND ")}` : ""
 }
 
+// ---------------------------------------------------------------------------
+// GRID MEMO — the taxonomy grid query (recursive node expansion + jsonb ?|
+// over the whole catalog) is the most expensive read in the storefront and
+// runs TWICE per uncached render (rows + count). Wrap it in the app's SWR
+// cache: the first render per (scope, filters, sort, page) pays the query,
+// every view after that is served instantly while a background refresh
+// keeps results within 60s of catalog edits.
+// ---------------------------------------------------------------------------
+const TAX_GRID_TTL_MS = 60 * 1000;
+
 export async function queryEnterpriseTaxProducts(opts: {
+  nodeIds: string[]
+  sort?: string
+  page?: number
+  perPage?: number
+  filters?: EntGridFilters
+}): Promise<EntGridResult> {
+  const key = `ent:taxgrid:${JSON.stringify([
+    opts.nodeIds,
+    opts.sort || "best-selling",
+    opts.page ?? 1,
+    opts.perPage ?? 48,
+    opts.filters ?? {},
+  ])}`
+  return cached(key, TAX_GRID_TTL_MS, () => queryEnterpriseTaxProductsUncached(opts))
+}
+
+async function queryEnterpriseTaxProductsUncached(opts: {
   nodeIds: string[]
   sort?: string
   page?: number

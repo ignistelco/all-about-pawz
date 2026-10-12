@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { ChevronRight, ArrowRight, PawPrint, Plus } from "lucide-react"
-import { SHOP_NAV_TAXONOMY, departmentPath, subcategoryPath, type ShopNavAnimal, type ShopNavDepartment } from "@/lib/shop-nav"
+import { SHOP_NAV_TAXONOMY, buildNavTreeFromTaxonomy, departmentPath, subcategoryPath, type ShopNavAnimal, type ShopNavDepartment } from "@/lib/shop-nav"
 import { BUSINESS } from "@/lib/business"
 import { SITE_URL } from "@/lib/site-url"
 import { breadcrumbSchema } from "@/lib/business"
@@ -10,6 +10,7 @@ import { CategoryOrbit } from "./category-orbit"
 import { ShopHero } from "./shop-hero"
 import { findSeoCopy } from "@/lib/shop/seo-copy"
 import { categoryPhotos } from "@/lib/shop/category-media"
+import { categoryImage } from "@/lib/shop/category-images"
 
 // ---------------------------------------------------------------------------
 // Taxonomy page templates — Petco-style. NO narrative. NO sidebar on
@@ -287,6 +288,46 @@ export async function AnimalLandingPage({
 // --- Department Page (/shop/dog/food, /shop/cat/beds-bedding) ---
 // H1 + promo banner + horizontal subcategory card carousel. NO sidebar.
 // The customer picks a subcategory to drill into the leaf where filters appear.
+/**
+ * Legacy-tree fallback cards for a department's subcategories. The live
+ * taxonomy keeps some legacy-shaped groups (e.g. cat/cat-beds) without
+ * published children, which would leave the overhead orbit EMPTY — the owner
+ * convention is that every page shows its associated category & subcategory
+ * circles. This reads the same canonical static tree the sidebar renders,
+ * so a page's circles always match its sidebar mapping exactly.
+ */
+function legacySubCards(
+  animalSlug: string,
+  deptSlug: string,
+  deptName?: string,
+  excludeSlug?: string,
+): { name: string; count?: number; href: string; image?: string; imageAlt: string }[] {
+  const tree = buildNavTreeFromTaxonomy()
+  const animalNode = tree.find((a) => a.key === animalSlug)
+  const depts = animalNode?.children ?? []
+  // Match the live department to the canonical tree by slug first, then by
+  // normalized name — the live taxonomy keeps legacy-shaped seeds (cat-beds)
+  // alongside the canonical slugs the static tree routes (beds-bedding).
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
+  const deptNode =
+    depts.find((d) => d.key === `${animalSlug}/${deptSlug}`) ??
+    (deptName
+      ? depts.find((d) => {
+          const live = norm(deptName)
+          const own = norm(d.displayName)
+          return own === live || own.startsWith(live) || live.startsWith(own)
+        })
+      : undefined)
+  return (deptNode?.children ?? [])
+    .filter((s) => !excludeSlug || s.key !== `${animalSlug}/${deptSlug}/${excludeSlug}`)
+    .map((s) => ({
+      name: s.displayName,
+      href: s.path,
+      image: categoryImage(s.path),
+      imageAlt: s.displayName,
+    }))
+}
+
 export async function DepartmentPage({
   animal,
   dept,
@@ -324,13 +365,19 @@ export async function DepartmentPage({
   const parentDeptPath = `${animal.slug}/${dept.slug}`
   const liveSubs = dept.subcategories.filter((x) => x.productCount == null || x.productCount > 0)
   const photos = await categoryPhotos(liveSubs.map((x) => `${parentDeptPath}/${x.slug}`))
-  const subcategoryCards = liveSubs.map((x) => ({
+  // Owner convention: EVERY page shows its associated category & subcategory
+  // circles overhead. When the live taxonomy group has no published
+  // subcategories (e.g. cat/cat-beds — a legacy-shaped seed), fall back to
+  // the canonical static tree the sidebar renders, so the circles always
+  // match the sidebar mapping exactly.
+  const legacySubs = legacySubCards(animal.slug, dept.slug, dept.name)
+  const subcategoryCards = (liveSubs.length > 0 ? liveSubs.map((x) => ({
     name: x.name,
     count: x.productCount,
     href: subcategoryPath(animal.slug, dept.slug, x.slug),
     image: photos.get(`${parentDeptPath}/${x.slug}`) ?? undefined,
     imageAlt: x.name,
-  }))
+  })) : legacySubs)
 
   return (
     <article className="bg-white">
@@ -455,13 +502,15 @@ export async function SubcategoryPage({
   const deptPath = `${animal.slug}/${dept.slug}`
   const liveSiblings = dept.subcategories.filter((x) => x.slug !== subSlug && (x.productCount == null || x.productCount > 0))
   const photos = await categoryPhotos(liveSiblings.map((x) => `${deptPath}/${x.slug}`))
-  const siblingCards = liveSiblings.map((x) => ({
+  // Same owner convention as the department orbit: when the live group has no
+  // published siblings, the canonical static tree supplies the circles.
+  const siblingCards = liveSiblings.length > 0 ? liveSiblings.map((x) => ({
     name: x.name,
     count: x.productCount,
     href: subcategoryPath(animal.slug, dept.slug, x.slug),
     image: photos.get(`${deptPath}/${x.slug}`) ?? undefined,
     imageAlt: x.name,
-  }))
+  })) : legacySubCards(animal.slug, dept.slug, dept.name, subSlug)
 
   return (
     <article className="bg-white">
