@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { Suspense } from "react"
 import { ChevronRight, PawPrint } from "lucide-react"
 import { SITE_URL } from "@/lib/site-url"
 import { findSeoCopy } from "@/lib/shop/seo-copy"
@@ -9,6 +10,7 @@ import { ShopHero } from "@/components/site/shop/shop-hero"
 import { TopSellers } from "@/components/site/shop/top-sellers"
 import { categoryPhotos } from "@/lib/shop/category-media"
 import { SearchResults } from "@/components/site/shop/search-results"
+import { CheckoutIsland } from "@/components/site/shop/checkout-island"
 import { getTaxonomyTree, resolveTaxPath } from "@/lib/shop/taxonomy-db"
 import { canonicalGroups } from "@/lib/shop/nav-groups"
 import { animalImage } from "@/lib/shop/category-images"
@@ -86,6 +88,13 @@ export default async function ShopPage({ searchParams }: PageProps) {
 
   return (
     <article className="bg-white">
+      {/* Checkout wizard takes over when ?checkout=1 or ?checkout=success.
+          Renders null otherwise. */}
+      <Suspense fallback={null}>
+        <div className="mx-auto max-w-7xl px-4 py-6 lg:px-12">
+          <CheckoutIsland />
+        </div>
+      </Suspense>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
