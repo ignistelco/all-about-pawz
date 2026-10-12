@@ -162,6 +162,8 @@ export default async function ProductPage({ params }: Params) {
       <PdpOwnerDesign
         product={buyBoxProduct}
         images={product.media.slice(0, 8).map((m) => ({ url: m.url, alt: m.alt }))}
+        alsoBought={product.alsoBought || []}
+        mayLike={picks}
       />
 
       {/* Structured data */}

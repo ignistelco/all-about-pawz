@@ -42,12 +42,25 @@ function cleanProductName(name: string): string {
     .trim()
 }
 
+type RecItem = {
+  id: string
+  name: string
+  slug: string
+  priceCents: number | null
+  image?: string | null
+  brand?: string | null
+}
+
 export function PdpOwnerDesign({
   product,
   images,
+  alsoBought = [],
+  mayLike = [],
 }: {
   product: BuyBoxProduct
   images: { url: string; alt: string | null }[]
+  alsoBought?: RecItem[]
+  mayLike?: RecItem[]
 }) {
   const [qty, setQty] = useState(1)
   const [pack, setPack] = useState(0)
@@ -107,19 +120,25 @@ export function PdpOwnerDesign({
           {/* Stock indicator: green = in stock, red = low/out */}
           {(() => {
             const qty = product.stockQuantity
-            const low = product.inStock && qty != null && qty <= 5
-            const out = !product.inStock
-            if (!low && !out) {
+            const out = !product.inStock || qty === 0
+            const low = !out && qty != null && qty <= 5
+            if (out) {
               return (
-                <p className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-green-700">
-                  <span className="h-2 w-2 rounded-full bg-green-600" /> In Stock
+                <p className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-red-700">
+                  <span className="h-2 w-2 rounded-full bg-red-600" /> Out of Stock
+                </p>
+              )
+            }
+            if (low) {
+              return (
+                <p className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-red-700">
+                  <span className="h-2 w-2 rounded-full bg-red-600" /> Almost Out — Only {qty} left
                 </p>
               )
             }
             return (
-              <p className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-red-700">
-                <span className="h-2 w-2 rounded-full bg-red-600" />
-                {out ? "Out of Stock" : `Almost Out — Only ${qty} left`}
+              <p className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-green-700">
+                <span className="h-2 w-2 rounded-full bg-green-600" /> In Stock
               </p>
             )
           })()}
@@ -459,78 +478,77 @@ export function PdpOwnerDesign({
         </div>
       </section>
 
-      {/* Below the fold: Customers Also Bought */}
-      <section className="mt-0 bg-[#fafafa]">
-        <div className="mx-auto max-w-[1440px] px-[38px] py-6">
-          <h2 className="text-[16px] font-extrabold">Customers Also Bought</h2>
-          <p className="mb-3 text-[11px] text-[#536174]">Popular picks purchased alongside this treat</p>
-          <div className="grid grid-cols-4 gap-3">
-            {[
-              { name: "Chicken Jerky Treats", detail: "4 oz. · Limited ingredients", price: "$14.99", rating: "824", tag: "Popular pair" },
-              { name: "Calming Chews", detail: "60 ct. · Daily wellness", price: "$19.99", rating: "612", tag: null },
-              { name: "Dental Chews", detail: "Medium · 30 count", price: "$16.99", rating: "1,482", tag: null },
-              { name: "Wild Salmon Oil", detail: "16 oz. · Skin & coat", price: "$14.99", rating: "987", tag: "Staff pick" },
-            ].map((p) => (
-              <article key={p.name} className="rounded-[8px] border border-[#e7e8eb] bg-white p-2">
-                {p.tag && (
-                  <span
-                    className="mb-1 inline-block rounded-[12px] px-2 py-[2px] text-[9px] font-bold text-white"
-                    style={{ background: p.tag === "Staff pick" ? RED : "#101820" }}
+      {/* Below the fold: Customers Also Bought — real data */}
+      {alsoBought.length > 0 && (
+        <section className="mt-0 bg-[#fafafa]">
+          <div className="mx-auto max-w-[1440px] px-[38px] py-6">
+            <h2 className="text-[16px] font-extrabold">Customers Also Bought</h2>
+            <p className="mb-3 text-[11px] text-[#536174]">Popular picks purchased alongside this item</p>
+            <div className="grid grid-cols-4 gap-3">
+              {alsoBought.slice(0, 4).map((p) => (
+                <article key={p.id} className="rounded-[8px] border border-[#e7e8eb] bg-white p-2">
+                  <a href={`/products/${p.slug}`} className="block">
+                    {p.image ? (
+                      <img src={p.image} alt={p.name} className="h-[72px] w-full rounded-[6px] object-cover" loading="lazy" />
+                    ) : (
+                      <div className="grid h-[72px] place-items-center rounded-[6px] bg-[#f8f5f2] text-[10px] text-[#77808d]">No image</div>
+                    )}
+                    <b className="mt-2 block truncate text-[12px]">{cleanProductName(p.name)}</b>
+                    {p.brand && <small className="text-[10px] text-[#647084]">{p.brand}</small>}
+                  </a>
+                  <div className="mt-1 text-[13px] font-bold" style={{ color: RED }}>
+                    {p.priceCents != null ? `$${(p.priceCents / 100).toFixed(2)}` : ""}
+                  </div>
+                  <a
+                    href={`/products/${p.slug}`}
+                    className="mt-2 block w-full rounded-[6px] bg-[#080f13] py-[6px] text-center text-[10px] font-extrabold text-white"
                   >
-                    {p.tag}
-                  </span>
-                )}
-                <div className="grid h-[72px] place-items-center rounded-[6px] bg-[#f8f5f2] text-[10px] text-[#77808d]">Image</div>
-                <b className="mt-2 block text-[12px]">{p.name}</b>
-                <small className="text-[10px] text-[#647084]">{p.detail}</small>
-                <div className="mt-1 flex items-center gap-1">
-                  <small className="text-[10px] text-[#647084]">({p.rating})</small>
-                </div>
-                <div className="mt-1 text-[13px] font-bold" style={{ color: RED }}>{p.price}</div>
-                <button className="mt-2 w-full rounded-[6px] bg-[#080f13] py-[6px] text-[10px] font-extrabold text-white">
-                  Add to Bag
-                </button>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* You May Also Like */}
-      <section className="bg-[#fafafa]">
-        <div className="mx-auto max-w-[1440px] px-[38px] py-6">
-          <div className="mb-3 flex items-center">
-            <div>
-              <h2 className="text-[16px] font-extrabold">You May Also Like</h2>
-              <p className="m-0 text-[11px] text-[#536174]">Discover more of your pup's favorites</p>
+                    View Product
+                  </a>
+                </article>
+              ))}
             </div>
-            <a href="#" className="ml-auto rounded-full border border-[#e7e8eb] bg-white px-3 py-1 text-[11px] text-[#344256] no-underline">
-              View all →
-            </a>
           </div>
-          <div className="grid grid-cols-4 gap-3">
-            {[
-              { name: "Crunchy Training Rewards", detail: "5 oz. · Bite-size treats", price: "$12.99", rating: "391" },
-              { name: "Single-Protein Lamb Bites", detail: "3 oz. · Freeze-dried", price: "$18.99", rating: "276" },
-              { name: "Slow Feeder Lick Mat", detail: "Food-safe silicone", price: "$13.99", rating: "508" },
-              { name: "Gentle Coat Conditioner", detail: "8 oz. · Sensitive skin", price: "$15.99", rating: "184" },
-            ].map((p) => (
-              <article key={p.name} className="rounded-[8px] border border-[#e7e8eb] bg-white p-2">
-                <div className="grid h-[72px] place-items-center rounded-[6px] bg-[#f8f5f2] text-[10px] text-[#77808d]">Image</div>
-                <b className="mt-2 block text-[12px]">{p.name}</b>
-                <small className="text-[10px] text-[#647084]">{p.detail}</small>
-                <div className="mt-1 flex items-center gap-1">
-                  <small className="text-[10px] text-[#647084]">({p.rating})</small>
-                </div>
-                <div className="mt-1 text-[13px] font-bold" style={{ color: RED }}>{p.price}</div>
-                <button className="mt-2 w-full rounded-[6px] bg-[#080f13] py-[6px] text-[10px] font-extrabold text-white">
-                  Add to Bag
-                </button>
-              </article>
-            ))}
+        </section>
+      )}
+
+      {/* You May Also Like — real data */}
+      {mayLike.length > 0 && (
+        <section className="bg-[#fafafa]">
+          <div className="mx-auto max-w-[1440px] px-[38px] py-6">
+            <div className="mb-3 flex items-center">
+              <div>
+                <h2 className="text-[16px] font-extrabold">You May Also Like</h2>
+                <p className="m-0 text-[11px] text-[#536174]">Discover more favorites</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-3">
+              {mayLike.slice(0, 4).map((p) => (
+                <article key={p.id} className="rounded-[8px] border border-[#e7e8eb] bg-white p-2">
+                  <a href={`/products/${p.slug}`} className="block">
+                    {p.image ? (
+                      <img src={p.image} alt={p.name} className="h-[72px] w-full rounded-[6px] object-cover" loading="lazy" />
+                    ) : (
+                      <div className="grid h-[72px] place-items-center rounded-[6px] bg-[#f8f5f2] text-[10px] text-[#77808d]">No image</div>
+                    )}
+                    <b className="mt-2 block truncate text-[12px]">{cleanProductName(p.name)}</b>
+                    {p.brand && <small className="text-[10px] text-[#647084]">{p.brand}</small>}
+                  </a>
+                  <div className="mt-1 text-[13px] font-bold" style={{ color: RED }}>
+                    {p.priceCents != null ? `$${(p.priceCents / 100).toFixed(2)}` : ""}
+                  </div>
+                  <a
+                    href={`/products/${p.slug}`}
+                    className="mt-2 block w-full rounded-[6px] bg-[#080f13] py-[6px] text-center text-[10px] font-extrabold text-white"
+                  >
+                    View Product
+                  </a>
+                </article>
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Things for Your Pet */}
       <section className="bg-[#fafafa]">
