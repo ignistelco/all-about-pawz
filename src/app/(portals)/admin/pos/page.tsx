@@ -554,6 +554,11 @@ function PaymentDrawer({
   };
 
   const grouped = paymentMethods.reduce((acc, m) => {
+    // P0-5: Card tender disabled — no Stripe capture wired. Recording card
+    // payments as 'succeeded' without capture creates phantom GL revenue.
+    // Cash, check, and gift card still work. Re-enable when Stripe
+    // PaymentIntent capture is wired.
+    if (m.methodType === 'card') return acc;
     (acc[m.methodType] = acc[m.methodType] || []).push(m);
     return acc;
   }, {} as Record<string, PaymentMethod[]>);
@@ -591,6 +596,9 @@ function PaymentDrawer({
 
           {/* Payment method selector */}
           <div className="space-y-2">
+            <p className="text-[11px] text-warning bg-warning/10 border border-warning/20 rounded px-2 py-1">
+              Card payments temporarily disabled — use cash, check, or gift card until Stripe Terminal is connected.
+            </p>
             {Object.entries(grouped).map(([type, methods]) => (
               <div key={type}>
                 <p className="text-[10px] text-muted-foreground/70 capitalize mb-1">{type}</p>
