@@ -29,35 +29,47 @@ interface PayrollViewProps {
 
 export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) => {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'employees' | 'timesheets' | 'transactions' | 'taxes'>('dashboard');
-  
-  // Roster state for interactive employee directory and detailed inspector
-  const [employeesList, setEmployeesList] = useState([
-    {
-      id: 'EMP-0101',
-      name: 'Marcus Reyes',
-      role: 'Sr Master Groomer',
-      class: 'W-2 Salon',
-      baseWage: 26.00,
-      commissionRate: 45,
-      otMultiplier: 1.5,
-      w4Status: 'Single (0)',
-      account: 'Chase ••••4192',
-      routing: '021000021',
-      status: 'ACTIVE',
-      ytdGross: 31450.00,
-      ytdNet: 22439.58,
-      ytdTax: 9010.42,
-      regHours: 72.0,
-      otHours: 4.5,
-      commissionAmt: 1180.00,
-      tipsAmt: 420.00,
-    },
-    {
-      id: 'EMP-0102',
-      name: 'Sarah Miller',
-      role: 'Lead Canine Stylist',
-      class: 'W-2 Salon',
-      baseWage: 24.00,
+
+  // Real staff data from /api/admin/payroll (was fake employees with fake bank numbers)
+  const [employeesList, setEmployeesList] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    let alive = true;
+    fetch('/api/admin/payroll?days=30', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!alive) return;
+        if (d?.error) { setError(d.error); return; }
+        // Map API shape to UI shape (no bank numbers — API doesn't return them)
+        const mapped = (d.staff || []).map((s: any) => ({
+          id: s.id,
+          name: s.name,
+          role: s.role || (s.isGroomer ? 'Groomer' : 'Staff'),
+          class: s.isGroomer ? 'Groomer' : 'Staff',
+          baseWage: 0,
+          commissionRate: Math.round((s.commissionRate || 0.5) * 100),
+          otMultiplier: 1.5,
+          w4Status: '—',
+          account: '—',
+          routing: '—',
+          status: s.isActive ? 'ACTIVE' : 'INACTIVE',
+          ytdGross: s.grossRevenue || 0,
+          ytdNet: s.netPay || 0,
+          ytdTax: 0,
+          regHours: 0,
+          otHours: 0,
+          commissionAmt: s.commissionOwed || 0,
+          tipsAmt: s.tipsEarned || 0,
+          appointmentCount: s.appointmentCount || 0,
+        }));
+        setEmployeesList(mapped);
+      })
+      .catch((e) => { if (alive) setError(e instanceof Error ? e.message : 'Failed to load'); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, []);
       commissionRate: 40,
       otMultiplier: 1.5,
       w4Status: 'Married (2)',
@@ -72,89 +84,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
       commissionAmt: 980.00,
       tipsAmt: 380.00,
     },
-    {
-      id: 'EMP-0103',
-      name: 'Elena Rostova',
-      role: 'Sr Hydrotherapist',
-      class: 'W-2 Salon',
-      baseWage: 20.00,
-      commissionRate: 0,
-      otMultiplier: 1.5,
-      w4Status: 'Single (1)',
-      account: 'Citi ••••3041',
-      routing: '021000089',
-      status: 'ACTIVE',
-      ytdGross: 19800.00,
-      ytdNet: 14256.00,
-      ytdTax: 5544.00,
-      regHours: 80.0,
-      otHours: 0.0,
-      commissionAmt: 0.00,
-      tipsAmt: 220.00,
-    },
-    {
-      id: 'EMP-0104',
-      name: 'David Kim',
-      role: 'Grooming Tech',
-      class: 'W-2 Salon',
-      baseWage: 19.50,
-      commissionRate: 30,
-      otMultiplier: 1.5,
-      w4Status: 'Single (0)',
-      account: 'BOA ••••9914',
-      routing: '111000025',
-      status: 'ACTIVE',
-      ytdGross: 18200.00,
-      ytdNet: 13104.00,
-      ytdTax: 5096.00,
-      regHours: 78.0,
-      otHours: 1.5,
-      commissionAmt: 210.00,
-      tipsAmt: 190.00,
-    },
-    {
-      id: 'EMP-0105',
-      name: 'Chloe Bennett',
-      role: 'Seller Ops',
-      class: 'W-2 Admin',
-      baseWage: 21.00,
-      commissionRate: 0,
-      otMultiplier: 1.5,
-      w4Status: 'Single (0)',
-      account: 'Capital One ••••1120',
-      routing: '051400549',
-      status: 'ACTIVE',
-      ytdGross: 19100.00,
-      ytdNet: 14120.00,
-      ytdTax: 4980.00,
-      regHours: 80.0,
-      otHours: 0.0,
-      commissionAmt: 0.00,
-      tipsAmt: 120.00,
-    },
-    {
-      id: 'CON-0201',
-      name: 'Dr. Aris Thorne',
-      role: 'Relief Vet Specialist',
-      class: '1099-NEC',
-      baseWage: 120.00,
-      commissionRate: 0,
-      otMultiplier: 1.0,
-      w4Status: 'W-9 Verified',
-      account: 'Wire ••••5521',
-      routing: '021000021',
-      status: 'ACTIVE',
-      ytdGross: 14400.00,
-      ytdNet: 14400.00,
-      ytdTax: 0.00,
-      regHours: 24.0,
-      otHours: 0.0,
-      commissionAmt: 0.00,
-      tipsAmt: 0.00,
-    }
   ]);
 
-  const [selectedEmpId, setSelectedEmployeeId] = useState<string>('EMP-0101');
+  const [selectedEmpId, setSelectedEmployeeId] = useState<string | null>(null);
   const [filterClass, setFilterFilterClass] = useState<string>('ALL');
 
   // Timesheets State
@@ -169,7 +101,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   const [selectedPunchId, setSelectedPunchId] = useState<string>('EMP-0104');
   const [adjustedTime, setAdjustedTime] = useState<string>('17:00 EST');
 
-  const selectedEmployee = employeesList.find(e => e.id === selectedEmpId) || employeesList[0];
+  const selectedEmployee = employeesList.find(e => e.id === selectedEmpId) || employeesList[0] || null;
   const selectedPunch = timesheetPunches.find(p => p.id === selectedPunchId) || timesheetPunches[0];
 
   // Helper calculations for active batch run
