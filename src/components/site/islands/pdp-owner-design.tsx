@@ -604,6 +604,29 @@ export function PdpOwnerDesign({
         </section>
       )}
 
+      {/* Things for Your Pet — category switcher */}
+      <section className="mx-auto max-w-[1440px] px-[38px] py-6">
+        <h2 className="text-[16px] font-black">Things for Your Pet</h2>
+        <p className="m-0 mb-3 text-[11px] text-[#536174]">Shop by category</p>
+        <div className="flex flex-wrap gap-2">
+          {[
+            { label: "Everything", href: "/shop" },
+            { label: "Play & Enrichment", href: "/shop/dog/toys" },
+            { label: "Walk & Travel", href: "/shop/dog/collars-leashes-harnesses" },
+            { label: "Grooming & Care", href: "/shop/dog/grooming" },
+            { label: "Rest & Comfort", href: "/shop/dog/beds-furniture" },
+          ].map((chip) => (
+            <a
+              key={chip.label}
+              href={chip.href}
+              className="rounded-full border border-[#e7e8eb] bg-white px-4 py-2 text-[13px] font-bold text-stone-900 transition-colors hover:bg-black hover:text-white"
+            >
+              {chip.label}
+            </a>
+          ))}
+        </div>
+      </section>
+
     </div>
   )
 }
