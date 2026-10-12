@@ -1,6 +1,7 @@
 import "server-only"
 import pg from "pg"
 import { revalidatePath } from "next/cache"
+import { cached } from "@/lib/cache"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 
 // ============================================================================
@@ -400,15 +401,32 @@ export async function queryEnterpriseTaxProducts(opts: {
   const perPage = Math.max(1, Math.min(48, opts.perPage ?? 48))
   const page = Math.max(1, opts.page ?? 1)
   const sort = GRID_SORT[opts.sort || "best-selling"] ? (opts.sort || "best-selling") : "best-selling"
+  const filters = opts.filters ?? {}
+
+  // Cross-request TTL cache: the isolated scope filter takes 90s on Supabase's
+  // throttled free-tier compute. Cache grid results for 5 minutes so repeated
+  // browsing doesn't re-run the scan. Stale-while-revalidate means the first
+  // view pays the cost, every view after is instant.
+  const cacheKey = `grid:${[...opts.nodeIds].sort().join(",")}:${sort}:${page}:${perPage}:${JSON.stringify(filters)}`
+
+  return cached(cacheKey, 5 * 60 * 1000, () => buildGridResult(opts.nodeIds, sort, page, perPage, filters))
+}
+
+async function buildGridResult(
+  nodeIds: string[],
+  sort: string,
+  page: number,
+  perPage: number,
+  filters: EntGridFilters,
+): Promise<EntGridResult> {
   const orderBy = GRID_SORT[sort]
   const offset = (page - 1) * perPage
   const tenant = DEFAULT_TENANT()
-  const filters = opts.filters ?? {}
 
   return (await withPg(async (client) => {
     const paramsRows: unknown[] = []
     const where = gridFilterWhere(filters, paramsRows, 2)
-    const rowsParams = [opts.nodeIds, tenant, ...paramsRows]
+    const rowsParams = [nodeIds, tenant, ...paramsRows]
     const { rows } = await client.query(
       GRID_ITEM_SQL +
       ` SELECT id, slug, name, brand, short_description, created_at, price, compare_at, image, in_stock, is_new, is_best_seller, is_salon_favorite, review_n, review_avg
