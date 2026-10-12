@@ -171,9 +171,9 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
         <button
           onClick={handleAddToCart}
           disabled={added}
-          className="mt-4 flex w-full items-center justify-center gap-2 border border-stone-950 py-3 text-[12px] font-bold tracking-[0.1em] uppercase transition-colors hover:bg-orange-800"
+          className="mt-4 flex w-full items-center justify-center gap-2 border border-black py-3 text-[12px] font-bold tracking-[0.1em] uppercase transition-colors hover:bg-neutral-800"
           style={{
-            backgroundColor: added ? "#16a34a" : NAVY,
+            backgroundColor: added ? "#16a34a" : "#000",
             color: "#fff",
           }}
         >
