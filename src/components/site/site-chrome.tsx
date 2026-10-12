@@ -664,23 +664,9 @@ export function PageHeader({ n, label }: { n: string; label: string }) {
     <div className="flex items-center gap-3 border-b border-gold/25 bg-cream px-8 py-3.5 lg:px-12">
       <span className="text-[10.5px] font-bold tracking-[0.2em] text-black">{n}</span>
       <span className="text-[10.5px] font-bold tracking-[0.2em] text-ink-soft">{label}</span>
-      {/* Account + bag — always visible at the top-right of every page */}
-      <span className="ml-auto flex items-center gap-5">
-        <HeaderAccountLink />
-        <HeaderBagLink />
-      </span>
-    </div>
-  )
-}
-
-// Slim top utility strip for pages that render their own hero instead of a
-// PageHeader (currently the home page) — keeps the bag visible at the top on
-// desktop. Mobile already has the sticky mobile bar with the bag icon.
-export function TopUtilityBar() {
-  return (
-    <div className="hidden items-center justify-end gap-5 border-b border-gold/25 bg-cream px-8 py-2.5 lg:flex">
-      <HeaderAccountLink />
-      <HeaderBagLink />
+      {/* Account + bag intentionally NOT here — the sticky header already
+          carries both on every page; a second pair here stacked a duplicate
+          SIGN IN + BAG directly under it (owner flagged it). */}
     </div>
   )
 }

@@ -1,7 +1,6 @@
 import Link from "next/link"
 import { CalendarDays, Heart, CheckCircle2, Mail } from "lucide-react"
 import { PawGlyph, Divider } from "@/components/site/brand"
-import { TopUtilityBar } from "@/components/site/site-chrome"
 import { LandingAppointmentModal } from "@/components/site/islands/landing-appointment-modal"
 import { HomeHeroCopy, HomeHeroSubtitle, HomeTestimonial } from "@/components/site/islands/home-islands"
 import { FeaturedServicesGrid } from "@/components/site/islands/featured-services-grid"
@@ -35,10 +34,9 @@ export default function HomePage() {
           visitors (the island 401-checks itself). */}
       <LandingAppointmentModal />
 
-      {/* Top utility strip — keeps the bag visible at the top on desktop
-          (mobile uses the sticky mobile bar). Home renders its own hero, so
-          it has no PageHeader. */}
-      <TopUtilityBar />
+      {/* No utility strip here — the sticky header already carries account
+          + bag on every page; the old TopUtilityBar stacked a duplicate
+          SIGN IN + BAG directly under it (owner flagged the double chrome). */}
 
       {/* HERO — site standard, symmetric with the 3rd section: identical
           grid split [1fr_1.25fr], identical gutters, centered text, image
