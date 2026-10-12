@@ -16,9 +16,7 @@ async function getSetting(sb: any, key: string, fallback: string): Promise<strin
 
 const SOURCES = [
   { name: "petdropshipper", base: "https://petdropshipper.com/products.json?limit=250&page=" },
-  { name: "bigbarker", base: "https://bigbarker.com/products.json?limit=250&page=" },
   { name: "earthbath", base: "https://earthbath.com/products.json?limit=250&page=" },
-  { name: "groomerdepot", base: "https://groomerdepot.com/products.json?limit=250&page=" },
   { name: "iconicpet", base: "https://iconicpet.com/products.json?limit=250&page=" },
   { name: "kittymansions", base: "https://kittymansions.com/products.json?limit=250&page=" },
   { name: "warrenlondon", base: "https://warrenlondon.com/products.json?limit=250&page=" },
