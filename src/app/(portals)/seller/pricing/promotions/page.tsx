@@ -1,3 +1,5 @@
+'use client'
+
 import { Tag, Plus } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 

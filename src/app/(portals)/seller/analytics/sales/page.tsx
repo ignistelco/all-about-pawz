@@ -1,3 +1,5 @@
+'use client'
+
 import { SellerPageHeader, SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 import { BarChart3, DollarSign, ShoppingCart, Package } from "lucide-react"
 

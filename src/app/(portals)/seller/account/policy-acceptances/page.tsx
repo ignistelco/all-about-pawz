@@ -1,3 +1,5 @@
+'use client'
+
 import { FileCheck2 } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 

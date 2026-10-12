@@ -1,3 +1,5 @@
+'use client'
+
 import { History } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 

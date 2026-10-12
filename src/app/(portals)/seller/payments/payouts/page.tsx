@@ -1,3 +1,5 @@
+'use client'
+
 import { SellerPageHeader, SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 import { Banknote } from "lucide-react"
 

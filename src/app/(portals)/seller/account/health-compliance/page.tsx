@@ -1,3 +1,5 @@
+'use client'
+
 import { HeartPulse } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 

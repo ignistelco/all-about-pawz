@@ -1,3 +1,5 @@
+'use client'
+
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { CreditCard, Landmark, Wallet as WalletIcon, Plus } from "lucide-react"
 

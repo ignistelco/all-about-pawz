@@ -1,3 +1,5 @@
+'use client'
+
 import { Route } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 

@@ -1,3 +1,5 @@
+'use client'
+
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { ReceiptText, FileCheck, Download } from "lucide-react"
 

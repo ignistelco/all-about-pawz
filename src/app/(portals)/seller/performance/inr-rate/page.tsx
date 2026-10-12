@@ -1,3 +1,5 @@
+'use client'
+
 import { PackageSearch } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 

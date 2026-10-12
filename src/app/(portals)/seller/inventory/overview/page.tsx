@@ -1,3 +1,5 @@
+'use client'
+
 import Link from "next/link"
 import { Boxes, CheckCircle2, AlertTriangle, XCircle } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"

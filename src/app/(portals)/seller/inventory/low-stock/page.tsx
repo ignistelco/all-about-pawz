@@ -1,3 +1,5 @@
+'use client'
+
 import { AlertTriangle } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 

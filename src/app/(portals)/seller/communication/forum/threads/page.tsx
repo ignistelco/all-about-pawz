@@ -1,3 +1,5 @@
+'use client'
+
 import { MessagesSquare, Plus } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 

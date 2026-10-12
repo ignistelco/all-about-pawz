@@ -1,3 +1,5 @@
+'use client'
+
 import Link from "next/link"
 import { SellerPageHeader, SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 import { Wallet, ArrowRight, ReceiptText, Banknote, Percent } from "lucide-react"
