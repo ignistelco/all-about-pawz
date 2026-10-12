@@ -45,7 +45,7 @@ interface Message {
 const URGENCY_COLORS: Record<string, string> = {
   EMERGENCY: "bg-red-100 text-red-800 border-red-300",
   URGENT: "bg-orange-100 text-orange-800 border-orange-300",
-  ROUTINE: "bg-blue-100 text-blue-800 border-blue-300",
+  ROUTINE: "bg-neutral-100 text-neutral-800 border-neutral-300",
   INFO: "bg-gray-100 text-gray-700 border-gray-300",
 };
 

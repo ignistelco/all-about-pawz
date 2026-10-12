@@ -7,7 +7,7 @@
 // Layout reference: Chewy's department landing — clean open header (eyebrow,
 // H1, one-liner), then an asymmetric image grid where one feature tile
 // anchors the composition and smaller tiles fill the field. Sharp corners,
-// navy #002B5C + gold #F2C500, full-bleed imagery, labels on a neutral
+// navy #0A0A0A + gold #F2C500, full-bleed imagery, labels on a neutral
 // black scrim (owner ruling: NO blue tint over the tile photos).
 //
 // Tile spans (grid-flow-dense packs holes automatically):
@@ -73,7 +73,7 @@ function BentoCard({
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
         />
       ) : (
-        <div className="absolute inset-0 bg-[#002B5C] transition-colors duration-300 group-hover:bg-[#0A3A73]" aria-hidden="true" />
+        <div className="absolute inset-0 bg-[#0A0A0A] transition-colors duration-300 group-hover:bg-[#0A3A73]" aria-hidden="true" />
       )}
       {!tile.accent && (
         <div
@@ -95,7 +95,7 @@ function BentoCard({
           )}
         </div>
         {isWide && (
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center bg-[#F2C500] text-[#002B5C] transition-transform duration-300 group-hover:translate-x-0.5 lg:h-8 lg:w-8">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center bg-[#F2C500] text-[#0A0A0A] transition-transform duration-300 group-hover:translate-x-0.5 lg:h-8 lg:w-8">
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </span>
         )}
@@ -132,8 +132,8 @@ export function ShopHeroBento({
       <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-2 lg:mb-5">
           <div className="max-w-2xl">
-            <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[#002B5C]/70">{eyebrow}</p>
-            <Heading className="mt-1.5 font-display text-[32px] font-bold leading-tight text-[#002B5C] sm:text-[42px]">
+            <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[#0A0A0A]/70">{eyebrow}</p>
+            <Heading className="mt-1.5 font-display text-[32px] font-bold leading-tight text-[#0A0A0A] sm:text-[42px]">
               {title}
             </Heading>
             <p className="mt-2 text-[15px] leading-relaxed text-neutral-700 lg:text-[16px]">{description}</p>
@@ -141,7 +141,7 @@ export function ShopHeroBento({
           {cta && tiles.length > 0 && (
             <Link
               href={cta.href}
-              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap text-[13px] font-bold uppercase tracking-[0.1em] text-[#002B5C] underline-offset-4 transition-colors hover:text-[#C79A00] hover:underline lg:text-[14px]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap text-[13px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A] underline-offset-4 transition-colors hover:text-[#C79A00] hover:underline lg:text-[14px]"
             >
               {cta.label}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />

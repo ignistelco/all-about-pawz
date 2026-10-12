@@ -13,7 +13,7 @@ export async function TopSellers({ nodeIds, title, limit = 6 }: { nodeIds: strin
   return (
     <section className="px-4 py-8 lg:px-12">
       <div className="mx-auto max-w-7xl">
-        <h2 className="font-display text-[22px] font-bold text-[#002B5C] lg:text-[26px]">{title}</h2>
+        <h2 className="font-display text-[22px] font-bold text-[#0A0A0A] lg:text-[26px]">{title}</h2>
         <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           {items.map((p, i) => (
             <ProductCard

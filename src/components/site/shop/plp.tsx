@@ -308,7 +308,7 @@ export async function Plp({
             )}
             <Link
               href={basePath}
-              className="ml-1 text-[14px] font-semibold text-[#002B5C] underline decoration-[#F2C500] decoration-2 underline-offset-4"
+              className="ml-1 text-[14px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4"
             >
               Clear all
             </Link>
@@ -440,9 +440,9 @@ function PromoBanner({
   return (
     <section
       aria-label="Featured deal"
-      className="mt-10 flex flex-col overflow-hidden border-2 border-[#002B5C] bg-[#002B5C] sm:flex-row sm:items-stretch"
+      className="mt-10 flex flex-col overflow-hidden border-2 border-[#0A0A0A] bg-[#0A0A0A] sm:flex-row sm:items-stretch"
     >
-      <div className="relative h-44 w-full shrink-0 bg-[#002B5C]/60 sm:h-auto sm:w-56 lg:w-72">
+      <div className="relative h-44 w-full shrink-0 bg-[#0A0A0A]/60 sm:h-auto sm:w-56 lg:w-72">
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -452,7 +452,7 @@ function PromoBanner({
             loading="lazy"
           />
         ) : null}
-        <span className="absolute left-4 top-4 bg-[#F2C500] px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#002B5C]">
+        <span className="absolute left-4 top-4 bg-[#F2C500] px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#0A0A0A]">
           AA Pick
         </span>
       </div>
@@ -469,7 +469,7 @@ function PromoBanner({
         </p>
         <Link
           href={href}
-          className="mt-2 inline-flex items-center gap-2 bg-[#F2C500] px-6 py-3 text-[14px] font-extrabold uppercase tracking-[0.1em] text-[#002B5C] transition-colors hover:bg-white"
+          className="mt-2 inline-flex items-center gap-2 bg-[#F2C500] px-6 py-3 text-[14px] font-extrabold uppercase tracking-[0.1em] text-[#0A0A0A] transition-colors hover:bg-white"
         >
           Get This Now
           <ChevronRight className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
@@ -653,7 +653,7 @@ function EmptyState({
 }) {
   return (
     <div className="mt-7 flex flex-col items-center border border-ink/10 bg-white-deep/40 px-6 py-14 text-center">
-      <PawPrint className="h-8 w-8 text-[#002B5C]/50" strokeWidth={1.2} aria-hidden="true" />
+      <PawPrint className="h-8 w-8 text-[#0A0A0A]/50" strokeWidth={1.2} aria-hidden="true" />
       <p className="mt-4 text-[17px] font-semibold text-ink">
         {hasFilters ? "No products match these filters." : "No products here yet."}
       </p>
@@ -664,11 +664,11 @@ function EmptyState({
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         {hasFilters && (
-          <Link href={basePath} className="inline-flex min-h-11 items-center justify-center rounded-md bg-[#002B5C] px-5 text-[14px] font-bold tracking-[0.06em] text-white uppercase transition-colors hover:bg-[#001F44]">
+          <Link href={basePath} className="inline-flex min-h-11 items-center justify-center rounded-md bg-[#0A0A0A] px-5 text-[14px] font-bold tracking-[0.06em] text-white uppercase transition-colors hover:bg-[#000000]">
             CLEAR ALL FILTERS
           </Link>
         )}
-        <Link href="/shop" className={hasFilters ? "btn-ghost min-h-11 text-[14px]" : "inline-flex min-h-11 items-center justify-center rounded-md bg-[#002B5C] px-5 text-[14px] font-bold tracking-[0.06em] text-white uppercase transition-colors hover:bg-[#001F44]"}>
+        <Link href="/shop" className={hasFilters ? "btn-ghost min-h-11 text-[14px]" : "inline-flex min-h-11 items-center justify-center rounded-md bg-[#0A0A0A] px-5 text-[14px] font-bold tracking-[0.06em] text-white uppercase transition-colors hover:bg-[#000000]"}>
           {hasFilters ? "VIEW ALL PRODUCTS" : "BROWSE THE COLLECTION"}
         </Link>
       </div>

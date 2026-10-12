@@ -87,23 +87,20 @@ export default async function ShopPage({ searchParams }: PageProps) {
 
   const topNodeIds = (await Promise.all(["dog", "cat"].map((s) => resolveTaxPath([s]).then((r) => r?.nodeIds ?? []).catch(() => [])))).flat()
 
-  // Overhead circle strip — every animal + live department as a round chip.
-  const orbitItems: OrbitItem[] = [
-    ...tree.map((a) => ({
-      name: a.name,
-      href: `/shop/${a.slug}`,
-      image: animalImage(a.slug),
-      iconKey: a.slug,
+  // Overhead circle strip — CATEGORY circles only (one per animal); each
+  // animal's departments ride along as hover-reveal subcategory circles.
+  const orbitItems: OrbitItem[] = tree.map((a) => ({
+    name: a.name,
+    href: `/shop/${a.slug}`,
+    image: animalImage(a.slug),
+    iconKey: a.slug,
+    children: a.groups.slice(0, 14).map((g) => ({
+      name: g.name,
+      href: `/shop/${a.slug}/${g.slug}`,
+      image: g.heroImageUrl ?? categoryImage(`/${a.slug}/${g.slug}`) ?? null,
+      iconKey: `${a.slug}/${g.slug}`,
     })),
-    ...tree.flatMap((a) =>
-      a.groups.map((g) => ({
-        name: g.name,
-        href: `/shop/${a.slug}/${g.slug}`,
-        image: g.heroImageUrl ?? categoryImage(`/${a.slug}/${g.slug}`) ?? null,
-        iconKey: `${a.slug}/${g.slug}`,
-      })),
-    ),
-  ]
+  }))
 
   return (
     <article className="bg-white">
@@ -159,7 +156,7 @@ export default async function ShopPage({ searchParams }: PageProps) {
             { t: "Talk to a vet", d: "Tele-vet follow-up from home", h: "/book/vet" },
           ].map((x) => (
             <Link key={x.t} href={x.h} className="border border-neutral-200 bg-white px-4 py-3 transition-colors hover:border-[#F2C500]">
-              <p className="text-[14px] font-bold text-[#002B5C]">{x.t}</p>
+              <p className="text-[14px] font-bold text-[#0A0A0A]">{x.t}</p>
               <p className="mt-0.5 text-[12px] text-neutral-600">{x.d}</p>
             </Link>
           ))}
@@ -170,7 +167,7 @@ export default async function ShopPage({ searchParams }: PageProps) {
 
       <section className="px-4 py-8 lg:px-12">
         <div className="mx-auto max-w-7xl">
-          <h2 className="font-display text-[22px] font-bold text-[#002B5C] lg:text-[26px]">Shop by pet</h2>
+          <h2 className="font-display text-[22px] font-bold text-[#0A0A0A] lg:text-[26px]">Shop by pet</h2>
           <div className="mt-5 flex flex-wrap justify-center gap-x-8 gap-y-6 sm:justify-start">
             {animalCards.map((c) => (
               <Link key={c.href} href={c.href} className="group flex w-[112px] flex-col items-center text-center">
@@ -178,10 +175,10 @@ export default async function ShopPage({ searchParams }: PageProps) {
                   {c.image ? (
                     <img src={c.image} alt="" loading="lazy" className="h-full w-full object-cover" />
                   ) : (
-                    <PawPrint className="h-9 w-9 text-[#002B5C]/40" aria-hidden="true" />
+                    <PawPrint className="h-9 w-9 text-[#0A0A0A]/40" aria-hidden="true" />
                   )}
                 </span>
-                <span className="mt-2 text-[13.5px] font-semibold text-[#002B5C] group-hover:underline">{c.name}</span>
+                <span className="mt-2 text-[13.5px] font-semibold text-[#0A0A0A] group-hover:underline">{c.name}</span>
               </Link>
             ))}
           </div>
@@ -192,8 +189,8 @@ export default async function ShopPage({ searchParams }: PageProps) {
         <section key={row.slug} className="border-t border-neutral-200 px-4 py-8 lg:px-12">
           <div className="mx-auto max-w-7xl">
             <div className="flex items-end justify-between">
-              <h2 className="font-display text-[22px] font-bold text-[#002B5C] lg:text-[26px]">Popular {row.name} categories</h2>
-              <Link href={`/shop/${row.slug}`} className="text-[13px] font-bold text-[#002B5C] underline decoration-[#F2C500] decoration-2 underline-offset-4">All {row.name} supplies</Link>
+              <h2 className="font-display text-[22px] font-bold text-[#0A0A0A] lg:text-[26px]">Popular {row.name} categories</h2>
+              <Link href={`/shop/${row.slug}`} className="text-[13px] font-bold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4">All {row.name} supplies</Link>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
               {row.depts.map((d) => (
@@ -202,11 +199,11 @@ export default async function ShopPage({ searchParams }: PageProps) {
                     {d.image ? (
                       <img src={d.image} alt={d.name} loading="lazy" className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-105" />
                     ) : (
-                      <div className="flex h-full items-center justify-center bg-[#F4F6FA]"><PawPrint className="h-10 w-10 text-[#002B5C]/35" aria-hidden="true" /></div>
+                      <div className="flex h-full items-center justify-center bg-[#F4F6FA]"><PawPrint className="h-10 w-10 text-[#0A0A0A]/35" aria-hidden="true" /></div>
                     )}
                   </div>
                   <div className="border-t border-neutral-100 px-3 py-2.5">
-                    <p className="text-[14px] font-semibold leading-snug text-[#002B5C]">{d.name}</p>
+                    <p className="text-[14px] font-semibold leading-snug text-[#0A0A0A]">{d.name}</p>
                     <p className="text-[11.5px] text-neutral-500">{d.count.toLocaleString()} products</p>
                   </div>
                 </Link>
@@ -225,7 +222,7 @@ export default async function ShopPage({ searchParams }: PageProps) {
           </p>
           <Link
             href="/book/appointment"
-            className="inline-flex items-center gap-2 rounded-md bg-[#002B5C] px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#002B5C]"
+            className="inline-flex items-center gap-2 rounded-md bg-[#0A0A0A] px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#0A0A0A]"
           >
             Book a Groom →
           </Link>

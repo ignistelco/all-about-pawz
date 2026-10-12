@@ -463,12 +463,12 @@ export function PdpOwnerDesign({
               const img = isMain ? images[0]?.url : (item as RecItem).image
               const slug = isMain ? product.slug : (item as RecItem).slug
               return (
-                <div key={isMain ? product.id : (item as RecItem).id} className="relative min-w-0 rounded-[8px] border border-[#e7e8eb] p-[9px_14px]">
+                <div key={isMain ? product.id : (item as RecItem).id} className="relative min-w-0 rounded-[12px] border border-[#e7e8eb] p-[9px_14px]">
                   <a href={`/products/${slug}`} className="block">
                     {img ? (
-                      <img src={img} alt={name} className="mb-[5px] h-[82px] w-full object-contain" loading="lazy" />
+                      <img src={img} alt={name} className="mb-[5px] h-[110px] w-full object-contain" loading="lazy" />
                     ) : (
-                      <div className="mb-[5px] grid h-[82px] place-items-center bg-[#f8f5f2] text-[11px] text-[#77808d]">No image</div>
+                      <div className="mb-[5px] grid h-[110px] place-items-center bg-[#f8f5f2] text-[11px] text-[#77808d]">No image</div>
                     )}
                     <b className="block truncate text-[11px]">{name}</b>
                   </a>
@@ -504,26 +504,28 @@ export function PdpOwnerDesign({
               <p className="m-0 text-[11px]">Complete the routine</p>
             </div>
           </div>
-          <div className="grid grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {mayLike.slice(0, 4).map((r) => (
-              <article key={r.id} className="relative min-w-0 rounded-[8px] border border-[#e7e8eb] p-[9px]">
-                <a href={`/products/${r.slug}`} className="block">
+              <article key={r.id} className="group relative flex min-w-0 flex-col rounded-2xl border border-[#e7e8eb] bg-white p-3 transition-shadow hover:shadow-lg">
+                <a href={`/products/${r.slug}`} className="block" aria-label={r.name}>
                   {r.image ? (
-                    <img src={r.image} alt={r.name} className="h-[93px] w-full object-contain" loading="lazy" />
+                    <div className="flex h-40 items-center justify-center sm:h-44">
+                      <img src={r.image} alt={r.name} className="max-h-full max-w-full object-contain transition-transform duration-200 group-hover:scale-[1.04]" loading="lazy" />
+                    </div>
                   ) : (
-                    <div className="grid h-[93px] place-items-center bg-[#f8f5f2] text-[11px] text-[#77808d]">No image</div>
+                    <div className="flex h-40 items-center justify-center rounded-xl bg-[#f8f5f2] text-[11px] text-[#77808d] sm:h-44">No image</div>
                   )}
-                  <b className="mt-[3px] block truncate text-[11px]">{cleanProductName(r.name)}</b>
-                  {displayBrand(r.brand) && <small className="text-[11px] text-[#647084]">{r.brand}</small>}
+                  <b className="mt-2 line-clamp-2 min-h-[2.5em] text-[13.5px] font-semibold leading-snug">{cleanProductName(r.name)}</b>
+                  {displayBrand(r.brand) && <small className="mt-0.5 block text-[11px] text-[#647084]">{r.brand}</small>}
                 </a>
-                <div className="mt-1">
-                  <span className="text-[13px] font-bold" style={{ color: RED }}>
+                <div className="mt-1.5 flex flex-1 items-end">
+                  <span className="text-[15px] font-bold" style={{ color: RED }}>
                     {r.priceCents != null ? `$${(r.priceCents / 100).toFixed(2)}` : ""}
                   </span>
                 </div>
                 <a
                   href={`/products/${r.slug}`}
-                  className="mt-[5px] block w-full rounded-[7px] bg-[#080f13] p-[7px] text-center text-[11px] font-extrabold text-white"
+                  className="mt-2 block w-full rounded-full bg-[#080f13] py-2.5 text-center text-[11px] font-extrabold text-white transition-colors hover:bg-black"
                 >
                   View Product
                 </a>
@@ -601,24 +603,28 @@ export function PdpOwnerDesign({
           <div className="mx-auto max-w-[1600px] px-[24px] py-4">
             <h2 className="text-[16px] font-black">Customers Also Bought</h2>
             <p className="mb-3 text-[11px] text-[#536174]">Popular picks purchased alongside this item</p>
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {alsoBought.slice(0, 4).map((p) => (
-                <article key={p.id} className="rounded-[8px] border border-[#e7e8eb] bg-white p-2">
-                  <a href={`/products/${p.slug}`} className="block">
+                <article key={p.id} className="group flex flex-col rounded-2xl border border-[#e7e8eb] bg-white p-3 transition-shadow hover:shadow-lg">
+                  <a href={`/products/${p.slug}`} className="block" aria-label={p.name}>
                     {p.image ? (
-                      <img src={p.image} alt={p.name} className="h-[72px] w-full rounded-[6px] object-cover" loading="lazy" />
+                      <div className="flex h-40 items-center justify-center sm:h-48">
+                        <img src={p.image} alt={p.name} className="max-h-full max-w-full object-contain transition-transform duration-200 group-hover:scale-[1.04]" loading="lazy" />
+                      </div>
                     ) : (
-                      <div className="grid h-[72px] place-items-center rounded-[6px] bg-[#f8f5f2] text-[10px] text-[#77808d]">No image</div>
+                      <div className="flex h-40 items-center justify-center rounded-xl bg-[#f8f5f2] text-[11px] text-[#77808d] sm:h-48">No image</div>
                     )}
-                    <b className="mt-2 block truncate text-[12px]">{cleanProductName(p.name)}</b>
-                    {p.brand && <small className="text-[10px] text-[#647084]">{p.brand}</small>}
+                    <b className="mt-2 line-clamp-2 min-h-[2.5em] text-[13.5px] font-semibold leading-snug">{cleanProductName(p.name)}</b>
+                    {displayBrand(p.brand) && <small className="mt-0.5 block text-[11px] text-[#647084]">{displayBrand(p.brand)}</small>}
                   </a>
-                  <div className="mt-1 text-[13px] font-bold" style={{ color: RED }}>
-                    {p.priceCents != null ? `$${(p.priceCents / 100).toFixed(2)}` : ""}
+                  <div className="mt-1.5 flex flex-1 items-end">
+                    <span className="text-[15px] font-bold" style={{ color: RED }}>
+                      {p.priceCents != null ? `$${(p.priceCents / 100).toFixed(2)}` : ""}
+                    </span>
                   </div>
                   <a
                     href={`/products/${p.slug}`}
-                    className="mt-2 block w-full rounded-[6px] bg-[#080f13] py-[6px] text-center text-[10px] font-extrabold text-white"
+                    className="mt-2 block w-full rounded-full bg-[#080f13] py-2.5 text-center text-[11px] font-extrabold text-white transition-colors hover:bg-black"
                   >
                     View Product
                   </a>
@@ -639,24 +645,28 @@ export function PdpOwnerDesign({
                 <p className="m-0 text-[11px] text-[#536174]">Discover more favorites</p>
               </div>
             </div>
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {mayLike.slice(0, 4).map((p) => (
-                <article key={p.id} className="rounded-[8px] border border-[#e7e8eb] bg-white p-2">
-                  <a href={`/products/${p.slug}`} className="block">
+                <article key={p.id} className="group flex flex-col rounded-2xl border border-[#e7e8eb] bg-white p-3 transition-shadow hover:shadow-lg">
+                  <a href={`/products/${p.slug}`} className="block" aria-label={p.name}>
                     {p.image ? (
-                      <img src={p.image} alt={p.name} className="h-[72px] w-full rounded-[6px] object-cover" loading="lazy" />
+                      <div className="flex h-40 items-center justify-center sm:h-48">
+                        <img src={p.image} alt={p.name} className="max-h-full max-w-full object-contain transition-transform duration-200 group-hover:scale-[1.04]" loading="lazy" />
+                      </div>
                     ) : (
-                      <div className="grid h-[72px] place-items-center rounded-[6px] bg-[#f8f5f2] text-[10px] text-[#77808d]">No image</div>
+                      <div className="flex h-40 items-center justify-center rounded-xl bg-[#f8f5f2] text-[11px] text-[#77808d] sm:h-48">No image</div>
                     )}
-                    <b className="mt-2 block truncate text-[12px]">{cleanProductName(p.name)}</b>
-                    {p.brand && <small className="text-[10px] text-[#647084]">{p.brand}</small>}
+                    <b className="mt-2 line-clamp-2 min-h-[2.5em] text-[13.5px] font-semibold leading-snug">{cleanProductName(p.name)}</b>
+                    {displayBrand(p.brand) && <small className="mt-0.5 block text-[11px] text-[#647084]">{displayBrand(p.brand)}</small>}
                   </a>
-                  <div className="mt-1 text-[13px] font-bold" style={{ color: RED }}>
-                    {p.priceCents != null ? `$${(p.priceCents / 100).toFixed(2)}` : ""}
+                  <div className="mt-1.5 flex flex-1 items-end">
+                    <span className="text-[15px] font-bold" style={{ color: RED }}>
+                      {p.priceCents != null ? `$${(p.priceCents / 100).toFixed(2)}` : ""}
+                    </span>
                   </div>
                   <a
                     href={`/products/${p.slug}`}
-                    className="mt-2 block w-full rounded-[6px] bg-[#080f13] py-[6px] text-center text-[10px] font-extrabold text-white"
+                    className="mt-2 block w-full rounded-full bg-[#080f13] py-2.5 text-center text-[11px] font-extrabold text-white transition-colors hover:bg-black"
                   >
                     View Product
                   </a>

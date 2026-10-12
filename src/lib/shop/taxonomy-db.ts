@@ -768,6 +768,62 @@ async function getNodeIndex(): Promise<NodeIndex> {
   return nodeIndexCache
 }
 
+/**
+ * Hover-panel circles for an overhead orbit category circle.
+ *
+ * The live taxonomy keeps PARALLEL depth-2 seeds per animal: simple
+ * `department` nodes ("food", "toys") AND legacy-shaped `category` nodes
+ * ("dog-food", "dog-treats") whose published L3 children (Dry Dog Food,
+ * Wet Dog Food, Dog Food Toppers…) are what the nav links target. The tree
+ * builder surfaces only the department seeds, so slug-matching a legacy
+ * slug needs a BFS over the raw node index.
+ *
+ * Walks `segments` (e.g. ["dog","dog-food"] or ["dog","dog-food","dry-dog-
+ * food-kibble"]) from the animal root through the raw published node graph
+ * and returns the FINAL node's published children, ready to link as
+ * /shop/{…path}/{childSlug} (routes resolve via the taxonomy BFS resolver).
+ * Empty when the node doesn't exist or has no children.
+ */
+export async function taxonomyChildrenOfPath(
+  segments: string[],
+): Promise<{ name: string; slug: string; heroImageUrl: string | null }[]> {
+  if (segments.length === 0) return []
+  const canonicalAnimal = ANIMAL_ALIASES[segments[0]] || segments[0]
+  const nodes = await getNodeIndex()
+  let parentId: string | null = null
+  for (const n of nodes.byId.values()) {
+    if (n.slug === canonicalAnimal && n.parentId === null) {
+      parentId = n.id
+      break
+    }
+  }
+  if (!parentId) return []
+  for (let i = 1; i < segments.length; i++) {
+    const seen = new Set<string>([parentId])
+    const stack = [...(nodes.childrenMap.get(parentId) ?? [])]
+    let found: string | null = null
+    while (stack.length > 0) {
+      const cur = stack.shift()!
+      if (seen.has(cur)) continue
+      seen.add(cur)
+      const rec = nodes.byId.get(cur)
+      if (!rec) continue
+      if (rec.slug === segments[i]) {
+        found = rec.id
+        break
+      }
+      for (const c of nodes.childrenMap.get(cur) ?? []) stack.push(c)
+    }
+    if (!found) return []
+    parentId = found
+  }
+  return (nodes.childrenMap.get(parentId) ?? [])
+    .map((id) => nodes.byId.get(id))
+    .filter((n): n is NonNullable<typeof n> => !!n)
+    .slice(0, 14)
+    .map((n) => ({ name: n.name, slug: n.slug, heroImageUrl: n.heroImageUrl }))
+}
+
 // ----------------------------- Products ------------------------------------
 
 export type TaxProduct = {

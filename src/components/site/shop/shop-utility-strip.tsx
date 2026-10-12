@@ -58,7 +58,7 @@ export function ShopUtilityStrip() {
 
   return (
     <div className="border-b border-neutral-200 bg-[#F4F6FA]">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2 text-[12.5px] text-[#002B5C] lg:px-12">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2 text-[12.5px] text-[#0A0A0A] lg:px-12">
         <div className="flex items-center gap-2">
           <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
           {editing ? (
@@ -73,7 +73,7 @@ export function ShopUtilityStrip() {
                 aria-label="Delivery zip code"
                 className="h-8 w-24 border border-neutral-300 bg-white px-2 text-[13px]"
               />
-              <button className="h-8 bg-[#002B5C] px-3 text-[11px] font-bold uppercase tracking-wider text-white">Save</button>
+              <button className="h-8 bg-[#0A0A0A] px-3 text-[11px] font-bold uppercase tracking-wider text-white">Save</button>
               <button type="button" onClick={() => setEditing(false)} className="text-[12px] underline">Cancel</button>
               {err && <span className="text-red-700">{err}</span>}
             </form>

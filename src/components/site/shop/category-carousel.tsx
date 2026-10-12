@@ -141,7 +141,7 @@ export function CategoryCarousel({
                       className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-105"
                     />
                   ) : (
-                    <div className="flex h-full items-center justify-center bg-[#F4F6FA] text-[#002B5C]/35">
+                    <div className="flex h-full items-center justify-center bg-[#F4F6FA] text-[#0A0A0A]/35">
                       <PawPrint className="h-12 w-12" strokeWidth={1.2} aria-hidden="true" />
                     </div>
                   )}

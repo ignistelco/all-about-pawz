@@ -151,7 +151,7 @@ export function ShopSidebar({ data, onClose }: { data: SidebarData; onClose?: ()
             <button
               type="button"
               onClick={clearAll}
-              className="text-[15px] font-semibold text-[#002B5C] underline decoration-[#F2C500] decoration-2 underline-offset-4"
+              className="text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4"
             >
               Clear all ({appliedCount})
             </button>
@@ -264,7 +264,7 @@ export function ShopSidebar({ data, onClose }: { data: SidebarData; onClose?: ()
                                 key={i}
                                 className={`h-[14px] w-[14px] ${
                                   i < Number.parseInt(r.value, 10)
-                                    ? "fill-[#002B5C] text-[#002B5C]"
+                                    ? "fill-[#0A0A0A] text-[#0A0A0A]"
                                     : "fill-none text-ink-soft/40"
                                 }`}
                                 strokeWidth={1.5}
@@ -341,7 +341,7 @@ function CategoryLink({
       href={href}
       aria-current={active ? "page" : undefined}
       className={`block py-2 text-[15px] leading-snug ${indent ? "pl-4" : ""} ${linkUnderline} ${
-        active ? "font-semibold text-[#002B5C]" : "text-ink"
+        active ? "font-semibold text-[#0A0A0A]" : "text-ink"
       }`}
     >
       {children}
@@ -442,7 +442,7 @@ function PriceInput({
         }}
         placeholder={placeholder}
         aria-label={`${label} price in dollars`}
-        className="w-full border border-neutral-300 bg-white py-2 pl-6 pr-2 text-[15px] text-ink placeholder:text-neutral-400 focus:border-[#002B5C] focus:outline-none"
+        className="w-full border border-neutral-300 bg-white py-2 pl-6 pr-2 text-[15px] text-ink placeholder:text-neutral-400 focus:border-[#0A0A0A] focus:outline-none"
       />
     </label>
   )
@@ -468,7 +468,7 @@ function CheckRow({
           checked={checked}
           onChange={() => onToggle()}
           name={name}
-          className="peer h-[18px] w-[18px] cursor-pointer appearance-none border border-neutral-400 bg-white checked:border-[#002B5C] checked:bg-[#002B5C] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C500]"
+          className="peer h-[18px] w-[18px] cursor-pointer appearance-none border border-neutral-400 bg-white checked:border-[#0A0A0A] checked:bg-[#0A0A0A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C500]"
         />
         <svg
           viewBox="0 0 12 12"
@@ -561,7 +561,7 @@ function FacetCheckList({
             }
             placeholder={`Search ${section.label.toLowerCase()}…`}
             aria-label={`Search ${section.label}`}
-            className="w-full border border-neutral-300 bg-white py-2 pl-9 pr-2 text-[15px] text-ink placeholder:text-neutral-400 focus:border-[#002B5C] focus:outline-none"
+            className="w-full border border-neutral-300 bg-white py-2 pl-9 pr-2 text-[15px] text-ink placeholder:text-neutral-400 focus:border-[#0A0A0A] focus:outline-none"
           />
         </div>
       )}
@@ -595,7 +595,7 @@ function FacetCheckList({
               onClick={() =>
                 setExpandedSections((s) => ({ ...s, [key]: !expanded }))
               }
-              className="flex w-full items-center justify-center gap-1 py-2 text-[15px] font-semibold text-[#002B5C] underline decoration-[#F2C500] decoration-2 underline-offset-4"
+              className="flex w-full items-center justify-center gap-1 py-2 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4"
               aria-expanded={expanded}
               aria-label={`${expanded ? "Show less" : "Show all"} ${section.label}`}
             >

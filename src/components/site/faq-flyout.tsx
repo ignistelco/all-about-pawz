@@ -114,7 +114,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
               aria-expanded={view === item.key}
               className={`flex w-full items-center justify-between gap-2 py-2.5 text-left text-[16px] leading-snug underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline ${
                 view === item.key
-                  ? "font-semibold text-[#002B5C] underline"
+                  ? "font-semibold text-[#0A0A0A] underline"
                   : "text-neutral-900"
               }`}
             >
@@ -141,10 +141,10 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
           <div className="flex-1 px-3 py-5 sm:px-5 sm:py-6 lg:px-7">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-4">
               <div>
-                <h2 className="font-display text-[26px] font-bold leading-tight text-[#002B5C]">Classroom</h2>
+                <h2 className="font-display text-[26px] font-bold leading-tight text-[#0A0A0A]">Classroom</h2>
                 <p className="mt-1 text-[15px] text-neutral-700">The Learning Academy — career programs and courses for the animal-care professionals of tomorrow.</p>
               </div>
-              <Link href="/learn" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#002B5C] underline decoration-[#F2C500] decoration-2 underline-offset-4">
+              <Link href="/learn" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4">
                 Visit the academy
               </Link>
             </div>
@@ -155,7 +155,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                 return (
                   <article key={card.name} className="min-w-0 border border-neutral-200 bg-white">
                     <Link href={card.href} onClick={onClose} className="relative block aspect-[16/9] overflow-hidden bg-cream-deep/40">
-                      <Icon className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-[#002B5C]/50" strokeWidth={1.1} aria-hidden="true" />
+                      <Icon className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-[#0A0A0A]/50" strokeWidth={1.1} aria-hidden="true" />
                     </Link>
                     <Link href={card.href} onClick={onClose} className="flex min-h-12 items-center px-3 pt-1 text-[16px] font-semibold leading-snug text-neutral-900 underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline">
                       {card.name}
@@ -172,10 +172,10 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
           <div className="flex-1 px-3 py-5 sm:px-5 sm:py-6 lg:px-7">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-4">
               <div>
-                <h2 className="font-display text-[26px] font-bold leading-tight text-[#002B5C]">Guides &amp; Articles</h2>
+                <h2 className="font-display text-[26px] font-bold leading-tight text-[#0A0A0A]">Guides &amp; Articles</h2>
                 <p className="mt-1 text-[15px] text-neutral-700">The full SEO page library — care guides, breed grooming, buying advice, and category hubs, written for Mid-South pet parents.</p>
               </div>
-              <Link href="/guides" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#002B5C] underline decoration-[#F2C500] decoration-2 underline-offset-4">
+              <Link href="/guides" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4">
                 Browse the library
               </Link>
             </div>
@@ -186,7 +186,7 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
                 return (
                   <article key={card.name} className="min-w-0 border border-neutral-200 bg-white">
                     <Link href={card.href} onClick={onClose} className="relative block aspect-[16/9] overflow-hidden bg-cream-deep/40">
-                      <Icon className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-[#002B5C]/50" strokeWidth={1.1} aria-hidden="true" />
+                      <Icon className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-[#0A0A0A]/50" strokeWidth={1.1} aria-hidden="true" />
                     </Link>
                     <Link href={card.href} onClick={onClose} className="flex min-h-12 items-center px-3 pt-1 text-[16px] font-semibold leading-snug text-neutral-900 underline-offset-4 decoration-[#F2C500] decoration-2 hover:underline">
                       {card.name}
@@ -203,10 +203,10 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
           <div className="flex-1 px-3 py-5 sm:px-5 sm:py-6 lg:px-7">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-4">
               <div>
-                <h2 className="font-display text-[26px] font-bold leading-tight text-[#002B5C]">FAQs &amp; Legal</h2>
+                <h2 className="font-display text-[26px] font-bold leading-tight text-[#0A0A0A]">FAQs &amp; Legal</h2>
                 <p className="mt-1 text-[15px] text-neutral-700">Answers to the questions pet parents ask most, plus the policies that keep every pup safe.</p>
               </div>
-              <Link href="/faq" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#002B5C] underline decoration-[#F2C500] decoration-2 underline-offset-4">
+              <Link href="/faq" onClick={onClose} className="shrink-0 text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4">
                 All FAQs
               </Link>
             </div>
@@ -216,24 +216,24 @@ export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; 
               <div className="flex flex-col gap-4">
                 <article className="flex flex-col border border-neutral-200 bg-white">
                   <Link href="/faq" onClick={onClose} className="relative block aspect-[16/9] overflow-hidden bg-cream-deep/40">
-                    <HelpCircle className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-[#002B5C]/50" strokeWidth={1.1} aria-hidden="true" />
+                    <HelpCircle className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-[#0A0A0A]/50" strokeWidth={1.1} aria-hidden="true" />
                   </Link>
                   <div className="px-4 py-4">
                     <h3 className="text-[16px] font-semibold leading-snug text-neutral-900">Frequently Asked Questions</h3>
                     <p className="mt-1 text-[14px] leading-relaxed text-neutral-700">Appointments, vaccinations, matted coats, and everything else pet parents ask before their first visit.</p>
-                    <Link href="/faq" onClick={onClose} className="mt-3 inline-block text-[15px] font-semibold text-[#002B5C] underline decoration-[#F2C500] decoration-2 underline-offset-4">
+                    <Link href="/faq" onClick={onClose} className="mt-3 inline-block text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4">
                       Open the FAQ
                     </Link>
                   </div>
                 </article>
                 <article className="flex flex-col border border-neutral-200 bg-white">
                   <Link href="/contact" onClick={onClose} className="relative block aspect-[16/9] overflow-hidden bg-cream-deep/40">
-                    <LifeBuoy className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-[#002B5C]/50" strokeWidth={1.1} aria-hidden="true" />
+                    <LifeBuoy className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-[#0A0A0A]/50" strokeWidth={1.1} aria-hidden="true" />
                   </Link>
                   <div className="px-4 py-4">
                     <h3 className="text-[16px] font-semibold leading-snug text-neutral-900">Still need help?</h3>
                     <p className="mt-1 text-[14px] leading-relaxed text-neutral-700">Reach the salon directly — we answer fast during business hours.</p>
-                    <Link href="/contact" onClick={onClose} className="mt-3 inline-block text-[15px] font-semibold text-[#002B5C] underline decoration-[#F2C500] decoration-2 underline-offset-4">
+                    <Link href="/contact" onClick={onClose} className="mt-3 inline-block text-[15px] font-semibold text-[#0A0A0A] underline decoration-[#F2C500] decoration-2 underline-offset-4">
                       Contact us
                     </Link>
                   </div>

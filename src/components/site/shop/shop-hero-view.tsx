@@ -71,11 +71,11 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
   return (
     <section className="px-4 pb-6 pt-4 lg:px-12" aria-label={label}>
       <div className="mx-auto grid max-w-7xl gap-3 lg:grid-cols-[2fr_1fr]">
-        <div className="relative overflow-hidden rounded-xl bg-[#002B5C]" aria-roledescription="carousel" aria-label={label}>
+        <div className="relative overflow-hidden rounded-xl bg-[#0A0A0A]" aria-roledescription="carousel" aria-label={label}>
           <div className="flex transition-transform duration-500 ease-out" style={{ transform: `translateX(-${cur * 100}%)` }}>
             {all.map((s, idx) => (
               <div key={s.key} className="grid min-w-full grid-cols-1 sm:min-h-[340px] sm:grid-cols-[1fr_1fr]" aria-hidden={idx !== cur}>
-                <div className={`relative h-[220px] sm:h-auto ${s.fit === "contain" ? "bg-white" : "bg-[#001F44]"}`}>
+                <div className={`relative h-[220px] sm:h-auto ${s.fit === "contain" ? "bg-white" : "bg-[#000000]"}`}>
                   <img
                     src={s.image}
                     alt={s.fit === "contain" ? s.title : ""}
@@ -102,7 +102,7 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
                     <Link
                       href={s.cta.href}
                       tabIndex={idx === cur ? 0 : -1}
-                      className="inline-flex min-h-11 items-center bg-[#F2C500] px-5 text-[12px] font-bold uppercase tracking-[0.1em] text-[#002B5C] transition-colors hover:bg-white"
+                      className="inline-flex min-h-11 items-center bg-[#F2C500] px-5 text-[12px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A] transition-colors hover:bg-white"
                     >
                       {s.cta.label}
                     </Link>
@@ -114,18 +114,18 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
           </div>
           {all.length > 1 && (
             <>
-              <button onClick={() => go(cur - 1)} aria-label="Previous slide" className="absolute left-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-[#002B5C] shadow hover:bg-white">
+              <button onClick={() => go(cur - 1)} aria-label="Previous slide" className="absolute left-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-[#0A0A0A] shadow hover:bg-white">
                 <ChevronLeft className="h-5 w-5" />
               </button>
-              <button onClick={() => go(cur + 1)} aria-label="Next slide" className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-[#002B5C] shadow hover:bg-white">
+              <button onClick={() => go(cur + 1)} aria-label="Next slide" className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-[#0A0A0A] shadow hover:bg-white">
                 <ChevronRight className="h-5 w-5" />
               </button>
               <div className="absolute bottom-3 right-4 flex items-center gap-2 rounded-full bg-white/90 px-2.5 py-1.5">
-                <button onClick={() => setPaused((p) => !p)} aria-label={paused ? "Play slides" : "Pause slides"} className="text-[#002B5C]">
+                <button onClick={() => setPaused((p) => !p)} aria-label={paused ? "Play slides" : "Pause slides"} className="text-[#0A0A0A]">
                   {paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
                 </button>
                 {all.map((s, d) => (
-                  <button key={s.key} onClick={() => setI(d)} aria-label={`Slide ${d + 1}`} className={`h-2 w-2 rounded-full ${d === cur ? "bg-[#002B5C]" : "bg-[#002B5C]/25"}`} />
+                  <button key={s.key} onClick={() => setI(d)} aria-label={`Slide ${d + 1}`} className={`h-2 w-2 rounded-full ${d === cur ? "bg-[#0A0A0A]" : "bg-[#0A0A0A]/25"}`} />
                 ))}
               </div>
             </>
@@ -134,14 +134,14 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 lg:grid-rows-2">
           {tiles.slice(0, 2).map((t) => (
-            <Link key={t.key} href={t.href} className="group grid min-h-[150px] grid-cols-[42%_1fr] overflow-hidden rounded-xl bg-[#002B5C] text-white">
+            <Link key={t.key} href={t.href} className="group grid min-h-[150px] grid-cols-[42%_1fr] overflow-hidden rounded-xl bg-[#0A0A0A] text-white">
               <div className="relative">
                 <img src={t.image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]" />
               </div>
               <div className="flex flex-col justify-center gap-1.5 px-5 py-4">
                 <h3 className="font-display text-[19px] font-bold leading-tight">{t.title}</h3>
                 <p className="text-[12.5px] leading-snug text-white/80">{t.body}</p>
-                <span className="mt-1 inline-flex w-fit items-center rounded-full border border-white/70 px-4 py-1.5 text-[12px] font-bold group-hover:bg-white group-hover:text-[#002B5C]">{t.cta}</span>
+                <span className="mt-1 inline-flex w-fit items-center rounded-full border border-white/70 px-4 py-1.5 text-[12px] font-bold group-hover:bg-white group-hover:text-[#0A0A0A]">{t.cta}</span>
               </div>
             </Link>
           ))}

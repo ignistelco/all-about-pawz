@@ -68,7 +68,7 @@ export function PlpToolbar({
           <SlidersHorizontal className="h-4 w-4" strokeWidth={2} />
           FILTERS
           {appliedCount > 0 && (
-            <span className="flex h-[20px] min-w-[20px] items-center justify-center bg-[#002B5C] px-1 text-[12px] font-bold leading-none text-white">
+            <span className="flex h-[20px] min-w-[20px] items-center justify-center bg-[#0A0A0A] px-1 text-[12px] font-bold leading-none text-white">
               {appliedCount}
             </span>
           )}
@@ -88,7 +88,7 @@ export function PlpToolbar({
             id="plp-sort"
             value={sort}
             onChange={(e) => setSort(e.target.value)}
-            className="min-h-[44px] cursor-pointer border border-ink/15 bg-white px-3 py-2 text-[15px] font-semibold text-ink focus:border-[#002B5C] focus:outline-none"
+            className="min-h-[44px] cursor-pointer border border-ink/15 bg-white px-3 py-2 text-[15px] font-semibold text-ink focus:border-[#0A0A0A] focus:outline-none"
           >
             {SORT_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>

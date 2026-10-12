@@ -20,7 +20,7 @@ export function PdpTabs({ tabs }: { tabs: PdpTab[] }) {
               aria-controls={`pdp-panel-${t.id}`}
               onClick={() => setActive(t.id)}
               className={`-mb-px whitespace-nowrap border-b-[3px] px-5 py-3 text-[13px] font-bold uppercase tracking-[0.1em] transition-colors ${
-                active === t.id ? "border-[#002B5C] text-[#002B5C]" : "border-transparent text-neutral-500 hover:text-neutral-900"
+                active === t.id ? "border-[#0A0A0A] text-[#0A0A0A]" : "border-transparent text-neutral-500 hover:text-neutral-900"
               }`}
             >
               {t.label}

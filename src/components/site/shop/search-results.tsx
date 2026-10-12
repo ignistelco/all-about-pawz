@@ -52,7 +52,7 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
           <ChevronRight className="h-3 w-3 text-black/40" aria-hidden="true" />
           <span className="text-ink">Search{q ? `: “${q}”` : ""}</span>
         </nav>
-        <h1 className="font-display text-[26px] font-bold text-[#002B5C] lg:text-[32px]">
+        <h1 className="font-display text-[26px] font-bold text-[#0A0A0A] lg:text-[32px]">
           {res.total > 0 ? (res.total >= 240 ? `Results for “${q}”` : `${res.total} result${res.total === 1 ? "" : "s"} for “${q}”`) : `Search results for “${q}”`}
         </h1>
 
@@ -62,18 +62,18 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
               <input type="hidden" name="q" value={q} />
               {sort && <input type="hidden" name="sort" value={sort} />}
               {brands[0] && <input type="hidden" name="brand" value={brands[0]} />}
-              <p className="font-bold uppercase tracking-[0.1em] text-[#002B5C]">Price</p>
+              <p className="font-bold uppercase tracking-[0.1em] text-[#0A0A0A]">Price</p>
               <div className="flex items-center gap-2">
                 <input name="min" type="number" min={0} defaultValue={minP} placeholder="Min" className="w-full border border-neutral-300 px-2 py-2" />
                 <span>–</span>
                 <input name="max" type="number" min={0} defaultValue={maxP} placeholder="Max" className="w-full border border-neutral-300 px-2 py-2" />
               </div>
-              <button className="w-full bg-[#002B5C] px-3 py-2 text-[12px] font-bold uppercase tracking-[0.1em] text-white">Apply</button>
+              <button className="w-full bg-[#0A0A0A] px-3 py-2 text-[12px] font-bold uppercase tracking-[0.1em] text-white">Apply</button>
             </form>
 
             {(res.brands.length > 0 || brands[0]) && (
               <div>
-                <p className="mb-2 font-bold uppercase tracking-[0.1em] text-[#002B5C]">Brand</p>
+                <p className="mb-2 font-bold uppercase tracking-[0.1em] text-[#0A0A0A]">Brand</p>
                 <ul className="space-y-1.5">
                   {brands[0] && (
                     <li>
@@ -86,7 +86,7 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
                     <li key={b.name}>
                       <Link
                         href={href({ brand: b.name, page: undefined })}
-                        className={`hover:underline ${brands[0] === b.name ? "font-bold text-[#002B5C]" : "text-neutral-800"}`}
+                        className={`hover:underline ${brands[0] === b.name ? "font-bold text-[#0A0A0A]" : "text-neutral-800"}`}
                       >
                         {b.name} <span className="text-neutral-500">({b.count})</span>
                       </Link>
@@ -97,7 +97,7 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
             )}
 
             <div>
-              <p className="mb-2 font-bold uppercase tracking-[0.1em] text-[#002B5C]">Sort</p>
+              <p className="mb-2 font-bold uppercase tracking-[0.1em] text-[#0A0A0A]">Sort</p>
               <ul className="space-y-1.5">
                 {[
                   ["", "Best match"],
@@ -105,7 +105,7 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
                   ["price-desc", `Price: high to low`],
                 ].map(([v, label]) => (
                   <li key={v}>
-                    <Link href={href({ sort: v || undefined, page: undefined })} className={`hover:underline ${sort === v ? "font-bold text-[#002B5C]" : "text-neutral-800"}`}>
+                    <Link href={href({ sort: v || undefined, page: undefined })} className={`hover:underline ${sort === v ? "font-bold text-[#0A0A0A]" : "text-neutral-800"}`}>
                       {label}
                     </Link>
                   </li>
@@ -118,7 +118,7 @@ export async function SearchResults({ searchParams }: { searchParams: SP }) {
             {res.items.length === 0 ? (
               <div className="border border-neutral-200 bg-neutral-50 px-6 py-12 text-center">
                 <Search className="mx-auto h-8 w-8 text-neutral-400" aria-hidden="true" />
-                <p className="mt-3 text-[18px] font-bold text-[#002B5C]">No matches{filtered ? " with those filters" : ""}</p>
+                <p className="mt-3 text-[18px] font-bold text-[#0A0A0A]">No matches{filtered ? " with those filters" : ""}</p>
                 <p className="mt-1 text-[14px] text-neutral-600">
                   {filtered ? "Try removing a filter, or " : "Check the spelling, try a broader term, or "}
                   <Link href="/shop" className="font-semibold underline">browse all departments</Link>.

@@ -7,8 +7,6 @@ import { useCart } from "@/lib/wizard/cart-store"
 import { cleanText } from "@/lib/shop/clean-text"
 import { isSupplierName } from "@/lib/shop/supplier-blocklist"
 
-const NAVY = "#002B5C"
-
 // ---------------------------------------------------------------------------
 // ProductCard — the ONE global card component per enterprise-page-spec.md §6.
 // Used everywhere: PLP grid, sliders, compact rows.

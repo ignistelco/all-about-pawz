@@ -123,9 +123,9 @@ export function DeliveryEstimate({ slug }: { slug: string }) {
   return (
     <div className="mt-4 border border-neutral-200 bg-neutral-50 p-3.5 text-[13.5px] text-neutral-800">
       <p className="flex items-start gap-2">
-        <Truck size={17} className="mt-0.5 shrink-0 text-[#002B5C]" aria-hidden />
+        <Truck size={17} className="mt-0.5 shrink-0 text-[#0A0A0A]" aria-hidden />
         <span>
-          <span className="font-bold text-[#002B5C]">Get it by {range}</span>
+          <span className="font-bold text-[#0A0A0A]">Get it by {range}</span>
           {zip && !editing && (
             <>
               {" "}to {zip}{" "}
@@ -154,7 +154,7 @@ export function DeliveryEstimate({ slug }: { slug: string }) {
           Shipping (${(eta.shipping_cents / 100).toFixed(2)}) is included in the price.{eta.club_eligible && (
             <>
               {" "}
-              <a href="/free-shipping" className="font-bold text-[#002B5C] underline">Free Shipping Club members save it on this item →</a>
+              <a href="/free-shipping" className="font-bold text-[#0A0A0A] underline">Free Shipping Club members save it on this item →</a>
             </>
           )}
         </p>
@@ -179,7 +179,7 @@ export function DeliveryEstimate({ slug }: { slug: string }) {
             aria-label="Delivery zip code"
             className="w-24 border border-neutral-300 bg-white px-2 py-1.5"
           />
-          <button className="bg-[#002B5C] px-3 py-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-white">Update</button>
+          <button className="bg-[#0A0A0A] px-3 py-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-white">Update</button>
           <button type="button" onClick={useMyLocation} className="text-[12px] font-semibold underline">Use my location</button>
         </form>
       )}

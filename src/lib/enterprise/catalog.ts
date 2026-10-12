@@ -219,6 +219,14 @@ const GRID_ITEM_SQL = `
     UNION
     SELECT tn.id FROM taxonomy_nodes tn JOIN scope s ON tn.parent_id = s.id
   ),
+  -- Review aggregates pre-grouped ONCE (a per-row LATERAL re-scans
+  -- product_reviews for every catalog row and times out on big aisles).
+  review_agg AS (
+    SELECT rr."productId" AS pid, count(*)::int AS n, avg(rr.rating) AS avg
+      FROM product_reviews rr
+     WHERE rr.visible = true
+     GROUP BY rr."productId"
+  ),
   items AS (
     SELECT
       ci.id,
@@ -250,11 +258,7 @@ const GRID_ITEM_SQL = `
     LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
       AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
       AND (cp.valid_to IS NULL OR cp.valid_to >= now())
-    LEFT JOIN LATERAL (
-      SELECT count(*)::int AS n, avg(rr.rating) AS avg
-        FROM product_reviews rr
-       WHERE rr."productId" = ci.id::text AND rr.visible = true
-    ) review ON true
+    LEFT JOIN review_agg review ON review.pid = ci.id::text
     WHERE ci.tenant_id = $2::uuid
       AND ci.active = true
       AND ci.sellable = true
@@ -432,11 +436,12 @@ export async function searchEnterpriseProducts(opts: {
          LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
            AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
            AND (cp.valid_to IS NULL OR cp.valid_to >= now())
-         LEFT JOIN LATERAL (
-           SELECT count(*)::int AS n, avg(rr.rating) AS avg
+         LEFT JOIN (
+           SELECT rr."productId" AS pid, count(*)::int AS n, avg(rr.rating) AS avg
              FROM product_reviews rr
-            WHERE rr."productId" = ci.id::text AND rr.visible = true
-         ) review ON true
+            WHERE rr.visible = true
+            GROUP BY rr."productId"
+         ) review ON review.pid = ci.id::text
         WHERE ci.id = ANY($1::uuid[]) AND COALESCE(ci.metadata->>'slug','') <> ''
           AND COALESCE(cp.price, es.unit_price) > 0`,
       [ids],

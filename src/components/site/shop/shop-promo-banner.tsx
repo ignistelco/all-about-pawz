@@ -41,8 +41,8 @@ export function ShopPromoBanner({
 
   return (
     <section className="px-6 pb-7 lg:px-12">
-      <div className="mx-auto grid max-w-7xl overflow-hidden border border-[#002B5C]/15 bg-[#002B5C] text-white md:grid-cols-5">
-        <div className={`relative flex aspect-[16/9] items-center justify-center overflow-hidden md:col-span-2 md:aspect-auto md:min-h-[220px] ${image ? "bg-neutral-100" : "bg-[#001F44]"}`}>
+      <div className="mx-auto grid max-w-7xl overflow-hidden border border-[#0A0A0A]/15 bg-[#0A0A0A] text-white md:grid-cols-5">
+        <div className={`relative flex aspect-[16/9] items-center justify-center overflow-hidden md:col-span-2 md:aspect-auto md:min-h-[220px] ${image ? "bg-neutral-100" : "bg-[#000000]"}`}>
           {image ? (
             <img src={image} alt={imageAlt} className="absolute inset-0 h-full w-full object-cover" />
           ) : (
@@ -55,7 +55,7 @@ export function ShopPromoBanner({
           {offer.description && <p className="max-w-xl text-[12px] leading-relaxed text-white/80">{offer.description}</p>}
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-3">
             <code className="border border-white/35 bg-white/10 px-3 py-1.5 text-[11px] font-bold tracking-[0.12em]">{offer.code}</code>
-            <Link href={href} className="inline-flex min-h-10 items-center gap-2 bg-[#F2C500] px-4 text-[10px] font-bold uppercase tracking-[0.1em] text-[#002B5C] transition-colors hover:bg-white">
+            <Link href={href} className="inline-flex min-h-10 items-center gap-2 bg-[#F2C500] px-4 text-[10px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A] transition-colors hover:bg-white">
               {offer.ctaLabel || "Shop offer"}
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>

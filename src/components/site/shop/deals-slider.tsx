@@ -29,7 +29,7 @@ export function DealsSlider({ slides, heading }: { slides: DealSlide[]; heading:
   return (
     <section className="px-6 pb-7 lg:px-12" aria-roledescription="carousel" aria-label={heading}>
       <div
-        className="relative mx-auto max-w-7xl overflow-hidden border border-[#002B5C]/15 bg-white"
+        className="relative mx-auto max-w-7xl overflow-hidden border border-[#0A0A0A]/15 bg-white"
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
       >
@@ -47,7 +47,7 @@ export function DealsSlider({ slides, heading }: { slides: DealSlide[]; heading:
                 <div className="relative aspect-[16/10] bg-neutral-100 sm:aspect-auto sm:min-h-[280px]">
                   <img src={s.image} alt={s.name} loading={idx === 0 ? "eager" : "lazy"} className="absolute inset-0 h-full w-full object-cover" />
                 </div>
-                <div className="flex flex-col justify-center gap-2 bg-[#002B5C] px-6 py-6 text-white sm:px-9">
+                <div className="flex flex-col justify-center gap-2 bg-[#0A0A0A] px-6 py-6 text-white sm:px-9">
                   <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#F2C500]">{pct ? `${pct}% off` : "Featured"}</p>
                   {s.brand && <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-white/70">{s.brand}</p>}
                   <h2 className="line-clamp-3 font-display text-[22px] font-bold leading-tight sm:text-[28px]">{s.name}</h2>
@@ -55,7 +55,7 @@ export function DealsSlider({ slides, heading }: { slides: DealSlide[]; heading:
                     <span className="text-[30px] font-bold">{usd(s.priceCents)}</span>
                     {pct && s.compareAtCents && <span className="text-[16px] text-white/60 line-through">{usd(s.compareAtCents)}</span>}
                   </p>
-                  <span className="mt-2 inline-flex min-h-11 w-fit items-center bg-[#F2C500] px-5 text-[12px] font-bold uppercase tracking-[0.1em] text-[#002B5C]">Shop now</span>
+                  <span className="mt-2 inline-flex min-h-11 w-fit items-center bg-[#F2C500] px-5 text-[12px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A]">Shop now</span>
                 </div>
               </Link>
             )
@@ -63,10 +63,10 @@ export function DealsSlider({ slides, heading }: { slides: DealSlide[]; heading:
         </div>
         {slides.length > 1 && (
           <>
-            <button onClick={() => go(i - 1)} aria-label="Previous slide" className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center border border-neutral-300 bg-white/95 text-[#002B5C] hover:bg-white">
+            <button onClick={() => go(i - 1)} aria-label="Previous slide" className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center border border-neutral-300 bg-white/95 text-[#0A0A0A] hover:bg-white">
               <ChevronLeft className="h-5 w-5" />
             </button>
-            <button onClick={() => go(i + 1)} aria-label="Next slide" className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center border border-neutral-300 bg-white/95 text-[#002B5C] hover:bg-white">
+            <button onClick={() => go(i + 1)} aria-label="Next slide" className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center border border-neutral-300 bg-white/95 text-[#0A0A0A] hover:bg-white">
               <ChevronRight className="h-5 w-5" />
             </button>
             <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-2">

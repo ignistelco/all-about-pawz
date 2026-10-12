@@ -10,6 +10,7 @@ import { CategoryOrbit } from "./category-orbit"
 import { ShopHero } from "./shop-hero"
 import { findSeoCopy } from "@/lib/shop/seo-copy"
 import { categoryPhotos } from "@/lib/shop/category-media"
+import { taxonomyChildrenOfPath } from "@/lib/shop/taxonomy-db"
 
 // ---------------------------------------------------------------------------
 // Taxonomy page templates — Petco-style. NO narrative. NO sidebar on
@@ -85,8 +86,8 @@ function PageHeading({ eyebrow, title, description }: { eyebrow: string; title: 
   return (
     <section className="px-6 pb-5 pt-5 lg:px-12">
       <div className="mx-auto max-w-7xl">
-        <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[#002B5C]/70">{eyebrow}</p>
-        <h1 className="mt-1.5 font-display text-[32px] font-bold leading-tight text-[#002B5C] sm:text-[42px]">{title}</h1>
+        <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[#0A0A0A]/70">{eyebrow}</p>
+        <h1 className="mt-1.5 font-display text-[32px] font-bold leading-tight text-[#0A0A0A] sm:text-[42px]">{title}</h1>
         <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-neutral-700 lg:text-[16px]">{description}</p>
       </div>
     </section>
@@ -111,16 +112,16 @@ function TaxonomyHero({
   return (
     <section className="px-6 pb-7 pt-5 lg:px-12">
       <div className="mx-auto max-w-7xl">
-        <div className="grid overflow-hidden border border-[#002B5C]/15 bg-white lg:grid-cols-[1fr_1.05fr]">
+        <div className="grid overflow-hidden border border-[#0A0A0A]/15 bg-white lg:grid-cols-[1fr_1.05fr]">
           <div className="flex flex-col justify-center px-6 py-7 sm:px-9 lg:py-9">
-            <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[#002B5C]/70">{eyebrow}</p>
-            <h1 className="mt-2 font-display text-[34px] font-bold leading-tight text-[#002B5C] sm:text-[44px]">{title}</h1>
+            <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[#0A0A0A]/70">{eyebrow}</p>
+            <h1 className="mt-2 font-display text-[34px] font-bold leading-tight text-[#0A0A0A] sm:text-[44px]">{title}</h1>
             <p className="mt-3 max-w-lg text-[16px] leading-relaxed text-neutral-700">{description}</p>
-            <Link href="#shop-category-carousel" className="mt-5 inline-flex min-h-12 w-fit items-center gap-2 bg-[#002B5C] px-5 text-[14px] font-bold uppercase tracking-[0.08em] text-white transition-colors hover:bg-[#F2C500] hover:text-[#002B5C]">
+            <Link href="#shop-category-carousel" className="mt-5 inline-flex min-h-12 w-fit items-center gap-2 bg-[#0A0A0A] px-5 text-[14px] font-bold uppercase tracking-[0.08em] text-white transition-colors hover:bg-[#F2C500] hover:text-[#0A0A0A]">
               Browse categories <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>
-          <div className={`relative flex min-h-[220px] items-center justify-center overflow-hidden sm:min-h-[280px] ${image ? "bg-neutral-100" : "bg-[#002B5C]"}`}>
+          <div className={`relative flex min-h-[220px] items-center justify-center overflow-hidden sm:min-h-[280px] ${image ? "bg-neutral-100" : "bg-[#0A0A0A]"}`}>
             {image ? (
               <img src={image} alt={imageAlt} className="absolute inset-0 h-full w-full object-cover" />
             ) : (
@@ -135,12 +136,12 @@ function TaxonomyHero({
                 {item.image ? (
                   <img src={item.image} alt={item.imageAlt} className="aspect-[4/3] h-full w-full object-cover" />
                 ) : (
-                  <div className="flex aspect-[4/3] items-center justify-center bg-[#002B5C] text-white/45">
+                  <div className="flex aspect-[4/3] items-center justify-center bg-[#0A0A0A] text-white/45">
                     <PawPrint className="h-6 w-6" strokeWidth={1.2} aria-hidden="true" />
                   </div>
                 )}
-                <span className="text-[15px] font-semibold leading-snug text-[#002B5C] underline-offset-4 decoration-[#F2C500] decoration-2 group-hover:underline">{item.name}</span>
-                <Plus className="mr-1 h-4 w-4 text-[#002B5C] transition-transform group-hover:rotate-90" aria-hidden="true" />
+                <span className="text-[15px] font-semibold leading-snug text-[#0A0A0A] underline-offset-4 decoration-[#F2C500] decoration-2 group-hover:underline">{item.name}</span>
+                <Plus className="mr-1 h-4 w-4 text-[#0A0A0A] transition-transform group-hover:rotate-90" aria-hidden="true" />
               </Link>
             ))}
           </div>
@@ -220,13 +221,23 @@ export async function AnimalLandingPage({
       <CategoryOrbit
         id="orbit-departments"
         title={`${animal.name.replace(" Supplies", "").toUpperCase()} DEPARTMENTS`}
-        items={departmentCards.map((c) => ({
-          name: c.name,
-          href: c.href,
-          image: c.image ?? null,
-          iconKey: `${animal.slug}/${c.href.split("/").pop()}`,
-          count: c.count,
-        }))}
+        items={await Promise.all(
+          departmentCards.map(async (c) => ({
+            name: c.name,
+            href: c.href,
+            image: c.image ?? null,
+            iconKey: `${animal.slug}/${c.href.split("/").pop()}`,
+            count: c.count,
+            children: (await taxonomyChildrenOfPath([animal.slug, c.href.split("/").pop()!])).map(
+              (k) => ({
+                name: k.name,
+                href: `${c.href}/${k.slug}`,
+                image: k.heroImageUrl ?? null,
+                iconKey: `${c.href.replace("/shop/", "")}/${k.slug}`,
+              }),
+            ),
+          })),
+        )}
       />
 
       <CategoryCarousel id="shop-category-carousel" title={`Shop ${animal.name.replace(" Supplies", "")} by Department`} cards={departmentCards} />
@@ -257,7 +268,7 @@ export async function AnimalLandingPage({
           </p>
           <Link
             href="/book/appointment"
-            className="inline-flex items-center gap-2 rounded-md bg-[#002B5C] px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#002B5C]"
+            className="inline-flex items-center gap-2 rounded-md bg-[#0A0A0A] px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#0A0A0A]"
           >
             Book a Groom →
           </Link>
@@ -358,13 +369,23 @@ export async function DepartmentPage({
         <CategoryOrbit
           id="orbit-subcategories"
           title="SUBCATEGORIES"
-          items={subcategoryCards.map((c) => ({
-            name: c.name,
-            href: c.href,
-            image: c.image ?? null,
-            iconKey: c.href.replace("/shop/", ""),
-            count: c.count,
-          }))}
+          items={await Promise.all(
+            subcategoryCards.map(async (c) => ({
+              name: c.name,
+              href: c.href,
+              image: c.image ?? null,
+              iconKey: c.href.replace("/shop/", ""),
+              count: c.count,
+              children: (await taxonomyChildrenOfPath(
+                c.href.replace("/shop/", "").split("/").slice(0, 3),
+              )).map((k) => ({
+                name: k.name,
+                href: `${c.href}/${k.slug}`,
+                image: k.heroImageUrl ?? null,
+                iconKey: `${c.href.replace("/shop/", "")}/${k.slug}`,
+              })),
+            })),
+          )}
         />
       )}
 
@@ -396,7 +417,7 @@ export async function DepartmentPage({
           </p>
           <Link
             href="/book/appointment"
-            className="inline-flex items-center gap-2 rounded-md bg-[#002B5C] px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#002B5C]"
+            className="inline-flex items-center gap-2 rounded-md bg-[#0A0A0A] px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#0A0A0A]"
           >
             Book a Groom →
           </Link>
@@ -525,7 +546,7 @@ export async function SubcategoryPage({
           </p>
           <Link
             href="/book/appointment"
-            className="inline-flex items-center gap-2 rounded-md bg-[#002B5C] px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#002B5C]"
+            className="inline-flex items-center gap-2 rounded-md bg-[#0A0A0A] px-4 py-2.5 text-[12px] font-bold tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#0A0A0A]"
           >
             Book a Groom →
           </Link>

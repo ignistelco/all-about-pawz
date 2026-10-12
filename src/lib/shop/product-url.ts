@@ -18,7 +18,8 @@ import { DEFAULT_TENANT } from "@/lib/enterprise/catalog"
  * Map<product-slug, "/shop/animal/dept/sub"> (the canonical category prefix,
  * no trailing slash). Cached 5 min; ~12k entries.
  */
-const pathMap = cached("prod:canonical-paths", 300_000, async () => {
+function pathMap() {
+  return cached("prod:canonical-paths", 300_000, async () => {
   const rows = await pgQuery<{ slug: string; cat_path: string }>(
     `WITH items AS (
        SELECT ci.metadata->>'slug' AS slug,
@@ -45,12 +46,13 @@ const pathMap = cached("prod:canonical-paths", 300_000, async () => {
        JOIN chain c ON c.leaf = i.node_id AND c.parent_id IS NULL`,
     [DEFAULT_TENANT()],
   )
-  const m = new Map<string, string>()
-  for (const r of rows) {
-    if (r.slug && r.cat_path) m.set(r.slug, `/shop/${r.cat_path}`)
-  }
-  return m
-})
+    const m = new Map<string, string>()
+    for (const r of rows) {
+      if (r.slug && r.cat_path) m.set(r.slug, `/shop/${r.cat_path}`)
+    }
+    return m
+  })
+}
 
 /** Canonical /shop/<chain>/{slug} URL for a product, or null when it has no
  *  taxonomy home (caller falls back to /products/{slug}). */
