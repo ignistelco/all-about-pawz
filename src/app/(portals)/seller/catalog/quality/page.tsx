@@ -1,3 +1,5 @@
+'use client'
+
 import { Gauge } from "lucide-react"
 import { SellerLeafEmpty } from "@/components/pawz/seller/SellerSectionShell"
 

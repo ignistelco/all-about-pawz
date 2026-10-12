@@ -1,3 +1,5 @@
+'use client'
+
 import Link from "next/link"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { SellerLeafEmpty } from "@/components/pawz/seller/SellerSectionShell"

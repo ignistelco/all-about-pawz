@@ -1,3 +1,5 @@
+'use client'
+
 import { Layers } from "lucide-react"
 import { SellerLeafEmpty } from "@/components/pawz/seller/SellerSectionShell"
 

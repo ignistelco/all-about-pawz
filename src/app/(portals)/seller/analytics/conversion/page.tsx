@@ -1,3 +1,5 @@
+'use client'
+
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { SellerLeafEmpty } from "@/components/pawz/seller/SellerSectionShell"
 import { Repeat2 } from "lucide-react"

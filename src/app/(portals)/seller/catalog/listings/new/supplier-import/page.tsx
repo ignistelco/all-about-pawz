@@ -1,3 +1,5 @@
+'use client'
+
 import Link from "next/link"
 import { ArrowLeft, Truck } from "lucide-react"
 import { SellerLeafEmpty } from "@/components/pawz/seller/SellerSectionShell"
