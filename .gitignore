@@ -76,6 +76,7 @@ agent-ctx/
 worklog.md
 /worklog*.md
 /download/
+/uploads/
 /prisma/
 /tests/
 /todo/
@@ -87,6 +88,9 @@ worklog.md
 /agent-ctx/
 /tool-results/
 /.zscripts/
+/AGENTS.md
+/docs/
+/Caddyfile
 
 # Root-level unnecessary files (build scripts, migration helpers, temp data)
 *.cjs
