@@ -53,6 +53,8 @@ import {
   LogOut,
   CalendarPlus,
   Store,
+  Plus,
+  Minus,
 } from 'lucide-react';
 import {
   Tooltip,
@@ -521,13 +523,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       className="flex w-full items-center justify-between font-bar text-[10px] font-medium uppercase tracking-wider text-sidebar-foreground/50 transition-colors hover:text-sidebar-foreground/80 cursor-pointer text-left"
                     >
                       <span>{group.category}</span>
-                      <ChevronDown
-                        className={cn(
-                          'h-3 w-3 transition-transform duration-200 text-sidebar-foreground/40',
-                          isCatCollapsed && '-rotate-90',
-                        )}
-                        strokeWidth={2.5}
-                      />
+                      {isCatCollapsed ? (
+                        <Plus
+                          className="h-3.5 w-3.5 text-sidebar-foreground/60"
+                          strokeWidth={2.5}
+                        />
+                      ) : (
+                        <Minus
+                          className="h-3.5 w-3.5 text-sidebar-foreground/60"
+                          strokeWidth={2.5}
+                        />
+                      )}
                     </button>
                   </div>
                 )}
