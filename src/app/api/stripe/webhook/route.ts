@@ -416,6 +416,27 @@ async function handlePaymentIntentSucceeded(supabase: any, event: Stripe.Event) 
 
   console.log(`[stripe/webhook] payment_intent.succeeded: id=${pi?.id} amount=$${amount} email=${customerEmail}`)
 
+  // ---- EXPRESS CHECKOUT (PDP wallet buttons) ----
+  // Express checkout creates a PaymentIntent (not a Checkout Session) with
+  // metadata.flow_type='shop'. Route it through the SAME mark-paid path as
+  // checkout.session.completed so ledger, inventory, receipt, and GL all
+  // behave identically. The PaymentIntent is adapted to the session shape
+  // handleCheckoutCompleted expects.
+  if (pi?.metadata?.flow_type === "shop" && pi?.metadata?.commerceOrderId) {
+    const adapted = {
+      id: `pi_${pi.id}`,
+      object: "checkout.session",
+      amount_total: pi.amount_received ?? pi.amount,
+      currency: pi.currency,
+      payment_intent: pi.id,
+      customer_details: { email: customerEmail || null },
+      metadata: pi.metadata,
+    }
+    console.log(`[stripe/webhook] express checkout payment confirmed, routing to shop-paid path: order=${pi.metadata.commerceOrderId}`)
+    await handleCheckoutCompleted(supabase, { data: { object: adapted } } as unknown as Stripe.Event)
+    return
+  }
+
   // Write to the unified ledger
   try {
     await supabase.from("payment_transactions").upsert({

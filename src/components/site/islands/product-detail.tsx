@@ -10,6 +10,8 @@ import {
   ShoppingBag,
   Sparkle,
 } from "@phosphor-icons/react"
+import { loadStripe } from "@stripe/stripe-js"
+import { Elements, ExpressCheckoutElement, useElements, useStripe } from "@stripe/react-stripe-js"
 import { useCart, parsePriceToCents, formatCents } from "@/lib/wizard/cart-store"
 import { track, priceToDollars } from "@/lib/analytics"
 import type { PdpOption } from "@/lib/shop/taxonomy-db"
@@ -105,6 +107,180 @@ export function PdpStars({ value, size = 16 }: { value: number; size?: number })
         </svg>
       ))}
     </span>
+  )
+}
+
+// ===========================================================================
+// Express checkout — Stripe wallet buttons (Apple Pay / Google Pay / Link)
+// ===========================================================================
+
+// Module-level Stripe singleton (never recreate per render).
+const stripePromise = (() => {
+  const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+  return key ? loadStripe(key) : null
+})()
+
+type ExpressIntent = {
+  clientSecret: string
+  orderId: string
+  successUrl: string
+}
+
+function ExpressCheckoutInner({
+  successUrl,
+  onError,
+}: {
+  successUrl: string
+  onError: (msg: string) => void
+}) {
+  const stripe = useStripe()
+  const elements = useElements()
+
+  const handleConfirm = async () => {
+    if (!stripe || !elements) return
+    const { error, paymentIntent } = await stripe.confirmPayment({
+      elements,
+      confirmParams: { return_url: successUrl },
+      // Stay on-page when the wallet completes inline; redirect manually.
+      redirect: "if_required",
+    })
+    if (error) {
+      onError(error.message || "Payment failed. Please try Add to Bag instead.")
+      return
+    }
+    // Inline success (no redirect) — take them to the confirmation page.
+    // The webhook marks the order paid; the page polls/confirms via order_id.
+    if (paymentIntent && paymentIntent.status === "succeeded") {
+      window.location.href = successUrl
+    }
+  }
+
+  return (
+    <ExpressCheckoutElement
+      options={{
+        buttonHeight: 54,
+        paymentMethods: {
+          applePay: "always",
+          googlePay: "always",
+          link: "auto",
+          klarna: "auto",
+        },
+      }}
+      onConfirm={handleConfirm}
+      onReady={({ availablePaymentMethods }) => {
+        // Stripe self-hides when no wallets exist; this is a no-op guard.
+        if (!availablePaymentMethods || Object.keys(availablePaymentMethods).length === 0) {
+          onError("__no_wallets__")
+        }
+      }}
+    />
+  )
+}
+
+function ExpressCheckoutButtons({
+  productId,
+  productSlug,
+  quantity,
+  plan,
+  canBuy,
+}: {
+  productId: string
+  productSlug: string
+  quantity: number
+  plan: "once" | "reship"
+  canBuy: boolean
+}) {
+  const [intent, setIntent] = useState<ExpressIntent | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [hidden, setHidden] = useState(false)
+
+  // Debounced PaymentIntent creation — recreates when variant/qty/plan
+  // changes so the amount always matches the buy box state.
+  useEffect(() => {
+    if (!canBuy || !stripePromise) {
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setError(null)
+    setHidden(false)
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/shop/express-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ productId, quantity, plan }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (res.status === 401) {
+          window.location.href = `/access-customer?redirect=${encodeURIComponent(`/products/${productSlug}`)}`
+          return
+        }
+        if (!res.ok || !data.clientSecret) {
+          throw new Error(data.error || "Express checkout unavailable.")
+        }
+        setIntent({
+          clientSecret: data.clientSecret,
+          orderId: data.orderId,
+          successUrl: data.successUrl,
+        })
+      } catch (e: any) {
+        setError(e?.message || "Express checkout unavailable.")
+      } finally {
+        setLoading(false)
+      }
+    }, 700)
+    return () => clearTimeout(t)
+  }, [productId, quantity, plan, canBuy, productSlug])
+
+  if (!canBuy || !stripePromise || hidden) return null
+
+  if (loading) {
+    return (
+      <div aria-hidden className="mt-6">
+        <div className="h-[54px] w-full animate-pulse rounded-full bg-neutral-100" />
+      </div>
+    )
+  }
+
+  // Honest failure: hide the wallet row entirely (Add to Bag / Buy Now
+  // still work) except for real payment errors, which get a message.
+  if (error) {
+    return (
+      <p role="alert" className="mt-4 text-[13px] font-medium text-neutral-500">
+        Express checkout unavailable — Add to Bag still works.
+      </p>
+    )
+  }
+
+  if (!intent) return null
+
+  return (
+    <div className="mt-6">
+      <Elements
+        key={intent.clientSecret}
+        stripe={stripePromise}
+        options={{
+          clientSecret: intent.clientSecret,
+          appearance: { variables: { borderRadius: "999px" } },
+        }}
+      >
+        <ExpressCheckoutInner
+          successUrl={intent.successUrl}
+          onError={(msg) => {
+            if (msg === "__no_wallets__") setHidden(true)
+            else setError(msg)
+          }}
+        />
+      </Elements>
+      <div className="mt-4 flex items-center gap-3" aria-hidden>
+        <span className="h-px flex-1 bg-neutral-200" />
+        <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-neutral-400">or</span>
+        <span className="h-px flex-1 bg-neutral-200" />
+      </div>
+    </div>
   )
 }
 
@@ -442,7 +618,16 @@ export function ProductBuyBox({
         </div>
       </div>
 
-      {/* 9 — Add to Bag */}
+      {/* 9 — Express checkout (Apple Pay / Google Pay / Link) */}
+      <ExpressCheckoutButtons
+        productId={cartId}
+        productSlug={product.slug}
+        quantity={qty}
+        plan={reshipSelected ? "reship" : "once"}
+        canBuy={canBuy}
+      />
+
+      {/* 10 — Add to Bag */}
       <button
         type="button"
         onClick={addToBag}
@@ -465,7 +650,7 @@ export function ProductBuyBox({
         )}
       </button>
 
-      {/* 10 — Buy Now */}
+      {/* 11 — Buy Now */}
       <button
         type="button"
         onClick={buyNow}
@@ -491,7 +676,7 @@ export function ProductBuyBox({
         </p>
       )}
 
-      {/* 11 — Stock + delivery */}
+      {/* 12 — Stock + delivery */}
       <div className="mt-5 space-y-2 text-[13.5px]">
         <p className="flex flex-wrap items-center gap-2">
           <span
@@ -514,7 +699,7 @@ export function ProductBuyBox({
         </p>
       </div>
 
-      {/* 12 — Pawz Club strip */}
+      {/* 13 — Pawz Club strip */}
       <div className="mt-5 rounded-xl border border-neutral-200 bg-white p-4">
         <p className="text-[13.5px] font-bold text-neutral-900">
           Pawz Club members earn <span className="text-[#E53935]">2x points</span> on this item
