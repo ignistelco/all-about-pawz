@@ -327,13 +327,15 @@ function gridFilterWhere(filters: EntGridFilters, params: unknown[], startIdx: n
 
 // ---------------------------------------------------------------------------
 // GRID MEMO — the taxonomy grid query (recursive node expansion + jsonb ?|
-// over the whole catalog) is the most expensive read in the storefront and
-// runs TWICE per uncached render (rows + count). Wrap it in the app's SWR
-// cache: the first render per (scope, filters, sort, page) pays the query,
-// every view after that is served instantly while a background refresh
-// keeps results within 60s of catalog edits.
+// over the whole catalog) is the most expensive read in the storefront (~90s
+// on throttled Supabase compute) and runs TWICE per uncached render (rows +
+// count). Wrap it in the app's SWR cache with a 5-minute TTL: the first
+// visitor per (scope, filters, sort, page) pays the query once, everyone
+// after gets instant results, and after expiry stale results are served
+// immediately while one background refresh runs. 5min >> the 90s query cost,
+// so the refresher stays quiet instead of hammering a throttled compute.
 // ---------------------------------------------------------------------------
-const TAX_GRID_TTL_MS = 60 * 1000;
+const TAX_GRID_TTL_MS = 5 * 60 * 1000;
 
 export async function queryEnterpriseTaxProducts(opts: {
   nodeIds: string[]
