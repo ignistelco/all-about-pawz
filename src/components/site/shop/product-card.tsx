@@ -85,7 +85,7 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
   return (
     <article className="group flex flex-col overflow-hidden border border-stone-200 bg-white transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-1 hover:border-orange-600 hover:shadow-[0_14px_30px_rgba(28,25,23,0.10)]">
       {/* Preserve source image proportions instead of forcing a square crop. */}
-      <div className="relative aspect-[4/5] overflow-hidden bg-stone-50 p-3 sm:p-5">
+      <div className="relative aspect-[4/5] overflow-hidden bg-white p-3 sm:p-5">
         {badge && (
           <span className="absolute left-0 top-0 z-10 bg-stone-950 px-3 py-1.5 text-[12px] font-bold tracking-[0.1em] text-white uppercase">
             {badge}
