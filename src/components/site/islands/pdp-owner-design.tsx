@@ -139,8 +139,16 @@ export function PdpOwnerDesign({
             <span className="text-[25px] font-extrabold tracking-[-0.8px]" style={{ color: RED }}>
               {product.price}
             </span>
-            <span className="text-[11px] text-[#77808d] line-through">$22.99</span>
-            <span className="font-bold" style={{ color: RED }}>Save 22%</span>
+            {product.compareAtPriceCents && product.compareAtPriceCents > (product.priceCents || 0) && (
+              <>
+                <span className="text-[11px] text-[#77808d] line-through">
+                  ${(product.compareAtPriceCents / 100).toFixed(2)}
+                </span>
+                <span className="font-bold" style={{ color: RED }}>
+                  Save {Math.round((1 - (product.priceCents || 0) / product.compareAtPriceCents) * 100)}%
+                </span>
+              </>
+            )}
           </div>
 
           {/* Stock indicator: green = in stock, red = low/out */}

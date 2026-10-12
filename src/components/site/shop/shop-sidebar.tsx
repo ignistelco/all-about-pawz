@@ -169,10 +169,13 @@ export function ShopSidebar({ data, onClose }: { data: SidebarData; onClose?: ()
         </div>
       </div>
 
-      {/* ---- Body: Categories nav + Filters (no internal scroller — the
-          page gets longer when a filter section expands). ---- */}
+      {/* ---- Body: Categories nav (static, separate) + Filters ---- */}
       <div className="flex-1 px-5 pb-5">
-        <AccordionRow label="Categories">
+        {/* Categories — static nav, NOT part of the filter bar */}
+        <nav aria-label="Categories" className="mb-6">
+          <p className="mb-2 text-[13px] font-bold uppercase tracking-[0.08em] text-stone-500">
+            Categories
+          </p>
           <ul className="pb-1">
             {newArrivals && (
               <li>
@@ -206,8 +209,9 @@ export function ShopSidebar({ data, onClose }: { data: SidebarData; onClose?: ()
               </li>
             ))}
           </ul>
-        </AccordionRow>
+        </nav>
 
+        {/* Filters — separate from Categories nav */}
         {data.filterSections.map((section) => (
           <AccordionRow key={section.kind === "check" ? `check-${section.key}` : section.kind} label={section.label}>
             {section.kind === "price" && (
