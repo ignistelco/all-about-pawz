@@ -1,0 +1,138 @@
+import { NextRequest, NextResponse } from "next/server"
+import { cookies } from "next/headers"
+import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
+
+export const dynamic = "force-dynamic"
+
+// GET /api/seller/products — seller's product catalog
+export async function GET(req: NextRequest) {
+  try {
+    const cookieStore = await cookies()
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value
+    const payload = verifySessionToken(token)
+    if (!payload) {
+      return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+    }
+
+    const email = (payload as any).email || ""
+    const tenant = TENANT_ID()
+
+    const out = await withPg(async (c) => {
+      const sellerRes = await c.query(
+        `SELECT id FROM public.sellers WHERE tenant_id = $1 AND LOWER(email) = LOWER($2) LIMIT 1`,
+        [tenant, email]
+      )
+      const seller = sellerRes.rows[0]
+      if (!seller) return { products: [] }
+
+      const { rows } = await c.query(
+        `SELECT ci.id, ci.name, ci.metadata->>'slug' AS slug,
+                COALESCE((SELECT url FROM public.commerce_product_media
+                          WHERE catalog_item_id = ci.id AND is_primary
+                          ORDER BY sort_order LIMIT 1), '') AS image,
+                COALESCE((SELECT price FROM public.commerce_prices
+                          WHERE catalog_item_id = ci.id
+                          ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents
+           FROM public.commerce_catalog_items ci
+          WHERE ci.metadata->>'seller_id' = $1
+          ORDER BY ci.name
+          LIMIT 200`,
+        [seller.id]
+      )
+      return { products: rows }
+    })
+
+    if (!out) {
+      return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    }
+    return NextResponse.json(out)
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to load products" },
+      { status: 500 }
+    )
+  }
+}
+
+// POST /api/seller/products — create a product listing (goes to review queue)
+export async function POST(req: NextRequest) {
+  try {
+    const cookieStore = await cookies()
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value
+    const payload = verifySessionToken(token)
+    if (!payload) {
+      return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+    }
+
+    const email = (payload as any).email || ""
+    const tenant = TENANT_ID()
+    const body = await req.json().catch(() => ({}))
+    const { name, description, price_cents, brand, sku } = body
+
+    if (!name?.trim()) {
+      return NextResponse.json({ error: "Product name is required" }, { status: 400 })
+    }
+
+    const out = await withPg(async (c) => {
+      const sellerRes = await c.query(
+        `SELECT id FROM public.sellers WHERE tenant_id = $1 AND LOWER(email) = LOWER($2) LIMIT 1`,
+        [tenant, email]
+      )
+      const seller = sellerRes.rows[0]
+      if (!seller) return { error: "Seller not found", status: 404 }
+
+      // Create catalog item with seller attribution, pending review
+      const slug = name.toLowerCase().trim()
+        .replace(/[^a-z0-9\s-]/g, "")
+        .replace(/[\s_]+/g, "-")
+        .replace(/-+/g, "-")
+        .substring(0, 120)
+
+      const { rows } = await c.query(
+        `INSERT INTO public.commerce_catalog_items
+           (tenant_id, name, metadata)
+         VALUES ($1, $2, $3)
+         RETURNING id`,
+        [
+          tenant,
+          name.trim(),
+          JSON.stringify({
+            slug,
+            seller_id: seller.id,
+            brand: brand || "",
+            sku: sku || "",
+            description: description || "",
+            status: "pending_review",
+          }),
+        ]
+      )
+      const itemId = rows[0].id
+
+      // Create initial price if provided
+      if (price_cents > 0) {
+        await c.query(
+          `INSERT INTO public.commerce_prices
+             (tenant_id, catalog_item_id, price, valid_from)
+           VALUES ($1, $2, $3, now())`,
+          [tenant, itemId, price_cents]
+        )
+      }
+
+      return { id: itemId, slug }
+    })
+
+    if (!out) {
+      return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    }
+    if ((out as any).error) {
+      return NextResponse.json(out, { status: (out as any).status || 500 })
+    }
+    return NextResponse.json(out, { status: 201 })
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to create product" },
+      { status: 500 }
+    )
+  }
+}
