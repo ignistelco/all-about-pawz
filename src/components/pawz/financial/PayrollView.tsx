@@ -70,21 +70,6 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
-      commissionRate: 40,
-      otMultiplier: 1.5,
-      w4Status: 'Married (2)',
-      account: 'Wells ••••8812',
-      routing: '121000248',
-      status: 'ACTIVE',
-      ytdGross: 28500.00,
-      ytdNet: 20520.00,
-      ytdTax: 7980.00,
-      regHours: 74.0,
-      otHours: 2.0,
-      commissionAmt: 980.00,
-      tipsAmt: 380.00,
-    },
-  ]);
 
   const [selectedEmpId, setSelectedEmployeeId] = useState<string | null>(null);
   const [filterClass, setFilterFilterClass] = useState<string>('ALL');
@@ -408,7 +393,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">FEDWIRE ROUTING:</span>
-                    <span className="font-semibold">021000021</span>
+                    <span className="font-semibold">—</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">FILE FORMAT:</span>
@@ -459,8 +444,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                       commissionRate: 40,
                       otMultiplier: 1.5,
                       w4Status: 'Single (0)',
-                      account: 'Chase ••••1102',
-                      routing: '021000021',
+                      account: '—',
+                      routing: '—',
                       status: 'ACTIVE',
                       ytdGross: 0,
                       ytdNet: 0,
