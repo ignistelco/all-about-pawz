@@ -6,6 +6,7 @@ import { SITE_URL } from "@/lib/site-url"
 import { breadcrumbSchema } from "@/lib/business"
 import { Plp } from "./plp"
 import { CategoryCarousel } from "./category-carousel"
+import { CategoryOrbit } from "./category-orbit"
 import { ShopHero } from "./shop-hero"
 import { findSeoCopy } from "@/lib/shop/seo-copy"
 import { categoryPhotos } from "@/lib/shop/category-media"
@@ -216,6 +217,18 @@ export async function AnimalLandingPage({
       <PageHeading eyebrow="SHOP BY ANIMAL" title={seo?.h1 || animal.name} description={animal.tagline} />
             <ShopHero nodeIds={scopeNodeIds && scopeNodeIds.length > 0 ? scopeNodeIds : nodeId ? [nodeId] : []} heading={`${animal.name} deals`} />
 
+      <CategoryOrbit
+        id="orbit-departments"
+        title={`${animal.name.replace(" Supplies", "").toUpperCase()} DEPARTMENTS`}
+        items={departmentCards.map((c) => ({
+          name: c.name,
+          href: c.href,
+          image: c.image ?? null,
+          iconKey: `${animal.slug}/${c.href.split("/").pop()}`,
+          count: c.count,
+        }))}
+      />
+
       <CategoryCarousel id="shop-category-carousel" title={`Shop ${animal.name.replace(" Supplies", "")} by Department`} cards={departmentCards} />
 
       {/* The PLP — sidebar (categories + filters) + product grid.
@@ -342,6 +355,20 @@ export async function DepartmentPage({
             <ShopHero nodeIds={scopeNodeIds ?? []} heading={`${dept.name} deals`} />
 
       {subcategoryCards.length > 0 && (
+        <CategoryOrbit
+          id="orbit-subcategories"
+          title="SUBCATEGORIES"
+          items={subcategoryCards.map((c) => ({
+            name: c.name,
+            href: c.href,
+            image: c.image ?? null,
+            iconKey: c.href.replace("/shop/", ""),
+            count: c.count,
+          }))}
+        />
+      )}
+
+      {subcategoryCards.length > 0 && (
         <CategoryCarousel id="shop-category-carousel" title="Shop by Category" cards={subcategoryCards} />
       )}
 
@@ -458,6 +485,21 @@ export async function SubcategoryPage({
 
       <PageHeading eyebrow={dept.name} title={seo?.h1 || subName} description={`Shop ${subName.toLowerCase()} at All About Pawz Memphis, selected for quality and everyday use.`} />
             <ShopHero nodeIds={scopeNodeIds ?? []} heading={`${subName} deals`} />
+
+      {siblingCards.length > 0 && (
+        <CategoryOrbit
+          id="orbit-siblings"
+          title={`MORE IN ${dept.name.toUpperCase()}`}
+          items={siblingCards.map((c) => ({
+            name: c.name,
+            href: c.href,
+            image: c.image ?? null,
+            iconKey: c.href.replace("/shop/", ""),
+            count: c.count,
+          }))}
+        />
+      )}
+
       {siblingCards.length > 0 && (
         <CategoryCarousel id="shop-category-carousel" title={`More in ${dept.name}`} cards={siblingCards} />
       )}

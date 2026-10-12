@@ -7,13 +7,14 @@ import { findSeoCopy } from "@/lib/shop/seo-copy"
 import { BUSINESS } from "@/lib/business"
 import { SHOP_ANIMALS, SHOP_NAV_TAXONOMY } from "@/lib/shop-nav"
 import { ShopHero } from "@/components/site/shop/shop-hero"
+import { CategoryOrbit, type OrbitItem } from "@/components/site/shop/category-orbit"
 import { TopSellers } from "@/components/site/shop/top-sellers"
 import { categoryPhotos } from "@/lib/shop/category-media"
 import { SearchResults } from "@/components/site/shop/search-results"
 import { CheckoutIsland } from "@/components/site/shop/checkout-island"
 import { getTaxonomyTree, resolveTaxPath } from "@/lib/shop/taxonomy-db"
 import { canonicalGroups } from "@/lib/shop/nav-groups"
-import { animalImage } from "@/lib/shop/category-images"
+import { animalImage, categoryImage } from "@/lib/shop/category-images"
 
 const baseMetadata: Metadata = {
   title: "Dog & Cat Supplies, grooming & shopping in Memphis, TN | All About Pawz",
@@ -86,6 +87,24 @@ export default async function ShopPage({ searchParams }: PageProps) {
 
   const topNodeIds = (await Promise.all(["dog", "cat"].map((s) => resolveTaxPath([s]).then((r) => r?.nodeIds ?? []).catch(() => [])))).flat()
 
+  // Overhead circle strip — every animal + live department as a round chip.
+  const orbitItems: OrbitItem[] = [
+    ...tree.map((a) => ({
+      name: a.name,
+      href: `/shop/${a.slug}`,
+      image: animalImage(a.slug),
+      iconKey: a.slug,
+    })),
+    ...tree.flatMap((a) =>
+      a.groups.map((g) => ({
+        name: g.name,
+        href: `/shop/${a.slug}/${g.slug}`,
+        image: g.heroImageUrl ?? categoryImage(`/${a.slug}/${g.slug}`) ?? null,
+        iconKey: `${a.slug}/${g.slug}`,
+      })),
+    ),
+  ]
+
   return (
     <article className="bg-white">
       {/* Checkout wizard takes over when ?checkout=1 or ?checkout=success.
@@ -128,6 +147,8 @@ export default async function ShopPage({ searchParams }: PageProps) {
       </section>
 
       <ShopHero heading="All About Pawz shop offers" />
+
+      <CategoryOrbit id="shop-category-orbit" title="SHOP BY CATEGORY" items={orbitItems} />
 
       <section className="px-4 pb-2 lg:px-12" aria-label="Member perks">
         <div className="mx-auto grid max-w-7xl grid-cols-2 gap-3 md:grid-cols-4">

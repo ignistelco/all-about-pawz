@@ -25,6 +25,8 @@ import {
   type MerchKey,
 } from "@/lib/shop/catalog"
 import { resolveTaxPath } from "@/lib/shop/taxonomy-db"
+import { CategoryOrbit, type OrbitItem } from "@/components/site/shop/category-orbit"
+import { categoryImage } from "@/lib/shop/category-images"
 import { canonicalGroups } from "@/lib/shop/nav-groups"
 import { SalonFavoritesCollection } from "@/components/site/shop/salon-favorites-collection"
 import { SHOP_NAV_TAXONOMY, type ShopNavAnimal } from "@/lib/shop-nav"
@@ -52,6 +54,28 @@ export type CategoryPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }
 type PageProps = CategoryPageProps
+
+/**
+ * Overhead orbit-strip items for a category node: its children (the next
+ * taxonomy level — departments on animal pages, subcategories on department
+ * pages, sub-subcategories on leaf pages). Leaf nodes with no children fall
+ * back to their siblings so the strip never goes empty.
+ */
+function orbitItemsFor(
+  node: { path: string; children: { displayName: string; path: string }[] },
+  fallback: { key: string; displayName: string; path: string }[] = [],
+): OrbitItem[] {
+  const source =
+    node.children.length > 0
+      ? node.children
+      : fallback.filter((s) => s.path !== node.path)
+  return source.map((c) => ({
+    name: c.displayName,
+    href: c.path,
+    image: categoryImage(c.path) ?? null,
+    iconKey: c.path.replace(/^\/shop\//, ""),
+  }))
+}
 
 export async function categoryMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params
@@ -314,6 +338,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
         <PageHeader n="06" label={`SHOP / ${node.displayName.toUpperCase()}`} />
         
         <ParentHero node={node} />
+        <CategoryOrbit id="orbit-departments" title={`${node.displayName.toUpperCase()} DEPARTMENTS`} items={orbitItemsFor(node)} />
         <CategoryCards title="SHOP BY CATEGORY" nodes={node.children} />
         <ProductRail
           title="BEST SELLERS"
@@ -334,6 +359,9 @@ export async function CategoryView({ params, searchParams }: PageProps) {
         <PageHeader n="06" label={`SHOP / ${node.displayName.toUpperCase()}`} />
         
         <PrimaryHero node={node} />
+        {node.children.length > 0 && (
+          <CategoryOrbit id="orbit-subcategories" title="SUBCATEGORIES" items={orbitItemsFor(node)} />
+        )}
         {node.children.length > 0 && (
           <CategoryCards title="SHOP BY CATEGORY" nodes={node.children} variant="rail" />
         )}
@@ -373,6 +401,7 @@ export async function CategoryView({ params, searchParams }: PageProps) {
           />
         </div>
       </section>
+      <CategoryOrbit id="orbit-refine" title="REFINE BY SUBCATEGORY" items={orbitItemsFor(node, siblings)} />
       <section className="border-t border-neutral-200 bg-white px-8 pb-14 pt-8 lg:px-12">
         <Plp scope={{ kind: "category", node }} searchParams={sp} />
       </section>

@@ -24,6 +24,7 @@ import { SHOP_NAV_TAXONOMY } from "@/lib/shop-nav"
 import {
   queryEnterpriseTaxProducts,
   queryEnterpriseFacetRows,
+  DEFAULT_TENANT,
 } from "@/lib/enterprise/catalog"
 
 // FACET/Grid TTLs — these reads hit the REMOTE Supabase over the pooler, so
@@ -100,6 +101,37 @@ const TREE_TTL_MS = 5 * 60 * 1000
 let treeCacheAt = 0
 let treeCache: TaxAnimal[] | null = null
 
+// ---------------------------------------------------------------------------
+// ENTERPRISE per-node product counts — ONE grouped scan of the sellable
+// catalog, fanned out across each item's taxonomy_node_ids, cached 5 min.
+// The bare `products` table no longer exists in Supabase (catalog lives in
+// commerce_catalog_items); counts MUST fan out from metadata.taxonomy_node_ids
+// or every nav/category count silently reads as zero.
+// ---------------------------------------------------------------------------
+async function enterpriseNodeCounts(): Promise<Map<string, number>> {
+  return cached("ent:node-counts", FACET_TTL_MS, async () => {
+    const rows = await pgQueryStrict<{ node_id: string; n: number }>(
+      `SELECT node_id, COUNT(DISTINCT ci.id)::int AS n
+         FROM commerce_catalog_items ci,
+              jsonb_array_elements_text(COALESCE(ci.metadata->'taxonomy_node_ids', '[]'::jsonb)) AS node_id
+        WHERE ci.tenant_id = $1::uuid
+          AND ci.active = true AND ci.sellable = true AND ci.ecommerce_enabled = true
+          AND COALESCE(ci.metadata->>'slug', '') <> ''
+        GROUP BY node_id`,
+      [DEFAULT_TENANT()],
+    )
+    const m = new Map<string, number>()
+    for (const r of rows) m.set(r.node_id, Number(r.n) || 0)
+    return m
+  })
+}
+
+// Count for ONE node (directly attached items), enterprise source, cached.
+async function entNodeProductCount(nodeId: string): Promise<number> {
+  const counts = await enterpriseNodeCounts()
+  return counts.get(nodeId) ?? 0
+}
+
 async function fetchTree(): Promise<TaxAnimal[]> {
   const nodeRows = await pgQuery<{
     id: string; parent_id: string | null; node_type: string; name: string;
@@ -112,15 +144,10 @@ async function fetchTree(): Promise<TaxAnimal[]> {
       ORDER BY sort_order, name`,
   )
 
-  // Live per-node product counts from products.category_id.
-  const countRows = await pgQuery<{ node_id: string; n: number }>(
-    `SELECT p.category_id AS node_id, count(*)::int AS n
-       FROM products p
-      WHERE p.category_id IS NOT NULL AND COALESCE(p.status, 'published') <> 'archived'
-      GROUP BY p.category_id`,
-  )
-  const countByNode = new Map<string, number>()
-  for (const r of countRows) countByNode.set(r.node_id, Number(r.n) || 0)
+  // Live per-node product counts — ENTERPRISE source (commerce_catalog_items;
+  // the bare `products` table was dropped, so any query against it returns
+  // nothing and every count would render as zero).
+  const countByNode = await enterpriseNodeCounts()
 
   const byId = new Map<string, NodeRec>()
   for (const r of nodeRows) {
@@ -582,16 +609,11 @@ async function resolveTaxPathUncached(segments: string[]): Promise<ResolvedTaxPa
       const rec = nodes.byId.get(cur)
       if (rec && rec.slug === rawSubSlug) {
         const childCount = (nodes.childrenMap.get(rec.id) ?? []).length
-        const cnt = await pgQuery<{ n: number }>(
-          `SELECT count(*)::int AS n FROM products p
-            WHERE p.category_id = ANY($1::uuid[]) AND COALESCE(p.status, 'published') <> 'archived'`,
-          [[rec.id]],
-        )
         sub = {
           id: rec.id,
           slug: rec.slug,
           name: rec.name,
-          productCount: Number(cnt[0]?.n) || 0,
+          productCount: await entNodeProductCount(rec.id),
           hasChildren: childCount > 0,
           children: [],
           heroImageUrl: rec.heroImageUrl,
@@ -623,11 +645,6 @@ async function resolveTaxPathUncached(segments: string[]): Promise<ResolvedTaxPa
           const rec = nodes.byId.get(cur)
           if (rec && rec.slug === targetSlug) {
             const childCount = (nodes.childrenMap.get(rec.id) ?? []).length
-            const cnt = await pgQuery<{ n: number }>(
-              `SELECT count(*)::int AS n FROM products p
-                WHERE p.category_id = ANY($1::uuid[]) AND COALESCE(p.status, 'published') <> 'archived'`,
-              [[rec.id]],
-            )
             return {
               animal,
               group: g,
@@ -635,7 +652,7 @@ async function resolveTaxPathUncached(segments: string[]): Promise<ResolvedTaxPa
                 id: rec.id,
                 slug: rec.slug,
                 name: rec.name,
-                productCount: Number(cnt[0]?.n) || 0,
+                productCount: await entNodeProductCount(rec.id),
                 hasChildren: childCount > 0,
                 children: [],
                 heroImageUrl: rec.heroImageUrl,

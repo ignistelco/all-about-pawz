@@ -7,6 +7,10 @@
 
 cd /home/z/my-project
 
+# raised V8 heap for Turbopack on this 4GB box (default ~2GB OOMs on big
+# compiles); leaves ~1GB headroom for OS + node_modules fs cache
+export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=3072"
+
 # single-instance lock: only one keeper may run
 exec 9>> /tmp/dev-keeper.lock
 if ! flock -n 9; then

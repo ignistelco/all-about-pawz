@@ -128,7 +128,7 @@ function rankName(q: string, name: string): number {
 function buildResults(query: string): SearchResults {
   const q = query.trim().toLowerCase()
   if (q.length < 2) {
-    return { categories: [], subcategories: [], guides: [], hasAny: false }
+    return { categories: [], subcategories: [], guides: [], products: [], hasAny: false }
   }
 
   const cats: CategoryResult[] = []
@@ -186,6 +186,7 @@ function buildResults(query: string): SearchResults {
     categories: topCats,
     subcategories: topSubs,
     guides: topGuides,
+    products: [],
     hasAny: topCats.length + topSubs.length + topGuides.length > 0,
   }
 }
