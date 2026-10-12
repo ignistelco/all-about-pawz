@@ -352,86 +352,87 @@ export function PdpOwnerDesign({
         </div>
       </div>
 
-      {/* Frequently Bought Together */}
-      <section className="mx-auto max-w-[1440px] px-[38px]">
-        <h2 className="mb-2 mt-[18px] text-[16px] font-extrabold">Frequently Bought Together</h2>
-        <div className="grid grid-cols-[repeat(3,minmax(0,1fr))_1.08fr] items-stretch gap-[14px]">
-          {[
-            { name: "Freeze-Dried Beef Liver Bites", size: "3 oz.", price: "$17.99", old: "$22.99" },
-            { name: "Pawzly Chicken Jerky Treats", size: "4 oz.", price: "$14.99", old: "$18.99" },
-            { name: "All About Pawz Calming Chews", size: "60 ct.", price: "$19.99", old: "$24.99" },
-          ].map((item, i) => (
-            <div key={item.name} className="relative min-w-0 rounded-[8px] border border-[#e7e8eb] p-[9px_14px]">
-              <div className="mb-[5px] grid h-[82px] place-items-center bg-[#f8f5f2] text-[11px] text-[#77808d]">
-                Product image
-              </div>
-              <b className="block text-[11px]">{item.name}</b>
-              <small className="text-[11px] text-[#697589]">{item.size}</small>
-              <div className="mt-1">
-                <span className="text-[13px] font-bold" style={{ color: RED }}>{item.price}</span>{" "}
-                <span className="text-[11px] text-[#77808d] line-through">{item.old}</span>
-              </div>
-              {i < 2 && (
-                <span className="absolute -right-[11px] top-[43%] z-[1] bg-white text-[16px] font-extrabold">+</span>
-              )}
+      {/* Frequently Bought Together — real alsoBought data */}
+      {alsoBought.length >= 2 && (
+        <section className="mx-auto max-w-[1440px] px-[38px]">
+          <h2 className="mb-2 mt-[18px] text-[16px] font-extrabold">Frequently Bought Together</h2>
+          <div className="grid grid-cols-[repeat(3,minmax(0,1fr))_1.08fr] items-stretch gap-[14px]">
+            {[product, ...alsoBought.slice(0, 2)].map((item, i) => {
+              const isMain = i === 0
+              const name = isMain ? cleanProductName(product.name) : cleanProductName((item as RecItem).name)
+              const price = isMain ? product.price : (item as RecItem).priceCents != null ? `$${(((item as RecItem).priceCents as number) / 100).toFixed(2)}` : ""
+              const img = isMain ? images[0]?.url : (item as RecItem).image
+              const slug = isMain ? product.slug : (item as RecItem).slug
+              return (
+                <div key={isMain ? product.id : (item as RecItem).id} className="relative min-w-0 rounded-[8px] border border-[#e7e8eb] p-[9px_14px]">
+                  <a href={`/products/${slug}`} className="block">
+                    {img ? (
+                      <img src={img} alt={name} className="mb-[5px] h-[82px] w-full object-contain" loading="lazy" />
+                    ) : (
+                      <div className="mb-[5px] grid h-[82px] place-items-center bg-[#f8f5f2] text-[11px] text-[#77808d]">No image</div>
+                    )}
+                    <b className="block truncate text-[11px]">{name}</b>
+                  </a>
+                  <div className="mt-1">
+                    <span className="text-[13px] font-bold" style={{ color: RED }}>{price}</span>
+                  </div>
+                  {i < 2 && (
+                    <span className="absolute -right-[11px] top-[43%] z-[1] bg-white text-[16px] font-extrabold">+</span>
+                  )}
+                </div>
+              )
+            })}
+            <div className="flex flex-col justify-center rounded-[10px] bg-[#fcf3f1] p-[25px_16px]">
+              <span className="text-[11px] font-bold text-[#536174]">Bundle of {Math.min(3, alsoBought.length + 1)} items</span>
+              <a
+                href={`/products/${product.slug}`}
+                className="mt-2 rounded-[7px] bg-[#0b1216] p-[11px] text-center font-extrabold text-white"
+              >
+                View Bundle
+              </a>
             </div>
-          ))}
-          <div className="flex flex-col justify-center rounded-[10px] bg-[#fcf3f1] p-[25px_16px]">
-            <button className="rounded-[7px] bg-[#0b1216] p-[11px] font-extrabold text-white">Add all to Bag</button>
-            <p className="mt-2 text-[11px] font-bold">
-              Total: $52.97 <span className="ml-[6px] text-[#77808d] line-through">$66.97</span>{" "}
-              <span style={{ color: RED }}>Save 21%</span>
-            </p>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
-      {/* Pawz Recommends */}
-      <section className="mx-auto max-w-[1440px] px-[38px]">
-        <div className="mb-2 mt-5 flex items-center gap-[10px]">
-          <PawPrint size={25} style={{ color: RED }} />
-          <div>
-            <h2 className="m-0 text-[16px] font-bold">Pawz Recommends</h2>
-            <p className="m-0 text-[11px]">Complete the routine</p>
+      {/* Pawz Recommends — real mayLike data */}
+      {mayLike.length > 0 && (
+        <section className="mx-auto max-w-[1440px] px-[38px]">
+          <div className="mb-2 mt-5 flex items-center gap-[10px]">
+            <PawPrint size={25} style={{ color: RED }} />
+            <div>
+              <h2 className="m-0 text-[16px] font-bold">Pawz Recommends</h2>
+              <p className="m-0 text-[11px]">Complete the routine</p>
+            </div>
           </div>
-          <a href="#" className="ml-auto text-[11px] text-[#344256] no-underline">
-            See all recommendations →
-          </a>
-        </div>
-        <div className="grid grid-cols-4 gap-4">
-          {[
-            { name: "Dental Chews", size: "Medium (30 ct.)", price: "$16.99", old: "$21.99", rating: "1,482", badge: "Bestseller", badgeDark: true },
-            { name: "Salmon Oil", size: "16 oz.", price: "$14.99", old: "$19.99", rating: "987", badge: "AI Pick", badgeDark: false },
-            { name: "Plush Dog Toy", size: "Medium", price: "$11.99", old: "$16.99", rating: "642", badge: "Low Stock", badgeDark: false },
-            { name: "Travel Treat Pouch", size: "Black", price: "$19.99", old: "$24.99", rating: "1,204", badge: null, badgeDark: false },
-          ].map((r) => (
-            <article key={r.name} className="relative min-w-0 rounded-[8px] border border-[#e7e8eb] p-[9px]">
-              {r.badge && (
-                <span
-                  className="absolute left-2 top-[7px] rounded-[15px] px-2 py-1 text-[9px] font-extrabold text-white"
-                  style={{ background: r.badgeDark ? "#101820" : RED }}
+          <div className="grid grid-cols-4 gap-4">
+            {mayLike.slice(0, 4).map((r) => (
+              <article key={r.id} className="relative min-w-0 rounded-[8px] border border-[#e7e8eb] p-[9px]">
+                <a href={`/products/${r.slug}`} className="block">
+                  {r.image ? (
+                    <img src={r.image} alt={r.name} className="h-[93px] w-full object-contain" loading="lazy" />
+                  ) : (
+                    <div className="grid h-[93px] place-items-center bg-[#f8f5f2] text-[11px] text-[#77808d]">No image</div>
+                  )}
+                  <b className="mt-[3px] block truncate text-[11px]">{cleanProductName(r.name)}</b>
+                  {r.brand && <small className="text-[11px] text-[#647084]">{r.brand}</small>}
+                </a>
+                <div className="mt-1">
+                  <span className="text-[13px] font-bold" style={{ color: RED }}>
+                    {r.priceCents != null ? `$${(r.priceCents / 100).toFixed(2)}` : ""}
+                  </span>
+                </div>
+                <a
+                  href={`/products/${r.slug}`}
+                  className="mt-[5px] block w-full rounded-[7px] bg-[#080f13] p-[7px] text-center text-[11px] font-extrabold text-white"
                 >
-                  {r.badge === "AI Pick" ? <Sparkles size={10} className="mr-1 inline" /> : null}
-                  {r.badge}
-                </span>
-              )}
-              <div className="grid h-[93px] place-items-center bg-[#f8f5f2] text-[11px] text-[#77808d]">Image</div>
-              <b className="mt-[3px] block text-[11px]">{r.name}</b>
-              <small className="text-[11px] text-[#647084]">{r.size}</small>
-              <div className="mt-1 flex items-center gap-1 text-[11px]">
-                <small className="text-[#647084]">({r.rating})</small>
-              </div>
-              <div className="mt-1">
-                <span className="text-[13px] font-bold" style={{ color: RED }}>{r.price}</span>{" "}
-                <span className="text-[11px] text-[#77808d] line-through">{r.old}</span>
-              </div>
-              <button className="mt-[5px] w-full rounded-[7px] bg-[#080f13] p-[7px] text-[11px] font-extrabold text-white">
-                Add to Bag
-              </button>
-            </article>
-          ))}
-        </div>
-      </section>
+                  View Product
+                </a>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Reviews */}
       <section className="mx-auto mt-4 grid max-w-[1440px] grid-cols-[1fr_1.2fr_3fr] gap-[18px] border-t border-[#eee] px-[38px] pt-3">
@@ -550,36 +551,6 @@ export function PdpOwnerDesign({
         </section>
       )}
 
-      {/* Things for Your Pet */}
-      <section className="bg-[#fafafa]">
-        <div className="mx-auto max-w-[1440px] px-[38px] pb-8 pt-2">
-          <h2 className="text-[16px] font-extrabold">Things for Your Pet</h2>
-          <p className="mb-3 text-[11px] text-[#536174]">A little something for every part of their day</p>
-          <div className="mb-4 flex gap-2">
-            {["Everything", "Play & Enrichment", "Walk & Travel", "Grooming & Care", "Rest & Comfort"].map((c, i) => (
-              <button
-                key={c}
-                className={`rounded-full border px-3 py-[6px] text-[11px] font-semibold ${
-                  i === 4 ? "border-[#101820] bg-[#101820] text-white" : "border-[#e7e8eb] bg-white text-[#344256]"
-                }`}
-              >
-                {c}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-4 gap-3">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="rounded-[8px] border border-[#e7e8eb] bg-white p-2">
-                <div className="grid h-[72px] place-items-center rounded-[6px] bg-[#f8f5f2] text-[10px] text-[#77808d]">
-                  Product
-                </div>
-                <div className="mt-2 h-3 w-3/4 rounded bg-[#eee]" />
-                <div className="mt-1 h-3 w-1/2 rounded bg-[#eee]" />
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
     </div>
   )
 }
