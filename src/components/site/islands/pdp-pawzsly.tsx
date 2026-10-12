@@ -90,11 +90,41 @@ export function PdpPawzsly({
   recommendations: MiniRec[]
 }) {
   const [open, setOpen] = useState(false)
+  const [mode, setMode] = useState<"pet" | "general">("pet")
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [input, setInput] = useState("")
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+
+  // Sync with the shared Pawzsly conversation (same key as the main chat)
+  // so the conversation persists across PDP ↔ shop ↔ admin navigation.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("pawzsly:v1")
+      if (raw) {
+        const saved = JSON.parse(raw)
+        if (Array.isArray(saved.messages) && saved.messages.length) {
+          // Only restore text messages (not product cards, which are PDP-specific)
+          const textMsgs = saved.messages.filter((m: any) => m.role && m.content && !m.products)
+          if (textMsgs.length) setMessages(textMsgs.slice(-20))
+        }
+      }
+    } catch {}
+  }, [])
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("pawzsly:v1")
+      const saved = raw ? JSON.parse(raw) : {}
+      saved.messages = messages.slice(-20)
+      saved.history = messages.slice(-8).map((m) => ({
+        role: m.role === "user" ? "user" : "assistant",
+        content: m.content,
+      }))
+      sessionStorage.setItem("pawzsly:v1", JSON.stringify(saved))
+    } catch {}
+  }, [messages])
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
@@ -132,6 +162,7 @@ export function PdpPawzsly({
         body: JSON.stringify({
           message: contextual,
           history: next.slice(-8).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.content })),
+          mode,
         }),
       })
       const data = await res.json().catch(() => null)
@@ -191,6 +222,30 @@ export function PdpPawzsly({
                 <p className="mt-1 line-clamp-2 text-[12.5px] text-neutral-500">
                   Asking about <span className="font-semibold text-neutral-900">{product.name}</span>
                 </p>
+                {/* Mode switcher */}
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="text-[11px] text-neutral-500">Shopping for:</span>
+                  <div className="flex rounded-full bg-neutral-100 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setMode("pet")}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                        mode === "pet" ? "bg-neutral-900 text-white" : "text-neutral-600"
+                      }`}
+                    >
+                      My pet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMode("general")}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                        mode === "general" ? "bg-neutral-900 text-white" : "text-neutral-600"
+                      }`}
+                    >
+                      Someone else
+                    </button>
+                  </div>
+                </div>
               </div>
               <button
                 type="button"

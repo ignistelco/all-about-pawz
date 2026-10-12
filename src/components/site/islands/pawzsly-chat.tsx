@@ -16,6 +16,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { useCart } from "@/lib/wizard/cart-store";
 
 const STORE_KEY = "pawzsly:v1";
 const HIDDEN_PREFIXES = ["/admin", "/groomer", "/seller", "/access-", "/learn", "/auth", "/products/"];
@@ -51,6 +52,55 @@ const GREETING: Message = {
   content: "Hey! I'm Pawzsly 🐾 How can I help your pet today? Describe any symptoms or ask me about products.",
 };
 
+function ProductCardWithAdd({ product }: { product: Product }) {
+  const cart = useCart();
+  const [added, setAdded] = useState(false);
+
+  const handleAdd = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    cart.add({
+      id: product.id,
+      name: product.name,
+      priceCents: product.price || 0,
+      image: product.image || "",
+      slug: product.slug,
+    } as any);
+    setAdded(true);
+    setTimeout(() => setAdded(false), 2000);
+  };
+
+  return (
+    <div className="block bg-gray-50 border border-gray-200 rounded-lg p-2">
+      <a href={`/products/${product.slug}`} className="block hover:opacity-90 transition">
+        <div className="flex items-center gap-2">
+          {product.image && <img src={product.image} alt="" className="h-12 w-12 shrink-0 rounded object-cover" loading="lazy" />}
+          <div className="min-w-0">
+            <div className="font-medium text-sm text-gray-900 truncate">{product.name}</div>
+            <div className="text-xs text-gray-500">{product.brand}</div>
+          </div>
+        </div>
+        <div className="flex items-center justify-between mt-1">
+          <span className="text-xs text-indigo-600">{product.reason}</span>
+          {product.price && (
+            <span className="text-sm font-semibold text-gray-900">
+              ${(product.price / 100).toFixed(2)}
+            </span>
+          )}
+        </div>
+      </a>
+      <button
+        onClick={handleAdd}
+        className={`mt-2 w-full rounded-full py-1.5 text-xs font-semibold transition-colors ${
+          added ? "bg-green-600 text-white" : "bg-indigo-600 text-white hover:bg-indigo-700"
+        }`}
+      >
+        {added ? "✓ Added to Bag" : "Add to Bag"}
+      </button>
+    </div>
+  );
+}
+
 export default function PawzslyChat() {
   const pathname = usePathname() || "/";
   const [open, setOpen] = useState(false);
@@ -60,6 +110,7 @@ export default function PawzslyChat() {
   const [loading, setLoading] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [history, setHistory] = useState<Array<{ role: string; content: string }>>([]);
+  const [mode, setMode] = useState<"pet" | "general">("pet");
   const bottomRef = useRef<HTMLDivElement>(null);
 
   // Restore the conversation + open state so context follows the visitor
@@ -108,7 +159,7 @@ export default function PawzslyChat() {
       const res = await fetch("/api/pawzly/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, history, sessionId }),
+        body: JSON.stringify({ message: text, history, sessionId, mode }),
       });
       const data = await res.json();
 
@@ -169,6 +220,29 @@ export default function PawzslyChat() {
             </button>
           </div>
 
+          {/* Mode switcher: For my pet vs General shopping */}
+          <div className="bg-white border-b border-gray-200 px-4 py-2 flex items-center gap-2">
+            <span className="text-xs text-gray-500 font-medium">Shopping for:</span>
+            <div className="flex rounded-full bg-gray-100 p-0.5">
+              <button
+                onClick={() => setMode("pet")}
+                className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                  mode === "pet" ? "bg-indigo-600 text-white" : "text-gray-600 hover:text-gray-900"
+                }`}
+              >
+                My pet
+              </button>
+              <button
+                onClick={() => setMode("general")}
+                className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                  mode === "general" ? "bg-indigo-600 text-white" : "text-gray-600 hover:text-gray-900"
+                }`}
+              >
+                Someone else
+              </button>
+            </div>
+          </div>
+
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-gray-50">
             {messages.map((m, i) => (
@@ -202,27 +276,7 @@ export default function PawzslyChat() {
                     <div className="mt-2 space-y-2">
                       <div className="text-xs font-semibold text-gray-500">Recommended for you:</div>
                       {m.products.map((p) => (
-                        <a
-                          key={p.id}
-                          href={`/products/${p.slug}`}
-                          className="block bg-gray-50 border border-gray-200 rounded-lg p-2 hover:border-indigo-300 transition"
-                        >
-                          <div className="flex items-center gap-2">
-                            {p.image && <img src={p.image} alt="" className="h-12 w-12 shrink-0 rounded object-cover" loading="lazy" />}
-                            <div className="min-w-0">
-                              <div className="font-medium text-sm text-gray-900 truncate">{p.name}</div>
-                              <div className="text-xs text-gray-500">{p.brand}</div>
-                            </div>
-                          </div>
-                          <div className="flex items-center justify-between mt-1">
-                            <span className="text-xs text-indigo-600">{p.reason}</span>
-                            {p.price && (
-                              <span className="text-sm font-semibold text-gray-900">
-                                ${(p.price / 100).toFixed(2)}
-                              </span>
-                            )}
-                          </div>
-                        </a>
+                        <ProductCardWithAdd key={p.id} product={p} />
                       ))}
                     </div>
                   )}

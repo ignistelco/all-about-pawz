@@ -118,7 +118,10 @@ export async function POST(req: NextRequest) {
     .map((h: any) => ({ role: h.role === "user" ? "user" : "assistant", content: String(h.content || "").slice(0, 1200) }))
 
   const { user } = await sessionForSiteFlow().catch(() => ({ user: null as any }))
-  const pets = user ? await petContext(user) : ""
+  const mode = body?.mode === "general" ? "general" : "pet"
+  // Only include pet context when in "pet" mode. In "general" mode (shopping
+  // for someone else, gift, registry), the AI must not assume or mention pets.
+  const pets = mode === "pet" && user ? await petContext(user) : ""
 
   // 1) Triage + conversational reply
   let triage: any = null
