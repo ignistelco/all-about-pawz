@@ -401,7 +401,7 @@ function SearchField({
 
   return (
     <div ref={containerRef} className="relative w-full">
-      <div className="flex items-center gap-2.5 rounded-none border border-ink/15 bg-white px-4 py-2.5 shadow-sm focus-within:border-gold-deep focus-within:ring-2 focus-within:ring-gold-deep/30 transition-colors">
+      <div className="flex items-center gap-2.5 rounded-full border border-ink/15 bg-white px-4 py-2.5 shadow-sm focus-within:border-gold-deep focus-within:ring-2 focus-within:ring-gold-deep/30 transition-colors">
         <Search className="h-4 w-4 shrink-0 text-ink-soft" strokeWidth={1.7} aria-hidden="true" />
         <input
           ref={inputRef}

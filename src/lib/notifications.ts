@@ -8,7 +8,7 @@ import { pgConnectionString } from "@/lib/pg"
 // chat timeline; cancellations and other system events land here.
 // ---------------------------------------------------------------------------
 
-const TENANT_ID = process.env.SUPABASE_TENANT_ID || "00000000-0000-0000-0000-000000000001"
+const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
 
 export type UserNotificationRow = {
   id: string

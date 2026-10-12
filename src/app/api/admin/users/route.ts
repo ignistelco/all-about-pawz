@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN auth.users u ON pca.auth_user_id = u.id
         WHERE pca.tenant_id = $1
         ORDER BY pca.created_at DESC;
-      `, [process.env.SUPABASE_TENANT_ID || "00000000-0000-0000-0000-000000000001"]);
+      `, [process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"]);
 
       // App-table mirror for the salon link (customers."userId").
       const appCustRes = await pgClient.query(`SELECT id, "userId"::text AS user_id, email FROM public.customers;`);
@@ -254,7 +254,7 @@ export async function POST(req: NextRequest) {
     const { email, password, name, role, phone, tenantId, enforce2FA, resendInvite } = body;
     if (!email) return NextResponse.json({ error: "Email is required" }, { status: 400 });
 
-    const targetTenant = tenantId || "00000000-0000-0000-0000-000000000001";
+    const targetTenant = tenantId || "b2a3b20c-9816-5518-92db-f9395c063acd";
     const supabaseAdmin = getSupabaseAdmin();
     const pgClient = await getPgClient();
 

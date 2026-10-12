@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation"
 import type { Metadata } from "next"
 import { loadPdpData } from "@/lib/shop/pdp"
+import { buildNavFromTaxonomyDb } from "@/lib/shop/taxonomy-db"
 import type { PdpData } from "@/lib/shop/taxonomy-db"
 import { cleanText } from "@/lib/shop/clean-text"
 import { SITE_URL } from "@/lib/site-url"
@@ -96,6 +97,11 @@ export default async function ProductPage({ params }: Params) {
     image: product.media[0]?.url ?? null,
     alt: product.media[0]?.alt ?? null,
     shortDescription: product.shortDescription ?? null,
+    description: product.description ?? null,
+    ingredients: product.ingredients ?? null,
+    directions: product.directions ?? null,
+    specifications: product.specifications ?? null,
+    warranty: product.warranty ?? null,
     breadcrumb: product.breadcrumb,
     ownVariants: product.ownVariants,
     reship: product.reship,
@@ -104,6 +110,34 @@ export default async function ProductPage({ params }: Params) {
 
   const highlights = aiHighlights(product)
   const picks = (product.mayLike && product.mayLike.length > 0 ? product.mayLike : product.bestSellersForPet).slice(0, 6)
+
+  // ---- Real category chips for "Things for Your Pet" (item 55) ----
+  // Derive the pet from the breadcrumb (e.g. "/shop/dog" -> "dog"),
+  // then pull that pet's real subcategories from the taxonomy.
+  let petCategories: { name: string; path: string }[] = []
+  try {
+    const petCrumb = product.breadcrumb.find((b) => b.path.match(/^\/shop\/[^/]+$/))
+    if (petCrumb) {
+      const petSlug = petCrumb.path.split("/").pop() || ""
+      const nav = await buildNavFromTaxonomyDb()
+      const petNode = nav.find((n) => n.key === petSlug || n.path === petCrumb.path)
+      if (petNode?.children) {
+        petCategories = petNode.children
+          .filter((c) => (c.count ?? 0) > 0)
+          .slice(0, 8)
+          .map((c) => ({ name: c.displayName, path: c.path }))
+        // Fallback: if no counts, take the first 8 children anyway
+        if (petCategories.length === 0) {
+          petCategories = (petNode.children || [])
+            .slice(0, 8)
+            .map((c) => ({ name: c.displayName, path: c.path }))
+        }
+      }
+    }
+  } catch {
+    // Honest empty state: component falls back to "Shop All"
+    petCategories = []
+  }
 
   // ---- Structured data ----
   const canonicalUrl = `${SITE_URL}/products/${slug}`
@@ -166,6 +200,7 @@ export default async function ProductPage({ params }: Params) {
         images={product.media.slice(0, 8).map((m) => ({ url: m.url, alt: m.alt }))}
         alsoBought={product.alsoBought || []}
         mayLike={picks}
+        petCategories={petCategories}
       />
 
       <PdpPawzsly

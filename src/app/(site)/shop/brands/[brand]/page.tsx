@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { notFound } from "next/navigation"
 import { PageHeader } from "@/components/site/site-chrome"
 import { Plp } from "@/components/site/shop/plp"
@@ -31,6 +32,15 @@ export default async function BrandPage({ params, searchParams }: PageProps) {
     <>
       <PageHeader n="06" label={`SHOP / BRANDS / ${brand.name.toUpperCase()}`} />
       <section className="bg-white px-8 py-10 lg:px-12">
+        <nav className="mx-auto mb-4 flex max-w-7xl flex-wrap items-center gap-2 text-[12px] text-ink-soft" aria-label="Breadcrumb">
+          <Link href="/" className="hover:text-black">Home</Link>
+          <span className="text-black/40" aria-hidden="true">›</span>
+          <Link href="/shop" className="hover:text-black">Shop</Link>
+          <span className="text-black/40" aria-hidden="true">›</span>
+          <Link href="/shop/brands" className="hover:text-black">Brands</Link>
+          <span className="text-black/40" aria-hidden="true">›</span>
+          <span className="text-ink">{brand.name}</span>
+        </nav>
         <p className="eyebrow">BRAND</p>
         <h1 className="mt-2 font-display text-[34px] leading-[1.1] text-ink lg:text-[44px]">{brand.name}</h1>
       </section>

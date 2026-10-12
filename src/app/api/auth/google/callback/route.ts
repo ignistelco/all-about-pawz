@@ -239,7 +239,7 @@ export async function GET(req: NextRequest) {
         if (portal === "lms") {
           try {
             await admin.rpc("assign_lms_role", {
-              p_tenant_id: process.env.SUPABASE_TENANT_ID || "00000000-0000-0000-0000-000000000001",
+              p_tenant_id: process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd",
               p_user_id: enrolled.authUserId,
               p_role: "learner",
             })

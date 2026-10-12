@@ -201,6 +201,9 @@ export type EntGridItem = {
   isSalonFavorite: boolean
   inStock: boolean
   createdAt: string | null
+  /** Real review aggregates (product_reviews, visible only). Null avg = no reviews. */
+  ratingAvg: number | null
+  ratingCount: number
 }
 
 export type EntGridResult = {
@@ -234,6 +237,8 @@ const GRID_ITEM_SQL = `
         WHERE m.catalog_item_id = ci.id
         ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST
         LIMIT 1) AS image,
+      review.n AS review_n,
+      review.avg AS review_avg,
       ROW_NUMBER() OVER (
         PARTITION BY ci.metadata->>'slug'
         ORDER BY COALESCE(cp.price, es.unit_price) ASC NULLS LAST, ci.created_at DESC
@@ -245,6 +250,11 @@ const GRID_ITEM_SQL = `
     LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
       AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
       AND (cp.valid_to IS NULL OR cp.valid_to >= now())
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS n, avg(rr.rating) AS avg
+        FROM product_reviews rr
+       WHERE rr."productId" = ci.id::text AND rr.visible = true
+    ) review ON true
     WHERE ci.tenant_id = $2::uuid
       AND ci.active = true
       AND ci.sellable = true
@@ -331,7 +341,7 @@ export async function queryEnterpriseTaxProducts(opts: {
     const rowsParams = [opts.nodeIds, tenant, ...paramsRows]
     const { rows } = await client.query(
       GRID_ITEM_SQL +
-      ` SELECT id, slug, name, brand, short_description, created_at, price, compare_at, image, in_stock, is_new, is_best_seller, is_salon_favorite
+      ` SELECT id, slug, name, brand, short_description, created_at, price, compare_at, image, in_stock, is_new, is_best_seller, is_salon_favorite, review_n, review_avg
         FROM ranked
         WHERE price IS NOT NULL${where}
         ORDER BY ${orderBy}
@@ -364,6 +374,8 @@ export async function queryEnterpriseTaxProducts(opts: {
         isSalonFavorite: r.is_salon_favorite === true,
         inStock: r.in_stock !== false,
         createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
+        ratingAvg: r.review_avg != null ? Math.round(Number(r.review_avg) * 10) / 10 : null,
+        ratingCount: Number(r.review_n) || 0,
       }
     })
     return { items, total, page, pages: Math.max(1, Math.ceil(total / perPage)) }
@@ -412,13 +424,19 @@ export async function searchEnterpriseProducts(opts: {
               COALESCE(cp.price, es.unit_price) AS price, cp.compare_at_price AS compare_at,
               COALESCE((ev.attributes->>'in_stock')::bool, true) AS in_stock,
               (SELECT m.url FROM commerce_product_media m WHERE m.catalog_item_id = ci.id
-                ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST LIMIT 1) AS image
+                ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST LIMIT 1) AS image,
+              review.n AS review_n, review.avg AS review_avg
          FROM commerce_catalog_items ci
          JOIN erp_product_skus es ON es.id = ci.sku_id
          LEFT JOIN erp_product_variants ev ON ev.id = es.variant_id
          LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
            AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
            AND (cp.valid_to IS NULL OR cp.valid_to >= now())
+         LEFT JOIN LATERAL (
+           SELECT count(*)::int AS n, avg(rr.rating) AS avg
+             FROM product_reviews rr
+            WHERE rr."productId" = ci.id::text AND rr.visible = true
+         ) review ON true
         WHERE ci.id = ANY($1::uuid[]) AND COALESCE(ci.metadata->>'slug','') <> ''
           AND COALESCE(cp.price, es.unit_price) > 0`,
       [ids],
@@ -438,6 +456,8 @@ export async function searchEnterpriseProducts(opts: {
         compareAtPriceCents: compareCents, isOnSale: compareCents != null && compareCents > priceCents,
         isNew: false, isBestseller: false, isSalonFavorite: false, inStock: r.in_stock !== false,
         createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
+        ratingAvg: r.review_avg != null ? Math.round(Number(r.review_avg) * 10) / 10 : null,
+        ratingCount: Number(r.review_n) || 0,
       })
     }
 

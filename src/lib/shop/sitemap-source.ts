@@ -230,7 +230,7 @@ async function tryVSitemap(): Promise<SitemapEntry[]> {
   try {
     const rows = await pgQuery<{ loc: string; lastmod: string | null; page_type: string }>(
       `SELECT loc, lastmod, page_type FROM public.v_sitemap WHERE tenant_id = $1::uuid`,
-      [process.env.SUPABASE_TENANT_ID || "00000000-0000-0000-0000-000000000001"],
+      [process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"],
     )
     if (!rows || rows.length === 0) return []
     return rows.map((r) => {
@@ -290,7 +290,7 @@ function labelFromPath(path: string, pageType: string): string {
  * filled with the 12.8k feed items.)
  */
 async function getEnterpriseProductSlugs(): Promise<{ slug: string; name: string; created_at: string | null }[]> {
-  const tenant = process.env.SUPABASE_TENANT_ID || "00000000-0000-0000-0000-000000000001"
+  const tenant = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
   return pgQuery<{ slug: string; name: string; created_at: string | null }>(
     `SELECT ci.metadata->>'slug' AS slug, ci.name, ci.created_at
        FROM commerce_catalog_items ci

@@ -10,7 +10,7 @@ import {
   type MerchKey,
   type SortKey,
 } from "@/lib/shop/catalog"
-import { queryTaxProducts, getTaxFacets, getNodeFacetSections, buildNavFromTaxonomyDb, type TaxProduct } from "@/lib/shop/taxonomy-db"
+import { queryTaxProducts, getTaxFacets, getNodeFacetSections, type TaxProduct } from "@/lib/shop/taxonomy-db"
 import { buildNavTreeFromTaxonomy } from "@/lib/shop-nav"
 import { ShopSidebar, type SidebarData } from "./shop-sidebar"
 import { PlpToolbar } from "./plp-toolbar"
@@ -113,11 +113,11 @@ export async function Plp({
   //   /shop/cat/food   → food's subcategories (Broths, Dry Food, Wet Food...)
   //   /shop/cat/food/dry-cat-food → same subcategories (siblings, current highlighted)
   //
-  // For the LIVE taxonomy scope the tree is built from Supabase (cached);
-  // the same pathSegments logic below picks the active node.
-  const fullTree = (
-    isTax ? await buildNavFromTaxonomyDb() : buildNavTreeFromTaxonomy()
-  ) as unknown as NavCategory[]
+  // Categories are STATIC, HARDCODED route links per spec 29c — the nav
+  // tree always comes from SHOP_NAV_TAXONOMY (the canonical hardcoded
+  // tree), never from the DB. This ensures one-to-one mapping (29b) and
+  // prevents the dynamic-rendering breakage that killed navigation.
+  const fullTree = buildNavTreeFromTaxonomy() as unknown as NavCategory[]
   const pathSegments = currentPath.split("/").filter(Boolean)
 
   let navTree: NavCategory[]
@@ -633,9 +633,9 @@ function PageLink({
       aria-current={active ? "page" : undefined}
       className={`inline-flex h-11 min-h-11 items-center justify-center px-5 text-[14px] font-bold tracking-[0.06em] uppercase transition-colors ${
         primary
-          ? "bg-[#002B5C] text-white hover:bg-[#001F44]"
+          ? "bg-black text-white hover:bg-neutral-800"
           : active
-            ? "bg-[#002B5C] text-white"
+            ? "bg-black text-white"
             : "border border-ink/15 bg-white text-ink hover:border-[#F2C500]"
       }`}
     >

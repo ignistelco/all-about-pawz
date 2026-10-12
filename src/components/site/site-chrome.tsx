@@ -7,13 +7,16 @@ import {
   Phone, Mail, Clock, CalendarDays, Facebook, Instagram, Menu, ShoppingBag, User,
   LayoutDashboard, Receipt, RotateCcw, Heart, Repeat, CalendarClock, Gift, Calendar,
   Stethoscope, GraduationCap, Pill, Building2, ShieldCheck, PawPrint, CreditCard,
-  House, Bell, LifeBuoy, BriefcaseBusiness, LogOut, ChevronRight, X,
+  House, Bell, LifeBuoy, BriefcaseBusiness, LogOut, ChevronRight, ChevronDown, X,
 } from "lucide-react"
 import { PawGlyph } from "./brand"
 import { HeaderSearch } from "./header-search"
 import { NAV } from "./nav"
+import { SHOP_NAV_TAXONOMY, departmentPath } from "@/lib/shop-nav"
 import { useNavPromoGate, type PromoPlacement } from "./islands/promo-popup"
 import { useCart } from "@/lib/wizard/cart-store"
+import { useWishlist } from "@/lib/wishlist-store"
+import { ShopByPetButton, ShopByPetPrompt, PetProfileLoader } from "./shop-by-pet"
 import { BUSINESS } from "@/lib/business"
 import { SiteFooter } from "@/components/site/footer"
 import { ShopFlyout } from "@/components/site/shop-flyout"
@@ -90,6 +93,125 @@ function HeaderBagLink({ variant = "label" }: { variant?: "label" | "icon" }) {
       </span>
       BAG{count != null && count > 0 ? ` · ${count}` : ""}
     </Link>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Favorites — the header heart (spec item 22). Saved products live in the
+// client wishlist store; the count badge updates live. Links to the
+// customer's wish list.
+// ---------------------------------------------------------------------------
+function HeaderFavoritesLink({ variant = "label" }: { variant?: "label" | "icon" }) {
+  const count = useWishlist((s) => s.ids.length)
+  const emptySubscribe = () => () => {}
+  const hydrated = useSyncExternalStore(emptySubscribe, () => true, () => false)
+  const shown = hydrated ? count : 0
+
+  if (variant === "icon") {
+    return (
+      <Link
+        href="/customer/orders/wish-list"
+        aria-label={shown > 0 ? `Favorites (${shown} saved)` : "Favorites"}
+        className="relative flex h-9 w-9 items-center justify-center rounded-full border border-gold/35 bg-cream-deep/60 text-ink-soft transition-colors hover:border-gold-deep/60 hover:text-black"
+      >
+        <Heart className="h-4 w-4 text-black" strokeWidth={1.7} aria-hidden="true" />
+        {shown > 0 && (
+          <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-gold-deep px-1 text-[9px] font-bold leading-none text-cream">
+            {shown}
+          </span>
+        )}
+      </Link>
+    )
+  }
+
+  return (
+    <Link
+      href="/customer/orders/wish-list"
+      aria-label={shown > 0 ? `Favorites (${shown} saved)` : "Favorites"}
+      className="flex items-center gap-2 text-[10px] font-bold tracking-[0.16em] text-ink-soft transition-colors hover:text-black"
+    >
+      <span className="relative flex h-7 w-7 items-center justify-center">
+        <Heart className="h-4 w-4 text-black" strokeWidth={1.7} aria-hidden="true" />
+        {shown > 0 && (
+          <span className="absolute -right-1 -top-1 flex h-[16px] min-w-[16px] items-center justify-center rounded-full bg-gold-deep px-1 text-[8px] font-bold leading-none text-cream">
+            {shown}
+          </span>
+        )}
+      </span>
+      FAVORITES{shown > 0 ? ` · ${shown}` : ""}
+    </Link>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Top header navigation (spec item 20) — the shop nav row restored under the
+// header bar per the reference design: Dogs / Cats / Small Pets / Brands /
+// Deals + the "Happy Pets. Healthier Lives." tagline. Animal items open a
+// hover dropdown of real departments; everything links to a real route.
+// ---------------------------------------------------------------------------
+const SHOP_NAV_ROW: { label: string; href: string; animalSlug?: string }[] = [
+  { label: "Dogs", href: "/shop/dog", animalSlug: "dog" },
+  { label: "Cats", href: "/shop/cat", animalSlug: "cat" },
+  { label: "Small Pets", href: "/shop/small-pet", animalSlug: "small-pet" },
+  { label: "Brands", href: "/shop/brands" },
+  { label: "Deals", href: "/shop" },
+]
+
+function ShopNavRow() {
+  const pathname = usePathname()
+  return (
+    <nav aria-label="Shop departments" className="hidden border-t border-gold/20 bg-cream md:block">
+      <div className="mx-auto flex max-w-7xl items-center gap-1 px-4 lg:px-6">
+        {SHOP_NAV_ROW.map((item) => {
+          const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
+          const animal = item.animalSlug
+            ? SHOP_NAV_TAXONOMY.find((a) => a.slug === item.animalSlug)
+            : null
+          const depts = animal?.departments ?? []
+          return (
+            <div key={item.label} className="group relative">
+              <Link
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                aria-haspopup={depts.length > 0 ? "true" : undefined}
+                className={`flex items-center gap-1 px-3.5 py-2.5 text-[10.5px] font-bold tracking-[0.13em] transition-colors ${
+                  active ? "text-black" : "text-ink-soft group-hover:text-black"
+                }`}
+              >
+                {item.label.toUpperCase()}
+                {depts.length > 0 && (
+                  <ChevronDown className="h-3 w-3 transition-transform group-hover:rotate-180" aria-hidden="true" />
+                )}
+              </Link>
+              {depts.length > 0 && (
+                <div className="invisible absolute left-0 top-full z-50 w-[240px] translate-y-1 rounded-b-xl border border-gold/30 border-t-0 bg-white py-2 opacity-0 shadow-lg transition-all group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                  {depts.slice(0, 10).map((d) => (
+                    <Link
+                      key={d.slug}
+                      href={departmentPath(animal!.slug, d.slug)}
+                      className="block px-4 py-2 text-[12px] font-semibold text-ink-soft transition-colors hover:bg-cream hover:text-black"
+                    >
+                      {d.name}
+                    </Link>
+                  ))}
+                  <Link
+                    href={item.href}
+                    className="mt-1 block border-t border-gold/20 px-4 py-2.5 text-[11px] font-bold tracking-[0.1em] text-black transition-colors hover:bg-cream"
+                  >
+                    SHOP ALL {item.label.toUpperCase()} →
+                  </Link>
+                </div>
+              )}
+            </div>
+          )
+        })}
+        <p className="ml-auto hidden items-center gap-2 py-2.5 text-[11px] font-semibold text-ink-soft lg:flex" aria-hidden="true">
+          <PawPrint className="h-3.5 w-3.5 text-black" aria-hidden="true" />
+          Happy Pets. Healthier Lives.
+          <Heart className="h-3.5 w-3.5 fill-black text-black" aria-hidden="true" />
+        </p>
+      </div>
+    </nav>
   )
 }
 
@@ -398,16 +520,26 @@ export function SiteChrome({ children, settings: initialSettings }: { children: 
       />
       {/* ONE tan header bar. `relative` ensures the mobile search overlay
           (absolute inset-0) covers the entire header bar, not the viewport. */}
-      <div className="sticky top-0 z-30 flex items-center gap-3 bg-cream px-4 py-3 lg:px-6 relative">
-        <button onClick={() => setOpen((o) => !o)} aria-label="Open menu" className="flex h-9 w-9 items-center justify-center rounded text-ink hover:bg-black/5">
-          <Menu className="h-5 w-5" />
-        </button>
-        <HeaderSearch />
-        <div className="ml-auto flex items-center gap-3">
-          <HeaderAccountLink variant="icon" />
-          <HeaderBagLink variant="icon" />
+      <div className="sticky top-0 z-30 bg-cream relative">
+        <div className="flex items-center gap-3 px-4 py-3 lg:px-6">
+          <button onClick={() => setOpen((o) => !o)} aria-label="Open menu" className="flex h-9 w-9 items-center justify-center rounded text-ink hover:bg-black/5">
+            <Menu className="h-5 w-5" />
+          </button>
+          <ShopByPetButton />
+          <HeaderSearch />
+          <div className="ml-auto flex items-center gap-3">
+            <HeaderFavoritesLink variant="icon" />
+            <HeaderAccountLink variant="icon" />
+            <HeaderBagLink variant="icon" />
+          </div>
         </div>
+        {/* Restored top header navigation (spec item 20). */}
+        <ShopNavRow />
       </div>
+      {/* Species-specific pet profile: adopts the returning shopper's
+          registry pet (74); first-visit "add your pet" nudge (75). */}
+      <PetProfileLoader />
+      <ShopByPetPrompt />
       {/* Shop flyout — rendered outside the sidebar transform so its fixed
           second-sidebar panel is independent of the trigger sidebar. */}
       {open && shopOpen && (

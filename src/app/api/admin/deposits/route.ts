@@ -31,7 +31,7 @@ export async function GET() {
 
     const cs = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
     if (cs) {
-      const TENANT_ID = process.env.SUPABASE_TENANT_ID || "00000000-0000-0000-0000-000000000001";
+      const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd";
       const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } });
       await client.connect();
       try {

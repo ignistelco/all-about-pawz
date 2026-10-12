@@ -1,5 +1,6 @@
 import { queryEnterpriseTaxProducts } from "@/lib/enterprise/catalog"
 import { ProductCard } from "./product-card"
+import { displayBrand } from "@/lib/shop/supplier-blocklist"
 
 const money = (c: number) => `$${(c / 100).toFixed(2)}`
 
@@ -28,11 +29,13 @@ export async function TopSellers({ nodeIds, title, limit = 6 }: { nodeIds: strin
                 compareAtPriceCents: p.compareAtPriceCents,
                 image: p.image,
                 alt: p.name,
-                category: p.brand,
+                category: displayBrand(p.brand),
                 shortDescription: p.shortDescription,
                 isOnSale: p.isOnSale,
                 isNew: p.isNew,
                 isBestseller: p.isBestseller,
+                ratingAvg: p.ratingAvg,
+                ratingCount: p.ratingCount,
               }}
             />
           ))}
