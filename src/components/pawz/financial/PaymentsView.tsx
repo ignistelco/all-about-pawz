@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { DawgNavSection } from '@/lib/types';
 import { CreditCard, Terminal, Search, Shield, RefreshCw, Smartphone, DollarSign, Calculator, ChevronRight, Check } from 'lucide-react';
 import { PageHeader, PageTabs, FilterSelect, KpiTiles } from '../_shared/PageHeader';
+import { FailedPaymentsList } from './FailedPayments';
 import { cn } from '@/lib/utils';
 
 interface PaymentsViewProps {
@@ -17,7 +18,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
   
   // Search state
   const [paymentsSearch, setPaymentsSearch] = useState('');
-  const [paymentsTab, setPaymentsTab] = useState<'all' | 'completed' | 'pending' | 'cash' | 'card'>('all');
+  const [paymentsTab, setPaymentsTab] = useState<'all' | 'completed' | 'pending' | 'cash' | 'card' | 'failed'>('all');
   const [checkoutSearch, setCheckoutSearch] = useState('');
   const [checkoutGroomerFilter, setCheckoutGroomerFilter] = useState('ALL');
   const [registerSearch, setRegisterSearch] = useState('');
@@ -305,7 +306,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
 
           {/* TABS STRIP FOR REGISTER VIEW */}
           <div className="bg-background border border-border rounded-xl shadow-card flex overflow-x-auto custom-scrollbar">
-            {(['all', 'completed', 'pending', 'cash', 'card'] as const).map((tab) => {
+            {(['all', 'completed', 'pending', 'cash', 'card', 'failed'] as const).map((tab) => {
               const isActive = paymentsTab === tab;
               return (
                 <button
@@ -324,7 +325,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
             })}
           </div>
 
-          {/* TABLE */}
+          {/* FAILED PAYMENTS — dedicated view */}
+          {paymentsTab === 'failed' ? (
+            <FailedPaymentsList />
+          ) : (
           <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden overflow-x-auto">
             <table className="w-full border-collapse text-left text-[13px] text-foreground">
               <thead>
@@ -376,6 +380,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 
