@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { Check, ShoppingBag, Sparkle, X } from "@phosphor-icons/react"
 import { useCart, formatCents } from "@/lib/wizard/cart-store"
+import { usePetProfile } from "@/lib/pet-store"
 import type { MiniRec } from "@/lib/shop/taxonomy-db"
 
 // ---------------------------------------------------------------------------
@@ -30,6 +31,8 @@ export type PawzslyProductCtx = {
 }
 
 function RecCard({ item }: { item: MiniRec }) {
+  // NO STARS — user hates star ratings in chat. Do not add Star icons, rating
+  // displays, or review counts to this component. Ever.
   const s = useCart()
   const [added, setAdded] = useState(false)
   return (
@@ -91,6 +94,7 @@ export function PdpPawzsly({
 }) {
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<"pet" | "general">("pet")
+  const { activePet } = usePetProfile()
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [input, setInput] = useState("")
   const [sending, setSending] = useState(false)
@@ -163,6 +167,7 @@ export function PdpPawzsly({
           message: contextual,
           history: next.slice(-8).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.content })),
           mode,
+          activePet,
         }),
       })
       const data = await res.json().catch(() => null)

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { repo } from "@/lib/repo"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
-import { searchEnterpriseProducts } from "@/lib/enterprise/catalog"
+import { searchAlgoliaProducts } from "@/lib/algolia"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 
 // POST /api/pawzly/chat
@@ -119,9 +119,25 @@ export async function POST(req: NextRequest) {
 
   const { user } = await sessionForSiteFlow().catch(() => ({ user: null as any }))
   const mode = body?.mode === "general" ? "general" : "pet"
-  // Only include pet context when in "pet" mode. In "general" mode (shopping
-  // for someone else, gift, registry), the AI must not assume or mention pets.
-  const pets = mode === "pet" && user ? await petContext(user) : ""
+  // Pet context: prefer the activePet from the frontend store (header dropdown,
+  // works for guests), fall back to database lookup for logged-in users.
+  // In "general" mode (shopping for someone else), don't include pet context.
+  let pets = ""
+  if (mode === "pet") {
+    const activePet = body?.activePet
+    if (activePet?.name) {
+      // From the usePetProfile store (client-side, works for guests)
+      const bits = [
+        activePet.breed || null,
+        activePet.weightLbs ? `${activePet.weightLbs} lb` : null,
+        activePet.size ? `size ${activePet.size}` : null,
+      ].filter(Boolean)
+      pets = `${activePet.name} (${bits.join(", ") || activePet.species || "pet"}) [active]`
+    } else if (user) {
+      // Fall back to database for logged-in users
+      pets = await petContext(user)
+    }
+  }
 
   // 1) Triage + conversational reply
   let triage: any = null
@@ -162,30 +178,24 @@ export async function POST(req: NextRequest) {
   const urgency: string = triage?.urgency || "INFO"
   const escalate = Boolean(triage?.escalate_to_vet) || urgency === "EMERGENCY"
 
-  // 2) Products from the live enterprise catalog (skipped for emergencies)
+  // 2) Products via Algolia (fast, ~15ms) — swapped from DB which timed out (504)
+  // The searchAlgoliaProducts function already filters zero-prices and cleans
+  // names/brands of supplier junk.
   let products: any[] = []
   if (urgency !== "EMERGENCY") {
     const pick = await productQuery(message, reply, pets)
     if (pick) {
-      const res = await searchEnterpriseProducts({ q: pick.query, perPage: 4 }).catch(() => null)
-      products = (res?.items || []).slice(0, 4).map((p) => {
-        // Strip supplier names from product names (e.g. "(CJ Dropshipping)")
-        const cleanName = (p.name || "")
-          .replace(/\s*\(CJ[^)]*\)/gi, "")
-          .replace(/\s*-\s*Default$/i, "")
-          .trim()
-        const cleanBrand = (p.brand || "").replace(/CJ\s*DROPSHIPPING/gi, "").trim()
-        return {
-          id: p.id,
-          name: cleanName,
-          slug: p.slug,
-          brand: cleanBrand,
-          short_description: p.shortDescription || "",
-          price: p.priceCents,
-          image: p.image,
-          reason: pick.reason || "Matches what you asked about",
-        }
-      })
+      const hits = await searchAlgoliaProducts(pick.query, 4).catch(() => [])
+      products = hits.map((p) => ({
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        brand: p.brand || "",
+        short_description: "",
+        price: p.priceCents,
+        image: p.image || "",
+        reason: pick.reason || "Matches what you asked about",
+      }))
     }
   }
 

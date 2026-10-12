@@ -531,10 +531,13 @@ export function SiteChrome({ children, settings: initialSettings }: { children: 
           <button onClick={() => setOpen((o) => !o)} aria-label="Open menu" className="flex h-9 w-9 items-center justify-center rounded text-ink hover:bg-black/5">
             <Menu className="h-5 w-5" />
           </button>
-          {isShop && <ShopByPetButton />}
           <HeaderSearch />
           <div className="ml-auto flex items-center gap-3">
             {isShop && <HeaderFavoritesLink variant="icon" />}
+            {/* Pet selector near account — "My pet" for the active pet profile
+                (branch placement), gated to shop pages per owner's rollback
+                ruling: the home header stays minimal. */}
+            {isShop && <ShopByPetButton />}
             <HeaderAccountLink variant="icon" />
             <HeaderBagLink variant="icon" />
           </div>

@@ -69,7 +69,7 @@ async function main() {
 
     const items = await supabaseGet(
       'commerce_catalog_items',
-      `select=id,name,metadata&order=id&limit=${BATCH}&offset=${offset}`
+      `select=id,name,brand,metadata,active&active=eq.true&order=id&limit=${BATCH}&offset=${offset}`
     );
 
     const ids = items.map((i: any) => i.id);
@@ -100,7 +100,8 @@ async function main() {
         objectID: item.id,
         name: (item.name || '').substring(0, 200),
         slug: item.metadata?.slug || '',
-        brand: (item.metadata?.brand || '').substring(0, 100),
+        // Brand comes from the column, NOT metadata.brand (which is never set)
+        brand: (item.brand || '').substring(0, 100),
         price_cents: price ? Math.round(Number(price.price) * 100) : 0,
         compare_at_cents: price?.compare_at_price ? Math.round(Number(price.compare_at_price) * 100) : null,
         image: primary?.url || null,

@@ -1,0 +1,172 @@
+// ---------------------------------------------------------------------------
+// algolia.ts — Algolia client for aapawz.com.
+//
+// Architecture (owner's directive): Algolia = search bar ONLY. On-page
+// recommendations come from internal analytics rails, not Algolia.
+//
+// Indices:
+//   aapawz_products   — 18,684 product records (name, slug, brand, price,
+//                       images, taxonomy_node_ids). Powers the header
+//                       type-ahead via /api/shop/search.
+//   aapawz_categories — category browse records (slug, name, display_name,
+//                       parent_id, path, product_count). Powers category
+//                       browse/search. Synced via scripts/sync-algolia-categories.ts.
+//
+// Keys:
+//   Search API key (public, safe for client/server read): used here.
+//   Admin API key (secret, NEVER in code): required for indexing/settings.
+//     Set ALGOLIA_ADMIN_API_KEY in the environment to run sync scripts.
+//
+// The algoliasearch v5 client is isomorphic — this module is server-only
+// because the Search API key, while public, should not be shipped to the
+// browser bundle unnecessarily. All Algolia reads go through API routes.
+// ---------------------------------------------------------------------------
+
+import "server-only"
+import { algoliasearch } from "algoliasearch"
+import { displayBrand } from "@/lib/shop/supplier-blocklist"
+
+export const ALGOLIA_APP_ID = process.env.ALGOLIA_APP_ID || "3WFT3UN75F"
+const ALGOLIA_SEARCH_KEY =
+  process.env.ALGOLIA_SEARCH_API_KEY || "42048f3693123ae7b1544e71f1e10586"
+
+export const ALGOLIA_PRODUCTS_INDEX = "aapawz_products"
+export const ALGOLIA_CATEGORIES_INDEX = "aapawz_categories"
+
+// Lazy singleton — the v5 client is lightweight, but keep one instance.
+let _client: ReturnType<typeof algoliasearch> | null = null
+export function getAlgoliaClient() {
+  if (!_client) _client = algoliasearch(ALGOLIA_APP_ID, ALGOLIA_SEARCH_KEY)
+  return _client
+}
+
+/** Strip supplier junk from product names: "(CJ…)" suffixes, " - Default", dupes. */
+export function cleanProductName(name: string): string {
+  return name
+    .replace(/\s*\(CJ[^)]*\)/gi, "")
+    .replace(/\s*-\s*Default$/i, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+// ---------------------------------------------------------------------------
+// Product hit → header-search ProductResult shape
+// ---------------------------------------------------------------------------
+
+export type AlgoliaProductHit = {
+  objectID: string
+  name: string
+  slug: string
+  brand?: string | null
+  image?: string | null
+  images?: string[] | null
+  price_cents?: number | null
+  compare_at_cents?: number | null
+  taxonomy_node_ids?: string[] | null
+}
+
+export type SearchProductResult = {
+  id: string
+  slug: string
+  name: string
+  brand: string | null
+  image: string | null
+  priceCents: number
+}
+
+/**
+ * Map an Algolia product hit to the search dropdown shape.
+ * Returns null when the hit is not displayable (no slug, zero price,
+ * supplier-only brand is nulled but the product still shows).
+ */
+export function mapAlgoliaHit(hit: AlgoliaProductHit): SearchProductResult | null {
+  const slug = (hit.slug || "").trim()
+  if (!slug) return null
+  const priceCents = Math.round(Number(hit.price_cents) || 0)
+  if (priceCents <= 0) return null
+  const image =
+    (hit.image || "").trim() ||
+    (Array.isArray(hit.images) && hit.images[0] ? String(hit.images[0]).trim() : "") ||
+    null
+  return {
+    id: String(hit.objectID),
+    slug,
+    name: cleanProductName(String(hit.name || "")),
+    brand: displayBrand(hit.brand ?? null),
+    image,
+    priceCents,
+  }
+}
+
+/**
+ * Type-ahead product search via Algolia. Returns up to `limit` mapped results.
+ * Throws on Algolia failure — callers should fall back to the DB RPC.
+ */
+export async function searchAlgoliaProducts(
+  query: string,
+  limit = 6,
+): Promise<SearchProductResult[]> {
+  const q = query.trim().slice(0, 120)
+  if (q.length < 2) return []
+  const client = getAlgoliaClient()
+  const res = await client.searchSingleIndex({
+    indexName: ALGOLIA_PRODUCTS_INDEX,
+    searchParams: {
+      query: q,
+      hitsPerPage: Math.max(1, Math.min(12, limit)),
+      attributesToRetrieve: [
+        "name",
+        "slug",
+        "brand",
+        "image",
+        "images",
+        "price_cents",
+        "compare_at_cents",
+      ],
+    },
+  })
+  const out: SearchProductResult[] = []
+  const seen = new Set<string>()
+  for (const h of res.hits as unknown as AlgoliaProductHit[]) {
+    const m = mapAlgoliaHit(h)
+    if (!m || seen.has(m.slug)) continue
+    seen.add(m.slug)
+    out.push(m)
+    if (out.length >= limit) break
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------
+// Category index — record shape for aapawz_categories
+// ---------------------------------------------------------------------------
+
+export type AlgoliaCategoryRecord = {
+  objectID: string // `cat:<uuid>` — stable, from pet_product_categories.id
+  slug: string
+  name: string
+  display_name: string | null
+  parent_id: string | null
+  level: number // 0 = top-level (pet/department), 1..3 = nested
+  path: string // breadcrumb path, e.g. "Dog Supplies > Food > Dry Food"
+  path_slugs: string[] // slug trail for hierarchical faceting
+  product_count: number
+  hero_image_url: string | null
+}
+
+/** Recommended index settings for aapawz_categories (applied by the sync script). */
+export const CATEGORIES_INDEX_SETTINGS = {
+  searchableAttributes: ["name", "display_name", "path", "slug"],
+  attributesForFaceting: ["level", "parent_id", "path_slugs"],
+  ranking: ["typo", "words", "proximity", "attribute", "exact", "custom"],
+  customRanking: ["desc(product_count)"],
+  hitsPerPage: 20,
+}
+
+/** Recommended settings audit for aapawz_products (apply via dashboard or Admin key). */
+export const PRODUCTS_INDEX_SETTINGS_RECOMMENDATION = {
+  // brand is currently NOT searchable — add it so "Bocce's" etc. match.
+  searchableAttributes: ["name", "brand", "slug"],
+  attributesForFaceting: ["brand", "taxonomy_node_ids"],
+  customRanking: ["desc(price_cents)"], // placeholder — replace with sales/popularity when available
+}

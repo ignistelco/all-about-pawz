@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Check, PawPrint, Sparkle } from "@phosphor-icons/react"
 import { useCart, formatCents } from "@/lib/wizard/cart-store"
+import { usePetProfile } from "@/lib/pet-store"
 import type { MiniRec } from "@/lib/shop/taxonomy-db"
 import { isSupplierName } from "@/lib/shop/supplier-blocklist"
 
@@ -124,8 +125,15 @@ export function PdpRecCard({ item, aiPick = false }: { item: MiniRec; aiPick?: b
 
 /** "Picked for {PetName}" heading — pet name when a profile exists, pet kind fallback. */
 export function PawzslyPicksHeading({ petKind }: { petKind: string | null }) {
+  const { activePet } = usePetProfile()
   const [petName, setPetName] = useState<string | null>(null)
   useEffect(() => {
+    // Prefer the activePet from the store (header dropdown, works for guests)
+    if (activePet?.name) {
+      setPetName(activePet.name)
+      return
+    }
+    // Fall back to database for logged-in users
     let cancelled = false
     fetch("/api/customer/pets", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : null))
@@ -136,7 +144,7 @@ export function PawzslyPicksHeading({ petKind }: { petKind: string | null }) {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [activePet?.name])
   return (
     <span>
       Picked for {petName ? <span className="text-[#E53935]">{petName}</span> : `your ${petKind ?? "pet"}`}
