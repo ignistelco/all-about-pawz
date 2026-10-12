@@ -100,7 +100,7 @@ export function PdpOwnerDesign({
             </span>
           </div>
 
-          <h1 className="mb-[7px] mt-3 text-[26px] font-extrabold leading-[1.12] tracking-[-0.8px]">
+          <h1 className="mb-[7px] mt-3 text-[26px] font-black leading-[1.12] tracking-[-0.8px]">
             {cleanProductName(product.name)}
           </h1>
 
@@ -268,7 +268,7 @@ export function PdpOwnerDesign({
 
         {/* Gallery */}
         <div className="min-w-0">
-          <div className="overflow-hidden rounded-[12px] bg-[#f5eee8]">
+          <div className="overflow-hidden rounded-[12px] bg-white">
             {images[activeImg] ? (
               <img
                 src={images[activeImg].url}
@@ -355,7 +355,7 @@ export function PdpOwnerDesign({
       {/* Frequently Bought Together — real alsoBought data */}
       {alsoBought.length >= 2 && (
         <section className="mx-auto max-w-[1440px] px-[38px]">
-          <h2 className="mb-2 mt-[18px] text-[16px] font-extrabold">Frequently Bought Together</h2>
+          <h2 className="mb-2 mt-[18px] text-[16px] font-black">Frequently Bought Together</h2>
           <div className="grid grid-cols-[repeat(3,minmax(0,1fr))_1.08fr] items-stretch gap-[14px]">
             {[product, ...alsoBought.slice(0, 2)].map((item, i) => {
               const isMain = i === 0
@@ -377,7 +377,7 @@ export function PdpOwnerDesign({
                     <span className="text-[13px] font-bold" style={{ color: RED }}>{price}</span>
                   </div>
                   {i < 2 && (
-                    <span className="absolute -right-[11px] top-[43%] z-[1] bg-white text-[16px] font-extrabold">+</span>
+                    <span className="absolute -right-[11px] top-[43%] z-[1] bg-white text-[16px] font-black">+</span>
                   )}
                 </div>
               )
@@ -483,7 +483,7 @@ export function PdpOwnerDesign({
       {alsoBought.length > 0 && (
         <section className="mt-0 bg-[#fafafa]">
           <div className="mx-auto max-w-[1440px] px-[38px] py-6">
-            <h2 className="text-[16px] font-extrabold">Customers Also Bought</h2>
+            <h2 className="text-[16px] font-black">Customers Also Bought</h2>
             <p className="mb-3 text-[11px] text-[#536174]">Popular picks purchased alongside this item</p>
             <div className="grid grid-cols-4 gap-3">
               {alsoBought.slice(0, 4).map((p) => (
@@ -519,7 +519,7 @@ export function PdpOwnerDesign({
           <div className="mx-auto max-w-[1440px] px-[38px] py-6">
             <div className="mb-3 flex items-center">
               <div>
-                <h2 className="text-[16px] font-extrabold">You May Also Like</h2>
+                <h2 className="text-[16px] font-black">You May Also Like</h2>
                 <p className="m-0 text-[11px] text-[#536174]">Discover more favorites</p>
               </div>
             </div>

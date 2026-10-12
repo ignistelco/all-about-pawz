@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useState } from "react"
-import { Star, ShoppingBag } from "lucide-react"
+import { ShoppingBag } from "lucide-react"
 import { useCart } from "@/lib/wizard/cart-store"
 import { cleanText } from "@/lib/shop/clean-text"
 
@@ -12,13 +12,12 @@ const NAVY = "#002B5C"
 // ProductCard — the ONE global card component per enterprise-page-spec.md §6.
 // Used everywhere: PLP grid, sliders, compact rows.
 // Anatomy (top → bottom):
-//   1. Image (1:1 crop, lazy-loaded)
-//   2. Badge (SALE → NEW → BEST SELLER, one max)
+//   1. Image (65-70% of card height, hover quick-add overlay)
+//   2. Badge (SALE red / NEW black / BEST SELLER black / LOW STOCK red, one max)
 //   3. Category eyebrow (small caps, links to category)
-//   4. Product name (2-line clamp, links to PDP)
-//   5. Stars + count (empty state: ☆☆☆☆☆ (0) muted)
-//   6. Price ($X bold + ~~$Y~~ muted + -N% badge IF compare_at)
-//   7. ADD TO CART (full-width, always visible)
+//   4. Product name (16px, 2-line clamp, links to PDP)
+//   5. Price (18px bold + ~~$Y~~ muted + -N% badge IF compare_at)
+//   6. Hover quick-add (appears on hover, not always visible)
 // ---------------------------------------------------------------------------
 
 type ProductData = {
@@ -35,10 +34,10 @@ type ProductData = {
   isOnSale?: boolean
   isNew?: boolean
   isBestseller?: boolean
+  isLowStock?: boolean
   compareAtPriceCents?: number | null
   priceCents?: number | null
   basePriceCents?: number | null
-  rating?: { avg: number; count: number }
 }
 
 export function ProductCard({ product, priority = false }: { product: ProductData; priority?: boolean }) {
@@ -46,10 +45,12 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
   const add = useCart((s) => s.add)
   const [added, setAdded] = useState(false)
 
-  // Badge priority per spec: SALE → NEW → BEST SELLER (one max)
-  const badge = product.isOnSale ? "SALE"
-    : product.isNew ? "NEW"
-    : product.isBestseller ? "BEST SELLER"
+  // Badge priority per spec: SALE → LOW STOCK → NEW → BEST SELLER (one max)
+  // Colors: SALE red, LOW STOCK red, NEW black, BEST SELLER black
+  const badge = product.isOnSale ? { text: "SALE", bg: "#dc2626" }
+    : product.isLowStock ? { text: "LOW STOCK", bg: "#dc2626" }
+    : product.isNew ? { text: "NEW", bg: "#000" }
+    : product.isBestseller ? { text: "BEST SELLER", bg: "#000" }
     : null
 
   // A blurb that only repeats the title adds nothing — hide it.
