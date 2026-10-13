@@ -358,6 +358,9 @@ export async function syncCrmAppointment(booking: any): Promise<AppointmentSyncR
     if (existing.rows[0]) {
       crmAppointmentId = existing.rows[0].id
       const previousStatus = existing.rows[0].status
+      // Map the app booking's groomerId (staff.id) to the CRM registry's
+      // assigned_groomer_id so groomer assignment flows through on sync.
+      const groomerId = booking.groomerId ? String(booking.groomerId) : null
       await client.query(
         `UPDATE public.crm_appointments SET
            starts_at = COALESCE($2, starts_at),
@@ -365,9 +368,10 @@ export async function syncCrmAppointment(booking: any): Promise<AppointmentSyncR
            deposit_amount = $4,
            total = $5,
            customer_notes = COALESCE(NULLIF($6, ''), customer_notes),
+           assigned_groomer_id = COALESCE($7::uuid, assigned_groomer_id),
            updated_at = now()
          WHERE id = $1`,
-        [crmAppointmentId, startsAt, status, deposit, total, String(booking.notes || "").trim()],
+        [crmAppointmentId, startsAt, status, deposit, total, String(booking.notes || "").trim(), groomerId],
       )
       statusChanged = previousStatus !== status
       if (statusChanged) {
@@ -378,15 +382,19 @@ export async function syncCrmAppointment(booking: any): Promise<AppointmentSyncR
         )
       }
     } else {
+      // New registry row — carry the app booking's groomerId through as
+      // assigned_groomer_id so an assigned groomer survives the sync.
+      const groomerId = booking.groomerId ? String(booking.groomerId) : null
       const created = await client.query(
         `INSERT INTO public.crm_appointments
            (tenant_id, customer_id, source_appointment_id, appointment_number, starts_at, status,
-            deposit_amount, total, currency, source_channel, booking_outcome, customer_notes)
-         VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, 'USD', $9, 'booked', $10)
+            deposit_amount, total, currency, source_channel, booking_outcome, customer_notes,
+            assigned_groomer_id)
+         VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, 'USD', $9, 'booked', $10, $11::uuid)
          RETURNING id::text`,
         [tenant, crmCustomerId, id, appointmentNumber, startsAt, status, deposit, total,
           booking.bookingType === "CONSULTATION" ? "website_consultation" : "website_booking_wizard",
-          String(booking.notes || "").trim() || null],
+          String(booking.notes || "").trim() || null, groomerId],
       )
       crmAppointmentId = created.rows[0].id
       statusChanged = true

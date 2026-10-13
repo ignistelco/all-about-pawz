@@ -2,6 +2,37 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, platformAudit } from "@/lib/crm/enterprise";
+import { getPg } from "@/lib/pg";
+import { postBalancedJournalEntry, clientQuery } from "@/lib/accounting/journal";
+
+/** Best-effort GL posting for refunds — logs failure, never blocks the refund. */
+async function postRefundGl(
+  tenantId: string,
+  amount: number,
+  memo: string,
+  sourceId?: string | null,
+): Promise<string | null> {
+  if (!(amount > 0)) return null;
+  try {
+    const client = await getPg();
+    try {
+      return await postBalancedJournalEntry(clientQuery(client), tenantId, {
+        source: "refund",
+        sourceId: sourceId || null,
+        memo,
+        lines: [
+          { accountCode: "4000", debit: amount, credit: 0, memo: "Revenue reversal" },
+          { accountCode: "1000", debit: 0, credit: amount, memo: "Cash refunded" },
+        ],
+      });
+    } finally {
+      client.release();
+    }
+  } catch (e) {
+    console.error("[api/admin/refunds] GL post failed (non-blocking):", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
 
 // ============================================================================
 // /api/admin/refunds
@@ -170,7 +201,9 @@ export async function POST(req: NextRequest) {
           await client.query("ROLLBACK TO SAVEPOINT refund_sp").catch(() => {});
         }
       }).catch(() => {});
-      return NextResponse.json({ ok: true, refundId: refund.id, amount, status: refund.status });
+      // GL: reverse the sale — debit revenue (4000), credit cash (1000). Best-effort.
+      const stripeJe = await postRefundGl(resolveTenantId(req), amount, `Stripe refund ${refund.id} — $${amount.toFixed(2)} (${reason})`, refund.id);
+      return NextResponse.json({ ok: true, refundId: refund.id, amount, status: refund.status, journalEntryId: stripeJe });
     } catch (stripeErr: any) {
       console.error("[api/admin/refunds POST] Stripe refund failed:", stripeErr?.message);
       return NextResponse.json({ error: `Stripe refund failed: ${stripeErr?.message}` }, { status: 502 });
@@ -208,7 +241,9 @@ export async function POST(req: NextRequest) {
         await client.query("RELEASE SAVEPOINT audit_sp");
       } catch { await client.query("ROLLBACK TO SAVEPOINT audit_sp").catch(() => {}); }
       await client.query("COMMIT");
-      return NextResponse.json({ ok: true, paymentId: ins.rows[0].id, amount, status: "refunded" }, { status: 201 });
+      // GL: reverse the sale — debit revenue (4000), credit cash (1000). Best-effort.
+      const manualJe = await postRefundGl(tenant, amount, `Manual refund — $${amount.toFixed(2)} (${reason})`, ins.rows[0].id);
+      return NextResponse.json({ ok: true, paymentId: ins.rows[0].id, amount, status: "refunded", journalEntryId: manualJe }, { status: 201 });
     } catch (e: any) {
       await client.query("ROLLBACK").catch(() => {});
       return NextResponse.json({ error: e?.message }, { status: 500 });

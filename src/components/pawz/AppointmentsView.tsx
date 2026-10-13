@@ -217,6 +217,8 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
           service: a.service_name || a.service || '',
           serviceName: a.service_name || a.service || '',
           groomer: a.staff_name || a.groomer || '',
+          staffName: a.staff_name || a.groomer || '',
+          assignedGroomerId: a.assigned_groomer_id || null,
           status: a.status
             ? a.status.charAt(0).toUpperCase() + a.status.slice(1)
             : 'Scheduled',
@@ -267,6 +269,49 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const [isGlobalQuickActionsOpen, setIsGlobalQuickActionsOpen] = useState(false);
   const [selectedAppointmentForQuickActions, setSelectedAppointmentForQuickActions] = useState<AppointmentItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Groomer assignment — fetch active groomers from crm_staff for the
+  // assignment dropdown. Non-fatal: the appointments list works without it.
+  const [groomerList, setGroomerList] = useState<Array<{ id: string; displayName: string }>>([]);
+  React.useEffect(() => {
+    let isMounted = true;
+    fetch('/api/admin/crm/staff?is_groomer=true&limit=100')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!isMounted) return;
+        const raw = data?.data || data?.staff || [];
+        if (Array.isArray(raw)) {
+          setGroomerList(raw.map((s: any) => ({ id: String(s.id), displayName: s.displayName || s.display_name || '—' })));
+        }
+      })
+      .catch(() => {});
+    return () => { isMounted = false; };
+  }, []);
+
+  // Assign (or unassign) a groomer to an appointment. PATCHes
+  // assigned_groomer_id on the CRM appointment row.
+  const assignGroomer = async (appointmentId: string, groomerId: string | null) => {
+    setAppointmentsList((prev) =>
+      prev.map((a) => (a.id === appointmentId ? { ...a, assignedGroomerId: groomerId } : a))
+    );
+    try {
+      const res = await fetch(`/api/admin/crm/appointments/${appointmentId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assigned_groomer_id: groomerId }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d?.error) {
+        console.error('Groomer assignment failed:', d?.error || res.status);
+        setToastMessage('Groomer assignment failed — please try again.');
+      } else {
+        const g = groomerList.find((x) => x.id === groomerId);
+        setToastMessage(g ? `Assigned to ${g.displayName}.` : 'Groomer unassigned.');
+      }
+    } catch (e) {
+      console.error('Groomer assignment failed:', e);
+    }
+  };
 
   // Real API mutations for appointment actions (TanStack Query).
   // These POST to /api/admin/crm/appointments/actions and invalidate
@@ -490,7 +535,9 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
 
     // 3. Dropdown filters
     if (activeTab !== 'Waitlist' && activeTab !== 'Canceled') {
-      if (groomerFilter !== 'All Groomers' && item.staffName && !item.staffName.includes(groomerFilter)) {
+      if (groomerFilter === 'Unassigned') {
+        if ((item as any).assignedGroomerId) return false;
+      } else if (groomerFilter !== 'All Groomers' && item.staffName && !item.staffName.includes(groomerFilter)) {
         return false;
       }
       if (serviceFilter !== 'All Services' && !item.serviceName.includes(serviceFilter)) {
@@ -795,9 +842,10 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 onChange={(v) => setGroomerFilter(v)}
               >
                 <option>All Groomers</option>
-                <option>Sarah M.</option>
-                <option>Mike R.</option>
-                <option>Jessica L.</option>
+                <option>Unassigned</option>
+                {groomerList.map((g) => (
+                  <option key={g.id} value={g.displayName}>{g.displayName}</option>
+                ))}
               </FilterSelect>
 
               {/* Service Select */}
@@ -1404,6 +1452,8 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
         <AppointmentTaskModals
           actionType={activeTaskAction}
           appointment={activeTaskAppointment}
+          groomerList={groomerList}
+          onAssignGroomer={assignGroomer}
           onClose={() => {
             setActiveTaskAction(null);
             setActiveTaskAppointment(null);

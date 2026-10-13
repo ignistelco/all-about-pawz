@@ -520,6 +520,60 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         `, [tenant, input.customerId, input.depositAmount, saleId])
       }
 
+      // ---- 8b. INVENTORY DECREMENT ----
+      // The register reads stock from erp_inventory_movements (SUM(quantity)
+      // GROUP BY sku_id). For each product line, write a negative "sale"
+      // movement so on-hand counts drop when the sale completes.
+      // Service/subscription lines have no inventory — skipped.
+      // NEVER fail the sale for inventory: log and continue.
+      try {
+        const { rows: whRows } = await client.query(`
+          INSERT INTO public.erp_warehouses (tenant_id, code, name, warehouse_type, is_active)
+          VALUES ($1, 'MAIN', 'Main Warehouse', 'warehouse', true)
+          ON CONFLICT (tenant_id, code) DO UPDATE SET is_active = true
+          RETURNING id
+        `, [tenant])
+        const warehouseId = whRows[0].id
+        for (const line of input.lines) {
+          if (line.itemType !== "product") continue
+          try {
+            let skuId: string | null = line.skuId || null
+            if (!skuId && line.catalogItemId) {
+              const { rows: ciRows } = await client.query(
+                `SELECT sku_id FROM public.commerce_catalog_items WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
+                [line.catalogItemId, tenant],
+              )
+              skuId = ciRows[0]?.sku_id || null
+            }
+            if (!skuId) {
+              console.warn(`[pos] sale ${saleNumber}: no sku_id for product line "${line.description}" — skipping inventory decrement`)
+              continue
+            }
+            const qty = Math.max(1, Math.round(Number(line.quantity) || 1))
+            // performed_by is a uuid column — only pass createdBy when it
+            // actually looks like a uuid, otherwise the INSERT fails.
+            const performedBy = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.createdBy || "")
+              ? input.createdBy
+              : null
+            await client.query(`
+              INSERT INTO public.erp_inventory_movements
+                (tenant_id, movement_type, sku_id, warehouse_id, quantity, unit_cost,
+                 source_type, source_id, reason, performed_by, occurred_at)
+              VALUES ($1, 'sale', $2, $3, $4, $5, 'pos_sale', $6, $7, $8, now())
+            `, [
+              tenant, skuId, warehouseId, -qty,
+              line.costAmount || 0, saleId,
+              `POS sale ${saleNumber} — ${line.description} x${qty}`,
+              performedBy,
+            ])
+          } catch (invErr) {
+            console.warn(`[pos] sale ${saleNumber}: inventory decrement failed for "${line.description}":`, invErr instanceof Error ? invErr.message : invErr)
+          }
+        }
+      } catch (invErr) {
+        console.warn(`[pos] sale ${saleNumber}: inventory decrement skipped:`, invErr instanceof Error ? invErr.message : invErr)
+      }
+
       // ---- 9. JOURNAL ENTRY (balanced) ----
       // The guardrail: Σ Debits − Σ Credits must == 0.
       // Debits: Cash/Checking/AR (the payment) + COGS + Discounts

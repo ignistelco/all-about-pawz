@@ -20,9 +20,44 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminGet, adminCreate, adminUpdate, resolveTenantId} from "@/lib/admin-api";
+import { getPg } from "@/lib/pg";
+import { postBalancedJournalEntry, clientQuery, type JournalLineInput } from "@/lib/accounting/journal";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/**
+ * Best-effort GL posting. Logs the failure and returns null — never blocks
+ * the business action. Every entry is balance-checked by postBalancedJournalEntry.
+ */
+async function postGl(
+  tenantId: string,
+  input: {
+    source: string;
+    sourceId?: string | null;
+    reference?: string | null;
+    memo: string;
+    lines: JournalLineInput[];
+  },
+): Promise<string | null> {
+  try {
+    const client = await getPg();
+    try {
+      return await postBalancedJournalEntry(clientQuery(client), tenantId, input);
+    } finally {
+      client.release();
+    }
+  } catch (e) {
+    console.error(
+      `[accounting/actions] GL post failed (non-blocking) [${input.source}]:`,
+      e instanceof Error ? e.message : e,
+    );
+    return null;
+  }
+}
+
+/** Cents → dollars, rounded to 2dp for the GL. */
+const c2d = (cents: number) => Math.round(Number(cents || 0)) / 100;
 
 const T = {
   invoices: "acct_ar_invoices",
@@ -77,7 +112,24 @@ export async function POST(req: NextRequest) {
           note: p.note || "Marked paid from admin",
         }, { tenantId: resolveTenantId(req) });
         const rcJson = await receipt.json().catch(() => ({}));
-        return NextResponse.json({ data: invJson?.data, receipt: rcJson?.data ?? null }, { status: 200 });
+        // GL: debit cash (1000) / checking (1010), credit AR (1200)
+        const paidDollars = c2d(p.amount_cents != null ? amount : amount * 100);
+        const method = String(p.method || "manual").toLowerCase();
+        const debitCode = method === "cash" || method === "check" ? "1000" : "1010";
+        let journalEntryId: string | null = null;
+        if (paidDollars > 0) {
+          journalEntryId = await postGl(resolveTenantId(req), {
+            source: "invoice_paid",
+            sourceId: String(rcJson?.data?.id || id),
+            reference: id,
+            memo: `Invoice ${id} marked paid — $${paidDollars.toFixed(2)} via ${p.method || "manual"}`,
+            lines: [
+              { accountCode: debitCode, debit: paidDollars, credit: 0, memo: `Payment (${p.method || "manual"})` },
+              { accountCode: "1200", debit: 0, credit: paidDollars, memo: "Accounts receivable" },
+            ],
+          });
+        }
+        return NextResponse.json({ data: invJson?.data, receipt: rcJson?.data ?? null, journalEntryId }, { status: 200 });
       }
       case "invoice_void": {
         const id = String(p.invoice_id || "");
@@ -128,6 +180,20 @@ export async function POST(req: NextRequest) {
             status: "collected",
           }, { tenantId: resolveTenantId(req) });
         }
+        // GL: debit cash (1000), credit customer deposits liability (2300)
+        const depDollars = c2d(p.amount_cents);
+        if (depDollars > 0 && !j?._empty) {
+          const depId = String(j?.data?.id || "");
+          await postGl(resolveTenantId(req), {
+            source: "deposit_collected",
+            sourceId: depId || null,
+            memo: `Deposit collected — $${depDollars.toFixed(2)}${p.customer_id ? ` (customer ${p.customer_id})` : ""}`,
+            lines: [
+              { accountCode: "1000", debit: depDollars, credit: 0, memo: "Cash received" },
+              { accountCode: "2300", debit: 0, credit: depDollars, memo: "Customer deposit liability" },
+            ],
+          });
+        }
         return r;
       }
       case "deposit_apply_to_invoice": {
@@ -139,6 +205,20 @@ export async function POST(req: NextRequest) {
         if (dj?._empty) return NextResponse.json({ error: "Deposits table not available" }, { status: 501 });
         if (!dj?.data) return NextResponse.json({ error: "Deposit not found" }, { status: 404 });
         await adminUpdate(T.deposits, depId, { status: "applied", applied_to_invoice_id: invId, applied_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
+        // GL: debit customer deposits liability (2300), credit AR (1200)
+        const appliedDollars = c2d(dj.data.amount_cents);
+        if (appliedDollars > 0) {
+          await postGl(resolveTenantId(req), {
+            source: "deposit_applied",
+            sourceId: depId,
+            reference: invId,
+            memo: `Deposit ${depId} applied to invoice ${invId} — $${appliedDollars.toFixed(2)}`,
+            lines: [
+              { accountCode: "2300", debit: appliedDollars, credit: 0, memo: "Customer deposit liability" },
+              { accountCode: "1200", debit: 0, credit: appliedDollars, memo: "Accounts receivable" },
+            ],
+          });
+        }
         return NextResponse.json({ ok: true, deposit_id: depId, invoice_id: invId, applied_amount_cents: dj.data.amount_cents });
       }
       case "deposit_release":
@@ -158,7 +238,7 @@ export async function POST(req: NextRequest) {
 
       // ── REFUNDS ───────────────────────────────────────────────────
       case "refund_issue": {
-        return adminCreate(T.refunds, {
+        const refundRes = await adminCreate(T.refunds, {
           order_id: p.order_id || null,
           payment_id: p.payment_id || null,
           customer_id: p.customer_id || null,
@@ -167,6 +247,23 @@ export async function POST(req: NextRequest) {
           status: "issued",
           issued_at: new Date().toISOString(),
         }, { tenantId: resolveTenantId(req) });
+        const rj = await refundRes.json().catch(() => ({}));
+        // GL: reverse the sale — debit revenue (4000), credit cash (1000)
+        const refundDollars = c2d(p.amount_cents);
+        let refundJe: string | null = null;
+        if (refundDollars > 0 && !rj?.error) {
+          refundJe = await postGl(resolveTenantId(req), {
+            source: "refund",
+            sourceId: String(rj?.data?.id || ""),
+            reference: String(p.order_id || p.payment_id || ""),
+            memo: `Refund issued — $${refundDollars.toFixed(2)}${p.reason ? ` (${p.reason})` : ""}`,
+            lines: [
+              { accountCode: "4000", debit: refundDollars, credit: 0, memo: "Revenue reversal" },
+              { accountCode: "1000", debit: 0, credit: refundDollars, memo: "Cash refunded" },
+            ],
+          });
+        }
+        return NextResponse.json({ data: rj?.data ?? null, journalEntryId: refundJe }, { status: refundRes.status });
       }
       case "refund_approve":
       case "refund_reject": {
@@ -191,7 +288,7 @@ export async function POST(req: NextRequest) {
       case "giftcard_issue":
       case "giftcard_issue_store_credit": {
         const isCredit = action === "giftcard_issue_store_credit";
-        return adminCreate(T.giftCards, {
+        const gcRes = await adminCreate(T.giftCards, {
           code: p.code || `GC-${Date.now().toString(36).toUpperCase()}`,
           type: isCredit ? "store_credit" : "gift_card",
           initial_value_cents: Number(p.amount_cents ?? 0),
@@ -201,6 +298,23 @@ export async function POST(req: NextRequest) {
           customer_id: p.customer_id || null,
           expires_at: p.expires_at || null,
         }, { tenantId: resolveTenantId(req) });
+        const gcj = await gcRes.json().catch(() => ({}));
+        // GL: debit cash (1000), credit gift card LIABILITY (2310) — not revenue
+        const gcDollars = c2d(p.amount_cents);
+        let gcJe: string | null = null;
+        if (gcDollars > 0 && !gcj?.error) {
+          gcJe = await postGl(resolveTenantId(req), {
+            source: isCredit ? "store_credit_issued" : "gift_card_issued",
+            sourceId: String(gcj?.data?.id || ""),
+            reference: String(gcj?.data?.code || ""),
+            memo: `${isCredit ? "Store credit" : "Gift card"} issued — $${gcDollars.toFixed(2)}`,
+            lines: [
+              { accountCode: "1000", debit: gcDollars, credit: 0, memo: "Cash received" },
+              { accountCode: "2310", debit: 0, credit: gcDollars, memo: "Gift card liability" },
+            ],
+          });
+        }
+        return NextResponse.json({ data: gcj?.data ?? null, journalEntryId: gcJe }, { status: gcRes.status });
       }
       case "giftcard_add_value": {
         const id = String(p.giftcard_id || "");
@@ -209,7 +323,21 @@ export async function POST(req: NextRequest) {
         const cur = await adminGet(T.giftCards, id, { tenantId: resolveTenantId(req) });
         const cj = await cur.json().catch(() => null);
         if (!cj?.data) return NextResponse.json({ error: "Gift card not found" }, { status: 404 });
-        return adminUpdate(T.giftCards, id, { balance_cents: Number(cj.data.balance_cents || 0) + add }, { tenantId: resolveTenantId(req) });
+        const updRes = await adminUpdate(T.giftCards, id, { balance_cents: Number(cj.data.balance_cents || 0) + add }, { tenantId: resolveTenantId(req) });
+        // GL: debit cash (1000), credit gift card liability (2310)
+        const addDollars = c2d(add);
+        if (addDollars > 0) {
+          await postGl(resolveTenantId(req), {
+            source: "gift_card_value_added",
+            sourceId: id,
+            memo: `Gift card value added — $${addDollars.toFixed(2)}`,
+            lines: [
+              { accountCode: "1000", debit: addDollars, credit: 0, memo: "Cash received" },
+              { accountCode: "2310", debit: 0, credit: addDollars, memo: "Gift card liability" },
+            ],
+          });
+        }
+        return updRes;
       }
       case "giftcard_redeem": {
         const id = String(p.giftcard_id || "");
@@ -220,7 +348,23 @@ export async function POST(req: NextRequest) {
         if (!cj?.data) return NextResponse.json({ error: "Gift card not found" }, { status: 404 });
         const bal = Number(cj.data.balance_cents || 0);
         if (bal < use) return NextResponse.json({ error: "Insufficient balance" }, { status: 422 });
-        return adminUpdate(T.giftCards, id, { balance_cents: bal - use, last_redeemed_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
+        const redeemRes = await adminUpdate(T.giftCards, id, { balance_cents: bal - use, last_redeemed_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
+        // GL: debit gift card liability (2310), credit product revenue (4000) — earned now
+        const redeemDollars = c2d(use);
+        let redeemJe: string | null = null;
+        if (redeemDollars > 0) {
+          redeemJe = await postGl(resolveTenantId(req), {
+            source: "gift_card_redeemed",
+            sourceId: id,
+            memo: `Gift card redeemed — $${redeemDollars.toFixed(2)}`,
+            lines: [
+              { accountCode: "2310", debit: redeemDollars, credit: 0, memo: "Gift card liability" },
+              { accountCode: "4000", debit: 0, credit: redeemDollars, memo: "Product sales revenue" },
+            ],
+          });
+        }
+        const rj = await redeemRes.json().catch(() => ({}));
+        return NextResponse.json({ data: rj?.data ?? null, journalEntryId: redeemJe }, { status: redeemRes.status });
       }
       case "giftcard_deactivate":
       case "giftcard_reactivate":

@@ -127,7 +127,7 @@ async function getFailedPayments(limit: number, tenant: string) {
       const r = await client.query(
         `SELECT cp.id::text, cp.payment_number, cp.amount, cp.currency, cp.status,
                 cp.processor_transaction_id, cp.external_reference, cp.created_at,
-                cp.order_id, cp.customer_id,
+                cp.sale_id, cp.customer_id,
                 cc.first_name AS customer_first_name, cc.last_name AS customer_last_name,
                 cc.email AS customer_email, cc.phone AS customer_phone,
                 COALESCE(pm.name, 'Other') AS tender_name
@@ -151,8 +151,8 @@ async function getFailedPayments(limit: number, tenant: string) {
             );
             webhookReceived = w.rows.length > 0;
           }
-          if (row.order_id) {
-            const o = await client.query(`SELECT 1 FROM public.commerce_orders WHERE id = $1::uuid LIMIT 1`, [row.order_id]);
+          if (row.sale_id) {
+            const o = await client.query(`SELECT 1 FROM public.commerce_sales WHERE id = $1::uuid LIMIT 1`, [row.sale_id]);
             orderCreated = o.rows.length > 0;
           }
         } catch { /* diagnostics best-effort */ }

@@ -35,6 +35,8 @@ interface AppointmentTaskModalsProps {
   onDeleteAppointment: (id: string) => void;
   onDuplicateAppointment: (appt: AppointmentItem) => void;
   onShowToast: (msg: string) => void;
+  groomerList?: Array<{ id: string; displayName: string }>;
+  onAssignGroomer?: (appointmentId: string, groomerId: string | null) => void;
 }
 
 const AVAILABLE_ADDONS = [
@@ -55,6 +57,8 @@ export const AppointmentTaskModals: React.FC<AppointmentTaskModalsProps> = ({
   onDeleteAppointment,
   onDuplicateAppointment,
   onShowToast,
+  groomerList,
+  onAssignGroomer,
 }) => {
   if (!actionType || !appointment) return null;
 
@@ -407,7 +411,9 @@ const EditAppointmentModalContent: React.FC<{
   const [customerName, setCustomerName] = useState(appointment.customerName || '');
   const [customerPhone, setCustomerPhone] = useState(appointment.customerPhone || '(555) 349-2810');
   const [serviceName, setServiceName] = useState(appointment.serviceName || 'Full Groom');
-  const [staffName, setStaffName] = useState(appointment.staffName || 'Sarah M.');
+  const [assignedGroomerId, setAssignedGroomerId] = useState<string | null>(
+    (appointment as any).assignedGroomerId || null
+  );
   const [time, setTime] = useState(appointment.time || '9:00 AM');
   const [duration, setDuration] = useState(appointment.duration || '2.5 hrs');
   const [price, setPrice] = useState(appointment.price?.toString() || '85.00');
@@ -415,6 +421,7 @@ const EditAppointmentModalContent: React.FC<{
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const groomer = (groomerList || []).find((g) => g.id === assignedGroomerId);
     const updated: AppointmentItem = {
       ...appointment,
       petName,
@@ -422,13 +429,18 @@ const EditAppointmentModalContent: React.FC<{
       customerName,
       customerPhone,
       serviceName,
-      staffName,
+      staffName: groomer?.displayName || appointment.staffName || '',
       time,
       duration,
       price: parseFloat(price) || 85.0,
       notes,
     };
+    (updated as any).assignedGroomerId = assignedGroomerId;
     onUpdate(updated);
+    // Persist the groomer assignment to the CRM appointment row.
+    if (onAssignGroomer && assignedGroomerId !== (appointment as any).assignedGroomerId) {
+      onAssignGroomer(appointment.id, assignedGroomerId);
+    }
     onShowToast(`Updated appointment details for ${petName}`);
     onClose();
   };
@@ -515,15 +527,14 @@ const EditAppointmentModalContent: React.FC<{
           <div>
             <label className="block text-foreground font-semibold mb-1">Groomer</label>
             <select
-              value={staffName}
-              onChange={(e) => setStaffName(e.target.value)}
+              value={assignedGroomerId || ''}
+              onChange={(e) => setAssignedGroomerId(e.target.value || null)}
               className="w-full px-3 py-2 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-primary bg-card"
             >
-              <option>Sarah M.</option>
-              <option>Mike R.</option>
-              <option>Jessica L.</option>
-              <option>Taylor P.</option>
-              <option>Alex D.</option>
+              <option value="">Unassigned</option>
+              {(groomerList || []).map((g) => (
+                <option key={g.id} value={g.id}>{g.displayName}</option>
+              ))}
             </select>
           </div>
         </div>
