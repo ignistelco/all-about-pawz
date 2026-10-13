@@ -1,20 +1,16 @@
 'use client';
-import { useRouter } from 'next/navigation';
-import type { DawgNavSection } from '@/lib/types';
+import { LearnerTrackingSurface } from '@/components/pawz/LmsReportingSurfaces';
 
-export default function LmsprogressPage() {
-  const router = useRouter();
-  const navigate = (s: DawgNavSection) => router.push(`/admin/${s}`);
+// B.9.9 — Learner Tracking. The full tracking surface (also mounted as the
+// Learner Progress tab in the LMS dashboard console).
+export default function LmsProgressPage() {
   return (
     <div className="p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Progress</h1>
-        <p className="text-[13px] text-muted-foreground mt-1">LMS admin — Progress management.</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Learner Tracking</h1>
+        <p className="text-[13px] text-muted-foreground mt-1">LMS analytics — per-learner progress, completion, attendance, and risk across the academy.</p>
       </div>
-      <div className="border border-border rounded-xl p-12 text-center">
-        <p className="text-[14px] font-medium text-foreground">No data yet</p>
-        <p className="text-[13px] text-muted-foreground mt-1">This module will be wired to the lms.progress tables.</p>
-      </div>
+      <LearnerTrackingSurface />
     </div>
   );
 }
