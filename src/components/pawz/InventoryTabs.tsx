@@ -57,13 +57,42 @@ export function InventoryTabs() {
     });
   };
 
-  const doReceiveShipment = () => {
+  const doReceiveShipment = async () => {
     const poId = prompt('Purchase order ID to receive:');
     if (!poId) return;
-    commerce.mutate({ action: 'com_receive_po', payload: { po_id: poId, received_items: [] } }, {
-      onSuccess: () => { setMsg('Shipment received.'); load(); },
-      onError: (e) => setMsg(e.message),
-    });
+    // Receive = receive the PO's OUTSTANDING lines in full. The commerce
+    // receive action refuses an empty item list on purpose (an empty
+    // receive used to flip PO status without moving stock), so fetch the
+    // lines, show exactly what will land, and submit explicit quantities
+    // (each capped server-side at what was ordered). Partial receipts
+    // belong on the Purchase Orders screen, which edits per line.
+    try {
+      const r = await fetch(`/api/admin/purchase-orders/${encodeURIComponent(poId.trim())}/lines`);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setMsg(j.error || 'Could not load that purchase order.'); return; }
+      const lines = (j.lines || []) as { sku_id: string; sku_code?: string; description?: string; quantity_ordered: number; quantity_received: number; unit_cost: number }[];
+      const outstanding = lines
+        .map((l) => ({ ...l, remaining: Number(l.quantity_ordered || 0) - Number(l.quantity_received || 0) }))
+        .filter((l) => l.sku_id && l.remaining > 0);
+      if (!outstanding.length) {
+        setMsg(lines.length ? 'That purchase order has nothing outstanding to receive.' : 'That purchase order has no lines.');
+        return;
+      }
+      const summary = outstanding.map((l) => `${l.remaining} × ${l.sku_code || l.description || 'item'}`).join('\n');
+      if (!window.confirm(`Receive the full outstanding shipment?\n\n${summary}`)) return;
+      commerce.mutate({
+        action: 'com_receive_po',
+        payload: {
+          po_id: poId.trim(),
+          received_items: outstanding.map((l) => ({ sku_id: l.sku_id, quantity: l.remaining, unit_cost: Number(l.unit_cost || 0) })),
+        },
+      }, {
+        onSuccess: () => { setMsg('Shipment received.'); load(); },
+        onError: (e) => setMsg(e.message),
+      });
+    } catch {
+      setMsg('Could not load that purchase order.');
+    }
   };
 
   const doTransfer = () => {

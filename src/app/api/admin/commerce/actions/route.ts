@@ -377,6 +377,105 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, movementId, movementType, skuId, quantity, unitCost });
       }
 
+      case "barcode_lookup": {
+        // Inventory-tab Barcode Lookup (B.2.4) — this case did not exist,
+        // so the button died at the switch default with "Unknown action".
+        // Barcodes live on erp_product_skus.barcode; an exact barcode
+        // match wins, falling back to the SKU code. Stock is the
+        // movement-derived on-hand (same CASE convention as POS/catalog).
+        const code = String(payload.barcode || payload.code || "").trim();
+        if (!code) {
+          return NextResponse.json({ ok: false, error: "A barcode or SKU code is required" }, { status: 400 });
+        }
+        // Lookup tiers: exact barcode → exact SKU code → SKU code ending
+        // in the scanned code (this catalog embeds the UPC as the SKU
+        // suffix, e.g. 'ACANA…-064992612108', and some rows carry the bare
+        // UPC as their whole code). A product can own several SKU rows,
+        // only one of which carries the stock — so on-hand is summed at
+        // the PRODUCT level across its SKUs, and tier order only picks
+        // which row represents the match.
+        const rows = await pgQuery<{
+          sku_id: string; sku: string; barcode: string | null;
+          product_id: string; name: string; brand: string | null; on_hand: number;
+        }>(
+          `SELECT s.id::text AS sku_id, s.sku, s.barcode,
+                  p.id::text AS product_id, p.name, p.brand,
+                  COALESCE(pmv.qty, 0)::float8 AS on_hand
+             FROM public.erp_product_skus s
+             JOIN public.erp_products p ON p.id = s.product_id AND p.tenant_id = s.tenant_id
+             LEFT JOIN LATERAL (
+               SELECT SUM(CASE WHEN m.movement_type IN ('sale','damage','scrap','ship') THEN -m.quantity ELSE m.quantity END) AS qty
+                 FROM public.erp_inventory_movements m
+                 JOIN public.erp_product_skus s2 ON s2.id = m.sku_id AND s2.tenant_id = m.tenant_id
+                WHERE s2.product_id = p.id AND m.tenant_id = s.tenant_id
+             ) pmv ON true
+            WHERE s.tenant_id = $1
+              AND (s.barcode = $2 OR s.sku = $2 OR s.sku LIKE '%-' || $2)
+            ORDER BY (COALESCE(pmv.qty, 0) > 0) DESC, (s.barcode = $2) DESC, (s.sku = $2) DESC
+            LIMIT 1`,
+          [tenant, code],
+        );
+        if (!rows.length) {
+          return NextResponse.json({ ok: false, error: `No product found for code "${code}"` }, { status: 404 });
+        }
+        const r = rows[0];
+        return NextResponse.json({
+          ok: true,
+          data: { skuId: r.sku_id, sku: r.sku, barcode: r.barcode, productId: r.product_id, name: r.name, brand: r.brand, onHand: Number(r.on_hand) || 0 },
+        });
+      }
+
+      case "low_stock_report": {
+        // Inventory-tab Low Stock Report (B.2.4) — case did not exist
+        // ("Unknown action"). Scope is the STOCKED set (SKUs with ledger
+        // history — the in-store shelf), each compared against its
+        // product's reorder_point; products without a reorder point use
+        // the caller's threshold (default 5, the dashboard convention).
+        const fallbackThreshold = Number(payload.threshold ?? 5);
+        const rows = await pgQuery<{
+          sku_id: string; sku: string; product_id: string; name: string;
+          on_hand: number; reorder_point: number | null; threshold: number;
+        }>(
+          `SELECT s.id::text AS sku_id, s.sku, p.id::text AS product_id, p.name,
+                  COALESCE(mv.qty, 0)::float8 AS on_hand,
+                  p.reorder_point::float8 AS reorder_point,
+                  (CASE WHEN p.reorder_point > 0 THEN p.reorder_point ELSE $2 END)::float8 AS threshold
+             FROM public.erp_product_skus s
+             JOIN public.erp_products p ON p.id = s.product_id AND p.tenant_id = s.tenant_id
+             JOIN LATERAL (
+               SELECT SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship') THEN -quantity ELSE quantity END) AS qty
+                 FROM public.erp_inventory_movements
+                WHERE sku_id = s.id AND tenant_id = s.tenant_id
+             ) mv ON true
+            WHERE s.tenant_id = $1
+              AND mv.qty IS NOT NULL
+              AND mv.qty <= (CASE WHEN p.reorder_point > 0 THEN p.reorder_point ELSE $2 END)
+            ORDER BY on_hand ASC, p.name ASC
+            LIMIT 200`,
+          [tenant, fallbackThreshold],
+        );
+        const data = rows.map(r => ({
+          skuId: r.sku_id, sku: r.sku, productId: r.product_id, name: r.name,
+          onHand: Number(r.on_hand) || 0, reorderPoint: r.reorder_point, threshold: Number(r.threshold),
+        }));
+        await auditAction({ action, domain: "erp", tableName: "erp_inventory_movements", recordId: null, afterData: { lowStockCount: data.length, fallbackThreshold }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, data, rows: data, count: data.length });
+      }
+
+      case "transfer_stock": {
+        // Inventory-tab Transfer (B.2.4) — case did not exist. An honest
+        // gate, not a fake write: stock is tracked per-tenant in ONE
+        // warehouse (MAIN) and no per-location stock model exists, so a
+        // transfer between warehouses would move numbers between buckets
+        // nothing can read. Recording one anyway would be fiction. The
+        // per-location stock build is a decision for Sunny (flagged in
+        // the B.2 report) — until it lands, the action says so plainly.
+        return NextResponse.json({
+          ok: false,
+          error: "Stock transfers aren't available yet: this store tracks stock in a single warehouse (Main) and per-location stock hasn't been built. Quantities can be corrected with Restock or the On-hand editor; location-to-location transfers land with the per-location stock build.",
+        }, { status: 422 });
+      }
+
       // ───────────────────────────────────────────────────────────────────
       // PURCHASE ORDER handlers
       // ───────────────────────────────────────────────────────────────────
@@ -1212,7 +1311,7 @@ export async function POST(req: NextRequest) {
         }>(
           `SELECT s.id::text AS sku_id, s.sku AS sku_code, s.product_id::text AS product_id,
                   ci.name AS product_name,
-                  COALESCE(SUM(m.quantity), 0)::text AS on_hand,
+                  COALESCE(SUM(CASE WHEN m.movement_type IN ('sale','damage','scrap','ship') THEN -m.quantity ELSE m.quantity END), 0)::text AS on_hand,
                   (SELECT m2.unit_cost::text FROM public.erp_inventory_movements m2
                     WHERE m2.sku_id = s.id AND m2.tenant_id = s.tenant_id
                     ORDER BY m2.occurred_at DESC LIMIT 1) AS last_unit_cost
