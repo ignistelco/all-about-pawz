@@ -2148,12 +2148,14 @@ export const QuickActionAddNoteView: React.FC<CustomerQuickActionsProps> = ({
   onCancel,
   onSuccess,
 }) => {
-  const [noteFor, setNoteFor] = useState(`${customer.name} (Customer)`);
+  // noteFor holds '' for the customer or a real pet id from the profile —
+  // the old hardcoded "Buddy/Luna" options named pets this customer may
+  // not have, and the prefilled example body was one click away from
+  // being saved as a real note. Both are gone; the body starts empty.
+  const [noteFor, setNoteFor] = useState('');
   const [relatedTo, setRelatedTo] = useState('General');
   const [noteType, setNoteType] = useState('General Note');
-  const [noteBody, setNoteBody] = useState(
-    'Customer called to ask about deodorizing add-on. Recommended for Buddy due to sensitive skin. Will add to next appointment.'
-  );
+  const [noteBody, setNoteBody] = useState('');
   const [visibility, setVisibility] = useState<'private' | 'customer'>('private');
 
   const handleSaveNote = async (e: React.FormEvent) => {
@@ -2169,6 +2171,7 @@ export const QuickActionAddNoteView: React.FC<CustomerQuickActionsProps> = ({
         body: JSON.stringify({
           action: 'crm_add_note',
           customer_id: customer.id,
+          pet_id: noteFor || undefined,
           body: noteBody.trim(),
           note_type: visibility === 'customer' ? 'customer_visible' : 'internal',
         }),
@@ -2183,9 +2186,12 @@ export const QuickActionAddNoteView: React.FC<CustomerQuickActionsProps> = ({
       return;
     }
 
+    const noteForLabel = noteFor
+      ? `${customer.pets?.find((p: any) => p.id === noteFor)?.name || 'Pet'} (Pet)`
+      : `${customer.name} (Customer)`;
     onSuccess(`Note added to ${customer.name}'s profile (${visibility === 'private' ? 'Internal Only' : 'Visible to Customer'})!`, {
       type: 'note',
-      noteFor,
+      noteFor: noteForLabel,
       relatedTo,
       noteType,
       description: noteBody,
@@ -2255,9 +2261,10 @@ export const QuickActionAddNoteView: React.FC<CustomerQuickActionsProps> = ({
                     onChange={(e) => setNoteFor(e.target.value)}
                     className="w-full text-[13px] rounded-lg border-border text-foreground bg-card py-2 pl-3 pr-8 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
                   >
-                    <option>{customer.name} (Customer)</option>
-                    <option>Buddy (Pet)</option>
-                    <option>Luna (Pet)</option>
+                    <option value="">{customer.name} (Customer)</option>
+                    {(customer.pets || []).map((pet: any) => (
+                      <option key={pet.id} value={pet.id}>{pet.name} (Pet)</option>
+                    ))}
                   </select>
                 </div>
               </div>
