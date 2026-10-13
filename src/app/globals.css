@@ -447,7 +447,7 @@ input, textarea, select { font-family: var(--font-body); }
   --chart-4: #b45309;
   --chart-5: #6b7280;
 
-  /* Portal canvas font (Hanken Grotesk via next/font) */
+  /* Portal canvas font (Hanken Grotesk via Google Fonts stylesheet) */
   font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
