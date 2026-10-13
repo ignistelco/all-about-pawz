@@ -12,19 +12,22 @@
 //
 // When an appointment is marked no_show, or cancelled inside the
 // tenant's cutoff window, the fee becomes a real open invoice on the
-// canonical store (public.invoices — the table the Invoices UI, send
-// path, payments and statements all run on), owed by the customer and
-// visible on their CRM profile. It is NEVER a silent card charge.
+// single invoice record (public.acct_ar_invoices — the enterprise AR
+// table the Invoices UI, send path, payments and statements all run
+// on), owed by the customer and visible on their CRM profile. It is
+// NEVER a silent card charge. The invoice links back to the
+// appointment through appointment_id, and the customer through
+// source_customer_id (the CRM id) + the tenant's AR customer.
 //
 // A deposit the shop already HOLDS for that appointment
 // (commerce_deposits, status 'held') is applied against the fee first:
-// the deposit row flips to 'applied' and the invoice's balance drops
-// by the applied amount (the deposit↔invoice link is recorded in the
-// invoice notes — commerce_deposits.applied_invoice_id has an FK to
-// acct_ar_invoices and cannot hold a public.invoices id; same pattern
-// as B.3's apply_deposit_to_invoice). A held deposit LARGER than the
-// fee is left held (deposits are not split) and the invoice says so in
-// its notes, for staff to apply manually.
+// the deposit row flips to 'applied', its applied_invoice_id stores
+// this invoice's id (the composite FK to acct_ar_invoices — fillable
+// since the 2026-10-13 consolidation), the amount lands in the
+// invoice's deposit_paid counter, and the link is ALSO recorded in the
+// invoice notes for human readers. A held deposit LARGER than the fee
+// is left held (deposits are not split) and the invoice says so in its
+// notes, for staff to apply manually.
 //
 // Idempotent per (appointment, kind): the fee invoice carries a
 // machine tag in its notes and a re-fired transition finds it and
@@ -32,6 +35,12 @@
 // ---------------------------------------------------------------------------
 
 import { pgQuery } from "@/lib/pg";
+import {
+  ensureAcctCustomer,
+  resolveEntityId,
+  resolveRevenueAccountId,
+  type SqlFn,
+} from "@/lib/accounting/invoice-store";
 
 export interface BookingRules {
   cancellationFee: number;
@@ -173,9 +182,9 @@ export async function applyBookingFee(args: {
   // Idempotency: a fee invoice for this appointment + kind already exists?
   const tag = `booking-fee:${kind}:${appointmentId}`;
   const existing = await pgQuery<{ id: string; number: string }>(
-    `SELECT id, number FROM public.invoices
-      WHERE tenant_id = $1 AND "bookingId" = $2 AND notes LIKE $3
-      ORDER BY "createdAt" LIMIT 1`,
+    `SELECT id::text AS id, invoice_number AS number FROM public.acct_ar_invoices
+      WHERE tenant_id = $1 AND appointment_id = $2::uuid AND notes LIKE $3
+      ORDER BY created_at LIMIT 1`,
     [tenantId, appointmentId, `%${tag}%`],
   );
   if (existing.length > 0) {
@@ -209,8 +218,8 @@ export async function applyBookingFee(args: {
   // Canonical invoice number: next INV-#### for the tenant (the same
   // sequence the recurring generator and UI create path share).
   const seq = await pgQuery<{ next: string }>(
-    `SELECT (COALESCE(MAX(NULLIF(regexp_replace(number, '\\D', '', 'g'), '')::bigint), 0) + 1)::text AS next
-       FROM public.invoices WHERE tenant_id = $1 AND number LIKE 'INV-%'`,
+    `SELECT (COALESCE(MAX(NULLIF(regexp_replace(invoice_number, '\\D', '', 'g'), '')::bigint), 0) + 1)::text AS next
+       FROM public.acct_ar_invoices WHERE tenant_id = $1 AND invoice_number LIKE 'INV-%'`,
     [tenantId],
   );
   const number = `INV-${String(seq[0]?.next ?? "1").padStart(4, "0")}`;
@@ -226,25 +235,41 @@ export async function applyBookingFee(args: {
   notesParts.push(`[${tag}]`);
   const dueDate = new Date().toISOString().slice(0, 10);
 
+  // Enterprise placement: entity + the tenant's AR customer for the CRM
+  // customer (resolved/created by external id). Money counters are
+  // DISJOINT on acct_ar_invoices — the applied deposit lands ONLY in
+  // deposit_paid (amount_paid is tendered payments), so the canonical
+  // balance (total − paid − credited − deposit) is the fee remainder.
+  const q: SqlFn = async (text, params) => pgQuery(text, params as any);
+  const entityId = await resolveEntityId(q, tenantId);
+  if (!entityId) throw new Error("no accounting entity configured for this tenant");
+  const acctCustomerId = await ensureAcctCustomer(q, tenantId, { sourceId: customerId });
+  const revenueAccountId = await resolveRevenueAccountId(q, tenantId);
+  if (!revenueAccountId) throw new Error("no revenue account configured for this tenant");
+
+  const status = balance === 0 ? "paid" : depositApplied > 0 ? "partially_paid" : "posted";
   const inserted = await pgQuery<{ id: string }>(
-    `INSERT INTO public.invoices
-       (id, tenant_id, "customerId", "bookingId", number, status, subtotal, total,
-        "depositPaid", "balanceDue", amount_paid, currency, "dueDate", notes, "paidAt",
-        "createdAt", "updatedAt")
-     VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6::text, $6::text, $7::text, $8::text,
-             $7::numeric, 'USD', $9::date, $10,
-             CASE WHEN $11 THEN now() ELSE NULL END, now(), now())
-     RETURNING id`,
+    `INSERT INTO public.acct_ar_invoices
+       (tenant_id, entity_id, customer_id, source_customer_id, appointment_id,
+        invoice_number, status, invoice_date, due_date, currency,
+        subtotal, tax_total, discount_total, total,
+        amount_paid, amount_credited, deposit_paid, notes, paid_at)
+     VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6,
+             $7::public.acct_document_status, CURRENT_DATE, $8::date, 'USD',
+             $9, 0, 0, $9, 0, 0, $10, $11,
+             CASE WHEN $12 THEN now() ELSE NULL END)
+     RETURNING id::text AS id`,
     [
       tenantId,
+      entityId,
+      acctCustomerId,
       customerId,
       appointmentId,
       number,
-      balance === 0 ? "PAID" : "UNPAID",
+      status,
+      dueDate,
       fee,
       depositApplied,
-      balance,
-      dueDate,
       notesParts.join(" "),
       balance === 0,
     ],
@@ -253,25 +278,24 @@ export async function applyBookingFee(args: {
   if (!invoiceId) throw new Error(`booking fee invoice ${number} could not be saved`);
 
   await pgQuery(
-    `INSERT INTO public.invoice_items
-       (id, tenant_id, "invoiceId", description, quantity, "unitPrice", "totalPrice", "createdAt")
-     VALUES (gen_random_uuid()::text, $1, $2, $3, 1, $4, $4, now())`,
-    [tenantId, invoiceId, label, fee],
+    `INSERT INTO public.acct_ar_invoice_lines
+       (invoice_id, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_amount, revenue_account_id)
+     VALUES ($1::uuid, 1, $2, 1, $3, 0, $3, 0, $4::uuid)`,
+    [invoiceId, label, fee, revenueAccountId],
   );
 
   if (depositApplies && deposit) {
+    // The deposit↔invoice link is now stored for real:
     // commerce_deposits.applied_invoice_id carries a composite FK to
-    // acct_ar_invoices — a public.invoices id cannot be stored there
-    // (the same constraint B.3's apply_deposit_to_invoice works
-    // around). Follow that established pattern: flip the status and
-    // leave the column null; the link lives in this invoice's notes
-    // (deposit number + amount), the customer note the caller writes,
-    // and the fee result returned to the UI.
+    // acct_ar_invoices, and this invoice IS an acct_ar_invoices row.
+    // (Pre-consolidation this flip had to leave the column null and
+    // carry the link in the invoice notes only.) The notes link stays
+    // as the human-readable record alongside the FK.
     await pgQuery(
       `UPDATE public.commerce_deposits
-          SET status = 'applied', applied_invoice_id = NULL, updated_at = now()
+          SET status = 'applied', applied_invoice_id = $3::uuid, updated_at = now()
         WHERE id = $1::uuid AND tenant_id = $2 AND status = 'held'`,
-      [deposit.id, tenantId],
+      [deposit.id, tenantId, invoiceId],
     );
   }
 
