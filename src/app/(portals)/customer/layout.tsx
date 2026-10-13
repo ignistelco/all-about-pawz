@@ -38,6 +38,27 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
   const [hasHydrated, setHasHydrated] = useState(false);
   const { currentUser, setUser, activeSection, setActiveSection, mobileOpen, setMobileOpen, isSidebarCollapsed, toggleSidebar, selectedLocation, setSelectedLocation, locations, activeModal, setActiveModal } = useAppStore();
 
+  // Real locations for the switcher — the store's INITIAL_LOCATIONS are mock
+  // seed data (Frisco/Plano TX) and must never render in the customer portal.
+  // Until /api/locations answers, the switcher stays hidden (no mock flash).
+  const [realLocations, setRealLocations] = useState<{ id: string; name: string }[] | null>(null);
+  useEffect(() => {
+    fetch("/api/locations", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const list = Array.isArray(data?.locations) ? data.locations : [];
+        setRealLocations(list);
+        if (list.length > 0) {
+          const current = useAppStore.getState().selectedLocation;
+          if (!list.some((l: any) => l.name === current)) {
+            setSelectedLocation(list[0].name);
+          }
+        }
+      })
+      .catch(() => setRealLocations([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     const unsub = useAppStore.persist.onFinishHydration(() => setHasHydrated(true));
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -135,7 +156,7 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
           currentUser={currentUser}
           selectedLocation={selectedLocation}
           onSelectLocation={setSelectedLocation}
-          locationsList={locations.map((l) => l.name)}
+          locationsList={realLocations ? realLocations.map((l) => l.name) : []}
         />
 
         <div className="flex-1 overflow-y-auto custom-scrollbar bg-background">

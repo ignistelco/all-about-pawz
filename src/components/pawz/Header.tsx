@@ -435,9 +435,9 @@ export const Header: React.FC<HeaderProps> = ({
                   </span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                {/* Switch Locations — admins only. Every other role gets their
-                    own portal and never sees the location list. */}
-                {isAdmin && locationsList && locationsList.length > 0 && (
+                {/* Switch Locations — real locations only (never mock). Customers
+                    switch here for booking context; admins switch tenants. */}
+                {locationsList && locationsList.length > 0 && (
                   <>
                     <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-2 py-1.5">
                       <MapPin className="size-3 inline mr-1" />
@@ -474,6 +474,15 @@ export const Header: React.FC<HeaderProps> = ({
                   >
                     <Scissors className="size-4" />
                     Employee Portal
+                  </DropdownMenuItem>
+                )}
+                {currentUser?.role === 'seller' && (
+                  <DropdownMenuItem
+                    onClick={() => window.location.href = '/seller'}
+                    className="cursor-pointer text-[13px]"
+                  >
+                    <LayoutGrid className="size-4" />
+                    Seller Center
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem

@@ -301,7 +301,7 @@ export interface LocationItem {
   isDefault: boolean;
 }
 
-export type UserRole = 'admin' | 'groomer' | 'customer';
+export type UserRole = 'admin' | 'groomer' | 'customer' | 'seller' | 'vet' | 'pharmacy';
 
 export interface AuthUser {
   id: string;

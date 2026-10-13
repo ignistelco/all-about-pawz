@@ -180,7 +180,7 @@ export function hashBrowserBinding(value: string | undefined | null): string | n
 }
 
 // The shape the portal store (Zustand) persists — mirrors lib/types AuthUser.
-export type PortalRole = "admin" | "groomer" | "customer";
+export type PortalRole = "admin" | "groomer" | "customer" | "seller" | "vet" | "pharmacy";
 
 export interface ResolvedPortalUser {
   authUserId: string;
@@ -189,7 +189,7 @@ export interface ResolvedPortalUser {
   role: PortalRole;
   stationName?: string;
   avatarUrl?: string;
-  scope: "admin" | "employee" | "customer";
+  scope: "admin" | "employee" | "customer" | "seller" | "vet" | "pharmacy";
   /** raw membership role, e.g. owner | admin | manager | groomer | seller | staff */
   membershipRole?: string;
 }
@@ -276,6 +276,44 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
     const { data: platformAdmins } = await admin.from("platform_admins").select("user_id").eq("user_id", authUserId).limit(1);
     if (platformAdmins && platformAdmins.length > 0) {
       return { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole: "platform_admin" };
+    }
+  } catch { /* table may not exist */ }
+
+  // 1b. Portal users (the admin-managed role assignments: seller, vet,
+  // pharmacy, franchise_owner, etc.). This is the authoritative role source
+  // from /admin/settings/users — without this check, provisioned sellers /
+  // vets / pharmacists resolve as plain customers and can never reach
+  // their portals.
+  try {
+    const { data: portalUsers } = await admin
+      .from("portal_users")
+      .select("role_type, portal, tenant_id, is_owner, display_name")
+      .eq("user_id", authUserId)
+      .eq("is_active", true)
+      .limit(1);
+    const pu = portalUsers && portalUsers.length > 0 ? (portalUsers[0] as any) : null;
+    if (pu) {
+      const roleType = String(pu.role_type || "").toLowerCase();
+      const name = pu.display_name || nameFromMeta;
+      if (roleType === "owner" || pu.is_owner) {
+        return { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: "owner" };
+      }
+      if (roleType === "seller") {
+        return { authUserId, email, name, role: "seller", avatarUrl, scope: "seller", membershipRole: "seller" };
+      }
+      if (roleType === "vet") {
+        return { authUserId, email, name, role: "vet", avatarUrl, scope: "vet", membershipRole: "vet" };
+      }
+      if (roleType === "pharmacy") {
+        return { authUserId, email, name, role: "pharmacy", avatarUrl, scope: "pharmacy", membershipRole: "pharmacy" };
+      }
+      if (["internal_employee", "franchise_owner"].includes(roleType)) {
+        return { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: roleType };
+      }
+      if (["franchise_employee", "groomer_partner"].includes(roleType)) {
+        return { authUserId, email, name, role: "groomer", avatarUrl, scope: "employee", membershipRole: roleType };
+      }
+      // Unknown portal role → fall through to the other resolvers
     }
   } catch { /* table may not exist */ }
 
