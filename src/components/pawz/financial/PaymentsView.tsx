@@ -652,8 +652,9 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
             <CreditCard className="mx-auto h-8 w-8 text-muted-foreground/50" />
             <h3 className="mt-3 font-semibold">Ecommerce gateway status</h3>
             <p className="mt-1 text-sm text-muted-foreground max-w-md mx-auto">
-              Online payments are processed through Stripe. Bank payouts and Plaid connections are not
-              configured — connect them in Settings → Banking when ready.
+              Online card processing is currently unavailable — the Stripe platform account is
+              disabled and a replacement-processor decision is pending, so no new online charges
+              can be taken. Online payments already recorded are listed below.
             </p>
           </div>
 
