@@ -4,15 +4,23 @@ import { requireAdminApi } from "@/lib/admin/gate";
 import { sendEmail } from "@/lib/email";
 import { invoiceEmailHtml } from "@/lib/email/templates/invoices";
 import { getEmailProviderSettings } from "@/lib/email/provider-settings";
+import {
+  ensureAcctCustomer,
+  resolveEntityId,
+  resolveRevenueAccountId,
+  type SqlFn,
+} from "@/lib/accounting/invoice-store";
 
 // ============================================================================
 // GET /api/cron/recurring-invoices — generate invoices from recurring templates.
 //
 // Every ACTIVE recurring invoice template whose next_run_on is today or
-// earlier gets one invoice in the CANONICAL invoice store — public.invoices
-// (the table the Invoices UI, send path, payments and statements all run
-// on). Generated invoices are ordinary open invoices: status 'UNPAID',
-// balance due = total, due 30 days out.
+// earlier gets one invoice in the SINGLE invoice record —
+// public.acct_ar_invoices (the enterprise AR table the Invoices UI, send
+// path, payments and statements all run on). Generated invoices are
+// ordinary open invoices: status 'posted', balance due = total, due 30
+// days out. The resolved source customer id is kept in
+// source_customer_id; customer_id is the tenant's AR customer.
 //
 // Templates whose customer_id is an acct_customers id are resolved to the
 // canonical identity set (acct_customers.external_customer_id → CRM id,
@@ -20,7 +28,7 @@ import { getEmailProviderSettings } from "@/lib/email/provider-settings";
 // mixed id space the invoices list already resolves.
 //
 // auto_send: after the invoice is created it is emailed through the SAME
-// Resend path as POST /api/admin/invoices/send, and "sentAt" is stamped
+// Resend path as POST /api/admin/invoices/send, and sent_at is stamped
 // ONLY when delivery actually succeeds — the stamp-on-success rule the
 // manual send path follows. A failed send never fails generation; the
 // invoice stays an ordinary unsent open invoice and the error is reported.
@@ -65,7 +73,7 @@ const fmtMoney = (v: number) => `$${(Math.round(v * 100) / 100).toFixed(2)}`;
 /**
  * Email a freshly generated invoice through the canonical send path.
  * Returns true only when Resend accepted the message — the caller stamps
- * "sentAt" exclusively on true, mirroring /api/admin/invoices/send.
+ * sent_at exclusively on true, mirroring /api/admin/invoices/send.
  */
 async function deliverGeneratedInvoice(
   tenantId: string,
@@ -100,9 +108,9 @@ async function deliverGeneratedInvoice(
     if (!customerEmail) return { sent: false, error: "Customer has no email address" };
 
     const items = await pgQuery<{ description: string; quantity: number; unitPrice: string; totalPrice: string }>(
-      `SELECT description, quantity, "unitPrice"::text, "totalPrice"::text
-       FROM public.invoice_items WHERE "invoiceId" = $1 AND tenant_id = $2 ORDER BY "createdAt"`,
-      [invoice.id, tenantId],
+      `SELECT description, quantity, unit_price::text AS "unitPrice", line_subtotal::text AS "totalPrice"
+       FROM public.acct_ar_invoice_lines WHERE invoice_id = $1::uuid ORDER BY line_no`,
+      [invoice.id],
     );
 
     const html = invoiceEmailHtml({
@@ -223,25 +231,35 @@ export async function GET(req: NextRequest) {
 
         // ── Canonical invoice number: next INV-#### for the tenant ──
         const seq = await pgQuery<{ next: string }>(
-          `SELECT (COALESCE(MAX(NULLIF(regexp_replace(number, '\\D', '', 'g'), '')::bigint), 0) + 1)::text AS next
-             FROM public.invoices WHERE tenant_id = $1 AND number LIKE 'INV-%'`,
+          `SELECT (COALESCE(MAX(NULLIF(regexp_replace(invoice_number, '\\D', '', 'g'), '')::bigint), 0) + 1)::text AS next
+             FROM public.acct_ar_invoices WHERE tenant_id = $1 AND invoice_number LIKE 'INV-%'`,
           [t.tenant_id],
         );
         const number = `INV-${String(seq[0]?.next ?? "1").padStart(4, "0")}`;
 
-        const idSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
         const notes = `Generated from recurring template "${t.template_name}"`;
         const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-        const inserted = await pgExec(
-          `INSERT INTO public.invoices
-             (id, tenant_id, "customerId", number, status, subtotal, total,
-              "depositPaid", "balanceDue", amount_paid, currency, "dueDate", notes,
-              "createdAt", "updatedAt")
-           VALUES ($1, $2, $3, $4, 'UNPAID', $5, $6, 0, $6, 0, $7, $8::date, $9, now(), now())`,
-          [idSuffix, t.tenant_id, customerId, number, subtotal, total, t.currency || "USD", dueDate, notes],
+        // Enterprise placement: entity + the tenant's AR customer for the
+        // resolved source customer (created on first use).
+        const q: SqlFn = async (text, params) => pgQuery(text, params as any);
+        const entityId = await resolveEntityId(q, t.tenant_id);
+        if (!entityId) throw new Error("no accounting entity configured for this tenant");
+        const acctCustomerId = await ensureAcctCustomer(q, t.tenant_id, { sourceId: customerId });
+        const revenueAccountId = await resolveRevenueAccountId(q, t.tenant_id);
+        if (!revenueAccountId) throw new Error("no revenue account configured for this tenant");
+
+        const inserted = await pgQuery<{ id: string }>(
+          `INSERT INTO public.acct_ar_invoices
+             (tenant_id, entity_id, customer_id, source_customer_id, invoice_number,
+              status, invoice_date, due_date, subtotal, tax_total, discount_total,
+              total, amount_paid, amount_credited, deposit_paid, currency, notes)
+           VALUES ($1, $2, $3, $4, $5, 'posted', CURRENT_DATE, $6::date, $7, 0, 0, $8, 0, 0, 0, $9, $10)
+           RETURNING id::text AS id`,
+          [t.tenant_id, entityId, acctCustomerId, customerId, number, dueDate, subtotal, total, t.currency || "USD", notes],
         );
-        if (!inserted) throw new Error(`invoice ${number} could not be saved`);
+        const invoiceId = inserted[0]?.id;
+        if (!invoiceId) throw new Error(`invoice ${number} could not be saved`);
 
         // Line detail: templates carry header totals; metadata.line_items
         // (when the template was authored with lines) becomes real lines,
@@ -260,12 +278,14 @@ export async function GET(req: NextRequest) {
         const finalLines = lines.length > 0
           ? lines
           : [{ description: t.template_name, quantity: 1, unitPrice: total }];
+        let lineNo = 0;
         for (const li of finalLines) {
+          lineNo += 1;
           await pgExec(
-            `INSERT INTO public.invoice_items
-               (id, tenant_id, "invoiceId", description, quantity, "unitPrice", "totalPrice", "createdAt")
-             VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, now())`,
-            [t.tenant_id, idSuffix, li.description, li.quantity, li.unitPrice, Math.round(li.quantity * li.unitPrice * 100) / 100],
+            `INSERT INTO public.acct_ar_invoice_lines
+               (invoice_id, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_amount, revenue_account_id)
+             VALUES ($1::uuid, $2, $3, $4, $5, 0, $6, 0, $7)`,
+            [invoiceId, lineNo, li.description, li.quantity, li.unitPrice, Math.round(li.quantity * li.unitPrice * 100) / 100, revenueAccountId],
           );
         }
 
@@ -273,12 +293,12 @@ export async function GET(req: NextRequest) {
         let sendError: string | null = null;
         if (t.auto_send) {
           const delivery = await deliverGeneratedInvoice(t.tenant_id, {
-            id: idSuffix, number, customerId, subtotal, total, dueDate, notes,
+            id: invoiceId, number, customerId, subtotal, total, dueDate, notes,
           });
           if (delivery.sent) {
             await pgExec(
-              `UPDATE public.invoices SET "sentAt" = now(), "updatedAt" = now() WHERE id = $1 AND tenant_id = $2`,
-              [idSuffix, t.tenant_id],
+              `UPDATE public.acct_ar_invoices SET sent_at = now(), updated_at = now() WHERE id = $1::uuid AND tenant_id = $2`,
+              [invoiceId, t.tenant_id],
             );
             sent += 1;
           } else {

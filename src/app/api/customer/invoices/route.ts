@@ -9,13 +9,16 @@ export const dynamic = "force-dynamic"
 
 // ============================================================================
 // GET /api/customer/invoices — the signed-in customer's invoices from the
-// canonical public.invoices table (the same rows the admin billing screens
-// and the CRM profile read). Identity: pawz_session cookie → email →
-// crm_customers; invoices link by "customerId" = crm_customers.id.
-// Money columns are TEXT on this table ("120.00") — parsed here, never
-// reformatted from invented values. Read-only: online invoice payment is
-// not a wired customer path (processor decision pending); payments made
-// in the salon appear under Receipts.
+// single invoice record, public.acct_ar_invoices (the same rows the admin
+// billing screens and the CRM profile read). Identity: pawz_session
+// cookie → email → crm_customers; invoices link by source_customer_id =
+// crm_customers.id, or through the AR customer whose
+// external_customer_id is that id. Balance is derived (total − paid −
+// credited − deposit); the acct_document_status enum is translated to
+// the labels this page renders (open invoices read UNPAID here).
+// Read-only: online invoice payment is not a wired customer path
+// (processor decision pending); payments made in the salon appear under
+// Receipts.
 // ============================================================================
 
 async function sessionUser() {
@@ -43,12 +46,21 @@ export async function GET() {
 
     const out = await withPg(async (client) => {
       const r = await client.query(
-        `SELECT id, number, status, total, "balanceDue", amount_paid,
-                "dueDate"::text AS due_date, "sentAt"::text AS sent_at,
-                "paidAt"::text AS paid_at, "createdAt"::text AS created_at
-           FROM public.invoices
-          WHERE "customerId" = $1 AND tenant_id = $2
-          ORDER BY "createdAt" DESC
+        `SELECT id::text AS id, invoice_number AS number,
+                CASE status WHEN 'paid' THEN 'PAID' WHEN 'partially_paid' THEN 'PARTIAL'
+                            WHEN 'void' THEN 'VOID' WHEN 'cancelled' THEN 'CANCELLED'
+                            WHEN 'draft' THEN 'DRAFT' ELSE 'UNPAID' END AS status,
+                total::text AS total,
+                (total - amount_paid - amount_credited - deposit_paid)::text AS "balanceDue",
+                amount_paid,
+                due_date::text AS due_date, sent_at::text AS sent_at,
+                paid_at::text AS paid_at, created_at::text AS created_at
+           FROM public.acct_ar_invoices
+          WHERE tenant_id = $2
+            AND (source_customer_id = $1
+                 OR customer_id IN (SELECT id FROM public.acct_customers
+                                     WHERE tenant_id = $2 AND external_customer_id = $1))
+          ORDER BY created_at DESC
           LIMIT 200`,
         [crm.id, crm.tenantId],
       )

@@ -118,10 +118,22 @@ export interface OverdueInvoiceRow {
   notes: string | null;
 }
 
-const INVOICE_COLS = `id, number, status, total::text, subtotal::text, "balanceDue"::text,
-  "depositPaid"::text, "dueDate"::text, notes, "customerId"::text`;
+// Invoice rows come from the single invoice record (acct_ar_invoices),
+// aliased to this module's long-standing row shape; the enum status is
+// translated to the legacy labels consumers compare against, and the
+// balance is the canonical total − paid − credited − deposit.
+const INVOICE_COLS = `id::text AS id, invoice_number AS number,
+  CASE status WHEN 'paid' THEN 'PAID' WHEN 'partially_paid' THEN 'PARTIAL'
+              WHEN 'void' THEN 'VOID' WHEN 'cancelled' THEN 'CANCELLED'
+              WHEN 'draft' THEN 'DRAFT' ELSE 'OPEN' END AS status,
+  total::text, subtotal::text,
+  (total - amount_paid - amount_credited - deposit_paid)::text AS "balanceDue",
+  deposit_paid::text AS "depositPaid", due_date::text AS "dueDate",
+  notes, source_customer_id AS "customerId"`;
 
-/** Overdue = unpaid status, balance owed, due date passed. Optionally
+const BALANCE_EXPR = `(total - amount_paid - amount_credited - deposit_paid)`;
+
+/** Overdue = open status, balance owed, due date passed. Optionally
  *  scoped to one customer. Ordered oldest due first. */
 export async function selectOverdueInvoices(
   tenantId: string,
@@ -130,28 +142,31 @@ export async function selectOverdueInvoices(
 ): Promise<OverdueInvoiceRow[]> {
   return pgQuery<OverdueInvoiceRow>(
     `SELECT ${INVOICE_COLS}
-       FROM public.invoices
+       FROM public.acct_ar_invoices
       WHERE tenant_id = $1
-        AND status NOT IN ('PAID', 'VOID')
-        AND "balanceDue"::numeric > 0
-        AND "dueDate" < CURRENT_DATE
-        AND ($2::text IS NULL OR "customerId" = $2)
-      ORDER BY "dueDate" ASC
+        AND status IN ('posted', 'partially_paid')
+        AND ${BALANCE_EXPR} > 0
+        AND due_date < CURRENT_DATE
+        AND ($2::text IS NULL OR source_customer_id = $2)
+      ORDER BY due_date ASC
       LIMIT $3`,
     [tenantId, customerId ?? null, limit],
   );
 }
 
 export async function loadInvoice(tenantId: string, invoiceId: string): Promise<OverdueInvoiceRow | null> {
+  if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(invoiceId)) {
+    return null;
+  }
   const rows = await pgQuery<OverdueInvoiceRow>(
-    `SELECT ${INVOICE_COLS} FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+    `SELECT ${INVOICE_COLS} FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
     [invoiceId, tenantId],
   );
   return rows[0] ?? null;
 }
 
 /** Deliver ONE invoice payment reminder for an already-loaded invoice row.
- *  Resolves the customer's email from crm_customers (invoices.customerId),
+ *  Resolves the customer's email from crm_customers (source_customer_id),
  *  renders the branded invoice reminder template with live line items, and
  *  sends via sendEmail(). skipDedupe is for explicit single-invoice sends
  *  (an admin clicked THIS invoice's reminder on purpose). */
@@ -176,9 +191,9 @@ export async function deliverInvoiceReminder(
   }
 
   const itemRows = await pgQuery<{ description: string; quantity: number; unitPrice: string; totalPrice: string }>(
-    `SELECT description, quantity, "unitPrice"::text, "totalPrice"::text
-       FROM public.invoice_items WHERE "invoiceId" = $1 AND tenant_id = $2 ORDER BY "createdAt"`,
-    [inv.id, tenantId],
+    `SELECT description, quantity, unit_price::text AS "unitPrice", line_subtotal::text AS "totalPrice"
+       FROM public.acct_ar_invoice_lines WHERE invoice_id = $1::uuid ORDER BY line_no`,
+    [inv.id],
   );
 
   const fmt = (v: string | number | null) => `$${Number(v || 0).toFixed(2)}`;
@@ -213,7 +228,13 @@ export async function deliverInvoiceReminder(
     dryRun: opts?.dryRun,
   });
   if (outcome === "sent" && !opts?.dryRun) {
-    await pgExec(`UPDATE public.invoices SET "sentAt" = now(), "updatedAt" = now() WHERE id = $1`, [inv.id]);
+    await pgExec(
+      `UPDATE public.acct_ar_invoices
+          SET sent_at = now(), updated_at = now(),
+              reminder_count = COALESCE(reminder_count, 0) + 1, last_reminder_at = now()
+        WHERE id = $1::uuid`,
+      [inv.id],
+    );
   }
   return outcome === "skipped_recent" ? "skipped_recent" : outcome === "failed" ? "failed" : "sent";
 }
