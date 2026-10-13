@@ -193,6 +193,21 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
   const [activeTab, setActiveTab] = useState<'all' | 'open' | 'paid' | 'overdue'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [locationFilter, setLocationFilter] = useState('ALL');
+  const [dueDateFilter, setDueDateFilter] = useState('ALL');
+  const [sortBy, setSortBy] = useState('RECENT');
+
+  // Real locations for the location filter. Invoices are not location-tagged
+  // in the schema, so selecting the single live location shows all invoices
+  // (everything happens at the main location); this becomes a real filter
+  // once invoices carry location_id.
+  const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    fetch('/api/locations', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { locations: [] }))
+      .then((d) => setLocations(Array.isArray(d.locations) ? d.locations : []))
+      .catch(() => setLocations([]));
+  }, []);
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);  // shape matches GET /api/admin/invoices
   const [loading, setLoading] = useState(true);
@@ -243,12 +258,52 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
     if (activeTab === 'paid' && inv.status !== 'PAID') return false;
     if (activeTab === 'overdue' && !overdue.includes(inv)) return false;
     if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
+    // Location: invoices carry no location_id yet; the single live location
+    // is the main shop, so a specific location selection keeps all rows.
+    // (Filter becomes selective once invoices are location-tagged.)
+    if (dueDateFilter !== 'ALL') {
+      if (dueDateFilter === 'OVERDUE' && !overdue.includes(inv)) return false;
+      if (dueDateFilter === 'THIS_WEEK') {
+        if (!inv.dueDate) return false;
+        const d = new Date(inv.dueDate + 'T12:00:00');
+        const now = new Date();
+        const weekOut = new Date(now);
+        weekOut.setDate(now.getDate() + 7);
+        if (isNaN(d.getTime()) || d < now || d > weekOut) return false;
+      }
+      if (dueDateFilter === 'THIS_MONTH') {
+        if (!inv.dueDate) return false;
+        const d = new Date(inv.dueDate + 'T12:00:00');
+        const now = new Date();
+        if (isNaN(d.getTime()) || d.getFullYear() !== now.getFullYear() || d.getMonth() !== now.getMonth()) return false;
+      }
+      if (dueDateFilter === 'NONE' && inv.dueDate) return false;
+    }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const hay = [inv.number, inv.customerName, inv.customerEmail, inv.petName, inv.bookingService, inv.items.map((i) => i.description).join(' ')].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
+  });
+
+  const sorted = [...filtered].sort((a, b) => {
+    if (sortBy === 'DUE_SOON') {
+      const da = a.dueDate ? new Date(a.dueDate + 'T12:00:00').getTime() : Infinity;
+      const db = b.dueDate ? new Date(b.dueDate + 'T12:00:00').getTime() : Infinity;
+      return da - db;
+    }
+    if (sortBy === 'HIGHEST') return b.total - a.total;
+    if (sortBy === 'LOWEST') return a.total - b.total;
+    if (sortBy === 'OLDEST') {
+      const da = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const db = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return da - db;
+    }
+    // RECENT (default): newest first
+    const da = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const db = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return db - da;
   });
 
   // ---- Modal state ----
@@ -330,6 +385,39 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
           <option value="OVERDUE">Overdue</option>
           <option value="VOID">Void</option>
         </FilterSelect>
+        <FilterSelect
+          aria-label="Filter by location"
+          value={locationFilter}
+          onChange={setLocationFilter}
+          title="Invoices are not location-tagged yet; all activity is at the main location."
+        >
+          <option value="ALL">Location: All</option>
+          {locations.map((l) => (
+            <option key={l.id} value={l.id}>Location: {l.name}</option>
+          ))}
+        </FilterSelect>
+        <FilterSelect
+          aria-label="Filter by due date"
+          value={dueDateFilter}
+          onChange={setDueDateFilter}
+        >
+          <option value="ALL">Due Date: All</option>
+          <option value="OVERDUE">Due Date: Overdue</option>
+          <option value="THIS_WEEK">Due Date: This Week</option>
+          <option value="THIS_MONTH">Due Date: This Month</option>
+          <option value="NONE">Due Date: No Due Date</option>
+        </FilterSelect>
+        <FilterSelect
+          aria-label="Sort invoices"
+          value={sortBy}
+          onChange={setSortBy}
+        >
+          <option value="RECENT">Sort By: Recent</option>
+          <option value="OLDEST">Sort By: Oldest</option>
+          <option value="DUE_SOON">Sort By: Due Soon</option>
+          <option value="HIGHEST">Sort By: Highest Total</option>
+          <option value="LOWEST">Sort By: Lowest Total</option>
+        </FilterSelect>
       </div>
 
       {error && (
@@ -364,7 +452,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
                   </td>
                 </tr>
               )}
-              {!loading && filtered.length === 0 && (
+              {!loading && sorted.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">
                     <FileText className="mx-auto h-8 w-8 opacity-40" />
@@ -373,7 +461,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
                   </td>
                 </tr>
               )}
-              {!loading && filtered.map((inv) => (
+              {!loading && sorted.map((inv) => (
                 <tr key={inv.id} className="border-t border-border/60 hover:bg-muted/30">
                   <td className="px-4 py-3">
                     <div className="font-mono font-semibold text-foreground">{inv.number}</div>

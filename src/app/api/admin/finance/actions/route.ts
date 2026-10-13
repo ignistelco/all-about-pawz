@@ -69,23 +69,24 @@ export async function POST(req: NextRequest) {
       case "mark_paid": {
         const invoiceId = String(payload.invoice_id || "");
         await pgExec(
-          `UPDATE public.acct_ar_invoices
-              SET status = 'paid', amount_paid = total, updated_at = now()
+          `UPDATE public.invoices
+              SET status = 'PAID', amount_paid = total, "balanceDue" = 0,
+                  "paidAt" = now(), "updatedAt" = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
-        await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: invoiceId, afterData: payload, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: payload, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, status: "paid" });
       }
 
       case "void_invoice": {
         const invoiceId = String(payload.invoice_id || "");
         await pgExec(
-          `UPDATE public.acct_ar_invoices SET status = 'void', updated_at = now()
+          `UPDATE public.invoices SET status = 'VOID', "updatedAt" = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
-        await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: invoiceId, afterData: payload, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: payload, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, status: "void" });
       }
 
@@ -280,7 +281,11 @@ export async function POST(req: NextRequest) {
       case "collect_deposit": {
         const customerId = payload.customer_id ? String(payload.customer_id) : null;
         const appointmentId = payload.appointment_id ? String(payload.appointment_id) : null;
-        const amount = Number(payload.amount || 0);
+        // UI sends amount_cents; accept either, store dollars (matches existing rows).
+        const amountCents = payload.amount_cents !== undefined ? Number(payload.amount_cents) : null;
+        const amount = amountCents != null && amountCents > 0
+          ? amountCents / 100
+          : Number(payload.amount || 0);
         const method = payload.method ? String(payload.method) : "card";
         const depNum = `DEP-${Date.now().toString(36).toUpperCase()}`;
         await pgExec(
@@ -603,20 +608,21 @@ export async function POST(req: NextRequest) {
 
       case "send_reminders": {
         // accts_send_reminders → send_reminders — batch send payment reminders for unpaid invoices
-        const invoices = await pgQuery<{ id: string; invoice_number: string; customer_id: string | null; total: number }>(
-          `SELECT id, invoice_number, customer_id, total
-             FROM public.acct_ar_invoices
+        const invoices = await pgQuery<{ id: string; number: string; customerId: string | null; total: number }>(
+          `SELECT id, number, "customerId"::text, total
+             FROM public.invoices
             WHERE tenant_id = $1
-              AND status IN ('posted', 'partially_paid', 'approved')
-              AND due_date < CURRENT_DATE
+              AND status IN ('OPEN', 'PENDING', 'OVERDUE')
+              AND "balanceDue" > 0
+              AND "dueDate" < CURRENT_DATE
             LIMIT 100`,
           [resolveTenantId(req)],
         );
         for (const inv of invoices) {
-          if (inv.customer_id) {
+          if (inv.customerId) {
             await logCustomerNote({
-              customerId: inv.customer_id,
-              body: `Payment reminder sent for invoice ${inv.invoice_number} (balance $${inv.total}).`,
+              customerId: inv.customerId,
+              body: `Payment reminder sent for invoice ${inv.number} (balance $${inv.total}).`,
               noteType: "payment_reminder",
             });
           }
@@ -633,7 +639,7 @@ export async function POST(req: NextRequest) {
         let entity = "none";
         if (invoiceId) {
           updated = await pgExec(
-            `UPDATE public.acct_ar_invoices SET status = 'void', updated_at = now() WHERE id = $1::uuid AND tenant_id = $2`,
+            `UPDATE public.invoices SET status = 'VOID', "updatedAt" = now() WHERE id = $1::uuid AND tenant_id = $2`,
             [invoiceId, resolveTenantId(req)],
           );
           entity = "invoice";
@@ -646,7 +652,7 @@ export async function POST(req: NextRequest) {
         } else {
           return NextResponse.json({ ok: false, error: "Either invoice_id or payment_id is required" }, { status: 400 });
         }
-        await auditAction({ action, domain: entity === "invoice" ? "acct" : "commerce", tableName: entity === "invoice" ? "acct_ar_invoices" : "commerce_payments", recordId: invoiceId || paymentId, afterData: { entity, updated }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: entity === "invoice" ? "acct" : "commerce", tableName: entity === "invoice" ? "invoices" : "commerce_payments", recordId: invoiceId || paymentId, afterData: { entity, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, entity, id: invoiceId || paymentId, updated, status: entity === "invoice" ? "void" : "cancelled" });
       }
 
@@ -1326,45 +1332,44 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const invoiceId = String(payload.invoice_id || "");
         const dueDate = payload.due_date !== undefined ? String(payload.due_date) : null;
         const notes = payload.notes !== undefined ? String(payload.notes) : null;
-        const terms = payload.terms ? String(payload.terms) : null;
         const updated = await pgExec(
-          `UPDATE public.acct_ar_invoices SET due_date = COALESCE($1::date, due_date),
-              notes = COALESCE($2, notes), terms = COALESCE($3, terms), updated_at = now()
-            WHERE id = $4::uuid AND tenant_id = $5`,
-          [dueDate, notes, terms, invoiceId, resolveTenantId(req)],
+          `UPDATE public.invoices SET "dueDate" = COALESCE($1::date, "dueDate"),
+              notes = COALESCE($2, notes), "updatedAt" = now()
+            WHERE id = $3::uuid AND tenant_id = $4`,
+          [dueDate, notes, invoiceId, resolveTenantId(req)],
         );
-        await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: invoiceId, afterData: { dueDate, notes, terms, updated }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: { dueDate, notes, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, updated });
       }
 
       case "duplicate_invoice": {
         const invoiceId = String(payload.invoice_id || "");
-        const orig = await pgQuery<{ invoice_number: string; customer_id: string | null; entity_id: string | null; total: string; due_date: string | null; notes: string | null }>(
-          `SELECT invoice_number, customer_id, entity_id, total::text, due_date::text, notes
-             FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
+        const orig = await pgQuery<{ number: string; customerId: string | null; bookingId: string | null; subtotal: string; total: string; dueDate: string | null; notes: string | null }>(
+          `SELECT number, "customerId"::text, "bookingId"::text, subtotal::text, total::text, "dueDate"::text, notes
+             FROM public.invoices WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         if (orig.length === 0) return NextResponse.json({ ok: false, error: "Invoice not found" }, { status: 404 });
         const o = orig[0];
         const newNum = `INV-${Date.now().toString(36).toUpperCase()}`;
         const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.acct_ar_invoices (id, tenant_id, entity_id, customer_id, invoice_number, invoice_date, due_date, currency, subtotal, total, amount_paid, status, notes, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, CURRENT_DATE, $5, 'USD', $6, $6, 0, 'draft', $7, now(), now()) RETURNING id`,
-          [resolveTenantId(req), o.entity_id, o.customer_id, newNum, o.due_date, Number(o.total), o.notes],
+          `INSERT INTO public.invoices (id, tenant_id, "customerId", "bookingId", number, status, subtotal, "depositPaid", "balanceDue", total, amount_paid, currency, "dueDate", notes, "createdAt", "updatedAt")
+           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, 'DRAFT', $5, 0, $6, $6, 0, 'USD', $7::date, $8, now(), now()) RETURNING id`,
+          [resolveTenantId(req), o.customerId, o.bookingId, newNum, Number(o.subtotal), Number(o.total), o.dueDate, o.notes],
         );
         const newId = rows[0]?.id ?? null;
-        await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: newId, afterData: { clonedFrom: invoiceId, newNumber: newNum }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: newId, afterData: { clonedFrom: invoiceId, newNumber: newNum }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, originalId: invoiceId, newInvoiceId: newId, newInvoiceNumber: newNum });
       }
 
       case "delete_invoice": {
-        // Delete = soft-delete via status='void' (same as void_invoice handler above).
+        // Delete = soft-delete via status='VOID' (same as void_invoice handler above).
         const invoiceId = String(payload.invoice_id || "");
         const updated = await pgExec(
-          `UPDATE public.acct_ar_invoices SET status = 'void', updated_at = now() WHERE id = $1::uuid AND tenant_id = $2`,
+          `UPDATE public.invoices SET status = 'VOID', "updatedAt" = now() WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
-        await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: invoiceId, afterData: { status: "void", updated }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: { status: "VOID", updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, status: "void", updated });
       }
 
@@ -1461,6 +1466,46 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         await pgExec(`UPDATE public.commerce_payments SET status = 'disputed' WHERE id = $1::uuid AND tenant_id = $2`, [paymentId, resolveTenantId(req)]);
         await auditAction({ action, domain: "commerce", tableName: "commerce_disputes", recordId: disputeId, afterData: { paymentId, reason, amount }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, disputeId, paymentId, reason, amount, message: "Dispute opened" });
+      }
+
+      case "void_refund": {
+        // Void a refund that hasn't been processed — flips commerce_refunds to voided.
+        const refundId = String(payload.refund_id || "");
+        const reason = payload.reason ? String(payload.reason) : null;
+        const updated = await pgExec(
+          `UPDATE public.commerce_refunds SET status = 'voided', rejection_reason = COALESCE($1, rejection_reason), updated_at = now()
+            WHERE id = $2::uuid AND tenant_id = $3 AND status NOT IN ('completed', 'voided')`,
+          [reason, refundId, resolveTenantId(req)],
+        );
+        await auditAction({ action, domain: "commerce", tableName: "commerce_refunds", recordId: refundId, afterData: { status: "voided", reason, updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, refundId, status: "voided", updated });
+      }
+
+      case "respond_dispute": {
+        // Submit a rebuttal: dispute -> under_review with evidence notes.
+        const disputeId = String(payload.dispute_id || "");
+        const notes = payload.notes ? String(payload.notes) : null;
+        const updated = await pgExec(
+          `UPDATE public.commerce_disputes SET status = 'under_review', responded_at = now(),
+              notes = CASE WHEN $1::text IS NULL THEN notes ELSE COALESCE(notes || E'\n', '') || $1::text END,
+              updated_at = now()
+            WHERE id = $2::uuid AND tenant_id = $3`,
+          [notes, disputeId, resolveTenantId(req)],
+        );
+        await auditAction({ action, domain: "commerce", tableName: "commerce_disputes", recordId: disputeId, afterData: { status: "under_review", updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, disputeId, status: "under_review", updated });
+      }
+
+      case "accept_dispute": {
+        // Concede a dispute: dispute -> lost, funds forfeited.
+        const disputeId = String(payload.dispute_id || "");
+        const updated = await pgExec(
+          `UPDATE public.commerce_disputes SET status = 'lost', resolved_at = now(), updated_at = now()
+            WHERE id = $1::uuid AND tenant_id = $2`,
+          [disputeId, resolveTenantId(req)],
+        );
+        await auditAction({ action, domain: "commerce", tableName: "commerce_disputes", recordId: disputeId, afterData: { status: "lost", updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, disputeId, status: "lost", updated });
       }
 
       case "receipt_refund": {

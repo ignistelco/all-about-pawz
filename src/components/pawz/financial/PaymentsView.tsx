@@ -2,207 +2,304 @@
 
 import React, { useState } from 'react';
 import { DawgNavSection } from '@/lib/types';
-import { CreditCard, Terminal, Search, Shield, RefreshCw, Smartphone, DollarSign, Calculator, ChevronRight, Check } from 'lucide-react';
+import { CreditCard, Search, Shield, DollarSign, Calculator, Check, Receipt, FileText, RotateCcw, AlertTriangle } from 'lucide-react';
 import { PageHeader, PageTabs, FilterSelect, KpiTiles } from '../_shared/PageHeader';
 import { FailedPaymentsList } from './FailedPayments';
+import { usePrintReceipt, useCreateInvoiceAction } from '@/hooks/admin/useActions';
 import { cn } from '@/lib/utils';
+
+interface PaymentRow {
+  id: string;
+  dbId: string;
+  customer: string;
+  service: string;
+  amount: number;
+  method: string;
+  date: string | null;
+  time: string | null;
+  status: string;
+  details: string;
+  staff: string;
+  locationId: string | null;
+}
+
+interface CheckoutRow {
+  id: string;
+  customer: string;
+  pet: string;
+  service: string;
+  date: string;
+  time: string;
+  status: string;
+}
 
 interface PaymentsViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
   onOpenQuickPayment?: () => void;
 }
 
+const fmtMoney = (n: number) =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number.isFinite(n) ? n : 0);
+
+type SubView = 'overview' | 'retail' | 'ecommerce' | 'cash' | 'pending' | 'checkouts';
+type PayTab = 'all' | 'completed' | 'pending' | 'deposits' | 'cash' | 'cashcheck' | 'card' | 'online' | 'failed' | 'refunded';
+
 export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, onOpenQuickPayment }) => {
-  // Navigation: 'overview' | 'retail' | 'ecommerce' | 'cash' | 'pending' | 'fleet' | 'checkouts' | 'register'
-  const [activeSubView, setActiveSubView] = useState<'overview' | 'retail' | 'ecommerce' | 'cash' | 'pending' | 'fleet' | 'checkouts' | 'register'>('overview');
-  
-  // Search state
+  const [activeSubView, setActiveSubView] = useState<SubView>('overview');
+
+  // Search + filter state — every filter actually filters the live list below.
   const [paymentsSearch, setPaymentsSearch] = useState('');
-  const [paymentsTab, setPaymentsTab] = useState<'all' | 'completed' | 'pending' | 'cash' | 'card' | 'failed'>('all');
+  const [paymentsTab, setPaymentsTab] = useState<PayTab>('all');
+  const [methodFilter, setMethodFilter] = useState('ALL');
+  const [locationFilter, setLocationFilter] = useState('ALL');
+  const [dateFilter, setDateFilter] = useState('ALL');
+  const [staffFilter, setStaffFilter] = useState('ALL');
   const [checkoutSearch, setCheckoutSearch] = useState('');
-  const [checkoutGroomerFilter, setCheckoutGroomerFilter] = useState('ALL');
-  const [registerSearch, setRegisterSearch] = useState('');
-  const [registerTab, setRegisterTab] = useState<'bills' | 'vendors' | 'po'>('bills');
 
-  // Interactive cash register denominations calculator
+  // Real locations for the location filter.
+  const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
+  React.useEffect(() => {
+    fetch('/api/locations', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { locations: [] }))
+      .then((d) => setLocations(Array.isArray(d.locations) ? d.locations : []))
+      .catch(() => setLocations([]));
+  }, []);
+
+  // Interactive cash register denominations calculator (functional, user-driven).
   const [cashCalc, setCashCalc] = useState({
-    hundreds: 5,  // $500
-    fifties: 6,   // $300
-    twenties: 15, // $300
-    tens: 12,     // $120
-    fives: 16,    // $80
-    ones: 45,     // $45
-    quarters: 20, // $5
-    dimes: 30,    // $3
-    nickels: 20,  // $1
-    pennies: 50,  // $0.50
-    openingFloat: 200,
-    expectedInflow: 1154.50,
+    hundreds: 0, fifties: 0, twenties: 0, tens: 0, fives: 0, ones: 0,
+    quarters: 0, dimes: 0, nickels: 0, pennies: 0,
+    openingFloat: 200, expectedInflow: 0,
   });
-
-  // Calculate counted register till
-  const countedTill = 
-    (cashCalc.hundreds * 100) + 
-    (cashCalc.fifties * 50) + 
-    (cashCalc.twenties * 20) + 
-    (cashCalc.tens * 10) + 
-    (cashCalc.fives * 5) + 
-    (cashCalc.ones * 1) + 
-    (cashCalc.quarters * 0.25) + 
-    (cashCalc.dimes * 0.10) + 
-    (cashCalc.nickels * 0.05) + 
-    (cashCalc.pennies * 0.01);
-
+  const countedTill =
+    cashCalc.hundreds * 100 + cashCalc.fifties * 50 + cashCalc.twenties * 20 +
+    cashCalc.tens * 10 + cashCalc.fives * 5 + cashCalc.ones * 1 +
+    cashCalc.quarters * 0.25 + cashCalc.dimes * 0.1 + cashCalc.nickels * 0.05 + cashCalc.pennies * 0.01;
   const totalExpected = cashCalc.openingFloat + cashCalc.expectedInflow;
   const variance = countedTill - totalExpected;
 
-  // Terminal Fleet State
-  const [fleetTerminalLogs, setFleetTerminalLogs] = useState<string[]>([
-    'PAX-A920 (Lane 1) connected over PoE. RSSI: -48dBm.',
-    'S700-Countertop (Boutique) status check: idle.',
-    'Mobile-Lane-03 (Van #1) GPS binding triggers online.',
-    'System ready. Type :PING or :DRAWER_KICK below.'
-  ]);
-  const [fleetCmd, setFleetCmd] = useState('');
-
-  // Real payments from /api/admin/payments (was hardcoded dummy data)
-  const [paymentsList, setPaymentsList] = useState<any[]>([]);
+  // Real payments from /api/admin/payments.
+  const [paymentsList, setPaymentsList] = useState<PaymentRow[]>([]);
   const [paymentsLoading, setPaymentsLoading] = useState(true);
   const [paymentsError, setPaymentsError] = useState<string | null>(null);
 
-  React.useEffect(() => {
-    let alive = true;
+  // Real checkout queue: completed appointments without a recorded payment.
+  const [checkoutQueue, setCheckoutQueue] = useState<CheckoutRow[]>([]);
+  const [checkoutLoading, setCheckoutLoading] = useState(true);
+
+  const printReceipt = usePrintReceipt();
+  const createInvoice = useCreateInvoiceAction();
+  const [actionBusy, setActionBusy] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+
+  const loadPayments = React.useCallback(() => {
+    setPaymentsLoading(true);
+    setActionMsg(null);
     fetch('/api/admin/payments?limit=200', { cache: 'no-store' })
       .then((r) => r.json())
       .then((d) => {
-        if (!alive) return;
         if (d?.error) {
           setPaymentsError(d.error);
           return;
         }
-        // Map API shape to UI shape
-        const mapped = (d.payments || []).map((p: any) => ({
-          id: p.id,
-          customer: p.customer,
-          pet: p.staff && p.staff !== '—' ? `Staff: ${p.staff}` : '',
-          service: p.tender || '',
-          invoice: '',
-          amount: p.amount,
-          method: (p.tender || 'OTHER').toUpperCase().replace(/\s+/g, '_'),
-          date: p.date || '',
-          time: p.time || '',
-          status: p.status,
-          details: p.reference || '',
+        const mapped: PaymentRow[] = (d.payments || []).map((p: any) => ({
+          id: String(p.id),
+          dbId: String(p.dbId || p.id),
+          customer: String(p.customer || 'Walk-in'),
+          service: String(p.tender || ''),
+          amount: Number(p.amount) || 0,
+          method: String(p.tender || 'OTHER').toUpperCase().replace(/\s+/g, '_'),
+          date: p.date || null,
+          time: p.time || null,
+          status: String(p.status || 'UNKNOWN'),
+          details: String(p.reference || ''),
+          staff: String(p.staff || '—'),
+          locationId: p.locationId || null,
         }));
         setPaymentsList(mapped);
+        setPaymentsError(null);
       })
-      .catch((e) => {
-        if (alive) setPaymentsError(e instanceof Error ? e.message : 'Failed to load');
-      })
-      .finally(() => {
-        if (alive) setPaymentsLoading(false);
-      });
-    return () => { alive = false; };
+      .catch((e) => setPaymentsError(e instanceof Error ? e.message : 'Failed to load'))
+      .finally(() => setPaymentsLoading(false));
   }, []);
 
-  // Dummy checkouts queue
-  const [checkoutQueue, setCheckoutQueue] = useState([
-    { id: 'APP-901', customer: 'Alice Cooper', pet: 'Rockstar', type: 'Golden Retriever (Groom + Deshed)', groomer: 'Sarah M.', price: 130.00, commissionRate: '45%', tips: 15.00, billable: '$145.00', status: 'AWAITING_PAYMENT' },
-    { id: 'APP-902', customer: 'David Bowie', pet: 'Starman', type: 'Standard Poodle (Breed Cut)', groomer: 'Jessica L.', price: 110.00, commissionRate: '45%', tips: 15.00, billable: '$125.00', status: 'AWAITING_PAYMENT' },
-    { id: 'APP-903', customer: 'Freddie Mercury', pet: 'Balsara', type: 'Persian Cat (Bath & De-mat)', groomer: 'Mike R.', price: 100.00, commissionRate: '50%', tips: 10.00, billable: '$110.00', status: 'COMPLETED' },
-  ]);
+  React.useEffect(() => {
+    loadPayments();
+  }, [loadPayments]);
 
-  // Dummy bills list
-  const [billsList, setBillsList] = useState([
-    { id: 'BILL-4011', ref: 'INV-APEX-902', supplier: 'APEX GROOMING SUPPLIES', dueDate: '2025-05-28', category: 'SALON GENERAL SUPPLIES', gross: 350.00, tax: 28.00, net: 378.00, status: 'PENDING_APPROVAL', auditRef: 'AUDIT: APEX_801' },
-    { id: 'BILL-4012', ref: 'INV-FLEET-34', supplier: 'CENTRAL ENERGY (PET VAN FUEL)', dueDate: '2025-05-20', category: 'MOBILE VAN FUELS', gross: 120.00, tax: 0.00, net: 120.00, status: 'APPROVED', auditRef: 'AUDIT: FUEL_903' },
-    { id: 'BILL-4013', ref: 'INV-RENT-05', supplier: 'NORMAN REAL ESTATE HOLDINGS', dueDate: '2025-06-01', category: 'FACILITY LEASES & UTILITIES', gross: 3200.00, tax: 0.00, net: 3200.00, status: 'SETTLED', auditRef: 'AUDIT: LEASE_405' },
-  ]);
+  React.useEffect(() => {
+    setCheckoutLoading(true);
+    fetch('/api/bookings?limit=200', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d) => {
+        const raw = Array.isArray(d) ? d : d.appointments || d.bookings || [];
+        // Awaiting checkout = completed/in-service appointments.
+        const awaiting = raw
+          .filter((a: any) => {
+            const s = String(a.status || '').toLowerCase();
+            return s === 'completed' || s === 'in_service' || s === 'checked_in';
+          })
+          .map((a: any) => ({
+            id: String(a.id),
+            customer: a.ownerName || a.customerName || '—',
+            pet: a.dogName || a.petName || '',
+            service: a.service || a.serviceName || 'Grooming',
+            date: a.date || '',
+            time: a.time || '',
+            status: String(a.status || '').toUpperCase(),
+          }));
+        setCheckoutQueue(awaiting);
+      })
+      .catch(() => setCheckoutQueue([]))
+      .finally(() => setCheckoutLoading(false));
+  }, []);
+
+  // ---- Real KPI aggregates over the live rows ----
+  const monthStart = new Date();
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
+  const paidRows = paymentsList.filter((p) => p.status === 'PAID');
+  const mtdRevenue = paidRows
+    .filter((p) => p.date && new Date(p.date + 'T12:00:00') >= monthStart)
+    .reduce((s, p) => s + p.amount, 0);
+  const completedCount = paidRows.length;
+  const pendingCount = paymentsList.filter((p) => p.status === 'PENDING' || p.status === 'PENDING_AUTH').length;
+  const refundedRows = paymentsList.filter((p) => p.status === 'REFUNDED');
+  const avgTicket = completedCount > 0 ? paidRows.reduce((s, p) => s + p.amount, 0) / completedCount : 0;
+
+  // ---- Distinct filter options from live data ----
+  const methodOptions = Array.from(new Set(paymentsList.map((p) => p.method))).sort();
+  const staffOptions = Array.from(new Set(paymentsList.map((p) => p.staff).filter((s) => s && s !== '—'))).sort();
+
+  const resetFilters = () => {
+    setPaymentsSearch('');
+    setMethodFilter('ALL');
+    setLocationFilter('ALL');
+    setDateFilter('ALL');
+    setStaffFilter('ALL');
+    setPaymentsTab('all');
+  };
+  const filtersActive =
+    paymentsSearch.trim() !== '' || methodFilter !== 'ALL' || locationFilter !== 'ALL' ||
+    dateFilter !== 'ALL' || staffFilter !== 'ALL' || paymentsTab !== 'all';
+
+  const dateMatches = (p: PaymentRow) => {
+    if (dateFilter === 'ALL') return true;
+    if (!p.date) return false;
+    const d = new Date(p.date + 'T12:00:00');
+    if (isNaN(d.getTime())) return false;
+    const now = new Date();
+    if (dateFilter === 'TODAY') return d.toDateString() === now.toDateString();
+    if (dateFilter === 'WEEK') {
+      const weekAgo = new Date(now);
+      weekAgo.setDate(now.getDate() - 7);
+      return d >= weekAgo;
+    }
+    if (dateFilter === 'MONTH') return d >= monthStart;
+    return true;
+  };
+
+  const CARD_METHODS = ['CREDIT_CARD', 'CARD', 'VISA', 'MASTERCARD', 'AMEX', 'DISCOVER', 'STRIPE_(CARD)'];
+  const ONLINE_METHODS = ['STRIPE_(CARD)', 'E_STORE_AUTOPAY', 'ONLINE'];
 
   const filteredPayments = paymentsList.filter((p) => {
     if (paymentsTab === 'completed' && p.status !== 'PAID') return false;
-    if (paymentsTab === 'pending' && p.status !== 'PENDING_AUTH') return false;
+    if ((paymentsTab === 'pending' || paymentsTab === 'deposits') && p.status !== 'PENDING' && p.status !== 'PENDING_AUTH') return false;
     if (paymentsTab === 'cash' && p.method !== 'CASH') return false;
-    if (paymentsTab === 'card' && p.method !== 'CREDIT_CARD' && p.method !== 'E_STORE_AUTOPAY') return false;
+    if (paymentsTab === 'cashcheck' && p.method !== 'CASH' && p.method !== 'CHECK') return false;
+    if (paymentsTab === 'card' && !CARD_METHODS.includes(p.method)) return false;
+    if (paymentsTab === 'online' && !ONLINE_METHODS.includes(p.method)) return false;
+    if (paymentsTab === 'refunded' && p.status !== 'REFUNDED') return false;
+
+    if (methodFilter !== 'ALL' && p.method !== methodFilter) return false;
+    if (locationFilter !== 'ALL' && p.locationId !== locationFilter) return false;
+    if (staffFilter !== 'ALL' && p.staff !== staffFilter) return false;
+    if (!dateMatches(p)) return false;
 
     if (paymentsSearch.trim()) {
       const q = paymentsSearch.toLowerCase();
       return (
         p.id.toLowerCase().includes(q) ||
         p.customer.toLowerCase().includes(q) ||
-        p.pet.toLowerCase().includes(q) ||
-        p.invoice.toLowerCase().includes(q)
+        p.details.toLowerCase().includes(q)
       );
     }
     return true;
   });
 
-  const filteredCheckouts = checkoutQueue.filter((chk) => {
-    if (checkoutGroomerFilter !== 'ALL' && chk.groomer !== checkoutGroomerFilter) return false;
-    if (checkoutSearch.trim()) {
-      const q = checkoutSearch.toLowerCase();
-      return (
-        chk.id.toLowerCase().includes(q) ||
-        chk.customer.toLowerCase().includes(q) ||
-        chk.pet.toLowerCase().includes(q) ||
-        chk.type.toLowerCase().includes(q)
-      );
-    }
-    return true;
+  const filteredCheckouts = checkoutQueue.filter((c) => {
+    if (!checkoutSearch.trim()) return true;
+    const q = checkoutSearch.toLowerCase();
+    return [c.id, c.customer, c.pet, c.service].join(' ').toLowerCase().includes(q);
   });
 
-  const filteredBills = billsList.filter((bill) => {
-    if (registerSearch.trim()) {
-      const q = registerSearch.toLowerCase();
-      return (
-        bill.id.toLowerCase().includes(q) ||
-        bill.supplier.toLowerCase().includes(q) ||
-        bill.category.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
+  const pendingPayments = paymentsList.filter((p) => p.status === 'PENDING' || p.status === 'PENDING_AUTH');
 
-  const handleCheckoutAction = (id: string, action: string) => {
-    if (action === 'COLLECT_NOW') {
-      const tipVal = prompt(`Enter customer tip amount for appointment ${id} ($USD):`, '15.00');
-      if (tipVal !== null) {
-        const parsedTip = parseFloat(tipVal) || 0;
-        alert(`Successfully checkout appointment ${id}! Tip of $${parsedTip.toFixed(2)} recorded.`);
-        setCheckoutQueue(prev => prev.map(c => c.id === id ? { ...c, status: 'COMPLETED', tips: parsedTip } : c));
+  const handlePrintReceipt = async (p: PaymentRow) => {
+    setActionBusy(`print-${p.dbId}`);
+    setActionMsg(null);
+    try {
+      const res: any = await printReceipt.mutateAsync({ payment_id: p.dbId });
+      if (res?.ok && res?.receipt) {
+        const r = res.receipt;
+        const w = window.open('', '_blank', 'width=420,height=600');
+        if (w) {
+          w.document.write(`<!doctype html><html><head><title>Receipt ${r.paymentNumber}</title><style>
+            body{font:13px/1.5 system-ui,sans-serif;max-width:360px;margin:24px auto;padding:0 16px;color:#111}
+            h1{font-size:18px;margin:0 0 4px} .meta{color:#666;font-size:12px;margin-bottom:16px}
+            table{width:100%;border-collapse:collapse;margin:12px 0}
+            td{padding:6px 0;border-bottom:1px solid #eee} .total{font-weight:700;font-size:16px;border-top:2px solid #111}
+          </style></head><body>
+            <h1>All About Pawz</h1><div class="meta">Payment Receipt</div>
+            <table>
+              <tr><td>Receipt #</td><td style="text-align:right">${r.paymentNumber}</td></tr>
+              <tr><td>Date</td><td style="text-align:right">${new Date(r.date).toLocaleString()}</td></tr>
+              <tr><td>Status</td><td style="text-align:right">${r.status}</td></tr>
+              <tr class="total"><td>Amount</td><td style="text-align:right">${fmtMoney(Number(r.amount))}</td></tr>
+            </table>
+            <div class="meta">aapawz.com · Thank you!</div>
+          </body></html>`);
+          w.document.close();
+          w.focus();
+          setTimeout(() => w.print(), 250);
+        }
+        setActionMsg(`Receipt ${r.paymentNumber} ready.`);
+      } else {
+        setActionMsg(res?.error || 'Print failed.');
       }
+    } catch (e) {
+      setActionMsg(e instanceof Error ? e.message : 'Print failed.');
+    } finally {
+      setActionBusy(null);
     }
   };
 
-  const handleBillAction = (id: string, action: string) => {
-    if (action === 'APPROVE') {
-      setBillsList(prev => prev.map(b => b.id === id ? { ...b, status: 'APPROVED' } : b));
-      alert(`Bill ${id} approved for outflow scheduling.`);
-    } else if (action === 'PAY_NOW') {
-      setBillsList(prev => prev.map(b => b.id === id ? { ...b, status: 'SETTLED' } : b));
-      alert(`Outflow payment processed for Bill ${id}. Transaction recorded.`);
+  const handleCreateInvoice = async (p: PaymentRow) => {
+    if (!window.confirm(`Create an invoice for payment ${p.id} (${fmtMoney(p.amount)})?`)) return;
+    setActionBusy(`inv-${p.dbId}`);
+    setActionMsg(null);
+    try {
+      const res: any = await createInvoice.mutateAsync({
+        customer_id: '',
+        line_items: [{ description: `Payment ${p.id} — ${p.service || 'services'}`, quantity: 1, unit_price_cents: Math.round(p.amount * 100) }],
+        notes: `Created from payment ${p.id}`,
+      } as any);
+      if (res?.ok) {
+        setActionMsg(`Invoice ${res.invoiceNumber || ''} created from payment ${p.id}.`);
+      } else {
+        setActionMsg(res?.error || 'Could not create invoice — a customer is required.');
+      }
+    } catch (e) {
+      setActionMsg(e instanceof Error ? e.message : 'Could not create invoice.');
+    } finally {
+      setActionBusy(null);
     }
   };
 
-  const handleFleetCommandSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fleetCmd.trim()) return;
-
-    const cmd = fleetCmd.trim().toUpperCase();
-    setFleetTerminalLogs(prev => [...prev, `PAWZ:// ${cmd}`]);
-
-    if (cmd === ':PING') {
-      setFleetTerminalLogs(prev => [
-        ...prev,
-        'L1-PAX: PING SUCCESS. LATENCY: 12ms. EMV FIRMWARE v3.4.',
-        'L2-S700: PING SUCCESS. LATENCY: 22ms. BATTERY: 94% (Charging).'
-      ]);
-    } else if (cmd === ':DRAWER_KICK') {
-      setFleetTerminalLogs(prev => [...prev, 'SYS: RECON_SOLENOID_RELEASE trigged. Drawer A opened physically.']);
-    } else {
-      setFleetTerminalLogs(prev => [...prev, `ERR: Command "${cmd}" unknown. Use :PING or :DRAWER_KICK.`]);
-    }
-    setFleetCmd('');
+  const TAB_LABELS: Record<PayTab, string> = {
+    all: 'All Payments', completed: 'Completed', pending: 'Pending / Processing',
+    deposits: 'Pending / Deposits', cash: 'Cash', cashcheck: 'Cash & Check',
+    card: 'Card', online: 'Online / Terminal', failed: 'Failed', refunded: 'Refunded',
   };
 
   return (
@@ -214,8 +311,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
           <span className="font-medium text-[11px] text-muted-foreground">Payments &amp; Checkouts</span>
         </div>
         <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
-          <span className="font-medium">Gateway: <span className="text-success font-semibold">Stripe Balanced</span></span>
-          <span className="font-medium hidden sm:inline">Currency: <span className="text-foreground font-semibold">USD</span></span>
+          <span className="font-medium">Currency: <span className="text-foreground font-semibold">USD</span></span>
         </div>
       </div>
 
@@ -223,245 +319,248 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
       <PageHeader
         contextLabel="Payments & Checkouts"
         statusItems={[
-          { label: "Gateway:", value: "Stripe Balanced", tone: "success" },
-          { label: "Currency:", value: "USD" },
+          { label: 'Payments loaded:', value: String(paymentsList.length), tone: 'info' },
+          { label: 'Currency:', value: 'USD' },
         ]}
         title="Payments"
         badge="Financial Register"
-        description="Complete POS and gateway interface. Track lane-specific countertop hardware EMV terminals, web-storefront checkouts, live pending pre-auth escrows, and cash register audits."
+        description="Every payment below is a live row from the database. Filter by method, location, date, or staff."
       />
 
       {/* SUB NAVIGATION TABS */}
       <PageTabs
         activeId={activeSubView}
-        onSelect={(id) => setActiveSubView(id as typeof activeSubView)}
+        onSelect={(id) => setActiveSubView(id as SubView)}
         tabs={[
           { id: 'overview', label: 'Financial Register' },
-          { id: 'retail', label: 'POS Retail Hardware' },
-          { id: 'ecommerce', label: 'Ecommerce Gateway' },
+          { id: 'retail', label: 'Retail Payments' },
+          { id: 'ecommerce', label: 'Ecommerce' },
           { id: 'cash', label: 'Cash & Register Till' },
           { id: 'pending', label: 'Pending Authorizations' },
-          { id: 'fleet', label: 'Terminal Fleet Manager' },
           { id: 'checkouts', label: 'Checkouts Queue' },
-          { id: 'register', label: 'Outflow Bills & POs' },
         ]}
       />
 
-      {/* VIEW CONTENT: OVERVIEW (FINANCIAL REGISTER) */}
+      {actionMsg && (
+        <div className="mx-6 mt-4 rounded-md border border-border bg-card px-4 py-2 text-sm">{actionMsg}</div>
+      )}
+
+      {/* VIEW: OVERVIEW (FINANCIAL REGISTER) */}
       {activeSubView === 'overview' && (
         <div className="animate-fade-in p-6 space-y-6">
-          {/* KPI TILES */}
           <KpiTiles
             tiles={[
-              {
-                label: 'Total Revenue (MTD)',
-                value: '$18,450.00',
-                caption: '+14.8% vs last month',
-                tone: 'primary',
-                icon: DollarSign,
-              },
-              {
-                label: 'Completed Payments',
-                value: '142',
-                caption: 'Average ticket: $129.92',
-                icon: Check,
-              },
-              {
-                label: 'Escrow Deposits',
-                value: '3 ($245.00)',
-                caption: 'ACH / Card Holds pending clearance',
-                tone: 'warning',
-                icon: Shield,
-              },
-              {
-                label: 'Salon Conversion',
-                value: '97.8%',
-                caption: 'Immediate settlement rate',
-                tone: 'success',
-                icon: CreditCard,
-              },
+              { label: 'Total Revenue (MTD)', value: fmtMoney(mtdRevenue), caption: `${completedCount} completed payments`, tone: 'primary', icon: DollarSign },
+              { label: 'Completed Payments', value: String(completedCount), caption: `Avg ticket ${fmtMoney(avgTicket)}`, icon: Check },
+              { label: 'Pending / Processing', value: String(pendingCount), caption: 'Awaiting capture', tone: 'warning', icon: Shield },
+              { label: 'Refunded', value: `${refundedRows.length} (${fmtMoney(refundedRows.reduce((s, p) => s + p.amount, 0))})`, caption: 'Refunds issued', tone: 'default', icon: CreditCard },
             ]}
           />
 
-          {/* CONTROL BAR */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-card border border-border rounded-xl shadow-card p-3">
-            <div className="relative w-full sm:max-w-md">
-              <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input
-                value={paymentsSearch}
-                onChange={(e) => setPaymentsSearch(e.target.value)}
-                className="w-full bg-background border border-input rounded-md pl-9 pr-3 h-9 text-[13px] text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring transition-colors"
-                placeholder="Search txn ID, customer, invoice..."
-                type="text"
-              />
+          {/* CONTROL BAR: search + real filters */}
+          <div className="flex flex-col gap-3 bg-card border border-border rounded-xl shadow-card p-3">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  value={paymentsSearch}
+                  onChange={(e) => setPaymentsSearch(e.target.value)}
+                  className="w-full bg-background border border-input rounded-md pl-9 pr-3 h-9 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  placeholder="Search txn ID, customer, reference..."
+                  type="text"
+                />
+              </div>
+              <button
+                onClick={onOpenQuickPayment}
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium justify-center"
+              >
+                <DollarSign className="size-4" />
+                Record Direct Payment
+              </button>
             </div>
-            <button
-              onClick={onOpenQuickPayment}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background w-full sm:w-auto justify-center"
-            >
-              <DollarSign className="size-4" />
-              Record Direct Payment
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <FilterSelect aria-label="Filter by method" value={methodFilter} onChange={setMethodFilter}>
+                <option value="ALL">Method: All</option>
+                {methodOptions.map((m) => (
+                  <option key={m} value={m}>Method: {m.replace(/_/g, ' ')}</option>
+                ))}
+              </FilterSelect>
+              <FilterSelect aria-label="Filter by location" value={locationFilter} onChange={setLocationFilter}>
+                <option value="ALL">Location: All</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>Location: {l.name}</option>
+                ))}
+              </FilterSelect>
+              <FilterSelect aria-label="Filter by date" value={dateFilter} onChange={setDateFilter}>
+                <option value="ALL">Date: All Time</option>
+                <option value="TODAY">Date: Today</option>
+                <option value="WEEK">Date: Last 7 Days</option>
+                <option value="MONTH">Date: This Month</option>
+              </FilterSelect>
+              <FilterSelect aria-label="Filter by staff" value={staffFilter} onChange={setStaffFilter}>
+                <option value="ALL">Staff: All</option>
+                {staffOptions.map((s) => (
+                  <option key={s} value={s}>Staff: {s}</option>
+                ))}
+              </FilterSelect>
+              {filtersActive && (
+                <button
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-3 h-9 text-[13px] font-medium hover:bg-accent"
+                >
+                  <RotateCcw className="size-3.5" />
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* TABS STRIP FOR REGISTER VIEW */}
+          {/* REGISTER TABS */}
           <div className="bg-background border border-border rounded-xl shadow-card flex overflow-x-auto custom-scrollbar">
-            {(['all', 'completed', 'pending', 'cash', 'card', 'failed'] as const).map((tab) => {
+            {(Object.keys(TAB_LABELS) as PayTab[]).map((tab) => {
               const isActive = paymentsTab === tab;
               return (
                 <button
                   key={tab}
                   onClick={() => setPaymentsTab(tab)}
                   className={cn(
-                    "px-5 py-2.5 text-[12px] font-medium border-r border-border cursor-pointer transition-colors duration-150 whitespace-nowrap first:rounded-l-xl last:rounded-r-xl last:",
-                    isActive
-                      ? "text-primary"
-                      : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                    'px-5 py-2.5 text-[12px] font-medium border-r border-border cursor-pointer transition-colors duration-150 whitespace-nowrap',
+                    isActive ? 'text-primary' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
                   )}
                 >
-                  {tab === 'all' ? 'All Transactions' : tab.charAt(0).toUpperCase() + tab.slice(1)}
+                  {TAB_LABELS[tab]}
                 </button>
               );
             })}
           </div>
 
-          {/* FAILED PAYMENTS — dedicated view */}
           {paymentsTab === 'failed' ? (
             <FailedPaymentsList />
           ) : (
-          <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden overflow-x-auto">
-            <table className="w-full border-collapse text-left text-[13px] text-foreground">
-              <thead>
-                <tr className="bg-muted/40 border-b border-border font-semibold uppercase text-[11px] tracking-wider text-muted-foreground">
-                  <th className="p-3 border-r border-border font-semibold">Transaction ID</th>
-                  <th className="p-3 border-r border-border font-semibold">Customer / Pet</th>
-                  <th className="p-3 border-r border-border font-semibold">Service Details</th>
-                  <th className="p-3 border-r border-border font-semibold">Channel Reference</th>
-                  <th className="p-3 border-r border-border text-right font-semibold">Amount</th>
-                  <th className="p-3 border-r border-border font-semibold">Channel</th>
-                  <th className="p-3 border-r border-border font-semibold">Timestamp</th>
-                  <th className="p-3 text-center font-semibold">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border font-medium">
-                {paymentsLoading ? (
-                  <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading payments…</td></tr>
-                ) : paymentsError ? (
-                  <tr><td colSpan={8} className="p-8 text-center text-destructive">Failed to load: {paymentsError}</td></tr>
-                ) : filteredPayments.length === 0 ? (
-                  <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">No payments found.</td></tr>
-                ) : filteredPayments.map((p) => (
-                  <tr key={p.id} className="hover:bg-accent/50 transition-colors">
-                    <td className="p-3 border-r border-border font-semibold tabular-nums">{p.id}</td>
-                    <td className="p-3 border-r border-border">
-                      <div className="font-medium text-foreground">{p.customer}</div>
-                      <div className="text-[10px] text-muted-foreground">{p.pet}</div>
-                    </td>
-                    <td className="p-3 border-r border-border text-muted-foreground truncate max-w-[200px]">{p.service}</td>
-                    <td className="p-3 border-r border-border text-muted-foreground tabular-nums">{p.details}</td>
-                    <td className="p-3 border-r border-border text-right font-semibold tabular-nums text-foreground">${p.amount.toFixed(2)}</td>
-                    <td className="p-3 border-r border-border text-muted-foreground">{p.method.replace(/_/g, ' ')}</td>
-                    <td className="p-3 border-r border-border">
-                      <div className="text-foreground">{p.date}</div>
-                      <div className="text-[10px] text-muted-foreground">{p.time}</div>
-                    </td>
-                    <td className="p-3 text-center">
-                      <span className={cn(
-                        "inline-flex items-center text-[10px] font-semibold border px-2 py-0.5 rounded-full uppercase",
-                        p.status === 'PAID'
-                          ? "bg-success/10 border-success/20 text-success"
-                          : "bg-warning/10 border-warning/20 text-warning animate-pulse",
-                      )}>
-                        {p.status}
-                      </span>
-                    </td>
+            <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[13px] text-foreground">
+                <thead>
+                  <tr className="bg-muted/40 border-b border-border font-semibold uppercase text-[11px] tracking-wider text-muted-foreground">
+                    <th className="p-3 border-r border-border font-semibold">Transaction ID</th>
+                    <th className="p-3 border-r border-border font-semibold">Customer</th>
+                    <th className="p-3 border-r border-border font-semibold">Service</th>
+                    <th className="p-3 border-r border-border font-semibold">Method</th>
+                    <th className="p-3 border-r border-border font-semibold">Date &amp; Time</th>
+                    <th className="p-3 border-r border-border font-semibold">Staff</th>
+                    <th className="p-3 border-r border-border text-right font-semibold">Amount</th>
+                    <th className="p-3 border-r border-border text-center font-semibold">Status</th>
+                    <th className="p-3 text-center font-semibold">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-border font-medium">
+                  {paymentsLoading ? (
+                    <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading payments…</td></tr>
+                  ) : paymentsError ? (
+                    <tr><td colSpan={9} className="p-8 text-center text-destructive">Failed to load: {paymentsError}</td></tr>
+                  ) : filteredPayments.length === 0 ? (
+                    <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No payments match these filters.</td></tr>
+                  ) : filteredPayments.map((p) => (
+                    <tr key={p.dbId} className="hover:bg-accent/50 transition-colors">
+                      <td className="p-3 border-r border-border font-semibold tabular-nums">{p.id}</td>
+                      <td className="p-3 border-r border-border font-medium">{p.customer}</td>
+                      <td className="p-3 border-r border-border text-muted-foreground truncate max-w-[200px]">{p.service}</td>
+                      <td className="p-3 border-r border-border text-muted-foreground">{p.method.replace(/_/g, ' ')}</td>
+                      <td className="p-3 border-r border-border">
+                        <div className="text-foreground">{p.date || '—'}</div>
+                        <div className="text-[10px] text-muted-foreground">{p.time || ''}</div>
+                      </td>
+                      <td className="p-3 border-r border-border text-muted-foreground">{p.staff}</td>
+                      <td className="p-3 border-r border-border text-right font-semibold tabular-nums">${p.amount.toFixed(2)}</td>
+                      <td className="p-3 border-r border-border text-center">
+                        <span className={cn(
+                          'inline-flex items-center text-[10px] font-semibold border px-2 py-0.5 rounded-full uppercase',
+                          p.status === 'PAID' ? 'bg-success/10 border-success/20 text-success'
+                          : p.status === 'REFUNDED' ? 'bg-muted border-border text-muted-foreground'
+                          : 'bg-warning/10 border-warning/20 text-warning',
+                        )}>
+                          {p.status}
+                        </span>
+                      </td>
+                      <td className="p-3 text-center">
+                        <div className="flex items-center justify-center gap-1">
+                          <button
+                            onClick={() => handlePrintReceipt(p)}
+                            disabled={actionBusy === `print-${p.dbId}`}
+                            title="Print receipt"
+                            className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50"
+                          >
+                            <Receipt className="size-3.5" />
+                            {actionBusy === `print-${p.dbId}` ? '…' : 'Receipt'}
+                          </button>
+                          <button
+                            onClick={() => handleCreateInvoice(p)}
+                            disabled={actionBusy === `inv-${p.dbId}`}
+                            title="Create invoice from this payment"
+                            className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-[11px] font-medium hover:bg-accent disabled:opacity-50"
+                          >
+                            <FileText className="size-3.5" />
+                            {actionBusy === `inv-${p.dbId}` ? '…' : 'Invoice'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
 
-      {/* VIEW CONTENT: RETAIL PAYMENTS (POS) */}
+      {/* VIEW: RETAIL PAYMENTS */}
       {activeSubView === 'retail' && (
-        <div className="animate-fade-in p-6 space-y-6 bg-muted/30 min-h-[500px]">
-          {/* LANE DIAGNOSTICS */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-card border border-border p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium uppercase text-muted-foreground text-muted-foreground/70">LANE 01 // MAIN DESK</span>
-                <span className="w-2.5 h-2.5 bg-success/100 rounded-full animate-ping"></span>
-              </div>
-              <p className="text-sm tabular-nums font-semibold">PAX-A920 TERMINAL</p>
-              <div className="text-[11px] text-muted-foreground">IP: 192.168.1.104 // PORT: 3000</div>
-              <div className="bg-muted/30 p-2 text-[10px] text-muted-foreground/70 border border-border">
-                ESC/POS RECEIPT SPOOLER: ACTIVE (PAPER: 85%)
-              </div>
-            </div>
-            <div className="bg-card border border-border p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium uppercase text-muted-foreground text-muted-foreground/70">LANE 02 // BOUTIQUE RECEPT</span>
-                <span className="w-2.5 h-2.5 bg-success/100 rounded-full"></span>
-              </div>
-              <p className="text-sm tabular-nums font-semibold">S700 COUNTERTOP</p>
-              <div className="text-[11px] text-muted-foreground">IP: 192.168.1.109 // PORT: 3000</div>
-              <div className="bg-muted/30 p-2 text-[10px] text-muted-foreground/70 border border-border">
-                ESC/POS RECEIPT SPOOLER: ACTIVE (PAPER: 100%)
-              </div>
-            </div>
-            <div className="bg-card border border-border p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium uppercase text-muted-foreground text-muted-foreground/70">MOBILE VAN #1 TERM</span>
-                <span className="w-2.5 h-2.5 bg-warning/100 rounded-full"></span>
-              </div>
-              <p className="text-sm tabular-nums font-semibold">PAX-A920 (WIFI HOTSPOT)</p>
-              <div className="text-[11px] text-muted-foreground">CONNECTED VIA LTE ROAMING</div>
-              <div className="bg-muted/30 p-2 text-[10px] text-muted-foreground/70 border border-border">
-                PRINTER: LOW_PAPER (PAPER: 14%)
-              </div>
-            </div>
+        <div className="animate-fade-in p-6 space-y-6">
+          <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center">
+            <AlertTriangle className="mx-auto h-8 w-8 text-muted-foreground/50" />
+            <h3 className="mt-3 font-semibold">No card terminals connected</h3>
+            <p className="mt-1 text-sm text-muted-foreground max-w-md mx-auto">
+              Card tender is disabled until a Stripe Terminal reader is paired. Cash, check, and gift card
+              payments below are live records from the register.
+            </p>
           </div>
 
-          {/* RETAIL TRANSACTION REGISTER */}
-          <div className="bg-card border border-border">
-            <div className="bg-muted/40 border-b border-border p-3 tabular-nums font-semibold text-[13px] uppercase text-foreground">
-              ACTIVE POS COUNTERTOP TRANSACTION LOG
+          <div className="bg-card border border-border rounded-xl overflow-hidden">
+            <div className="bg-muted/40 border-b border-border p-3 font-semibold text-[13px] uppercase">
+              In-Person Transaction Log
             </div>
-            <div className="p-4 overflow-x-auto">
-              <table className="w-full text-left text-[13px] text-foreground border-collapse">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px] border-collapse">
                 <thead>
-                  <tr className="border-b border-border bg-muted/30 font-semibold uppercase">
-                    <th className="p-3 border-r border-border">TXN ID</th>
-                    <th className="p-3 border-r border-border">LANE BOUND</th>
-                    <th className="p-3 border-r border-border">CUSTOMER / PET</th>
-                    <th className="p-3 border-r border-border">AUTHENTICATION</th>
-                    <th className="p-3 border-r border-border text-right">AMOUNT</th>
-                    <th className="p-3 text-center">RECEIPT COMMAND</th>
+                  <tr className="border-b border-border bg-muted/30 font-semibold uppercase text-[11px] text-muted-foreground">
+                    <th className="p-3 border-r border-border">Txn ID</th>
+                    <th className="p-3 border-r border-border">Customer</th>
+                    <th className="p-3 border-r border-border text-right">Amount</th>
+                    <th className="p-3 border-r border-border">Method</th>
+                    <th className="p-3 text-center">Receipt</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border font-medium">
-                  {paymentsList.filter(p => p.method === 'CREDIT_CARD' || p.method === 'CASH').map(p => (
-                    <tr key={p.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="p-3 border-r border-border font-semibold">{p.id}</td>
-                      <td className="p-3 border-r border-border font-semibold text-muted-foreground">{p.details.split('#')[1] || 'L1-MAIN-DESK'}</td>
-                      <td className="p-3 border-r border-border">
-                        <div className="font-semibold">{p.customer}</div>
-                        <div className="text-[10px] text-muted-foreground/70">{p.pet}</div>
-                      </td>
-                      <td className="p-3 border-r border-border text-muted-foreground font-semibold">EMV_CHIP_VERIFIED // PIN_PASS</td>
-                      <td className="p-3 border-r border-border text-right font-semibold">${p.amount.toFixed(2)}</td>
+                <tbody className="divide-y divide-border">
+                  {paymentsList.filter((p) => ['CASH', 'CHECK', 'CARD', 'VISA', 'MASTERCARD', 'AMEX', 'DISCOVER'].includes(p.method)).map((p) => (
+                    <tr key={p.dbId} className="hover:bg-muted/30">
+                      <td className="p-3 border-r border-border font-semibold tabular-nums">{p.id}</td>
+                      <td className="p-3 border-r border-border">{p.customer}</td>
+                      <td className="p-3 border-r border-border text-right font-semibold tabular-nums">${p.amount.toFixed(2)}</td>
+                      <td className="p-3 border-r border-border text-muted-foreground">{p.method.replace(/_/g, ' ')}</td>
                       <td className="p-3 text-center">
                         <button
-                          onClick={() => alert(`Spooling POS thermal printer spool to hardware port 9100... Printing receipt for transaction ${p.id}.`)}
-                          className="bg-black hover:bg-muted text-white border border-border px-3 py-1 text-[11px] text-muted-foreground font-semibold rounded-md cursor-pointer"
+                          onClick={() => handlePrintReceipt(p)}
+                          disabled={actionBusy === `print-${p.dbId}`}
+                          className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                         >
-                          PRINT ESC/POS RECEIPT
+                          <Receipt className="size-3.5" />
+                          {actionBusy === `print-${p.dbId}` ? 'Working…' : 'Print Receipt'}
                         </button>
                       </td>
                     </tr>
                   ))}
+                  {paymentsList.filter((p) => ['CASH', 'CHECK', 'CARD', 'VISA', 'MASTERCARD', 'AMEX', 'DISCOVER'].includes(p.method)).length === 0 && (
+                    <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">No in-person payments recorded yet.</td></tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -469,598 +568,227 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
         </div>
       )}
 
-      {/* VIEW CONTENT: ECOMMERCE GATEWAY */}
+      {/* VIEW: ECOMMERCE */}
       {activeSubView === 'ecommerce' && (
-        <div className="animate-fade-in p-6 space-y-6 bg-muted/30 min-h-[500px]">
-          {/* SEC GATEWAY TELEMETRY */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 bg-card border border-border p-4 space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-2">
-                <span className="text-[12px] font-semibold text-foreground uppercase">STRIPE API WEBHOOK INTAKE FEED</span>
-                <span className="text-[9px] bg-primary text-primary-foreground px-1.5 py-0.5 tabular-nums font-semibold animate-pulse">LIVE NODE</span>
-              </div>
-              <div className="bg-card text-success p-4 h-[250px] overflow-y-auto text-[11px] space-y-1.5 rounded-md border border-border">
-                <div>[2025-05-12 14:21:05] SECURE mTLS HANDSHAKE ESTABLISHED - ip=3.18.12.112</div>
-                <div>[2025-05-12 14:21:06] event_type=charge.succeeded status=api_authorized</div>
-                <div>[2025-05-12 14:21:06] txn_amount=14500 currency=usd signature_check=AES-256-GCM-OK</div>
-                <div>[2025-05-12 14:21:07] clearinghouse_state=funds_deposited bank_node_id=PLD_CHKH_911</div>
-                <div className="text-white font-semibold">&gt;&gt; Live webhook monitor idle. Waiting on web storefront checkout...</div>
-              </div>
-            </div>
-
-            <div className="bg-card border border-border p-4 flex flex-col justify-between">
-              <div>
-                <span className="text-[11px] font-semibold text-muted-foreground/70 uppercase">PLAID BANKING NETWORK</span>
-                <div className="border border-border p-3 mt-4 flex items-center justify-between bg-muted/30">
-                  <span className="text-[12px] font-semibold">CHASE COMMERCIAL</span>
-                  <span className="text-success text-[10px] font-semibold uppercase">LINKED</span>
-                </div>
-                <div className="border border-border p-3 mt-2 flex items-center justify-between bg-muted/30">
-                  <span className="text-[12px] font-semibold">GATEWAY DAILY SWEEPS</span>
-                  <span className="text-foreground text-[10px] font-semibold uppercase">AUTOMATIC (00:00)</span>
-                </div>
-              </div>
-              <div className="text-[10px] text-muted-foreground/70 leading-relaxed border-t border-border pt-3">
-                All digital storefront invoices accrue automatically and are swept straight into primary clearing checking cash.
-              </div>
-            </div>
+        <div className="animate-fade-in p-6 space-y-6">
+          <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center">
+            <CreditCard className="mx-auto h-8 w-8 text-muted-foreground/50" />
+            <h3 className="mt-3 font-semibold">Ecommerce gateway status</h3>
+            <p className="mt-1 text-sm text-muted-foreground max-w-md mx-auto">
+              Online payments are processed through Stripe. Bank payouts and Plaid connections are not
+              configured — connect them in Settings → Banking when ready.
+            </p>
           </div>
-        </div>
-      )}
 
-      {/* VIEW CONTENT: CASH & REGISTER TILL */}
-      {activeSubView === 'cash' && (
-        <div className="animate-fade-in p-6 space-y-6 bg-muted/30 min-h-[500px]">
-          {/* DENOMINATIONS ROW & CALCULATOR */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* CALCULATOR PANEL */}
-            <div className="lg:col-span-2 bg-card border border-border p-6 space-y-6">
-              <div className="border-b border-border pb-2 flex items-center justify-between">
-                <span className="text-[12px] font-semibold uppercase text-foreground">INTERACTIVE DENOMINATION TILL COUNT</span>
-                <Calculator className="w-4 h-4 text-muted-foreground/70" />
-              </div>
-              
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-[12px]">
-                {/* BILLS INPUTS */}
-                <div className="space-y-2">
-                  <span className="text-[10px] font-semibold uppercase text-muted-foreground/70 block border-b border-border pb-1">PAPER BILLS</span>
-                  <div className="flex items-center justify-between">
-                    <span>$100 Bills:</span>
-                    <input
-                      type="number"
-                      value={cashCalc.hundreds}
-                      onChange={(e) => setCashCalc(prev => ({ ...prev, hundreds: parseInt(e.target.value) || 0 }))}
-                      className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>$50 Bills:</span>
-                    <input
-                      type="number"
-                      value={cashCalc.fifties}
-                      onChange={(e) => setCashCalc(prev => ({ ...prev, fifties: parseInt(e.target.value) || 0 }))}
-                      className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>$20 Bills:</span>
-                    <input
-                      type="number"
-                      value={cashCalc.twenties}
-                      onChange={(e) => setCashCalc(prev => ({ ...prev, twenties: parseInt(e.target.value) || 0 }))}
-                      className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>$10 Bills:</span>
-                    <input
-                      type="number"
-                      value={cashCalc.tens}
-                      onChange={(e) => setCashCalc(prev => ({ ...prev, tens: parseInt(e.target.value) || 0 }))}
-                      className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>$5 Bills:</span>
-                    <input
-                      type="number"
-                      value={cashCalc.fives}
-                      onChange={(e) => setCashCalc(prev => ({ ...prev, fives: parseInt(e.target.value) || 0 }))}
-                      className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>$1 Bills:</span>
-                    <input
-                      type="number"
-                      value={cashCalc.ones}
-                      onChange={(e) => setCashCalc(prev => ({ ...prev, ones: parseInt(e.target.value) || 0 }))}
-                      className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                    />
-                  </div>
-                </div>
-
-                {/* COINS INPUTS */}
-                <div className="space-y-2">
-                  <span className="text-[10px] font-semibold uppercase text-muted-foreground/70 block border-b border-border pb-1">METAL COINS</span>
-                  <div className="flex items-center justify-between">
-                    <span>Quarters (25¢):</span>
-                    <input
-                      type="number"
-                      value={cashCalc.quarters}
-                      onChange={(e) => setCashCalc(prev => ({ ...prev, quarters: parseInt(e.target.value) || 0 }))}
-                      className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Dimes (10¢):</span>
-                    <input
-                      type="number"
-                      value={cashCalc.dimes}
-                      onChange={(e) => setCashCalc(prev => ({ ...prev, dimes: parseInt(e.target.value) || 0 }))}
-                      className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Nickels (5¢):</span>
-                    <input
-                      type="number"
-                      value={cashCalc.nickels}
-                      onChange={(e) => setCashCalc(prev => ({ ...prev, nickels: parseInt(e.target.value) || 0 }))}
-                      className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Pennies (1¢):</span>
-                    <input
-                      type="number"
-                      value={cashCalc.pennies}
-                      onChange={(e) => setCashCalc(prev => ({ ...prev, pennies: parseInt(e.target.value) || 0 }))}
-                      className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                    />
-                  </div>
-
-                  <div className="pt-6 border-t border-border space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-muted-foreground/70 text-[10px]">Opening Float:</span>
-                      <input
-                        type="number"
-                        value={cashCalc.openingFloat}
-                        onChange={(e) => setCashCalc(prev => ({ ...prev, openingFloat: parseFloat(e.target.value) || 0 }))}
-                        className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-muted-foreground/70 text-[10px]">Expected Inflow:</span>
-                      <input
-                        type="number"
-                        value={cashCalc.expectedInflow}
-                        onChange={(e) => setCashCalc(prev => ({ ...prev, expectedInflow: parseFloat(e.target.value) || 0 }))}
-                        className="w-20 bg-card border border-border p-1 text-right text-foreground tabular-nums"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
+          <div className="bg-card border border-border rounded-xl overflow-hidden">
+            <div className="bg-muted/40 border-b border-border p-3 font-semibold text-[13px] uppercase">
+              Online Transactions
             </div>
-
-            {/* AUDIT SUMMARY & RECONCILIATION */}
-            <div className="bg-card border border-border p-6 flex flex-col justify-between space-y-6">
-              <div className="space-y-4">
-                <span className="text-[11px] font-semibold text-muted-foreground/70 uppercase">TILL AUDITING REPORT</span>
-                <div className="divide-y divide-neutral-200 text-[12px] pt-2">
-                  <div className="py-2.5 flex justify-between">
-                    <span>Counted Till Total:</span>
-                    <strong className="text-foreground font-semibold">${countedTill.toFixed(2)}</strong>
-                  </div>
-                  <div className="py-2.5 flex justify-between">
-                    <span>Expected Total:</span>
-                    <strong className="text-foreground font-semibold">${totalExpected.toFixed(2)}</strong>
-                  </div>
-                  <div className="py-2.5 flex justify-between bg-muted/30 p-2">
-                    <span>Variance (Drift):</span>
-                    <strong className={`font-semibold ${variance === 0 ? 'text-success' : variance > 0 ? 'text-success' : 'text-destructive'}`}>
-                      {variance === 0 ? '$0.00' : `${variance > 0 ? '+' : ''}$${variance.toFixed(2)}`}
-                    </strong>
-                  </div>
-                </div>
-
-                {variance === 0 ? (
-                  <div className="bg-success/10 border border-success/20 p-3 text-[11px] text-success font-semibold uppercase text-center">
-                    TILL IS PERFECTLY BALANCED
-                  </div>
-                ) : (
-                  <div className="bg-warning/10 border border-warning/20 p-3 text-[11px] text-warning font-semibold uppercase text-center leading-relaxed">
-                    TILL VARIANCE: {variance > 0 ? 'SURPLUS' : 'DEFICIT'} DETECTED.<br />DISCREPANCY PENDING SUPERVISOR OVERRIDE.
-                  </div>
-                )}
-              </div>
-
-              <button
-                onClick={() => {
-                  const supervisorCode = prompt('Enter supervisor override PIN to authorize shift close:');
-                  if (supervisorCode) {
-                    alert('Shift till audit cleared. Register log committed to books.');
-                  }
-                }}
-                className="bg-primary text-primary-foreground hover:bg-primary/90 border border-border py-2 text-[12px] uppercase font-semibold tracking-wider transition-colors cursor-pointer rounded-md w-full"
-              >
-                COMMIT TILL AUDIT &amp; CLOSE SHIFT
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* VIEW CONTENT: PENDING AUTHORIZATIONS */}
-      {activeSubView === 'pending' && (
-        <div className="animate-fade-in p-6 space-y-6 bg-muted/30 min-h-[500px]">
-          {/* STRIPE RADAR CARD */}
-          <div className="bg-card border border-border p-4 space-y-4">
-            <div className="flex items-center justify-between border-b border-border pb-2">
-              <div>
-                <span className="font-medium text-[11px] uppercase tracking-wider text-muted-foreground">Escrow Reservations</span>
-                <h3 className="font-display text-sm font-semibold tracking-tight text-foreground mt-1">Stripe Radar Fraud Risk Evaluation</h3>
-              </div>
-              <Shield className="w-5 h-5 text-muted-foreground/70" />
-            </div>
-
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-[13px] text-foreground border-collapse">
+              <table className="w-full text-left text-[13px] border-collapse">
                 <thead>
-                  <tr className="bg-muted/30 border-b border-border font-semibold uppercase">
-                    <th className="p-3 border-r border-border">AUTH ID</th>
-                    <th className="p-3 border-r border-border">CLIENT ACCOUNT</th>
-                    <th className="p-3 border-r border-border text-right">PRE-AUTH AMT</th>
-                    <th className="p-3 border-r border-border text-center">FRAUD SCORE</th>
-                    <th className="p-3 border-r border-border">AVS ZIP STATUS</th>
-                    <th className="p-3 border-r border-border text-center">CAPTURE EXPRIY</th>
-                    <th className="p-3 text-center">HOLD ACTION</th>
+                  <tr className="border-b border-border bg-muted/30 font-semibold uppercase text-[11px] text-muted-foreground">
+                    <th className="p-3 border-r border-border">Txn ID</th>
+                    <th className="p-3 border-r border-border">Customer</th>
+                    <th className="p-3 border-r border-border text-right">Amount</th>
+                    <th className="p-3 border-r border-border">Date</th>
+                    <th className="p-3 text-center">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border bg-card">
-                  <tr>
-                    <td className="p-3 border-r border-border font-semibold text-muted-foreground/70">ATH-4091</td>
-                    <td className="p-3 border-r border-border font-semibold">Robert Plant</td>
-                    <td className="p-3 border-r border-border text-right font-semibold">$165.00</td>
-                    <td className="p-3 border-r border-border text-center">
-                      <span className="bg-success/10 text-success text-[10px] font-semibold px-1.5 py-0.2 border border-success/20">
-                        12 (LOW RISK)
-                      </span>
-                    </td>
-                    <td className="p-3 border-r border-border text-success font-semibold">MATCHED (OK)</td>
-                    <td className="p-3 border-r border-border text-center text-muted-foreground">2 Days Left</td>
-                    <td className="p-3 text-center">
-                      <button
-                        onClick={() => {
-                          setPaymentsList(prev => prev.map(p => p.id === 'TXN-9025' ? { ...p, status: 'PAID' } : p));
-                          alert('Success: Pre-authorized hold funds captured and processed.');
-                        }}
-                        className="bg-black hover:bg-muted text-white border border-border px-3 py-1 text-[11px] text-muted-foreground font-semibold rounded-md cursor-pointer"
-                      >
-                        CAPTURE FUNDS
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* VIEW CONTENT: TERMINAL FLEET MANAGER */}
-      {activeSubView === 'fleet' && (
-        <div className="animate-fade-in p-6 space-y-6 bg-muted/30 min-h-[500px]">
-          {/* TERMINAL STATUS DIAGNOSTICS */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-8 bg-card border border-border p-4 space-y-4">
-              <div className="bg-muted/40 border-b border-border p-3 tabular-nums font-semibold text-[13px] uppercase text-foreground">
-                ACTIVE SMART TERMINAL HEARTBEATS
-              </div>
-              <div className="overflow-x-auto w-full">
-                <table className="w-full text-left text-[13px] text-foreground border-collapse">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/30 font-semibold uppercase">
-                      <th className="p-3 border-r border-border">TERMINAL MODEL</th>
-                      <th className="p-3 border-r border-border">SERIAL NUMBER</th>
-                      <th className="p-3 border-r border-border">RSSI / SIGNAL</th>
-                      <th className="p-3 border-r border-border">CONNECTION</th>
-                      <th className="p-3 text-center">HARDWARE DIAGNOSTIC</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border font-medium">
-                    <tr>
-                      <td className="p-3 border-r border-border">PAX-A920 (Lane 1)</td>
-                      <td className="p-3 border-r border-border font-semibold text-muted-foreground/70">SN-4921-901-PAX</td>
-                      <td className="p-3 border-r border-border text-success font-semibold">-48dBm (Excellent)</td>
-                      <td className="p-3 border-r border-border text-success font-semibold">PoE ETH</td>
+                <tbody className="divide-y divide-border">
+                  {paymentsList.filter((p) => ONLINE_METHODS.includes(p.method)).map((p) => (
+                    <tr key={p.dbId} className="hover:bg-muted/30">
+                      <td className="p-3 border-r border-border font-semibold tabular-nums">{p.id}</td>
+                      <td className="p-3 border-r border-border">{p.customer}</td>
+                      <td className="p-3 border-r border-border text-right font-semibold tabular-nums">${p.amount.toFixed(2)}</td>
+                      <td className="p-3 border-r border-border text-muted-foreground">{p.date || '—'}</td>
                       <td className="p-3 text-center">
-                        <span className="bg-success/10 border border-success/20 text-success text-[10px] font-semibold px-2 py-0.5 uppercase">
-                          ONLINE / ACTIVE
+                        <span className={cn(
+                          'inline-flex items-center text-[10px] font-semibold border px-2 py-0.5 rounded-full uppercase',
+                          p.status === 'PAID' ? 'bg-success/10 border-success/20 text-success' : 'bg-warning/10 border-warning/20 text-warning',
+                        )}>
+                          {p.status}
                         </span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="p-3 border-r border-border">S700 (Boutique)</td>
-                      <td className="p-3 border-r border-border font-semibold text-muted-foreground/70">SN-8201-445-S700</td>
-                      <td className="p-3 border-r border-border text-success font-semibold">-52dBm (Good)</td>
-                      <td className="p-3 border-r border-border text-success font-semibold">WI-FI (2.4Ghz)</td>
-                      <td className="p-3 text-center">
-                        <span className="bg-success/10 border border-success/20 text-success text-[10px] font-semibold px-2 py-0.5 uppercase">
-                          ONLINE / IDLE
-                        </span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="p-3 border-r border-border">PAX-A920 (Mobile Van)</td>
-                      <td className="p-3 border-r border-border font-semibold text-muted-foreground/70">SN-4922-108-PAX</td>
-                      <td className="p-3 border-r border-border text-warning font-semibold">-74dBm (Weak)</td>
-                      <td className="p-3 border-r border-border text-warning font-semibold">LTE CELULAR</td>
-                      <td className="p-3 text-center">
-                        <span className="bg-warning/10 border border-warning/20 text-warning text-[10px] font-semibold px-2 py-0.5 uppercase">
-                          LOW_PAPER_WARN
-                        </span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* SERIAL CONSOLE MONITOR */}
-            <div className="lg:col-span-4 bg-black text-success text-[12px] border border-border flex flex-col h-[300px]">
-              <div className="bg-card border-b border-border p-3 flex items-center gap-2 text-[10px] font-semibold text-white uppercase tracking-wider">
-                <Terminal className="w-3.5 h-3.5 text-muted-foreground/70" />
-                <span>TERMINAL SERIAL PORT BUS LOG</span>
-              </div>
-              <div className="flex-1 p-4 overflow-y-auto space-y-1.5 custom-scrollbar select-text">
-                {fleetTerminalLogs.map((log, idx) => (
-                  <div key={idx} className={log.startsWith('PAWZ://') ? 'text-white' : 'text-success'}>
-                    {log}
-                  </div>
-                ))}
-              </div>
-              <form onSubmit={handleFleetCommandSubmit} className="border-t border-border flex bg-card">
-                <span className="p-3 text-success select-none font-semibold">BUS://</span>
-                <input
-                  type="text"
-                  value={fleetCmd}
-                  onChange={(e) => setFleetCmd(e.target.value)}
-                  className="flex-1 bg-transparent p-3 text-white placeholder:text-foreground outline-none border-none text-[12px]"
-                  placeholder="Commands: :PING, :DRAWER_KICK..."
-                />
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* VIEW CONTENT: CHECKOUTS QUEUE */}
-      {activeSubView === 'checkouts' && (
-        <div className="animate-fade-in p-6 bg-card space-y-6">
-          <div className="border border-border">
-            <div className="bg-muted/40 border-b border-border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="font-display text-sm font-semibold tracking-tight text-foreground">In-Service Pending Checkout Bundles</h2>
-                <p className="text-[11px] text-muted-foreground mt-0.5">FIFO Automatic Queue — Waiting on Point of Sale Intake</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-muted-foreground">FILTER BY GROOMER:</span>
-                <select
-                  value={checkoutGroomerFilter}
-                  onChange={(e) => setCheckoutGroomerFilter(e.target.value)}
-                  className="bg-card border border-border px-2 py-1 text-[13px] text-foreground focus:outline-none cursor-pointer rounded-md animate-none"
-                >
-                  <option value="ALL">ALL GROOMERS</option>
-                  <option value="Sarah M.">Sarah M.</option>
-                  <option value="Jessica L.">Jessica L.</option>
-                  <option value="Mike R.">Mike R.</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto w-full">
-              <table className="w-full border-collapse text-left text-[13px] text-foreground">
-                <thead>
-                  <tr className="border-b border-border bg-muted/30 font-semibold uppercase">
-                    <th className="p-3 border-r border-border">APPOINTMENT ID</th>
-                    <th className="p-3 border-r border-border">CUSTOMER / PET</th>
-                    <th className="p-3 border-r border-border">SERVICE CLASSIFICATION</th>
-                    <th className="p-3 border-r border-border">GROOMER</th>
-                    <th className="p-3 border-r border-border text-right">PRICE</th>
-                    <th className="p-3 border-r border-border text-right">COMMISSION</th>
-                    <th className="p-3 border-r border-border text-right">TIPS</th>
-                    <th className="p-3 border-r border-border text-right">TOTAL BILLABLE</th>
-                    <th className="p-3 border-r border-border text-center">STATUS</th>
-                    <th className="p-3 text-center">COMMAND</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border font-medium">
-                  {filteredCheckouts.map((c) => (
-                    <tr key={c.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="p-3 border-r border-border font-semibold">{c.id}</td>
-                      <td className="p-3 border-r border-border">
-                        <div className="font-semibold">{c.customer}</div>
-                        <div className="text-[10px] text-muted-foreground/70">{c.pet}</div>
-                      </td>
-                      <td className="p-3 border-r border-border">{c.type}</td>
-                      <td className="p-3 border-r border-border font-semibold">{c.groomer}</td>
-                      <td className="p-3 border-r border-border text-right">${c.price.toFixed(2)}</td>
-                      <td className="p-3 border-r border-border text-right tabular-nums text-muted-foreground">{c.commissionRate}</td>
-                      <td className="p-3 border-r border-border text-right text-foreground font-semibold">${c.tips.toFixed(2)}</td>
-                      <td className="p-3 border-r border-border text-right font-semibold text-foreground">{c.billable}</td>
-                      <td className="p-3 border-r border-border text-center">
-                        <span className={`text-[9px] font-semibold border px-2 py-0.5 uppercase tracking-wider ${
-                          c.status === 'COMPLETED' ? 'bg-muted/40 border-border text-muted-foreground' : 'bg-destructive/5 border-destructive/20 text-destructive animate-pulse'
-                        }`}>
-                          {c.status}
-                        </span>
-                      </td>
-                      <td className="p-3 text-center">
-                        {c.status === 'AWAITING_PAYMENT' ? (
-                          <button
-                            onClick={() => handleCheckoutAction(c.id, 'COLLECT_NOW')}
-                            className="bg-black hover:bg-muted text-white border border-border px-3 py-1 text-[11px] text-muted-foreground font-semibold tracking-wider rounded-md cursor-pointer"
-                          >
-                            SWIPE &amp; CHECKOUT
-                          </button>
-                        ) : (
-                          <span className="text-[10px] text-muted-foreground/70 tabular-nums">SETTLED</span>
-                        )}
                       </td>
                     </tr>
                   ))}
+                  {paymentsList.filter((p) => ONLINE_METHODS.includes(p.method)).length === 0 && (
+                    <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">No online payments recorded yet.</td></tr>
+                  )}
                 </tbody>
               </table>
-            </div>
-            
-            <div className="p-3 bg-muted/30 border-t border-border text-[13px] tabular-nums text-muted-foreground">
-              Checkout terminals auto-bound to mobile grooming van GPS telemetry triggers.
             </div>
           </div>
         </div>
       )}
 
-      {/* VIEW CONTENT: EXPENSES & OUTFLOWS */}
-      {activeSubView === 'register' && (
-        <div className="animate-fade-in p-6 bg-card space-y-6">
-          <div className="border border-border">
-            {/* SUB-TABS under register */}
-            <div className="bg-muted/30 border-b border-border flex overflow-x-auto">
-              <button
-                onClick={() => setRegisterTab('bills')}
-                className={`px-5 py-3 text-[12px] uppercase border-r border-border flex items-center gap-2 cursor-pointer ${
-                  registerTab === 'bills' ? 'bg-primary text-primary-foreground font-semibold' : 'bg-transparent text-foreground hover:bg-muted/40'
-                }`}
-              >
-                01. BILLS &amp; PAYABLES
-              </button>
-              <button
-                onClick={() => {
-                  setRegisterTab('vendors');
-                  alert('Opening Supplier Profile Registries... 12 Suppliers Online.');
-                }}
-                className={`px-5 py-3 text-[12px] uppercase border-r border-border flex items-center gap-2 cursor-pointer ${
-                  registerTab === 'vendors' ? 'bg-primary text-primary-foreground font-semibold' : 'bg-transparent text-foreground hover:bg-muted/40'
-                }`}
-              >
-                02. SUPPLIERS &amp; VENDORS
-              </button>
-              <button
-                onClick={() => {
-                  setRegisterTab('po');
-                  alert('Opening Purchase Orders Subsystem...');
-                }}
-                className={`px-5 py-3 text-[12px] uppercase border-r border-border flex items-center gap-2 cursor-pointer ${
-                  registerTab === 'po' ? 'bg-primary text-primary-foreground font-semibold' : 'bg-transparent text-foreground hover:bg-muted/40'
-                }`}
-              >
-                03. PRODUCTS &amp; INVENTORY POs
-              </button>
-            </div>
-
-            {/* BILLS GRID */}
-            <div className="p-4 bg-muted/30 border-b border-border flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="relative w-full sm:max-w-md">
-                <span className="text-[11px] font-semibold absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">FILTER //</span>
-                <input
-                  value={registerSearch}
-                  onChange={(e) => setRegisterSearch(e.target.value)}
-                  className="w-full bg-card border border-border pl-20 pr-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
-                  placeholder="VENDOR, BILL ID, CATEGORY..."
-                  type="text"
-                />
+      {/* VIEW: CASH & REGISTER TILL */}
+      {activeSubView === 'cash' && (
+        <div className="animate-fade-in p-6 space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 bg-card border border-border rounded-xl p-6 space-y-6">
+              <div className="border-b border-border pb-2 flex items-center justify-between">
+                <span className="text-[12px] font-semibold uppercase">Denomination Till Count</span>
+                <Calculator className="w-4 h-4 text-muted-foreground" />
               </div>
-              <button
-                onClick={() => {
-                  const sName = prompt('Enter vendor/supplier name:');
-                  if (sName) {
-                    const amtStr = prompt('Enter gross amount ($USD):', '100.00');
-                    const amt = parseFloat(amtStr || '100');
-                    const newBillId = `BILL-N`;
-                    setBillsList(prev => [
-                      {
-                        id: newBillId,
-                        ref: 'REF: #NEW_INTAKE',
-                        supplier: sName.toUpperCase(),
-                        dueDate: '2025-06-01',
-                        category: 'SALON GENERAL',
-                        gross: amt,
-                        tax: amt * 0.08,
-                        net: amt * 1.08,
-                        status: 'PENDING_APPROVAL',
-                        auditRef: 'AUDIT: GEN_9001'
-                      },
-                      ...prev
-                    ]);
-                    alert(`Intake recorded for bill ${newBillId} from ${sName}! Pending compliance audit.`);
-                  }
-                }}
-                className="bg-primary text-primary-foreground hover:bg-primary/90 border border-border px-4 py-1.5 text-[12px] uppercase tracking-wider font-semibold transition-colors cursor-pointer rounded-md"
-              >
-                + RECORD INCOMING BILL
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-[12px]">
+                <div className="space-y-2">
+                  <span className="text-[10px] font-semibold uppercase text-muted-foreground block border-b border-border pb-1">Bills</span>
+                  {([['hundreds', '$100'], ['fifties', '$50'], ['twenties', '$20'], ['tens', '$10'], ['fives', '$5'], ['ones', '$1']] as const).map(([key, label]) => (
+                    <div key={key} className="flex items-center justify-between">
+                      <span>{label} Bills:</span>
+                      <input type="number" min={0} value={cashCalc[key]}
+                        onChange={(e) => setCashCalc((prev) => ({ ...prev, [key]: Math.max(0, parseInt(e.target.value) || 0) }))}
+                        className="w-20 bg-background border border-input p-1 text-right tabular-nums rounded" />
+                    </div>
+                  ))}
+                </div>
+                <div className="space-y-2">
+                  <span className="text-[10px] font-semibold uppercase text-muted-foreground block border-b border-border pb-1">Coins</span>
+                  {([['quarters', 'Quarters (25¢)'], ['dimes', 'Dimes (10¢)'], ['nickels', 'Nickels (5¢)'], ['pennies', 'Pennies (1¢)']] as const).map(([key, label]) => (
+                    <div key={key} className="flex items-center justify-between">
+                      <span>{label}:</span>
+                      <input type="number" min={0} value={cashCalc[key]}
+                        onChange={(e) => setCashCalc((prev) => ({ ...prev, [key]: Math.max(0, parseInt(e.target.value) || 0) }))}
+                        className="w-20 bg-background border border-input p-1 text-right tabular-nums rounded" />
+                    </div>
+                  ))}
+                  <div className="pt-4 border-t border-border space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-muted-foreground text-[10px]">Opening Float:</span>
+                      <input type="number" value={cashCalc.openingFloat}
+                        onChange={(e) => setCashCalc((prev) => ({ ...prev, openingFloat: parseFloat(e.target.value) || 0 }))}
+                        className="w-20 bg-background border border-input p-1 text-right tabular-nums rounded" />
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-muted-foreground text-[10px]">Expected Cash Inflow:</span>
+                      <input type="number" value={cashCalc.expectedInflow}
+                        onChange={(e) => setCashCalc((prev) => ({ ...prev, expectedInflow: parseFloat(e.target.value) || 0 }))}
+                        className="w-20 bg-background border border-input p-1 text-right tabular-nums rounded" />
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
+            <div className="bg-card border border-border rounded-xl p-6 flex flex-col justify-between space-y-6">
+              <div className="space-y-4">
+                <span className="text-[11px] font-semibold text-muted-foreground uppercase">Till Audit</span>
+                <div className="divide-y divide-border text-[12px] pt-2">
+                  <div className="py-2.5 flex justify-between"><span>Counted Till:</span><strong>{fmtMoney(countedTill)}</strong></div>
+                  <div className="py-2.5 flex justify-between"><span>Expected:</span><strong>{fmtMoney(totalExpected)}</strong></div>
+                  <div className="py-2.5 flex justify-between"><span>Variance:</span>
+                    <strong className={variance === 0 ? 'text-success' : 'text-destructive'}>
+                      {variance === 0 ? fmtMoney(0) : `${variance > 0 ? '+' : ''}${fmtMoney(variance)}`}
+                    </strong>
+                  </div>
+                </div>
+                <div className={cn('p-3 text-[11px] font-semibold uppercase text-center rounded-md border',
+                  variance === 0 ? 'bg-success/10 border-success/20 text-success' : 'bg-warning/10 border-warning/20 text-warning')}>
+                  {variance === 0 ? 'Till balanced' : `Variance: ${variance > 0 ? 'surplus' : 'deficit'} — supervisor review needed`}
+                </div>
+              </div>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                Count the physical till above, then close the register from the POS screen. Cash movements
+                are recorded per register session.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
-            {/* BILLS TABLE */}
-            <div className="overflow-x-auto w-full">
-              <table className="w-full border-collapse text-left text-[13px] text-foreground">
+      {/* VIEW: PENDING AUTHORIZATIONS */}
+      {activeSubView === 'pending' && (
+        <div className="animate-fade-in p-6 space-y-6">
+          <div className="bg-card border border-border rounded-xl overflow-hidden">
+            <div className="bg-muted/40 border-b border-border p-3 font-semibold text-[13px] uppercase flex items-center gap-2">
+              <Shield className="w-4 h-4 text-muted-foreground" />
+              Pending Authorizations &amp; Holds
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px] border-collapse">
                 <thead>
-                  <tr className="border-b border-border bg-card font-semibold uppercase">
-                    <th className="p-3 border-r border-border">BILL ID // REF</th>
-                    <th className="p-3 border-r border-border">SUPPLIER // VENDOR</th>
-                    <th className="p-3 border-r border-border">DUE DATE</th>
-                    <th className="p-3 border-r border-border">ALLOCATION CATEGORY</th>
-                    <th className="p-3 border-r border-border text-right">GROSS AMT</th>
-                    <th className="p-3 border-r border-border text-right">TAX</th>
-                    <th className="p-3 border-r border-border text-right">NET OUTFLOW</th>
-                    <th className="p-3 border-r border-border text-center">STATUS</th>
-                    <th className="p-3 text-center">COMMAND</th>
+                  <tr className="border-b border-border bg-muted/30 font-semibold uppercase text-[11px] text-muted-foreground">
+                    <th className="p-3 border-r border-border">Txn ID</th>
+                    <th className="p-3 border-r border-border">Customer</th>
+                    <th className="p-3 border-r border-border text-right">Amount</th>
+                    <th className="p-3 border-r border-border">Method</th>
+                    <th className="p-3 border-r border-border">Date</th>
+                    <th className="p-3 text-center">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border font-medium bg-card">
-                  {filteredBills.map((b) => (
-                    <tr key={b.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="p-3 border-r border-border">
-                        <div className="font-semibold">{b.id}</div>
-                        <div className="text-[10px] text-muted-foreground/70">{b.ref}</div>
-                      </td>
-                      <td className="p-3 border-r border-border font-semibold uppercase">{b.supplier}</td>
-                      <td className="p-3 border-r border-border tabular-nums text-muted-foreground">{b.dueDate}</td>
-                      <td className="p-3 border-r border-border font-semibold text-foreground">{b.category}</td>
-                      <td className="p-3 border-r border-border text-right font-semibold">${b.gross.toFixed(2)}</td>
-                      <td className="p-3 border-r border-border text-right text-muted-foreground/70">${b.tax.toFixed(2)}</td>
-                      <td className="p-3 border-r border-border text-right font-semibold text-foreground">${b.net.toFixed(2)}</td>
-                      <td className="p-3 border-r border-border text-center">
-                        <span className={`text-[9px] font-semibold border px-2 py-0.5 uppercase tracking-wider ${
-                          b.status === 'SETTLED' ? 'bg-muted/40 text-muted-foreground border-border' :
-                          b.status === 'APPROVED' ? 'bg-card border-border text-foreground' :
-                          'bg-warning/10 border-warning/20 text-warning animate-pulse'
-                        }`}>
-                          {b.status}
+                <tbody className="divide-y divide-border">
+                  {pendingPayments.map((p) => (
+                    <tr key={p.dbId} className="hover:bg-muted/30">
+                      <td className="p-3 border-r border-border font-semibold tabular-nums">{p.id}</td>
+                      <td className="p-3 border-r border-border">{p.customer}</td>
+                      <td className="p-3 border-r border-border text-right font-semibold tabular-nums">${p.amount.toFixed(2)}</td>
+                      <td className="p-3 border-r border-border text-muted-foreground">{p.method.replace(/_/g, ' ')}</td>
+                      <td className="p-3 border-r border-border text-muted-foreground">{p.date || '—'}</td>
+                      <td className="p-3 text-center">
+                        <span className="inline-flex items-center text-[10px] font-semibold border px-2 py-0.5 rounded-full uppercase bg-warning/10 border-warning/20 text-warning">
+                          {p.status}
                         </span>
                       </td>
+                    </tr>
+                  ))}
+                  {pendingPayments.length === 0 && (
+                    <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">No pending authorizations. Every payment below the register is settled.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW: CHECKOUTS QUEUE */}
+      {activeSubView === 'checkouts' && (
+        <div className="animate-fade-in p-6 space-y-6">
+          <div className="bg-card border border-border rounded-xl overflow-hidden">
+            <div className="bg-muted/40 border-b border-border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold">Appointments Awaiting Checkout</h2>
+                <p className="text-[11px] text-muted-foreground mt-0.5">Completed or in-service appointments from live bookings.</p>
+              </div>
+              <div className="relative">
+                <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  value={checkoutSearch}
+                  onChange={(e) => setCheckoutSearch(e.target.value)}
+                  placeholder="Search customer, pet, service…"
+                  className="bg-background border border-input rounded-md pl-9 pr-3 h-9 text-[13px] w-64 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px] border-collapse">
+                <thead>
+                  <tr className="border-b border-border bg-muted/30 font-semibold uppercase text-[11px] text-muted-foreground">
+                    <th className="p-3 border-r border-border">Appointment</th>
+                    <th className="p-3 border-r border-border">Customer / Pet</th>
+                    <th className="p-3 border-r border-border">Service</th>
+                    <th className="p-3 border-r border-border">Date</th>
+                    <th className="p-3 text-center">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {checkoutLoading ? (
+                    <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">Loading…</td></tr>
+                  ) : filteredCheckouts.length === 0 ? (
+                    <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">No appointments are currently awaiting checkout.</td></tr>
+                  ) : filteredCheckouts.map((c) => (
+                    <tr key={c.id} className="hover:bg-muted/30">
+                      <td className="p-3 border-r border-border font-semibold tabular-nums">{c.id.slice(0, 8)}</td>
+                      <td className="p-3 border-r border-border">
+                        <div className="font-medium">{c.customer}</div>
+                        {c.pet && <div className="text-[11px] text-muted-foreground">{c.pet}</div>}
+                      </td>
+                      <td className="p-3 border-r border-border text-muted-foreground">{c.service}</td>
+                      <td className="p-3 border-r border-border text-muted-foreground">{c.date} {c.time}</td>
                       <td className="p-3 text-center">
-                        {b.status === 'PENDING_APPROVAL' && (
-                          <button
-                            onClick={() => handleBillAction(b.id, 'APPROVE')}
-                            className="bg-black hover:bg-muted text-white border border-border px-2.5 py-0.5 text-[11px] text-muted-foreground font-semibold cursor-pointer rounded-md"
-                          >
-                            APPROVE
-                          </button>
-                        )}
-                        {b.status === 'APPROVED' && (
-                          <button
-                            onClick={() => handleBillAction(b.id, 'PAY_NOW')}
-                            className="bg-card hover:bg-black hover:text-white text-foreground border border-border px-2.5 py-0.5 text-[11px] text-muted-foreground font-semibold cursor-pointer rounded-md transition-colors"
-                          >
-                            DISBURSE FUNDS
-                          </button>
-                        )}
-                        {b.status === 'SETTLED' && (
-                          <span className="text-[10px] text-muted-foreground/70 tabular-nums">COMPLIANT</span>
-                        )}
+                        <span className="inline-flex items-center text-[10px] font-semibold border px-2 py-0.5 rounded-full uppercase bg-warning/10 border-warning/20 text-warning">
+                          {c.status}
+                        </span>
                       </td>
                     </tr>
                   ))}

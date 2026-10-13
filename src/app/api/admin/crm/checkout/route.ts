@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { pgExec, pgQuery } from "@/lib/pg";
+import { pgExec, pgQuery, getPool } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import { postBalancedJournalEntry, clientQuery } from "@/lib/accounting/journal";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,16 +57,45 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // 3. Post a balanced journal entry (booking revenue → GL).
+    // Debit: cash/checking (by payment method). Credit: service revenue.
+    // Best-effort: a GL failure is logged but never blocks the checkout —
+    // the receipt above is the primary money record.
+    let journalEntryId: string | null = null;
+    try {
+      const pool = getPool();
+      const client = await pool.connect();
+      try {
+        const pm = payment_method.toLowerCase();
+        const debitCode = pm === "cash" || pm === "check" ? "1000" : "1010";
+        journalEntryId = await postBalancedJournalEntry(clientQuery(client), tenant, {
+          source: "booking_checkout",
+          sourceId: receiptId || null,
+          reference: appointment_id,
+          memo: `Booking checkout${appointment_id ? ` ${appointment_id}` : ""} — $${amount.toFixed(2)} via ${payment_method}`,
+          lines: [
+            { accountCode: debitCode, debit: amount, credit: 0, memo: `Payment (${payment_method})` },
+            { accountCode: "4100", debit: 0, credit: amount, memo: "Service revenue" },
+          ],
+        });
+      } finally {
+        client.release();
+      }
+    } catch (je) {
+      console.error(`[crm/checkout] journal post failed (non-blocking):`, je instanceof Error ? je.message : je);
+    }
+
     await auditAction({
       action: "crm_checkout", domain: "crm", tableName: "acct_ar_receipts",
       recordId: receiptId || null,
-      afterData: { customer_id, appointment_id, amount, payment_method },
+      afterData: { customer_id, appointment_id, amount, payment_method, journalEntryId },
       actorUserId: actorId, ipAddress: ip,
     });
 
     return NextResponse.json({
       ok: true,
       receiptId,
+      journalEntryId,
       message: `Checkout complete: $${amount.toFixed(2)} via ${payment_method}`,
     });
   } catch (err: unknown) {
