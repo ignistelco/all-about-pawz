@@ -4,6 +4,12 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { sendEmail } from "@/lib/email";
 import { esc } from "@/lib/email/design";
+import {
+  appendTicketMessage,
+  getOrCreateCustomerTicket,
+  logTicketEvent,
+} from "@/lib/support/tickets";
+import { resolveActingStaff } from "@/lib/support/actor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +31,13 @@ export const dynamic = "force-dynamic";
 //   POST { channel, body, subject?, crm_id? } → send a direct message:
 //     email → a real Resend send via sendEmail() (which also writes the
 //             communications history row, so it appears in GET immediately).
+//             The SAME message also lands on the customer's Support
+//             conversation — the support-ticket thread via lib/support
+//             (getOrCreateCustomerTicket + appendTicketMessage), so the
+//             profile modal is not a bypass around the thread the
+//             Support Desk works — plus a portal bell row for shop-linked
+//             customers. Thread + bell are best-effort: they run after the
+//             email has been delivered and never fail the send.
 //     sms   → 501. No SMS provider is wired anywhere in the codebase yet;
 //             we refuse rather than fake-send.
 
@@ -151,7 +164,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
             id: `crm-${r.id}`,
             source: "crm_messages",
             channel: mapChannel(r.channel),
-            type: meta.source === "quick_action" ? "Direct Message" : "CRM Message",
+            type: meta.source === "quick_action" || meta.source === "profile_direct_message" ? "Direct Message" : "CRM Message",
             direction: mapDirection(r.direction),
             subject: r.subject || preview || "(no subject)",
             preview: r.subject ? preview : "",
@@ -192,29 +205,49 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return NextResponse.json({ ok: false, error: `Unsupported channel: ${channel}` }, { status: 400 });
   }
 
-  // Resolve the customer's email — shop record first, CRM record as fallback.
-  const cust = await withPg(async (c) => {
+  // Resolve the customer: the email (shop record first, CRM record as
+  // fallback — the long-standing order) AND the CRM link the support
+  // thread hangs off. Both lookups always run: the thread write below
+  // needs the CRM customer even when the email came from the shop record.
+  const resolved = await withPg(async (c) => {
     const tenant = resolveTenantId(req);
+    let shopFound = false;
+    let shopEmail: string | null = null;
     try {
       const shop = await c.query(
         `SELECT email FROM public.customers WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
         [id, tenant],
       );
-      if ((shop.rows[0] as any)?.email) return { email: String((shop.rows[0] as any).email) };
+      if (shop.rows[0]) {
+        shopFound = true;
+        if ((shop.rows[0] as any).email) shopEmail = String((shop.rows[0] as any).email);
+      }
     } catch { /* fall through to CRM lookup */ }
+    let crm: { id: string; name: string | null; email: string | null; sourceCustomerId: string | null } | null = null;
     try {
       const crmIdParam = String(payload?.crm_id || "");
-      const crm = await c.query(
-        `SELECT email FROM public.crm_customers
+      const r = await c.query(
+        `SELECT id::text AS id, first_name, last_name, email, source_customer_id
+           FROM public.crm_customers
           WHERE tenant_id = $1 AND (source_customer_id = $2 OR id::text = $2 OR id::text = $3)
           LIMIT 1`,
         [tenant, id, crmIdParam],
       );
-      if ((crm.rows[0] as any)?.email) return { email: String((crm.rows[0] as any).email) };
-    } catch { /* no record found */ }
-    return null;
+      const row = r.rows[0] as any;
+      if (row) {
+        crm = {
+          id: String(row.id),
+          name: [row.first_name, row.last_name].filter(Boolean).join(" ") || null,
+          email: row.email ? String(row.email) : null,
+          sourceCustomerId: row.source_customer_id ? String(row.source_customer_id) : null,
+        };
+      }
+    } catch { /* no CRM link — email-only send, as before */ }
+    const email = shopEmail || crm?.email || null;
+    if (!email) return null;
+    return { email, crm, shopCustomerId: shopFound ? id : (crm?.sourceCustomerId ?? null) };
   });
-  if (!cust?.email) {
+  if (!resolved?.email) {
     return NextResponse.json(
       { ok: false, error: "This customer has no email address on file." },
       { status: 400 },
@@ -226,7 +259,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const sent = await sendEmail({
     customerId: id,
-    to: cust.email,
+    to: resolved.email,
     template: "direct_message",
     subject,
     html,
@@ -238,5 +271,73 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       { status: 503 },
     );
   }
-  return NextResponse.json({ ok: true, messageId: sent.messageId || null });
+
+  // Support chain: the SAME message also lands on the customer's Support
+  // conversation, so a profile-modal send is no longer a bypass around
+  // the thread the Support Desk works. Reuses the support library
+  // (getOrCreateCustomerTicket + appendTicketMessage) — the ticket model
+  // is identical from every door — and leaves the portal bell for
+  // shop-linked customers. A customer with no linked CRM record keeps
+  // the email-only behavior (there is no thread to write to); a CRM
+  // customer without a shop link gets the thread row but no bell (the
+  // bell resolves by shop customer id). Best-effort throughout: the
+  // email has already been delivered, and a thread/bell failure must
+  // never fail (or duplicate) the send.
+  let thread: { ticketRef: string; messageId: string; bell: boolean } | null = null;
+  if (resolved.crm) {
+    const crm = resolved.crm;
+    const staff = await resolveActingStaff().catch(() => null);
+    thread = await withPg(async (c) => {
+      const tenant = resolveTenantId(req);
+      const { ticket } = await getOrCreateCustomerTicket(
+        c, tenant,
+        { id: crm.id, name: crm.name, email: crm.email || resolved.email },
+        subject,
+      );
+      const msg = await appendTicketMessage(c, tenant, ticket, {
+        customerId: crm.id,
+        channel: "chat",
+        direction: "outbound",
+        status: "sent",
+        fromAddress: staff?.email ?? null,
+        toAddress: crm.email || resolved.email,
+        subject,
+        body: text,
+        createdBy: staff?.staffId ?? null,
+        metadata: { source: "profile_direct_message" },
+      });
+      // The same lifecycle stamps the Support Desk applies to a reply:
+      // first public reply recorded, and an open ticket moves to
+      // pending (the ball is with the customer now).
+      await c.query(
+        `UPDATE public.support_tickets
+            SET first_public_reply_at = COALESCE(first_public_reply_at, now()),
+                status = CASE WHEN status = 'open' THEN 'pending' ELSE status END,
+                updated_at = now()
+          WHERE id = $1::uuid`,
+        [ticket.id],
+      ).catch(() => {});
+      await logTicketEvent(c, tenant, ticket.id, {
+        type: "reply",
+        actorStaffId: staff?.staffId ?? null,
+        actorLabel: staff?.name ?? null,
+        detail: { messageId: msg.id, source: "profile_direct_message" },
+      }).catch(() => {});
+      // Portal bell — shop-linked customers only; everyone else still
+      // has the email and the thread row (staff see it on the profile).
+      let bell = false;
+      if (resolved.shopCustomerId) {
+        await c.query(
+          `INSERT INTO public.customer_notifications
+             (id, tenant_id, "customerId", type, title, body, link, "relatedId", "createdAt")
+           VALUES (gen_random_uuid()::text, $1, $2, 'message', $3,
+                   'You have a new message from the salon — read it in Support.',
+                   '/customer/support', $4, now())`,
+          [tenant, resolved.shopCustomerId, subject, msg.id],
+        ).then(() => { bell = true; }).catch(() => {});
+      }
+      return { ticketRef: ticket.ticketRef, messageId: msg.id, bell };
+    }).catch(() => null);
+  }
+  return NextResponse.json({ ok: true, messageId: sent.messageId || null, thread });
 }
