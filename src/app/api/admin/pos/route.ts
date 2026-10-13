@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireModuleApi } from "@/lib/admin/modules"
+import { getCurrentUser } from "@/lib/auth/server"
 import { validateCoupon } from "@/lib/enterprise/promotions"
 import {
   getPosCatalog,
@@ -14,6 +15,8 @@ import {
   queryGiftCard,
   getPosTodaySummary,
   getPosTaxRates,
+  getPosTodaySales,
+  getRegisterSessionReport,
   type PosSaleInput,
   type RefundInput,
 } from "@/lib/enterprise/pos"
@@ -52,6 +55,20 @@ export async function GET(_req: NextRequest) {
     })),
   )
 
+  // Cashier identity for the register header — the signed-in staff member
+  // (display only; opened_by/created_by columns are staff UUIDs and are
+  // not populated from the client).
+  let cashier: { name: string | null; email: string | null } | null = null
+  try {
+    const user: any = await getCurrentUser()
+    if (user) {
+      cashier = {
+        name: user.user_metadata?.full_name || user.user_metadata?.name || null,
+        email: user.email || null,
+      }
+    }
+  } catch { /* header simply omits the cashier line */ }
+
   return NextResponse.json({
     catalog: catalogData.items,
     categories: catalogData.categories,
@@ -59,6 +76,7 @@ export async function GET(_req: NextRequest) {
     registers: registersWithSessions,
     todaySummary,
     taxRates,
+    cashier,
   })
 }
 
@@ -90,6 +108,21 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "sessionId, type, amount required" }, { status: 400 })
       const ok = await recordCashMovement(sessionId, type, Number(amount), reason, body.createdBy)
       return NextResponse.json({ ok })
+    }
+
+    if (action === "today_log") {
+      // Register transaction log — today's real sales with their tenders.
+      const sales = await getPosTodaySales()
+      return NextResponse.json({ sales })
+    }
+
+    if (action === "session_report") {
+      // Shift / end-of-day report for one register session.
+      const { sessionId } = body
+      if (!sessionId) return NextResponse.json({ error: "sessionId required" }, { status: 400 })
+      const report = await getRegisterSessionReport(String(sessionId))
+      if (!report) return NextResponse.json({ error: "Session not found" }, { status: 404 })
+      return NextResponse.json({ report })
     }
 
     if (action === "query_gift_card") {
