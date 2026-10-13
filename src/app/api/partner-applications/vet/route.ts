@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { pgQueryStrict } from "@/lib/pg"
 import { emailOk, isMissingTable, partnerAppRateLimited, str, tenantId } from "@/lib/partner-applications"
+import { partnerApplicationFollowup } from "@/lib/partner-application-followup"
 
 // POST /api/partner-applications/vet — public veterinary-partner intake.
 // partner_type is "lead_only" (vet leads by zip code) or "telemedicine"
@@ -57,7 +58,19 @@ export async function POST(req: NextRequest) {
         partnerType,
       ],
     )
-    return NextResponse.json({ ok: true, id: r[0]?.id ?? null })
+    const id = r[0]?.id ?? null
+    if (id) {
+      partnerApplicationFollowup({
+        kind: "vet",
+        contactName,
+        email,
+        phone: phone || null,
+        businessName: practiceName,
+        partnerType,
+        applicationId: id,
+      }).catch(() => {})
+    }
+    return NextResponse.json({ ok: true, id })
   } catch (e) {
     console.error("[partner-applications/vet]", e)
     if (isMissingTable(e)) {

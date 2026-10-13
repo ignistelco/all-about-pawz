@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { pgQueryStrict } from "@/lib/pg"
 import { emailOk, isMissingTable, partnerAppRateLimited, str, tenantId } from "@/lib/partner-applications"
+import { partnerApplicationFollowup } from "@/lib/partner-application-followup"
 
 // POST /api/partner-applications/grooming — public grooming-partner intake.
 // Writes a grooming_partner_applications row (status "new").
@@ -55,7 +56,20 @@ export async function POST(req: NextRequest) {
         partnerType,
       ],
     )
-    return NextResponse.json({ ok: true, id: r[0]?.id ?? null })
+    const id = r[0]?.id ?? null
+    // Fire-and-forget: CRM lead + confirmation emails (never blocks response)
+    if (id) {
+      partnerApplicationFollowup({
+        kind: "grooming",
+        contactName,
+        email,
+        phone: phone || null,
+        businessName,
+        partnerType,
+        applicationId: id,
+      }).catch(() => {})
+    }
+    return NextResponse.json({ ok: true, id })
   } catch (e) {
     console.error("[partner-applications/grooming]", e)
     if (isMissingTable(e)) {
