@@ -43,12 +43,27 @@ const STATUS_LABEL: Record<string, string> = {
   completed: 'Completed',
 };
 
+interface MyModule { code: string; label: string; accessLevel: string }
+
+const ACCESS_LABEL: Record<string, string> = { read: 'Read', write: 'Write', full: 'Full access' };
+
 export default function GroomerDashboardPage() {
   const currentUser = useAppStore((s) => s.currentUser);
   const userId = currentUser?.id;
   const [appointments, setAppointments] = useState<GroomerAppointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [modules, setModules] = useState<MyModule[]>([]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    fetch(`/api/employee/modules?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { modules: [] }))
+      .then((j) => { if (alive) setModules(Array.isArray(j.modules) ? j.modules : []); })
+      .catch(() => { if (alive) setModules([]); });
+    return () => { alive = false; };
+  }, [userId]);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -161,6 +176,35 @@ export default function GroomerDashboardPage() {
                 </span>
               </div>
             ))}
+          </div>
+        )}
+      </div>
+
+      <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
+        <div className="bg-muted/40 border-b border-border px-4 py-2.5">
+          <span className="text-[13px] font-medium text-foreground">My modules</span>
+        </div>
+        {modules.length === 0 ? (
+          <p className="p-6 text-[13px] text-muted-foreground">
+            No extra modules are granted to you. Management can grant modules — customers, invoices,
+            inventory, and more — from Admin → Staff; anything granted to you shows here with its access level.
+          </p>
+        ) : (
+          <div className="p-4 flex gap-2 flex-wrap">
+            {modules.map((m) => (
+              <span
+                key={m.code}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-primary/20 bg-primary/5 text-[12px] font-medium text-foreground"
+              >
+                {m.label}
+                <span className="text-[10px] font-semibold uppercase text-primary">
+                  {ACCESS_LABEL[m.accessLevel] || m.accessLevel}
+                </span>
+              </span>
+            ))}
+            <p className="w-full text-[11px] text-muted-foreground mt-1">
+              Granted modules open in the admin portal — your access level is set by management.
+            </p>
           </div>
         )}
       </div>

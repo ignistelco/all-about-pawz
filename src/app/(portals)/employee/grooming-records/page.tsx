@@ -20,8 +20,9 @@ interface NoteRow {
   created_at: string;
   appointment_id: string | null;
   appointment_number: string | null;
-  pet_name: string | null;
-  customer_name: string | null;
+  pet_names: string | null;
+  first_name: string | null;
+  last_name: string | null;
 }
 
 const TZ = 'America/Chicago';
@@ -90,8 +91,10 @@ export default function GroomerGroomingRecordsPage() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[13px] font-medium text-foreground">
-                    {n.pet_name || 'Pet'}
-                    {n.customer_name ? <span className="text-muted-foreground font-normal"> · {n.customer_name}</span> : null}
+                    {n.pet_names || 'Pet'}
+                    {[n.first_name, n.last_name].filter(Boolean).join(' ') ? (
+                      <span className="text-muted-foreground font-normal"> · {[n.first_name, n.last_name].filter(Boolean).join(' ')}</span>
+                    ) : null}
                     {n.appointment_number ? <span className="text-muted-foreground font-normal"> · {n.appointment_number}</span> : null}
                   </p>
                   <p className="text-[13px] text-foreground/90 mt-1 whitespace-pre-wrap">{n.body}</p>

@@ -21,11 +21,11 @@ import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 
 interface HrData {
   profile: {
-    displayName: string | null; email: string | null; phone: string | null;
+    name: string | null; email: string | null; phone: string | null;
     bio: string | null; role: string | null; isGroomer: boolean; hireDate: string | null;
   } | null;
   documents: { id: string; name: string | null; type: string | null; status: string | null; uploadedAt: string | null; expiresAt: string | null; url: string | null }[];
-  training: { id: string; name: string | null; status: string | null; completedAt: string | null; expiresAt: string | null }[];
+  training: { id: string; name: string | null; status: string | null; completedAt: string | null; expiresAt: string | null; certificateUri: string | null }[];
   performance: {
     completedThisMonth: number; appointmentsThisMonth: number; inServiceNow: number;
     hoursThisMonth: number; commissionPending: number; commissionPaid: number;
@@ -196,7 +196,7 @@ export default function EmployeeHrPage() {
               <div className="grid grid-cols-2 gap-3 text-[13px]">
                 <div>
                   <p className="text-[11px] text-muted-foreground">Name</p>
-                  <p className="font-medium text-foreground">{data.profile.displayName || '—'}</p>
+                  <p className="font-medium text-foreground">{data.profile.name || '—'}</p>
                 </div>
                 <div>
                   <p className="text-[11px] text-muted-foreground">Role</p>
@@ -321,7 +321,13 @@ export default function EmployeeHrPage() {
                           {t.expiresAt ? ` · expires ${fmtDay(t.expiresAt)}` : ''}
                         </p>
                       </div>
-                      <Award className="size-4 text-muted-foreground shrink-0" />
+                      {t.certificateUri && /^https?:\/\//.test(t.certificateUri) ? (
+                        <a href={t.certificateUri} target="_blank" rel="noreferrer" className="text-[12px] font-semibold text-primary hover:text-primary/80 shrink-0">
+                          Certificate
+                        </a>
+                      ) : (
+                        <Award className="size-4 text-muted-foreground shrink-0" />
+                      )}
                     </div>
                   ))}
                 </div>

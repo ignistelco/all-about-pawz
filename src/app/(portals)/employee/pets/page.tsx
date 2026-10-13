@@ -17,7 +17,8 @@ interface PetRow {
   id: string;
   name: string;
   breed: string | null;
-  customer_name: string | null;
+  first_name: string | null;
+  last_name: string | null;
   handling_notes: string | null;
   permanent_alert: string | null;
   medical_alert: string | null;
@@ -103,7 +104,8 @@ export default function GroomerPetsPage() {
                 <div>
                   <p className="text-[14px] font-semibold text-foreground">{p.name}</p>
                   <p className="text-[12px] text-muted-foreground">
-                    {p.breed || 'Breed not on file'}{p.customer_name ? ` · ${p.customer_name}` : ''}
+                    {p.breed || 'Breed not on file'}
+                    {[p.first_name, p.last_name].filter(Boolean).join(' ') ? ` · ${[p.first_name, p.last_name].filter(Boolean).join(' ')}` : ''}
                   </p>
                 </div>
                 <div className="text-right shrink-0">

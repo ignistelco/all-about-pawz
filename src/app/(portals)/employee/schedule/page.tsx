@@ -13,8 +13,11 @@ import { cn } from '@/lib/utils';
 // actions, all against real APIs:
 //   views      Today / Tomorrow / This Week / This Month / By Hour over
 //              GET /api/employee/appointments (own assignments only)
+//   shifts     My Shifts roster — GET /api/employee/shifts (crm_staff_shifts)
 //   SA-26      check-in → start → complete, hold / resume — PATCH
 //              /api/employee/appointments (status history written server-side)
+//   sub-steps  Wash / Trimming / Nails / Notes checklist — PATCH action
+//              'sub_step' (recorded as status-history steps, B.7.3)
 //   SA-131     Release to Front Desk — PATCH action 'release' (stamps
 //              pickup_notification_sent_at once the groom is complete)
 //   SA-09      Add Groomer Notes — POST /api/employee/notes (crm_notes)
@@ -40,7 +43,27 @@ interface GroomerAppointment {
   first_name: string | null;
   last_name: string | null;
   phone: string | null;
+  sub_steps_done: string[];
 }
+
+interface MyShift {
+  id: string;
+  shift_date: string;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+  role: string | null;
+  location_name: string | null;
+}
+
+// The grooming sub-step checklist (B.7.3) — recorded server-side as
+// status-history steps while the groom is in service.
+const SUB_STEP_BUTTONS: { step: string; label: string }[] = [
+  { step: 'wash_complete', label: 'Wash Complete' },
+  { step: 'trimming_in_progress', label: 'Trimming In Progress' },
+  { step: 'nails_complete', label: 'Nails Manicure Completed' },
+  { step: 'notes_complete', label: 'Groomer Notes Completed' },
+];
 
 const TZ = 'America/Chicago';
 
@@ -85,6 +108,9 @@ const NEXT_ACTION: Record<string, { action: string; label: string; icon: 'checki
   confirmed: { action: 'check_in', label: 'Check In', icon: 'checkin' },
   precheck: { action: 'check_in', label: 'Check In', icon: 'checkin' },
   rescheduled: { action: 'check_in', label: 'Check In', icon: 'checkin' },
+  assigned: { action: 'check_in', label: 'Check In', icon: 'checkin' },
+  waiting_checkin: { action: 'check_in', label: 'Check In', icon: 'checkin' },
+  deposit_paid: { action: 'check_in', label: 'Check In', icon: 'checkin' },
   checked_in: { action: 'in_service', label: 'Start Service', icon: 'start' },
   in_service: { action: 'complete', label: 'Complete', icon: 'complete' },
   hold: { action: 'resume', label: 'Resume', icon: 'resume' },
@@ -110,6 +136,17 @@ export default function GroomerSchedulePage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [view, setView] = useState<View>('today');
   const [openTool, setOpenTool] = useState<{ id: string; tool: 'note' | 'photos' | 'recommend' } | null>(null);
+  const [shifts, setShifts] = useState<MyShift[]>([]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    fetch(`/api/employee/shifts?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { shifts: [] }))
+      .then((j) => { if (alive) setShifts(Array.isArray(j.shifts) ? j.shifts : []); })
+      .catch(() => { if (alive) setShifts([]); });
+    return () => { alive = false; };
+  }, [userId]);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -133,7 +170,7 @@ export default function GroomerSchedulePage() {
     load();
   }, [load]);
 
-  const patch = async (appt: GroomerAppointment, action: string) => {
+  const patch = async (appt: GroomerAppointment, action: string, step?: string) => {
     if (!userId) return;
     setBusyId(appt.id);
     setActionError(null);
@@ -141,7 +178,7 @@ export default function GroomerSchedulePage() {
       const res = await fetch('/api/employee/appointments', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appointment_id: appt.id, action, user_id: userId }),
+        body: JSON.stringify({ appointment_id: appt.id, action, step, user_id: userId }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || 'Status update failed');
@@ -196,6 +233,7 @@ export default function GroomerSchedulePage() {
     const ActionIcon = next?.icon === 'start' || next?.icon === 'resume' ? Play : next?.icon === 'complete' ? CheckCircle2 : LogIn;
     const canHold = appt.status === 'checked_in' || appt.status === 'in_service';
     const canComplete = appt.status === 'in_service' || appt.status === 'checked_in' || appt.status === 'hold';
+    const canSubStep = appt.status === 'in_service' || appt.status === 'checked_in';
     const released = !!appt.pickup_notification_sent_at;
     const toolBtn = (tool: 'note' | 'photos' | 'recommend', label: string, Icon: any) => (
       <button
@@ -240,6 +278,26 @@ export default function GroomerSchedulePage() {
                   <Pause className="size-3" /> Hold
                 </button>
               )}
+              {canSubStep && SUB_STEP_BUTTONS.map((s) => {
+                const done = (appt.sub_steps_done || []).includes(s.label);
+                return done ? (
+                  <span
+                    key={s.step}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-success/20 text-[11px] font-medium text-success"
+                  >
+                    <CheckCircle2 className="size-3" /> {s.label}
+                  </span>
+                ) : (
+                  <button
+                    key={s.step}
+                    onClick={() => patch(appt, 'sub_step', s.step)}
+                    disabled={busyId === appt.id}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/30 bg-primary/5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-60 cursor-pointer"
+                  >
+                    {s.label}
+                  </button>
+                );
+              })}
               {appt.status === 'completed' && !released && (
                 <button
                   onClick={() => patch(appt, 'release')}
@@ -324,6 +382,35 @@ export default function GroomerSchedulePage() {
             </div>
           );
         })}
+      </div>
+
+      <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
+        <div className="bg-muted/40 border-b border-border px-4 py-2.5 flex items-center justify-between">
+          <span className="text-[13px] font-medium text-foreground">My Shifts</span>
+          <span className="text-[11px] text-muted-foreground">
+            {shifts.filter((s) => s.shift_date >= todayK).length} upcoming
+          </span>
+        </div>
+        {shifts.length === 0 ? (
+          <p className="p-6 text-[13px] text-muted-foreground">
+            No shifts on your roster. Shifts your manager assigns appear here — your appointments are below.
+          </p>
+        ) : (
+          <div className="divide-y divide-border">
+            {shifts.map((s) => (
+              <div key={s.id} className="flex items-center gap-4 px-4 py-2.5">
+                <span className="text-[12px] font-medium text-foreground w-36 shrink-0">{fmtDay(s.starts_at)}</span>
+                <span className="text-[12px] tabular-nums text-muted-foreground">
+                  {fmtTime(s.starts_at)} – {fmtTime(s.ends_at)}
+                </span>
+                <span className="text-[12px] text-muted-foreground truncate">{s.location_name || 'Location to be assigned'}</span>
+                <span className="ml-auto inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase bg-muted text-muted-foreground border-border shrink-0">
+                  {s.status.replace(/_/g, ' ')}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="flex gap-1.5 flex-wrap">

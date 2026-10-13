@@ -95,7 +95,7 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
         <Header
           onOpenMobileMenu={() => setMobileOpen(true)}
           onOpenSearch={() => setActiveModal('search')}
-          currentDate="May 12, 2025"
+          currentDate={new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
           onNavigateSection={navigate}
           activeSection={activeSection}
           isSidebarCollapsed={isSidebarCollapsed}
