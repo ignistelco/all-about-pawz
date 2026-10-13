@@ -1,6 +1,15 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import {
+  useIssueGiftCard,
+  useAddGiftCardValue,
+  useDeactivateGiftCard,
+  useReactivateGiftCard,
+  useExpireGiftCard,
+  useCheckGiftCardBalance,
+  useRedeemGiftCard,
+} from '@/hooks/admin/useActions';
 
 type Card = {
   id: string; card_number: string; initial_value: string; balance: string; status: string; card_format: string;
@@ -23,6 +32,41 @@ export function GiftCardsAdmin() {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+
+  const issueGiftCard = useIssueGiftCard();
+  const addGiftCardValue = useAddGiftCardValue();
+  const deactivateGiftCard = useDeactivateGiftCard();
+  const reactivateGiftCard = useReactivateGiftCard();
+  const expireGiftCard = useExpireGiftCard();
+  const checkGiftCardBalance = useCheckGiftCardBalance();
+  const redeemGiftCard = useRedeemGiftCard();
+  const [cardBusy, setCardBusy] = useState<string | null>(null);
+
+  const runCardAction = async (cardId: string, label: string, fn: () => Promise<unknown>) => {
+    setCardBusy(`${cardId}:${label}`);
+    try {
+      await fn();
+      await load();
+    } catch (e: any) {
+      setMsg(e?.message || `${label} failed`);
+    } finally {
+      setCardBusy(null);
+    }
+  };
+
+  const handleIssueCard = async () => {
+    const email = window.prompt('Recipient email:');
+    if (!email) return;
+    const amountStr = window.prompt('Card value (USD):', '50');
+    const cents = Math.round(parseFloat(amountStr || '0') * 100);
+    if (!cents || cents <= 0) { setMsg('Enter a valid amount'); return; }
+    setBusy(true);
+    try {
+      await issueGiftCard.mutateAsync({ recipient_email: email, amount_cents: cents } as never);
+      setMsg('Gift card issued.');
+      await load();
+    } catch (e: any) { setMsg(e?.message || 'Issue failed'); } finally { setBusy(false); }
+  };
 
   const load = useCallback(async () => {
     const [c, d] = await Promise.all([
@@ -76,12 +120,17 @@ export function GiftCardsAdmin() {
   return (
     <div className="w-full p-6 text-foreground">
       <h1 className="text-xl font-semibold">Gift Cards</h1>
-      <div className="mt-4 flex gap-2">
+      <div className="mt-4 flex gap-2 items-center">
         {(['designs', 'cards'] as const).map((t) => (
           <button key={t} onClick={() => setTab(t)} className={`${btn} ${tab === t ? 'bg-primary text-primary-foreground' : ''}`}>
             {t === 'designs' ? 'Designs' : 'Issued cards'}
           </button>
         ))}
+        {tab === 'cards' && (
+          <button onClick={handleIssueCard} disabled={busy} className={`${btn} ml-auto bg-primary text-primary-foreground`}>
+            + Issue Gift Card
+          </button>
+        )}
       </div>
 
       {tab === 'designs' && (
@@ -141,10 +190,13 @@ export function GiftCardsAdmin() {
           <div className="mt-3 overflow-x-auto rounded-xl border border-border bg-card">
             <table className="w-full text-[12px]">
               <thead className="text-left text-muted-foreground">
-                <tr>{['Card', 'Recipient', 'From', 'Value', 'Balance', 'Status', 'Design', 'Issued'].map((h) => <th key={h} className="p-3 font-medium">{h}</th>)}</tr>
+                <tr>{['Card', 'Recipient', 'From', 'Value', 'Balance', 'Status', 'Design', 'Issued', 'Actions'].map((h) => <th key={h} className="p-3 font-medium">{h}</th>)}</tr>
               </thead>
               <tbody>
-                {shown.map((c) => (
+                {shown.map((c) => {
+                  const busyKey = (label: string) => cardBusy === `${c.id}:${label}`;
+                  const smallBtn = 'h-7 px-2 rounded-md border border-border bg-background text-[11px] font-medium hover:bg-accent cursor-pointer disabled:opacity-50 whitespace-nowrap';
+                  return (
                   <tr key={c.id} className="border-t border-border">
                     <td className="p-3 font-semibold tabular-nums">{c.card_number}</td>
                     <td className="p-3">{c.recipient_name || '—'}<div className="text-[10px] text-muted-foreground">{c.recipient_email}</div></td>
@@ -154,9 +206,43 @@ export function GiftCardsAdmin() {
                     <td className="p-3 capitalize">{c.status.replace('_', ' ')}</td>
                     <td className="p-3">{c.design_name || 'Default'}</td>
                     <td className="p-3 tabular-nums">{new Date(c.issued_at).toLocaleDateString()}</td>
+                    <td className="p-3">
+                      <div className="flex flex-wrap gap-1">
+                        <button className={smallBtn} disabled={!!cardBusy}
+                          onClick={() => {
+                            const amt = window.prompt('Add value (USD):', '25');
+                            const cents = Math.round(parseFloat(amt || '0') * 100);
+                            if (cents > 0) runCardAction(c.id, 'Add value', () => addGiftCardValue.mutateAsync({ card_id: c.id, amount_cents: cents }));
+                          }}>
+                          {busyKey('Add value') ? '…' : '+ Value'}
+                        </button>
+                        <button className={smallBtn} disabled={!!cardBusy}
+                          onClick={() => runCardAction(c.id, 'Balance', () => checkGiftCardBalance.mutateAsync({ card_code: c.card_number }).then((r: any) => { setMsg(`Balance: ${money(r?.data?.balance ?? c.balance)}`); }))}>
+                          {busyKey('Balance') ? '…' : 'Balance'}
+                        </button>
+                        {c.status === 'active' ? (
+                          <>
+                            <button className={smallBtn} disabled={!!cardBusy}
+                              onClick={() => window.confirm(`Deactivate card ${c.card_number}?`) && runCardAction(c.id, 'Deactivate', () => deactivateGiftCard.mutateAsync({ card_id: c.id }))}>
+                              {busyKey('Deactivate') ? '…' : 'Deactivate'}
+                            </button>
+                            <button className={smallBtn} disabled={!!cardBusy}
+                              onClick={() => window.confirm(`Expire card ${c.card_number}?`) && runCardAction(c.id, 'Expire', () => expireGiftCard.mutateAsync({ card_id: c.id }))}>
+                              {busyKey('Expire') ? '…' : 'Expire'}
+                            </button>
+                          </>
+                        ) : (
+                          <button className={smallBtn} disabled={!!cardBusy}
+                            onClick={() => runCardAction(c.id, 'Reactivate', () => reactivateGiftCard.mutateAsync({ card_id: c.id }))}>
+                            {busyKey('Reactivate') ? '…' : 'Reactivate'}
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
-                ))}
-                {shown.length === 0 && <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">No gift cards yet.</td></tr>}
+                  );
+                })}
+                {shown.length === 0 && <tr><td colSpan={9} className="p-6 text-center text-muted-foreground">No gift cards yet.</td></tr>}
               </tbody>
             </table>
           </div>

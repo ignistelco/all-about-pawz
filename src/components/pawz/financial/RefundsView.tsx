@@ -4,6 +4,11 @@ import React, { useState } from 'react';
 import { DawgNavSection } from '@/lib/types';
 import { PageTabs, KpiTiles, FilterSelect } from '../_shared/PageHeader';
 import { cn } from '@/lib/utils';
+import {
+  useApproveRefund,
+  useRejectRefund,
+  useDisputeRefund,
+} from '@/hooks/admin/useActions';
 
 interface RefundsViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
@@ -133,6 +138,27 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
 
   const handleUploadEvidence = () => {
     alert('SYSTEM DIALOG: File selector opened. Select evidence document to bind (PDF/PNG/JPEG).');
+  };
+
+  const approveRefund = useApproveRefund();
+  const rejectRefund = useRejectRefund();
+  const disputeRefund = useDisputeRefund();
+  const [actionBusy, setActionBusy] = useState<string | null>(null);
+
+  const runRefundAction = async (
+    label: string,
+    refundId: string,
+    fn: () => Promise<unknown>,
+  ) => {
+    setActionBusy(label);
+    try {
+      await fn();
+      loadData();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : `${label} failed`);
+    } finally {
+      setActionBusy(null);
+    }
   };
 
   const handleRebut = () => {
@@ -412,6 +438,38 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                     className="border border-border bg-primary text-primary-foreground hover:bg-muted/40 hover:text-foreground px-4 py-2.5 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-md cursor-pointer"
                   >
                     SUBMIT REBUTTAL SYSTEM
+                  </button>
+                </div>
+                {/* REAL REFUND ACTIONS — wired to /api/admin/finance/actions */}
+                <div className="grid grid-cols-3 gap-2 pt-2">
+                  <button
+                    disabled={!!actionBusy}
+                    onClick={() => selectedDisputeId && runRefundAction('Approve', selectedDisputeId, () => approveRefund.mutateAsync({ refund_id: selectedDisputeId }))}
+                    className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-md cursor-pointer disabled:opacity-50"
+                  >
+                    {actionBusy === 'Approve' ? 'WORKING…' : 'APPROVE REFUND'}
+                  </button>
+                  <button
+                    disabled={!!actionBusy}
+                    onClick={() => {
+                      if (!selectedDisputeId) return;
+                      const reason = window.prompt('Rejection reason:', 'Duplicate request') || 'Rejected';
+                      runRefundAction('Reject', selectedDisputeId, () => rejectRefund.mutateAsync({ refund_id: selectedDisputeId, reason }));
+                    }}
+                    className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-md cursor-pointer disabled:opacity-50"
+                  >
+                    {actionBusy === 'Reject' ? 'WORKING…' : 'REJECT REFUND'}
+                  </button>
+                  <button
+                    disabled={!!actionBusy}
+                    onClick={() => {
+                      if (!selectedDisputeId) return;
+                      const notes = window.prompt('Dispute notes:', '') || '';
+                      runRefundAction('Dispute', selectedDisputeId, () => disputeRefund.mutateAsync({ refund_id: selectedDisputeId, notes }));
+                    }}
+                    className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-md cursor-pointer disabled:opacity-50"
+                  >
+                    {actionBusy === 'Dispute' ? 'WORKING…' : 'OPEN DISPUTE'}
                   </button>
                 </div>
               </div>
