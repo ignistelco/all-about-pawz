@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { pgExec, pgQuery, getPool } from "@/lib/pg";
+import { pgExec, pgQuery, getPg } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { postBalancedJournalEntry, clientQuery } from "@/lib/accounting/journal";
 
@@ -63,8 +63,7 @@ export async function POST(req: NextRequest) {
     // the receipt above is the primary money record.
     let journalEntryId: string | null = null;
     try {
-      const pool = getPool();
-      const client = await pool.connect();
+      const client = await getPg();
       try {
         const pm = payment_method.toLowerCase();
         const debitCode = pm === "cash" || pm === "check" ? "1000" : "1010";

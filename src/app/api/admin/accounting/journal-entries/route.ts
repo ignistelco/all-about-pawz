@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminList, adminQuery, resolveTenantId } from "@/lib/admin-api";
-import { getPool } from "@/lib/pg";
+import { getPg } from "@/lib/pg";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { postBalancedJournalEntry, clientQuery } from "@/lib/accounting/journal";
 
@@ -32,8 +32,7 @@ export async function GET(req: NextRequest) {
   const entries: Record<string, unknown>[] = listJson.data || [];
   if (entries.length === 0) return NextResponse.json(listJson);
 
-  const pool = getPool();
-  const client = await pool.connect();
+  const client = await getPg();
   try {
     const ids = entries.map((e) => `'${String(e.id)}'`).join(",");
     const { rows: lines } = await client.query(
@@ -112,8 +111,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const pool = getPool();
-  const client = await pool.connect();
+  const client = await getPg();
   try {
     const entryId = await postBalancedJournalEntry(clientQuery(client), tenant, {
       source: "manual",
