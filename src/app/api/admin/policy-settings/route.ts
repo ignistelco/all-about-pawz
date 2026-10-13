@@ -24,7 +24,7 @@ const DEFAULTS: Record<string, Record<string, string>> = {
 
 // GET /api/admin/policy-settings?scope=deposits|refunds
 export async function GET(req: NextRequest) {
-  const gate = await requireModuleApi("settings", "read");
+  const gate = await requireModuleApi("policies", "read");
   if (gate) return gate;
   const scope = req.nextUrl.searchParams.get("scope") || "deposits";
   const defaults = DEFAULTS[scope] || {};
@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
 
 // PUT /api/admin/policy-settings  { scope, settings: { key: value } }
 export async function PUT(req: NextRequest) {
-  const gate = await requireModuleApi("settings", "write");
+  const gate = await requireModuleApi("policies", "write");
   if (gate) return gate;
   let body: any;
   try { body = await req.json(); } catch {
