@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 
 export async function GET(req: NextRequest) {
   const g = await requireModuleApi("communications", "read"); if (g) return g;
   const { searchParams } = new URL(req.url);
   const channel = searchParams.get("channel") || "";
   return withPg(async (c) => {
-    const where = ["tenant_id = $1"]; const params: any[] = [TENANT_ID()]; let pi = 2;
+    const where = ["tenant_id = $1"]; const params: any[] = [resolveTenantId(req)]; let pi = 2;
     if (channel) { where.push(`channel = $${pi}`); params.push(channel); pi++; }
     const r = await c.query(`SELECT id::text, name, channel, subject, body, is_active FROM public.crm_message_templates WHERE ${where.join(" AND ")} ORDER BY name`, params);
     // If no DB templates, return built-in defaults

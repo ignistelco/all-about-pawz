@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const dynamic = "force-dynamic"
 
@@ -13,7 +14,7 @@ export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("policies", "read")
   if (denied) return denied
   const id = (req.nextUrl.searchParams.get("id") || "").trim()
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
 
   const out = await withPg(async (c) => {
     if (id) {
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
   const body = String(b.body || "").trim()
   if (!title) return NextResponse.json({ error: "Title is required" }, { status: 400 })
   if (!body) return NextResponse.json({ error: "Body is required" }, { status: 400 })
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
 
   const out = await withPg(async (c) => {
     const { rows } = await c.query(
@@ -70,7 +71,7 @@ export async function PATCH(req: NextRequest) {
   if (!id) return NextResponse.json({ error: "Policy id is required" }, { status: 400 })
   if (!title) return NextResponse.json({ error: "Title is required" }, { status: 400 })
   if (!body) return NextResponse.json({ error: "Body is required" }, { status: 400 })
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
 
   const out = await withPg(async (c) => {
     const { rows } = await c.query(

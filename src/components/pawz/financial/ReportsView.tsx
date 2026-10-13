@@ -2,7 +2,13 @@
 
 import React, { useState } from 'react';
 import { DawgNavSection } from '@/lib/types';
-import { Search, BarChart3, TrendingUp, AlertOctagon, RefreshCw, FileSpreadsheet, Download, Mail, ArrowUpRight } from 'lucide-react';
+import { Search, BarChart3, TrendingUp, AlertOctagon, RefreshCw, FileSpreadsheet, Download, Mail, ArrowUpRight, Play } from 'lucide-react';
+import {
+  useRunProfitLoss,
+  useRunBalanceSheet,
+  useRunTrialBalance,
+  useRunGeneralLedger,
+} from '@/hooks/admin/useActions';
 
 interface ReportsViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
@@ -19,6 +25,33 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
 
   const [selectedDispute, setSelectedDispute] = useState<string | null>('DISP-401');
   const [responseEvidence, setResponseEvidence] = useState('');
+
+  // Real report runners — wired to /api/admin/finance/actions
+  const runPL = useRunProfitLoss();
+  const runBS = useRunBalanceSheet();
+  const runTB = useRunTrialBalance();
+  const runGL = useRunGeneralLedger();
+  const [reportData, setReportData] = useState<Record<string, unknown> | null>(null);
+  const [reportBusy, setReportBusy] = useState<string | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
+
+  const runReport = async (
+    key: 'profit-loss' | 'balance-sheet' | 'trial-balance' | 'general-ledger',
+    fn: () => Promise<unknown>,
+  ) => {
+    setReportBusy(key);
+    setReportError(null);
+    try {
+      const res = await fn() as { data?: unknown };
+      setReportData({ [key]: res?.data ?? res });
+    } catch (e) {
+      setReportError(e instanceof Error ? e.message : 'Report failed');
+    } finally {
+      setReportBusy(null);
+    }
+  };
+
+  const reportBtnCls = 'bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1 text-[11px] font-semibold rounded-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer';
 
   const handleDisputeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,6 +135,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
         </button>
       </div>
 
+      {/* LIVE REPORT RESULT PANEL */}
+      {(reportData || reportError) && (
+        <div className="mx-6 mt-4 rounded-md border border-border bg-card p-4">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Live report result</span>
+            <button onClick={() => { setReportData(null); setReportError(null); }} className="text-[11px] underline text-muted-foreground hover:text-foreground">Clear</button>
+          </div>
+          {reportError ? (
+            <p className="text-[12px] text-destructive">{reportError}</p>
+          ) : (
+            <pre className="max-h-96 overflow-auto text-[11px] tabular-nums bg-muted/40 rounded p-3">{JSON.stringify(reportData, null, 2)}</pre>
+          )}
+        </div>
+      )}
+
       {/* TAB CONTENT: PROFIT & LOSS (P&L) */}
       {activeReportTab === 'profit-loss' && (
         <div className="animate-fade-in p-6 space-y-6 bg-muted/30 min-h-[500px]">
@@ -112,6 +160,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
               <h2 className="font-display text-sm font-semibold tracking-tight text-foreground">Statement of Revenue &amp; Operating Income (P&amp;L)</h2>
             </div>
             <div className="flex gap-2">
+              <button
+                onClick={() => runReport('profit-loss', () => runPL.mutateAsync({}))}
+                disabled={!!reportBusy}
+                className={reportBtnCls}
+              >
+                <Play className="w-3 h-3" /> {reportBusy === 'profit-loss' ? 'RUNNING…' : 'RUN REPORT'}
+              </button>
               <button
                 onClick={() => alert('Exporting GAAP-compliant PDF ledger summary... Generated.')}
                 className="bg-card hover:bg-muted/40 text-foreground border border-border px-3 py-1 text-[11px] text-muted-foreground font-semibold cursor-pointer rounded-md flex items-center gap-1.5"
@@ -265,6 +320,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
               <div className="text-right text-[12px]">
                 <div>PERIOD ENDING: MAY 12, 2025</div>
                 <div className="text-muted-foreground/70 mt-0.5">CURRENCY: USD [UNAUDITED // INTERNAL USE ONLY]</div>
+                <button
+                  onClick={() => runReport('balance-sheet', () => runBS.mutateAsync({}))}
+                  disabled={!!reportBusy}
+                  className={reportBtnCls + ' mt-2'}
+                >
+                  <Play className="w-3 h-3" /> {reportBusy === 'balance-sheet' ? 'RUNNING…' : 'RUN REPORT'}
+                </button>
               </div>
             </div>
 
@@ -350,9 +412,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
       {activeReportTab === 'trial-balance' && (
         <div className="animate-fade-in p-6 bg-muted/30 min-h-[500px]">
           <div className="border border-border bg-card p-6">
-            <div className="border-b border-border pb-4 mb-6">
-              <span className="font-medium text-[11px] uppercase tracking-wider text-muted-foreground">Compliance › Trial Balance</span>
-              <h2 className="font-display text-sm font-semibold tracking-tight text-foreground mt-1">Consolidated Trial Balance Status</h2>
+            <div className="border-b border-border pb-4 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+              <div>
+                <span className="font-medium text-[11px] uppercase tracking-wider text-muted-foreground">Compliance › Trial Balance</span>
+                <h2 className="font-display text-sm font-semibold tracking-tight text-foreground mt-1">Consolidated Trial Balance Status</h2>
+              </div>
+              <button
+                onClick={() => runReport('trial-balance', () => runTB.mutateAsync({}))}
+                disabled={!!reportBusy}
+                className={reportBtnCls}
+              >
+                <Play className="w-3 h-3" /> {reportBusy === 'trial-balance' ? 'RUNNING…' : 'RUN REPORT'}
+              </button>
             </div>
 
             <div className="border border-border overflow-x-auto">
@@ -447,6 +518,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
               Auditing tools and trial balance verification modules are fully integrated into All About Pawz Ledger Books. 
             </p>
             <div className="flex gap-2">
+              <button
+                onClick={() => runReport('general-ledger', () => runGL.mutateAsync({}))}
+                disabled={!!reportBusy}
+                className={reportBtnCls}
+              >
+                <Play className="w-3 h-3" /> {reportBusy === 'general-ledger' ? 'RUNNING…' : 'RUN LEDGER'}
+              </button>
               <button
                 onClick={() => {
                   if (onNavigateSection) {

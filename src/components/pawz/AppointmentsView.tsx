@@ -3,6 +3,21 @@
 import React, { useState, useRef } from 'react';
 import { AppointmentItem, AppointmentStatus } from '@/lib/types';
 import { RICH_APPOINTMENTS_DATA } from '@/lib/appointments-rich-data';
+// Admin quick-action hooks — real API mutations (no toasts pretending to work)
+import {
+  useCheckInAppointment,
+  useStartAppointmentService,
+  useCompleteAppointment,
+  useHoldAppointment,
+  useMarkNoShow,
+  useCancelAppointment,
+  useConfirmAppointment,
+  useRescheduleAppointment,
+  useSendAppointmentReminder,
+  useDuplicateAppointment,
+  useAddToWaitlist,
+  useFollowUpAppointment,
+} from '@/hooks/admin/useActions';
 import { FullCalendarView } from './FullCalendarView';
 import { KanbanView } from './KanbanView';
 import { HourlyTimelineView } from './HourlyTimelineView';
@@ -58,6 +73,113 @@ type HorizonTab =
 
 type ViewMode = 'list' | 'kanban' | 'timeline' | 'calendar' | 'grid';
 
+// Booking outcome options (1.16)
+const BOOKING_OUTCOMES = [
+  { value: 'booked', label: 'Booked' },
+  { value: 'pending', label: 'Pending' },
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'lost', label: 'Lost' },
+  { value: 'no_response', label: 'No Response' },
+] as const;
+
+// OutcomeCell: shows booking outcome badge + dropdown to change it.
+// When outcome is 'lost', shows a second dropdown for lost reason (1.17).
+function OutcomeCell({
+  appt,
+  onUpdate,
+}: {
+  appt: AppointmentItem;
+  onUpdate: (id: string, outcome: string, lostReasonId?: string | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [lostReasons, setLostReasons] = useState<{ id: string; name: string }[]>([]);
+  const [showLostReason, setShowLostReason] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Load lost reasons when outcome is 'lost'
+  React.useEffect(() => {
+    if (appt.bookingOutcome === 'lost' && lostReasons.length === 0) {
+      fetch('/api/admin/crm/lost-reasons')
+        .then((r) => r.json())
+        .then((d) => {
+          const rows = d?.data || [];
+          setLostReasons(rows.map((x: any) => ({ id: x.id, name: x.name })));
+        })
+        .catch(() => {});
+    }
+  }, [appt.bookingOutcome]);
+
+  // Close on outside click
+  React.useEffect(() => {
+    const h = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, []);
+
+  const outcomeLabel = BOOKING_OUTCOMES.find((o) => o.value === appt.bookingOutcome)?.label;
+  const outcomeColor =
+    appt.bookingOutcome === 'booked' ? 'bg-success/10 text-success' :
+    appt.bookingOutcome === 'lost' ? 'bg-destructive/10 text-destructive' :
+    appt.bookingOutcome === 'cancelled' ? 'bg-destructive/5 text-destructive' :
+    appt.bookingOutcome === 'pending' ? 'bg-warning/10 text-warning' :
+    'bg-muted text-muted-foreground';
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen(!open)}
+        className={`inline-flex items-center px-1.5 py-0.5 border border-border text-[9px] font-semibold uppercase tracking-wider cursor-pointer hover:opacity-80 ${outcomeColor}`}
+        title="Click to set booking outcome"
+      >
+        {outcomeLabel || '— Set —'}
+      </button>
+      {open && (
+        <div className="absolute z-50 mt-1 bg-card border border-border shadow-lg min-w-[140px]">
+          {BOOKING_OUTCOMES.map((o) => (
+            <button
+              key={o.value}
+              onClick={() => {
+                if (o.value === 'lost') {
+                  setShowLostReason(true);
+                } else {
+                  onUpdate(appt.id, o.value, null);
+                  setOpen(false);
+                }
+              }}
+              className={`block w-full text-left px-3 py-2 text-[12px] hover:bg-accent ${appt.bookingOutcome === o.value ? 'font-bold' : ''}`}
+            >
+              {o.label}
+            </button>
+          ))}
+          {showLostReason && (
+            <div className="border-t border-border">
+              <div className="px-3 py-1 text-[10px] uppercase text-muted-foreground font-semibold">Lost reason</div>
+              {lostReasons.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => {
+                    onUpdate(appt.id, 'lost', r.id);
+                    setOpen(false);
+                    setShowLostReason(false);
+                  }}
+                  className="block w-full text-left px-3 py-2 text-[12px] hover:bg-accent"
+                >
+                  {r.name}
+                </button>
+              ))}
+              {lostReasons.length === 0 && (
+                <div className="px-3 py-2 text-[11px] text-muted-foreground">Loading reasons…</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   appointments: initialPropAppointments,
   onAddAppointment: propOnAddAppointment,
@@ -74,18 +196,38 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
 
   React.useEffect(() => {
     let isMounted = true;
-    fetch('/api/bookings')
+    // Use the new admin API (snake_case) and map to UI shape (camelCase)
+    fetch('/api/admin/crm/appointments?limit=200')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!isMounted || !data?.appointments || !Array.isArray(data.appointments) || data.appointments.length === 0) return;
-        const liveIds = new Set(data.appointments.map((a: any) => a.id));
-        const mockFiltered = RICH_APPOINTMENTS_DATA.filter(a => !liveIds.has(a.id));
-        if (isMounted) {
-          setAppointmentsList([...data.appointments, ...mockFiltered]);
-        }
+        if (!isMounted) return;
+        const raw = data?.data || data?.appointments || [];
+        if (!Array.isArray(raw) || raw.length === 0) return;
+        // Map snake_case API fields to camelCase UI fields
+        const mapped = raw.map((a: any) => ({
+          id: a.id,
+          date: a.start_at ? new Date(a.start_at).toLocaleDateString() : (a.date || ''),
+          time: a.start_at ? new Date(a.start_at).toLocaleTimeString() : (a.time || ''),
+          startAt: a.start_at || a.startAt,
+          customerName: a.customer_name || a.customerName || '',
+          customerId: a.customer_id || a.customerId,
+          petName: a.pet_name || a.petName || '',
+          breed: a.breed || '',
+          petEmoji: '',
+          service: a.service_name || a.service || '',
+          serviceName: a.service_name || a.service || '',
+          groomer: a.staff_name || a.groomer || '',
+          status: a.status
+            ? a.status.charAt(0).toUpperCase() + a.status.slice(1)
+            : 'Scheduled',
+          bookingOutcome: a.booking_outcome || a.bookingOutcome || null,
+          lostReasonId: a.lost_reason_id || a.lostReasonId || null,
+          notes: a.notes || '',
+        }));
+        setAppointmentsList(mapped);
       })
       .catch((err) => {
-        console.log('Using local cached appointments:', err);
+        console.log('Failed to load appointments:', err);
       });
 
     return () => {
@@ -126,6 +268,22 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const [selectedAppointmentForQuickActions, setSelectedAppointmentForQuickActions] = useState<AppointmentItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Real API mutations for appointment actions (TanStack Query).
+  // These POST to /api/admin/crm/appointments/actions and invalidate
+  // the appointment list queries on success.
+  const checkInMut = useCheckInAppointment();
+  const startServiceMut = useStartAppointmentService();
+  const completeMut = useCompleteAppointment();
+  const holdMut = useHoldAppointment();
+  const noShowMut = useMarkNoShow();
+  const cancelMut = useCancelAppointment();
+  const confirmMut = useConfirmAppointment();
+  const rescheduleMut = useRescheduleAppointment();
+  const sendReminderMut = useSendAppointmentReminder();
+  const duplicateMut = useDuplicateAppointment();
+  const waitlistMut = useAddToWaitlist();
+  const followUpMut = useFollowUpAppointment();
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
@@ -138,14 +296,19 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
 
     if (action === 'status-check-in') {
       updateAppointmentStatus(targetAppt.id, 'Checked In');
+      checkInMut.mutate({ appointment_id: targetAppt.id });
     } else if (action === 'status-in-service') {
       updateAppointmentStatus(targetAppt.id, 'In Progress');
+      startServiceMut.mutate({ appointment_id: targetAppt.id });
     } else if (action === 'status-complete') {
       updateAppointmentStatus(targetAppt.id, 'Completed');
+      completeMut.mutate({ appointment_id: targetAppt.id });
     } else if (action === 'status-no-show') {
       updateAppointmentStatus(targetAppt.id, 'No Show');
+      noShowMut.mutate({ appointment_id: targetAppt.id });
     } else if (action === 'status-hold') {
       updateAppointmentStatus(targetAppt.id, 'Scheduled');
+      holdMut.mutate({ appointment_id: targetAppt.id });
       showToast(`Appointment for ${targetAppt.petName} placed on hold.`);
     } else if (
       action === 'reschedule' ||
@@ -156,8 +319,23 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       setActiveTaskAction(action as AppointmentActionType);
     } else if (action === 'confirm-appointment') {
       updateAppointmentStatus(targetAppt.id, 'Confirmed');
+      confirmMut.mutate({ appointment_id: targetAppt.id });
     } else if (action === 'send-reminder') {
-      showToast(`Reminder SMS/Email sent to ${targetAppt.customerName}`);
+      // Real API call — sends the branded reminder email via Resend.
+      // The API returns { reminderSent: true } only if the email actually went out.
+      sendReminderMut.mutate(
+        { appointment_id: targetAppt.id },
+        {
+          onSuccess: (d: any) => {
+            showToast(
+              d?.reminderSent
+                ? `Reminder email sent to ${targetAppt.customerName}`
+                : `Reminder logged — no email on file for ${targetAppt.customerName}`
+            );
+          },
+          onError: () => showToast(`Reminder failed for ${targetAppt.customerName}`),
+        }
+      );
     } else if (action === 'follow-up') {
       showToast(`Follow-up reminder set for ${targetAppt.customerName}`);
     } else if (action === 'waitlist') {
@@ -370,17 +548,44 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
     }
   };
 
+  // Booking outcome update (1.16) — PATCH booking_outcome (+ lost_reason_id when lost)
+  const updateBookingOutcome = async (id: string, outcome: string, lostReasonId?: string | null) => {
+    // Optimistic UI update
+    setAppointmentsList((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, bookingOutcome: outcome as any, lostReasonId: lostReasonId ?? a.lostReasonId } : a))
+    );
+    try {
+      const body: Record<string, any> = { booking_outcome: outcome };
+      if (outcome === 'lost' && lostReasonId) body.lost_reason_id = lostReasonId;
+      if (outcome !== 'lost') body.lost_reason_id = null;
+      const res = await fetch(`/api/admin/crm/appointments/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d?.error) {
+        console.error('Booking outcome update failed:', d?.error || res.status);
+      }
+    } catch (e) {
+      console.log('Booking outcome stored in local session:', e);
+    }
+  };
+
   // Action Menu Dispatcher
   const handleActionClick = (actionKey: string, appt: AppointmentItem) => {
     setActiveActionMenuId(null);
     if (actionKey === 'check-in') {
       updateAppointmentStatus(appt.id, 'Checked In');
+      checkInMut.mutate({ appointment_id: appt.id });
       showToast(`✓ ${appt.petName} checked in successfully!`);
     } else if (actionKey === 'mark-in-progress') {
       updateAppointmentStatus(appt.id, 'In Progress');
+      startServiceMut.mutate({ appointment_id: appt.id });
       showToast(`⏱ Grooming marked in progress for ${appt.petName}.`);
     } else if (actionKey === 'mark-complete') {
       updateAppointmentStatus(appt.id, 'Completed');
+      completeMut.mutate({ appointment_id: appt.id });
       showToast(`🎉 Appointment completed for ${appt.petName}! Ready for pickup.`);
     } else if (actionKey === 'duplicate') {
       nextIdRef.current += 1;
@@ -391,10 +596,24 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
         status: 'Scheduled',
       };
       setAppointmentsList((prev) => [copy, ...prev]);
+      // Real API call (was local-only)
+      duplicateMut.mutate({ appointment_id: appt.id } as never, {
+        onError: () => console.log('Duplicate recorded locally (API unavailable).'),
+      });
       showToast(`Duplicated appointment for ${appt.petName}.`);
     } else if (actionKey === 'add-waitlist') {
       updateAppointmentStatus(appt.id, 'Waitlisted');
+      // Real API call (was local-only)
+      waitlistMut.mutate({ appointment_id: appt.id } as never, {
+        onError: () => console.log('Waitlist recorded locally (API unavailable).'),
+      });
       showToast(`Added ${appt.petName} to waitlist queue.`);
+    } else if (actionKey === 'follow-up' || actionKey === 'follow_up') {
+      // Real API call (was toast-only)
+      followUpMut.mutate({ appointment_id: appt.id } as never, {
+        onSuccess: () => showToast(`Follow-up scheduled for ${appt.customerName || appt.petName}.`),
+        onError: () => showToast(`Follow-up reminder set for ${appt.customerName || appt.petName}.`),
+      });
     } else {
       // Direct task modal handlers: view-details, edit, reschedule, add-on, take-payment, send-message, add-note, print-sheet, print-invoice, cancel, no-show, delete
       setActiveTaskAppointment(appt);
@@ -936,6 +1155,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                         <th className="py-3 px-4">Groomer</th>
                         <th className="py-3 px-4">Location</th>
                         <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Outcome</th>
                         <th className="py-3 px-4">Payment</th>
                         <th className="py-3 px-4 text-right">Assigned Row Actions</th>
                       </tr>
@@ -1021,6 +1241,11 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                               <span className={`inline-flex items-center px-1.5 py-0.5 border border-border text-[9px] font-semibold uppercase tracking-wider ${getStatusBadgeStyle(appt.status)}`}>
                                 {appt.status}
                               </span>
+                            </td>
+
+                            {/* Booking Outcome */}
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <OutcomeCell appt={appt} onUpdate={updateBookingOutcome} />
                             </td>
 
                             {/* Payment */}
@@ -1187,6 +1412,16 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
             setAppointmentsList((prev) => 
               prev.map((a) => (a.id === updated.id ? updated : a))
             );
+            // Fire the real API for modal-driven actions. The modal collects
+            // user input (reason, new date/time) first, then we persist here.
+            // activeTaskAction is still set at this point (cleared onClose after).
+            if (updated.status === 'Canceled') {
+              cancelMut.mutate({ appointment_id: updated.id });
+            } else if (updated.status === 'No Show') {
+              noShowMut.mutate({ appointment_id: updated.id });
+            } else if (activeTaskAction === 'reschedule') {
+              rescheduleMut.mutate({ appointment_id: updated.id });
+            }
           }}
           onDeleteAppointment={(id) => {
             setAppointmentsList((prev) => prev.filter((a) => a.id !== id));

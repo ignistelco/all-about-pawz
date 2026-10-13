@@ -16,9 +16,9 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgQuery } from "@/lib/pg";
-import { TENANT_ID } from "@/lib/crm/enterprise";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 
 export const runtime = "nodejs";
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
         const dateFilter = startDate && endDate
           ? `AND occurred_at::date BETWEEN $2::date AND $3::date`
           : "";
-        const params: unknown[] = [TENANT_ID()];
+        const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
         const rows = await pgQuery<{ event_type: string; count: string }>(
           `SELECT event_type, COUNT(*)::text AS count
@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
         const dateFilter = startDate && endDate
           ? `AND starts_at::date BETWEEN $2::date AND $3::date`
           : "";
-        const params: unknown[] = [TENANT_ID()];
+        const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
         const rows = await pgQuery<{ status: string; count: string }>(
           `SELECT status, COUNT(*)::text AS count
@@ -150,7 +150,7 @@ export async function POST(req: NextRequest) {
         const dateFilter = startDate && endDate
           ? `AND a1.starts_at::date BETWEEN $2::date AND $3::date`
           : "";
-        const params: unknown[] = [TENANT_ID()];
+        const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
         // Customers with >= 1 completed/confirmed appointment in the range
         const totals = await pgQuery<{ total_customers: string }>(
@@ -212,7 +212,7 @@ export async function POST(req: NextRequest) {
         const dateFilter = startDate && endDate
           ? `AND created_at::date BETWEEN $2::date AND $3::date`
           : "";
-        const params: unknown[] = [TENANT_ID()];
+        const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
         const rows = await pgQuery<{ day: string; count: string; revenue: string }>(
           `SELECT DATE(created_at)::text AS day, COUNT(*)::text AS count, COALESCE(SUM(amount),0)::text AS revenue
@@ -249,7 +249,7 @@ export async function POST(req: NextRequest) {
         const dateFilter = startDate && endDate
           ? `AND starts_at::date BETWEEN $2::date AND $3::date`
           : "";
-        const params: unknown[] = [TENANT_ID()];
+        const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
         const rows = await pgQuery<{ service_type: string | null; count: string; revenue: string }>(
           `SELECT COALESCE(NULLIF(service_type_confirmed, ''), '(unspecified)') AS service_type,
@@ -289,7 +289,7 @@ export async function POST(req: NextRequest) {
         const dateFilter = startDate && endDate
           ? `AND created_at::date BETWEEN $2::date AND $3::date`
           : "";
-        const params: unknown[] = [TENANT_ID()];
+        const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
         const rows = await pgQuery<{ status: string; count: string; revenue: string }>(
           `SELECT status, COUNT(*)::text AS count, COALESCE(SUM(total_amount::numeric),0)::text AS revenue
@@ -323,7 +323,7 @@ export async function POST(req: NextRequest) {
         const dateFilter = startDate && endDate
           ? `AND a.starts_at::date BETWEEN $2::date AND $3::date`
           : "";
-        const params: unknown[] = [TENANT_ID()];
+        const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
         const rows = await pgQuery<{ location_id: string | null; location_name: string | null; count: string; revenue: string }>(
           `SELECT a.location_id, COALESCE(l.name, '(unspecified)') AS location_name,
@@ -364,7 +364,7 @@ export async function POST(req: NextRequest) {
         const dateFilter = startDate && endDate
           ? `AND a.starts_at::date BETWEEN $2::date AND $3::date`
           : "";
-        const params: unknown[] = [TENANT_ID()];
+        const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
         const rows = await pgQuery<{
           groomer_id: string | null; groomer_name: string | null;
@@ -414,7 +414,7 @@ export async function POST(req: NextRequest) {
              FROM public.crm_customers
             WHERE tenant_id = $1 AND is_active = true
             GROUP BY month ORDER BY month DESC LIMIT 12`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         const months = rows.map(r => ({ month: r.month.slice(0, 7), newCustomers: Number(r.count) }));
         const result = {
@@ -448,7 +448,7 @@ export async function POST(req: NextRequest) {
               AND status IN ('posted','partially_paid','approved')
               AND total > amount_paid
             ORDER BY days_outstanding DESC`,
-          asOfDate ? [TENANT_ID(), asOfDate] : [TENANT_ID()],
+          asOfDate ? [resolveTenantId(req), asOfDate] : [resolveTenantId(req)],
         );
         const invoices = rows.map(r => {
           const days = Number(r.days_outstanding);
@@ -495,7 +495,7 @@ export async function POST(req: NextRequest) {
              FROM public.commerce_gift_cards
             WHERE tenant_id = $1
             GROUP BY status ORDER BY liability DESC`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         const byStatus = rows.map(r => ({ status: r.status, cardCount: Number(r.count), liability: Number(r.liability) }));
         const result = {
@@ -521,7 +521,7 @@ export async function POST(req: NextRequest) {
              FROM public.commerce_store_credits
             WHERE tenant_id = $1
             GROUP BY status ORDER BY liability DESC`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         const byStatus = rows.map(r => ({ status: r.status, creditCount: Number(r.count), liability: Number(r.liability) }));
         const result = {
@@ -548,7 +548,7 @@ export async function POST(req: NextRequest) {
              FROM public.commerce_deposits
             WHERE tenant_id = $1
             GROUP BY status ORDER BY liability DESC`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         const byStatus = rows.map(r => ({ status: r.status, depositCount: Number(r.count), liability: Number(r.liability) }));
         const result = {
@@ -562,6 +562,108 @@ export async function POST(req: NextRequest) {
         };
         await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: null, afterData: { totals: result.totals }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, depositLiability: result });
+      }
+
+      case "run_full_client_database":
+      case "full_client_database":
+      case "client_database": {
+        // Full client database export — every customer with pets, last visit, lifetime value.
+        const rows = await pgQuery<{
+          id: string; name: string; email: string; phone: string;
+          pet_count: string; last_visit: string | null; lifetime_value: string;
+          created_at: string;
+        }>(
+          `SELECT c.id::text, c.name, c.email, c.phone,
+                  (SELECT COUNT(*)::text FROM public.crm_pets p WHERE p.customer_id = c.id) AS pet_count,
+                  (SELECT MAX(starts_at)::text FROM public.crm_appointments a WHERE a.customer_id = c.id) AS last_visit,
+                  COALESCE((SELECT SUM(amount)::text FROM public.acct_ar_receipts r WHERE r.customer_id = c.id), '0') AS lifetime_value,
+                  c.created_at::text
+             FROM public.crm_customers c
+            WHERE c.tenant_id = $1 AND c.is_active = true
+            ORDER BY c.name`,
+          [resolveTenantId(req)],
+        );
+        const customers = rows.map(r => ({
+          id: r.id, name: r.name, email: r.email, phone: r.phone,
+          petCount: Number(r.pet_count), lastVisit: r.last_visit,
+          lifetimeValue: Number(r.lifetime_value), createdAt: r.created_at,
+        }));
+        await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { count: customers.length }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, clientDatabase: { customers, total: customers.length } });
+      }
+
+      case "run_customer_metrics":
+      case "customer_metrics": {
+        // Customer metrics: acquisition, retention, churn over last 12 months.
+        const acq = await pgQuery<{ month: string; count: string }>(
+          `SELECT DATE_TRUNC('month', created_at)::text AS month, COUNT(*)::text AS count
+             FROM public.crm_customers WHERE tenant_id = $1 AND is_active = true
+            GROUP BY month ORDER BY month DESC LIMIT 12`,
+          [resolveTenantId(req)],
+        );
+        const churned = await pgQuery<{ month: string; count: string }>(
+          `SELECT DATE_TRUNC('month', updated_at)::text AS month, COUNT(*)::text AS count
+             FROM public.crm_customers WHERE tenant_id = $1 AND is_active = false
+            GROUP BY month ORDER BY month DESC LIMIT 12`,
+          [resolveTenantId(req)],
+        );
+        const retained = await pgQuery<{ count: string }>(
+          `SELECT COUNT(DISTINCT customer_id)::text AS count FROM public.crm_appointments
+            WHERE tenant_id = $1 AND starts_at >= NOW() - INTERVAL '90 days'
+              AND customer_id IN (SELECT id FROM public.crm_customers WHERE tenant_id = $1 AND is_active = true)`,
+          [resolveTenantId(req), resolveTenantId(req)],
+        );
+        const totalActive = await pgQuery<{ count: string }>(
+          `SELECT COUNT(*)::text AS count FROM public.crm_customers WHERE tenant_id = $1 AND is_active = true`,
+          [resolveTenantId(req)],
+        );
+        const active = Number(totalActive[0]?.count || 0);
+        const retainedCount = Number(retained[0]?.count || 0);
+        const result = {
+          acquisition: acq.map(r => ({ month: r.month.slice(0, 7), newCustomers: Number(r.count) })),
+          churn: churned.map(r => ({ month: r.month.slice(0, 7), churnedCustomers: Number(r.count) })),
+          retention90d: active > 0 ? Math.round((retainedCount / active) * 100) : 0,
+          totalActive,
+        };
+        await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { totalActive: active }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, customerMetrics: result });
+      }
+
+      case "run_appointment_report":
+      case "appointment_report": {
+        // Appointment report by date range, groomer, service, status.
+        const startDate = String(payload.start_date || payload.startDate || new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString().slice(0, 10));
+        const endDate = String(payload.end_date || payload.endDate || new Date().toISOString().slice(0, 10));
+        const rows = await pgQuery<{
+          id: string; starts_at: string; status: string;
+          customer_name: string; staff_name: string | null; service_name: string | null;
+        }>(
+          `SELECT a.id::text, a.starts_at::text, a.status,
+                  COALESCE(c.name, 'Unknown') AS customer_name,
+                  s.name AS staff_name,
+                  (SELECT string_agg(sv.name, ', ') FROM public.crm_appointment_services aps
+                    JOIN public.crm_services sv ON sv.id = aps.service_id
+                   WHERE aps.appointment_id = a.id) AS service_name
+             FROM public.crm_appointments a
+             LEFT JOIN public.crm_customers c ON c.id = a.customer_id
+             LEFT JOIN public.crm_staff s ON s.id = a.staff_id
+            WHERE a.tenant_id = $1 AND a.starts_at::date BETWEEN $2 AND $3
+            ORDER BY a.starts_at DESC`,
+          [resolveTenantId(req), startDate, endDate],
+        );
+        const byStatus: Record<string, number> = {};
+        rows.forEach(r => { byStatus[r.status] = (byStatus[r.status] || 0) + 1; });
+        const result = {
+          startDate, endDate,
+          appointments: rows.map(r => ({
+            id: r.id, startsAt: r.starts_at, status: r.status,
+            customerName: r.customer_name, staffName: r.staff_name, services: r.service_name,
+          })),
+          total: rows.length,
+          byStatus,
+        };
+        await auditAction({ action, domain: "crm", tableName: "crm_appointments", recordId: null, afterData: { total: rows.length, startDate, endDate }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, appointmentReport: result });
       }
 
       default:

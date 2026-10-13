@@ -19,9 +19,9 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireAdminApi } from "@/lib/admin/gate";
 import { pgExec, pgQuery } from "@/lib/pg";
-import { TENANT_ID } from "@/lib/crm/enterprise";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
 
 export const runtime = "nodejs";
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
               phone, email, timezone, is_active, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 'US', $8, $9, $10, true, now(), now())
            RETURNING id`,
-          [TENANT_ID(), name, code, addressLine1, city, state, postalCode, phone, email, timezone],
+          [resolveTenantId(req), name, code, addressLine1, city, state, postalCode, phone, email, timezone],
         );
         const locId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_locations", recordId: locId, afterData: { name, code, timezone }, actorUserId: actorId, ipAddress: ip });
@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.crm_operating_hours
               SET accepts_online_booking = $1, updated_at = now()
             WHERE location_id = $2::uuid AND tenant_id = $3`,
-          [enabled, locationId, TENANT_ID()],
+          [enabled, locationId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_operating_hours", recordId: locationId, afterData: { enabled, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, locationId, enabled, updated });
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
                   accepts_online_booking = COALESCE($4, accepts_online_booking),
                   updated_at = now()
             WHERE location_id = $5::uuid AND day_of_week = $6 AND tenant_id = $7`,
-          [opensAt, closesAt, isClosed, acceptsBooking, locationId, dayOfWeek, TENANT_ID()],
+          [opensAt, closesAt, isClosed, acceptsBooking, locationId, dayOfWeek, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_operating_hours", recordId: locationId, afterData: { locationId, dayOfWeek, opensAt, closesAt, isClosed }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, locationId, dayOfWeek, updated });
@@ -144,7 +144,7 @@ export async function POST(req: NextRequest) {
               is_closed_all_day, blocks_online_booking, notes, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, now(), now())
            RETURNING id`,
-          [TENANT_ID(), locationId, name, blackoutDate, endDate, blackoutType, isClosedAllDay, blocksBooking, notes],
+          [resolveTenantId(req), locationId, name, blackoutDate, endDate, blackoutType, isClosedAllDay, blocksBooking, notes],
         );
         const blackoutId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_holiday_blackouts", recordId: blackoutId, afterData: { name, blackoutDate, endDate, blackoutType }, actorUserId: actorId, ipAddress: ip });
@@ -177,7 +177,7 @@ export async function POST(req: NextRequest) {
               is_groomer, is_active, hire_date, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, true, $9, now(), now())
            RETURNING id`,
-          [TENANT_ID(), displayName, firstName, lastName, email, phone, role, isGroomer, hireDate],
+          [resolveTenantId(req), displayName, firstName, lastName, email, phone, role, isGroomer, hireDate],
         );
         const staffId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_staff", recordId: staffId, afterData: { firstName, lastName, email, role, isGroomer }, actorUserId: actorId, ipAddress: ip });
@@ -199,7 +199,7 @@ export async function POST(req: NextRequest) {
               break_minutes, role, status, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, 'scheduled', now(), now())
            RETURNING id`,
-          [TENANT_ID(), staffId, locationId, shiftDate, startsAt, endsAt, breakMinutes, role],
+          [resolveTenantId(req), staffId, locationId, shiftDate, startsAt, endsAt, breakMinutes, role],
         );
         const shiftId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_staff_shifts", recordId: shiftId, afterData: { staffId, shiftDate, startsAt, endsAt }, actorUserId: actorId, ipAddress: ip });
@@ -219,7 +219,7 @@ export async function POST(req: NextRequest) {
           `SELECT id, display_name FROM public.crm_staff
             WHERE tenant_id = $1 AND is_active = true AND is_groomer = true
             LIMIT 50`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         let created = 0;
         for (const s of staffRows) {
@@ -240,7 +240,7 @@ export async function POST(req: NextRequest) {
                       SELECT 1 FROM public.crm_staff_shifts
                        WHERE tenant_id = $1 AND staff_id = $2 AND shift_date = d
                      )`,
-            [TENANT_ID(), s.id, locationId, ds, de, startDate, endDate],
+            [resolveTenantId(req), s.id, locationId, ds, de, startDate, endDate],
           );
           created += inserted;
         }
@@ -257,7 +257,7 @@ export async function POST(req: NextRequest) {
              (id, tenant_id, staff_id, clock_in, source, notes, created_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, now(), 'manual', $3, now())
            RETURNING id`,
-          [TENANT_ID(), staffId, notes],
+          [resolveTenantId(req), staffId, notes],
         );
         const entryId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_staff_time_clock_entries", recordId: entryId, afterData: { staffId }, actorUserId: actorId, ipAddress: ip });
@@ -270,7 +270,7 @@ export async function POST(req: NextRequest) {
         const updated = await pgExec(
           `UPDATE public.crm_staff_time_clock_entries SET clock_out = now()
             WHERE id = $1::uuid AND tenant_id = $2 AND clock_out IS NULL`,
-          [entryId, TENANT_ID()],
+          [entryId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_staff_time_clock_entries", recordId: entryId, afterData: { updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, entryId, updated, clockOut: new Date().toISOString() });
@@ -292,7 +292,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7,
                    $8::uuid, now())
            RETURNING id`,
-          [TENANT_ID(), staffId, appointmentId, petId, severity, description, actionTaken, actorId],
+          [resolveTenantId(req), staffId, appointmentId, petId, severity, description, actionTaken, actorId],
         );
         const incidentId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_staff_incident_reports", recordId: incidentId, afterData: { staffId, severity, description }, actorUserId: actorId, ipAddress: ip });
@@ -317,7 +317,7 @@ export async function POST(req: NextRequest) {
               default_price, deposit_required, default_deposit_amount, is_active, created_at)
            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, false, 0, true, now())
            RETURNING id`,
-          [TENANT_ID(), name, code, description, category, defaultDuration, defaultPrice],
+          [resolveTenantId(req), name, code, description, category, defaultDuration, defaultPrice],
         );
         const serviceId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_services", recordId: serviceId, afterData: { name, code, defaultPrice, defaultDuration }, actorUserId: actorId, ipAddress: ip });
@@ -335,7 +335,7 @@ export async function POST(req: NextRequest) {
                   default_duration_minutes = COALESCE($2, default_duration_minutes),
                   updated_at = now()
             WHERE id = $3::uuid AND tenant_id = $4`,
-          [defaultPrice, defaultDuration, serviceId, TENANT_ID()],
+          [defaultPrice, defaultDuration, serviceId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_services", recordId: serviceId, afterData: { defaultPrice, defaultDuration }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, serviceId, updated });
@@ -366,7 +366,7 @@ export async function POST(req: NextRequest) {
               percent, auto_apply, requires_approval, taxable, commissionable, is_active, created_at)
            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, false, $10, false, true, now())
            RETURNING id`,
-          [TENANT_ID(), code, name, description, surchargeType, calcMethod, amount, percent, autoApply, taxable],
+          [resolveTenantId(req), code, name, description, surchargeType, calcMethod, amount, percent, autoApply, taxable],
         );
         const surchargeId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_surcharges", recordId: surchargeId, afterData: { code, name, amount, percent, calcMethod }, actorUserId: actorId, ipAddress: ip });
@@ -399,7 +399,7 @@ export async function POST(req: NextRequest) {
              (id, tenant_id, customer_id, purpose, token_hash, expires_at, requested_by, created_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5, $6::uuid, now())
            RETURNING id`,
-          [TENANT_ID(), customerId, purpose, tokenHash, expiresAt, actorId],
+          [resolveTenantId(req), customerId, purpose, tokenHash, expiresAt, actorId],
         );
         const linkId = rows[0]?.id ?? null;
         // Queue the email — the Resend cron picks up status='queued' rows
@@ -410,7 +410,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2::uuid, 'email', 'outbound', 'queued', $3,
                    'Your magic link to AllAboutPawz',
                    $4, 'resend', now(), now())`,
-          [TENANT_ID(), customerId, email, `Click here to sign in: https://www.aapawz.com/magic?token=${rawToken}`],
+          [resolveTenantId(req), customerId, email, `Click here to sign in: https://www.aapawz.com/magic?token=${rawToken}`],
         );
         await auditAction({ action, domain: "crm", tableName: "portal_magic_links", recordId: linkId, afterData: { email, purpose, expiresAt }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, linkId, email, expiresAt, message: "Magic link generated — email queued for delivery" });
@@ -437,7 +437,7 @@ export async function POST(req: NextRequest) {
               AND starts_at BETWEEN now() AND now() + INTERVAL '24 hours'
               AND reminder_sent_at IS NULL
             LIMIT 100`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         for (const a of appts) {
           if (a.customer_id) {
@@ -466,7 +466,7 @@ export async function POST(req: NextRequest) {
               AND EXTRACT(MONTH FROM date_of_birth) = EXTRACT(MONTH FROM CURRENT_DATE)
               AND EXTRACT(DAY FROM date_of_birth) = EXTRACT(DAY FROM CURRENT_DATE)
             LIMIT 100`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         for (const p of pets) {
           if (p.primary_customer_id) {
@@ -493,12 +493,12 @@ export async function POST(req: NextRequest) {
               AND expires_on <= CURRENT_DATE + INTERVAL '30 days'
               AND expires_on >= CURRENT_DATE - INTERVAL '7 days'
             LIMIT 100`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         for (const v of due) {
           const pets = await pgQuery<{ primary_customer_id: string | null; name: string }>(
             `SELECT primary_customer_id, name FROM public.crm_pets WHERE id = $1::uuid AND tenant_id = $2`,
-            [v.pet_id, TENANT_ID()],
+            [v.pet_id, resolveTenantId(req)],
           );
           if (pets[0]?.primary_customer_id) {
             await logCustomerNote({
@@ -523,7 +523,7 @@ export async function POST(req: NextRequest) {
               AND due_date < CURRENT_DATE
               AND amount_paid < total
             LIMIT 100`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         for (const inv of overdue) {
           if (inv.customer_id) {
@@ -548,7 +548,7 @@ export async function POST(req: NextRequest) {
               AND c.last_visit_at IS NOT NULL
               AND c.last_visit_at < CURRENT_DATE - INTERVAL '42 days'
             LIMIT 100`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         for (const c of rows) {
           await logCustomerNote({
@@ -571,7 +571,7 @@ export async function POST(req: NextRequest) {
               AND status = 'pending'
               AND (reminder_sent_at IS NULL OR reminder_sent_at < now() - INTERVAL '7 days')
             LIMIT 100`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         for (const d of unsigned) {
           if (d.customer_id) {
@@ -600,7 +600,7 @@ export async function POST(req: NextRequest) {
             GROUP BY lower(email)
             HAVING COUNT(*) > 1
             LIMIT 50`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { count: dupes.length, duplicates: dupes }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, count: dupes.length, duplicates: dupes, message: `Detected ${dupes.length} duplicate email clusters` });
@@ -616,7 +616,7 @@ export async function POST(req: NextRequest) {
               AND last_visit_at IS NOT NULL
               AND last_visit_at < CURRENT_DATE - INTERVAL '90 days'
             LIMIT 50`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         for (const c of inactive) {
           await logCustomerNote({
@@ -646,14 +646,14 @@ export async function POST(req: NextRequest) {
         const state = payload.state ? String(payload.state) : null;
         const postalCode = payload.postal_code ? String(payload.postal_code) : null;
         // If no location_id, update the first (default) location
-        const targetId = locationId || (await pgQuery<{ id: string }>(`SELECT id FROM public.crm_locations WHERE tenant_id = $1 ORDER BY created_at LIMIT 1`, [TENANT_ID()]))[0]?.id;
+        const targetId = locationId || (await pgQuery<{ id: string }>(`SELECT id FROM public.crm_locations WHERE tenant_id = $1 ORDER BY created_at LIMIT 1`, [resolveTenantId(req)]))[0]?.id;
         if (!targetId) return NextResponse.json({ ok: false, error: "No location found" }, { status: 404 });
         const updated = await pgExec(
           `UPDATE public.crm_locations SET name = COALESCE($1, name), phone = COALESCE($2, phone),
               email = COALESCE($3, email), address_line1 = COALESCE($4, address_line1),
               city = COALESCE($5, city), state = COALESCE($6, state), postal_code = COALESCE($7, postal_code),
               updated_at = now() WHERE id = $8::uuid AND tenant_id = $9`,
-          [name, phone, email, addressLine1, city, state, postalCode, targetId, TENANT_ID()],
+          [name, phone, email, addressLine1, city, state, postalCode, targetId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_locations", recordId: targetId, afterData: { name, phone, email, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, locationId: targetId, updated });
@@ -673,7 +673,7 @@ export async function POST(req: NextRequest) {
               `INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at)
                VALUES (gen_random_uuid(), $1, $2, $3, $4, 'general', 'en', now(), now())
                ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now() RETURNING id`,
-              [TENANT_ID(), key, key.replace(/_/g, ' '), val],
+              [resolveTenantId(req), key, key.replace(/_/g, ' '), val],
             );
             if (rows[0]?.id) updated++;
           }
@@ -692,7 +692,7 @@ export async function POST(req: NextRequest) {
         if (action2 === "revoke") {
           const deleted = await pgExec(
             `DELETE FROM public.platform_module_permissions WHERE staff_id = $1::uuid AND module_code = $2 AND tenant_id = $3`,
-            [staffId, moduleCode, TENANT_ID()],
+            [staffId, moduleCode, resolveTenantId(req)],
           );
           await auditAction({ action: "edit_role_revoke", domain: "crm", tableName: "platform_module_permissions", recordId: staffId, afterData: { moduleCode, accessLevel, deleted }, actorUserId: actorId, ipAddress: ip });
           return NextResponse.json({ ok: true, staffId, moduleCode, action: "revoked", deleted });
@@ -702,7 +702,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now())
            ON CONFLICT (tenant_id, staff_id, module_code) DO UPDATE SET access_level = EXCLUDED.access_level, granted_by = EXCLUDED.granted_by, granted_at = now()
            RETURNING id`,
-          [TENANT_ID(), staffId, moduleCode, accessLevel, actorId],
+          [resolveTenantId(req), staffId, moduleCode, accessLevel, actorId],
         );
         const permId = rows[0]?.id ?? null;
         await auditAction({ action: "edit_role_grant", domain: "crm", tableName: "platform_module_permissions", recordId: permId, afterData: { staffId, moduleCode, accessLevel }, actorUserId: actorId, ipAddress: ip });
@@ -716,7 +716,7 @@ export async function POST(req: NextRequest) {
         const staffId = String(payload.staff_id || "");
         const updated = await pgExec(
           `UPDATE public.crm_staff SET notes = COALESCE(notes || ' | ', '') || '2FA reset requested at ' || now()::text WHERE id = $1::uuid AND tenant_id = $2`,
-          [staffId, TENANT_ID()],
+          [staffId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_staff", recordId: staffId, afterData: { resetRequested: true, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, staffId, updated, message: "2FA reset request logged — use Supabase admin to complete" });
@@ -728,7 +728,7 @@ export async function POST(req: NextRequest) {
         const reason = payload.reason ? String(payload.reason) : null;
         const updated = await pgExec(
           `UPDATE public.crm_staff SET is_active = false, notes = COALESCE(notes || ' | ', '') || $1 WHERE id = $2::uuid AND tenant_id = $3`,
-          [reason ? `Suspended: ${reason} at ${new Date().toISOString()}` : `Suspended at ${new Date().toISOString()}`, staffId, TENANT_ID()],
+          [reason ? `Suspended: ${reason} at ${new Date().toISOString()}` : `Suspended at ${new Date().toISOString()}`, staffId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_staff", recordId: staffId, afterData: { suspended: true, reason, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, staffId, updated, message: updated ? "User suspended" : "Staff not found" });
@@ -740,11 +740,11 @@ export async function POST(req: NextRequest) {
         const required = payload.deposit_required !== undefined ? String(payload.deposit_required) : null;
         let updated = 0;
         if (defaultAmount) {
-          await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'deposit_default_amount', 'Default Deposit Amount', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [TENANT_ID(), defaultAmount]);
+          await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'deposit_default_amount', 'Default Deposit Amount', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), defaultAmount]);
           updated++;
         }
         if (required) {
-          await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'deposit_required', 'Deposit Required', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [TENANT_ID(), required]);
+          await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'deposit_required', 'Deposit Required', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), required]);
           updated++;
         }
         await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { defaultAmount, required, updated }, actorUserId: actorId, ipAddress: ip });
@@ -755,8 +755,8 @@ export async function POST(req: NextRequest) {
         const windowHours = payload.cancellation_window_hours !== undefined ? String(payload.cancellation_window_hours) : null;
         const fee = payload.cancellation_fee !== undefined ? String(payload.cancellation_fee) : null;
         let updated = 0;
-        if (windowHours) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'cancellation_window_hours', 'Cancellation Window (Hours)', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [TENANT_ID(), windowHours]); updated++; }
-        if (fee) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'cancellation_fee', 'Cancellation Fee', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [TENANT_ID(), fee]); updated++; }
+        if (windowHours) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'cancellation_window_hours', 'Cancellation Window (Hours)', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), windowHours]); updated++; }
+        if (fee) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'cancellation_fee', 'Cancellation Fee', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), fee]); updated++; }
         await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { windowHours, fee, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, updated, message: `${updated} cancellation policy settings saved` });
       }
@@ -765,8 +765,8 @@ export async function POST(req: NextRequest) {
         const fee = payload.no_show_fee !== undefined ? String(payload.no_show_fee) : null;
         const gracePeriod = payload.no_show_grace_period !== undefined ? String(payload.no_show_grace_period) : null;
         let updated = 0;
-        if (fee) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'no_show_fee', 'No-Show Fee', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [TENANT_ID(), fee]); updated++; }
-        if (gracePeriod) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'no_show_grace_period', 'No-Show Grace Period (min)', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [TENANT_ID(), gracePeriod]); updated++; }
+        if (fee) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'no_show_fee', 'No-Show Fee', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), fee]); updated++; }
+        if (gracePeriod) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'no_show_grace_period', 'No-Show Grace Period (min)', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), gracePeriod]); updated++; }
         await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { fee, gracePeriod, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, updated, message: `${updated} no-show penalty settings saved` });
       }
@@ -776,11 +776,11 @@ export async function POST(req: NextRequest) {
         const tables = ["crm_customers", "crm_appointments", "crm_pets", "commerce_orders", "commerce_payments", "acct_ar_invoices", "commerce_gift_cards", "crm_staff", "erp_inventory_movements"];
         const health: Array<{ table: string; rowCount: number }> = [];
         for (const t of tables) {
-          const r = await pgQuery<{ n: string }>(`SELECT COUNT(*)::text AS n FROM public.${t} WHERE tenant_id = $1`, [TENANT_ID()]);
+          const r = await pgQuery<{ n: string }>(`SELECT COUNT(*)::text AS n FROM public.${t} WHERE tenant_id = $1`, [resolveTenantId(req)]);
           health.push({ table: t, rowCount: Number(r[0]?.n || 0) });
         }
         // Check for recent audit log activity (last hour)
-        const auditCount = await pgQuery<{ n: string }>(`SELECT COUNT(*)::text AS n FROM public.crm_audit_log WHERE tenant_id = $1 AND occurred_at >= now() - INTERVAL '1 hour'`, [TENANT_ID()]);
+        const auditCount = await pgQuery<{ n: string }>(`SELECT COUNT(*)::text AS n FROM public.crm_audit_log WHERE tenant_id = $1 AND occurred_at >= now() - INTERVAL '1 hour'`, [resolveTenantId(req)]);
         const result = { tables: health, recentAuditEntries: Number(auditCount[0]?.n || 0), status: "healthy" };
         await auditAction({ action, domain: "crm", tableName: null, recordId: null, afterData: { tableCount: health.length, recentAuditEntries: result.recentAuditEntries }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, systemHealth: result });
@@ -792,7 +792,7 @@ export async function POST(req: NextRequest) {
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.platform_backups (id, tenant_id, backup_type, scope, status, started_at, requested_by, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2, 'tenant', 'running', now(), $3::uuid, now(), now()) RETURNING id`,
-          [TENANT_ID(), backupType, actorId],
+          [resolveTenantId(req), backupType, actorId],
         );
         const backupId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "platform_backups", recordId: backupId, afterData: { backupType, status: "running" }, actorUserId: actorId, ipAddress: ip });
@@ -802,7 +802,7 @@ export async function POST(req: NextRequest) {
       case "view_quick_links": {
         const rows = await pgQuery<{ id: string; label: string; url: string | null; icon: string | null; sort_order: number; is_active: boolean }>(
           `SELECT id, label, url, icon, sort_order, is_active FROM public.platform_quick_links WHERE tenant_id = $1 AND is_active = true ORDER BY sort_order`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         const links = rows.map(r => ({ id: r.id, label: r.label, url: r.url, icon: r.icon, sortOrder: r.sort_order, isActive: r.is_active }));
         await auditAction({ action, domain: "crm", tableName: "platform_quick_links", recordId: null, afterData: { count: links.length }, actorUserId: actorId, ipAddress: ip });

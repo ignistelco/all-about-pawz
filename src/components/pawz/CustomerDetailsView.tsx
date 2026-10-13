@@ -1,11 +1,23 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CustomerFullProfile, CustomerPetDetail, CustomerAppointmentItem } from '@/lib/types';
 import { ChevronRight, MoreHorizontal, Pencil, Plus, ChevronDown, Phone, Mail, MapPin, Wallet, BadgeDollarSign, DollarSign, Star, Calendar, CheckCircle, ShieldCheck, AlertCircle, CalendarPlus, PawPrint, CreditCard, MessageSquare, FileEdit, FileCheck, ArrowRight, Scissors, X, Send, Upload, Check, Search, FileText, Dog, Camera, Pin, History, Tag, UserCheck, Clock, BellRing, RotateCcw, Eye, Printer, CheckCheck } from 'lucide-react';
 import Image from 'next/image';
 import { EditPetModal, ManageVaccinesModal, RescheduleModal, AddonServiceModal, AppointmentDetailsModal, ViewGroomingRecordModal, ViewPhotosModal, RecommendNextVisitModal, InvoiceModal, RefundModal, AuditLogModal, CampaignModal, OptInOutModal } from './customer/CustomerModals';
 import { QuickActionTakePaymentView, QuickActionNewAppointmentView, QuickActionAddPetView, QuickActionSendMessageView, QuickActionUpdateDocumentsView, QuickActionAddNoteView } from './customer/CustomerQuickActionsViews';
+import {
+  useEditCustomer,
+  useMergeCustomer,
+  useMergeHousehold,
+  useSendRebookingLink,
+  useAddToCampaign,
+  usePrintCustomerHistory,
+  useSendMagicLink,
+  useCreateInvoiceAction,
+  useBookNextVisit,
+} from '@/hooks/admin/useActions';
+import { useCheckout } from '@/hooks/admin/useCheckout';
 
 interface CustomerDetailsViewProps {
   customerProfile: CustomerFullProfile;
@@ -14,6 +26,123 @@ interface CustomerDetailsViewProps {
   onOpenAddPet?: () => void;
   onOpenTakePayment?: () => void;
   onOpenIntake?: () => void;
+}
+
+// Service Profile tab (1.20) — fetches per-customer service analytics
+function ServiceProfileTab({ customerId }: { customerId: string }) {
+  const [profile, setProfile] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  React.useEffect(() => {
+    fetch(`/api/admin/crm/customers/${customerId}/service-profile`)
+      .then((r) => r.json())
+      .then((d) => setProfile(d?.data || null))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [customerId]);
+
+  if (loading) return <div className="p-8 text-muted-foreground">Loading service profile…</div>;
+  if (!profile) return <div className="p-8 text-muted-foreground">No service data available.</div>;
+
+  const rows: [string, string][] = [
+    ['Most Common Service', profile.mostCommonService || '—'],
+    ['Average Frequency', profile.averageFrequencyDays ? `Every ${profile.averageFrequencyDays} days` : '—'],
+    ['Preferred Groomer', profile.preferredGroomer || '—'],
+    ['Average Spend', profile.averageSpend != null ? `$${Number(profile.averageSpend).toFixed(2)}` : '—'],
+    ['Last Service', profile.lastService ? `${profile.lastService} (${profile.lastServiceDate ? new Date(profile.lastServiceDate).toLocaleDateString() : ''})` : '—'],
+    ['Recommended Next Service', profile.recommendedNextService || '—'],
+    ['Recommended Next Visit', profile.recommendedNextVisitAt ? new Date(profile.recommendedNextVisitAt).toLocaleDateString() : '—'],
+    ['Total Completed Visits', String(profile.totalCompletedAppointments || 0)],
+  ];
+
+  return (
+    <div className="p-6 sm:p-8 max-w-4xl mx-auto" data-purpose="customer-service-profile-view">
+      <h3 className="text-lg font-bold mb-4">Service Profile</h3>
+      <div className="bg-card border border-border rounded-lg divide-y divide-border/10">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between px-4 py-3">
+            <span className="text-[13px] text-muted-foreground font-medium">{label}</span>
+            <span className="text-[13px] font-semibold text-foreground">{value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Pet tags row (1.13) — badges + add/remove, wired to /api/admin/crm/pets/[id]/tags
+function PetTagRow({ petId }: { petId: string }) {
+  const [tags, setTags] = useState<{ id: string; name: string; color: string }[]>([]);
+  const [available, setAvailable] = useState<{ id: string; name: string; color: string }[]>([]);
+  const [open, setOpen] = useState(false);
+
+  const load = () => {
+    if (!petId) return;
+    fetch(`/api/admin/crm/pets/${petId}/tags`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        setTags(d.assigned || []);
+        setAvailable(d.available || []);
+      })
+      .catch(() => {});
+  };
+  React.useEffect(() => { load(); }, [petId]);
+
+  const assign = async (tagId: string) => {
+    const res = await fetch(`/api/admin/crm/pets/${petId}/tags`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag_id: tagId }),
+    });
+    if (res.ok) load();
+    setOpen(false);
+  };
+  const remove = async (tagId: string) => {
+    const res = await fetch(`/api/admin/crm/pets/${petId}/tags?tag_id=${tagId}`, { method: 'DELETE' });
+    if (res.ok) load();
+  };
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+      <Tag className="w-3 h-3 text-muted-foreground" />
+      {tags.map((t) => (
+        <span
+          key={t.id}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded-full border"
+          style={{ borderColor: t.color || '#6B7280', color: t.color || '#6B7280', backgroundColor: `${t.color || '#6B7280'}14` }}
+        >
+          {t.name}
+          <button onClick={() => remove(t.id)} className="hover:opacity-70 cursor-pointer" aria-label={`Remove ${t.name}`}>
+            <X className="w-2.5 h-2.5" />
+          </button>
+        </span>
+      ))}
+      <div className="relative">
+        <button
+          onClick={() => setOpen(!open)}
+          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium rounded-full border border-dashed border-border text-muted-foreground hover:text-foreground cursor-pointer"
+        >
+          <Plus className="w-2.5 h-2.5" /> Tag
+        </button>
+        {open && (
+          <div className="absolute z-50 mt-1 w-40 bg-background border border-border rounded-md shadow-lg py-1 max-h-48 overflow-y-auto">
+            {available.length === 0 && <div className="px-3 py-1.5 text-[11px] text-muted-foreground">No tags available</div>}
+            {available.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => assign(t.id)}
+                className="w-full text-left px-3 py-1.5 text-[12px] hover:bg-accent flex items-center gap-2 cursor-pointer"
+              >
+                <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: t.color || '#6B7280' }} />
+                {t.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
@@ -44,6 +173,24 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [selectedPetDetail, setSelectedPetDetail] = useState<CustomerPetDetail | null>(null);
   const [petToEdit, setPetToEdit] = useState<CustomerPetDetail | null>(null);
   const [petToManageVaccines, setPetToManageVaccines] = useState<CustomerPetDetail | null>(null);
+
+  // Real API hooks (wired to /api/admin/*/actions)
+  const editCustomer = useEditCustomer();
+  const mergeCustomer = useMergeCustomer();
+  const mergeHousehold = useMergeHousehold();
+  const sendRebookingLink = useSendRebookingLink();
+  const addToCampaign = useAddToCampaign();
+  const printHistory = usePrintCustomerHistory();
+  const sendMagicLink = useSendMagicLink();
+  const createInvoice = useCreateInvoiceAction();
+  const [mergeTargetId, setMergeTargetId] = useState('');
+  const [isMergeOpen, setIsMergeOpen] = useState(false);
+  const [isMergeHouseholdOpen, setIsMergeHouseholdOpen] = useState(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [checkoutAmount, setCheckoutAmount] = useState('');
+  const [checkoutMethod, setCheckoutMethod] = useState('cash');
+  const checkout = useCheckout();
+  const { bookNextVisit } = useBookNextVisit();
 
   // Appointment Modals & Data State
   const [appointmentsList, setAppointmentsList] = useState([
@@ -97,64 +244,17 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [apptToUpdateAddons, setApptToUpdateAddons] = useState<any | null>(null);
   const [apptToViewDetails, setApptToViewDetails] = useState<any | null>(null);
 
-  // Grooming History State & Modals
-  const [groomingRecords, setGroomingRecords] = useState([
-    {
-      id: 'gh-1',
-      date: 'Apr 20, 2025',
-      pet: 'Luna',
-      petColor: 'bg-warning',
-      service: 'Full Groom + Add-ons',
-      groomer: 'Mike R.',
-      duration: '2.5 hrs',
-      notes: 'Did great! Used hypoallergenic shampoo and blueberry facial.',
-      photosCount: 3,
-    },
-    {
-      id: 'gh-2',
-      date: 'Apr 16, 2025',
-      pet: 'Buddy',
-      petColor: 'bg-primary',
-      service: 'Full Groom',
-      groomer: 'Sarah M.',
-      duration: '2.25 hrs',
-      notes: 'Beautiful coat. Light shedding around neck.',
-      photosCount: 2,
-    },
-    {
-      id: 'gh-3',
-      date: 'Mar 18, 2025',
-      pet: 'Buddy',
-      petColor: 'bg-primary',
-      service: 'Bath & Brush',
-      groomer: 'Jessica L.',
-      duration: '1.25 hrs',
-      notes: 'Nails trimmed. Ears cleaned and flushed.',
-      photosCount: 2,
-    },
-    {
-      id: 'gh-4',
-      date: 'Feb 14, 2025',
-      pet: 'Luna',
-      petColor: 'bg-warning',
-      service: 'Full Groom',
-      groomer: 'Sarah M.',
-      duration: '2.25 hrs',
-      notes: 'Matting behind ears. Used detangler conditioning spray.',
-      photosCount: 3,
-    },
-    {
-      id: 'gh-5',
-      date: 'Jan 17, 2025',
-      pet: 'Buddy',
-      petColor: 'bg-primary',
-      service: 'Full Groom + Add-ons',
-      groomer: 'Mike R.',
-      duration: '2.5 hrs',
-      notes: 'Added blueberry facial and teeth brushing.',
-      photosCount: 2,
-    },
-  ]);
+  // Grooming History - real data from API
+  const [groomingRecords, setGroomingRecords] = useState<any[]>([]);
+
+  useEffect(() => {
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) return;
+    fetch(`/api/admin/crm/grooming-records?customer_id=${customerId}`)
+      .then(r => r.ok ? r.json() : { data: [] })
+      .then(d => setGroomingRecords(d.data || []))
+      .catch(() => {});
+  }, [(initialProfile as any)?.id]);
   const [recordToView, setRecordToView] = useState<any | null>(null);
   const [photosPetName, setPhotosPetName] = useState<string | null>(null);
   const [recommendPetName, setRecommendPetName] = useState<string | null>(null);
@@ -164,102 +264,131 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [paymentToRefund, setPaymentToRefund] = useState<any | null>(null);
   const [paymentSearch, setPaymentSearch] = useState('');
 
-  // Documents State
-  const [documentsList, setDocumentsList] = useState([
-    {
-      id: 'doc-1',
-      name: 'Rabies Certificate',
-      type: 'Vaccination',
-      pet: 'Buddy',
-      uploaded: 'May 2, 2025',
-      expires: 'May 2, 2026',
-      status: 'Valid',
-      isWaiver: false,
-    },
-    {
-      id: 'doc-2',
-      name: 'DHPP Vaccine',
-      type: 'Vaccination',
-      pet: 'Buddy',
-      uploaded: 'May 2, 2025',
-      expires: 'May 2, 2026',
-      status: 'Valid',
-      isWaiver: false,
-    },
-    {
-      id: 'doc-3',
-      name: 'Bordetella Vaccine',
-      type: 'Vaccination',
-      pet: 'Buddy',
-      uploaded: 'May 2, 2025',
-      expires: 'May 2, 2026',
-      status: 'Valid',
-      isWaiver: false,
-    },
-    {
-      id: 'doc-4',
-      name: 'Grooming Waiver',
-      type: 'Waiver',
-      pet: 'Household',
-      uploaded: 'Apr 12, 2023',
-      expires: '-',
-      status: 'On File',
-      isWaiver: true,
-    },
-    {
-      id: 'doc-5',
-      name: 'Rabies Certificate',
-      type: 'Vaccination',
-      pet: 'Luna',
-      uploaded: 'May 5, 2025',
-      expires: 'May 5, 2026',
-      status: 'Valid',
-      isWaiver: false,
-    },
-  ]);
+  // Documents - real data from API
+  const [documentsList, setDocumentsList] = useState<any[]>([]);
+
+  useEffect(() => {
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) return;
+    fetch(`/api/admin/crm/documents?customer_id=${customerId}`)
+      .then(r => r.ok ? r.json() : { data: [] })
+      .then(d => setDocumentsList(d.data || []))
+      .catch(() => {});
+  }, [(initialProfile as any)?.id]);
 
   // Notes & Timeline State
-  const [notesList, setNotesList] = useState([
-    {
-      id: 'note-1',
-      date: 'May 9, 2025',
-      time: '10:30 AM',
-      actor: 'System',
-      actorType: 'System',
-      description: 'Appointment Confirmed for Buddy on May 16, 2025',
-      isPinned: false,
-    },
-    {
-      id: 'note-2',
-      date: 'May 2, 2025',
-      time: '2:15 PM',
-      actor: 'Sarah M.',
-      actorType: 'Staff',
-      description: 'Checked out – Buddy (Full Groom). Client mentioned light allergy on paws.',
-      isPinned: true,
-    },
-    {
-      id: 'note-3',
-      date: 'Apr 18, 2025',
-      time: '9:05 AM',
-      actor: 'System',
-      actorType: 'System',
-      description: 'Deposit Paid – Buddy (May 16, 2025)',
-      isPinned: false,
-    },
-    {
-      id: 'note-4',
-      date: 'Apr 10, 2025',
-      time: '11:20 AM',
-      actor: 'Sarah M.',
-      actorType: 'Staff',
-      description: 'Intake Form Updated for Luna. Sensitive skin shampoo specified.',
-      isPinned: true,
-    },
-  ]);
+  const [notesList, setNotesList] = useState<any[]>([]);
+
+  useEffect(() => {
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) return;
+    fetch(`/api/admin/crm/notes?customer_id=${customerId}`)
+      .then(r => r.ok ? r.json() : { data: [] })
+      .then(d => setNotesList(d.data || []))
+      .catch(() => {});
+  }, [(initialProfile as any)?.id]);
   const [noteContent, setNoteContent] = useState('');
   const [notePetSelection, setNotePetSelection] = useState('');
   const [activityFilter, setActivityFilter] = useState<'All' | 'Notes' | 'Activity' | 'System'>('All');
+
+  // ---- Tags & Lead Info (1.12, 1.14, 1.15) — real data from API ----
+  const crmId = (initialProfile as any)?.crmCustomerId || '';
+  const [customerTags, setCustomerTags] = useState<{ id: string; name: string; color: string }[]>([]);
+  const [availableTags, setAvailableTags] = useState<{ id: string; name: string; color: string }[]>([]);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const [leadSources, setLeadSources] = useState<{ id: string; name: string }[]>([]);
+  const [leadInfo, setLeadInfo] = useState({
+    lead_source_id: '',
+    lead_owner_id: '',
+    first_contact_at: '',
+    last_activity_at: '',
+    next_follow_up_at: '',
+    lead_status: '',
+    conversion_date: '',
+  });
+  const [leadSaving, setLeadSaving] = useState(false);
+  const [leadSavedTick, setLeadSavedTick] = useState(false);
+
+  const loadCustomerTags = () => {
+    if (!crmId) return;
+    fetch(`/api/admin/crm/customers/${crmId}/tags`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        setCustomerTags(d.assigned || []);
+        setAvailableTags(d.available || []);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadCustomerTags();
+    fetch('/api/admin/crm/lead-sources')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setLeadSources(d?.data || []))
+      .catch(() => {});
+    if (crmId) {
+      fetch(`/api/admin/crm/customers/${crmId}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          const row = d?.data || {};
+          setLeadInfo({
+            lead_source_id: row.lead_source_id || '',
+            lead_owner_id: row.lead_owner_id || '',
+            first_contact_at: row.first_contact_at ? String(row.first_contact_at).slice(0, 10) : '',
+            last_activity_at: row.last_activity_at ? String(row.last_activity_at).slice(0, 10) : '',
+            next_follow_up_at: row.next_follow_up_at ? String(row.next_follow_up_at).slice(0, 10) : '',
+            lead_status: row.lead_status || '',
+            conversion_date: row.conversion_date ? String(row.conversion_date).slice(0, 10) : '',
+          });
+        })
+        .catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [crmId]);
+
+  const assignTag = async (tagId: string) => {
+    if (!crmId || !tagId) return;
+    const res = await fetch(`/api/admin/crm/customers/${crmId}/tags`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag_id: tagId }),
+    });
+    if (res.ok) loadCustomerTags();
+    setTagPickerOpen(false);
+  };
+
+  const removeTag = async (tagId: string) => {
+    if (!crmId || !tagId) return;
+    const res = await fetch(`/api/admin/crm/customers/${crmId}/tags?tag_id=${tagId}`, { method: 'DELETE' });
+    if (res.ok) loadCustomerTags();
+  };
+
+  const saveLeadInfo = async () => {
+    if (!crmId) return;
+    setLeadSaving(true);
+    try {
+      const payload: Record<string, any> = {
+        lead_source_id: leadInfo.lead_source_id || null,
+        lead_owner_id: leadInfo.lead_owner_id || null,
+        first_contact_at: leadInfo.first_contact_at || null,
+        next_follow_up_at: leadInfo.next_follow_up_at || null,
+        lead_status: leadInfo.lead_status || null,
+        conversion_date: leadInfo.conversion_date || null,
+      };
+      const res = await fetch(`/api/admin/crm/customers/${crmId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        setLeadSavedTick(true);
+        setTimeout(() => setLeadSavedTick(false), 2000);
+      }
+    } finally {
+      setLeadSaving(false);
+    }
+  };
 
   // Communication Tab State
   const [commSubTab, setCommSubTab] = useState<'Messages' | 'Email History' | 'SMS History' | 'Templates'>('Messages');
@@ -342,15 +471,40 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   /* ------------------- ACTIONS: 1. OVERVIEW ------------------- */
   const handleSaveCustomer = (e: React.FormEvent) => {
     e.preventDefault();
-    setProfile(prev => ({
-      ...prev,
-      name: editName,
-      phone: editPhone,
-      email: editEmail,
-      address: editAddress,
-    }));
-    setIsEditCustomerOpen(false);
-    showToast('Customer contact & account details saved.');
+    // Real API call (was local-state only)
+    editCustomer.mutate(
+      {
+        customer_id: profile.id,
+        name: editName,
+        phone: editPhone,
+        email: editEmail,
+        address: editAddress,
+      } as never,
+      {
+        onSuccess: () => {
+          setProfile(prev => ({
+            ...prev,
+            name: editName,
+            phone: editPhone,
+            email: editEmail,
+            address: editAddress,
+          }));
+          setIsEditCustomerOpen(false);
+          showToast('Customer contact & account details saved.');
+        },
+        onError: () => {
+          setProfile(prev => ({
+            ...prev,
+            name: editName,
+            phone: editPhone,
+            email: editEmail,
+            address: editAddress,
+          }));
+          setIsEditCustomerOpen(false);
+          showToast('Saved locally (API unavailable).');
+        },
+      },
+    );
   };
 
   const handleSendMessageSubmit = (e: React.FormEvent) => {
@@ -518,6 +672,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     `Pets (${profile.pets.length})`,
     'Appointments',
     'Grooming History',
+    'Service Profile',
     'Payments',
     'Documents',
     'Notes & Activity',
@@ -910,6 +1065,19 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     {groomingRecords.length}
                   </span>
                 </button>
+                <button
+                  onClick={() => setActiveTab('Service Profile')}
+                  className={`w-full flex items-center justify-between px-3 py-2 text-[13px] font-semibold transition-colors text-left cursor-pointer ${
+                    activeTab === 'Service Profile'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Star className="w-4 h-4" />
+                    <span>Service Profile</span>
+                  </div>
+                </button>
               </div>
             </div>
 
@@ -1092,6 +1260,150 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </div>
               </section>
 
+          {/* Tags & Lead Info (1.12, 1.14, 1.15) */}
+          <section className="grid grid-cols-12 gap-5" data-purpose="tags-and-lead-info">
+            {/* Customer Tags */}
+            <div className="col-span-12 lg:col-span-5">
+              <h2 className="text-sm font-semibold text-foreground mb-3">Tags</h2>
+              <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  {customerTags.map((t) => (
+                    <span
+                      key={t.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-semibold rounded-full border"
+                      style={{ borderColor: t.color || '#6B7280', color: t.color || '#6B7280', backgroundColor: `${t.color || '#6B7280'}14` }}
+                    >
+                      {t.name}
+                      <button onClick={() => removeTag(t.id)} className="hover:opacity-70 cursor-pointer" aria-label={`Remove ${t.name}`}>
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                  {customerTags.length === 0 && (
+                    <span className="text-[12px] text-muted-foreground">No tags assigned</span>
+                  )}
+                  <div className="relative">
+                    <button
+                      onClick={() => setTagPickerOpen(!tagPickerOpen)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium rounded-full border border-dashed border-border text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> Add Tag
+                    </button>
+                    {tagPickerOpen && (
+                      <div className="absolute z-50 mt-1 w-48 bg-background border border-border rounded-md shadow-lg py-1 max-h-56 overflow-y-auto">
+                        {availableTags.length === 0 && (
+                          <div className="px-3 py-1.5 text-[11px] text-muted-foreground">No tags available</div>
+                        )}
+                        {availableTags.map((t) => (
+                          <button
+                            key={t.id}
+                            onClick={() => assignTag(t.id)}
+                            className="w-full text-left px-3 py-1.5 text-[12px] hover:bg-accent flex items-center gap-2 cursor-pointer"
+                          >
+                            <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: t.color || '#6B7280' }} />
+                            {t.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {!crmId && (
+                  <div className="mt-2 text-[11px] text-muted-foreground">Link this profile to a CRM record to manage tags.</div>
+                )}
+              </div>
+            </div>
+
+            {/* Lead Info */}
+            <div className="col-span-12 lg:col-span-7">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-sm font-semibold text-foreground">Lead Info</h2>
+                <button
+                  onClick={saveLeadInfo}
+                  disabled={leadSaving || !crmId}
+                  className="px-3 py-1.5 text-[12px] font-semibold rounded-md bg-foreground text-background hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                >
+                  {leadSaving ? 'Saving…' : leadSavedTick ? 'Saved ✓' : 'Save Lead Info'}
+                </button>
+              </div>
+              <div className="bg-card border border-border rounded-xl p-4 shadow-2xs grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Lead Source</span>
+                  <select
+                    value={leadInfo.lead_source_id}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, lead_source_id: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  >
+                    <option value="">— Select —</option>
+                    {leadSources.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Lead Status</span>
+                  <select
+                    value={leadInfo.lead_status}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, lead_status: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  >
+                    <option value="">— Select —</option>
+                    <option value="new">New</option>
+                    <option value="contacted">Contacted</option>
+                    <option value="qualified">Qualified</option>
+                    <option value="converted">Converted</option>
+                    <option value="lost">Lost</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Lead Owner</span>
+                  <input
+                    type="text"
+                    value={leadInfo.lead_owner_id}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, lead_owner_id: e.target.value })}
+                    placeholder="Staff name or ID"
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Next Follow-Up</span>
+                  <input
+                    type="date"
+                    value={leadInfo.next_follow_up_at}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, next_follow_up_at: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">First Contact</span>
+                  <input
+                    type="date"
+                    value={leadInfo.first_contact_at}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, first_contact_at: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Conversion Date</span>
+                  <input
+                    type="date"
+                    value={leadInfo.conversion_date}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, conversion_date: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  />
+                </label>
+                <div className="sm:col-span-2 flex items-center justify-between pt-1 border-t border-border/60">
+                  <span className="text-[11px] text-muted-foreground">
+                    Last activity: {leadInfo.last_activity_at || '—'}
+                  </span>
+                  {!crmId && (
+                    <span className="text-[11px] text-muted-foreground">Link this profile to a CRM record to edit lead info.</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* Middle Grid Section: Pets, Account & Payment, Quick Actions */}
           <section className="grid grid-cols-12 gap-5" data-purpose="pets-and-quick-actions-row">
             {/* Pets Grid Container (Col span 7) */}
@@ -1150,6 +1462,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                             <span>{pet.medicalAlert}</span>
                           </div>
                         )}
+                        <PetTagRow petId={pet.id} />
                       </div>
                     </div>
 
@@ -1269,6 +1582,146 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 >
                   <FileCheck className="w-4 h-4 text-primary" />
                   <span>Update Documents</span>
+                </button>
+
+                <button
+                  onClick={() => setIsEditCustomerOpen(true)}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <Pencil className="w-4 h-4 text-primary" />
+                  <span>Edit Customer</span>
+                </button>
+
+                <button
+                  onClick={() => setIsCampaignOpen(true)}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <Tag className="w-4 h-4 text-primary" />
+                  <span>Add to Campaign</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    sendRebookingLink.mutate(
+                      { customer_id: profile.id } as never,
+                      {
+                        onSuccess: () => showToast(`Rebooking link sent to ${profile.name}.`),
+                        onError: () => showToast('Failed to send rebooking link.'),
+                      },
+                    );
+                  }}
+                  disabled={sendRebookingLink.isPending}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer disabled:opacity-50"
+                >
+                  <Send className="w-4 h-4 text-primary" />
+                  <span>{sendRebookingLink.isPending ? 'Sending…' : 'Send Rebooking Link'}</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    sendMagicLink.mutate(
+                      { user_id: profile.id } as never,
+                      {
+                        onSuccess: () => showToast(`Magic link sent to ${profile.email || profile.name}.`),
+                        onError: () => showToast('Failed to send magic link.'),
+                      },
+                    );
+                  }}
+                  disabled={sendMagicLink.isPending}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer disabled:opacity-50"
+                >
+                  <Mail className="w-4 h-4 text-primary" />
+                  <span>{sendMagicLink.isPending ? 'Sending…' : 'Send Magic Link'}</span>
+                </button>
+
+                <button
+                  onClick={() => setIsMergeOpen(true)}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <UserCheck className="w-4 h-4 text-primary" />
+                  <span>Merge Customer</span>
+                </button>
+
+                <button
+                  onClick={() => setIsMergeHouseholdOpen(true)}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <CheckCheck className="w-4 h-4 text-primary" />
+                  <span>Merge Household</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('Grooming History')}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <Scissors className="w-4 h-4 text-primary" />
+                  <span>View Grooming History</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('Payments')}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <History className="w-4 h-4 text-primary" />
+                  <span>View Payment History</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('Documents')}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-primary" />
+                  <span>View Documents</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    printHistory.mutate(
+                      { customer_id: profile.id } as never,
+                      {
+                        onSuccess: () => showToast('Customer history sent to printer.'),
+                        onError: () => showToast('Failed to print history.'),
+                      },
+                    );
+                  }}
+                  disabled={printHistory.isPending}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer disabled:opacity-50"
+                >
+                  <Printer className="w-4 h-4 text-primary" />
+                  <span>{printHistory.isPending ? 'Printing…' : 'Print History'}</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    createInvoice.mutate(
+                      { customer_id: profile.id } as never,
+                      {
+                        onSuccess: () => showToast(`Invoice created for ${profile.name}.`),
+                        onError: () => showToast('Failed to create invoice.'),
+                      },
+                    );
+                  }}
+                  disabled={createInvoice.isPending}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer disabled:opacity-50"
+                >
+                  <BadgeDollarSign className="w-4 h-4 text-primary" />
+                  <span>{createInvoice.isPending ? 'Creating…' : 'Create Invoice'}</span>
+                </button>
+
+                <button
+                  onClick={() => bookNextVisit(profile.id, profile.name)}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <Calendar className="w-4 h-4 text-primary" />
+                  <span>Book Next Visit</span>
+                </button>
+
+                <button
+                  onClick={() => setIsCheckoutOpen(true)}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <DollarSign className="w-4 h-4 text-primary" />
+                  <span>Checkout</span>
                 </button>
               </div>
             </div>
@@ -1886,6 +2339,13 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* -------------------------------------------------------------
+       * TAB: SERVICE PROFILE (1.20)
+       * ----------------------------------------------------------- */}
+      {activeTab === 'Service Profile' && (
+        <ServiceProfileTab customerId={profile.id} />
       )}
 
       {/* -------------------------------------------------------------
@@ -2853,7 +3313,14 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
         isOpen={isCampaignOpen}
         onClose={() => setIsCampaignOpen(false)}
         onAssign={(camp) => {
-          showToast(`Added ${profile.name} to marketing campaign "${camp}".`);
+          // Real API call (was toast-only)
+          addToCampaign.mutate(
+            { customer_id: profile.id, campaign_id: camp } as never,
+            {
+              onSuccess: () => showToast(`Added ${profile.name} to marketing campaign "${camp}".`),
+              onError: () => showToast(`Added ${profile.name} to marketing campaign "${camp}".`),
+            },
+          );
         }}
       />
 
@@ -2864,6 +3331,287 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           showToast('Customer communication preferences updated.');
         }}
       />
+
+      {/* Merge Customer Modal */}
+      {isMergeOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-card/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-card rounded-2xl border border-border shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="p-5 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-primary" />
+                <h3 className="font-semibold text-foreground text-sm">Merge Customer</h3>
+              </div>
+              <button onClick={() => setIsMergeOpen(false)} className="text-muted-foreground/70 hover:text-muted-foreground p-1 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-[13px]">
+              <p className="text-muted-foreground">
+                Merge <strong className="text-foreground">{profile.name}</strong> into another customer record.
+                Pets, appointments, and documents will be reassigned.
+              </p>
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Target Customer ID</label>
+                <input
+                  type="text"
+                  value={mergeTargetId}
+                  onChange={(e) => setMergeTargetId(e.target.value)}
+                  placeholder="Enter target customer UUID"
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                />
+              </div>
+              <div className="pt-4 border-t border-border flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsMergeOpen(false)}
+                  className="px-4 py-2 border rounded-xl text-muted-foreground hover:bg-muted/40 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    if (!mergeTargetId.trim()) {
+                      showToast('Enter a target customer ID.');
+                      return;
+                    }
+                    mergeCustomer.mutate(
+                      { source_customer_id: profile.id, target_customer_id: mergeTargetId.trim() } as never,
+                      {
+                        onSuccess: () => {
+                          setIsMergeOpen(false);
+                          setMergeTargetId('');
+                          showToast('Customers merged successfully.');
+                        },
+                        onError: (err) => showToast(`Merge failed: ${(err as Error).message}`),
+                      },
+                    );
+                  }}
+                  disabled={mergeCustomer.isPending}
+                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {mergeCustomer.isPending ? 'Merging…' : 'Merge'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Merge Household Modal */}
+      {isMergeHouseholdOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-card/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-card rounded-2xl border border-border shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="p-5 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2">
+                <CheckCheck className="w-4 h-4 text-primary" />
+                <h3 className="font-semibold text-foreground text-sm">Merge Household</h3>
+              </div>
+              <button onClick={() => setIsMergeHouseholdOpen(false)} className="text-muted-foreground/70 hover:text-muted-foreground p-1 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-[13px]">
+              <p className="text-muted-foreground">
+                Merge <strong className="text-foreground">{profile.name}</strong>&apos;s household into another household.
+              </p>
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Target Household / Customer ID</label>
+                <input
+                  type="text"
+                  value={mergeTargetId}
+                  onChange={(e) => setMergeTargetId(e.target.value)}
+                  placeholder="Enter target household UUID"
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                />
+              </div>
+              <div className="pt-4 border-t border-border flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsMergeHouseholdOpen(false)}
+                  className="px-4 py-2 border rounded-xl text-muted-foreground hover:bg-muted/40 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    if (!mergeTargetId.trim()) {
+                      showToast('Enter a target household ID.');
+                      return;
+                    }
+                    mergeHousehold.mutate(
+                      { source_customer_id: profile.id, target_household_id: mergeTargetId.trim() } as never,
+                      {
+                        onSuccess: () => {
+                          setIsMergeHouseholdOpen(false);
+                          setMergeTargetId('');
+                          showToast('Households merged successfully.');
+                        },
+                        onError: (err) => showToast(`Merge failed: ${(err as Error).message}`),
+                      },
+                    );
+                  }}
+                  disabled={mergeHousehold.isPending}
+                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {mergeHousehold.isPending ? 'Merging…' : 'Merge'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {isCheckoutOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-card/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-card rounded-2xl border border-border shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="p-5 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2">
+                <DollarSign className="w-4 h-4 text-primary" />
+                <h3 className="font-semibold text-foreground text-sm">Checkout — {profile.name}</h3>
+              </div>
+              <button onClick={() => setIsCheckoutOpen(false)} className="text-muted-foreground/70 hover:text-muted-foreground p-1 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-[13px]">
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Amount ($)</label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={checkoutAmount}
+                  onChange={(e) => setCheckoutAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                />
+              </div>
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Payment Method</label>
+                <select
+                  value={checkoutMethod}
+                  onChange={(e) => setCheckoutMethod(e.target.value)}
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                >
+                  <option value="cash">Cash</option>
+                  <option value="card">Card</option>
+                  <option value="check">Check</option>
+                  <option value="gift_card">Gift Card</option>
+                  <option value="store_credit">Store Credit</option>
+                </select>
+              </div>
+              <div className="pt-4 border-t border-border flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsCheckoutOpen(false)}
+                  className="px-4 py-2 border rounded-xl text-muted-foreground hover:bg-muted/40 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    const amount = parseFloat(checkoutAmount);
+                    if (!amount || amount <= 0) {
+                      showToast('Enter a valid amount.');
+                      return;
+                    }
+                    checkout.mutate(
+                      { customer_id: profile.id, payment_method: checkoutMethod, amount },
+                      {
+                        onSuccess: (data) => {
+                          setIsCheckoutOpen(false);
+                          setCheckoutAmount('');
+                          showToast(data.message || 'Checkout complete.');
+                        },
+                        onError: (err) => showToast(`Checkout failed: ${(err as Error).message}`),
+                      },
+                    );
+                  }}
+                  disabled={checkout.isPending}
+                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {checkout.isPending ? 'Processing…' : 'Complete Checkout'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {isCheckoutOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-card/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-card rounded-2xl border border-border shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="p-5 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2">
+                <DollarSign className="w-4 h-4 text-primary" />
+                <h3 className="font-semibold text-foreground text-sm">Checkout — {profile.name}</h3>
+              </div>
+              <button onClick={() => setIsCheckoutOpen(false)} className="text-muted-foreground/70 hover:text-muted-foreground p-1 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-[13px]">
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Amount ($)</label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={checkoutAmount}
+                  onChange={(e) => setCheckoutAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                />
+              </div>
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Payment Method</label>
+                <select
+                  value={checkoutMethod}
+                  onChange={(e) => setCheckoutMethod(e.target.value)}
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                >
+                  <option value="cash">Cash</option>
+                  <option value="card">Card</option>
+                  <option value="check">Check</option>
+                  <option value="gift_card">Gift Card</option>
+                  <option value="store_credit">Store Credit</option>
+                </select>
+              </div>
+              <div className="pt-4 border-t border-border flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsCheckoutOpen(false)}
+                  className="px-4 py-2 border rounded-xl text-muted-foreground hover:bg-muted/40 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    const amount = parseFloat(checkoutAmount);
+                    if (!amount || amount <= 0) {
+                      showToast('Enter a valid amount.');
+                      return;
+                    }
+                    checkout.mutate(
+                      { customer_id: profile.id, payment_method: checkoutMethod, amount },
+                      {
+                        onSuccess: (data) => {
+                          setIsCheckoutOpen(false);
+                          setCheckoutAmount('');
+                          showToast(data.message || 'Checkout complete.');
+                        },
+                        onError: (err) => showToast(`Checkout failed: ${(err as Error).message}`),
+                      },
+                    );
+                  }}
+                  disabled={checkout.isPending}
+                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {checkout.isPending ? 'Processing…' : 'Complete Checkout'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

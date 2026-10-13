@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { TENANT_ID, platformAudit, writeCommercePayment } from "@/lib/crm/enterprise";
+import { platformAudit, writeCommercePayment } from "@/lib/crm/enterprise";
 import pg from "pg";
 
 // ---------------------------------------------------------------------------
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   try {
     await client.connect();
     await client.query("BEGIN");
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
 
     const locked = await client.query(
       `SELECT i.*, c.email AS customer_email

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 import Stripe from "stripe";
 
 let _stripe: Stripe | null = null;
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
            FROM public.commerce_payments cp
            LEFT JOIN public.crm_customers cc ON cc.id = cp.customer_id
            WHERE cp.id = $1::uuid AND cp.tenant_id = $2 LIMIT 1`,
-          [internalId, TENANT_ID()]
+          [internalId, resolveTenantId(req)]
         );
         if (r.rows.length === 0) throw new Error("Payment not found");
         const row = r.rows[0];
@@ -92,7 +93,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       metadata: {
         retry_of: id,
         customer_name: customerName || "",
-        tenant_id: TENANT_ID(),
+        tenant_id: resolveTenantId(req),
       },
       success_url: `${SITE_URL}/shop?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${SITE_URL}/shop?checkout=cancelled`,

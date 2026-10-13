@@ -34,6 +34,7 @@ export type DawgNavSection =
   | "payroll"
   | "taxes"
   | "reports"
+  | "analytics"
   | "financial-settings"
   | "stripe-connections"
   | "settings"
@@ -55,6 +56,7 @@ export type DawgNavSection =
   | "fees"
   | "trust-safety"
   | "policies"
+  | "docs"
   | "ai-ops"
   | "audit"
   | "profile";
@@ -177,6 +179,8 @@ export interface AppointmentItem {
   notes?: string;
   cancellationReason?: string;
   canceledAt?: string;
+  bookingOutcome?: 'booked' | 'pending' | 'cancelled' | 'lost' | 'no_response' | null;
+  lostReasonId?: string | null;
   preferredDate?: string;
   addedOn?: string;
 }
@@ -311,6 +315,7 @@ export interface AuthUser {
 
 export interface CustomerFullProfile {
   id: string;
+  crmCustomerId?: string;
   name: string;
   email: string;
   phone: string;

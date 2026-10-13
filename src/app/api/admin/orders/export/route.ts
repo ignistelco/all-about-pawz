@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -28,7 +29,7 @@ export async function GET(req: NextRequest) {
       WHERE o.tenant_id = $1
         ${status ? `AND o.fulfillment_status = $2` : ""}
       ORDER BY o.created_at DESC
-    `, status ? [TENANT_ID(), status] : [TENANT_ID()])
+    `, status ? [resolveTenantId(req), status] : [resolveTenantId(req)])
 
     const ids = listRes.rows.map((r: any) => r.id)
     let itemsByOrder = new Map<string, any[]>()

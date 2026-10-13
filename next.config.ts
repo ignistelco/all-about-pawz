@@ -11,6 +11,13 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   reactStrictMode: false,
+  async redirects() {
+    return [
+      // Document Center moved: the legal tree's section-2 pages need the
+      // clean /legal-center name, so the Center lives at /docs.
+      { source: "/legal-center", destination: "/docs", permanent: true },
+    ];
+  },
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "images.unsplash.com" },

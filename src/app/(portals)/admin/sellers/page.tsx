@@ -41,6 +41,8 @@ export default function SellersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<string>('all');
+  const [stype, setStype] = useState<string>('all');
+  const [types, setTypes] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,17 +50,19 @@ export default function SellersPage() {
     const params = new URLSearchParams();
     if (search.trim()) params.set('q', search.trim());
     if (status !== 'all') params.set('status', status);
+    if (stype !== 'all') params.set('type', stype);
     fetch(`/api/admin/sellers?${params.toString()}`)
       .then(r => r.json())
       .then(d => {
         if (cancelled) return;
         setSellers(Array.isArray(d.rows) ? d.rows : []);
         if (d.counts) setCounts(d.counts);
+        if (Array.isArray(d.types)) setTypes(d.types);
       })
       .catch(() => { if (!cancelled) setSellers([]); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [status]);
+  }, [status, stype]);
 
   const onSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,11 +70,13 @@ export default function SellersPage() {
     const params = new URLSearchParams();
     if (search.trim()) params.set('q', search.trim());
     if (status !== 'all') params.set('status', status);
+    if (stype !== 'all') params.set('type', stype);
     fetch(`/api/admin/sellers?${params.toString()}`)
       .then(r => r.json())
       .then(d => {
         setSellers(Array.isArray(d.rows) ? d.rows : []);
         if (d.counts) setCounts(d.counts);
+        if (Array.isArray(d.types)) setTypes(d.types);
       })
       .catch(() => setSellers([]))
       .finally(() => setLoading(false));
@@ -108,6 +114,25 @@ export default function SellersPage() {
             </button>
           ))}
         </div>
+        <select
+          value={stype}
+          onChange={e => setStype(e.target.value)}
+          className="border border-border rounded-lg px-3 py-2 text-[13px] bg-card"
+          title="Filter by partner type"
+        >
+          <option value="all">All types</option>
+          {types.map(t => (
+            <option key={t} value={t} className="capitalize">
+              {t.replace(/_/g, ' ')}
+            </option>
+          ))}
+        </select>
+        <button
+          onClick={() => router.push('/admin/sellers/feed')}
+          className="px-3.5 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer"
+        >
+          Seller Feed
+        </button>
       </div>
 
       {loading ? (

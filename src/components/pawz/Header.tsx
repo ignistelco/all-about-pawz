@@ -7,6 +7,7 @@ import {
   Calendar,
   CalendarDays,
   ChevronDown,
+  ChevronRight,
   LayoutGrid,
   LogOut,
   Mail,
@@ -26,6 +27,11 @@ import {
 import { AuthUser, DawgNavSection } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { NAV } from '@/components/site/nav';
+import {
+  AdminPillar,
+  pillarAllowed,
+  sectionAllowed,
+} from '@/lib/admin/portal-nav';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -78,9 +84,19 @@ interface HeaderProps {
    *  user menu) — the customer portal mounts its notification bell here.
    *  Nothing else changes for portals that pass nothing. */
   rightSlot?: React.ReactNode;
+  /** Real module grants from public.portal_module_permissions (module_keys
+   *  with permission_level != 'none'). null/undefined = permissions unknown
+   *  (fetch failed) → FAIL OPEN, everything renders. Only the admin layout
+   *  passes these; other portals omit them. */
+  allowedModules?: string[] | null;
+  /** Owner role (is_owner) bypasses every permission filter. */
+  isOwner?: boolean;
+  /** Active tenant name for the breadcrumb (Tenant > Pillar > Page).
+   *  The admin layout passes the name from /api/admin/tenants/switchable. */
+  tenantName?: string;
 }
 
-type PillarType = 'CRM' | 'ORDERS' | 'ACCOUNTING' | 'LEARN' | 'POS';
+type PillarType = AdminPillar;
 
 interface SubRouteItem {
   id: DawgNavSection;
@@ -106,6 +122,9 @@ export const Header: React.FC<HeaderProps> = ({
   showPillars = true,
   showSiteNav = false,
   rightSlot,
+  allowedModules = null,
+  isOwner = false,
+  tenantName,
 }) => {
   const [siteNavOpen, setSiteNavOpen] = useState(false);
   const getPillarFromSection = (section: DawgNavSection): PillarType => {
@@ -142,9 +161,16 @@ export const Header: React.FC<HeaderProps> = ({
       case 'payroll':
       case 'taxes':
       case 'reports':
+      case 'analytics':
       case 'financial-settings':
       case 'stripe-connections':
         return 'ACCOUNTING';
+      case 'sellers':
+      case 'listings':
+      case 'catalog-review':
+      case 'fees':
+      case 'trust-safety':
+        return 'MARKETPLACE';
       case 'pos':
       case 'subscriptions':
         return 'POS';
@@ -155,6 +181,8 @@ export const Header: React.FC<HeaderProps> = ({
 
   const activePillar = getPillarFromSection(activeSection);
 
+  // Audited against the real route tree in src/app/(portals)/admin/ —
+  // every entry below resolves to a real admin route.
   const subRoutesByPillar: Record<PillarType, SubRouteItem[]> = {
     CRM: [
       { id: 'dashboard', label: 'Dashboard' },
@@ -170,11 +198,16 @@ export const Header: React.FC<HeaderProps> = ({
     ORDERS: [
       { id: 'orders', label: 'Orders & POS' },
       { id: 'order-details', label: 'Order Details' },
+      { id: 'products', label: 'Products' },
+      { id: 'categories', label: 'Categories' },
+      { id: 'brands', label: 'Brands' },
+      { id: 'filters', label: 'Filters' },
       { id: 'inventory', label: 'Products & Inventory' },
       { id: 'shipping', label: 'Shipping' },
       { id: 'returns', label: 'Returns' },
       { id: 'purchase-orders', label: 'Purchase Orders' },
       { id: 'supplier-orders', label: 'Supplier Orders' },
+      { id: 'promotions', label: 'Promotions' },
     ],
     ACCOUNTING: [
       { id: 'books', label: 'Books & Records' },
@@ -185,9 +218,17 @@ export const Header: React.FC<HeaderProps> = ({
       { id: 'gift-cards', label: 'Gift Cards' },
       { id: 'payroll', label: 'Payroll' },
       { id: 'taxes', label: 'Taxes' },
+      { id: 'analytics', label: 'Analytics' },
       { id: 'reports', label: 'Reports' },
       { id: 'financial-settings', label: 'Financial Settings' },
       { id: 'stripe-connections', label: 'Stripe' },
+    ],
+    MARKETPLACE: [
+      { id: 'sellers', label: 'Sellers' },
+      { id: 'listings', label: 'Listings' },
+      { id: 'catalog-review', label: 'Catalog Review' },
+      { id: 'fees', label: 'Fees' },
+      { id: 'trust-safety', label: 'Trust & Safety' },
     ],
     LEARN: [
       { id: 'dashboard', label: 'Academy Home' },
@@ -202,6 +243,7 @@ export const Header: React.FC<HeaderProps> = ({
     CRM: 'dashboard',
     ORDERS: 'orders',
     ACCOUNTING: 'books',
+    MARKETPLACE: 'sellers',
     LEARN: 'dashboard',
     POS: 'pos',
   };
@@ -210,17 +252,26 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'CRM', label: 'CRM' },
     { id: 'ORDERS', label: 'Orders' },
     { id: 'ACCOUNTING', label: 'Accounting' },
+    { id: 'MARKETPLACE', label: 'Marketplace' },
     { id: 'POS', label: 'POS' },
     { id: 'LEARN', label: 'Learn' },
   ];
 
-  const activeSubRoute = subRoutesByPillar[activePillar]?.find(
+  // Permission filter — fail open (null grants or owner = everything shows).
+  const visiblePillars = pillars.filter((p) =>
+    pillarAllowed(p.id, allowedModules, isOwner)
+  );
+  const visibleSubRoutes = (subRoutesByPillar[activePillar] || []).filter((r) =>
+    sectionAllowed(r.id, allowedModules, isOwner)
+  );
+
+  const activeSubRoute = visibleSubRoutes.find(
     (r) => r.id === activeSection
   );
+  const activePillarLabel =
+    pillars.find((p) => p.id === activePillar)?.label ?? activePillar;
   const breadcrumbLabel =
-    activeSubRoute?.label ??
-    pillars.find((p) => p.id === activePillar)?.label ??
-    'Dashboard';
+    activeSubRoute?.label ?? activePillarLabel;
 
   const initials = currentUser?.name
     ? currentUser.name
@@ -452,38 +503,65 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Sub-nav — admin OS pillar pills only. Non-admin portals render no
-          pill row at all (dedicated portal identity — no business nav).
-          White background with gray pills. Row sits below the top bar,
-          pills aligned RIGHT (under the search/date/user cluster above). */}
+      {/* Sub-nav — admin OS pillar pills only, filtered by the user's real
+          module permissions (fail open: unknown grants or owner = all pills).
+          Tenant breadcrumb on the left (Tenant > Pillar > Page), pills
+          aligned RIGHT under the search/date/user cluster above. Non-admin
+          portals render no pill row at all. */}
       {showPillars && (
-        <div className="h-10 px-3 sm:px-4 flex items-center justify-end gap-1 overflow-x-auto custom-scrollbar bg-background border-b border-border">
-          {pillars.map((pillar) => {
-            const isSelected = activePillar === pillar.id;
-            // LEARN pill navigates to /learn (the academy) — it's a separate
-            // app surface, not an admin sub-section.
-            const handleClick = () => {
-              if (pillar.id === 'LEARN') {
-                window.location.href = '/learn';
-              } else {
-                onNavigateSection(pillarDefaultSection[pillar.id]);
-              }
-            };
-            return (
-              <button
-                key={pillar.id}
-                onClick={handleClick}
-                className={cn(
-                  'rounded-full px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer',
-                  isSelected
-                    ? 'bg-muted text-foreground'
-                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                )}
-              >
-                {pillar.label}
-              </button>
-            );
-          })}
+        <div className="h-10 px-3 sm:px-4 flex items-center justify-between gap-2 overflow-x-auto custom-scrollbar bg-background border-b border-border">
+          {/* Breadcrumb: Tenant > Pillar > Page — always tenant- and
+              page-specific. The tenant name comes from the switchable-tenants
+              API; pillar/page derive from the active section. */}
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center gap-1 text-[11px] text-muted-foreground min-w-0 shrink-0"
+          >
+            {tenantName && (
+              <>
+                <span className="truncate max-w-[180px]" title={tenantName}>
+                  {tenantName}
+                </span>
+                <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
+              </>
+            )}
+            <span className="whitespace-nowrap">{activePillarLabel}</span>
+            <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
+            <span
+              className="text-foreground font-medium whitespace-nowrap truncate max-w-[200px]"
+              title={breadcrumbLabel}
+            >
+              {breadcrumbLabel}
+            </span>
+          </nav>
+          <div className="flex items-center gap-1 overflow-x-auto custom-scrollbar shrink-0">
+            {visiblePillars.map((pillar) => {
+              const isSelected = activePillar === pillar.id;
+              // LEARN pill navigates to /learn (the academy) — it's a separate
+              // app surface, not an admin sub-section.
+              const handleClick = () => {
+                if (pillar.id === 'LEARN') {
+                  window.location.href = '/learn';
+                } else {
+                  onNavigateSection(pillarDefaultSection[pillar.id]);
+                }
+              };
+              return (
+                <button
+                  key={pillar.id}
+                  onClick={handleClick}
+                  className={cn(
+                    'rounded-full px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer',
+                    isSelected
+                      ? 'bg-muted text-foreground'
+                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                  )}
+                >
+                  {pillar.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 

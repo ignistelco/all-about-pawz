@@ -1,0 +1,76 @@
+import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
+import { requireModuleApi } from "@/lib/admin/modules";
+import { pgExec, pgQuery } from "@/lib/pg";
+import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+// POST /api/admin/crm/checkout
+// Process a customer checkout: creates receipt in acct_ar_receipts,
+// marks appointment complete if appointment_id provided.
+export async function POST(req: NextRequest) {
+  const gate = await requireModuleApi("payments", "write");
+  if (gate) return gate;
+
+  let customer_id = "";
+  let appointment_id: string | null = null;
+  let payment_method = "cash";
+  let amount = 0;
+  let notes = "";
+
+  try {
+    const body = await req.json();
+    customer_id = String(body.customer_id || "");
+    appointment_id = body.appointment_id ? String(body.appointment_id) : null;
+    payment_method = String(body.payment_method || "cash");
+    amount = Number(body.amount || 0);
+    notes = String(body.notes || "");
+  } catch (e) {
+    return NextResponse.json({ error: `Invalid request body: ${e instanceof Error ? e.message : "unknown"}` }, { status: 400 });
+  }
+
+  if (!customer_id) return NextResponse.json({ error: "customer_id is required" }, { status: 400 });
+  if (amount <= 0) return NextResponse.json({ error: "amount must be greater than 0" }, { status: 400 });
+
+  const tenant = resolveTenantId(req);
+  const actorId = await getActorIdFromRequest(req);
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+
+  try {
+    // 1. Create receipt
+    const receiptRows = await pgQuery<{ id: string }>(
+      `INSERT INTO public.acct_ar_receipts (tenant_id, customer_id, amount, payment_method, notes, received_at)
+       VALUES ($1, $2, $3, $4, $5, NOW()) RETURNING id::text`,
+      [tenant, customer_id, amount, payment_method, notes || null],
+    );
+    const receiptId = receiptRows[0]?.id;
+
+    // 2. Mark appointment complete if provided
+    if (appointment_id) {
+      await pgExec(
+        `UPDATE public.crm_appointments SET status = 'completed', updated_at = NOW()
+         WHERE id = $1 AND tenant_id = $2`,
+        [appointment_id, tenant],
+      );
+    }
+
+    await auditAction({
+      action: "crm_checkout", domain: "crm", tableName: "acct_ar_receipts",
+      recordId: receiptId || null,
+      afterData: { customer_id, appointment_id, amount, payment_method },
+      actorUserId: actorId, ipAddress: ip,
+    });
+
+    return NextResponse.json({
+      ok: true,
+      receiptId,
+      message: `Checkout complete: $${amount.toFixed(2)} via ${payment_method}`,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[crm/checkout] failed:`, msg);
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
+}

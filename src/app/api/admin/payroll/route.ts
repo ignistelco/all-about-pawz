@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 
 function num(v: any): number { return Math.round((parseFloat(String(v ?? "0")) || 0) * 100) / 100; }
 
@@ -9,7 +10,7 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const days = Math.min(parseInt(searchParams.get("days") || "30") || 30, 365);
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     const r = await client.query(
       `SELECT s.id::text AS staff_id, s.display_name, s.first_name, s.last_name, s.email, s.role, s.is_groomer, s.is_active, s.color_label, s.hire_date,
         (SELECT count(*)::int FROM public.crm_appointments a WHERE a.tenant_id = s.tenant_id AND a.assigned_groomer_id = s.id AND a.completed_at IS NOT NULL AND a.completed_at >= now() - ($2 || ' days')::interval) AS appointment_count,

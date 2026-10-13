@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import Stripe from "stripe"
 import { repo } from "@/lib/repo"
 import { sendEmail, sendAppointmentRescheduled, sendAppointmentCanceled, sendPreCheckIn } from "@/lib/email"
+import { esc, simpleEmail } from "@/lib/email/design"
 import { sessionForPortal } from "@/lib/portal-session-scope"
 import {
   bookingSignal,
@@ -231,7 +232,15 @@ export async function POST(req: NextRequest) {
         to: salonNotifyTo,
         template: "booking_notification",
         subject: `Rescheduled — ${booking.ownerName} (${booking.dogName}) → ${date} ${time}`,
-        html: `<p><strong>${booking.ownerName}</strong> moved their appointment for <strong>${booking.dogName}</strong> from ${oldDate} ${oldTime} to <strong>${date} ${time}</strong>.</p>`,
+        html: simpleEmail({
+          preheader: `${booking.ownerName} rescheduled to ${date} ${time}.`,
+          eyebrowText: "Appointment rescheduled",
+          heading: `${booking.ownerName} (${booking.dogName})`,
+          paragraphs: [
+            `<strong>${esc(booking.ownerName)}</strong> moved their appointment for <strong>${esc(booking.dogName)}</strong> from ${esc(oldDate)} ${esc(oldTime)} to <strong>${esc(date)} ${esc(time)}</strong>.`,
+          ],
+          reason: "You're receiving this because you're an All About Pawz admin.",
+        }),
         relatedBookingId: booking.id,
       }).catch(() => {})
 
@@ -264,7 +273,16 @@ export async function POST(req: NextRequest) {
         to: salonNotifyTo,
         template: "booking_notification",
         subject: `Cancelled — ${booking.ownerName} (${booking.dogName}) ${booking.date} ${booking.time}`,
-        html: `<p><strong>${booking.ownerName}</strong> cancelled the appointment for <strong>${booking.dogName}</strong> on ${booking.date} at ${booking.time}.</p><p>Deposit handling: check whether a refund applies.</p>`,
+        html: simpleEmail({
+          preheader: `${booking.ownerName} cancelled their appointment.`,
+          eyebrowText: "Appointment cancelled",
+          heading: `${booking.ownerName} (${booking.dogName})`,
+          paragraphs: [
+            `<strong>${esc(booking.ownerName)}</strong> cancelled the appointment for <strong>${esc(booking.dogName)}</strong> on ${esc(booking.date)} at ${esc(booking.time)}.`,
+            "Deposit handling: check whether a refund applies.",
+          ],
+          reason: "You're receiving this because you're an All About Pawz admin.",
+        }),
         relatedBookingId: booking.id,
       }).catch(() => {})
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { resolveTenantId } from "@/lib/admin-api";
+import { withPg } from "@/lib/crm/enterprise";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,9 +9,9 @@ export const dynamic = "force-dynamic";
 // Returns all CRM dashboard KPIs in a single response — no round-trips.
 // Each query is wrapped in try/catch so a missing table never 500s the
 // entire dashboard; it returns 0 for that metric instead.
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     const safeCount = (rows: any[]) => (rows[0]?.count ? Number(rows[0].count) : 0);
     const safeNum = (rows: any[], key: string) => (rows[0]?.[key] ? Number(rows[0][key]) : 0);
 

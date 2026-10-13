@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 
 function toUiStaff(row: any) {
   return {
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
   const limit = Math.min(parseInt(searchParams.get("limit") || "100") || 100, 500);
 
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     const where = ["s.tenant_id = $1", "s.is_active = true"];
     const params: any[] = [tenant];
     let pi = 2;

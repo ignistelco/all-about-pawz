@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const dynamic = "force-dynamic"
 
@@ -56,7 +57,7 @@ const pick = (cols: string[], wants: string[]) => wants.find((w) => cols.include
 export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("sellers", "read")
   if (denied) return denied
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
 
   const out = await withPg(async (c) => {
     const linkTable = await firstExisting(c, LINK_TABLES)

@@ -80,7 +80,29 @@ export function decodeConsentCookie(raw: string): ConsentRecord | null {
 export function readConsentCookie(): ConsentRecord | null {
   if (typeof document === "undefined") return null;
   const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${CONSENT_COOKIE}=([^;]*)`));
-  return m ? decodeConsentCookie(m[1]) : null;
+  if (m) {
+    const rec = decodeConsentCookie(m[1]);
+    if (rec) return rec;
+  }
+  // Fallback: localStorage mirror (written alongside the cookie on every
+  // choice — survives cookie clears and is readable pre-paint by the boot
+  // script). Cookie remains the server-readable source of truth.
+  try {
+    const raw = window.localStorage.getItem(CONSENT_COOKIE);
+    if (raw) return decodeConsentCookie(raw);
+  } catch {
+    /* storage unavailable — ignore */
+  }
+  return null;
+}
+
+/** Mirror the consent record to localStorage (best-effort, client only). */
+export function writeConsentLocalStorage(record: ConsentRecord): void {
+  try {
+    window.localStorage.setItem(CONSENT_COOKIE, encodeConsentCookie(record));
+  } catch {
+    /* storage unavailable (private mode) — cookie is the source of truth */
+  }
 }
 
 export function makeConsentId(): string {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { simpleEmail } from "@/lib/email/design"
 
 // POST /api/notify/enrollment
 // Called by the Supabase database trigger (notify_management_of_enrollment)
@@ -36,20 +37,19 @@ export async function POST(req: NextRequest) {
         from: "All About Pawz Academy <notifications@confirmation.aapawz.com>",
         to: [managementEmail],
         subject: `New Enrollment: ${name || email}`,
-        html: `
-          <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto;">
-            <h2 style="color: #0f1f35;">New Learner Enrollment</h2>
-            <p><strong>Name:</strong> ${name || "New Member"}</p>
-            <p><strong>Email:</strong> ${email}</p>
-            <p><strong>User ID:</strong> ${user_id || "N/A"}</p>
-            <p><strong>Enrolled at:</strong> ${new Date(timestamp || Date.now()).toLocaleString()}</p>
-            <hr style="border: none; border-top: 1px solid #e4dfd4; margin: 20px 0;" />
-            <p style="color: #73818a; font-size: 12px;">
-              This notification was sent automatically when a new user completed enrollment.
-              The learner has been seeded into the database with the 'learner' role.
-            </p>
-          </div>
-        `,
+        html: simpleEmail({
+          preheader: `New learner enrolled: ${name || email}.`,
+          eyebrowText: "New enrollment",
+          heading: "New learner enrollment",
+          rows: [
+            { label: "Name", value: name || "New Member" },
+            { label: "Email", value: email },
+            { label: "User ID", value: user_id || "N/A" },
+            { label: "Enrolled at", value: new Date(timestamp || Date.now()).toLocaleString() },
+          ],
+          note: "The learner has been seeded into the database with the 'learner' role.",
+          reason: "You're receiving this because you're an All About Pawz admin.",
+        }),
       }),
     })
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
+import { platformAudit } from "@/lib/crm/enterprise";
 import pg from "pg";
 
 // ---------------------------------------------------------------------------
@@ -88,7 +89,7 @@ function toUiInvoice(r: any, items: any[]) {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("invoices", "read");
   if (gate) return gate;
 
@@ -108,11 +109,11 @@ export async function GET() {
        LEFT JOIN public.bookings b ON i."bookingId" = b.id
        WHERE i.tenant_id = $1
        ORDER BY i."createdAt" DESC`,
-      [TENANT_ID()],
+      [resolveTenantId(req)],
     );
     const itemsRes = await client.query(
       `SELECT * FROM public.invoice_items WHERE tenant_id = $1 ORDER BY "createdAt" ASC`,
-      [TENANT_ID()],
+      [resolveTenantId(req)],
     );
     const itemsByInvoice = new Map<string, any[]>();
     for (const it of itemsRes.rows) {
@@ -196,7 +197,7 @@ export async function POST(req: NextRequest) {
   try {
     await client.connect();
     await client.query("BEGIN");
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
 
     let booking: any = null;
     const lineItems: RawItem[] = [];

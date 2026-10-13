@@ -1,10 +1,11 @@
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const dynamic = "force-dynamic"
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("gift_cards_credits", "read")
   if (gate) return gate
   const data = await withPg(async (c) => {
@@ -17,7 +18,7 @@ export async function GET() {
         WHERE gc.tenant_id = $1
         ORDER BY gc.issued_at DESC
         LIMIT 300`,
-      [TENANT_ID()],
+      [resolveTenantId(req)],
     )
     const kpi = await c.query(
       `SELECT COUNT(*)::int AS total,
@@ -25,7 +26,7 @@ export async function GET() {
               COALESCE(SUM(balance) FILTER (WHERE status IN ('active','partially_redeemed')),0)::float AS liability,
               COALESCE(SUM(initial_value),0)::float AS sold
          FROM public.commerce_gift_cards WHERE tenant_id = $1`,
-      [TENANT_ID()],
+      [resolveTenantId(req)],
     )
     return { cards: cards.rows, kpi: kpi.rows[0] }
   })

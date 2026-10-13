@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const dynamic = "force-dynamic"
 
@@ -45,7 +46,7 @@ function truncate(v: unknown, max = 240): string | null {
 }
 
 /** Read up to PAGE rows from a table, mapping whatever columns exist onto the viewer shape. */
-async function readTable(c: PgClient, table: string, q: string): Promise<Row[] | null> {
+async function readTable(c: PgClient, table: string, q: string, tenant: string): Promise<Row[] | null> {
   const cols = (
     await c.query(
       `SELECT column_name FROM information_schema.columns
@@ -74,7 +75,6 @@ async function readTable(c: PgClient, table: string, q: string): Promise<Row[] |
     .map((k) => pick(k))
     .filter((c0): c0 is string => !!c0)
 
-  const tenant = TENANT_ID()
   const params: unknown[] = []
   const where: string[] = []
   if (hasTenant) {
@@ -108,14 +108,15 @@ async function readTable(c: PgClient, table: string, q: string): Promise<Row[] |
 }
 
 export async function GET(req: NextRequest) {
+  const tenant = resolveTenantId(req);
   const denied = await requireModuleApi("administration", "read")
   if (denied) return denied
   const q = (req.nextUrl.searchParams.get("q") || "").trim()
 
   const out = await withPg(async (c) => {
-    const primary = await readTable(c, "acct_audit_log", q)
+    const primary = await readTable(c, "acct_audit_log", q, tenant)
     if (primary) return { source: "acct_audit_log", rows: primary, note: null as string | null }
-    const fallback = await readTable(c, "activity_log", q)
+    const fallback = await readTable(c, "activity_log", q, tenant)
     if (fallback)
       return {
         source: "activity_log",

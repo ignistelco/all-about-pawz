@@ -7,7 +7,15 @@ import { cn } from '@/lib/utils';
 import {
   FileText, Plus, RefreshCw, Search, CreditCard, CheckCircle2,
   AlertTriangle, Clock, X, Loader2, DollarSign, Send, Download,
+  MoreHorizontal, Bell, Ban, Copy, Trash2,
 } from 'lucide-react';
+import {
+  useSendInvoiceReminder,
+  useMarkInvoicePaidAction,
+  useVoidInvoice,
+  useDuplicateInvoice,
+  useDeleteInvoice,
+} from '@/hooks/admin/useActions';
 
 // ============================================================================
 // InvoicesView — REAL billing surface for All About Pawz Admin OS.
@@ -107,6 +115,78 @@ const STATUS_TONE: Record<string, string> = {
   OVERDUE: 'bg-rose-100 text-rose-800 border-rose-200',
   VOID: 'bg-slate-100 text-slate-500 border-slate-200',
   CANCELLED: 'bg-slate-100 text-slate-500 border-slate-200',
+};
+
+/** Row-level quick actions wired to the real finance action API. */
+const InvoiceRowActions: React.FC<{ inv: Invoice; onDone: () => void }> = ({ inv, onDone }) => {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const sendReminder = useSendInvoiceReminder();
+  const markPaid = useMarkInvoicePaidAction();
+  const voidInv = useVoidInvoice();
+  const dupInv = useDuplicateInvoice();
+  const delInv = useDeleteInvoice();
+
+  const run = async (label: string, fn: () => Promise<unknown>, confirmMsg?: string) => {
+    if (confirmMsg && !window.confirm(confirmMsg)) return;
+    setBusy(label);
+    try {
+      await fn();
+      onDone();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : `${label} failed`);
+    } finally {
+      setBusy(null);
+      setOpen(false);
+    }
+  };
+
+  const itemCls = 'flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-accent disabled:opacity-50';
+  return (
+    <div className="relative inline-block">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex items-center rounded-md border border-input bg-background px-2 py-1.5 text-xs font-medium hover:bg-accent"
+        title="Invoice actions"
+        aria-label={`Actions for invoice ${inv.number}`}
+      >
+        <MoreHorizontal className="h-3.5 w-3.5" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 z-50 mt-1 w-44 rounded-md border border-border bg-card py-1 shadow-lg">
+            <button className={itemCls} disabled={!!busy}
+              onClick={() => run('Send', () => sendReminder.mutateAsync({ invoice_id: inv.id }))}>
+              <Send className="h-3.5 w-3.5" /> {busy === 'Send' ? 'Sending…' : 'Send / Resend'}
+            </button>
+            {inv.balanceDue > 0 && (
+              <button className={itemCls} disabled={!!busy}
+                onClick={() => run('Mark paid', () => markPaid.mutateAsync({ invoice_id: inv.id }))}>
+                <CheckCircle2 className="h-3.5 w-3.5" /> {busy === 'Mark paid' ? 'Marking…' : 'Mark as Paid'}
+              </button>
+            )}
+            <button className={itemCls} disabled={!!busy}
+              onClick={() => run('Remind', () => sendReminder.mutateAsync({ invoice_id: inv.id }))}>
+              <Bell className="h-3.5 w-3.5" /> {busy === 'Remind' ? 'Sending…' : 'Send Reminder'}
+            </button>
+            <button className={itemCls} disabled={!!busy}
+              onClick={() => run('Void', () => voidInv.mutateAsync({ invoice_id: inv.id }), `Void invoice ${inv.number}?`)}>
+              <Ban className="h-3.5 w-3.5" /> {busy === 'Void' ? 'Voiding…' : 'Void / Cancel'}
+            </button>
+            <button className={itemCls} disabled={!!busy}
+              onClick={() => run('Duplicate', () => dupInv.mutateAsync({ invoice_id: inv.id }))}>
+              <Copy className="h-3.5 w-3.5" /> {busy === 'Duplicate' ? 'Duplicating…' : 'Duplicate'}
+            </button>
+            <button className={cn(itemCls, 'text-destructive')} disabled={!!busy}
+              onClick={() => run('Delete', () => delInv.mutateAsync({ invoice_id: inv.id }), `Delete invoice ${inv.number}? This cannot be undone.`)}>
+              <Trash2 className="h-3.5 w-3.5" /> {busy === 'Delete' ? 'Deleting…' : 'Delete'}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
 };
 
 export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection }) => {
@@ -364,6 +444,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
                       >
                         <Download className="h-3.5 w-3.5" />
                       </button>
+                      <InvoiceRowActions inv={inv} onDone={refresh} />
                     </div>
                   </td>
                 </tr>

@@ -27,10 +27,11 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
-import { TENANT_ID } from "@/lib/crm/enterprise";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import type { ShippoLabel } from "@/lib/shippo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,7 +43,183 @@ function isUuid(s: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 }
 
+type LabelPurchaseResult =
+  | { ok: true; status: 200; body: Record<string, unknown> }
+  | { ok: false; status: number; body: Record<string, unknown> };
+
+/**
+ * Shared real label purchase — used by both `shipping_label` and `postage`.
+ * Purchases a REAL carrier label via Shippo or direct USPS. Honest
+ * "not configured" states when no API key — never fakes a label.
+ */
+async function purchaseShippingLabel(opts: {
+  orderId: string;
+  payload: Record<string, unknown>;
+  action: string;
+  actorId: string | null;
+  ip: string | null;
+  tenant: string;
+}): Promise<LabelPurchaseResult> {
+  const { orderId, payload, action, actorId, ip, tenant } = opts;
+  const skuId = payload.sku_id ? String(payload.sku_id) : null;
+
+  // Load the order for the ship-to address
+  const orderRows = await pgQuery<{
+    id: string; shipping_address: string | null; customer_email: string | null;
+    customer_name: string | null;
+  }>(
+    `SELECT id, shipping_address::text, customer_email, customer_name
+       FROM public.commerce_orders WHERE id = $1::uuid AND tenant_id = $2`,
+    [orderId, tenant],
+  );
+  if (orderRows.length === 0) {
+    return { ok: false, status: 404, body: { error: "Order not found" } };
+  }
+  const order = orderRows[0];
+
+  // Parse the shipping address (stored as JSON string or text)
+  let to: { name: string; street1: string; city: string; state: string; zip: string } | null = null;
+  try {
+    const a = typeof order.shipping_address === "string" ? JSON.parse(order.shipping_address) : order.shipping_address;
+    if (a && (a.zip || a.postal_code)) {
+      to = {
+        name: a.name || order.customer_name || order.customer_email || "Customer",
+        street1: a.street1 || a.address1 || a.street || "",
+        city: a.city || "", state: a.state || "",
+        zip: a.zip || a.postal_code || "",
+      };
+    }
+  } catch { /* fall through to honest error below */ }
+
+  if (!to || !to.zip) {
+    return {
+      ok: false, status: 400,
+      body: { ok: false, error: "no_shipping_address", message: "Order has no usable shipping address — cannot purchase a label." },
+    };
+  }
+
+  const weightLb = Number(payload.weight_lb) || 2;
+  const carrier = payload.carrier ? String(payload.carrier) : undefined;
+  // Carrier switcher: explicit per-request override wins, then the admin
+  // default (app_settings shipping.label_provider), then shippo.
+  const { getShippingSettings } = await import("@/lib/shipping/settings");
+  const requestedProvider = String(payload.label_provider || "").toLowerCase();
+  const labelProvider: "shippo" | "usps" =
+    requestedProvider === "usps" || requestedProvider === "shippo"
+      ? requestedProvider
+      : (await getShippingSettings()).defaultProvider;
+
+  // Normalized label shape across providers.
+  type LabelOut = {
+    labelUrl: string; trackingNumber: string; trackingUrl?: string;
+    provider: string; service: string; rateCents: number;
+    testMode?: boolean; simulated?: boolean;
+  };
+  let label: LabelOut;
+
+  if (labelProvider === "usps") {
+    // Direct USPS API path (owner's own USPS API codes) — bypasses Shippo.
+    let usps: import("@/lib/shipping/usps-client").UspsLabelResult | null;
+    try {
+      const { createShippingLabel } = await import("@/lib/shipping/usps-client");
+      usps = await createShippingLabel({
+        toName: to.name,
+        toAddress1: to.street1,
+        toCity: to.city,
+        toState: to.state,
+        toZIP: to.zip,
+        weight: Math.round(Math.max(1, weightLb * 16)), // ounces
+      });
+    } catch (e: any) {
+      return { ok: false, status: 502, body: { ok: false, error: String(e?.message || "usps_label_failed") } };
+    }
+    if (!usps) {
+      return {
+        ok: false, status: 503,
+        body: { ok: false, error: "usps_not_configured", message: "USPS is not configured — add USPS API credentials in Admin → Settings → Shipping." },
+      };
+    }
+    if (usps.simulated) {
+      // Honest simulated state — never write fake tracking to a real order.
+      return {
+        ok: true, status: 200,
+        body: {
+          ok: true, orderId,
+          label: {
+            provider: "USPS", service: usps.mailClass,
+            rateCents: Math.round(Number(usps.postage || 0) * 100),
+            labelUrl: usps.labelUrl, trackingNumber: usps.trackingNumber,
+            simulated: true,
+          },
+          message: "Simulated USPS label — configure the USPS EPS payment account in Admin → Settings → Shipping for a real label.",
+        },
+      };
+    }
+    label = {
+      labelUrl: usps.labelUrl, trackingNumber: usps.trackingNumber,
+      provider: "USPS", service: usps.mailClass,
+      rateCents: Math.round(Number(usps.postage || 0) * 100),
+    };
+  } else {
+    // Shippo path — purchases a REAL carrier label. Honest "not configured"
+    // state when no API key — never fakes a label.
+    let shippoLabel: ShippoLabel;
+    try {
+      const { shippoBuyLabel } = await import("@/lib/shippo");
+      shippoLabel = await shippoBuyLabel({
+        to: { ...to, email: order.customer_email || undefined },
+        weightLb, carrier,
+      });
+    } catch (e: any) {
+      const msg = String(e?.message || "");
+      if (msg === "shippo_not_configured") {
+        return {
+          ok: false, status: 503,
+          body: { ok: false, error: "shippo_not_configured", message: "Shipping is not configured — set a Shippo API key in Admin → Settings → Shipping." },
+        };
+      }
+      return { ok: false, status: 502, body: { ok: false, error: msg || "label purchase failed" } };
+    }
+    label = { ...shippoLabel };
+  }
+
+  // Record the purchase on the order
+  await pgExec(
+    `UPDATE public.commerce_orders
+        SET tracking_number = $1, carrier = $2,
+            shipping_label_generated_at = now(), updated_at = now()
+      WHERE id = $3::uuid AND tenant_id = $4`,
+    [label.trackingNumber, label.provider, orderId, tenant],
+  );
+  await pgExec(
+    `INSERT INTO public.commerce_inventory_events
+       (id, tenant_id, sku_id, event_type, source_type, payload, created_at)
+     VALUES (gen_random_uuid(), $1, $2::uuid, 'shipping_label_purchased',
+             'order', $3::jsonb, now())`,
+    [tenant, skuId, JSON.stringify({ orderId, trackingNumber: label.trackingNumber, provider: label.provider, rateCents: label.rateCents, testMode: label.testMode })],
+  );
+  await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { trackingNumber: label.trackingNumber, provider: label.provider }, actorUserId: actorId, ipAddress: ip });
+  return {
+    ok: true, status: 200,
+    body: {
+      ok: true, orderId,
+      label: {
+        labelUrl: label.labelUrl,
+        trackingNumber: label.trackingNumber,
+        trackingUrl: label.trackingUrl || "",
+        provider: label.provider,
+        service: label.service,
+        rateCents: label.rateCents,
+        testMode: label.testMode || false,
+        simulated: label.simulated || false,
+        labelProvider,
+      },
+    },
+  };
+}
+
 export async function POST(req: NextRequest) {
+  const tenant = resolveTenantId(req);
   const gate = await requireModuleApi("products_services", "write");
   if (gate) return gate;
 
@@ -101,7 +278,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, $6,
                    'manual', $7, $8, '{}'::jsonb, $9::uuid, now(), now())
            RETURNING id`,
-          [TENANT_ID(), movementType, skuId, warehouseId, quantity, unitCost, reference, reason, actorId],
+          [tenant, movementType, skuId, warehouseId, quantity, unitCost, reference, reason, actorId],
         );
         const movementId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "erp", tableName: "erp_inventory_movements", recordId: movementId, afterData: { movementType, skuId, quantity, unitCost, reason }, actorUserId: actorId, ipAddress: ip });
@@ -138,7 +315,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, 'sent', CURRENT_DATE,
                   $5, $6, $7, $8, $9, $10, $11, $12::uuid, now(), now())
            RETURNING id`,
-          [TENANT_ID(), poNumber, vendorId, warehouseId, expectedDate, currency, subtotal, taxTotal, shippingTotal, total, notes, actorId],
+          [tenant, poNumber, vendorId, warehouseId, expectedDate, currency, subtotal, taxTotal, shippingTotal, total, notes, actorId],
         );
         const poId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { poNumber, vendorId, total }, actorUserId: actorId, ipAddress: ip });
@@ -153,7 +330,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.erp_purchase_orders
               SET status = 'received', updated_at = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [poId, TENANT_ID()],
+          [poId, tenant],
         );
         // Also insert a purchase-receipt inventory movement for each line item
         // if the caller provides them.
@@ -170,7 +347,7 @@ export async function POST(req: NextRequest) {
                 reference, reason, metadata, performed_by, occurred_at, created_at)
              VALUES (gen_random_uuid(), $1, 'purchase_receipt', $2::uuid, $3, $4,
                      'purchase_order', $5, 'PO receipt', '{}'::jsonb, $6::uuid, now(), now())`,
-            [TENANT_ID(), skuId, qty, cost, poId, actorId],
+            [tenant, skuId, qty, cost, poId, actorId],
           );
           movementCount++;
         }
@@ -185,7 +362,7 @@ export async function POST(req: NextRequest) {
         const updated = await pgExec(
           `UPDATE public.erp_purchase_orders SET status = $1, updated_at = now()
             WHERE id = $2::uuid AND tenant_id = $3`,
-          [status, poId, TENANT_ID()],
+          [status, poId, tenant],
         );
         await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { status, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, poId, status, updated });
@@ -228,7 +405,7 @@ export async function POST(req: NextRequest) {
              VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, 'sent', CURRENT_DATE,
                     $5, $6, $7, $8, $9, $10, $11, $12::uuid, now(), now())
              RETURNING id`,
-            [TENANT_ID(), poNumber, vendorId, warehouseId, expectedDate, currency, subtotal, taxTotal, shippingTotal, total, notes, actorId],
+            [tenant, poNumber, vendorId, warehouseId, expectedDate, currency, subtotal, taxTotal, shippingTotal, total, notes, actorId],
           );
           const poId = poRows[0]?.id ?? null;
           await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { poNumber, vendorId, total }, actorUserId: actorId, ipAddress: ip });
@@ -248,7 +425,7 @@ export async function POST(req: NextRequest) {
              (id, tenant_id, customer_email, customer_id, email, subtotal, total_amount,
               status, payment_status, fulfillment_status, fulfillment_method, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $3, $5, $6, $7, $8, $9, $10, now(), now())`,
-          [orderId, TENANT_ID(), customerEmail, customerId, subtotal, totalAmount, status, paymentStatus, fulfillmentStatus, fulfillmentMethod],
+          [orderId, tenant, customerEmail, customerId, subtotal, totalAmount, status, paymentStatus, fulfillmentStatus, fulfillmentMethod],
         );
         await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { orderId, customerEmail, totalAmount, status }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, orderId, customerEmail, totalAmount, status });
@@ -265,7 +442,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.commerce_orders
               SET fulfillment_status = $1, updated_at = now()
             WHERE id = $2 AND tenant_id = $3`,
-          [status, orderId, TENANT_ID()],
+          [status, orderId, tenant],
         );
         // Also log a fulfillment event. Schema: commerce_fulfillment_events
         // (id, tenant_id, fulfillment_id, order_id uuid, event_type NOT NULL,
@@ -278,7 +455,7 @@ export async function POST(req: NextRequest) {
           `INSERT INTO public.commerce_fulfillment_events
              (id, tenant_id, order_id, event_type, new_status, payload, created_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::jsonb, now())`,
-          [TENANT_ID(), orderIdUuid, `fulfillment_${status}`, status, JSON.stringify({ orderId, status, at: new Date().toISOString() })],
+          [tenant, orderIdUuid, `fulfillment_${status}`, status, JSON.stringify({ orderId, status, at: new Date().toISOString() })],
         );
         await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: isUuid(orderId) ? orderId : null, afterData: { fulfillmentStatus: status, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, orderId, fulfillmentStatus: status, updated });
@@ -296,7 +473,7 @@ export async function POST(req: NextRequest) {
           `SELECT id FROM public.commerce_payment_methods
             WHERE tenant_id = $1 AND active = true AND method_type = $2
             ORDER BY (code = 'manual_cash') DESC, id LIMIT 1`,
-          [TENANT_ID(), method],
+          [tenant, method],
         );
         const methodId = methodRows[0]?.id ?? null;
         if (!methodId) {
@@ -307,13 +484,13 @@ export async function POST(req: NextRequest) {
           `UPDATE public.commerce_orders
               SET status = 'paid', payment_status = 'paid', updated_at = now()
             WHERE id = $1 AND tenant_id = $2`,
-          [orderId, TENANT_ID()],
+          [orderId, tenant],
         );
         await pgExec(
           `INSERT INTO public.commerce_payments
              (id, tenant_id, payment_number, payment_method_id, amount, currency, status, created_at)
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4, 'USD', 'succeeded', now())`,
-          [TENANT_ID(), payNum, methodId, amount],
+          [tenant, payNum, methodId, amount],
         );
         await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { amount, method, payNum }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, orderId, amount, paymentNumber: payNum, method, status: "paid" });
@@ -326,20 +503,42 @@ export async function POST(req: NextRequest) {
       case "shipping_label":
       case "label": {
         // fulfill_shipping_label → shipping_label (legacy alias label)
-        // commerce_inventory_events schema: id, tenant_id, sku_id, warehouse_id,
-        // location_id, movement_id, event_type (text NOT NULL), quantity,
-        // source_type, source_id (uuid), payload (jsonb NOT NULL), created_at
         const orderId = payload.order_id ? String(payload.order_id) : null;
-        const skuId = payload.sku_id ? String(payload.sku_id) : null;
-        await pgExec(
-          `INSERT INTO public.commerce_inventory_events
-             (id, tenant_id, sku_id, event_type, source_type, payload, created_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, 'shipping_label_requested',
-                   'order', $3::jsonb, now())`,
-          [TENANT_ID(), skuId, JSON.stringify({ orderId, requestedAt: new Date().toISOString() })],
-        );
-        await auditAction({ action, domain: "commerce", tableName: "commerce_inventory_events", recordId: null, afterData: { orderId, skuId }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, orderId, message: "Shipping label request logged — use /api/admin/shipping to purchase label" });
+        if (!orderId) return NextResponse.json({ error: "order_id required" }, { status: 400 });
+        const result = await purchaseShippingLabel({ orderId, payload, action, actorId, ip, tenant });
+        return NextResponse.json(result.body, { status: result.status });
+      }
+
+      case "shipping_rates":
+      case "rates": {
+        // Label Station: return REAL carrier rates for an order's destination.
+        // Honest 503 when Shippo is not configured — never mock rates.
+        const orderId = payload.order_id ? String(payload.order_id) : null;
+        const weightLb = Number(payload.weight_lb) || 2;
+        const toZip = payload.to_zip ? String(payload.to_zip) : null;
+        let zip = toZip;
+        if (!zip && orderId) {
+          const rows = await pgQuery<{ shipping_address: string | null }>(
+            `SELECT shipping_address::text FROM public.commerce_orders WHERE id = $1::uuid AND tenant_id = $2`,
+            [orderId, tenant]
+          );
+          try {
+            const a = JSON.parse(rows[0]?.shipping_address || "{}");
+            zip = a.zip || a.postal_code || null;
+          } catch { /* fall through */ }
+        }
+        if (!zip) return NextResponse.json({ ok: false, error: "no_destination_zip", message: "No destination ZIP — cannot rate." }, { status: 400 });
+        try {
+          const { shippoRates } = await import("@/lib/shippo");
+          const rates = await shippoRates({ toZip: zip, weightLb });
+          return NextResponse.json({ ok: true, rates });
+        } catch (e: any) {
+          const msg = String(e?.message || "");
+          if (msg === "shippo_not_configured") {
+            return NextResponse.json({ ok: false, error: "shippo_not_configured", message: "Shipping is not configured — set a Shippo API key in Admin → Settings → Shipping." }, { status: 503 });
+          }
+          return NextResponse.json({ ok: false, error: msg || "rates failed" }, { status: 502 });
+        }
       }
 
       case "resend_alert":
@@ -359,13 +558,13 @@ export async function POST(req: NextRequest) {
           `INSERT INTO public.activity_log
              (entity, "entityId", action, summary, actor, "createdAt", tenant_id)
            VALUES ('order', $1, 'alert_resent', $2, 'system', now(), $3)`,
-          [orderId, `Resent alert for order ${orderId}`, TENANT_ID()],
+          [orderId, `Resent alert for order ${orderId}`, tenant],
         );
         if (customerId) {
           await pgExec(
             `INSERT INTO public.crm_notes (id, tenant_id, customer_id, note_type, body, is_pinned)
              VALUES (gen_random_uuid(), $1, $2::uuid, 'system', $3, false)`,
-            [TENANT_ID(), customerId, `Alert resent for order ${orderId}`],
+            [tenant, customerId, `Alert resent for order ${orderId}`],
           );
         }
         await auditAction({ action, domain: "crm", tableName: "activity_log", recordId: null, afterData: { orderId, customerId }, actorUserId: actorId, ipAddress: ip });
@@ -408,7 +607,7 @@ export async function POST(req: NextRequest) {
                 status, valid_from, valid_to)
              VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4::uuid, $5, 0, 'active', $6, $7)
              RETURNING id`,
-            [TENANT_ID(), c.promotion_id || null, c.code, c.customer_id || null, c.usage_limit || null, c.valid_from || null, c.valid_to || null],
+            [tenant, c.promotion_id || null, c.code, c.customer_id || null, c.usage_limit || null, c.valid_from || null, c.valid_to || null],
           );
           results.push({ code: c.code, couponId: rows[0]?.id ?? null });
         }
@@ -454,7 +653,7 @@ export async function POST(req: NextRequest) {
                 maximum_discount, start_at, end_at, usage_limit, usage_count, active, rules, actions)
              VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, true, '{}'::jsonb, '{}'::jsonb)
              RETURNING id`,
-            [TENANT_ID(), d.code, d.name, d.promotion_type || "fixed_amount", d.value || 0, d.minimum_subtotal || 0, d.maximum_discount || 0, d.start_at || null, d.end_at || null, d.usage_limit || null],
+            [tenant, d.code, d.name, d.promotion_type || "fixed_amount", d.value || 0, d.minimum_subtotal || 0, d.maximum_discount || 0, d.start_at || null, d.end_at || null, d.usage_limit || null],
           );
           results.push({ code: d.code, promotionId: rows[0]?.id ?? null });
         }
@@ -463,9 +662,50 @@ export async function POST(req: NextRequest) {
       }
 
       // ───────────────────────────────────────────────────────────────────
-      // RETURNS — review, track, view. Uses erp_return_authorizations
+      // RETURNS — list, review, track, view. Uses erp_return_authorizations
       // (the RMA table) + erp_return_lines for itemized breakdowns.
       // ───────────────────────────────────────────────────────────────────
+
+      case "list_returns": {
+        // List all return authorizations for the tenant, newest first.
+        const limit = Math.min(parseInt(String(payload.limit || "100")) || 100, 500);
+        const statusFilter = payload.status ? String(payload.status) : null;
+        const where = ["r.tenant_id = $1"];
+        const params: any[] = [tenant];
+        let pi = 2;
+        if (statusFilter) { where.push(`r.status::text = $${pi}`); params.push(statusFilter); pi++; }
+        const rows = await pgQuery<{
+          id: string; rma_number: string; status: string; order_id: string;
+          crm_customer_id: string | null; reason_code: string | null;
+          requested_at: string; approved_at: string | null; received_at: string | null;
+          completed_at: string | null; notes: string | null;
+          customer_name: string | null; order_number: string | null;
+        }>(
+          `SELECT r.id, r.rma_number, r.status::text, r.order_id, r.crm_customer_id,
+                  r.reason_code, r.requested_at::text, r.approved_at::text,
+                  r.received_at::text, r.completed_at::text, r.notes,
+                  (c.first_name || ' ' || c.last_name) AS customer_name,
+                  o.order_number AS order_number
+             FROM public.erp_return_authorizations r
+             LEFT JOIN public.crm_customers c ON c.id = r.crm_customer_id AND c.tenant_id = r.tenant_id
+             LEFT JOIN public.commerce_orders o ON o.id = r.order_id AND o.tenant_id = r.tenant_id
+            WHERE ${where.join(" AND ")}
+            ORDER BY r.requested_at DESC NULLS LAST LIMIT $${pi}`,
+          [...params, limit],
+        );
+        return NextResponse.json({
+          ok: true,
+          data: rows.map(r => ({
+            id: r.id, rmaNumber: r.rma_number, status: r.status,
+            orderId: r.order_id, orderNumber: r.order_number,
+            customerId: r.crm_customer_id, customerName: r.customer_name,
+            reasonCode: r.reason_code, requestedAt: r.requested_at,
+            approvedAt: r.approved_at, receivedAt: r.received_at,
+            completedAt: r.completed_at, notes: r.notes,
+          })),
+          total: rows.length,
+        });
+      }
 
       case "review_return": {
         // order_review_return → review_return
@@ -487,7 +727,7 @@ export async function POST(req: NextRequest) {
                   approved_at = CASE WHEN $1 IN ('approved_for_refund','restocked','completed') THEN now() ELSE approved_at END,
                   updated_at = now()
             WHERE id = $3::uuid AND tenant_id = $4`,
-          [newStatus, notes, rmaId, TENANT_ID()],
+          [newStatus, notes, rmaId, tenant],
         );
         await auditAction({ action, domain: "erp", tableName: "erp_return_authorizations", recordId: rmaId, afterData: { newStatus, notes, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, rmaId, newStatus, updated, message: updated ? `Return ${newStatus}` : "Return not found" });
@@ -506,7 +746,7 @@ export async function POST(req: NextRequest) {
                   requested_at::text, approved_at::text, received_at::text, completed_at::text
              FROM public.erp_return_authorizations
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [rmaId, TENANT_ID()],
+          [rmaId, tenant],
         );
         if (rows.length === 0) {
           return NextResponse.json({ ok: false, error: "Return not found" }, { status: 404 });
@@ -537,7 +777,7 @@ export async function POST(req: NextRequest) {
                   completed_at::text, notes
              FROM public.erp_return_authorizations
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [rmaId, TENANT_ID()],
+          [rmaId, tenant],
         );
         if (rmaRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Return not found" }, { status: 404 });
@@ -551,7 +791,7 @@ export async function POST(req: NextRequest) {
           `SELECT id, sku_id, quantity_requested::text, quantity_received::text, quantity_approved::text
              FROM public.erp_return_lines
             WHERE rma_id = $1::uuid AND tenant_id = $2`,
-          [rmaId, TENANT_ID()],
+          [rmaId, tenant],
         );
         const lines = lineRows.map(l => ({
           lineId: l.id, skuId: l.sku_id,
@@ -592,7 +832,7 @@ export async function POST(req: NextRequest) {
              FROM public.erp_inventory_balances
             WHERE tenant_id = $1
             ORDER BY sku_id`,
-          [TENANT_ID()],
+          [tenant],
         );
         const inventory = rows.map(r => ({
           id: r.id, skuId: r.sku_id, warehouseId: r.warehouse_id,
@@ -632,7 +872,7 @@ export async function POST(req: NextRequest) {
              FROM public.erp_inventory_movements
             WHERE tenant_id = $1
             ORDER BY occurred_at DESC LIMIT 500`,
-          [TENANT_ID()],
+          [tenant],
         );
         const movements = rows.map(r => ({
           id: r.id, movementType: r.movement_type, skuId: r.sku_id,
@@ -672,7 +912,7 @@ export async function POST(req: NextRequest) {
                   customer_email, customer_phone, fulfillment_method::text, total::text
              FROM public.erp_orders
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [orderId, TENANT_ID()],
+          [orderId, tenant],
         );
         if (erpRows.length > 0) {
           const o = erpRows[0];
@@ -684,7 +924,7 @@ export async function POST(req: NextRequest) {
                FROM public.erp_order_lines
               WHERE order_id = $1::uuid AND tenant_id = $2
               ORDER BY id`,
-            [orderId, TENANT_ID()],
+            [orderId, tenant],
           );
           const lines = lineRows.map(l => ({
             lineId: l.id, skuId: l.sku_id, description: l.description,
@@ -703,7 +943,7 @@ export async function POST(req: NextRequest) {
         const coRows = await pgQuery<{ id: string; customer_email: string | null; total_amount: string; status: string; fulfillment_status: string }>(
           `SELECT id, customer_email, total_amount::text, status, fulfillment_status
              FROM public.commerce_orders WHERE id = $1 AND tenant_id = $2`,
-          [orderId, TENANT_ID()],
+          [orderId, tenant],
         );
         if (coRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Order not found" }, { status: 404 });
@@ -730,7 +970,7 @@ export async function POST(req: NextRequest) {
                FROM public.erp_orders
               WHERE tenant_id = $1 AND id = ANY($2::uuid[])
               ORDER BY order_date DESC`,
-            [TENANT_ID(), orderIds],
+            [tenant, orderIds],
           );
           orders = rows as any[];
         } else {
@@ -740,7 +980,7 @@ export async function POST(req: NextRequest) {
                FROM public.erp_orders
               WHERE tenant_id = $1 AND status IN ('released','picking','packing','partially_shipped')
               ORDER BY order_date DESC LIMIT 50`,
-            [TENANT_ID()],
+            [tenant],
           );
           orders = rows as any[];
         }
@@ -751,7 +991,7 @@ export async function POST(req: NextRequest) {
             `SELECT id, sku_id, description, quantity::text, unit_price::text
                FROM public.erp_order_lines
               WHERE order_id = $1::uuid AND tenant_id = $2 ORDER BY id`,
-            [o.id, TENANT_ID()],
+            [o.id, tenant],
           );
           slips.push({
             orderId: o.id, orderNumber: o.order_number, status: o.status,
@@ -772,10 +1012,11 @@ export async function POST(req: NextRequest) {
       case "print_postage":
       case "print_postage_labels": {
         // fulfill_postage → postage
-        // Generate postage label data: carrier, tracking number,
-        // shipping address from commerce_orders.
+        // If the order already has a label, return it for printing.
+        // Otherwise PURCHASE a real label via the shared flow (Shippo/USPS) —
+        // never a fake.
         const orderId = String(payload.order_id || "");
-        // Try commerce_orders first (has tracking_number, carrier, shipping_address)
+        if (!orderId) return NextResponse.json({ error: "order_id required" }, { status: 400 });
         const coRows = await pgQuery<{
           id: string; tracking_number: string | null; carrier: string | null;
           shipping_address: string | null; fulfillment_method: string | null;
@@ -787,25 +1028,41 @@ export async function POST(req: NextRequest) {
                   fulfillment_status
              FROM public.commerce_orders
             WHERE id = $1 AND tenant_id = $2`,
-          [orderId, TENANT_ID()],
+          [orderId, tenant],
         );
         if (coRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Order not found" }, { status: 404 });
         }
         const o = coRows[0];
-        // Parse shipping_address if it's JSON
-        let shippingAddress: Record<string, unknown> | null = null;
-        try {
-          if (o.shipping_address) shippingAddress = JSON.parse(o.shipping_address);
-        } catch { shippingAddress = { raw: o.shipping_address }; }
-        const result = {
-          orderId: o.id, carrier: o.carrier, trackingNumber: o.tracking_number,
-          fulfillmentMethod: o.fulfillment_method, fulfillmentStatus: o.fulfillment_status,
-          customerEmail: o.customer_email, total: Number(o.total_amount),
-          shippingAddress,
-        };
-        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { carrier: o.carrier, trackingNumber: o.tracking_number }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, postageLabel: result });
+        if (o.tracking_number) {
+          // Already has a real label — return it for printing.
+          let shippingAddress: Record<string, unknown> | null = null;
+          try {
+            if (o.shipping_address) shippingAddress = JSON.parse(o.shipping_address);
+          } catch { shippingAddress = { raw: o.shipping_address }; }
+          await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { carrier: o.carrier, trackingNumber: o.tracking_number }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({
+            ok: true,
+            postageLabel: {
+              orderId: o.id, carrier: o.carrier, trackingNumber: o.tracking_number,
+              fulfillmentMethod: o.fulfillment_method, fulfillmentStatus: o.fulfillment_status,
+              customerEmail: o.customer_email, total: Number(o.total_amount),
+              shippingAddress,
+            },
+          });
+        }
+        // No label yet — buy a real one through the shared purchase flow.
+        const result = await purchaseShippingLabel({ orderId, payload, action, actorId, ip, tenant });
+        if (!result.ok) return NextResponse.json(result.body, { status: result.status });
+        const label = (result.body as any).label;
+        return NextResponse.json({
+          ok: true,
+          postageLabel: {
+            orderId, carrier: label.provider, trackingNumber: label.trackingNumber,
+            labelUrl: label.labelUrl, service: label.service,
+            testMode: label.testMode, simulated: label.simulated,
+          },
+        });
       }
 
       case "edit_vendor": {
@@ -830,7 +1087,7 @@ export async function POST(req: NextRequest) {
                   is_active = COALESCE($7, is_active),
                   updated_at = now()
             WHERE id = $8::uuid AND tenant_id = $9`,
-          [name, email, phone, taxIdentifier, paymentTerms, currency, isActive, vendorId, TENANT_ID()],
+          [name, email, phone, taxIdentifier, paymentTerms, currency, isActive, vendorId, tenant],
         );
         await auditAction({ action, domain: "erp", tableName: "erp_vendors", recordId: vendorId, afterData: { name, email, phone, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, vendorId, updated, message: updated ? "Vendor updated" : "Vendor not found" });

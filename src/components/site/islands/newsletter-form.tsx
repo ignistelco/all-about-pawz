@@ -10,10 +10,10 @@ export function NewsletterForm() {
         const email = (form.elements.namedItem("email") as HTMLInputElement).value
         if (!email) return
         try {
-          await fetch("/api/cms/newsletter", {
+          await fetch("/api/newsletter/subscribe", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email }),
+            body: JSON.stringify({ email, source: "footer" }),
           })
           form.reset()
         } catch { /* ignore */ }

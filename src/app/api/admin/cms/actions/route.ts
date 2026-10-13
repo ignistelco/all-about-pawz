@@ -12,9 +12,9 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
-import { TENANT_ID } from "@/lib/crm/enterprise";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 
 export const runtime = "nodejs";
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
             [r.amount !== undefined ? r.amount : null, r.percent !== undefined ? r.percent : null,
              r.auto_apply !== undefined ? r.auto_apply : null,
              r.is_active !== undefined ? r.is_active : null,
-             r.surcharge_id, TENANT_ID()],
+             r.surcharge_id, resolveTenantId(req)],
           );
         }
         await auditAction({ action, domain: "crm", tableName: "crm_surcharges", recordId: null, afterData: { rulesUpdated: updated, totalRules: rules.length }, actorUserId: actorId, ipAddress: ip });
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
                   featured_image_url = COALESCE($5, featured_image_url),
                   updated_at = now()
             WHERE id = $6::uuid AND tenant_id = $7`,
-          [title, body, blocks, excerpt, featuredImageUrl, pageId, TENANT_ID()],
+          [title, body, blocks, excerpt, featuredImageUrl, pageId, resolveTenantId(req)],
         );
         if (!updated) {
           return NextResponse.json({ ok: false, error: "Page not found" }, { status: 404 });
@@ -120,7 +120,7 @@ export async function POST(req: NextRequest) {
                   $6, $7::uuid, now(), now()
              FROM public.cms_page_revisions WHERE page_id = $2::uuid
            RETURNING id, version`,
-          [TENANT_ID(), pageId, title, body, blocks, changeNote, actorId],
+          [resolveTenantId(req), pageId, title, body, blocks, changeNote, actorId],
         );
         const revisionId = revRows[0]?.id ?? null;
         const version = revRows[0]?.version ?? null;
@@ -162,7 +162,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
                    0, true, $11, $12, $13, '{}'::jsonb, now(), now())
            RETURNING id`,
-          [TENANT_ID(), name, bannerType, headline, subheadline, body, imageUrl, ctaLabel, ctaUrl, placement, startsAt, endsAt, dismissible],
+          [resolveTenantId(req), name, bannerType, headline, subheadline, body, imageUrl, ctaLabel, ctaUrl, placement, startsAt, endsAt, dismissible],
         );
         const bannerId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "cms_banners", recordId: bannerId, afterData: { name, headline, placement, bannerType }, actorUserId: actorId, ipAddress: ip });
@@ -190,7 +190,7 @@ export async function POST(req: NextRequest) {
         // Resolve gallery_id from slug if needed; create if missing
         let resolvedGalleryId = galleryId;
         if (!resolvedGalleryId && gallerySlug) {
-          const gRows = await pgQuery<{ id: string }>(`SELECT id FROM public.cms_galleries WHERE slug = $1 AND tenant_id = $2`, [gallerySlug, TENANT_ID()]);
+          const gRows = await pgQuery<{ id: string }>(`SELECT id FROM public.cms_galleries WHERE slug = $1 AND tenant_id = $2`, [gallerySlug, resolveTenantId(req)]);
           resolvedGalleryId = gRows[0]?.id ?? null;
           if (!resolvedGalleryId) {
             // Auto-create the gallery
@@ -199,7 +199,7 @@ export async function POST(req: NextRequest) {
                  (id, tenant_id, name, slug, gallery_type, is_published, sort_order, metadata, created_at, updated_at)
                VALUES (gen_random_uuid(), $1, $2, $3, 'before_after', true, 0, '{}'::jsonb, now(), now())
                RETURNING id`,
-              [TENANT_ID(), gallerySlug.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), gallerySlug],
+              [resolveTenantId(req), gallerySlug.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), gallerySlug],
             );
             resolvedGalleryId = newGal[0]?.id ?? null;
           }
@@ -212,7 +212,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5, $6, $7::uuid,
                    $8::uuid, $9::uuid, $10, 0, true, now(), now())
            RETURNING id`,
-          [TENANT_ID(), resolvedGalleryId, imageUrl, beforeImageUrl, caption, altText, petId, staffId, serviceId, consentOnFile],
+          [resolveTenantId(req), resolvedGalleryId, imageUrl, beforeImageUrl, caption, altText, petId, staffId, serviceId, consentOnFile],
         );
         const galleryItemId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "cms_gallery_items", recordId: galleryItemId, afterData: { galleryId: resolvedGalleryId, imageUrl, caption }, actorUserId: actorId, ipAddress: ip });
@@ -251,7 +251,7 @@ export async function POST(req: NextRequest) {
                     sort_order = COALESCE($5, sort_order), opens_new_tab = $6,
                     icon = COALESCE($7, icon), is_active = $8, updated_at = now()
               WHERE id = $9::uuid AND tenant_id = $10`,
-            [label, url, pageId, parentId, sortOrder, opensNewTab, icon, isActive, navId, TENANT_ID()],
+            [label, url, pageId, parentId, sortOrder, opensNewTab, icon, isActive, navId, resolveTenantId(req)],
           );
           await auditAction({ action, domain: "crm", tableName: "cms_navigation", recordId: navId, afterData: { label, url, menuKey, updated }, actorUserId: actorId, ipAddress: ip });
           return NextResponse.json({ ok: true, navId, updated, message: "Navigation link updated" });
@@ -264,7 +264,7 @@ export async function POST(req: NextRequest) {
              VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::uuid, $6::uuid,
                      $7, $8, $9, 'public', $10, now(), now())
              RETURNING id`,
-            [TENANT_ID(), menuKey, label, url, pageId, parentId, sortOrder, opensNewTab, icon, isActive],
+            [resolveTenantId(req), menuKey, label, url, pageId, parentId, sortOrder, opensNewTab, icon, isActive],
           );
           const newNavId = rows[0]?.id ?? null;
           await auditAction({ action, domain: "crm", tableName: "cms_navigation", recordId: newNavId, afterData: { label, url, menuKey }, actorUserId: actorId, ipAddress: ip });
@@ -300,7 +300,7 @@ export async function POST(req: NextRequest) {
                          value_json = EXCLUDED.value_json, content_group = EXCLUDED.content_group,
                          updated_at = now()
            RETURNING id`,
-          [TENANT_ID(), contentKey, label, valueText, valueJson, contentGroup, locale],
+          [resolveTenantId(req), contentKey, label, valueText, valueJson, contentGroup, locale],
         );
         const contentId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: contentId, afterData: { contentKey, label, contentGroup, locale }, actorUserId: actorId, ipAddress: ip });
@@ -351,7 +351,7 @@ export async function POST(req: NextRequest) {
                            twitter_card = EXCLUDED.twitter_card,
                            updated_at = now()
              RETURNING id`,
-            [TENANT_ID(), pageId, scope, metaTitle, metaDescription, canonicalUrl, ogTitle, ogDescription, ogImageUrl, twitterCard],
+            [resolveTenantId(req), pageId, scope, metaTitle, metaDescription, canonicalUrl, ogTitle, ogDescription, ogImageUrl, twitterCard],
           );
         } else {
           // Global scope — just INSERT (no conflict target for NULL page_id)
@@ -363,7 +363,7 @@ export async function POST(req: NextRequest) {
              VALUES (gen_random_uuid(), $1, NULL, $2, $3, $4, $5, $6, $7, $8,
                      $9, now(), now())
              RETURNING id`,
-            [TENANT_ID(), scope, metaTitle, metaDescription, canonicalUrl, ogTitle, ogDescription, ogImageUrl, twitterCard],
+            [resolveTenantId(req), scope, metaTitle, metaDescription, canonicalUrl, ogTitle, ogDescription, ogImageUrl, twitterCard],
           );
         }
         const seoId = rows[0]?.id ?? null;
@@ -399,7 +399,7 @@ export async function POST(req: NextRequest) {
                          body = COALESCE(EXCLUDED.body, cms_pages.body),
                          updated_at = now()
            RETURNING id`,
-          [TENANT_ID(), slug, title, body, locale],
+          [resolveTenantId(req), slug, title, body, locale],
         );
         const pageId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "cms_pages", recordId: pageId, afterData: { slug, title, pageType: "policy" }, actorUserId: actorId, ipAddress: ip });
@@ -422,7 +422,7 @@ export async function POST(req: NextRequest) {
         const methodId = payload.method_id ? String(payload.method_id) : null;
         let resolvedMethodId = methodId;
         if (!resolvedMethodId) {
-          const mRows = await pgQuery<{ id: string }>(`SELECT id FROM public.commerce_payment_methods WHERE tenant_id = $1 AND code = $2 LIMIT 1`, [TENANT_ID(), methodCode]);
+          const mRows = await pgQuery<{ id: string }>(`SELECT id FROM public.commerce_payment_methods WHERE tenant_id = $1 AND code = $2 LIMIT 1`, [resolveTenantId(req), methodCode]);
           resolvedMethodId = mRows[0]?.id ?? null;
         }
         if (!resolvedMethodId) {
@@ -433,7 +433,7 @@ export async function POST(req: NextRequest) {
               SET active = COALESCE($1, active),
                   configuration = COALESCE($2::jsonb, configuration)
             WHERE id = $3::uuid AND tenant_id = $4`,
-          [active, configuration, resolvedMethodId, TENANT_ID()],
+          [active, configuration, resolvedMethodId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "commerce", tableName: "commerce_payment_methods", recordId: resolvedMethodId, afterData: { methodCode, active, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, methodId: resolvedMethodId, methodCode, active, updated, message: "Gateway settings updated" });
@@ -459,7 +459,7 @@ export async function POST(req: NextRequest) {
              FROM public.crm_services
             WHERE tenant_id = $1 AND is_active = true
             ORDER BY category, name`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         const services = rows.map(r => ({
           id: r.id, name: r.name, code: r.code, description: r.description,
@@ -501,7 +501,7 @@ export async function POST(req: NextRequest) {
                   image_url = COALESCE($8, image_url),
                   updated_at = now()
             WHERE id = $9::uuid AND tenant_id = $10`,
-          [name, description, defaultPrice, defaultDuration, category, bookableOnline, isActive, imageUrl, serviceId, TENANT_ID()],
+          [name, description, defaultPrice, defaultDuration, category, bookableOnline, isActive, imageUrl, serviceId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_services", recordId: serviceId, afterData: { name, defaultPrice, defaultDuration, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, serviceId, updated });
@@ -522,7 +522,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2, $3, $4, 'package', 'package',
                    $5, $6, false, 0, true, false, $7, now(), now())
            RETURNING id`,
-          [TENANT_ID(), name, code, description, defaultDuration, defaultPrice, bookableOnline],
+          [resolveTenantId(req), name, code, description, defaultDuration, defaultPrice, bookableOnline],
         );
         const packageId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_services", recordId: packageId, afterData: { name, code, defaultPrice, serviceCategory: "package" }, actorUserId: actorId, ipAddress: ip });
@@ -546,7 +546,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2, $3, $4, 'add_on', 'add_on',
                    $5, $6, false, 0, true, true, $7::uuid, $8, now(), now())
            RETURNING id`,
-          [TENANT_ID(), name, code, description, defaultDuration, defaultPrice, parentServiceId, bookableOnline],
+          [resolveTenantId(req), name, code, description, defaultDuration, defaultPrice, parentServiceId, bookableOnline],
         );
         const addOnId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_services", recordId: addOnId, afterData: { name, code, defaultPrice, isAddOn: true, parentServiceId }, actorUserId: actorId, ipAddress: ip });
@@ -569,7 +569,7 @@ export async function POST(req: NextRequest) {
                          body = COALESCE(EXCLUDED.body, cms_pages.body),
                          updated_at = now()
            RETURNING id`,
-          [TENANT_ID(), slug, title, body, locale],
+          [resolveTenantId(req), slug, title, body, locale],
         );
         const pageId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "cms_pages", recordId: pageId, afterData: { slug, title, pageType: "policy" }, actorUserId: actorId, ipAddress: ip });

@@ -1,0 +1,105 @@
+// ---------------------------------------------------------------------------
+// /api/admin/search/route.ts
+//
+// Global admin search — queries across customers, pets, appointments,
+// invoices, payments, messages, and documents.
+//
+// GET ?q=query&type=customers|pets|appointments|invoices|payments|messages|documents|all
+// Returns: { data: [...], type, total }
+//
+// Uses adminList from @/lib/admin-api — missing tables return honest empty.
+// ---------------------------------------------------------------------------
+
+import { NextRequest, NextResponse } from "next/server";
+import { adminList, resolveTenantId} from "@/lib/admin-api";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const SEARCH_CONFIG: Record<
+  string,
+  { table: string; searchCols: string[]; order: string }
+> = {
+  customers: {
+    table: "crm_customers",
+    searchCols: ["first_name", "last_name", "email", "phone"],
+    order: "created_at.desc",
+  },
+  pets: {
+    table: "crm_pets",
+    searchCols: ["name", "breed"],
+    order: "created_at.desc",
+  },
+  appointments: {
+    table: "crm_appointments",
+    searchCols: ["customer_name", "pet_name", "service_name", "notes"],
+    order: "start_at.desc",
+  },
+  invoices: {
+    table: "acct_ar_invoices",
+    searchCols: ["invoice_number", "customer_name", "customer_email"],
+    order: "created_at.desc",
+  },
+  payments: {
+    table: "acct_ar_receipts",
+    searchCols: ["customer_name", "customer_email", "reference_number"],
+    order: "created_at.desc",
+  },
+  messages: {
+    table: "crm_messages",
+    searchCols: ["subject", "body", "from_name", "to_name"],
+    order: "created_at.desc",
+  },
+  documents: {
+    table: "crm_documents",
+    searchCols: ["title", "file_name", "description"],
+    order: "created_at.desc",
+  },
+};
+
+export async function GET(req: NextRequest) {
+  const { searchParams } = new URL(req.url);
+  const q = (searchParams.get("q") || "").trim();
+  const type = (searchParams.get("type") || "all").toLowerCase();
+  const limit = Math.min(parseInt(searchParams.get("limit") || "10", 10) || 10, 50);
+
+  if (!q) {
+    return NextResponse.json({ data: [], type, total: 0 });
+  }
+
+  // Single type search
+  if (type !== "all" && SEARCH_CONFIG[type]) {
+    const cfg = SEARCH_CONFIG[type];
+    const res = await adminList(cfg.table, { tenantId: resolveTenantId(req), 
+      search: q,
+      searchCols: cfg.searchCols,
+      limit,
+      order: cfg.order,
+    });
+    const j = await res.json();
+    return NextResponse.json({ ...j, type });
+  }
+
+  // All types — fan out in parallel
+  const types = Object.keys(SEARCH_CONFIG);
+  const results = await Promise.all(
+    types.map(async (t) => {
+      const cfg = SEARCH_CONFIG[t];
+      try {
+        const res = await adminList(cfg.table, { tenantId: resolveTenantId(req), 
+          search: q,
+          searchCols: cfg.searchCols,
+          limit: 5,
+          order: cfg.order,
+        });
+        const j = await res.json();
+        return { type: t, data: j.data || [], total: j.total || 0 };
+      } catch {
+        return { type: t, data: [], total: 0 };
+      }
+    }),
+  );
+
+  const total = results.reduce((sum, r) => sum + r.total, 0);
+  return NextResponse.json({ results, type: "all", total });
+}

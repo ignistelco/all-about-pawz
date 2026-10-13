@@ -25,8 +25,13 @@
 //   USPS_MASTER_MAILER_ID (MID)             — required for labels
 //   USPS_LABEL_MAILER_ID                    — required for labels
 //   USPS_EPS_PAYMENT_ACCOUNT_NUMBER         — required for label postage payment
+//
+// NOTE: credentials can now be managed in Admin → Settings → Shipping (stored in
+// the app_settings table); env vars remain as fallback. Both are read via
+// lib/shipping/settings.ts.
 // ---------------------------------------------------------------------------
 
+import { getShippingSettings } from "./settings"
 const PROD_BASE = "https://apis.usps.com"
 // Always use production — the USPS_CONSUMER_KEY/SECRET in .env are real
 // production credentials (the tem/testing endpoint uses a separate token
@@ -37,8 +42,10 @@ const BASE = PROD_BASE
 let _token: { value: string; expiresAt: number; scope?: string } | null = null
 
 export async function getUspsAccessToken(scope = "tracking"): Promise<string | null> {
-  const key = process.env.USPS_CONSUMER_KEY
-  const secret = process.env.USPS_CONSUMER_SECRET
+  // Admin-configured credentials (app_settings) first, env fallback.
+  const s = await getShippingSettings()
+  const key = s.uspsConsumerKey
+  const secret = s.uspsConsumerSecret
   if (!key || !secret) return null
 
   // Cache key includes the scope so different scopes get different tokens.
@@ -315,8 +322,8 @@ export async function createShippingLabel(params: {
     length: 6,
     width: 4,
     height: 2,
-    mailerId: process.env.USPS_LABEL_MAILER_ID || process.env.USPS_MASTER_MAILER_ID,
-    customerRegistrationId: process.env.USPS_CUSTOMER_REGISTRATION_ID,
+    mailerId: (await getShippingSettings()).uspsMailerId || undefined,
+    customerRegistrationId: (await getShippingSettings()).uspsCrid || undefined,
   }
 
   const idempotencyKey = crypto.randomUUID()
@@ -401,8 +408,10 @@ export async function validateAddress(params: {
 let _paymentToken: { value: string; expiresAt: number } | null = null
 
 async function getPaymentAuthorizationToken(): Promise<string | null> {
-  const acct = process.env.USPS_EPS_PAYMENT_ACCOUNT_NUMBER
-  const crid = process.env.USPS_CUSTOMER_REGISTRATION_ID
+  // Admin-configured EPS account/CRID (app_settings) first, env fallback.
+  const s = await getShippingSettings()
+  const acct = s.uspsEpsAccount
+  const crid = s.uspsCrid
   if (!acct || !crid) return null
 
   if (_paymentToken && _paymentToken.expiresAt > Date.now() + 60_000) {

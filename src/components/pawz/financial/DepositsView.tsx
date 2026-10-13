@@ -4,6 +4,14 @@ import React, { useState, useEffect } from 'react';
 import { DawgNavSection } from '@/lib/types';
 import { PageHeader, PageTabs, KpiTiles, FilterSelect } from '../_shared/PageHeader';
 import { cn } from '@/lib/utils';
+import {
+  useCollectDeposit,
+  useApplyDepositToInvoice,
+  useReleaseDeposit,
+  useRefundDeposit,
+  useForfeitDeposit,
+  useTransferDeposit,
+} from '@/hooks/admin/useActions';
 
 interface DepositsViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
@@ -83,24 +91,47 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
     return true;
   });
 
-  const handleActionChange = (id: string, action: string) => {
-    if (!action || action.includes('ACTION')) return;
+  const collectDeposit = useCollectDeposit();
+  const applyDeposit = useApplyDepositToInvoice();
+  const releaseDeposit = useReleaseDeposit();
+  const refundDeposit = useRefundDeposit();
+  const forfeitDeposit = useForfeitDeposit();
+  const transferDeposit = useTransferDeposit();
+  const [busyDepositId, setBusyDepositId] = useState<string | null>(null);
+  const [collectAmount, setCollectAmount] = useState('50.00');
+  const [collectBusy, setCollectBusy] = useState(false);
 
-    setDepositsList(prev => prev.map(dep => {
-      if (dep.id === id) {
-        if (action === 'APPLY TO BALANCE') {
-          alert(`Applied ${dep.id} balance of $${dep.amount.toFixed(2)} to invoice!`);
-          return { ...dep, status: 'APPLIED' };
-        } else if (action === 'RELEASE / REFUND') {
-          alert(`Released / Refunded deposit ${dep.id} of $${dep.amount.toFixed(2)}.`);
-          return { ...dep, status: 'RELEASED' };
-        } else if (action === 'FORFEIT TO REVENUE') {
-          alert(`Forfeited deposit ${dep.id} of $${dep.amount.toFixed(2)} to cancellation revenue.`);
-          return { ...dep, status: 'FORFEITED' };
-        }
+  const reload = () => {
+    setLoading(true);
+    fetch('/api/admin/deposits')
+      .then((r) => (r.ok ? r.json() : { deposits: [] }))
+      .then((d) => setDepositsList(d.deposits || []))
+      .catch(() => setDepositsList([]))
+      .finally(() => setLoading(false));
+  };
+
+  const handleActionChange = async (id: string, action: string) => {
+    if (!action || action.includes('ACTION')) return;
+    setBusyDepositId(id);
+    try {
+      if (action === 'APPLY TO BALANCE') {
+        const invoiceId = window.prompt('Apply deposit to which invoice ID?');
+        if (!invoiceId) return;
+        await applyDeposit.mutateAsync({ deposit_id: id, invoice_id: invoiceId });
+      } else if (action === 'RELEASE / REFUND') {
+        await releaseDeposit.mutateAsync({ deposit_id: id });
+      } else if (action === 'FORFEIT TO REVENUE') {
+        const reason = window.prompt('Forfeit reason:', 'No-show') || 'No-show';
+        await forfeitDeposit.mutateAsync({ deposit_id: id, reason });
+      } else if (action === 'REFUND DEPOSIT') {
+        await refundDeposit.mutateAsync({ deposit_id: id });
       }
-      return dep;
-    }));
+      reload();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Deposit action failed');
+    } finally {
+      setBusyDepositId(null);
+    }
   };
 
   return (
@@ -280,8 +311,10 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                     <td className="p-3 text-center">
                       <select
                         onChange={(e) => handleActionChange(dep.id, e.target.value)}
-                        className="bg-background text-foreground border border-input hover:border-primary/40 rounded-md h-7 px-2 text-[11px] font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        disabled={busyDepositId === dep.id}
+                        className="bg-background text-foreground border border-input hover:border-primary/40 rounded-md h-7 px-2 text-[11px] font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                         aria-label={`Actions for deposit ${dep.id}`}
+                        defaultValue="Action: Select"
                       >
                         <option>Action: Select</option>
                         {dep.status === 'HELD' && (
@@ -289,6 +322,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                             <option>Apply to Balance</option>
                             <option>Release / Refund</option>
                             <option>Forfeit to Revenue</option>
+                            <option>Refund Deposit</option>
                           </>
                         )}
                         <option>Print Receipt</option>
@@ -449,7 +483,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[11px] text-muted-foreground mb-1 uppercase">DEPOSIT AMOUNT ($USD) //*</label>
-                  <input className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" defaultValue="50.00" />
+                  <input className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" value={collectAmount} onChange={(e) => setCollectAmount(e.target.value)} />
                 </div>
                 <div>
                   <label className="block text-[11px] text-muted-foreground mb-1 uppercase">APPOINTMENT TARGET //*</label>
@@ -476,13 +510,26 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                 ABORT
               </button>
               <button 
-                onClick={() => {
-                  setShowCollectModal(false);
-                  alert('SYSTEM NOTIFICATION: Escrow transaction successfully authorized and indexed.');
+                onClick={async () => {
+                  const cents = Math.round(parseFloat(collectAmount || '0') * 100);
+                  if (!cents || cents <= 0) { alert('Enter a valid deposit amount'); return; }
+                  const customerId = window.prompt('Customer ID for this deposit:');
+                  if (!customerId) return;
+                  setCollectBusy(true);
+                  try {
+                    await collectDeposit.mutateAsync({ customer_id: customerId, amount_cents: cents });
+                    setShowCollectModal(false);
+                    reload();
+                  } catch (e) {
+                    alert(e instanceof Error ? e.message : 'Collect deposit failed');
+                  } finally {
+                    setCollectBusy(false);
+                  }
                 }}
-                className="border border-border bg-primary text-primary-foreground hover:bg-muted hover:text-foreground px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-md cursor-pointer"
+                disabled={collectBusy}
+                className="border border-border bg-primary text-primary-foreground hover:bg-muted hover:text-foreground px-4 py-1.5 text-[12px] uppercase tracking-wider rounded-md cursor-pointer disabled:opacity-50"
               >
-                CONFIRM ESCROW HOLD
+                {collectBusy ? 'PROCESSING…' : 'CONFIRM ESCROW HOLD'}
               </button>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
+import { withPg, platformAudit } from "@/lib/crm/enterprise";
 
 // PATCH /api/admin/crm/pets/[id] — update a pet record.
 // Body: { name?, breed?, sex?, color?, weight?, handlingNotes?, isPrimary? }
@@ -10,7 +11,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const { id } = await ctx.params;
   let body: any; try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     const pet = await client.query(`SELECT * FROM public.crm_pets WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`, [tenant, id]);
     if (!pet.rows[0]) return NextResponse.json({ error: "Pet not found" }, { status: 404 });
     await client.query("BEGIN");

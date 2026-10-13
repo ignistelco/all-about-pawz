@@ -1,85 +1,145 @@
 'use client';
 
-import React, { useState } from 'react';
-import { 
-  RotateCcw, 
-  Search, 
-  Download, 
-  Plus, 
-  Truck, 
-  CheckCircle2, 
-  AlertTriangle, 
-  Gift, 
+import React, { useEffect, useState } from 'react';
+import {
+  RotateCcw,
+  Search,
+  Download,
+  Plus,
+  Truck,
+  CheckCircle2,
+  AlertTriangle,
+  Gift,
   CreditCard,
   Layers,
-  ArrowRight
+  ArrowRight,
+  Eye,
+  MapPin,
+  ClipboardCheck,
 } from 'lucide-react';
 import { DawgNavSection } from '@/lib/types';
+import {
+  useListReturns,
+  useReviewReturn,
+  useTrackReturn,
+  useViewReturn,
+} from '@/hooks/admin/useActions';
 
 interface ReturnsViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
 }
 
+type Rma = {
+  id: string; rmaNumber: string | null; status: string;
+  orderId: string | null; orderNumber: string | null;
+  customerId: string | null; customerName: string | null;
+  reasonCode: string | null; requestedAt: string | null;
+  approvedAt: string | null; receivedAt: string | null;
+  completedAt: string | null; notes: string | null;
+};
+
+// Real statuses from erp_return_status enum
+const ACTION_STATUSES = ['requested', 'inspection'];
+const TRANSIT_STATUSES = ['approved', 'awaiting_package', 'in_transit', 'received'];
+const DONE_STATUSES = ['approved_for_refund', 'rejected', 'restocked', 'refunded', 'exchanged', 'completed', 'cancelled'];
+
 export const ReturnsView: React.FC<ReturnsViewProps> = ({ onNavigateSection }) => {
   const [activeTab, setActiveTab] = useState<'all' | 'action' | 'transit' | 'completed'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [rmas, setRmas] = useState<Rma[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [msg, setMsg] = useState('');
 
-  const rmas = [
-    {
-      id: 'RMA-2025-042',
-      time: 'Created 2h ago',
-      orderRef: '#ORD-2025-1012',
-      customer: 'Chris Evans',
-      pet: 'Dodger (Golden Retriever)',
-      item: 'Ergonomic De-shedding Slicker Brush (Medium)',
-      condition: 'Unopened original packaging',
-      reason: 'Duplicate Gift',
-      resolution: 'Store Credit ($32.50)',
-      status: 'Awaiting Package',
-    },
-    {
-      id: 'RMA-2025-041',
-      time: 'Delivered to Salon',
-      orderRef: '#ORD-2025-0994',
-      customer: 'Amanda Garcia',
-      pet: 'Bella (French Bulldog)',
-      item: 'Blueberry Spa Facial Foam Cleanser (250ml)',
-      condition: 'Opened / Safety seal broken',
-      reason: 'Opened / Scent Disliked',
-      resolution: 'Original Card ($18.00)',
-      status: 'Pending Inspection',
-    },
-    {
-      id: 'RMA-2025-040',
-      time: 'Returned Item Received',
-      orderRef: '#ORD-2025-0988',
-      customer: 'Mike Ross',
-      pet: 'Harvey (Labrador)',
-      item: 'All-Weather Insulated Winter Vest (Size: Large)',
-      condition: 'Like New with tags attached',
-      reason: 'Wrong Size',
-      resolution: 'Direct Exchange (Size: XL)',
-      status: 'Replacement Packed',
-    },
-  ];
+  // Review / Track / View modals — tree §2.2 Return Actions
+  const [reviewRma, setReviewRma] = useState<Rma | null>(null);
+  const [reviewNotes, setReviewNotes] = useState('');
+  const [trackRma, setTrackRma] = useState<Rma | null>(null);
+  const [trackInfo, setTrackInfo] = useState<any>(null);
+  const [viewRma, setViewRma] = useState<Rma | null>(null);
+  const [viewDetail, setViewDetail] = useState<any>(null);
+
+  const listReturns = useListReturns();
+  const reviewReturn = useReviewReturn();
+  const trackReturn = useTrackReturn();
+  const viewReturn = useViewReturn();
+
+  const load = () => {
+    listReturns.mutate({ limit: 200 } as any, {
+      onSuccess: (res: any) => {
+        const rows = res?.data || [];
+        setRmas(Array.isArray(rows) ? rows : []);
+        setLoading(false);
+      },
+      onError: () => setLoading(false),
+    });
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const doReview = (decision: 'approve' | 'reject') => {
+    if (!reviewRma) return;
+    reviewReturn.mutate({ return_id: reviewRma.id, decision, notes: reviewNotes || undefined } as any, {
+      onSuccess: (res: any) => {
+        setMsg(res?.message || `Return ${decision === 'approve' ? 'approved for inspection' : 'rejected'}.`);
+        setReviewRma(null); setReviewNotes(''); load();
+      },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doTrack = (rma: Rma) => {
+    setTrackRma(rma); setTrackInfo(null);
+    trackReturn.mutate({ return_id: rma.id } as any, {
+      onSuccess: (res: any) => setTrackInfo(res?.returnTracking || null),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doView = (rma: Rma) => {
+    setViewRma(rma); setViewDetail(null);
+    viewReturn.mutate({ return_id: rma.id } as any, {
+      onSuccess: (res: any) => setViewDetail(res || null),
+      onError: (e) => setMsg(e.message),
+    });
+  };
 
   const filteredRmas = rmas.filter((rma) => {
-    if (activeTab === 'action' && rma.status !== 'Pending Inspection') return false;
-    if (activeTab === 'transit' && rma.status !== 'Awaiting Package') return false;
-    if (activeTab === 'completed' && rma.status !== 'Replacement Packed') return false;
-
+    const st = (rma.status || '').toLowerCase();
+    if (activeTab === 'action' && !ACTION_STATUSES.includes(st)) return false;
+    if (activeTab === 'transit' && !TRANSIT_STATUSES.includes(st)) return false;
+    if (activeTab === 'completed' && !DONE_STATUSES.includes(st)) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      const match =
-        rma.id.toLowerCase().includes(q) ||
-        rma.orderRef.toLowerCase().includes(q) ||
-        rma.customer.toLowerCase().includes(q) ||
-        rma.item.toLowerCase().includes(q) ||
-        rma.reason.toLowerCase().includes(q);
-      if (!match) return false;
+      const hay = [rma.rmaNumber, rma.orderNumber, rma.customerName, rma.reasonCode, rma.id].filter(Boolean).join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
     }
     return true;
   });
+
+  const countFor = (tab: string) => {
+    if (tab === 'all') return rmas.length;
+    return rmas.filter(r => {
+      const st = (r.status || '').toLowerCase();
+      if (tab === 'action') return ACTION_STATUSES.includes(st);
+      if (tab === 'transit') return TRANSIT_STATUSES.includes(st);
+      return DONE_STATUSES.includes(st);
+    }).length;
+  };
+
+  const openCount = rmas.filter(r => !DONE_STATUSES.includes((r.status || '').toLowerCase())).length;
+  const transitCount = rmas.filter(r => TRANSIT_STATUSES.includes((r.status || '').toLowerCase())).length;
+  const inspectCount = rmas.filter(r => ['requested', 'inspection'].includes((r.status || '').toLowerCase())).length;
+  const doneCount = rmas.filter(r => DONE_STATUSES.includes((r.status || '').toLowerCase())).length;
+
+  const statusBadge = (st: string) => {
+    const s = (st || '').toLowerCase();
+    const cls = DONE_STATUSES.includes(s) ? 'bg-green-100 text-green-700'
+      : ACTION_STATUSES.includes(s) ? 'bg-amber-100 text-amber-700'
+      : 'bg-muted text-foreground';
+    return <span className={`inline-block px-2 py-0.5 text-[10px] font-semibold uppercase ${cls}`}>{st || '—'}</span>;
+  };
+
+  const fmtDate = (d: string | null) => d ? new Date(d).toLocaleDateString() : '—';
 
   return (
     <div className="p-6 space-y-6 max-w-[1600px] mx-auto text-foreground bg-card min-h-full">
@@ -87,152 +147,84 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ onNavigateSection }) =
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-5">
         <div>
           <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground mb-1">
-            <span>Operations</span>
-            <span>/</span>
-            <span>OMS</span>
-            <span>/</span>
+            <span>Operations</span><span>/</span><span>OMS</span><span>/</span>
             <span className="text-foreground font-semibold">Reverse Logistics &amp; RMA</span>
           </div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">
-            Returns &amp; Exchanges (RMA)
-          </h1>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">Returns &amp; Exchanges (RMA)</h1>
           <p className="text-[13px] text-muted-foreground mt-0.5">
             Inspect incoming retail returns, issue replacements, and synchronize refunds or store credits.
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button 
-            onClick={() => alert('Viewing salon return policies...')}
-            className="h-9 px-3 border border-border bg-card hover:bg-accent/50 text-foreground font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <span>Return Policy</span>
-          </button>
-          <button 
-            onClick={() => alert('Generating return shipping label...')}
-            className="h-9 px-3 border border-border bg-card hover:bg-accent/50 text-foreground font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Truck className="w-3.5 h-3.5" />
-            <span>Generate Label</span>
-          </button>
-          <button 
-            onClick={() => alert('Opening Initiate Return form...')}
-            className="h-9 px-4 bg-black hover:bg-muted text-white font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 border border-border cursor-pointer transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>+ Initiate RMA</span>
-          </button>
-        </div>
       </div>
+      {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
 
-      {/* KPI Tiles */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        <div className="border border-border p-4 bg-card flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            <span>Open RMA Requests</span>
-            <span className="px-1 py-0.2 bg-primary text-primary-foreground text-[9px] font-semibold">ACTIVE</span>
-          </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">04</p>
-          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">Active cases</p>
+      {/* KPI Tiles — computed from real RMA data */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="border border-border p-4 bg-card">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Open RMA Requests</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2">{loading ? '…' : openCount}</p>
+          <p className="text-[10px] text-muted-foreground mt-0.5">Active cases</p>
         </div>
-
-        <div className="border border-border p-4 bg-card flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            <span>In-Transit to Salon</span>
-            <Truck className="w-3.5 h-3.5 text-foreground" />
-          </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">02</p>
-          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">USPS Returns</p>
+        <div className="border border-border p-4 bg-card">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">In-Transit to Salon</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2">{loading ? '…' : transitCount}</p>
+          <p className="text-[10px] text-muted-foreground mt-0.5">Awaiting package</p>
         </div>
-
-        <div className="border border-border p-4 bg-card flex flex-col justify-between shadow-card">
-          <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-            <span>Awaiting Inspection</span>
-            <span className="px-1 py-0.2 bg-primary text-primary-foreground text-[9px] font-semibold">ACTION</span>
-          </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">01</p>
-          <p className="text-[10px] text-foreground font-semibold tabular-nums mt-0.5">At Salon Facility</p>
+        <div className="border border-border p-4 bg-card">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Awaiting Inspection</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2">{loading ? '…' : inspectCount}</p>
+          <p className="text-[10px] text-muted-foreground mt-0.5">Needs action</p>
         </div>
-
-        <div className="border border-border p-4 bg-card flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            <span>Processed (MTD)</span>
-            <CheckCircle2 className="w-3.5 h-3.5 text-foreground" />
-          </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">14</p>
-          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">$480.00 volume</p>
-        </div>
-
-        <div className="border border-border p-4 bg-card flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            <span>Store Credit Retained</span>
-            <Gift className="w-3.5 h-3.5 text-foreground" />
-          </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">65%</p>
-          <p className="text-[10px] text-foreground font-semibold tabular-nums mt-0.5">Kept in-house</p>
-        </div>
-
-        <div className="border border-border p-4 bg-card flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            <span>Restock Rate</span>
-            <Layers className="w-3.5 h-3.5 text-foreground" />
-          </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">88%</p>
-          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">Resellable condition</p>
+        <div className="border border-border p-4 bg-card">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Completed</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2">{loading ? '…' : doneCount}</p>
+          <p className="text-[10px] text-muted-foreground mt-0.5">Resolved</p>
         </div>
       </div>
 
       {/* Main Table Container */}
       <div className="border border-border bg-card">
-        {/* Tabs */}
         <div className="flex items-center overflow-x-auto border-b border-border">
           {[
-            { id: 'all', label: 'All Returns', count: 21 },
-            { id: 'action', label: 'Action Required', count: 4 },
-            { id: 'transit', label: 'Awaiting Package', count: 2 },
-            { id: 'completed', label: 'Completed', count: 12 },
+            { id: 'all', label: 'All Returns' },
+            { id: 'action', label: 'Action Required' },
+            { id: 'transit', label: 'Awaiting Package' },
+            { id: 'completed', label: 'Completed' },
           ].map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as any)}
               className={`px-4 py-2.5 text-[13px] font-semibold uppercase tracking-wider border-r border-border whitespace-nowrap cursor-pointer transition-colors ${
-                activeTab === tab.id
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-card text-foreground hover:bg-accent/50'
+                activeTab === tab.id ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground hover:bg-accent/50'
               }`}
             >
-              {tab.label} ({tab.count})
+              {tab.label} ({countFor(tab.id)})
             </button>
           ))}
         </div>
 
-        {/* Search */}
-        <div className="p-3 bg-muted/30 border-b border-border flex items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
+        <div className="p-3 bg-muted/30 border-b border-border">
+          <div className="relative max-w-md">
             <span className="absolute left-2.5 top-2.5 text-muted-foreground pointer-events-none">
               <Search className="w-3.5 h-3.5" />
             </span>
             <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search RMA #, order #, customer, or item..."
+              type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search RMA #, order #, customer..."
               className="w-full h-8 pl-8 pr-3 text-[13px] bg-card border border-border text-foreground placeholder-gray-400 focus:outline-none"
             />
           </div>
         </div>
 
-        {/* Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[13px] text-foreground border-collapse tabular-nums">
             <thead>
               <tr className="bg-muted/30 border-b border-border font-semibold uppercase text-[11px] tracking-wider text-foreground">
-                <th className="py-2.5 px-3 border-r border-border">RMA ID</th>
-                <th className="py-2.5 px-3 border-r border-border">Order Ref</th>
-                <th className="py-2.5 px-3 border-r border-border">Customer &amp; Pet</th>
-                <th className="py-2.5 px-3 border-r border-border">Item &amp; Condition</th>
+                <th className="py-2.5 px-3 border-r border-border">RMA</th>
+                <th className="py-2.5 px-3 border-r border-border">Order</th>
+                <th className="py-2.5 px-3 border-r border-border">Customer</th>
                 <th className="py-2.5 px-3 border-r border-border">Reason</th>
-                <th className="py-2.5 px-3 border-r border-border">Resolution</th>
+                <th className="py-2.5 px-3 border-r border-border">Requested</th>
                 <th className="py-2.5 px-3 border-r border-border text-center">Status</th>
                 <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
@@ -240,82 +232,144 @@ export const ReturnsView: React.FC<ReturnsViewProps> = ({ onNavigateSection }) =
             <tbody className="divide-y divide-border">
               {filteredRmas.map((rma) => (
                 <tr key={rma.id} className="hover:bg-accent/50 transition-colors">
-                  <td className="py-3 px-3 font-semibold text-foreground border-r border-border">
-                    <p>{rma.id}</p>
-                    <p className="text-[10px] text-muted-foreground font-normal">{rma.time}</p>
+                  <td className="py-3 px-3 font-semibold border-r border-border">
+                    <p className="font-mono text-xs">{rma.rmaNumber || rma.id.slice(0, 8)}</p>
+                    <p className="text-[10px] text-muted-foreground font-normal">{fmtDate(rma.requestedAt)}</p>
                   </td>
                   <td className="py-3 px-3 border-r border-border">
-                    <span className="font-semibold underline cursor-pointer">{rma.orderRef}</span>
-                  </td>
-                  <td className="py-3 px-3 border-r border-border font-sans">
-                    <p className="font-semibold text-foreground uppercase">{rma.customer}</p>
-                    <p className="text-[10px] text-muted-foreground">{rma.pet}</p>
-                  </td>
-                  <td className="py-3 px-3 border-r border-border font-sans max-w-xs">
-                    <p className="font-medium text-foreground">{rma.item}</p>
-                    <p className="text-[10px] text-muted-foreground tabular-nums">Cond: {rma.condition}</p>
+                    <span className="font-semibold">{rma.orderNumber || (rma.orderId ? `#${rma.orderId.slice(0, 8)}` : '—')}</span>
                   </td>
                   <td className="py-3 px-3 border-r border-border">
-                    <span className="px-1.5 py-0.5 border border-border bg-muted/40 text-[10px] font-semibold">
-                      {rma.reason}
-                    </span>
+                    <p className="font-semibold">{rma.customerName || '—'}</p>
                   </td>
-                  <td className="py-3 px-3 border-r border-border font-semibold text-foreground">
-                    {rma.resolution}
+                  <td className="py-3 px-3 border-r border-border">
+                    <span className="px-1.5 py-0.5 border border-border bg-muted/40 text-[10px] font-semibold">{rma.reasonCode || '—'}</span>
                   </td>
-                  <td className="py-3 px-3 border-r border-border text-center">
-                    <span className={`inline-block px-2 py-0.5 border border-border text-[10px] font-semibold uppercase ${
-                      rma.status === 'Pending Inspection'
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-card text-foreground'
-                    }`}>
-                      {rma.status}
-                    </span>
-                  </td>
+                  <td className="py-3 px-3 border-r border-border text-xs text-muted-foreground">{fmtDate(rma.requestedAt)}</td>
+                  <td className="py-3 px-3 border-r border-border text-center">{statusBadge(rma.status)}</td>
                   <td className="py-3 px-3 text-right">
-                    <button 
-                      onClick={() => alert(`Inspecting and resolving ${rma.id}`)}
-                      className="px-2.5 py-1 border border-border bg-primary text-primary-foreground hover:bg-primary/90 text-[10px] font-semibold uppercase transition-colors cursor-pointer"
-                    >
-                      Inspect
-                    </button>
+                    <div className="flex justify-end gap-1">
+                      <button onClick={() => doView(rma)} title="View details"
+                        className="p-1.5 border border-border rounded hover:bg-muted cursor-pointer"><Eye className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => doTrack(rma)} title="Track return"
+                        className="p-1.5 border border-border rounded hover:bg-muted cursor-pointer"><MapPin className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => { setReviewRma(rma); setReviewNotes(''); }} title="Review return"
+                        className="px-2.5 py-1 border border-border bg-primary text-primary-foreground hover:bg-primary/90 text-[10px] font-semibold uppercase cursor-pointer">
+                        Review
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {!loading && filteredRmas.length === 0 && (
+            <p className="p-8 text-center text-sm text-muted-foreground">
+              {rmas.length === 0 ? 'No return authorizations yet.' : 'No returns match this filter.'}
+            </p>
+          )}
+          {loading && <p className="p-8 text-center text-sm text-muted-foreground">Loading returns…</p>}
         </div>
 
-        {/* Footer */}
-        <div className="p-3 bg-muted/30 border-t border-border flex items-center justify-between text-[13px] tabular-nums">
-          <p className="text-muted-foreground text-[11px] uppercase">
-            Showing {filteredRmas.length} of {rmas.length} RMA requests
-          </p>
+        <div className="p-3 bg-muted/30 border-t border-border text-[11px] uppercase text-muted-foreground tabular-nums">
+          Showing {filteredRmas.length} of {rmas.length} RMA requests
         </div>
       </div>
 
-      {/* 3-Step Workflow Banner */}
-      <div className="border border-border bg-card p-5 space-y-3">
-        <div className="flex items-center justify-between border-b border-border pb-2">
-          <h3 className="font-display font-semibold tracking-tight text-[13px] text-foreground">3-Step Return Resolution Workflow</h3>
-          <span className="text-[10px] tabular-nums text-foreground font-semibold">OMS AUTO-SYNC ACTIVE</span>
+      {/* Review modal — tree §2.2 Review */}
+      {reviewRma && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setReviewRma(null)}>
+          <div className="bg-card border border-border rounded-lg p-6 w-full max-w-md" onClick={e => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold mb-1">Review Return</h3>
+            <p className="text-sm text-muted-foreground mb-4 font-mono">{reviewRma.rmaNumber || reviewRma.id.slice(0, 8)} — {reviewRma.status}</p>
+            <label className="text-xs font-semibold uppercase tracking-wider">Notes</label>
+            <textarea value={reviewNotes} onChange={e => setReviewNotes(e.target.value)} rows={3}
+              placeholder="Inspection notes…" className="w-full mt-1 mb-4 border border-border rounded p-2 text-sm bg-background" />
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setReviewRma(null)} className="px-4 py-2 text-sm border border-border rounded hover:bg-muted">Cancel</button>
+              <button onClick={() => doReview('reject')} disabled={reviewReturn.isPending}
+                className="px-4 py-2 text-sm border border-red-300 text-red-600 rounded hover:bg-red-50 disabled:opacity-50">Reject</button>
+              <button onClick={() => doReview('approve')} disabled={reviewReturn.isPending}
+                className="px-4 py-2 text-sm bg-black text-white rounded hover:bg-muted disabled:opacity-50">Approve</button>
+            </div>
+          </div>
         </div>
+      )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[13px] tabular-nums">
-          <div className="p-3 border border-border bg-muted/30 space-y-1">
-            <p className="font-semibold uppercase text-[11px] text-foreground">01. Condition &amp; Seal Verification</p>
-            <p className="text-[11px] text-muted-foreground font-sans">Inspect hygienic packaging, hair-free status on brushes, and seal integrity.</p>
-          </div>
-          <div className="p-3 border border-border bg-muted/30 space-y-1">
-            <p className="font-semibold uppercase text-[11px] text-foreground">02. Automated Inventory Restock</p>
-            <p className="text-[11px] text-muted-foreground font-sans">One-click reintegration updates stock levels across POS and E-Commerce catalog.</p>
-          </div>
-          <div className="p-3 border border-border bg-muted/30 space-y-1">
-            <p className="font-semibold uppercase text-[11px] text-foreground">03. Instant Credit or Card Refund</p>
-            <p className="text-[11px] text-muted-foreground font-sans">Generate digital store credit voucher or dispatch automated refund payload.</p>
+      {/* Track modal — tree §2.2 Track */}
+      {trackRma && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => { setTrackRma(null); setTrackInfo(null); }}>
+          <div className="bg-card border border-border rounded-lg p-6 w-full max-w-md" onClick={e => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold mb-4">Track Return</h3>
+            {!trackInfo ? <p className="text-sm text-muted-foreground">Loading…</p> : (
+              <ol className="space-y-3 text-sm">
+                {[
+                  ['Requested', trackInfo.requestedAt],
+                  ['Approved', trackInfo.approvedAt],
+                  ['Received', trackInfo.receivedAt],
+                  ['Completed', trackInfo.completedAt],
+                ].map(([label, d]) => (
+                  <li key={label as string} className="flex items-center gap-3">
+                    <span className={`size-3 rounded-full ${d ? 'bg-green-500' : 'bg-muted'}`} />
+                    <span className="font-medium w-24">{label}</span>
+                    <span className="text-muted-foreground">{d ? new Date(d as string).toLocaleString() : '—'}</span>
+                  </li>
+                ))}
+                <li className="pt-2 border-t border-border">
+                  <span className="text-xs uppercase tracking-wider text-muted-foreground">Current status: </span>
+                  <span className="font-semibold">{trackInfo.status}</span>
+                </li>
+              </ol>
+            )}
+            <div className="flex justify-end mt-4">
+              <button onClick={() => { setTrackRma(null); setTrackInfo(null); }} className="px-4 py-2 text-sm border border-border rounded hover:bg-muted">Close</button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
+
+      {/* View modal — tree §2.2 View */}
+      {viewRma && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => { setViewRma(null); setViewDetail(null); }}>
+          <div className="bg-card border border-border rounded-lg p-6 w-full max-w-lg max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold mb-4">Return Details</h3>
+            {!viewDetail ? <p className="text-sm text-muted-foreground">Loading…</p> : (
+              <div className="space-y-3 text-sm">
+                <div className="grid grid-cols-2 gap-2">
+                  <div><p className="text-xs uppercase text-muted-foreground">RMA</p><p className="font-mono">{viewDetail?.returnDetail?.rmaNumber || viewRma.rmaNumber}</p></div>
+                  <div><p className="text-xs uppercase text-muted-foreground">Status</p><p className="font-semibold">{viewDetail?.returnDetail?.status || viewRma.status}</p></div>
+                  <div><p className="text-xs uppercase text-muted-foreground">Reason</p><p>{viewDetail?.returnDetail?.reasonCode || viewRma.reasonCode || '—'}</p></div>
+                  <div><p className="text-xs uppercase text-muted-foreground">Customer</p><p>{viewDetail?.returnDetail?.customerName || viewRma.customerName || '—'}</p></div>
+                </div>
+                {viewDetail?.returnDetail?.notes && (
+                  <div><p className="text-xs uppercase text-muted-foreground">Notes</p><p>{viewDetail.returnDetail.notes}</p></div>
+                )}
+                {Array.isArray(viewDetail?.lines) && viewDetail.lines.length > 0 && (
+                  <div>
+                    <p className="text-xs uppercase text-muted-foreground mb-1">Line items</p>
+                    <table className="w-full text-xs border border-border">
+                      <thead><tr className="bg-muted"><th className="p-2 text-left">SKU</th><th className="p-2 text-right">Requested</th><th className="p-2 text-right">Received</th><th className="p-2 text-right">Approved</th></tr></thead>
+                      <tbody>
+                        {viewDetail.lines.map((l: any) => (
+                          <tr key={l.lineId} className="border-t border-border">
+                            <td className="p-2 font-mono">{l.skuId?.slice(0, 8) || '—'}</td>
+                            <td className="p-2 text-right">{l.quantityRequested}</td>
+                            <td className="p-2 text-right">{l.quantityReceived}</td>
+                            <td className="p-2 text-right">{l.quantityApproved}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="flex justify-end mt-4">
+              <button onClick={() => { setViewRma(null); setViewDetail(null); }} className="px-4 py-2 text-sm border border-border rounded hover:bg-muted">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

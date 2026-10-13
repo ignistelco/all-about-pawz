@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
+import { withPg, platformAudit } from "@/lib/crm/enterprise";
 
 const VALID_STATUS = new Set(["current","expired","waived","missing"]);
 
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
        LEFT JOIN public.crm_documents d ON d.id = v.document_id AND d.tenant_id = v.tenant_id
        WHERE v.tenant_id = $1 AND v.pet_id = $2::uuid
        ORDER BY v.expires_on DESC NULLS LAST`,
-      [TENANT_ID(), petId],
+      [resolveTenantId(req), petId],
     );
     return NextResponse.json({ vaccinations: r.rows.map((row: any) => ({ id: String(row.id), vaccineName: row.vaccine_name ?? null, administeredOn: row.administered_on ? String(row.administered_on).slice(0,10) : null, expiresOn: row.expires_on ? String(row.expires_on).slice(0,10) : null, veterinarianName: row.veterinarian_name ?? null, status: row.status ?? "current", documentUrl: row.document_storage_path ?? null })), total: r.rows.length });
   }).then((r) => r ?? NextResponse.json({ error: "DB unavailable" }, { status: 503 })).catch((e: any) => NextResponse.json({ error: e?.message }, { status: 500 }));
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const status = String(body.status || "current").toLowerCase(); if (!VALID_STATUS.has(status)) return NextResponse.json({ error: "Invalid status" }, { status: 400 });
 
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     // Find-or-create vaccine_type by name
     let vaccineTypeId = body.vaccineTypeId || null;
     if (!vaccineTypeId && body.vaccineName) {

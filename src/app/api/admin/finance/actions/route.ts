@@ -27,9 +27,9 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
-import { TENANT_ID } from "@/lib/crm/enterprise";
 import { auditAction, getActorIdFromRequest, issueStoreCredit, logCustomerNote } from "@/lib/quick-actions/audit";
 
 export const runtime = "nodejs";
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.acct_ar_invoices
               SET status = 'paid', amount_paid = total, updated_at = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [invoiceId, TENANT_ID()],
+          [invoiceId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: invoiceId, afterData: payload, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, status: "paid" });
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
         await pgExec(
           `UPDATE public.acct_ar_invoices SET status = 'void', updated_at = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [invoiceId, TENANT_ID()],
+          [invoiceId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: invoiceId, afterData: payload, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, status: "void" });
@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.commerce_orders
               SET status = 'refunded', payment_status = 'refunded', updated_at = now()
             WHERE id = $1 AND tenant_id = $2`,
-          [orderId, TENANT_ID()],
+          [orderId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { amount, reason, ...payload }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, orderId, amount, reason, message: `Refund of $${amount} processed` });
@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
              (id, tenant_id, card_number, customer_id, initial_value, balance, currency, status,
               issued_at, recipient_email)
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4, $4, 'USD', 'active', now(), $5)`,
-          [TENANT_ID(), cardNumber, customerId, initialBalance, recipientEmail],
+          [resolveTenantId(req), cardNumber, customerId, initialBalance, recipientEmail],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardNumber, afterData: { initialBalance, customerId, recipientEmail }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, cardNumber, initialBalance });
@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.commerce_gift_cards
               SET balance = balance - $1, last_used_at = now()
             WHERE card_number = $2 AND tenant_id = $3 AND status = 'active' AND balance >= $1`,
-          [amount, cardNumber, TENANT_ID()],
+          [amount, cardNumber, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardNumber, afterData: { amount, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, cardNumber, amount, updated, message: updated ? "Redeemed" : "No matching active card with sufficient balance" });
@@ -148,7 +148,7 @@ export async function POST(req: NextRequest) {
                        (method_type = 'cash') DESC,
                        id
               LIMIT 1`,
-            [TENANT_ID()],
+            [resolveTenantId(req)],
           );
           methodId = fallback[0]?.id ?? null;
         }
@@ -160,7 +160,7 @@ export async function POST(req: NextRequest) {
           `INSERT INTO public.commerce_payments
              (id, tenant_id, payment_number, customer_id, payment_method_id, amount, currency, status, external_reference, created_at)
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, 'USD', 'succeeded', $6, now())`,
-          [TENANT_ID(), payNum, customerId, methodId, amount, reference],
+          [resolveTenantId(req), payNum, customerId, methodId, amount, reference],
         );
         await auditAction({ action, domain: "commerce", tableName: "commerce_payments", recordId: payNum, afterData: { amount, customerId, methodId, reference }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, paymentNumber: payNum, amount, methodId });
@@ -198,7 +198,7 @@ export async function POST(req: NextRequest) {
              (id, tenant_id, "number", "customerId", subtotal, "depositPaid", "balanceDue", total,
               status, "dueDate", notes, "createdAt", "updatedAt", amount_paid)
            VALUES ($1, $2, $3, $4, $5, 0, $5, $5, 'UNPAID', $6, $7, now(), now(), 0)`,
-          [invIdLegacy, TENANT_ID(), invNum, customerId, total, dueDate, notes],
+          [invIdLegacy, resolveTenantId(req), invNum, customerId, total, dueDate, notes],
         );
         // Look up the tenant's default AR account (code='1200') and business entity
         const [arAcctRows, entityRows] = await Promise.all([
@@ -206,11 +206,11 @@ export async function POST(req: NextRequest) {
             `SELECT id FROM public.acct_chart_of_accounts
               WHERE tenant_id = $1 AND code = '1200' AND is_active = true
               ORDER BY created_at LIMIT 1`,
-            [TENANT_ID()],
+            [resolveTenantId(req)],
           ),
           pgQuery<{ id: string }>(
             `SELECT id FROM public.acct_entities WHERE tenant_id = $1 AND is_active = true ORDER BY created_at LIMIT 1`,
-            [TENANT_ID()],
+            [resolveTenantId(req)],
           ),
         ]);
         const arAccountId = arAcctRows[0]?.id ?? null;
@@ -221,7 +221,7 @@ export async function POST(req: NextRequest) {
           `SELECT id FROM public.acct_customers
             WHERE tenant_id = $1 AND external_customer_id = $2
             LIMIT 1`,
-          [TENANT_ID(), customerId],
+          [resolveTenantId(req), customerId],
         );
         if (existing[0]?.id) {
           acctCustomerId = existing[0].id;
@@ -229,7 +229,7 @@ export async function POST(req: NextRequest) {
           // Pull the crm customer's name + email to seed the AR customer
           const crmCust = await pgQuery<{ first_name: string | null; last_name: string | null; email: string | null }>(
             `SELECT first_name, last_name, email FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2`,
-            [customerId, TENANT_ID()],
+            [customerId, resolveTenantId(req)],
           );
           const legalName = crmCust[0]
             ? `${crmCust[0].first_name || ""} ${crmCust[0].last_name || ""}`.trim() || "Walk-in Customer"
@@ -242,7 +242,7 @@ export async function POST(req: NextRequest) {
              VALUES (gen_random_uuid(), $1, $2, $3, $4, $5,
                      'USD', 30, $6::uuid, false, true, '{}'::jsonb, now(), now())
              RETURNING id`,
-            [TENANT_ID(), customerId, `CUST-${Date.now().toString(36).toUpperCase()}`, legalName, email, arAccountId],
+            [resolveTenantId(req), customerId, `CUST-${Date.now().toString(36).toUpperCase()}`, legalName, email, arAccountId],
           );
           acctCustomerId = newAcct[0]?.id ?? null;
         }
@@ -260,7 +260,7 @@ export async function POST(req: NextRequest) {
              VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, CURRENT_DATE, $5,
                      'USD', $6, 0, 0, $6, 0, 0, 'posted', $7, now(), now())
              RETURNING id`,
-            [TENANT_ID(), acctEntityId, acctCustomerId, invNum, dueDate, total, notes],
+            [resolveTenantId(req), acctEntityId, acctCustomerId, invNum, dueDate, total, notes],
           );
           arInvoiceId = arRows[0]?.id ?? null;
         }
@@ -288,7 +288,7 @@ export async function POST(req: NextRequest) {
              (id, tenant_id, deposit_number, customer_id, appointment_id, amount, currency,
               collected_at, method, status, deposit_type)
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, 'USD', now(), $6, 'held', 'booking')`,
-          [TENANT_ID(), depNum, customerId, appointmentId, amount, method],
+          [resolveTenantId(req), depNum, customerId, appointmentId, amount, method],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depNum, afterData: { amount, customerId, appointmentId, method }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, depositNumber: depNum, amount, status: "held" });
@@ -299,7 +299,7 @@ export async function POST(req: NextRequest) {
         const updated = await pgExec(
           `UPDATE public.commerce_deposits SET status = 'released', updated_at = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [depositId, TENANT_ID()],
+          [depositId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { status: "released" }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, depositId, updated, status: "released" });
@@ -310,7 +310,7 @@ export async function POST(req: NextRequest) {
         const updated = await pgExec(
           `UPDATE public.commerce_deposits SET status = 'forfeited', updated_at = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [depositId, TENANT_ID()],
+          [depositId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { status: "forfeited" }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, depositId, updated, status: "forfeited" });
@@ -323,7 +323,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.commerce_deposits
               SET status = 'applied', applied_invoice_id = $1::uuid, updated_at = now()
             WHERE id = $2::uuid AND tenant_id = $3`,
-          [invoiceId, depositId, TENANT_ID()],
+          [invoiceId, depositId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { invoiceId, status: "applied" }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, depositId, invoiceId, updated, status: "applied" });
@@ -334,7 +334,7 @@ export async function POST(req: NextRequest) {
         const updated = await pgExec(
           `UPDATE public.commerce_deposits SET status = 'refunded', updated_at = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [depositId, TENANT_ID()],
+          [depositId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { status: "refunded" }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, depositId, updated, status: "refunded" });
@@ -351,7 +351,7 @@ export async function POST(req: NextRequest) {
               tax_withheld, net_paid, employer_taxes, created_at)
            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'draft', 0, 0, 0, 0, now())
            RETURNING id`,
-          [TENANT_ID(), runNumber, periodStart, periodEnd, payDate],
+          [resolveTenantId(req), runNumber, periodStart, periodEnd, payDate],
         );
         const runId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "acct", tableName: "payroll_runs", recordId: runId, afterData: { runNumber, periodStart, periodEnd, payDate, status: "draft" }, actorUserId: actorId, ipAddress: ip });
@@ -375,7 +375,7 @@ export async function POST(req: NextRequest) {
                   notes = COALESCE($5, notes),
                   status = COALESCE($6, status)
             WHERE id = $7::uuid AND tenant_id = $8`,
-          [hoursRegular, hoursOvertime, hoursPto, hoursSick, notes, status, timesheetId, TENANT_ID()],
+          [hoursRegular, hoursOvertime, hoursPto, hoursSick, notes, status, timesheetId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "payroll_timesheets", recordId: timesheetId, afterData: payload, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, timesheetId, updated });
@@ -392,7 +392,7 @@ export async function POST(req: NextRequest) {
               outstanding_deposits, outstanding_payments, adjustments, difference, status, completed_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, $5, 0, 0, 0, 0, 'reconciled', now())
            RETURNING id`,
-          [TENANT_ID(), bankAccountId, periodId, asOfDate, statementBalance],
+          [resolveTenantId(req), bankAccountId, periodId, asOfDate, statementBalance],
         );
         const recId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "acct", tableName: "acct_reconciliations", recordId: recId, afterData: { bankAccountId, asOfDate, statementBalance, status: "reconciled" }, actorUserId: actorId, ipAddress: ip });
@@ -435,14 +435,14 @@ export async function POST(req: NextRequest) {
           await pgExec(
             `UPDATE public.commerce_deposits SET status = 'applied', applied_invoice_id = $1::uuid, updated_at = now()
               WHERE id = $2::uuid AND tenant_id = $3`,
-            [invoiceId, depositId, TENANT_ID()],
+            [invoiceId, depositId, resolveTenantId(req)],
           );
         }
         if (creditId) {
           await pgExec(
             `UPDATE public.commerce_store_credits SET balance = balance - $1
               WHERE id = $2::uuid AND tenant_id = $3 AND balance >= $1`,
-            [amount, creditId, TENANT_ID()],
+            [amount, creditId, resolveTenantId(req)],
           );
         }
         // Update the camelCase invoices table (depositPaid / balanceDue)
@@ -452,7 +452,7 @@ export async function POST(req: NextRequest) {
                   "balanceDue" = GREATEST(CAST(total AS NUMERIC) - (COALESCE("depositPaid", 0) + $1), 0),
                   "updatedAt" = now()
             WHERE id = $2 AND tenant_id = $3`,
-          [amount, invoiceId, TENANT_ID()],
+          [amount, invoiceId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: { depositId, creditId, amount }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, depositId, creditId, amountApplied: amount });
@@ -463,7 +463,7 @@ export async function POST(req: NextRequest) {
         const giftCardId = String(payload.gift_card_id || "");
         const rows = await pgQuery<{ balance: number; customer_id: string | null }>(
           `SELECT balance, customer_id FROM public.commerce_gift_cards WHERE id = $1::uuid AND tenant_id = $2`,
-          [giftCardId, TENANT_ID()],
+          [giftCardId, resolveTenantId(req)],
         );
         if (rows.length === 0) {
           return NextResponse.json({ ok: false, error: "Gift card not found" }, { status: 404 });
@@ -481,7 +481,7 @@ export async function POST(req: NextRequest) {
                     SELECT id FROM public.commerce_store_credits WHERE credit_number = $1
                 )
               WHERE id = $2::uuid AND tenant_id = $3`,
-            [creditNumber, giftCardId, TENANT_ID()],
+            [creditNumber, giftCardId, resolveTenantId(req)],
           );
         }
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: giftCardId, afterData: { creditNumber, balance, customerId }, actorUserId: actorId, ipAddress: ip });
@@ -510,7 +510,7 @@ export async function POST(req: NextRequest) {
             `UPDATE public.commerce_gift_cards
                 SET balance = balance - $1, last_used_at = now()
               WHERE card_number = $2 AND tenant_id = $3 AND status = 'active' AND balance >= $1`,
-            [amount, cardNumber, TENANT_ID()],
+            [amount, cardNumber, resolveTenantId(req)],
           );
           type = "gift_card";
         } else if (creditNumber) {
@@ -518,7 +518,7 @@ export async function POST(req: NextRequest) {
             `UPDATE public.commerce_store_credits
                 SET balance = balance - $1
               WHERE credit_number = $2 AND tenant_id = $3 AND status = 'active' AND balance >= $1`,
-            [amount, creditNumber, TENANT_ID()],
+            [amount, creditNumber, resolveTenantId(req)],
           );
           type = "store_credit";
         } else {
@@ -555,14 +555,14 @@ export async function POST(req: NextRequest) {
           if (paymentId) {
             updated = await pgExec(
               `UPDATE public.commerce_payments SET status = 'refunded' WHERE id = $1::uuid AND tenant_id = $2`,
-              [paymentId, TENANT_ID()],
+              [paymentId, resolveTenantId(req)],
             );
           }
           if (orderId) {
             updated = await pgExec(
               `UPDATE public.commerce_orders SET status = 'refunded', payment_status = 'refunded', updated_at = now()
                 WHERE id = $1 AND tenant_id = $2`,
-              [orderId, TENANT_ID()],
+              [orderId, resolveTenantId(req)],
             );
           }
           results.push({ paymentId, orderId, amount, updated });
@@ -582,7 +582,7 @@ export async function POST(req: NextRequest) {
               AND balance > 0
               AND (reminder_sent_at IS NULL OR reminder_sent_at < now() - ($2 || ' days')::interval)
             LIMIT 100`,
-          [TENANT_ID(), since],
+          [resolveTenantId(req), since],
         );
         for (const c of cards) {
           if (c.customer_id) {
@@ -610,7 +610,7 @@ export async function POST(req: NextRequest) {
               AND status IN ('posted', 'partially_paid', 'approved')
               AND due_date < CURRENT_DATE
             LIMIT 100`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         for (const inv of invoices) {
           if (inv.customer_id) {
@@ -634,13 +634,13 @@ export async function POST(req: NextRequest) {
         if (invoiceId) {
           updated = await pgExec(
             `UPDATE public.acct_ar_invoices SET status = 'void', updated_at = now() WHERE id = $1::uuid AND tenant_id = $2`,
-            [invoiceId, TENANT_ID()],
+            [invoiceId, resolveTenantId(req)],
           );
           entity = "invoice";
         } else if (paymentId) {
           updated = await pgExec(
             `UPDATE public.commerce_payments SET status = 'cancelled' WHERE id = $1::uuid AND tenant_id = $2`,
-            [paymentId, TENANT_ID()],
+            [paymentId, resolveTenantId(req)],
           );
           entity = "payment";
         } else {
@@ -657,7 +657,7 @@ export async function POST(req: NextRequest) {
         const dateFilter = fromDate && toDate
           ? `AND created_at >= $2::timestamptz AND created_at <= $3::timestamptz`
           : "";
-        const params: unknown[] = [TENANT_ID()];
+        const params: unknown[] = [resolveTenantId(req)];
         if (fromDate && toDate) params.push(fromDate, toDate);
         const invoices = await pgQuery<{ count: string; total: string }>(
           `SELECT COUNT(*)::text AS count, COALESCE(SUM(total), 0)::text AS total
@@ -704,7 +704,7 @@ export async function POST(req: NextRequest) {
           debit: string; credit: string; net_amount: string;
         }>(
           `SELECT * FROM public.rpc_get_profit_and_loss($1, $2::date, $3::date)`,
-          [TENANT_ID(), startDate, endDate],
+          [resolveTenantId(req), startDate, endDate],
         );
         const accounts = rows.filter(r => r.account_code !== "TOTAL").map(r => ({
           code: r.account_code, name: r.account_name, type: r.account_type,
@@ -733,7 +733,7 @@ export async function POST(req: NextRequest) {
           debit: string; credit: string; balance: string;
         }>(
           `SELECT * FROM public.rpc_get_balance_sheet($1, $2::date)`,
-          [TENANT_ID(), asOfDate],
+          [resolveTenantId(req), asOfDate],
         );
         const detail = rows.filter(r => r.section !== "TOTAL").map(r => ({
           section: r.section, code: r.account_code, name: r.account_name, type: r.account_type,
@@ -765,7 +765,7 @@ export async function POST(req: NextRequest) {
                           AND je.entry_date <= $2::date
                           AND coa.account_type = 'expense'), 0)
              AS net`,
-          [TENANT_ID(), asOfDate],
+          [resolveTenantId(req), asOfDate],
         );
         const netIncome = Number(niRows[0]?.net || 0);
         const equityWithNI = equity + netIncome;
@@ -795,7 +795,7 @@ export async function POST(req: NextRequest) {
           total_debit: string; total_credit: string; balance: string;
         }>(
           `SELECT * FROM public.rpc_get_trial_balance($1, $2::date)`,
-          [TENANT_ID(), endDate],
+          [resolveTenantId(req), endDate],
         );
         const accounts = rows.filter(r => r.account_code !== "TOTAL").map(r => ({
           code: r.account_code, name: r.account_name, type: r.account_type,
@@ -827,7 +827,7 @@ export async function POST(req: NextRequest) {
           line_description: string | null; debit: string; credit: string; running_balance: string;
         }>(
           `SELECT * FROM public.rpc_get_general_ledger($1, $2::date, $3::date)`,
-          [TENANT_ID(), startDate, endDate],
+          [resolveTenantId(req), startDate, endDate],
         );
         const lines = rows.map(r => ({
           entryNo: Number(r.entry_no), entryDate: r.entry_date, postingDate: r.posting_date,
@@ -867,7 +867,7 @@ export async function POST(req: NextRequest) {
               SET status = 'active'
             WHERE id = $1::uuid AND tenant_id = $2
               AND status IN ('expired','cancelled')`,
-          [cardId, TENANT_ID()],
+          [cardId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { newStatus: "active", updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, cardId, newStatus: "active", updated, message: updated ? "Gift card reactivated" : "No eligible (expired/cancelled) card found with that ID" });
@@ -882,7 +882,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.commerce_gift_cards
               SET status = 'expired', expires_at = COALESCE(expires_at, now())
             WHERE id = $1::uuid AND tenant_id = $2 AND status IN ('active','partially_redeemed')`,
-          [cardId, TENANT_ID()],
+          [cardId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { newStatus: "expired", updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, cardId, newStatus: "expired", updated, message: updated ? "Gift card expired" : "No active card found with that ID" });
@@ -903,7 +903,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.commerce_gift_cards
               SET customer_id = $1::uuid, holder_customer_id = $1::uuid
             WHERE id = $2::uuid AND tenant_id = $3 AND status = 'active'`,
-          [newHolderId, cardId, TENANT_ID()],
+          [newHolderId, cardId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { newHolderId, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, cardId, newHolderId, updated, message: updated ? "Gift card transferred" : "No active card found with that ID" });
@@ -931,7 +931,7 @@ export async function POST(req: NextRequest) {
                   gift_message      = COALESCE($5, gift_message),
                   expires_at        = CASE WHEN $6::text = '__CLEAR__' THEN NULL ELSE COALESCE($6::timestamptz, expires_at) END
             WHERE id = $7::uuid AND tenant_id = $8`,
-          [recipientName, recipientEmail, recipientPhone, senderName, giftMessage, expiresAt || null, cardId, TENANT_ID()],
+          [recipientName, recipientEmail, recipientPhone, senderName, giftMessage, expiresAt || null, cardId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { recipientName, recipientEmail, recipientPhone, senderName, giftMessage, expiresAt, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, cardId, updated });
@@ -955,7 +955,7 @@ export async function POST(req: NextRequest) {
                   recipient_phone, sender_name, gift_message
              FROM public.commerce_gift_cards
             WHERE id = $1::uuid AND tenant_id = $2 AND status = 'active'`,
-          [oldCardId, TENANT_ID()],
+          [oldCardId, resolveTenantId(req)],
         );
         if (oldRows.length === 0) {
           return NextResponse.json({ ok: false, error: "No active gift card found to replace" }, { status: 404 });
@@ -974,7 +974,7 @@ export async function POST(req: NextRequest) {
               sender_name, gift_message, holder_customer_id, issued_at)
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4, $4, $5, 'active', $6, $7, $8, $9, $10, $11, $3::uuid, now())
            RETURNING id`,
-          [TENANT_ID(), newCardNumber, old.customer_id, balance, old.currency, old.card_format, old.recipient_name, old.recipient_email, old.recipient_phone, old.sender_name, old.gift_message],
+          [resolveTenantId(req), newCardNumber, old.customer_id, balance, old.currency, old.card_format, old.recipient_name, old.recipient_email, old.recipient_phone, old.sender_name, old.gift_message],
         );
         const newCardId = newRows[0]?.id ?? null;
         if (!newCardId) {
@@ -985,7 +985,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.commerce_gift_cards
               SET status = 'replaced', balance = 0, replaced_by_id = $1::uuid, replaced_reason = $2
             WHERE id = $3::uuid AND tenant_id = $4`,
-          [newCardId, reason, oldCardId, TENANT_ID()],
+          [newCardId, reason, oldCardId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: oldCardId, afterData: { oldCardId, newCardId, newCardNumber, balance, reason }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, oldCardId, newCardId, newCardNumber, balance, reason, message: "Replacement card issued; old card zeroed and marked replaced" });
@@ -1001,7 +1001,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.commerce_gift_cards
               SET status = 'cancelled', balance = 0
             WHERE id = $1::uuid AND tenant_id = $2 AND status IN ('active','partially_redeemed','expired')`,
-          [cardId, TENANT_ID()],
+          [cardId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { newStatus: "cancelled", reason, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, cardId, newStatus: "cancelled", reason, updated, message: updated ? "Gift card voided" : "No eligible card found with that ID" });
@@ -1023,7 +1023,7 @@ export async function POST(req: NextRequest) {
                   recipient_email, expires_at
              FROM public.commerce_gift_cards
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [cardId, TENANT_ID()],
+          [cardId, resolveTenantId(req)],
         );
         if (cardRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Gift card not found" }, { status: 404 });
@@ -1048,7 +1048,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
            VALUES (gen_random_uuid(), $1, $2::uuid, 'email', 'outbound', 'queued', $3,
                    $4, $5, 'resend', now(), $6::jsonb, now())
            RETURNING id`,
-          [TENANT_ID(), card.customer_id, toAddress, subject, body, JSON.stringify({ source: "gift_card_receipt", action, cardId })],
+          [resolveTenantId(req), card.customer_id, toAddress, subject, body, JSON.stringify({ source: "gift_card_receipt", action, cardId })],
         );
         const messageId = msgRows[0]?.id ?? null;
         // Mark delivered_at if this is the first send (not a reissue)
@@ -1084,8 +1084,8 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const providerAccountId = payload.provider_account_id ? String(payload.provider_account_id) : null;
         // Look up entity_id + gl_account_id from defaults
         const [entityRows, glRows] = await Promise.all([
-          pgQuery<{ id: string }>(`SELECT id FROM public.acct_entities WHERE tenant_id = $1 AND is_active = true ORDER BY created_at LIMIT 1`, [TENANT_ID()]),
-          pgQuery<{ id: string }>(`SELECT id FROM public.acct_chart_of_accounts WHERE tenant_id = $1 AND code = '1010' AND is_active = true LIMIT 1`, [TENANT_ID()]),
+          pgQuery<{ id: string }>(`SELECT id FROM public.acct_entities WHERE tenant_id = $1 AND is_active = true ORDER BY created_at LIMIT 1`, [resolveTenantId(req)]),
+          pgQuery<{ id: string }>(`SELECT id FROM public.acct_chart_of_accounts WHERE tenant_id = $1 AND code = '1010' AND is_active = true LIMIT 1`, [resolveTenantId(req)]),
         ]);
         const entityId = payload.entity_id ? String(payload.entity_id) : (entityRows[0]?.id ?? null);
         const glAccountId = payload.gl_account_id ? String(payload.gl_account_id) : (glRows[0]?.id ?? null);
@@ -1104,7 +1104,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5, $6, 'USD',
                    $7::uuid, $8, $9, $10, now(), true, '{}'::jsonb)
            RETURNING id`,
-          [TENANT_ID(), entityId, name, institutionName, accountType, maskedAccountNumber, glAccountId, provider, providerConnectionId, providerAccountId],
+          [resolveTenantId(req), entityId, name, institutionName, accountType, maskedAccountNumber, glAccountId, provider, providerConnectionId, providerAccountId],
         );
         const bankAccountId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "acct", tableName: "acct_bank_accounts", recordId: bankAccountId, afterData: { name, institutionName, accountType, provider }, actorUserId: actorId, ipAddress: ip });
@@ -1121,7 +1121,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const dateFilter = startDate && endDate
           ? `AND transaction_date BETWEEN $2::date AND $3::date`
           : "";
-        const params: unknown[] = [TENANT_ID()];
+        const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
         const bankTxns = await pgQuery<{ id: string; bank_account_id: string; transaction_date: string; amount: string; description: string | null; payee: string | null }>(
           `SELECT id, bank_account_id, transaction_date::text, amount::text, description, payee
@@ -1161,7 +1161,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         // Look up the tenant's first active branch
         const branchRows = await pgQuery<{ id: string }>(
           `SELECT id FROM public.commerce_branches WHERE tenant_id = $1 LIMIT 1`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         const branchId = payload.branch_id ? String(payload.branch_id) : (branchRows[0]?.id ?? null);
         if (!branchId) {
@@ -1170,7 +1170,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         // Find or create the register
         let registerRows = await pgQuery<{ id: string }>(
           `SELECT id FROM public.commerce_registers WHERE tenant_id = $1 AND register_number = $2 LIMIT 1`,
-          [TENANT_ID(), registerNumber],
+          [resolveTenantId(req), registerNumber],
         );
         let registerId = registerRows[0]?.id ?? null;
         if (!registerId) {
@@ -1181,7 +1181,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
              VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, 'active', 'USD', true,
                      '{}'::jsonb, now(), now())
              RETURNING id`,
-            [TENANT_ID(), branchId, registerNumber, `Register ${registerNumber}`],
+            [resolveTenantId(req), branchId, registerNumber, `Register ${registerNumber}`],
           );
           registerId = newReg[0]?.id ?? null;
         }
@@ -1194,7 +1194,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
               expected_cash, opened_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, 'open', $4, $4, now())
            RETURNING id`,
-          [TENANT_ID(), registerId, staffId, openingCash],
+          [resolveTenantId(req), registerId, staffId, openingCash],
         );
         const sessionId = sessRows[0]?.id ?? null;
         await auditAction({ action, domain: "commerce", tableName: "commerce_register_sessions", recordId: sessionId, afterData: { registerId, openingCash, status: "open" }, actorUserId: actorId, ipAddress: ip });
@@ -1223,7 +1223,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
               SET status = 'closed', counted_cash = $1, variance = $1 - expected_cash,
                   closed_by = $2::uuid, closed_at = now()
             WHERE id = $3::uuid AND tenant_id = $4 AND status = 'open'`,
-          [countedCash, actorId, sessionId, TENANT_ID()],
+          [countedCash, actorId, sessionId, resolveTenantId(req)],
         );
         if (!updated) {
           return NextResponse.json({ ok: false, error: "No open register session found with that ID" }, { status: 404 });
@@ -1249,7 +1249,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
            VALUES (gen_random_uuid(), $1, $2::uuid, CURRENT_DATE, $3, $4, $5, $6, $7, $8,
                    $9, $10, $11, $12, $13, $14, $15, $16::uuid, now())
            RETURNING id`,
-          [TENANT_ID(), sessionId, txCount, grossSales, discounts, refunds, tax, netSales, cashSales, cardSales, otherSales, expectedCash, countedCash, variance, closureStatus, actorId],
+          [resolveTenantId(req), sessionId, txCount, grossSales, discounts, refunds, tax, netSales, cashSales, cardSales, otherSales, expectedCash, countedCash, variance, closureStatus, actorId],
         );
         const closureId = closureRows[0]?.id ?? null;
         await auditAction({ action, domain: "commerce", tableName: "commerce_register_closures", recordId: closureId, afterData: { sessionId, countedCash, expectedCash, variance, netSales, txCount }, actorUserId: actorId, ipAddress: ip });
@@ -1266,7 +1266,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         // Get the session's opened_at for the time range
         const sessRows = await pgQuery<{ opened_at: string; expected_cash: string; register_id: string; status: string }>(
           `SELECT opened_at::text, expected_cash::text, register_id, status FROM public.commerce_register_sessions WHERE id = $1::uuid AND tenant_id = $2`,
-          [sessionId, TENANT_ID()],
+          [sessionId, resolveTenantId(req)],
         );
         if (sessRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Register session not found" }, { status: 404 });
@@ -1279,7 +1279,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
              JOIN public.commerce_payment_methods pm ON pm.id = p.payment_method_id
             WHERE p.tenant_id = $1 AND p.status = 'succeeded' AND p.created_at >= $2::timestamptz
             GROUP BY pm.method_type ORDER BY amount DESC`,
-          [TENANT_ID(), sess.opened_at],
+          [resolveTenantId(req), sess.opened_at],
         );
         const byMethod = payRows.map(r => ({ methodType: r.method_type, transactionCount: Number(r.count), amount: Number(r.amount) }));
         const grossSales = byMethod.reduce((s, r) => s + r.amount, 0);
@@ -1314,7 +1314,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const rows = await pgQuery<{ payment_number: string; amount: string; status: string; customer_id: string | null; created_at: string }>(
           `SELECT payment_number, amount::text, status, customer_id, created_at::text
              FROM public.commerce_payments WHERE id = $1::uuid AND tenant_id = $2`,
-          [paymentId, TENANT_ID()],
+          [paymentId, resolveTenantId(req)],
         );
         if (rows.length === 0) return NextResponse.json({ ok: false, error: "Payment not found" }, { status: 404 });
         const r = rows[0];
@@ -1331,7 +1331,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
           `UPDATE public.acct_ar_invoices SET due_date = COALESCE($1::date, due_date),
               notes = COALESCE($2, notes), terms = COALESCE($3, terms), updated_at = now()
             WHERE id = $4::uuid AND tenant_id = $5`,
-          [dueDate, notes, terms, invoiceId, TENANT_ID()],
+          [dueDate, notes, terms, invoiceId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: invoiceId, afterData: { dueDate, notes, terms, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, updated });
@@ -1342,7 +1342,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const orig = await pgQuery<{ invoice_number: string; customer_id: string | null; entity_id: string | null; total: string; due_date: string | null; notes: string | null }>(
           `SELECT invoice_number, customer_id, entity_id, total::text, due_date::text, notes
              FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
-          [invoiceId, TENANT_ID()],
+          [invoiceId, resolveTenantId(req)],
         );
         if (orig.length === 0) return NextResponse.json({ ok: false, error: "Invoice not found" }, { status: 404 });
         const o = orig[0];
@@ -1350,7 +1350,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.acct_ar_invoices (id, tenant_id, entity_id, customer_id, invoice_number, invoice_date, due_date, currency, subtotal, total, amount_paid, status, notes, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, CURRENT_DATE, $5, 'USD', $6, $6, 0, 'draft', $7, now(), now()) RETURNING id`,
-          [TENANT_ID(), o.entity_id, o.customer_id, newNum, o.due_date, Number(o.total), o.notes],
+          [resolveTenantId(req), o.entity_id, o.customer_id, newNum, o.due_date, Number(o.total), o.notes],
         );
         const newId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: newId, afterData: { clonedFrom: invoiceId, newNumber: newNum }, actorUserId: actorId, ipAddress: ip });
@@ -1362,7 +1362,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const invoiceId = String(payload.invoice_id || "");
         const updated = await pgExec(
           `UPDATE public.acct_ar_invoices SET status = 'void', updated_at = now() WHERE id = $1::uuid AND tenant_id = $2`,
-          [invoiceId, TENANT_ID()],
+          [invoiceId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: invoiceId, afterData: { status: "void", updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, status: "void", updated });
@@ -1377,7 +1377,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
           `UPDATE public.commerce_deposits SET customer_id = $1::uuid, transferred_from_id = customer_id,
               transferred_to_id = $1::uuid, transferred_at = now(), transfer_reason = $2, updated_at = now()
             WHERE id = $3::uuid AND tenant_id = $4`,
-          [newCustomerId, reason, depositId, TENANT_ID()],
+          [newCustomerId, reason, depositId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { newCustomerId, reason, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, depositId, newCustomerId, updated });
@@ -1392,7 +1392,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
           `UPDATE public.commerce_deposits SET amount = COALESCE($1, amount),
               method = COALESCE($2, method), notes = COALESCE($3, notes), updated_at = now()
             WHERE id = $4::uuid AND tenant_id = $5`,
-          [amount, method, notes, depositId, TENANT_ID()],
+          [amount, method, notes, depositId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { amount, method, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, depositId, updated });
@@ -1403,7 +1403,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const rows = await pgQuery<{ deposit_number: string; amount: string; status: string; customer_id: string | null; collected_at: string; method: string | null }>(
           `SELECT deposit_number, amount::text, status, customer_id, collected_at::text, method
              FROM public.commerce_deposits WHERE id = $1::uuid AND tenant_id = $2`,
-          [depositId, TENANT_ID()],
+          [depositId, resolveTenantId(req)],
         );
         if (rows.length === 0) return NextResponse.json({ ok: false, error: "Deposit not found" }, { status: 404 });
         const r = rows[0];
@@ -1415,7 +1415,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const paymentId = String(payload.payment_id || "");
         const updated = await pgExec(
           `UPDATE public.commerce_payments SET status = 'succeeded' WHERE id = $1::uuid AND tenant_id = $2 AND status IN ('pending','processing')`,
-          [paymentId, TENANT_ID()],
+          [paymentId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "commerce", tableName: "commerce_payments", recordId: paymentId, afterData: { status: "succeeded", updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, paymentId, status: "succeeded", updated });
@@ -1426,7 +1426,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const reason = payload.reason ? String(payload.reason) : null;
         const updated = await pgExec(
           `UPDATE public.commerce_payments SET status = 'cancelled' WHERE id = $1::uuid AND tenant_id = $2`,
-          [paymentId, TENANT_ID()],
+          [paymentId, resolveTenantId(req)],
         );
         if (reason) {
           await pgExec(`UPDATE public.commerce_payments SET external_reference = COALESCE(external_reference || ' | ', '') || $1 WHERE id = $2::uuid`, [`Rejected: ${reason}`, paymentId]);
@@ -1442,7 +1442,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const updated = await pgExec(
           `UPDATE public.commerce_orders SET total_amount = COALESCE($1::text, total_amount), notes = COALESCE($2, notes), updated_at = now()
             WHERE id = $3 AND tenant_id = $4`,
-          [amount, reason, orderId, TENANT_ID()],
+          [amount, reason, orderId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { amount, reason, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, orderId, updated });
@@ -1455,10 +1455,10 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.commerce_disputes (id, tenant_id, dispute_number, payment_id, reason, status, amount, opened_at, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4, 'open', $5, now(), now(), now()) RETURNING id`,
-          [TENANT_ID(), `DIS-${Date.now().toString(36).toUpperCase()}`, paymentId, reason, amount],
+          [resolveTenantId(req), `DIS-${Date.now().toString(36).toUpperCase()}`, paymentId, reason, amount],
         );
         const disputeId = rows[0]?.id ?? null;
-        await pgExec(`UPDATE public.commerce_payments SET status = 'disputed' WHERE id = $1::uuid AND tenant_id = $2`, [paymentId, TENANT_ID()]);
+        await pgExec(`UPDATE public.commerce_payments SET status = 'disputed' WHERE id = $1::uuid AND tenant_id = $2`, [paymentId, resolveTenantId(req)]);
         await auditAction({ action, domain: "commerce", tableName: "commerce_disputes", recordId: disputeId, afterData: { paymentId, reason, amount }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, disputeId, paymentId, reason, amount, message: "Dispute opened" });
       }
@@ -1468,7 +1468,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const rows = await pgQuery<{ payment_number: string; amount: string; status: string; customer_id: string | null; created_at: string }>(
           `SELECT payment_number, amount::text, status, customer_id, created_at::text
              FROM public.commerce_payments WHERE id = $1::uuid AND tenant_id = $2`,
-          [paymentId, TENANT_ID()],
+          [paymentId, resolveTenantId(req)],
         );
         if (rows.length === 0) return NextResponse.json({ ok: false, error: "Refund not found" }, { status: 404 });
         const r = rows[0];
@@ -1479,7 +1479,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
       case "refund_notes": {
         const paymentId = String(payload.payment_id || "");
         const note = String(payload.note || "");
-        const custRows = await pgQuery<{ customer_id: string | null }>(`SELECT customer_id FROM public.commerce_payments WHERE id = $1::uuid AND tenant_id = $2`, [paymentId, TENANT_ID()]);
+        const custRows = await pgQuery<{ customer_id: string | null }>(`SELECT customer_id FROM public.commerce_payments WHERE id = $1::uuid AND tenant_id = $2`, [paymentId, resolveTenantId(req)]);
         if (custRows[0]?.customer_id) {
           await logCustomerNote({ customerId: custRows[0].customer_id, body: `Refund note for payment ${paymentId.slice(0,8)}: ${note}`, noteType: "internal" });
         }
@@ -1492,7 +1492,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const rows = await pgQuery<{ payment_number: string; amount: string; status: string; external_reference: string | null; created_at: string }>(
           `SELECT payment_number, amount::text, status, external_reference, created_at::text
              FROM public.commerce_payments WHERE id = $1::uuid AND tenant_id = $2`,
-          [paymentId, TENANT_ID()],
+          [paymentId, resolveTenantId(req)],
         );
         if (rows.length === 0) return NextResponse.json({ ok: false, error: "Payment not found" }, { status: 404 });
         const r = rows[0];
@@ -1505,7 +1505,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const rows = await pgQuery<{ balance: string; status: string; issued_at: string; expires_at: string | null }>(
           `SELECT balance::text, status, issued_at::text, expires_at::text
              FROM public.commerce_gift_cards WHERE card_number = $1 AND tenant_id = $2`,
-          [cardNumber, TENANT_ID()],
+          [cardNumber, resolveTenantId(req)],
         );
         if (rows.length === 0) return NextResponse.json({ ok: false, error: "Card not found" }, { status: 404 });
         const r = rows[0];
@@ -1517,7 +1517,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const rows = await pgQuery<{ id: string; form_type: string; year: string; quarter: string; status: string; filed_at: string | null }>(
           `SELECT id, form_type, year::text, quarter::text, status, filed_at::text
              FROM public.payroll_tax_forms WHERE tenant_id = $1 ORDER BY year DESC, quarter DESC LIMIT 50`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         const forms = rows.map(r => ({ id: r.id, formType: r.form_type, year: r.year, quarter: r.quarter, status: r.status, filedAt: r.filed_at }));
         await auditAction({ action, domain: "acct", tableName: "payroll_tax_forms", recordId: null, afterData: { count: forms.length }, actorUserId: actorId, ipAddress: ip });

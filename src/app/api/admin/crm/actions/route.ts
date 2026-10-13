@@ -25,9 +25,9 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
-import { TENANT_ID } from "@/lib/crm/enterprise";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
 
 export const runtime = "nodejs";
@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
               first_name, last_name, email, phone, country, is_active, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, 'US', true, now(), now())
            RETURNING id`,
-          [TENANT_ID(), customerType, lifecycleStage, lifecycleStatus, firstName, lastName, email, phone],
+          [resolveTenantId(req), customerType, lifecycleStage, lifecycleStatus, firstName, lastName, email, phone],
         );
         const customerId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: customerId, afterData: { firstName, lastName, email, customerType, lifecycleStage }, actorUserId: actorId, ipAddress: ip });
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest) {
                   email = COALESCE($4, email),
                   updated_at = now()
             WHERE id = $5::uuid AND tenant_id = $6`,
-          [firstName, lastName, phone, email, customerId, TENANT_ID()],
+          [firstName, lastName, phone, email, customerId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: customerId, afterData: { firstName, lastName, phone, email, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, customerId, updated });
@@ -122,14 +122,14 @@ export async function POST(req: NextRequest) {
         // then deactivate the source.
         const sourceId = String(payload.source_id || "");
         const targetId = String(payload.target_id || "");
-        await pgExec(`UPDATE public.crm_pets SET primary_customer_id = $1 WHERE primary_customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, TENANT_ID()]);
-        await pgExec(`UPDATE public.crm_appointments SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, TENANT_ID()]);
-        await pgExec(`UPDATE public.crm_notes SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, TENANT_ID()]);
-        await pgExec(`UPDATE public.crm_messages SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, TENANT_ID()]);
+        await pgExec(`UPDATE public.crm_pets SET primary_customer_id = $1 WHERE primary_customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
+        await pgExec(`UPDATE public.crm_appointments SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
+        await pgExec(`UPDATE public.crm_notes SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
+        await pgExec(`UPDATE public.crm_messages SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
         const updated = await pgExec(
           `UPDATE public.crm_customers SET is_active = false, merged_into_customer_id = $1::uuid, updated_at = now()
             WHERE id = $2::uuid AND tenant_id = $3`,
-          [targetId, sourceId, TENANT_ID()],
+          [targetId, sourceId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: sourceId, afterData: { sourceId, targetId, merged: true, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, sourceId, targetId, updated, message: "Customers merged" });
@@ -156,7 +156,7 @@ export async function POST(req: NextRequest) {
                (id, tenant_id, name, status, primary_customer_id, created_at, updated_at)
              VALUES (gen_random_uuid(), $1, $2, $3, $4::uuid, now(), now())
              RETURNING id`,
-            [TENANT_ID(), householdName, status, customerIds[0]],
+            [resolveTenantId(req), householdName, status, customerIds[0]],
           );
           householdId = rows[0]?.id ?? null;
         }
@@ -169,14 +169,14 @@ export async function POST(req: NextRequest) {
           linked += await pgExec(
             `UPDATE public.crm_customers SET household_id = $1::uuid, updated_at = now()
               WHERE id = $2::uuid AND tenant_id = $3`,
-            [householdId, cid, TENANT_ID()],
+            [householdId, cid, resolveTenantId(req)],
           );
         }
         // Also link their pets
         const petLinked = await pgExec(
           `UPDATE public.crm_pets SET household_id = $1::uuid
             WHERE primary_customer_id = ANY($2::uuid[]) AND tenant_id = $3`,
-          [householdId, customerIds, TENANT_ID()],
+          [householdId, customerIds, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_households", recordId: householdId, afterData: { householdName, householdId, customerCount: customerIds.length, linked, petLinked }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, householdId, householdName, customerCount: customerIds.length, linked, petLinked });
@@ -221,7 +221,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5, false, $6, $7, $8, $9, $10,
                    $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, now(), now())
            RETURNING id`,
-          [TENANT_ID(), customerId, name, species, breed, sex, alteredStatus, dateOfBirth, weight, weightUnit, microchip, vetName, vetPhone, medicalAlert, specialHandling, nervous, aggressive, firstVisit, senior, puppy, status],
+          [resolveTenantId(req), customerId, name, species, breed, sex, alteredStatus, dateOfBirth, weight, weightUnit, microchip, vetName, vetPhone, medicalAlert, specialHandling, nervous, aggressive, firstVisit, senior, puppy, status],
         );
         const petId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_pets", recordId: petId, afterData: { name, species, breed, customerId }, actorUserId: actorId, ipAddress: ip });
@@ -247,7 +247,7 @@ export async function POST(req: NextRequest) {
              (id, tenant_id, customer_id, pet_id, appointment_id, note_type, body, is_pinned, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, now(), now())
            RETURNING id`,
-          [TENANT_ID(), customerId, petId, appointmentId, noteType, body, isPinned],
+          [resolveTenantId(req), customerId, petId, appointmentId, noteType, body, isPinned],
         );
         const noteId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: noteId, afterData: { customerId, noteType, body: body.slice(0, 100) }, actorUserId: actorId, ipAddress: ip });
@@ -283,7 +283,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, 'outbound', 'queued', $4,
                    $5, $6, $7, $8, now(), $9::jsonb, $10::uuid, now())
            RETURNING id`,
-          [TENANT_ID(), customerId, channel, fromAddress, toAddress, subject, msgBody, provider, JSON.stringify({ source: "quick_action", action }), actorId],
+          [resolveTenantId(req), customerId, channel, fromAddress, toAddress, subject, msgBody, provider, JSON.stringify({ source: "quick_action", action }), actorId],
         );
         const messageId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_messages", recordId: messageId, afterData: { customerId, channel, subject: subject || msgBody.slice(0, 50) }, actorUserId: actorId, ipAddress: ip });
@@ -314,7 +314,7 @@ export async function POST(req: NextRequest) {
              (id, tenant_id, customer_id, pet_id, name, status, metadata, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, '{}'::jsonb, now(), now())
            RETURNING id`,
-          [TENANT_ID(), customerId, petId, name, status],
+          [resolveTenantId(req), customerId, petId, name, status],
         );
         const formId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_documents", recordId: formId, afterData: { customerId, petId, name, status }, actorUserId: actorId, ipAddress: ip });
@@ -336,7 +336,7 @@ export async function POST(req: NextRequest) {
                   metadata = CASE WHEN $3 IS NOT NULL THEN jsonb_set(COALESCE(metadata, '{}'::jsonb), '{notes}', $4::jsonb) ELSE metadata END,
                   updated_at = now()
             WHERE id = $5::uuid AND tenant_id = $6`,
-          [name, status, notes, JSON.stringify(notes), documentId, TENANT_ID()],
+          [name, status, notes, JSON.stringify(notes), documentId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_documents", recordId: documentId, afterData: { name, status, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, documentId, updated, message: updated ? "Document updated" : "Document not found" });
@@ -356,7 +356,7 @@ export async function POST(req: NextRequest) {
              FROM public.crm_documents
             WHERE tenant_id = $1 ${customerId ? "AND customer_id = $2::uuid" : ""}
             ORDER BY created_at DESC LIMIT 100`,
-          customerId ? [TENANT_ID(), customerId] : [TENANT_ID()],
+          customerId ? [resolveTenantId(req), customerId] : [resolveTenantId(req)],
         );
         const documents = rows.map(r => ({
           id: r.id, name: r.name, status: r.status,
@@ -383,7 +383,7 @@ export async function POST(req: NextRequest) {
              (id, tenant_id, campaign_id, customer_id, status, enrolled_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, 'queued', now())
            RETURNING id`,
-          [TENANT_ID(), campaignId, customerId],
+          [resolveTenantId(req), campaignId, customerId],
         );
         const memberId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_campaign_members", recordId: memberId, afterData: { campaignId, customerId }, actorUserId: actorId, ipAddress: ip });
@@ -408,7 +408,7 @@ export async function POST(req: NextRequest) {
              FROM public.crm_appointments
             WHERE tenant_id = $1 AND customer_id = $2::uuid
             ORDER BY starts_at DESC LIMIT 100`,
-          [TENANT_ID(), customerId],
+          [resolveTenantId(req), customerId],
         );
         const history = appts.map(r => ({
           appointmentId: r.id, appointmentNumber: r.appointment_number,

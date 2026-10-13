@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Plus, Pencil, ScrollText } from 'lucide-react';
+import { useEditLegalWaivers } from '@/hooks/admin/useActions';
 
 type Policy = {
   id: string;
@@ -25,6 +26,7 @@ export default function PoliciesPage() {
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const editLegalWaivers = useEditLegalWaivers();
 
   useEffect(() => {
     fetch('/api/admin/policies')
@@ -50,6 +52,14 @@ export default function PoliciesPage() {
           <p className="text-[13px] text-muted-foreground mt-1">Manage the policies published across the marketplace.</p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              const content = window.prompt('Legal & waivers content:');
+              if (content) editLegalWaivers.mutate({ content });
+            }}
+            className="px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">
+            Edit Legal & Waivers
+          </button>
           <Link href="/admin/policies/versions"
             className="px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">
             Version history

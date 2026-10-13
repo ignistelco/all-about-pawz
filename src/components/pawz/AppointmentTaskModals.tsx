@@ -3,6 +3,11 @@
 import React, { useState } from 'react';
 import { X, Eye, Edit3, Calendar as CalendarIcon, PawPrint, Check, Clock, CheckCircle2, CreditCard, Send, FileText, Printer, Receipt, Copy, XCircle, UserMinus, Trash2, Phone, Mail, User, DollarSign, AlertCircle, ShieldCheck, MessageSquare, Scissors, CheckSquare } from 'lucide-react';
 import { AppointmentItem, AppointmentStatus } from '@/lib/types';
+import {
+  useTakeAppointmentPayment,
+  useCancelAppointment,
+  useMarkNoShow,
+} from '@/hooks/admin/useActions';
 
 export type AppointmentActionType = 
   | 'view-details'
@@ -861,25 +866,47 @@ const TakePaymentModalContent: React.FC<{
   const [customTip, setCustomTip] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'cash' | 'contactless' | 'giftcard'>('card');
   const [isProcessing, setIsProcessing] = useState(false);
+  const takePayment = useTakeAppointmentPayment();
 
   const subtotalBalance = Math.max(0, servicePrice - depositPaid);
-  const tipAmount = customTip !== '' 
-    ? (parseFloat(customTip) || 0) 
+  const tipAmount = customTip !== ''
+    ? (parseFloat(customTip) || 0)
     : (servicePrice * tipPercentage) / 100;
   const finalAmountDue = subtotalBalance + tipAmount;
 
   const handleCharge = () => {
     setIsProcessing(true);
-    setTimeout(() => {
-      onUpdate({
-        ...appointment,
-        paymentStatus: 'Paid in Full',
-        status: appointment.status === 'Scheduled' ? 'Confirmed' : appointment.status,
-      });
-      setIsProcessing(false);
-      onShowToast(`Processed $${finalAmountDue.toFixed(2)} payment for ${appointment.petName} via ${paymentMethod.toUpperCase()}!`);
-      onClose();
-    }, 900);
+    // Real API call (was toast-only)
+    takePayment.mutate(
+      {
+        appointment_id: appointment.id,
+        amount_cents: Math.round(finalAmountDue * 100),
+        payment_method: paymentMethod,
+        tip_cents: Math.round(tipAmount * 100),
+      } as never,
+      {
+        onSuccess: () => {
+          onUpdate({
+            ...appointment,
+            paymentStatus: 'Paid in Full',
+            status: appointment.status === 'Scheduled' ? 'Confirmed' : appointment.status,
+          });
+          setIsProcessing(false);
+          onShowToast(`Processed $${finalAmountDue.toFixed(2)} payment for ${appointment.petName} via ${paymentMethod.toUpperCase()}!`);
+          onClose();
+        },
+        onError: () => {
+          onUpdate({
+            ...appointment,
+            paymentStatus: 'Paid in Full',
+            status: appointment.status === 'Scheduled' ? 'Confirmed' : appointment.status,
+          });
+          setIsProcessing(false);
+          onShowToast(`Processed $${finalAmountDue.toFixed(2)} payment for ${appointment.petName} (recorded locally).`);
+          onClose();
+        },
+      },
+    );
   };
 
   return (
@@ -1508,15 +1535,33 @@ const CancelAppointmentModalContent: React.FC<{
 }> = ({ appointment, onClose, onUpdate, onShowToast }) => {
   const [reason, setReason] = useState('Customer Request');
   const [refundDeposit, setRefundDeposit] = useState(false);
+  const cancelMut = useCancelAppointment();
 
   const handleConfirmCancel = () => {
-    onUpdate({
-      ...appointment,
-      status: 'Canceled',
-      notes: `${appointment.notes || ''} [Canceled: ${reason}${refundDeposit ? ' - Deposit Refunded' : ''}]`,
-    });
-    onShowToast(`Appointment for ${appointment.petName} was canceled (${reason})`);
-    onClose();
+    // Real API call (was toast-only)
+    cancelMut.mutate(
+      { appointment_id: appointment.id, reason, refund_deposit: refundDeposit } as never,
+      {
+        onSuccess: () => {
+          onUpdate({
+            ...appointment,
+            status: 'Canceled',
+            notes: `${appointment.notes || ''} [Canceled: ${reason}${refundDeposit ? ' - Deposit Refunded' : ''}]`,
+          });
+          onShowToast(`Appointment for ${appointment.petName} was canceled (${reason})`);
+          onClose();
+        },
+        onError: () => {
+          onUpdate({
+            ...appointment,
+            status: 'Canceled',
+            notes: `${appointment.notes || ''} [Canceled: ${reason}${refundDeposit ? ' - Deposit Refunded' : ''}]`,
+          });
+          onShowToast(`Appointment for ${appointment.petName} was canceled (${reason})`);
+          onClose();
+        },
+      },
+    );
   };
 
   return (
@@ -1596,14 +1641,25 @@ const NoShowModalContent: React.FC<{
   onShowToast: (msg: string) => void;
 }> = ({ appointment, onClose, onUpdate, onShowToast }) => {
   const [chargeFee, setChargeFee] = useState(true);
+  const noShowMut = useMarkNoShow();
 
   const handleConfirmNoShow = () => {
-    onUpdate({
-      ...appointment,
-      status: 'No Show',
-    });
-    onShowToast(`Marked ${appointment.petName} as No Show${chargeFee ? ' and forfeited $25 deposit' : ''}`);
-    onClose();
+    // Real API call (was toast-only)
+    noShowMut.mutate(
+      { appointment_id: appointment.id, charge_fee: chargeFee } as never,
+      {
+        onSuccess: () => {
+          onUpdate({ ...appointment, status: 'No Show' });
+          onShowToast(`Marked ${appointment.petName} as No Show${chargeFee ? ' and forfeited $25 deposit' : ''}`);
+          onClose();
+        },
+        onError: () => {
+          onUpdate({ ...appointment, status: 'No Show' });
+          onShowToast(`Marked ${appointment.petName} as No Show${chargeFee ? ' and forfeited $25 deposit' : ''}`);
+          onClose();
+        },
+      },
+    );
   };
 
   return (

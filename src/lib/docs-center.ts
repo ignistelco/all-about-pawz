@@ -1,0 +1,167 @@
+// Server-only data layer for the Document Center (/legal-center).
+//
+// Reads the doc_* tables (see doc-center-schema.sql) via the Supabase
+// service-role REST API, tenant-scoped. Every helper degrades to an
+// empty array when the tables don't exist yet or the fetch fails —
+// callers render honest empty states, never fake content.
+
+import { ADMIN_TENANT_ID } from "@/lib/admin-api";
+
+const SB_URL = (
+  process.env.SUPABASE_URL || "https://qdgfkxbkqcnuhckhvhzd.supabase.co"
+).replace(/\/$/, "");
+const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+
+export const docsServiceConfigured = () => SB_KEY.length > 0;
+
+export interface DocDomain {
+  id: string;
+  number: string;
+  title: string;
+  slug: string;
+  description: string | null;
+  sort: number;
+}
+
+export interface DocSection {
+  id: string;
+  domain_id: string | null;
+  parent_id: string | null;
+  number: string;
+  title: string;
+  slug: string;
+  description: string | null;
+  sort: number;
+}
+
+export interface DocAudience {
+  id: string;
+  slug: string;
+  label: string;
+  sort: number;
+}
+
+export interface DocArticle {
+  id: string;
+  section_id: string | null;
+  number: string | null;
+  title: string;
+  slug: string;
+  audience_slug: string;
+  content_type: "article" | "tooltip";
+  status: string;
+  body: string | null;
+  keywords: string | null;
+  portal_link: string | null;
+  sort: number;
+  published_at: string | null;
+}
+
+/** Static fallback used before Sunny runs the schema SQL. Keys match the seed slugs. */
+export const DOC_DOMAIN_FALLBACK: DocDomain[] = [
+  { id: "api", number: "1", title: "API Development", slug: "api", description: "Reference and developer guides for building on Pawz Shop.", sort: 10 },
+  { id: "legal", number: "2", title: "Legal Policies", slug: "legal", description: "Binding, versioned policies by audience.", sort: 20 },
+  { id: "help", number: "3", title: "Help Centers", slug: "help", description: "Operational help by portal and audience.", sort: 30 },
+  { id: "operations", number: "4", title: "Back-of-House Operations Help", slug: "operations", description: "POS, CRM, accounting, settings, CMS, and AI Ops help.", sort: 40 },
+];
+
+/** Static audience fallback (matches the seed rows). */
+export const DOC_AUDIENCE_FALLBACK: DocAudience[] = [
+  { id: "buyer", slug: "buyer", label: "Buyer", sort: 10 },
+  { id: "seller", slug: "seller", label: "Seller", sort: 20 },
+  { id: "brand", slug: "brand", label: "Brand Partner", sort: 30 },
+  { id: "manufacturer", slug: "manufacturer", label: "Manufacturer", sort: 40 },
+  { id: "franchise", slug: "franchise", label: "Franchisee", sort: 50 },
+  { id: "vet", slug: "vet", label: "Veterinarian", sort: 60 },
+  { id: "pharmacy", slug: "pharmacy", label: "Pharmacy", sort: 70 },
+  { id: "groomer", slug: "groomer", label: "Groomer & Pet Services", sort: 80 },
+  { id: "employee", slug: "employee", label: "Employee", sort: 90 },
+  { id: "admin", slug: "admin", label: "Admin", sort: 100 },
+  { id: "developer", slug: "developer", label: "Developer & Partner", sort: 110 },
+  { id: "internal", slug: "internal", label: "Internal", sort: 120 },
+];
+
+async function sbList(
+  table: string,
+  tenantId: string,
+  extra: Record<string, string> = {},
+): Promise<any[]> {
+  if (!SB_KEY) return [];
+  try {
+    const p = new URLSearchParams({
+      select: "*",
+      tenant_id: `eq.${tenantId}`,
+      order: "sort.asc",
+      limit: "2000",
+      ...extra,
+    });
+    const res = await fetch(`${SB_URL}/rest/v1/${table}?${p.toString()}`, {
+      cache: "no-store",
+      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` },
+    });
+    if (!res.ok) return [];
+    const rows = await res.json().catch(() => []);
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function listDomains(tenantId: string): Promise<DocDomain[]> {
+  return (await sbList("doc_domains", tenantId)) as DocDomain[];
+}
+
+export async function listAudiences(tenantId: string): Promise<DocAudience[]> {
+  return (await sbList("doc_audiences", tenantId)) as DocAudience[];
+}
+
+async function domainIdFor(tenantId: string, domainSlug: string): Promise<string | null> {
+  const rows = await sbList("doc_domains", tenantId, { slug: `eq.${domainSlug}` });
+  return rows[0]?.id ?? null;
+}
+
+export async function listSections(
+  tenantId: string,
+  domainSlug?: string,
+): Promise<DocSection[]> {
+  const extra: Record<string, string> = {};
+  if (domainSlug) {
+    const did = await domainIdFor(tenantId, domainSlug);
+    if (!did) return [];
+    extra["domain_id"] = `eq.${did}`;
+  }
+  return (await sbList("doc_sections", tenantId, extra)) as DocSection[];
+}
+
+export async function listArticles(
+  tenantId: string,
+  opts: { domain?: string; publishedOnly?: boolean } = {},
+): Promise<DocArticle[]> {
+  const extra: Record<string, string> = {};
+  if (opts.publishedOnly !== false) extra["status"] = "eq.published";
+  if (opts.domain) {
+    const sections = await listSections(tenantId, opts.domain);
+    if (!sections.length) return [];
+    const ids = sections.map((s) => s.id).join(",");
+    extra["section_id"] = `in.(${ids})`;
+  }
+  const rows = await sbList("doc_articles", tenantId, extra);
+  return (rows as DocArticle[]).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+}
+
+export async function getArticleBySlug(
+  tenantId: string,
+  slug: string,
+): Promise<DocArticle | null> {
+  const rows = await sbList("doc_articles", tenantId, {
+    slug: `eq.${slug}`,
+    status: "eq.published",
+    limit: "1",
+  });
+  return (rows[0] as DocArticle) ?? null;
+}
+
+/** Master-tenant read for metadata (no request context available there). */
+export async function getArticleForMetadata(slug: string): Promise<DocArticle | null> {
+  return getArticleBySlug(ADMIN_TENANT_ID(), slug);
+}

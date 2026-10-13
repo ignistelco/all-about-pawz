@@ -15,6 +15,7 @@ import {
   Clock
 } from 'lucide-react';
 import { AppointmentItem, Customer, PetRecord, DawgNavSection } from '@/lib/types';
+import { AdminSearch } from '@/components/admin/AdminSearch';
 
 interface QuickActionModalsProps {
   activeModal: 'appointment' | 'customer' | 'pet' | 'intake' | 'payment' | 'invoice' | 'search' | null;
@@ -617,6 +618,29 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
               <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hidden sm:inline">
                 ESC
               </kbd>
+            </div>
+
+            <div className="space-y-1">
+              <AdminSearch
+                query={searchTerm}
+                onNavigate={(type, id) => {
+                  // Jump to the relevant section; detail drill-down is the page's job
+                  const sectionMap: Record<string, string> = {
+                    customers: 'customers',
+                    pets: 'customers',
+                    appointments: 'appointments',
+                    invoices: 'invoices',
+                    payments: 'payments',
+                    messages: 'messages',
+                    documents: 'documents',
+                  };
+                  const sec = sectionMap[type];
+                  if (sec) {
+                    onNavigateSection(sec as DawgNavSection);
+                    onClose();
+                  }
+                }}
+              />
             </div>
 
             <div className="space-y-1">

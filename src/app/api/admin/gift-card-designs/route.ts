@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { revalidatePath } from "next/cache"
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 import { listGiftCardDesigns } from "@/lib/gift-card-designs"
 
 export const dynamic = "force-dynamic"
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
       `INSERT INTO public.commerce_gift_card_designs (tenant_id, name, image_url, published, sort_order)
        VALUES ($1,$2,$3,false,(SELECT COALESCE(MAX(sort_order),0)+1 FROM public.commerce_gift_card_designs WHERE tenant_id=$1))
        RETURNING id`,
-      [TENANT_ID(), name, imageUrl],
+      [resolveTenantId(req), name, imageUrl],
     )
     return rows[0].id as string
   })
@@ -43,7 +44,7 @@ export async function PATCH(req: NextRequest) {
   const id = String(b.id || "")
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "Invalid id" }, { status: 400 })
   const sets: string[] = []
-  const vals: unknown[] = [id, TENANT_ID()]
+  const vals: unknown[] = [id, resolveTenantId(req)]
   if (typeof b.name === "string" && b.name.trim()) { vals.push(b.name.trim().slice(0, 80)); sets.push(`name=$${vals.length}`) }
   if (typeof b.published === "boolean") { vals.push(b.published); sets.push(`published=$${vals.length}`) }
   if (Number.isInteger(b.sortOrder)) { vals.push(b.sortOrder); sets.push(`sort_order=$${vals.length}`) }
@@ -60,7 +61,7 @@ export async function DELETE(req: NextRequest) {
   if (gate) return gate
   const id = req.nextUrl.searchParams.get("id") || ""
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "Invalid id" }, { status: 400 })
-  await withPg((c) => c.query(`DELETE FROM public.commerce_gift_card_designs WHERE id=$1 AND tenant_id=$2`, [id, TENANT_ID()]))
+  await withPg((c) => c.query(`DELETE FROM public.commerce_gift_card_designs WHERE id=$1 AND tenant_id=$2`, [id, resolveTenantId(req)]))
   refresh()
   return NextResponse.json({ ok: true })
 }

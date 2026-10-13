@@ -44,6 +44,7 @@ type Product = {
   stripe_product_id: string | null;
   stripe_price_id: string | null;
   sort_order: number;
+  cjPid?: string | null;
 };
 
 type Category = {
@@ -87,6 +88,16 @@ export default function ProductsPage() {
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'dropship' | 'instore'>('all');
+
+  const isDropship = (p: Product) => !!p.cjPid;
+  const filteredProducts = products.filter((p) => {
+    if (sourceFilter === 'dropship' && !isDropship(p)) return false;
+    if (sourceFilter === 'instore' && isDropship(p)) return false;
+    return true;
+  });
+  const dropshipCount = products.filter(isDropship).length;
+  const instoreCount = products.length - dropshipCount;
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -301,6 +312,26 @@ export default function ProductsPage() {
         </div>
       )}
 
+      <div className="flex items-center gap-1 border border-border rounded-lg p-1 bg-card w-fit">
+        {(
+          [
+            { id: 'all', label: `All (${products.length})` },
+            { id: 'dropship', label: `Dropship (${dropshipCount})` },
+            { id: 'instore', label: `In-Store (${instoreCount})` },
+          ] as const
+        ).map((f) => (
+          <button
+            key={f.id}
+            onClick={() => setSourceFilter(f.id)}
+            className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${
+              sourceFilter === f.id ? 'bg-ink text-white' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
       <div className="border border-border rounded-lg overflow-hidden overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-muted">
@@ -308,6 +339,7 @@ export default function ProductsPage() {
               <th className="p-3 text-left">Image</th>
               <th className="p-3 text-left">Name</th>
               <th className="p-3 text-left">Brand</th>
+              <th className="p-3 text-left">Source</th>
               <th className="p-3 text-left">Price</th>
               <th className="p-3 text-left">Stock</th>
               <th className="p-3 text-left">Category</th>
@@ -317,7 +349,7 @@ export default function ProductsPage() {
             </tr>
           </thead>
           <tbody>
-            {products.map((p) => (
+            {filteredProducts.map((p) => (
               <tr key={p.id} className="border-t border-border hover:bg-muted/50">
                 <td className="p-3">
                   {p.image ? (
@@ -332,6 +364,17 @@ export default function ProductsPage() {
                 </td>
                 <td className="p-3 font-medium">{p.name}</td>
                 <td className="p-3 text-muted-foreground">{p.brand_name || '—'}</td>
+                <td className="p-3">
+                  <span
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      isDropship(p)
+                        ? 'bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300'
+                        : 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300'
+                    }`}
+                  >
+                    {isDropship(p) ? 'Dropship' : 'In-Store'}
+                  </span>
+                </td>
                 <td className="p-3">
                   {p.sale_price || p.base_price}
                   {p.compare_at_price ? (
@@ -386,10 +429,12 @@ export default function ProductsPage() {
                 </td>
               </tr>
             ))}
-            {products.length === 0 && (
+            {filteredProducts.length === 0 && (
               <tr>
-                <td colSpan={9} className="p-6 text-center text-muted-foreground">
-                  No products yet. Click “+ Add Product” to create your first.
+                <td colSpan={10} className="p-6 text-center text-muted-foreground">
+                  {sourceFilter === 'all'
+                    ? 'No products yet. Click “+ Add Product” to create your first.'
+                    : `No ${sourceFilter === 'dropship' ? 'dropship' : 'in-store'} products found.`}
                 </td>
               </tr>
             )}
@@ -458,6 +503,50 @@ function ProductForm({
     supplier_reorder_url: '',
   });
   const [imageFile, setImageFile] = useState<File | null>(null);
+
+  // --- Product tags ----------------------------------------------------------
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagInput, setTagInput] = useState('');
+  const [tagsLoading, setTagsLoading] = useState(false);
+
+  const loadTags = useCallback(async () => {
+    if (!product?.id) { setTags([]); return; }
+    setTagsLoading(true);
+    try {
+      const res = await fetch(`/api/admin/products/${encodeURIComponent(product.id)}/tags`, { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        setTags((json.tags || []).map((t: any) => t.tag));
+      }
+    } catch { /* leave empty on error */ }
+    finally { setTagsLoading(false); }
+  }, [product?.id]);
+
+  const addTag = useCallback(async () => {
+    const t = tagInput.trim().toLowerCase();
+    if (!t || !product?.id || tags.includes(t)) return;
+    setTagInput('');
+    try {
+      const res = await fetch(`/api/admin/products/${encodeURIComponent(product.id)}/tags`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tag: t }),
+      });
+      if (res.ok) setTags((prev) => (prev.includes(t) ? prev : [...prev, t]));
+    } catch { /* ignore */ }
+  }, [tagInput, product?.id, tags]);
+
+  const removeTag = useCallback(async (t: string) => {
+    if (!product?.id) return;
+    setTags((prev) => prev.filter((x) => x !== t));
+    try {
+      await fetch(`/api/admin/products/${encodeURIComponent(product.id)}/tags?tag=${encodeURIComponent(t)}`, {
+        method: 'DELETE',
+      });
+    } catch { /* ignore */ }
+  }, [product?.id]);
+
+  useEffect(() => { loadTags(); }, [loadTags]);
 
   // --- Filters & Facets ------------------------------------------------------
   const [filterNodes, setFilterNodes] = useState<TaxNode[]>([]);
@@ -619,6 +708,57 @@ function ProductForm({
             className="w-full border border-border rounded-lg p-2 mt-1"
           />
         </div>
+
+        {/* ------------------------- Product Tags ------------------------- */}
+        {product?.id && (
+          <div className="border border-border rounded-lg p-4 space-y-3 bg-muted/30">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold">Product Tags</h3>
+              <span className="text-xs text-muted-foreground">Used for search and merchandising</span>
+            </div>
+            {tagsLoading ? (
+              <p className="text-sm text-muted-foreground">Loading tags…</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {tags.map((t) => (
+                  <span
+                    key={t}
+                    className="inline-flex items-center gap-1 rounded-full bg-ink text-white px-2.5 py-1 text-xs font-medium"
+                  >
+                    {t}
+                    <button
+                      type="button"
+                      onClick={() => removeTag(t)}
+                      className="ml-1 hover:text-red-300 cursor-pointer"
+                      aria-label={`Remove tag ${t}`}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+                {tags.length === 0 && (
+                  <p className="text-sm text-muted-foreground">No tags yet.</p>
+                )}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <input
+                value={tagInput}
+                onChange={(e) => setTagInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } }}
+                placeholder="Add a tag…"
+                className="flex-1 border border-border rounded-lg p-2 bg-white"
+              />
+              <button
+                type="button"
+                onClick={addTag}
+                className="px-4 py-2 bg-ink text-white rounded-lg text-sm font-semibold cursor-pointer"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* ------------------------- Filters & Facets ------------------------- */}
         <div className="border border-border rounded-lg p-4 space-y-3 bg-muted/30">

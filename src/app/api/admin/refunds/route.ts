@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
+import { withPg, platformAudit } from "@/lib/crm/enterprise";
 
 // ============================================================================
 // /api/admin/refunds
@@ -8,12 +9,12 @@ import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
 //   POST — process a refund via Stripe + record in commerce_payments
 // ============================================================================
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("refunds_disputes", "read");
   if (gate) return gate;
 
   const rows = await withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
 
     // Fetch commerce_refunds joined with commerce_sales for customer info
     const { rows: refunds } = await client.query(`
@@ -97,7 +98,7 @@ export async function POST(req: NextRequest) {
       const refund = await stripe.refunds.create(refundParams);
       // Record in commerce_payments
       await withPg(async (client) => {
-        const tenant = TENANT_ID();
+        const tenant = resolveTenantId(req);
         try {
           await client.query("SAVEPOINT refund_sp");
           await client.query(
@@ -128,7 +129,7 @@ export async function POST(req: NextRequest) {
 
   // No Stripe payment intent — just record the refund in the ledger
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     await client.query("BEGIN");
     try {
       const ins = await client.query(

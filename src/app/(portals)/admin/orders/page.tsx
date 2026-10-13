@@ -1,32 +1,98 @@
 'use client';
 /* eslint-disable */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
+import {
+  useCreateOrder,
+  usePrintPackingSlip,
+  useResendFulfillmentAlert,
+  useExportOrdersCsv,
+  useCommerceAction,
+  useCreatePurchaseOrder,
+  useRestockInventory,
+} from '@/hooks/admin/useActions';
+import ShippingLabelModal from '@/components/pawz/ShippingLabelModal';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const supabase = (supabaseUrl && supabaseKey && !supabaseUrl.startsWith('your-'))
   ? createClient(supabaseUrl, supabaseKey) : null;
 
+// SLA: unfulfilled orders are due 48h after creation (tree §2.1 Order Details → SLA)
+const SLA_HOURS = 48;
+
+type OrderItem = { id: string; name: string; quantity: number; unitPrice: string; warehouses: string | null };
+type Pet = { id: string; name: string; breed: string | null };
 type Order = {
-  id: string; customer_email: string; total_amount: string; status: string;
-  fulfillment_status: string; fulfillment_method: string | null;
-  tracking_number: string | null; carrier: string | null;
-  shipping_address: string | null; created_at: string;
+  id: string; email: string; customerId: string | null; customerName: string | null;
+  status: string; paymentStatus: string; fulfillmentStatus: string; fulfillmentMethod: string | null;
+  subtotal: string; totalAmount: string; shippingAddress: string | null; notes: string | null;
+  trackingNumber: string | null; carrier: string | null; trackingStatus: string | null;
+  createdAt: string; itemCount: number; items: OrderItem[]; pets: Pet[];
 };
+
+const FILTERS = [
+  { id: 'all', label: 'All Orders' },
+  { id: 'unfulfilled', label: 'Unfulfilled' },
+  { id: 'ready', label: 'Ready to Ship' },
+  { id: 'pickup', label: 'Local Pickup' },
+  { id: 'shipped', label: 'Shipped' },
+  { id: 'delivered', label: 'Delivered' },
+] as const;
+
+function matchesFilter(o: Order, f: string): boolean {
+  const fs = String(o.fulfillmentStatus || '').toUpperCase();
+  const isPickup = (o.fulfillmentMethod || '').toLowerCase().includes('pickup');
+  switch (f) {
+    case 'unfulfilled': return fs === 'PENDING' || fs === 'UNFULFILLED' || fs === 'PROCESSING';
+    case 'ready': return fs === 'PROCESSING' || (fs === 'PENDING' && !isPickup);
+    case 'pickup': return isPickup && fs !== 'DELIVERED' && fs !== 'DISPATCHED';
+    case 'shipped': return fs === 'SHIPPED';
+    case 'delivered': return fs === 'DELIVERED' || fs === 'DISPATCHED';
+    default: return true;
+  }
+}
+
+function slaInfo(o: Order): { label: string; overdue: boolean } | null {
+  const fs = String(o.fulfillmentStatus || '').toUpperCase();
+  if (['SHIPPED', 'DELIVERED', 'DISPATCHED', 'CANCELLED'].includes(fs)) return null;
+  if (!o.createdAt) return null;
+  const dueAt = new Date(o.createdAt).getTime() + SLA_HOURS * 3600000;
+  const diffH = (dueAt - Date.now()) / 3600000;
+  if (diffH < 0) {
+    const od = Math.floor(-diffH / 24), oh = Math.floor(-diffH % 24);
+    return { label: od > 0 ? `${od}d ${oh}h overdue` : `${oh}h overdue`, overdue: true };
+  }
+  if (diffH < 24) return { label: `Due in ${Math.max(1, Math.floor(diffH))}h`, overdue: false };
+  return { label: `Due in ${Math.floor(diffH / 24)}d`, overdue: false };
+}
 
 export default function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<string>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ fulfillment_status: '', tracking_number: '', carrier: '' });
+  const [msg, setMsg] = useState('');
+  const [labelOrder, setLabelOrder] = useState<{ id: string; label: string } | null>(null);
+
+  // Quick action hooks — tree §4 order actions
+  const createOrder = useCreateOrder();
+  const printSlip = usePrintPackingSlip();
+  const resendAlert = useResendFulfillmentAlert();
+  const exportCsv = useExportOrdersCsv();
+  const commerce = useCommerceAction();
+  const createPo = useCreatePurchaseOrder();
+  const restock = useRestockInventory();
 
   useEffect(() => { loadOrders(); }, []);
 
   async function loadOrders() {
-    if (!supabase) { setLoading(false); return; }
-    const { data } = await supabase.from('commerce_orders').select('*').order('created_at', { ascending: false });
-    if (data) setOrders(data);
+    try {
+      const res = await fetch('/api/admin/orders');
+      const data = res.ok ? await res.json() : { orders: [] };
+      setOrders(data.orders || []);
+    } catch { /* keep empty, honest */ }
     setLoading(false);
   }
 
@@ -41,6 +107,72 @@ export default function OrdersPage() {
     loadOrders();
   }
 
+  const doCreateOrder = () => {
+    const email = prompt('Customer email:');
+    if (!email) return;
+    createOrder.mutate({ customer_email: email, line_items: [] } as any, {
+      onSuccess: () => { setMsg('Order created.'); loadOrders(); },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doCreatePo = () => {
+    const vendorId = prompt('Vendor ID for the purchase order:');
+    if (!vendorId) return;
+    createPo.mutate({ vendor_id: vendorId, line_items: [] } as any, {
+      onSuccess: (res: any) => { setMsg(`PO created: ${res?.poNumber || res?.poId || ''}`); },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doRestock = () => {
+    const productId = prompt('Product ID or SKU to restock:');
+    if (!productId) return;
+    const qty = Number(prompt('Quantity to add:', '10') || '0');
+    if (!qty) return;
+    restock.mutate({ product_id: productId, quantity: qty } as any, {
+      onSuccess: () => setMsg('Restocked.'),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doExportCsv = () => {
+    exportCsv.mutate({ action: 'com_export_csv', payload: {} } as any, {
+      onSuccess: () => setMsg('Export started.'),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doSlip = (id: string) => {
+    printSlip.mutate({ order_id: id }, {
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doLabel = (id: string) => {
+    const o = orders.find(x => x.id === id);
+    setLabelOrder({ id, label: o ? `#${o.id.slice(0, 8)}` : id.slice(0, 8) });
+  };
+
+  const doResendAlert = (id: string) => {
+    resendAlert.mutate({ order_id: id }, {
+      onSuccess: () => setMsg('Alert resent.'),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doBatchSlips = () => {
+    const ids = visibleOrders.slice(0, 20).map(o => o.id);
+    if (!ids.length) return;
+    commerce.mutate({ action: 'com_batch_slips', payload: { order_ids: ids } }, {
+      onSuccess: () => setMsg(`Batch slips queued for ${ids.length} orders.`),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const visibleOrders = useMemo(() => orders.filter(o => matchesFilter(o, filter)), [orders, filter]);
+  const countFor = (f: string) => f === 'all' ? orders.length : orders.filter(o => matchesFilter(o, f)).length;
+
   if (loading) return <div className="p-6">Loading orders...</div>;
 
   return (
@@ -50,72 +182,142 @@ export default function OrdersPage() {
         <p className="text-sm text-muted-foreground mt-1">{orders.length} orders from commerce_orders</p>
       </div>
 
+      {/* Quick actions — tree §4 order actions */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={doCreateOrder} className="rounded bg-black px-3 py-1.5 text-xs font-semibold text-white hover:bg-muted">+ Create Order</button>
+        <button onClick={doCreatePo} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Create PO</button>
+        <button onClick={doRestock} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Restock</button>
+        <button onClick={doBatchSlips} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Batch Slips</button>
+        <button onClick={doExportCsv} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Export CSV</button>
+      </div>
+      {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
+
+      {/* Order view filters — tree §2.1 Order Views */}
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-border">
+        {FILTERS.map(f => (
+          <button
+            key={f.id}
+            onClick={() => setFilter(f.id)}
+            className={`px-3 py-2 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors ${filter === f.id ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+          >
+            {f.label} <span className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px]">{countFor(f.id)}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="border border-border rounded-lg overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-muted">
             <tr>
               <th className="p-3 text-left">Order ID</th>
-              <th className="p-3 text-left">Customer</th>
+              <th className="p-3 text-left">Customer &amp; Pet</th>
+              <th className="p-3 text-left">Items</th>
               <th className="p-3 text-left">Total</th>
+              <th className="p-3 text-left">Method</th>
               <th className="p-3 text-left">Payment</th>
               <th className="p-3 text-left">Fulfillment</th>
+              <th className="p-3 text-left">SLA</th>
               <th className="p-3 text-left">Tracking</th>
               <th className="p-3 text-left">Date</th>
               <th className="p-3 text-left">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {orders.map(o => (
-              <tr key={o.id} className="border-t border-border hover:bg-muted/50">
-                <td className="p-3 font-mono text-xs">{o.id.slice(0, 8)}</td>
-                <td className="p-3">{o.customer_email || '—'}</td>
-                <td className="p-3 font-semibold">{o.total_amount}</td>
-                <td className="p-3">
-                  <span className={`px-2 py-1 rounded text-xs font-semibold ${o.status === 'confirmed' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-                    {o.status}
-                  </span>
-                </td>
-                <td className="p-3">
-                  {editingId === o.id ? (
-                    <select value={editForm.fulfillment_status} onChange={e => setEditForm({ ...editForm, fulfillment_status: e.target.value })} className="border border-border rounded p-1 text-xs">
-                      <option value="pending">Pending</option>
-                      <option value="processing">Processing</option>
-                      <option value="shipped">Shipped</option>
-                      <option value="delivered">Delivered</option>
-                      <option value="cancelled">Cancelled</option>
-                    </select>
-                  ) : (
-                    <span className={`px-2 py-1 rounded text-xs ${o.fulfillment_status === 'delivered' ? 'bg-green-100 text-green-700' : 'bg-muted'}`}>
-                      {o.fulfillment_status}
+            {visibleOrders.map(o => {
+              const sla = slaInfo(o);
+              const petLabel = o.pets.length === 0 ? null
+                : o.pets.length === 1 ? `${o.pets[0].name}${o.pets[0].breed ? ` (${o.pets[0].breed})` : ''}`
+                : `${o.pets.length} pets`;
+              return (
+                <tr key={o.id} className="border-t border-border hover:bg-muted/50">
+                  <td className="p-3 font-mono text-xs">{o.id.slice(0, 8)}</td>
+                  <td className="p-3">
+                    <div className="font-medium">{o.customerName || o.email || '—'}</div>
+                    {petLabel && <div className="text-xs text-muted-foreground">{petLabel}</div>}
+                  </td>
+                  <td className="p-3 text-xs">
+                    {o.items.length === 0 ? '—' : (
+                      <div title={o.items.map(i => `${i.quantity}× ${i.name}`).join('\n')}>
+                        <div className="font-medium">{o.itemCount} item{o.itemCount !== 1 ? 's' : ''}</div>
+                        <div className="text-muted-foreground truncate max-w-[180px]">{o.items.map(i => i.name).join(', ')}</div>
+                        {o.items.some(i => i.warehouses) && (
+                          <div className="text-muted-foreground">{[...new Set(o.items.map(i => i.warehouses).filter(Boolean))].join(', ')}</div>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                  <td className="p-3 font-semibold">{o.totalAmount}</td>
+                  <td className="p-3 text-xs">{o.fulfillmentMethod || '—'}</td>
+                  <td className="p-3">
+                    <span className={`px-2 py-1 rounded text-xs font-semibold ${o.paymentStatus === 'paid' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+                      {o.paymentStatus || o.status}
                     </span>
-                  )}
-                </td>
-                <td className="p-3">
-                  {editingId === o.id ? (
-                    <div className="flex gap-1">
-                      <input value={editForm.carrier} onChange={e => setEditForm({ ...editForm, carrier: e.target.value })} placeholder="UPS" className="border border-border rounded p-1 text-xs w-16" />
-                      <input value={editForm.tracking_number} onChange={e => setEditForm({ ...editForm, tracking_number: e.target.value })} placeholder="1Z..." className="border border-border rounded p-1 text-xs w-32" />
-                    </div>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">{o.carrier ? `${o.carrier}: ${o.tracking_number}` : '—'}</span>
-                  )}
-                </td>
-                <td className="p-3 text-xs text-muted-foreground">{new Date(o.created_at).toLocaleDateString()}</td>
-                <td className="p-3">
-                  {editingId === o.id ? (
-                    <div className="flex gap-2">
-                      <button onClick={() => updateOrder(o.id)} className="text-green-600 hover:underline text-xs">Save</button>
-                      <button onClick={() => setEditingId(null)} className="text-muted-foreground text-xs">Cancel</button>
-                    </div>
-                  ) : (
-                    <button onClick={() => { setEditingId(o.id); setEditForm({ fulfillment_status: o.fulfillment_status || 'pending', tracking_number: o.tracking_number || '', carrier: o.carrier || '' }); }} className="text-blue-600 hover:underline text-xs">Edit</button>
-                  )}
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="p-3">
+                    {editingId === o.id ? (
+                      <select value={editForm.fulfillment_status} onChange={e => setEditForm({ ...editForm, fulfillment_status: e.target.value })} className="border border-border rounded p-1 text-xs">
+                        <option value="pending">Pending</option>
+                        <option value="processing">Processing</option>
+                        <option value="shipped">Shipped</option>
+                        <option value="delivered">Delivered</option>
+                        <option value="cancelled">Cancelled</option>
+                      </select>
+                    ) : (
+                      <span className={`px-2 py-1 rounded text-xs ${o.fulfillmentStatus === 'delivered' ? 'bg-green-100 text-green-700' : 'bg-muted'}`}>
+                        {o.fulfillmentStatus}
+                      </span>
+                    )}
+                  </td>
+                  <td className="p-3 text-xs">
+                    {sla ? (
+                      <span className={sla.overdue ? 'text-red-600 font-semibold' : 'text-muted-foreground'}>{sla.label}</span>
+                    ) : '—'}
+                  </td>
+                  <td className="p-3">
+                    {editingId === o.id ? (
+                      <div className="flex gap-1">
+                        <input value={editForm.carrier} onChange={e => setEditForm({ ...editForm, carrier: e.target.value })} placeholder="UPS" className="border border-border rounded p-1 text-xs w-16" />
+                        <input value={editForm.tracking_number} onChange={e => setEditForm({ ...editForm, tracking_number: e.target.value })} placeholder="1Z..." className="border border-border rounded p-1 text-xs w-32" />
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">{o.carrier ? `${o.carrier}: ${o.trackingNumber}` : '—'}</span>
+                    )}
+                  </td>
+                  <td className="p-3 text-xs text-muted-foreground">{o.createdAt ? new Date(o.createdAt).toLocaleDateString() : '—'}</td>
+                  <td className="p-3">
+                    {editingId === o.id ? (
+                      <div className="flex gap-2">
+                        <button onClick={() => updateOrder(o.id)} className="text-green-600 hover:underline text-xs">Save</button>
+                        <button onClick={() => setEditingId(null)} className="text-muted-foreground text-xs">Cancel</button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        <button onClick={() => { setEditingId(o.id); setEditForm({ fulfillment_status: o.fulfillmentStatus || 'pending', tracking_number: o.trackingNumber || '', carrier: o.carrier || '' }); }} className="text-blue-600 hover:underline text-xs">Edit</button>
+                        <a href={`/admin/order-details?id=${o.id}`} className="text-xs underline" title="View order details">View</a>
+                        <button onClick={() => doSlip(o.id)} className="text-xs underline" title="Packing slip">Slip</button>
+                        <button onClick={() => doLabel(o.id)} className="text-xs underline" title="Shipping label">Label</button>
+                        <button onClick={() => doResendAlert(o.id)} className="text-xs underline" title="Resend alert">Alert</button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
+        {visibleOrders.length === 0 && (
+          <p className="p-8 text-center text-sm text-muted-foreground">No orders in this view.</p>
+        )}
       </div>
+
+      {labelOrder && (
+        <ShippingLabelModal
+          orderId={labelOrder.id}
+          orderLabel={labelOrder.label}
+          onClose={() => setLabelOrder(null)}
+          onLabelPurchased={loadOrders}
+        />
+      )}
     </div>
   );
 }
