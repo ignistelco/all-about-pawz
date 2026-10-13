@@ -120,6 +120,22 @@ export async function applyBookingPayment(opts: {
   // The customer's real signal — they booked.
   await setCustomerSignal(booking.email, "ACTIVE").catch(() => {})
 
+  // Bookings funnel (B.9.2) — this CONFIRMED transition is the funnel's
+  // terminal event. It fires exactly once per booking: this function is
+  // idempotent and the branch below only runs when the booking was not
+  // already CONFIRMED. Best-effort — never blocks a payment.
+  if (confirms && String(booking.status || "").toUpperCase() !== "CONFIRMED") {
+    try {
+      const { recordFunnelEvent } = await import("@/lib/crm/funnel")
+      await recordFunnelEvent({
+        eventType: "booking_completed",
+        customerEmail: booking.email || null,
+        source: "booking_payment",
+        metadata: { bookingId: booking.id, paymentStatus },
+      })
+    } catch { /* non-fatal */ }
+  }
+
   // The confirmation email — fires once, on the transition to confirmed.
   //  Branded design-system frame + .ics calendar attachment + the salon's
   //  internal notification, all from the one enterprise sender.

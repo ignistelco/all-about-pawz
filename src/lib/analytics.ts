@@ -261,6 +261,38 @@ export const track = {
 };
 
 /**
+ * Mirror ONE page view to the salon's own event log only.
+ *
+ * GA4 / GTM / PostHog receive page_view from the GoogleAnalytics
+ * component's own dispatcher (it owns consent + dedupe + portal
+ * exclusion). This beacon exists so the bookings funnel's first stage
+ * (crm_funnel_events.website_visit, via the /api/analytics/events
+ * bridge) has a real source: without it, nothing in the own-analytics
+ * pipeline ever sees a page view — the GA4 page_view goes to Google
+ * only. Consent-gated exactly like dispatch()'s beacon leg.
+ */
+export function trackPageViewBeacon(path: string): void {
+  try {
+    if (typeof window === "undefined") return;
+    if (!analyticsGranted()) return;
+    if (typeof navigator === "undefined" || !navigator.sendBeacon) return;
+    const payload = JSON.stringify({
+      event: "page_view",
+      data: {},
+      page: path,
+      sessionId: getSessionId(),
+      ts: Date.now(),
+    });
+    navigator.sendBeacon(
+      "/api/analytics/events",
+      new Blob([payload], { type: "application/json" }),
+    );
+  } catch {
+    /* never fatal */
+  }
+}
+
+/**
  * Identify the visitor to PostHog once we legitimately know who they are
  * (they submitted their email in the booking or checkout flow). Consent-
  * gated; server-side captures use the same email as distinct_id, so the
