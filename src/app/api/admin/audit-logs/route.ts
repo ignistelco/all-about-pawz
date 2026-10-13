@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import pg from "pg";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { TENANT_ID } from "@/lib/crm/enterprise";
 
 async function getPgClient() {
   const connectionString = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
        WHERE tenant_id = $1
        ORDER BY created_at DESC
        LIMIT 50`,
-      [TENANT_ID()],
+      [resolveTenantId(req)],
     );
 
     await pgClient.end();

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireAdminApi } from "@/lib/admin/gate";
-import { TENANT_ID, withPg } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 
 /* Admin → Settings → Users: franchise-model permissions.
  *
@@ -221,7 +222,7 @@ export async function GET(req: NextRequest) {
       ).catch(() => ({ rows: [] }));
       const sellersR = await client.query(
         `SELECT id::text AS id, display_name, email FROM public.sellers WHERE tenant_id = $1 ORDER BY display_name LIMIT 100`,
-        [TENANT_ID()],
+        [resolveTenantId(req)],
       ).catch(() => ({ rows: [] }));
       const authR = await client.query(
         `SELECT id::text AS id, email FROM auth.users ORDER BY created_at DESC LIMIT 200`,
@@ -237,7 +238,7 @@ export async function GET(req: NextRequest) {
         modules: MODULES,
         actions: ACTIONS,
         sellerCategories: SELLER_CATEGORIES,
-        masterTenantId: TENANT_ID(),
+        masterTenantId: resolveTenantId(req),
       };
     });
 
@@ -272,7 +273,7 @@ export async function PUT(req: NextRequest) {
       const hasPortalUsers = await tableExists(client, "portal_users");
       if (!hasPortalUsers) return { error: "portal_users table missing — run the franchise permissions schema first." };
 
-      let tenant = tenantId || TENANT_ID();
+      let tenant = tenantId || resolveTenantId(req);
       let franchiseLocationId: string | null = null;
 
       // Franchise owner: optionally spin up a brand-new franchise tenant.
@@ -281,7 +282,7 @@ export async function PUT(req: NextRequest) {
         const slug = (franchise.slug || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-");
         if (!bizName || !slug) return { error: "Business name and slug are required for a new franchise." };
         const master = await client.query(`SELECT id FROM public.tenants WHERE slug='all-about-pawz' LIMIT 1`);
-        const masterId = master.rows[0]?.id || TENANT_ID();
+        const masterId = master.rows[0]?.id || resolveTenantId(req);
         const t = await client.query(
           `INSERT INTO public.tenants (parent_tenant_id, tenant_type, name, slug, status)
            VALUES ($1::uuid, 'franchise', $2, $3, 'active')

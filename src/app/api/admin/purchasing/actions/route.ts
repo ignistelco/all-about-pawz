@@ -12,7 +12,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
-import { adminGet, adminCreate, adminUpdate } from "@/lib/admin-api";
+import { adminGet, adminCreate, adminUpdate, resolveTenantId} from "@/lib/admin-api";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
           expected_at: p.expected_at || null,
           subtotal_cents: Number(p.subtotal_cents ?? 0),
           notes: p.notes || null,
-        });
+        }, { tenantId: resolveTenantId(req) });
         const pj = await po.json().catch(() => null);
         if (pj?.error || pj?._empty) return po;
         return NextResponse.json({ data: pj?.data }, { status: 201 });
@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
           status: "received",
           received_at: new Date().toISOString(),
           received_note: p.note || null,
-        });
+        }, { tenantId: resolveTenantId(req) });
         const rj = await r.json().catch(() => null);
         if (rj?._empty) return NextResponse.json({ error: "Purchase order table not available" }, { status: 501 });
         return r;
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
       case "cancel_po": {
         const id = String(p.po_id || "");
         if (!id) return NextResponse.json({ error: "po_id required" }, { status: 400 });
-        return adminUpdate(PO, id, { status: "cancelled", cancelled_at: new Date().toISOString(), cancel_reason: p.reason || null });
+        return adminUpdate(PO, id, { status: "cancelled", cancelled_at: new Date().toISOString(), cancel_reason: p.reason || null }, { tenantId: resolveTenantId(req) });
       }
       case "create_vendor": {
         return adminCreate(VENDOR, {
@@ -76,19 +76,19 @@ export async function POST(req: NextRequest) {
           address: p.address || null,
           status: "active",
           payment_terms: p.payment_terms || null,
-        });
+        }, { tenantId: resolveTenantId(req) });
       }
       case "update_vendor":
       case "edit_vendor": {
         const id = String(p.vendor_id || "");
         if (!id) return NextResponse.json({ error: "vendor_id required" }, { status: 400 });
         const { vendor_id: _v, action: _a, payload: _pl, ...rest } = p;
-        return adminUpdate(VENDOR, id, rest);
+        return adminUpdate(VENDOR, id, rest, { tenantId: resolveTenantId(req) });
       }
       case "view_vendor": {
         const id = String(p.vendor_id || "");
         if (!id) return NextResponse.json({ error: "vendor_id required" }, { status: 400 });
-        return adminGet(VENDOR, id);
+        return adminGet(VENDOR, id, { tenantId: resolveTenantId(req) });
       }
       default:
         return NextResponse.json({ error: `Unknown purchasing action: ${action}` }, { status: 400 });

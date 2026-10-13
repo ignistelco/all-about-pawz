@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 // ============================================================================
 // GET /api/admin/orders — admin-gated list of REAL shop orders.
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("payments", "read")
   if (gate) return gate
 
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
   const status = req.nextUrl.searchParams.get("status") || ""
   const payment = req.nextUrl.searchParams.get("payment") || ""
   const q = (req.nextUrl.searchParams.get("q") || "").trim()

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import pg from "pg";
 import { DEFAULT_SETTINGS, SystemSettings } from "@/lib/settings-types";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { getCurrentUser } from "@/lib/auth/server";
-import { TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
+import { platformAudit } from "@/lib/crm/enterprise";
 
 async function getPgClient() {
   const connectionString = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     const result = await pgClient.query(
       `SELECT content_key, value_text FROM public.cms_global_content
        WHERE tenant_id = $1 AND locale = 'en-US'`,
-      [TENANT_ID()],
+      [resolveTenantId(req)],
     );
 
     const settings: Record<string, any> = { ...DEFAULT_SETTINGS };
@@ -110,7 +111,7 @@ export async function POST(req: NextRequest) {
          VALUES ($1, $2, $3, $4, $5, 'en-US')
          ON CONFLICT (tenant_id, content_key, locale)
          DO UPDATE SET value_text = EXCLUDED.value_text, label = EXCLUDED.label, updated_at = now()`,
-        [TENANT_ID(), key, labelFor(key), serializedVal, groupFor(key)],
+        [resolveTenantId(req), key, labelFor(key), serializedVal, groupFor(key)],
       );
       updatedKeys.push(key);
     }

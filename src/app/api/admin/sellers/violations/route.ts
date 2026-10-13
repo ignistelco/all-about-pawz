@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const dynamic = "force-dynamic"
 
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic"
 export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("sellers", "read")
   if (denied) return denied
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
   const sellerId = (req.nextUrl.searchParams.get("seller_id") || "").trim()
   if (!sellerId) return NextResponse.json({ error: "seller_id required" }, { status: 400 })
 
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
   const denied = await requireModuleApi("sellers", "write")
   if (denied) return denied
   const b = await req.json().catch(() => ({}))
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
   const sellerId = String(b.seller_id || "").trim()
   const violationType = String(b.violation_type || "").trim() || "policy"
   const severity = ["low", "medium", "high", "critical"].includes(String(b.severity))

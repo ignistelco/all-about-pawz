@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("trust_safety", "read");
   if (denied) return denied;
-  const tenant = TENANT_ID();
+  const tenant = resolveTenantId(req);
 
   try {
     const out = await withPg(async (c) => {

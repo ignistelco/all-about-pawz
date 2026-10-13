@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const dynamic = "force-dynamic"
 
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams
   const q = (sp.get("q") || "").trim()
   const page = Math.max(0, Number(sp.get("page") || 0) || 0)
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
 
   const out = await withPg(async (c) => {
     const like = `%${q.replace(/[%_]/g, "")}%`

@@ -14,7 +14,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
-import { adminGet, adminCreate, adminUpdate, adminList } from "@/lib/admin-api";
+import { adminGet, adminCreate, adminUpdate, adminList, resolveTenantId} from "@/lib/admin-api";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,13 +47,13 @@ export async function POST(req: NextRequest) {
         if (!keepId || !dropId) return NextResponse.json({ error: "keep_customer_id and drop_customer_id required" }, { status: 400 });
         // Reassign pets, appointments, documents to the kept customer
         for (const tbl of [T.pets, T.appointments, T.documents]) {
-          const rows = await adminList(tbl, { filters: { customer_id: dropId }, limit: 500 });
+          const rows = await adminList(tbl, { tenantId: resolveTenantId(req),  filters: { customer_id: dropId }, limit: 500 });
           const rj = await rows.json().catch(() => ({ data: [] }));
           for (const r of (rj?.data || [])) {
-            await adminUpdate(tbl, r.id, { customer_id: keepId }).catch(() => null);
+            await adminUpdate(tbl, r.id, { customer_id: keepId }, { tenantId: resolveTenantId(req) }).catch(() => null);
           }
         }
-        await adminUpdate(T.customers, dropId, { status: "merged", merged_into_id: keepId, merged_at: new Date().toISOString() });
+        await adminUpdate(T.customers, dropId, { status: "merged", merged_into_id: keepId, merged_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
         return NextResponse.json({ ok: true, kept: keepId, merged: dropId });
       }
       case "merge_household": {
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
         if (customerIds.length < 2) return NextResponse.json({ error: "customer_ids (2+) required" }, { status: 400 });
         const householdId = p.household_id || `HH-${Date.now().toString(36).toUpperCase()}`;
         for (const cid of customerIds) {
-          await adminUpdate(T.customers, cid, { household_id: householdId }).catch(() => null);
+          await adminUpdate(T.customers, cid, { household_id: householdId }, { tenantId: resolveTenantId(req) }).catch(() => null);
         }
         return NextResponse.json({ ok: true, household_id: householdId, members: customerIds });
       }
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
       case "send_rebooking_link": {
         const customerId = String(p.customer_id || "");
         if (!customerId) return NextResponse.json({ error: "customer_id required" }, { status: 400 });
-        const c = await adminGet(T.customers, customerId);
+        const c = await adminGet(T.customers, customerId, { tenantId: resolveTenantId(req) });
         const cj = await c.json().catch(() => null);
         if (!cj?.data) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
         const token = Buffer.from(`${customerId}:${Date.now()}`).toString("base64url");
@@ -82,14 +82,14 @@ export async function POST(req: NextRequest) {
           body: `Link: /auth/magic?token=${token}`,
           status: "queued",
           metadata: { kind, token },
-        }).catch(() => null);
+        }, { tenantId: resolveTenantId(req) }).catch(() => null);
         return NextResponse.json({ ok: true, customer_id: customerId, kind, token });
       }
       case "add_to_campaign": {
         const customerId = String(p.customer_id || "");
         const campaignId = String(p.campaign_id || "");
         if (!customerId || !campaignId) return NextResponse.json({ error: "customer_id and campaign_id required" }, { status: 400 });
-        const r = await adminCreate(T.campaigns, { customer_id: customerId, campaign_id: campaignId, status: "added", added_at: new Date().toISOString() });
+        const r = await adminCreate(T.campaigns, { customer_id: customerId, campaign_id: campaignId, status: "added", added_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
         const rj = await r.json().catch(() => ({}));
         if (rj?._empty) return NextResponse.json({ error: "Campaign members table not available" }, { status: 501 });
         return NextResponse.json({ data: rj?.data }, { status: 201 });
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
           status: "precheck",
           source_channel: "admin_rebook",
           internal_notes: p.notes || "Next visit booked from customer profile",
-        });
+        }, { tenantId: resolveTenantId(req) });
       }
       case "take_payment": {
         const customerId = String(p.customer_id || "");
@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
           total_cents: Number(p.total_cents ?? 0),
           due_at: p.due_at || null,
           notes: p.notes || null,
-        });
+        }, { tenantId: resolveTenantId(req) });
       }
       case "checkout": {
         const customerId = String(p.customer_id || "");
@@ -144,32 +144,32 @@ export async function POST(req: NextRequest) {
           file_url: p.file_url || null,
           file_name: p.file_name || null,
           status: "active",
-        });
+        }, { tenantId: resolveTenantId(req) });
       }
       case "view_grooming_history": {
         const customerId = String(p.customer_id || "");
         if (!customerId) return NextResponse.json({ error: "customer_id required" }, { status: 400 });
-        const appts = await adminList(T.appointments, { filters: { customer_id: customerId }, order: "starts_at.desc", limit: 100 });
+        const appts = await adminList(T.appointments, { tenantId: resolveTenantId(req),  filters: { customer_id: customerId }, order: "starts_at.desc", limit: 100 });
         return appts;
       }
       case "view_payment_history": {
         const customerId = String(p.customer_id || "");
         if (!customerId) return NextResponse.json({ error: "customer_id required" }, { status: 400 });
-        const inv = await adminList(T.invoices, { filters: { customer_id: customerId }, order: "created_at.desc", limit: 100 });
+        const inv = await adminList(T.invoices, { tenantId: resolveTenantId(req),  filters: { customer_id: customerId }, order: "created_at.desc", limit: 100 });
         return inv;
       }
       case "view_documents": {
         const customerId = String(p.customer_id || "");
         if (!customerId) return NextResponse.json({ error: "customer_id required" }, { status: 400 });
-        return adminList(T.documents, { filters: { customer_id: customerId }, limit: 100 });
+        return adminList(T.documents, { tenantId: resolveTenantId(req),  filters: { customer_id: customerId }, limit: 100 });
       }
       case "print_history": {
         const customerId = String(p.customer_id || "");
         if (!customerId) return NextResponse.json({ error: "customer_id required" }, { status: 400 });
         const [appts, invs, docs] = await Promise.all([
-          adminList(T.appointments, { filters: { customer_id: customerId }, limit: 100 }).then((r) => r.json().catch(() => ({ data: [] }))),
-          adminList(T.invoices, { filters: { customer_id: customerId }, limit: 100 }).then((r) => r.json().catch(() => ({ data: [] }))),
-          adminList(T.documents, { filters: { customer_id: customerId }, limit: 100 }).then((r) => r.json().catch(() => ({ data: [] }))),
+          adminList(T.appointments, { tenantId: resolveTenantId(req),  filters: { customer_id: customerId }, limit: 100 }).then((r) => r.json().catch(() => ({ data: [] }))),
+          adminList(T.invoices, { tenantId: resolveTenantId(req),  filters: { customer_id: customerId }, limit: 100 }).then((r) => r.json().catch(() => ({ data: [] }))),
+          adminList(T.documents, { tenantId: resolveTenantId(req),  filters: { customer_id: customerId }, limit: 100 }).then((r) => r.json().catch(() => ({ data: [] }))),
         ]);
         return NextResponse.json({ data: { appointments: appts?.data || [], invoices: invs?.data || [], documents: docs?.data || [], generated_at: new Date().toISOString() } });
       }

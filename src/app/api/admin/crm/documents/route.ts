@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 
 function toIso(v: any): string | null { if (!v) return null; const d = new Date(v); return isNaN(d.getTime()) ? String(v) : d.toISOString(); }
 
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
   if (!customerId && !petId) return NextResponse.json({ error: "customerId or petId required" }, { status: 400 });
   const limit = Math.min(parseInt(searchParams.get("limit") || "200") || 200, 500);
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     const where = ["d.tenant_id = $1"]; const params: any[] = [tenant]; let pi = 2;
     if (customerId) { where.push(`d.customer_id = $${pi}::uuid`); params.push(customerId); pi++; }
     if (petId) { where.push(`d.pet_id = $${pi}::uuid`); params.push(petId); pi++; }

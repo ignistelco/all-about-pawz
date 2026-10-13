@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
-import { TENANT_ID } from "@/lib/crm/enterprise";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 
 export const runtime = "nodejs";
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
   if (!customer_id) return NextResponse.json({ error: "customer_id is required" }, { status: 400 });
   if (amount <= 0) return NextResponse.json({ error: "amount must be greater than 0" }, { status: 400 });
 
-  const tenant = TENANT_ID();
+  const tenant = resolveTenantId(req);
   const actorId = await getActorIdFromRequest(req);
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 import { sendEmail } from "@/lib/email"
 import { orderShippedHtml } from "@/lib/email/templates/commerce"
 import { getCurrentUser } from "@/lib/auth/server"
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
   const data = await withPg(async (c) => {
     const counts = await c.query(
       `SELECT status, count(*)::int n FROM public.commerce_supplier_orders WHERE tenant_id=$1 GROUP BY status`,
-      [TENANT_ID()],
+      [resolveTenantId(req)],
     )
     const rows = await c.query(
       `SELECT o.*, s.name AS supplier_name, s.order_url, s.site_url, s.method
@@ -26,7 +27,7 @@ export async function GET(req: Request) {
          LEFT JOIN public.commerce_suppliers s ON s.id = o.supplier_id
         WHERE o.tenant_id=$1 AND o.status=$2
         ORDER BY o.created_at ASC LIMIT 200`,
-      [TENANT_ID(), status],
+      [resolveTenantId(req), status],
     )
     return {
       counts: Object.fromEntries(counts.rows.map((r: any) => [r.status, r.n])),
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
   const who = (await getCurrentUser().catch(() => null))?.email || "staff"
 
   const result = await withPg(async (c) => {
-    const cur = await c.query(`SELECT * FROM public.commerce_supplier_orders WHERE id=$1 AND tenant_id=$2`, [id, TENANT_ID()])
+    const cur = await c.query(`SELECT * FROM public.commerce_supplier_orders WHERE id=$1 AND tenant_id=$2`, [id, resolveTenantId(req)])
     const row = cur.rows[0]
     if (!row) return { error: "Not found", status: 404 }
 

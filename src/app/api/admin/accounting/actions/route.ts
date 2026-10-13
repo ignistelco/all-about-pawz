@@ -19,7 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
-import { adminGet, adminCreate, adminUpdate, ADMIN_TENANT_ID } from "@/lib/admin-api";
+import { adminGet, adminCreate, adminUpdate, resolveTenantId} from "@/lib/admin-api";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
       case "invoice_resend": {
         const id = String(p.invoice_id || "");
         if (!id) return NextResponse.json({ error: "invoice_id required" }, { status: 400 });
-        const r = await adminUpdate(T.invoices, id, { status: "sent", sent_at: new Date().toISOString() });
+        const r = await adminUpdate(T.invoices, id, { status: "sent", sent_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
         return r;
       }
       case "invoice_mark_paid": {
@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
         const amount = Number(p.amount_cents ?? p.amount ?? 0);
         if (!id) return NextResponse.json({ error: "invoice_id required" }, { status: 400 });
         // Mark invoice paid + record a receipt row
-        const inv = await adminUpdate(T.invoices, id, { status: "paid", paid_at: new Date().toISOString(), balance_due: 0 });
+        const inv = await adminUpdate(T.invoices, id, { status: "paid", paid_at: new Date().toISOString(), balance_due: 0 }, { tenantId: resolveTenantId(req) });
         const invJson = await inv.json().catch(() => null);
         if (invJson?.error) return inv;
         const receipt = await adminCreate(T.receipts, {
@@ -75,29 +75,29 @@ export async function POST(req: NextRequest) {
           method: p.method || "manual",
           received_at: new Date().toISOString(),
           note: p.note || "Marked paid from admin",
-        });
+        }, { tenantId: resolveTenantId(req) });
         const rcJson = await receipt.json().catch(() => ({}));
         return NextResponse.json({ data: invJson?.data, receipt: rcJson?.data ?? null }, { status: 200 });
       }
       case "invoice_void": {
         const id = String(p.invoice_id || "");
         if (!id) return NextResponse.json({ error: "invoice_id required" }, { status: 400 });
-        return adminUpdate(T.invoices, id, { status: "void", voided_at: new Date().toISOString(), void_reason: p.reason || null });
+        return adminUpdate(T.invoices, id, { status: "void", voided_at: new Date().toISOString(), void_reason: p.reason || null }, { tenantId: resolveTenantId(req) });
       }
       case "invoice_duplicate": {
         const id = String(p.invoice_id || "");
         if (!id) return NextResponse.json({ error: "invoice_id required" }, { status: 400 });
-        const src = await adminGet(T.invoices, id);
+        const src = await adminGet(T.invoices, id, { tenantId: resolveTenantId(req) });
         const sj = await src.json().catch(() => null);
         if (!sj?.data) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
         const { id: _x, created_at: _y, invoice_number: _z, ...rest } = sj.data;
-        return adminCreate(T.invoices, { ...rest, status: "draft", invoice_number: `${_z || "INV"}-COPY` });
+        return adminCreate(T.invoices, { ...rest, status: "draft", invoice_number: `${_z || "INV"}-COPY` }, { tenantId: resolveTenantId(req) });
       }
       case "invoice_delete": {
         const id = String(p.invoice_id || "");
         if (!id) return NextResponse.json({ error: "invoice_id required" }, { status: 400 });
         // Soft-delete: mark void rather than destroying financial records
-        return adminUpdate(T.invoices, id, { status: "void", voided_at: new Date().toISOString(), void_reason: "deleted by admin" });
+        return adminUpdate(T.invoices, id, { status: "void", voided_at: new Date().toISOString(), void_reason: "deleted by admin" }, { tenantId: resolveTenantId(req) });
       }
 
       // ── PAYMENTS ──────────────────────────────────────────────────
@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
           status: "collected",
           collected_at: new Date().toISOString(),
           note: p.note || null,
-        });
+        }, { tenantId: resolveTenantId(req) });
         const j = await r.json().catch(() => ({}));
         if (j?._empty) {
           // Fallback table name
@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
             customer_id: p.customer_id || null,
             amount_cents: Number(p.amount_cents ?? 0),
             status: "collected",
-          });
+          }, { tenantId: resolveTenantId(req) });
         }
         return r;
       }
@@ -134,11 +134,11 @@ export async function POST(req: NextRequest) {
         const depId = String(p.deposit_id || "");
         const invId = String(p.invoice_id || "");
         if (!depId || !invId) return NextResponse.json({ error: "deposit_id and invoice_id required" }, { status: 400 });
-        const dep = await adminGet(T.deposits, depId);
+        const dep = await adminGet(T.deposits, depId, { tenantId: resolveTenantId(req) });
         const dj = await dep.json().catch(() => null);
         if (dj?._empty) return NextResponse.json({ error: "Deposits table not available" }, { status: 501 });
         if (!dj?.data) return NextResponse.json({ error: "Deposit not found" }, { status: 404 });
-        await adminUpdate(T.deposits, depId, { status: "applied", applied_to_invoice_id: invId, applied_at: new Date().toISOString() });
+        await adminUpdate(T.deposits, depId, { status: "applied", applied_to_invoice_id: invId, applied_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
         return NextResponse.json({ ok: true, deposit_id: depId, invoice_id: invId, applied_amount_cents: dj.data.amount_cents });
       }
       case "deposit_release":
@@ -147,13 +147,13 @@ export async function POST(req: NextRequest) {
         const depId = String(p.deposit_id || "");
         if (!depId) return NextResponse.json({ error: "deposit_id required" }, { status: 400 });
         const status = action === "deposit_release" ? "released" : action === "deposit_refund" ? "refunded" : "forfeited";
-        return adminUpdate(T.deposits, depId, { status, [`${status}_at`]: new Date().toISOString(), note: p.note || null });
+        return adminUpdate(T.deposits, depId, { status, [`${status}_at`]: new Date().toISOString(), note: p.note || null }, { tenantId: resolveTenantId(req) });
       }
       case "deposit_transfer": {
         const depId = String(p.deposit_id || "");
         const toCustomer = String(p.to_customer_id || "");
         if (!depId || !toCustomer) return NextResponse.json({ error: "deposit_id and to_customer_id required" }, { status: 400 });
-        return adminUpdate(T.deposits, depId, { customer_id: toCustomer, transferred_at: new Date().toISOString(), note: p.note || "Transferred" });
+        return adminUpdate(T.deposits, depId, { customer_id: toCustomer, transferred_at: new Date().toISOString(), note: p.note || "Transferred" }, { tenantId: resolveTenantId(req) });
       }
 
       // ── REFUNDS ───────────────────────────────────────────────────
@@ -166,26 +166,26 @@ export async function POST(req: NextRequest) {
           reason: p.reason || null,
           status: "issued",
           issued_at: new Date().toISOString(),
-        });
+        }, { tenantId: resolveTenantId(req) });
       }
       case "refund_approve":
       case "refund_reject": {
         const id = String(p.refund_id || "");
         if (!id) return NextResponse.json({ error: "refund_id required" }, { status: 400 });
         const status = action === "refund_approve" ? "approved" : "rejected";
-        return adminUpdate(T.refunds, id, { status, decided_at: new Date().toISOString(), decision_note: p.note || null });
+        return adminUpdate(T.refunds, id, { status, decided_at: new Date().toISOString(), decision_note: p.note || null }, { tenantId: resolveTenantId(req) });
       }
       case "refund_dispute": {
         const id = String(p.refund_id || "");
         if (!id) return NextResponse.json({ error: "refund_id required" }, { status: 400 });
-        return adminUpdate(T.refunds, id, { status: "disputed", disputed_at: new Date().toISOString(), dispute_note: p.note || null });
+        return adminUpdate(T.refunds, id, { status: "disputed", disputed_at: new Date().toISOString(), dispute_note: p.note || null }, { tenantId: resolveTenantId(req) });
       }
 
       // ── GIFT CARDS & STORE CREDIT ─────────────────────────────────
       case "giftcard_check_balance": {
         const code = String(p.code || "");
         if (!code) return NextResponse.json({ error: "code required" }, { status: 400 });
-        const r = await adminGet(T.giftCards, code, { pk: "code", noTenant: false });
+        const r = await adminGet(T.giftCards, code, { tenantId: resolveTenantId(req),  pk: "code", noTenant: false });
         return r;
       }
       case "giftcard_issue":
@@ -200,27 +200,27 @@ export async function POST(req: NextRequest) {
           issued_to_email: p.email || null,
           customer_id: p.customer_id || null,
           expires_at: p.expires_at || null,
-        });
+        }, { tenantId: resolveTenantId(req) });
       }
       case "giftcard_add_value": {
         const id = String(p.giftcard_id || "");
         const add = Number(p.amount_cents ?? 0);
         if (!id || !add) return NextResponse.json({ error: "giftcard_id and amount_cents required" }, { status: 400 });
-        const cur = await adminGet(T.giftCards, id);
+        const cur = await adminGet(T.giftCards, id, { tenantId: resolveTenantId(req) });
         const cj = await cur.json().catch(() => null);
         if (!cj?.data) return NextResponse.json({ error: "Gift card not found" }, { status: 404 });
-        return adminUpdate(T.giftCards, id, { balance_cents: Number(cj.data.balance_cents || 0) + add });
+        return adminUpdate(T.giftCards, id, { balance_cents: Number(cj.data.balance_cents || 0) + add }, { tenantId: resolveTenantId(req) });
       }
       case "giftcard_redeem": {
         const id = String(p.giftcard_id || "");
         const use = Number(p.amount_cents ?? 0);
         if (!id || !use) return NextResponse.json({ error: "giftcard_id and amount_cents required" }, { status: 400 });
-        const cur = await adminGet(T.giftCards, id);
+        const cur = await adminGet(T.giftCards, id, { tenantId: resolveTenantId(req) });
         const cj = await cur.json().catch(() => null);
         if (!cj?.data) return NextResponse.json({ error: "Gift card not found" }, { status: 404 });
         const bal = Number(cj.data.balance_cents || 0);
         if (bal < use) return NextResponse.json({ error: "Insufficient balance" }, { status: 422 });
-        return adminUpdate(T.giftCards, id, { balance_cents: bal - use, last_redeemed_at: new Date().toISOString() });
+        return adminUpdate(T.giftCards, id, { balance_cents: bal - use, last_redeemed_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
       }
       case "giftcard_deactivate":
       case "giftcard_reactivate":
@@ -228,7 +228,7 @@ export async function POST(req: NextRequest) {
         const id = String(p.giftcard_id || "");
         if (!id) return NextResponse.json({ error: "giftcard_id required" }, { status: 400 });
         const status = action === "giftcard_deactivate" ? "deactivated" : action === "giftcard_reactivate" ? "active" : "expired";
-        return adminUpdate(T.giftCards, id, { status });
+        return adminUpdate(T.giftCards, id, { status }, { tenantId: resolveTenantId(req) });
       }
 
       // ── PAYROLL (owner-facing) ────────────────────────────────────
@@ -239,7 +239,7 @@ export async function POST(req: NextRequest) {
           status: "draft",
           run_at: new Date().toISOString(),
           note: p.note || null,
-        });
+        }, { tenantId: resolveTenantId(req) });
       }
       case "payroll_add_employee": {
         return adminCreate(T.payrollEmployees, {
@@ -248,7 +248,7 @@ export async function POST(req: NextRequest) {
           pay_rate_cents: Number(p.pay_rate_cents ?? 0),
           pay_type: p.pay_type || "hourly",
           status: "active",
-        });
+        }, { tenantId: resolveTenantId(req) });
       }
 
       default:
@@ -261,4 +261,3 @@ export async function POST(req: NextRequest) {
 
 // Silence unused-var lint for the probe helper (used by future actions)
 void tableExists;
-void ADMIN_TENANT_ID;

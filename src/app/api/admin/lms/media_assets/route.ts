@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { adminList, adminCreate, adminQuery } from "@/lib/admin-api";
+import { adminList, adminCreate, adminQuery, resolveTenantId} from "@/lib/admin-api";
 
 const TABLE = "media_assets";
 const SCHEMA = "lms";
@@ -7,7 +7,7 @@ const SEARCH_COLS = ["title", "file_name"];
 
 export async function GET(req: NextRequest) {
   const q = adminQuery(req);
-  return adminList(TABLE, {
+  return adminList(TABLE, { tenantId: resolveTenantId(req), 
     schema: SCHEMA,
     search: q.search,
     searchCols: SEARCH_COLS,
@@ -20,5 +20,5 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  return adminCreate(TABLE, body, { schema: SCHEMA });
+  return adminCreate(TABLE, body, { tenantId: resolveTenantId(req),  schema: SCHEMA });
 }

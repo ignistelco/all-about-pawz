@@ -58,6 +58,8 @@ export interface AdminListOpts {
   legacyKey?: string;
   noTenant?: boolean;
   pk?: string;
+  /** Resolved tenant (e.g. via resolveTenantId(req)) — falls back to ADMIN_TENANT_ID() when omitted. */
+  tenantId?: string;
 }
 
 export interface AdminRowOpts {
@@ -65,6 +67,8 @@ export interface AdminRowOpts {
   legacyKey?: string;
   noTenant?: boolean;
   pk?: string;
+  /** Resolved tenant (e.g. via resolveTenantId(req)) — falls back to ADMIN_TENANT_ID() when omitted. */
+  tenantId?: string;
 }
 
 function escIlike(s: string): string {
@@ -121,7 +125,8 @@ export async function adminList(table: string, opts: AdminListOpts = {}) {
 
   const params = new URLSearchParams();
   params.set("select", "*");
-  if (!noTenant) params.set("tenant_id", `eq.${ADMIN_TENANT_ID()}`);
+  const tid = opts.tenantId || ADMIN_TENANT_ID();
+  if (!noTenant) params.set("tenant_id", `eq.${tid}`);
   for (const [k, v] of Object.entries(filters)) params.set(k, `eq.${v}`);
   if (search && searchCols.length > 0) {
     const term = escIlike(search);
@@ -160,7 +165,7 @@ export async function adminGet(table: string, id: string, opts: AdminRowOpts = {
   const params = new URLSearchParams();
   params.set("select", "*");
   params.set(pk, `eq.${id}`);
-  if (!noTenant) params.set("tenant_id", `eq.${ADMIN_TENANT_ID()}`);
+  if (!noTenant) params.set("tenant_id", `eq.${opts.tenantId || ADMIN_TENANT_ID()}`);
   params.set("limit", "1");
   try {
     const res = await sbFetch(`${tablePath(table, schema)}?${params.toString()}`);
@@ -184,7 +189,7 @@ export async function adminCreate(table: string, body: any, opts: AdminRowOpts =
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   const row: Record<string, any> = { ...body };
   delete row[pk]; // never allow client-set PK on create
-  if (!noTenant) row.tenant_id = ADMIN_TENANT_ID();
+  if (!noTenant) row.tenant_id = opts.tenantId || ADMIN_TENANT_ID();
   try {
     const res = await sbFetch(tablePath(table, schema), { method: "POST", body: JSON.stringify(row) });
     if (res.status === 404) return emptyList(schema === "lms" ? "lms schema not exposed via PostgREST" : `table ${table} not found`);
@@ -213,7 +218,7 @@ export async function adminUpdate(table: string, id: string, body: any, opts: Ad
   delete row.created_at;
   const params = new URLSearchParams();
   params.set(pk, `eq.${id}`);
-  if (!noTenant) params.set("tenant_id", `eq.${ADMIN_TENANT_ID()}`);
+  if (!noTenant) params.set("tenant_id", `eq.${opts.tenantId || ADMIN_TENANT_ID()}`);
   try {
     const res = await sbFetch(`${tablePath(table, schema)}?${params.toString()}`, {
       method: "PATCH",
@@ -238,7 +243,7 @@ export async function adminDelete(table: string, id: string, opts: AdminRowOpts 
   if (!SB_KEY) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
   const params = new URLSearchParams();
   params.set(pk, `eq.${id}`);
-  if (!noTenant) params.set("tenant_id", `eq.${ADMIN_TENANT_ID()}`);
+  if (!noTenant) params.set("tenant_id", `eq.${opts.tenantId || ADMIN_TENANT_ID()}`);
   try {
     const res = await sbFetch(`${tablePath(table, schema)}?${params.toString()}`, { method: "DELETE" });
     if (res.status === 404) return emptyList(schema === "lms" ? "lms schema not exposed via PostgREST" : `table ${table} not found`);

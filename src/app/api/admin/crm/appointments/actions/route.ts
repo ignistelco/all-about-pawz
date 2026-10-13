@@ -17,9 +17,9 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
-import { TENANT_ID } from "@/lib/crm/enterprise";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
 import { sendAppointmentCanceled, sendAppointmentRescheduled, sendAppointmentReminder } from "@/lib/email";
 
@@ -41,7 +41,7 @@ interface ApptEmailContext {
   timeLabel: string | null;
 }
 
-async function apptEmailContext(appointmentId: string): Promise<ApptEmailContext | null> {
+async function apptEmailContext(appointmentId: string, tenant: string){
   const rows = await pgQuery<{
     starts_at: string;
     first_name: string | null;
@@ -62,7 +62,7 @@ async function apptEmailContext(appointmentId: string): Promise<ApptEmailContext
        LEFT JOIN public.crm_customers c ON c.id = a.customer_id AND c.tenant_id = a.tenant_id
        LEFT JOIN public.bookings b ON b.id::text = a.source_appointment_id
       WHERE a.id = $1::uuid AND a.tenant_id = $2`,
-    [appointmentId, TENANT_ID()],
+    [appointmentId, tenant],
   );
   const r = rows[0];
   if (!r) return null;
@@ -84,6 +84,7 @@ async function apptEmailContext(appointmentId: string): Promise<ApptEmailContext
 }
 
 export async function POST(req: NextRequest) {
+  const tenant = resolveTenantId(req);
   const gate = await requireModuleApi("appointments", "write");
   if (gate) return gate;
 
@@ -135,7 +136,7 @@ export async function POST(req: NextRequest) {
       // Fetch the current status for the history record
       const currentRows = await pgQuery<{ status: string; customer_id: string | null }>(
         `SELECT status, customer_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
-        [appointmentId, TENANT_ID()],
+        [appointmentId, tenant],
       );
       if (currentRows.length === 0) {
         return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
@@ -156,7 +157,7 @@ export async function POST(req: NextRequest) {
       const reasonCol = shortAction === "no_show" ? ", no_show_reason = $4" : "";
       const reasonColCancel = shortAction === "cancel" ? ", cancellation_reason = $4" : "";
       const reason = (payload.reason ? String(payload.reason) : null);
-      const params: unknown[] = [newStatus, appointmentId, TENANT_ID()];
+      const params: unknown[] = [newStatus, appointmentId, tenant];
       if (shortAction === "no_show" || shortAction === "cancel") params.push(reason);
       await pgExec(
         `UPDATE public.crm_appointments
@@ -169,7 +170,7 @@ export async function POST(req: NextRequest) {
         `INSERT INTO public.crm_appointment_status_history
            (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
          VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now(), $6)`,
-        [TENANT_ID(), appointmentId, fromStatus, newStatus, actorId, reason],
+        [tenant, appointmentId, fromStatus, newStatus, actorId, reason],
       );
       // Log a customer note for significant transitions
       if (customerId && (shortAction === "complete" || shortAction === "cancel" || shortAction === "no_show")) {
@@ -183,7 +184,7 @@ export async function POST(req: NextRequest) {
 
       // Branded cancellation email — fire-and-forget so the action never waits on mail.
       if (shortAction === "cancel" && customerId) {
-        apptEmailContext(appointmentId)
+        apptEmailContext(appointmentId, tenant)
           .then((ctx) => {
             if (!ctx?.email) return;
             return sendAppointmentCanceled({
@@ -215,7 +216,7 @@ export async function POST(req: NextRequest) {
         try {
           const linkRows = await pgQuery<{ source_appointment_id: string | null }>(
             `SELECT source_appointment_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
-            [appointmentId, TENANT_ID()],
+            [appointmentId, tenant],
           );
           const bookingId = linkRows[0]?.source_appointment_id || null;
           if (bookingId) {
@@ -266,7 +267,7 @@ export async function POST(req: NextRequest) {
         // reschedule email can show old → new.
         const oldRows = await pgQuery<{ starts_at: string; customer_id: string | null }>(
           `SELECT starts_at, customer_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
-          [appointmentId, TENANT_ID()],
+          [appointmentId, tenant],
         );
         const oldStartsAt = oldRows[0]?.starts_at || null;
         const rescheduleCustomerId = oldRows[0]?.customer_id || null;
@@ -277,19 +278,19 @@ export async function POST(req: NextRequest) {
                   status = 'rescheduled',
                   updated_at = now()
             WHERE id = $3::uuid AND tenant_id = $4`,
-          [newStartsAt, newEndsAt, appointmentId, TENANT_ID()],
+          [newStartsAt, newEndsAt, appointmentId, tenant],
         );
         await pgExec(
           `INSERT INTO public.crm_appointment_status_history
              (id, tenant_id, appointment_id, to_status, changed_by, changed_at, reason)
            VALUES (gen_random_uuid(), $1, $2::uuid, 'rescheduled', $3::uuid, now(), $4)`,
-          [TENANT_ID(), appointmentId, actorId, `Rescheduled to ${newStartsAt}`],
+          [tenant, appointmentId, actorId, `Rescheduled to ${newStartsAt}`],
         );
         await auditAction({ action, domain: "crm", tableName: "crm_appointments", recordId: appointmentId, afterData: { newStartsAt, newEndsAt, toStatus: "rescheduled", updated }, actorUserId: actorId, ipAddress: ip });
 
         // Branded reschedule confirmation (old → new) — fire-and-forget.
         if (rescheduleCustomerId) {
-          apptEmailContext(appointmentId)
+          apptEmailContext(appointmentId, tenant)
             .then((ctx) => {
               if (!ctx?.email) return;
               const oldDate = oldStartsAt
@@ -330,7 +331,7 @@ export async function POST(req: NextRequest) {
                   service_type_confirmed, deposit_amount, subtotal, total, currency,
                   source_channel, internal_notes, customer_notes
              FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
-          [appointmentId, TENANT_ID()],
+          [appointmentId, tenant],
         );
         if (origRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
@@ -347,7 +348,7 @@ export async function POST(req: NextRequest) {
                   $5, $6, 'precheck',
                   $7, $8, $9, $10, $11, $12, $13, $14, now(), now())
            RETURNING id`,
-          [TENANT_ID(), o.customer_id, o.location_id, o.assigned_groomer_id,
+          [tenant, o.customer_id, o.location_id, o.assigned_groomer_id,
            o.starts_at, o.ends_at, o.service_type_confirmed,
            o.deposit_amount, o.subtotal, o.total, o.currency || "USD",
            o.source_channel, o.internal_notes, o.customer_notes],
@@ -362,12 +363,12 @@ export async function POST(req: NextRequest) {
         const updated = await pgExec(
           `UPDATE public.crm_appointments SET reminder_sent_at = now(), updated_at = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [appointmentId, TENANT_ID()],
+          [appointmentId, tenant],
         );
         // Log a customer-facing note about the reminder
         const custRows = await pgQuery<{ customer_id: string | null }>(
           `SELECT customer_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
-          [appointmentId, TENANT_ID()],
+          [appointmentId, tenant],
         );
         if (custRows[0]?.customer_id) {
           await logCustomerNote({
@@ -382,7 +383,7 @@ export async function POST(req: NextRequest) {
         let reminderSent = false;
         if (custRows[0]?.customer_id) {
           try {
-            const ctx = await apptEmailContext(appointmentId);
+            const ctx = await apptEmailContext(appointmentId, tenant);
             if (ctx?.email) {
               const result = await sendAppointmentReminder({
                 customerId: custRows[0].customer_id,
@@ -413,7 +414,7 @@ export async function POST(req: NextRequest) {
            SELECT gen_random_uuid(), $1, customer_id, $2::uuid, 'appointment', $3, false
              FROM public.crm_appointments WHERE id = $2::uuid AND tenant_id = $1
            RETURNING id`,
-          [TENANT_ID(), appointmentId, noteBody],
+          [tenant, appointmentId, noteBody],
         );
         const noteId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: noteId, afterData: { appointmentId, noteBody: noteBody.slice(0, 80) }, actorUserId: actorId, ipAddress: ip });
@@ -437,7 +438,7 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4::uuid, $5::timestamptz,
                    $6, 'waiting', 5, now(), now())
            RETURNING id`,
-          [TENANT_ID(), customerId, petId, serviceId, preferredDate, notes],
+          [tenant, customerId, petId, serviceId, preferredDate, notes],
         );
         const waitlistId = rows[0]?.id ?? null;
         await auditAction({ action, domain: "crm", tableName: "crm_waitlist", recordId: waitlistId, afterData: { customerId, petId, serviceId, preferredDate }, actorUserId: actorId, ipAddress: ip });

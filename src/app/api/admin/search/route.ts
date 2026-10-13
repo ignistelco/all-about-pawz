@@ -11,7 +11,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
-import { adminList } from "@/lib/admin-api";
+import { adminList, resolveTenantId} from "@/lib/admin-api";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
   // Single type search
   if (type !== "all" && SEARCH_CONFIG[type]) {
     const cfg = SEARCH_CONFIG[type];
-    const res = await adminList(cfg.table, {
+    const res = await adminList(cfg.table, { tenantId: resolveTenantId(req), 
       search: q,
       searchCols: cfg.searchCols,
       limit,
@@ -86,7 +86,7 @@ export async function GET(req: NextRequest) {
     types.map(async (t) => {
       const cfg = SEARCH_CONFIG[t];
       try {
-        const res = await adminList(cfg.table, {
+        const res = await adminList(cfg.table, { tenantId: resolveTenantId(req), 
           search: q,
           searchCols: cfg.searchCols,
           limit: 5,

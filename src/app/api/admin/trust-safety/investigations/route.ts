@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +10,7 @@ export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("trust_safety", "read");
   if (denied) return denied;
   const sp = req.nextUrl.searchParams;
-  const tenant = TENANT_ID();
+  const tenant = resolveTenantId(req);
   const status = (sp.get("status") || "").trim();
 
   try {
@@ -44,7 +45,7 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const id = String(body.id || "");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
-  const tenant = TENANT_ID();
+  const tenant = resolveTenantId(req);
   const sets: string[] = [];
   const params: any[] = [tenant, id];
   if (body.status) {

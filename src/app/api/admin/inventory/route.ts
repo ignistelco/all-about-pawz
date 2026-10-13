@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const dynamic = "force-dynamic"
 
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest) {
   const tab = sp.get("tab") === "dropship" ? "dropship" : "instore"
   const q = (sp.get("q") || "").trim()
   const page = Math.max(0, Number(sp.get("page") || 0) || 0)
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
 
   const out = await withPg(async (c) => {
     const counts = (
@@ -87,7 +88,7 @@ export async function POST(req: NextRequest) {
   const denied = await requireModuleApi("inventory", "write")
   if (denied) return denied
   const b = await req.json().catch(() => ({}))
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
   const num = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null)
 
   const result = await withPg(async (c) => {

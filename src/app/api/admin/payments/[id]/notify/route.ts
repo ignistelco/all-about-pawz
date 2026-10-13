@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
+import { withPg, platformAudit } from "@/lib/crm/enterprise";
 import { sendSalonMessage } from "@/lib/email";
 
 // ---------------------------------------------------------------------------
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   ].join("\n");
 
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     await client.query("BEGIN");
     try {
       // Log to crm_messages

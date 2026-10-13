@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 export async function GET(req: NextRequest) {
   const g = await requireModuleApi("customers", "read"); if (g) return g;
   const scope = new URL(req.url).searchParams.get("scope"); // customer | pet — filters crm_tags.description
   return withPg(async (c) => {
-    const params: any[] = [TENANT_ID()];
+    const params: any[] = [resolveTenantId(req)];
     let sql = "SELECT id::text AS id, name, color, description FROM public.crm_tags WHERE tenant_id = $1";
     if (scope === "customer" || scope === "pet") {
       sql += " AND description = $2";

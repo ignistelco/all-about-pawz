@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import pg from "pg";
 import { requireAdminApi } from "@/lib/admin/gate";
 import { getCurrentUser } from "@/lib/auth/server";
-import { TENANT_ID, ensureCrmStaffForUser, withPg } from "@/lib/crm/enterprise";
+import { ensureCrmStaffForUser, withPg } from "@/lib/crm/enterprise";
 
 // The owner's platform_module_permissions table is THE module-permission
 // registry. His CHECK constraint fixes the module codes to exactly these 14
@@ -58,7 +59,7 @@ export async function GET(req: NextRequest) {
             WHERE s.tenant_id = $1
             ORDER BY s.role = 'owner' DESC, s.display_name NULLS LAST, s.email NULLS LAST
             LIMIT 200`,
-          [TENANT_ID()],
+          [resolveTenantId(req)],
         );
         return r.rows;
       });
@@ -74,7 +75,7 @@ export async function GET(req: NextRequest) {
         // Permissions attach to the user's crm_staff record (his model).
         const staff = await client.query(
           `SELECT id::text AS id, role FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
-          [TENANT_ID(), userId],
+          [resolveTenantId(req), userId],
         );
         if (staff.rows[0]) {
           hasStaffRecord = true;
@@ -82,7 +83,7 @@ export async function GET(req: NextRequest) {
           const res = await client.query(
             `SELECT module_code, access_level FROM public.platform_module_permissions
              WHERE tenant_id = $1 AND staff_id = $2::uuid`,
-            [TENANT_ID(), staff.rows[0].id],
+            [resolveTenantId(req), staff.rows[0].id],
           );
           userPerms = res.rows;
         }
@@ -155,7 +156,7 @@ export async function POST(req: NextRequest) {
         await client.query(
           `DELETE FROM public.platform_module_permissions
            WHERE tenant_id = $1 AND staff_id = $2::uuid AND module_code = $3`,
-          [TENANT_ID(), staffId, moduleCode],
+          [resolveTenantId(req), staffId, moduleCode],
         );
       } else {
         await client.query(
@@ -164,7 +165,7 @@ export async function POST(req: NextRequest) {
            VALUES ($1, $2::uuid, $3, $4, $5::uuid)
            ON CONFLICT (staff_id, module_code)
            DO UPDATE SET access_level = EXCLUDED.access_level, granted_by = EXCLUDED.granted_by, granted_at = now()`,
-          [TENANT_ID(), staffId, moduleCode, accessLevel, grantedBy],
+          [resolveTenantId(req), staffId, moduleCode, accessLevel, grantedBy],
         );
       }
       return true;
@@ -233,7 +234,7 @@ export async function PUT(req: NextRequest) {
             await client.query(
               `DELETE FROM public.platform_module_permissions
                WHERE tenant_id = $1 AND staff_id = $2::uuid AND module_code = $3`,
-              [TENANT_ID(), staffId, moduleCode],
+              [resolveTenantId(req), staffId, moduleCode],
             );
           } else {
             await client.query(
@@ -242,7 +243,7 @@ export async function PUT(req: NextRequest) {
                VALUES ($1, $2::uuid, $3, $4, $5::uuid)
                ON CONFLICT (staff_id, module_code)
                DO UPDATE SET access_level = EXCLUDED.access_level, granted_by = EXCLUDED.granted_by, granted_at = now()`,
-              [TENANT_ID(), staffId, moduleCode, level, grantedBy],
+              [resolveTenantId(req), staffId, moduleCode, level, grantedBy],
             );
           }
         }

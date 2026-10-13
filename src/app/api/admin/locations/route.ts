@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireAdminApi } from "@/lib/admin/gate";
-import { TENANT_ID, withPg } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 
 /* /api/admin/locations — Location Management (replaces the mock INITIAL_LOCATIONS).
  *
@@ -95,7 +96,7 @@ export async function POST(req: NextRequest) {
       if (!(await tableExists(client, "tenant_locations"))) {
         return { error: "tenant_locations table missing" };
       }
-      const tenantId = String(body?.tenant_id || "").trim() || TENANT_ID();
+      const tenantId = String(body?.tenant_id || "").trim() || resolveTenantId(req);
       const address = {
         line1: String(body?.address_line1 || "").trim(),
         line2: String(body?.address_line2 || "").trim(),

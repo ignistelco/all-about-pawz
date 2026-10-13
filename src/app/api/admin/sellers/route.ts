@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const dynamic = "force-dynamic"
 
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("sellers", "read")
   if (denied) return denied
   const sp = req.nextUrl.searchParams
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
 
   const out = await withPg(async (c) => {
     // Single-seller detail
@@ -76,7 +77,7 @@ export async function POST(req: NextRequest) {
   const denied = await requireModuleApi("sellers", "write")
   if (denied) return denied
   const b = await req.json().catch(() => ({}))
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
   const id = typeof b.id === "string" ? b.id.trim() : ""
   if (!id) return NextResponse.json({ error: "Missing seller id" }, { status: 400 })
 

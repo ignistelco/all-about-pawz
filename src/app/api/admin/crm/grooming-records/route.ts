@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 
 function num(v: any): number { return Math.round((parseFloat(String(v ?? "0")) || 0) * 100) / 100; }
 
@@ -10,7 +11,7 @@ export async function GET(req: NextRequest) {
   const customerId = searchParams.get("customerId") || "";
   const limit = Math.min(parseInt(searchParams.get("limit") || "200") || 200, 500);
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     const where = ["g.tenant_id = $1"]; const params: any[] = [tenant]; let pi = 2;
     if (customerId) { where.push(`g.customer_id = $${pi}::uuid`); params.push(customerId); pi++; }
     const r = await client.query(

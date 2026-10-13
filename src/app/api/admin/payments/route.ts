@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 import Stripe from "stripe";
 
 function num(v: any): number { return Math.round((parseFloat(String(v ?? "0")) || 0) * 100) / 100; }
@@ -71,11 +72,11 @@ export async function GET(req: NextRequest) {
 
   // --- Failed payments view ---
   if (searchParams.get("status") === "failed") {
-    return getFailedPayments(limit);
+    return getFailedPayments(limit, resolveTenantId(req));
   }
 
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     const r = await client.query(
       `SELECT cp.id::text, cp.payment_number, cp.amount, cp.tip_amount, cp.currency, cp.status,
               cp.processor_transaction_id, cp.external_reference, cp.created_at,
@@ -114,14 +115,13 @@ export async function GET(req: NextRequest) {
 // Sources: (1) internal commerce_payments with failure statuses,
 //          (2) Stripe PaymentIntents that failed in the last 30 days.
 // ---------------------------------------------------------------------------
-async function getFailedPayments(limit: number) {
+async function getFailedPayments(limit: number, tenant: string) {
   const failed: any[] = [];
   const errors: string[] = [];
 
   // --- 1. Internal failures ---
   try {
     await withPg(async (client) => {
-      const tenant = TENANT_ID();
       const r = await client.query(
         `SELECT cp.id::text, cp.payment_number, cp.amount, cp.currency, cp.status,
                 cp.processor_transaction_id, cp.external_reference, cp.created_at,
@@ -198,7 +198,7 @@ async function getFailedPayments(limit: number) {
         await withPg(async (client) => {
           const r = await client.query(
             `SELECT provider_transaction_id FROM public.payment_transactions WHERE provider = 'stripe' AND tenant_id = $1`,
-            [TENANT_ID()]
+            [tenant]
           );
           for (const row of r.rows) if (row.provider_transaction_id) stripeIds.add(row.provider_transaction_id);
         });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { withPg } from "@/lib/crm/enterprise";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,14 +18,14 @@ async function ctxId(ctx: { params: Promise<{ id: string }> }) {
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v || "");
 
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const gate = await requireModuleApi("customers", "read");
   if (gate) return gate;
   const id = await ctxId(ctx);
   if (!id) return NextResponse.json({ error: "pet id required" }, { status: 400 });
   if (!isUuid(id)) return NextResponse.json({ assigned: [], available: [] });
   return withPg(async (c) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     const assigned = await c.query(
       `SELECT t.id::text AS id, t.name, t.color
        FROM public.crm_pet_tag_assignments a
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!id || !tagId) return NextResponse.json({ error: "pet id and tag_id required" }, { status: 400 });
   if (!isUuid(id) || !isUuid(tagId)) return NextResponse.json({ error: "invalid id format" }, { status: 400 });
   return withPg(async (c) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     await c.query(
       `INSERT INTO public.crm_pet_tag_assignments (tenant_id, pet_id, tag_id)
        VALUES ($1, $2::uuid, $3::uuid) ON CONFLICT DO NOTHING`,
@@ -79,7 +80,7 @@ export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: stri
   if (!id || !tagId) return NextResponse.json({ error: "pet id and tag_id required" }, { status: 400 });
   if (!isUuid(id) || !isUuid(tagId)) return NextResponse.json({ error: "invalid id format" }, { status: 400 });
   return withPg(async (c) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     await c.query(
       `DELETE FROM public.crm_pet_tag_assignments
        WHERE tenant_id = $1 AND pet_id = $2::uuid AND tag_id = $3::uuid`,

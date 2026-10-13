@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { adminList, adminCreate, adminQuery } from "@/lib/admin-api";
+import { adminList, adminCreate, adminQuery, resolveTenantId} from "@/lib/admin-api";
 
 const TABLE = "platform_admins";
 const SCHEMA = "public";
@@ -8,7 +8,7 @@ const PK = "user_id"; // platform_admins has no `id` column; PK is user_id
 
 export async function GET(req: NextRequest) {
   const q = adminQuery(req);
-  return adminList(TABLE, {
+  return adminList(TABLE, { tenantId: resolveTenantId(req), 
     schema: SCHEMA,
     pk: PK,
     search: q.search,
@@ -22,5 +22,5 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  return adminCreate(TABLE, body, { schema: SCHEMA, pk: PK });
+  return adminCreate(TABLE, body, { tenantId: resolveTenantId(req),  schema: SCHEMA, pk: PK });
 }

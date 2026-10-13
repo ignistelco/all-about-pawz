@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg, TENANT_ID, platformAudit } from "@/lib/crm/enterprise";
+import { withPg, platformAudit } from "@/lib/crm/enterprise";
 
 // PATCH /api/admin/crm/grooming-records/[id] — update a grooming session.
 // Body: { notes?, petBehaviorNotes?, coatCondition?, skinCondition?,
@@ -14,7 +15,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   let body: any; try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
 
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     // Verify the record exists
     const rec = await client.query(`SELECT id::text, notes FROM public.crm_grooming_records WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`, [tenant, id]);
     if (!rec.rows[0]) return NextResponse.json({ error: "Grooming record not found" }, { status: 404 });

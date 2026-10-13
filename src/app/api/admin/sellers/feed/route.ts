@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const dynamic = "force-dynamic"
 
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("sellers", "read")
   if (denied) return denied
   const sp = req.nextUrl.searchParams
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
   const q = (sp.get("q") || "").trim()
   const status = (sp.get("status") || "").trim()
   const limit = Math.min(Math.max(Number(sp.get("limit")) || PAGE, 1), 500)
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
   const denied = await requireModuleApi("sellers", "write")
   if (denied) return denied
   const b = await req.json().catch(() => ({}))
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
   const sellerId = String(b.seller_id || "").trim()
   const sku = String(b.sku || "").trim()
   const productName = String(b.product_name || "").trim()
@@ -86,7 +87,7 @@ export async function PATCH(req: NextRequest) {
   const denied = await requireModuleApi("sellers", "write")
   if (denied) return denied
   const b = await req.json().catch(() => ({}))
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
   const id = String(b.id || "").trim()
   const status = String(b.status || "").trim().toLowerCase()
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 })

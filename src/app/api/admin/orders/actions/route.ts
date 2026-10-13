@@ -17,7 +17,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
-import { adminGet, adminCreate, adminUpdate, adminList, adminQuery } from "@/lib/admin-api";
+import { adminGet, adminCreate, adminUpdate, adminList, adminQuery, resolveTenantId} from "@/lib/admin-api";
 import type { ShippoLabel } from "@/lib/shippo";
 
 export const runtime = "nodejs";
@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
           shipping_address: p.shipping_address || null,
           notes: p.notes || null,
           source: "admin",
-        });
+        }, { tenantId: resolveTenantId(req) });
         const oj = await order.json().catch(() => null);
         if (oj?.error || oj?._empty) return order;
         const orderId = oj?.data?.id;
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
             name: it.name || null,
             quantity: Number(it.quantity ?? 1),
             unit_price_cents: Number(it.unit_price_cents ?? 0),
-          });
+          }, { tenantId: resolveTenantId(req) });
           const rj = await r.json().catch(() => null);
           if (rj?.data) createdItems.push(rj.data);
         }
@@ -81,12 +81,12 @@ export async function POST(req: NextRequest) {
       case "resend_alert": {
         const orderId = String(p.order_id || "");
         if (!orderId) return NextResponse.json({ error: "order_id required" }, { status: 400 });
-        await adminUpdate(T.orders, orderId, { alert_resent_at: new Date().toISOString() });
+        await adminUpdate(T.orders, orderId, { alert_resent_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
         return NextResponse.json({ ok: true, order_id: orderId, alert_resent: true });
       }
       case "export_csv": {
         const q = adminQuery(req);
-        const list = await adminList(T.orders, { limit: 1000, offset: 0, filters: q.filters });
+        const list = await adminList(T.orders, { tenantId: resolveTenantId(req),  limit: 1000, offset: 0, filters: q.filters });
         const lj = await list.json().catch(() => ({ data: [] }));
         const rows: any[] = lj?.data || [];
         const header = "id,status,total_cents,currency,created_at";
@@ -103,46 +103,46 @@ export async function POST(req: NextRequest) {
             reason: p.reason || null,
             status: "requested",
             items: p.items || null,
-          });
+          }, { tenantId: resolveTenantId(req) });
         }
         const id = String(p.return_id || "");
         if (!id) return NextResponse.json({ error: "return_id required" }, { status: 400 });
-        return adminGet(T.returns, id);
+        return adminGet(T.returns, id, { tenantId: resolveTenantId(req) });
       }
       case "track_return":
       case "view_return": {
         const id = String(p.return_id || "");
         if (!id) return NextResponse.json({ error: "return_id required" }, { status: 400 });
-        return adminGet(T.returns, id);
+        return adminGet(T.returns, id, { tenantId: resolveTenantId(req) });
       }
 
       // ── FULFILLMENT ───────────────────────────────────────────────
       case "advance_fulfillment_stage": {
         const id = String(p.fulfillment_id || p.order_id || "");
         if (!id) return NextResponse.json({ error: "fulfillment_id required" }, { status: 400 });
-        const cur = await adminGet(T.fulfillment, id);
+        const cur = await adminGet(T.fulfillment, id, { tenantId: resolveTenantId(req) });
         const cj = await cur.json().catch(() => null);
         if (cj?._empty) {
           // Fall back to advancing the order itself
-          const o = await adminGet(T.orders, id);
+          const o = await adminGet(T.orders, id, { tenantId: resolveTenantId(req) });
           const oj = await o.json().catch(() => null);
           if (!oj?.data) return NextResponse.json({ error: "Fulfillment/order not found" }, { status: 404 });
           const curStage = String(oj.data.fulfillment_status || oj.data.status || "pending");
           const next = FULFILLMENT_STAGES[FULFILLMENT_STAGES.indexOf(curStage) + 1] || curStage;
-          return adminUpdate(T.orders, id, { fulfillment_status: next });
+          return adminUpdate(T.orders, id, { fulfillment_status: next }, { tenantId: resolveTenantId(req) });
         }
         if (!cj?.data) return NextResponse.json({ error: "Fulfillment not found" }, { status: 404 });
         const curStage = String(cj.data.stage || "pending");
         const next = FULFILLMENT_STAGES[FULFILLMENT_STAGES.indexOf(curStage) + 1] || curStage;
-        return adminUpdate(T.fulfillment, id, { stage: next, [`${next}_at`]: new Date().toISOString() });
+        return adminUpdate(T.fulfillment, id, { stage: next, [`${next}_at`]: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
       }
       case "packing_slip": {
         const orderId = String(p.order_id || "");
         if (!orderId) return NextResponse.json({ error: "order_id required" }, { status: 400 });
-        const o = await adminGet(T.orders, orderId);
+        const o = await adminGet(T.orders, orderId, { tenantId: resolveTenantId(req) });
         const oj = await o.json().catch(() => null);
         if (!oj?.data) return NextResponse.json({ error: "Order not found" }, { status: 404 });
-        const items = await adminList(T.orderItems, { filters: { order_id: orderId }, limit: 200 });
+        const items = await adminList(T.orderItems, { tenantId: resolveTenantId(req),  filters: { order_id: orderId }, limit: 200 });
         const ij = await items.json().catch(() => ({ data: [] }));
         return NextResponse.json({ data: { order: oj.data, items: ij.data || [], generated_at: new Date().toISOString() } });
       }
@@ -151,7 +151,7 @@ export async function POST(req: NextRequest) {
         if (!ids.length) return NextResponse.json({ error: "order_ids required" }, { status: 400 });
         const slips: any[] = [];
         for (const oid of ids.slice(0, 50)) {
-          const o = await adminGet(T.orders, oid);
+          const o = await adminGet(T.orders, oid, { tenantId: resolveTenantId(req) });
           const oj = await o.json().catch(() => null);
           if (oj?.data) slips.push({ order: oj.data });
         }
@@ -163,7 +163,7 @@ export async function POST(req: NextRequest) {
         // state when no API key — never fakes a label.
         const orderId = String(p.order_id || "");
         if (!orderId) return NextResponse.json({ error: "order_id required" }, { status: 400 });
-        const o = await adminGet(T.orders, orderId);
+        const o = await adminGet(T.orders, orderId, { tenantId: resolveTenantId(req) });
         const oj = await o.json().catch(() => null);
         const od = oj?.data;
         if (!od) return NextResponse.json({ error: "Order not found" }, { status: 404 });
@@ -210,7 +210,7 @@ export async function POST(req: NextRequest) {
           tracking_number: label.trackingNumber,
           carrier: label.provider,
           shipping_label_generated_at: new Date().toISOString(),
-        });
+        }, { tenantId: resolveTenantId(req) });
         return NextResponse.json({
           data: {
             order: od,

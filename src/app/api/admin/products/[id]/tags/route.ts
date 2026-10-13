@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const dynamic = "force-dynamic"
 
@@ -12,14 +13,13 @@ export const dynamic = "force-dynamic"
 //   DELETE ?tag=... — remove a tag.
 // ============================================================================
 
-export async function GET(
-  _req: NextRequest,
+export async function GET(req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const gate = await requireModuleApi("products_services", "read")
   if (gate) return gate
   const { id } = await params
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
 
   const rows = await withPg(async (c) => {
     const { rows } = await c.query(
@@ -43,7 +43,7 @@ export async function POST(
   if (gate) return gate
   const { id } = await params
   const b = await req.json().catch(() => ({}))
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
   const tag = String(b.tag || "").trim().toLowerCase().slice(0, 60)
   if (!tag) return NextResponse.json({ error: "tag required" }, { status: 400 })
 
@@ -72,7 +72,7 @@ export async function DELETE(
   if (gate) return gate
   const { id } = await params
   const tag = (req.nextUrl.searchParams.get("tag") || "").trim().toLowerCase()
-  const tenant = TENANT_ID()
+  const tenant = resolveTenantId(req)
   if (!tag) return NextResponse.json({ error: "tag required" }, { status: 400 })
 
   const out = await withPg(async (c) => {

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import type { Client } from "pg"
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg, platformAudit, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg, platformAudit } from "@/lib/crm/enterprise"
 import { getCurrentUser } from "@/lib/auth/server"
 import { clearSalonAlertSettingsCache } from "@/lib/email"
 
@@ -100,11 +101,11 @@ type NotificationsPayload = {
   }[]
 }
 
-async function readRouting(client: Client): Promise<{ destination: string; alertsEnabled: boolean }> {
+async function readRouting(client: Client, tenant: string): Promise<{ destination: string; alertsEnabled: boolean }> {
   const res = await client.query(
     `SELECT content_key, value_text FROM public.cms_global_content
       WHERE tenant_id = $1 AND locale = 'en-US' AND content_key IN ('alert_email','alerts_enabled')`,
-    [TENANT_ID()],
+    [tenant],
   )
   let destination = DEFAULT_DESTINATION
   let alertsEnabled = true
@@ -119,8 +120,8 @@ async function readRouting(client: Client): Promise<{ destination: string; alert
   return { destination, alertsEnabled }
 }
 
-async function buildPayload(client: Client): Promise<NotificationsPayload> {
-  const { destination, alertsEnabled } = await readRouting(client)
+async function buildPayload(client: Client, tenant: string): Promise<NotificationsPayload> {
+  const { destination, alertsEnabled } = await readRouting(client, tenant)
 
   // Per-type counts — rows actually DELIVERED to the current destination
   // (FAILED/QUEUED attempts still show in the recent feed below, with their
@@ -133,7 +134,7 @@ async function buildPayload(client: Client): Promise<NotificationsPayload> {
        FROM public.email_messages
       WHERE tenant_id = $1 AND "toEmail" = $2 AND template = ANY($3::text[])
       GROUP BY template`,
-    [TENANT_ID(), destination, ALERT_TYPES.flatMap((t) => t.templates)],
+    [tenant, destination, ALERT_TYPES.flatMap((t) => t.templates)],
   )
   const byTemplate = new Map<string, any>()
   for (const row of countsRes.rows) byTemplate.set(row.template, row)
@@ -161,7 +162,7 @@ async function buildPayload(client: Client): Promise<NotificationsPayload> {
       WHERE tenant_id = $1 AND "toEmail" = $2 AND template = ANY($3::text[])
       ORDER BY "createdAt" DESC
       LIMIT 10`,
-    [TENANT_ID(), destination, RECENT_TEMPLATES],
+    [tenant, destination, RECENT_TEMPLATES],
   )
   const recent = recentRes.rows.map((r: any) => ({
     id: r.id,
@@ -175,12 +176,13 @@ async function buildPayload(client: Client): Promise<NotificationsPayload> {
   return { destination, alertsEnabled, types, recent }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const tenant = resolveTenantId(req);
   const gate = await requireModuleApi("administration", "read")
   if (gate) return gate
 
   try {
-    const payload = await withPg((client) => buildPayload(client))
+    const payload = await withPg((client) => buildPayload(client, tenant))
     if (!payload) {
       return NextResponse.json(
         { error: "Database unavailable — alert routing could not be read." },
@@ -195,6 +197,7 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
+  const tenant = resolveTenantId(req);
   const gate = await requireModuleApi("administration", "write")
   if (gate) return gate
 
@@ -242,7 +245,7 @@ export async function PATCH(req: NextRequest) {
              VALUES ($1, $2, $3, $4, 'general', $5)
              ON CONFLICT (tenant_id, content_key, locale)
              DO UPDATE SET value_text = EXCLUDED.value_text, label = EXCLUDED.label, updated_at = now()`,
-            [TENANT_ID(), u.key, u.label, u.value, locale],
+            [tenant, u.key, u.label, u.value, locale],
           )
         }
       }
@@ -253,7 +256,7 @@ export async function PATCH(req: NextRequest) {
         actorRole: "admin",
         metadata: { keys: updates.map((u) => u.key) },
       }).catch((e: any) => console.error("[notifications] audit failed:", e.message))
-      return buildPayload(client)
+      return buildPayload(client, tenant)
     })
 
     if (!payload) {

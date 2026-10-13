@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api";
 import { revalidatePath } from "next/cache"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { repo } from "@/lib/repo"
@@ -8,12 +9,11 @@ import {
   createShippingLabel,
   validateAddress,
 } from "@/lib/shipping/usps-client"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-const TENANT = TENANT_ID()
 
 function nowIso() {
   return new Date().toISOString()
@@ -25,10 +25,11 @@ function nowIso() {
 //   payment_status = 'paid'). Each order includes its line items.
 // ============================================================================
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("inventory", "read")
   if (gate) return gate
 
+  const tenant = resolveTenantId(req);
   try {
     const orders = await withPg(async (client) => {
       const listRes = await client.query(
@@ -41,7 +42,7 @@ export async function GET() {
          FROM public.commerce_orders o
          WHERE o.tenant_id = $1
          ORDER BY o.created_at DESC NULLS LAST LIMIT 200;`,
-        [TENANT],
+        [tenant],
       )
       const ids = listRes.rows.map((r: any) => r.id)
       const itemsRes = await client.query(
@@ -95,6 +96,7 @@ export async function POST(req: NextRequest) {
   const gate = await requireModuleApi("inventory", "write")
   if (gate) return gate
 
+  const tenant = resolveTenantId(req);
   try {
     const body = await req.json().catch(() => ({}))
     const orderId = String(body?.orderId || "").trim()
@@ -145,7 +147,7 @@ export async function POST(req: NextRequest) {
       const updated = await repo.update("commerce_orders", orderId, {
         fulfillment_status: "processing", updated_at: nowIso(),
       } as any)
-      await logFulfillmentEvent(orderId, "processing", oldStatus, "processing", { action })
+      await logFulfillmentEvent(orderId, "processing", oldStatus, "processing", { action }, tenant)
       revalidatePath("/admin/orders"); revalidatePath("/customer/orders")
       return NextResponse.json({ ok: true, order: updated })
     }
@@ -162,8 +164,8 @@ export async function POST(req: NextRequest) {
         status: "shipped", fulfillment_status: "shipped",
         updated_at: nowIso(),
       } as any)
-      await logFulfillmentEvent(orderId, "shipped", oldStatus, "shipped", { carrier, trackingNumber })
-      await upsertShippingLabel(carrier, trackingNumber)
+      await logFulfillmentEvent(orderId, "shipped", oldStatus, "shipped", { carrier, trackingNumber }, tenant)
+      await upsertShippingLabel(carrier, trackingNumber, undefined, undefined, tenant)
       revalidatePath("/admin/orders"); revalidatePath("/customer/orders")
       return NextResponse.json({ ok: true, order: updated })
     }
@@ -174,7 +176,7 @@ export async function POST(req: NextRequest) {
         status: "delivered", fulfillment_status: "delivered",
         updated_at: nowIso(),
       } as any)
-      await logFulfillmentEvent(orderId, "delivered", oldStatus, "delivered", { action })
+      await logFulfillmentEvent(orderId, "delivered", oldStatus, "delivered", { action }, tenant)
       revalidatePath("/admin/orders"); revalidatePath("/customer/orders")
       return NextResponse.json({ ok: true, order: updated })
     }
@@ -201,8 +203,9 @@ export async function POST(req: NextRequest) {
         oldStatus,
         result.isDelivered ? "delivered" : "shipped",
         { carrier: "USPS", trackingNumber, trackingStatus: result.status, summary: result.summary, simulated: result.simulated },
+        tenant,
       )
-      await upsertShippingLabel("USPS", trackingNumber)
+      await upsertShippingLabel("USPS", trackingNumber, undefined, undefined, tenant)
       revalidatePath("/admin/orders"); revalidatePath("/customer/orders")
       return NextResponse.json({ ok: true, order: updated, tracking: result })
     }
@@ -231,8 +234,8 @@ export async function POST(req: NextRequest) {
       await logFulfillmentEvent(orderId, "label_purchased", oldStatus, "shipped", {
         carrier: "USPS", trackingNumber: label.trackingNumber, postage: label.postage,
         mailClass: label.mailClass, simulated: label.simulated,
-      })
-      await upsertShippingLabel("USPS", label.trackingNumber, label.labelUrl, label.postage)
+      }, tenant)
+      await upsertShippingLabel("USPS", label.trackingNumber, label.labelUrl, label.postage, tenant)
       revalidatePath("/admin/orders"); revalidatePath("/customer/orders")
       return NextResponse.json({ ok: true, order: updated, label })
     }
@@ -246,26 +249,26 @@ export async function POST(req: NextRequest) {
 
 // ---- helpers ----
 async function logFulfillmentEvent(
-  orderId: string, eventType: string, oldStatus: string | null, newStatus: string, payload: any,
+  orderId: string, eventType: string, oldStatus: string | null, newStatus: string, payload: any, tenant: string,
 ) {
   await withPg(async (client) => {
     await client.query(
       `INSERT INTO public.commerce_fulfillment_events
          (tenant_id, order_id, event_type, old_status, new_status, payload)
        VALUES ($1, NULL, $2, $3, $4, $5)`,
-      [TENANT, eventType, oldStatus, newStatus, JSON.stringify({ commerce_order_id: orderId, ...payload })],
+      [tenant, eventType, oldStatus, newStatus, JSON.stringify({ commerce_order_id: orderId, ...payload })],
     )
   }).catch((e) => console.error("[shipping] fulfillment event log failed (non-fatal):", e?.message || e))
 }
 
-async function upsertShippingLabel(carrier: string, trackingNumber: string, labelUri?: string, postage?: number) {
+async function upsertShippingLabel(carrier: string, trackingNumber: string, labelUri?: string, postage?: number, tenant?: string) {
   await withPg(async (client) => {
     await client.query(
       `INSERT INTO public.commerce_shipping_labels
          (tenant_id, carrier, tracking_number, label_type, label_uri, postage_amount, created_at)
        VALUES ($1, $2, $3, 'shipping', $4, $5, now())
        ON CONFLICT DO NOTHING`,
-      [TENANT, carrier, trackingNumber, labelUri || null, postage ?? null],
+      [tenant, carrier, trackingNumber, labelUri || null, postage ?? null],
     )
   }).catch((e) => console.error("[shipping] label upsert failed (non-fatal):", e?.message || e))
 }

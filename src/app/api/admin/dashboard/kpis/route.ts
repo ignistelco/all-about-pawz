@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { resolveTenantId } from "@/lib/admin-api";
+import { withPg } from "@/lib/crm/enterprise";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -7,9 +8,9 @@ export const dynamic = "force-dynamic";
 // GET /api/admin/dashboard/kpis
 // Dashboard KPI cards: today's appointments, today's revenue, new customers (30d), low inventory.
 // Each query is wrapped so a missing table returns 0 instead of 500ing.
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
   return withPg(async (client) => {
-    const tenant = TENANT_ID();
+    const tenant = resolveTenantId(req);
     const safeCount = (rows: any[]) => (rows[0]?.count ? Number(rows[0].count) : 0);
     const safeNum = (rows: any[], key: string) => (rows[0]?.[key] ? Number(rows[0][key]) : 0);
 
