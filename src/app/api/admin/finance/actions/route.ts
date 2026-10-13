@@ -94,13 +94,16 @@ export async function POST(req: NextRequest) {
 
       case "mark_paid": {
         const invoiceId = String(payload.invoice_id || "");
-        await pgExec(
+        const updated = await pgExec(
           `UPDATE public.invoices
               SET status = 'PAID', amount_paid = total::numeric, "balanceDue" = 0,
                   "paidAt" = now(), "updatedAt" = now()
             WHERE id = $1 AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} could not be marked paid — no matching invoice was updated` }, { status: 500 });
+        }
         // GL posting: debit cash, credit AR (best-effort)
         try {
           const inv = await pgQuery<{ total: string }>(
@@ -130,11 +133,14 @@ export async function POST(req: NextRequest) {
 
       case "void_invoice": {
         const invoiceId = String(payload.invoice_id || "");
-        await pgExec(
+        const updated = await pgExec(
           `UPDATE public.invoices SET status = 'VOID', "updatedAt" = now()
             WHERE id = $1 AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} could not be voided — no matching invoice was updated` }, { status: 500 });
+        }
         await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: payload, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, status: "void" });
       }
@@ -143,12 +149,15 @@ export async function POST(req: NextRequest) {
         const orderId = String(payload.order_id || "");
         const amount = Number(payload.amount || 0);
         const reason = String(payload.reason || "customer_request");
-        await pgExec(
+        const updated = await pgExec(
           `UPDATE public.commerce_orders
               SET status = 'refunded', payment_status = 'refunded', updated_at = now()
             WHERE id = $1 AND tenant_id = $2`,
           [orderId, resolveTenantId(req)],
         );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: `Refund for order ${orderId} could not be recorded — no matching order was updated` }, { status: 500 });
+        }
         // GL posting: debit revenue, credit cash (best-effort)
         try {
           if (amount > 0) {
@@ -176,13 +185,16 @@ export async function POST(req: NextRequest) {
         const customerId = payload.customer_id ? String(payload.customer_id) : null;
         const recipientEmail = payload.recipient_email ? String(payload.recipient_email) : null;
         const cardNumber = `GC-${Date.now().toString(36).toUpperCase()}`;
-        await pgExec(
+        const inserted = await pgExec(
           `INSERT INTO public.commerce_gift_cards
              (id, tenant_id, card_number, customer_id, initial_value, balance, currency, status,
               issued_at, recipient_email)
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4, $4, 'USD', 'active', now(), $5)`,
           [resolveTenantId(req), cardNumber, customerId, initialBalance, recipientEmail],
         );
+        if (!inserted) {
+          return NextResponse.json({ ok: false, error: `Gift card ${cardNumber} could not be issued — the card was not saved` }, { status: 500 });
+        }
         // GL posting: debit cash, credit gift card liability (best-effort)
         try {
           if (initialBalance > 0) {
@@ -260,12 +272,15 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "No payment method available — configure one in /admin/financial-settings" }, { status: 400 });
         }
         const payNum = `PAY-${Date.now().toString(36).toUpperCase()}`;
-        await pgExec(
+        const inserted = await pgExec(
           `INSERT INTO public.commerce_payments
              (id, tenant_id, payment_number, customer_id, payment_method_id, amount, currency, status, external_reference, created_at)
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, 'USD', 'succeeded', $6, now())`,
           [resolveTenantId(req), payNum, customerId, methodId, amount, reference],
         );
+        if (!inserted) {
+          return NextResponse.json({ ok: false, error: `Payment ${payNum} could not be recorded — the payment was not saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "commerce", tableName: "commerce_payments", recordId: payNum, afterData: { amount, customerId, methodId, reference }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, paymentNumber: payNum, amount, methodId });
       }
@@ -297,7 +312,7 @@ export async function POST(req: NextRequest) {
         //     "Accounts Receivable" (chart-of-accounts code '1200') and
         //     set it on the customer row.
         const invIdLegacy = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-        await pgExec(
+        const legacyInserted = await pgExec(
           `INSERT INTO public.invoices
              (id, tenant_id, "number", "customerId", subtotal, "depositPaid", "balanceDue", total,
               status, "dueDate", notes, "createdAt", "updatedAt", amount_paid)
@@ -368,6 +383,9 @@ export async function POST(req: NextRequest) {
           );
           arInvoiceId = arRows[0]?.id ?? null;
         }
+        if (!legacyInserted && !arInvoiceId) {
+          return NextResponse.json({ ok: false, error: `Invoice ${invNum} could not be created — neither invoice write succeeded, so no invoice exists with that number` }, { status: 500 });
+        }
         await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: arInvoiceId, afterData: { invoiceNumber: invNum, customerId, acctCustomerId, acctEntityId, arAccountId, total, lineItems: lineItems.length, legacyId: invIdLegacy }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId: arInvoiceId || invIdLegacy, invoiceNumber: invNum, total, arInvoiceId, acctCustomerId, acctEntityId, arAccountId, legacyId: invIdLegacy });
       }
@@ -391,13 +409,16 @@ export async function POST(req: NextRequest) {
           : Number(payload.amount || 0);
         const method = payload.method ? String(payload.method) : "card";
         const depNum = `DEP-${Date.now().toString(36).toUpperCase()}`;
-        await pgExec(
+        const inserted = await pgExec(
           `INSERT INTO public.commerce_deposits
              (id, tenant_id, deposit_number, customer_id, appointment_id, amount, currency,
               collected_at, method, status, deposit_type)
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, 'USD', now(), $6, 'held', 'booking')`,
           [resolveTenantId(req), depNum, customerId, appointmentId, amount, method],
         );
+        if (!inserted) {
+          return NextResponse.json({ ok: false, error: `Deposit ${depNum} could not be recorded — the deposit was not saved` }, { status: 500 });
+        }
         // GL posting: debit cash, credit deposit liability (best-effort)
         try {
           if (amount > 0) {
@@ -501,6 +522,9 @@ export async function POST(req: NextRequest) {
             WHERE id = $2::uuid AND tenant_id = $3`,
           [invoiceUuid, depositId, tenant],
         );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: `Deposit ${rawDeposit} could not be applied — the deposit update did not land` }, { status: 500 });
+        }
         // GL posting: debit deposit liability, credit AR (best-effort)
         try {
           const dep = await pgQuery<{ amount: string }>(
@@ -553,6 +577,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), runNumber, periodStart, periodEnd, payDate],
         );
         const runId = rows[0]?.id ?? null;
+        if (!runId) {
+          return NextResponse.json({ ok: false, error: `Payroll run ${runNumber} could not be created — the run was not saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "acct", tableName: "payroll_runs", recordId: runId, afterData: { runNumber, periodStart, periodEnd, payDate, status: "draft" }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, runId, runNumber, status: "draft" });
       }
@@ -594,6 +621,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), bankAccountId, periodId, asOfDate, statementBalance],
         );
         const recId = rows[0]?.id ?? null;
+        if (!recId) {
+          return NextResponse.json({ ok: false, error: "Reconciliation could not be recorded — the reconciliation was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "acct", tableName: "acct_reconciliations", recordId: recId, afterData: { bankAccountId, asOfDate, statementBalance, status: "reconciled" }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, reconciliationId: recId, status: "reconciled" });
       }
@@ -635,6 +665,9 @@ export async function POST(req: NextRequest) {
         const amount = Number(payload.amount || 0);
         const reason = payload.reason ? String(payload.reason) : "manual_adjustment";
         const creditNumber = await issueStoreCredit({ customerId, amount });
+        if (!creditNumber) {
+          return NextResponse.json({ ok: false, error: "Store credit could not be issued — the credit was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "acct", tableName: "commerce_store_credits", recordId: creditNumber, afterData: { amount, customerId, reason }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, creditNumber, amount, reason, message: `Added $${amount} value to customer account` });
       }
@@ -660,7 +693,7 @@ export async function POST(req: NextRequest) {
           );
         }
         // Update the camelCase invoices table (depositPaid / balanceDue)
-        await pgExec(
+        const invoiceUpdated = await pgExec(
           `UPDATE public.invoices
               SET "depositPaid" = COALESCE("depositPaid", 0) + $1,
                   "balanceDue" = GREATEST(CAST(total AS NUMERIC) - (COALESCE("depositPaid", 0) + $1), 0),
@@ -668,6 +701,9 @@ export async function POST(req: NextRequest) {
             WHERE id = $2 AND tenant_id = $3`,
           [amount, invoiceId, resolveTenantId(req)],
         );
+        if (!invoiceUpdated) {
+          return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} could not be updated — the application did not land on the invoice` }, { status: 500 });
+        }
         await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: { depositId, creditId, amount }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, depositId, creditId, amountApplied: amount });
       }
@@ -688,6 +724,9 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "Gift card has no balance to convert" }, { status: 400 });
         }
         const creditNumber = await issueStoreCredit({ customerId, amount: balance });
+        if (!creditNumber) {
+          return NextResponse.json({ ok: false, error: "Conversion failed — the store credit could not be issued, so the gift card was left unchanged" }, { status: 500 });
+        }
         if (creditNumber) {
           await pgExec(
             `UPDATE public.commerce_gift_cards
@@ -708,6 +747,9 @@ export async function POST(req: NextRequest) {
         const amount = Number(payload.amount || 0);
         const expiresAt = payload.expires_at ? String(payload.expires_at) : null;
         const creditNumber = await issueStoreCredit({ customerId, amount, expiresAt });
+        if (!creditNumber) {
+          return NextResponse.json({ ok: false, error: "Store credit could not be issued — the credit was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "acct", tableName: "commerce_store_credits", recordId: creditNumber, afterData: { amount, customerId, expiresAt }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, creditNumber, amount });
       }
@@ -753,8 +795,12 @@ export async function POST(req: NextRequest) {
           });
           results.push({ creditNumber, amount: Number(c.amount || 0), customerId: c.customer_id ? String(c.customer_id) : null });
         }
-        await auditAction({ action, domain: "acct", tableName: "commerce_store_credits", recordId: null, afterData: { count: results.length, results }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, count: results.length, credits: results });
+        const issued = results.filter(r => r.creditNumber).length;
+        if (results.length > 0 && issued === 0) {
+          return NextResponse.json({ ok: false, error: "None of the credit memos could be issued — nothing was saved" }, { status: 500 });
+        }
+        await auditAction({ action, domain: "acct", tableName: "commerce_store_credits", recordId: null, afterData: { count: issued, results }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, count: issued, credits: results });
       }
 
       case "register_refunds": {
@@ -1198,12 +1244,15 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "Failed to issue replacement card" }, { status: 500 });
         }
         // Mark old card as replaced
-        await pgExec(
+        const retired = await pgExec(
           `UPDATE public.commerce_gift_cards
               SET status = 'replaced', balance = 0, replaced_by_id = $1::uuid, replaced_reason = $2
             WHERE id = $3::uuid AND tenant_id = $4`,
           [newCardId, reason, oldCardId, resolveTenantId(req)],
         );
+        if (!retired) {
+          return NextResponse.json({ ok: false, error: `Replacement card ${newCardNumber} was issued, but the old card could not be retired — void the old card manually before either card is used` }, { status: 500 });
+        }
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: oldCardId, afterData: { oldCardId, newCardId, newCardNumber, balance, reason }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, oldCardId, newCardId, newCardNumber, balance, reason, message: "Replacement card issued; old card zeroed and marked replaced" });
       }
@@ -1268,6 +1317,9 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
           [resolveTenantId(req), card.customer_id, toAddress, subject, body, JSON.stringify({ source: "gift_card_receipt", action, cardId })],
         );
         const messageId = msgRows[0]?.id ?? null;
+        if (!messageId) {
+          return NextResponse.json({ ok: false, error: "The gift card receipt could not be queued — the message was not saved" }, { status: 500 });
+        }
         // Mark delivered_at if this is the first send (not a reissue)
         if (shortAction === "send_gift_card_receipt") {
           await pgExec(
@@ -1324,6 +1376,9 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
           [resolveTenantId(req), entityId, name, institutionName, accountType, maskedAccountNumber, glAccountId, provider, providerConnectionId, providerAccountId],
         );
         const bankAccountId = rows[0]?.id ?? null;
+        if (!bankAccountId) {
+          return NextResponse.json({ ok: false, error: "Bank account could not be connected — the account was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "acct", tableName: "acct_bank_accounts", recordId: bankAccountId, afterData: { name, institutionName, accountType, provider }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, bankAccountId, name, accountType, provider, message: "Bank account connected" });
       }
@@ -1414,6 +1469,9 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
           [resolveTenantId(req), registerId, staffId, openingCash],
         );
         const sessionId = sessRows[0]?.id ?? null;
+        if (!sessionId) {
+          return NextResponse.json({ ok: false, error: "Register session could not be opened — the session was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "commerce", tableName: "commerce_register_sessions", recordId: sessionId, afterData: { registerId, openingCash, status: "open" }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, sessionId, registerId, openingCash, status: "open", message: "Register opened" });
       }
@@ -1569,6 +1627,9 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
           [resolveTenantId(req), o.customerId, o.bookingId, newNum, Number(o.subtotal), Number(o.total), o.dueDate, o.notes],
         );
         const newId = rows[0]?.id ?? null;
+        if (!newId) {
+          return NextResponse.json({ ok: false, error: `Invoice copy ${newNum} could not be created — the duplicate was not saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "acct", tableName: "invoices", recordId: newId, afterData: { clonedFrom: invoiceId, newNumber: newNum }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, originalId: invoiceId, newInvoiceId: newId, newInvoiceNumber: newNum });
       }
@@ -1706,6 +1767,9 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
           [resolveTenantId(req), `DIS-${Date.now().toString(36).toUpperCase()}`, refundId || null, pid, reason, amount],
         );
         const disputeId = rows[0]?.id ?? null;
+        if (!disputeId) {
+          return NextResponse.json({ ok: false, error: "The dispute could not be opened — the dispute record was not saved" }, { status: 500 });
+        }
         if (pid) {
           await pgExec(`UPDATE public.commerce_payments SET status = 'disputed' WHERE id = $1::uuid AND tenant_id = $2`, [pid, resolveTenantId(req)]);
         }

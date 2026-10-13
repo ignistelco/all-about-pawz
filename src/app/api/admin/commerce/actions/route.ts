@@ -292,6 +292,9 @@ export async function POST(req: NextRequest) {
           [tenant, movementType, skuId, warehouseId, quantity, unitCost, reference, reason, actorId],
         );
         const movementId = rows[0]?.id ?? null;
+        if (!movementId) {
+          return NextResponse.json({ ok: false, error: "Inventory movement could not be recorded — the restock was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "erp", tableName: "erp_inventory_movements", recordId: movementId, afterData: { movementType, skuId, quantity, unitCost, reason }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, movementId, movementType, skuId, quantity, unitCost });
       }
@@ -330,6 +333,9 @@ export async function POST(req: NextRequest) {
           [tenant, poNumber, vendorId, warehouseId, expectedDate, currency, subtotal, taxTotal, shippingTotal, total, notes, actorId],
         );
         const poId = rows[0]?.id ?? null;
+        if (!poId) {
+          return NextResponse.json({ ok: false, error: `Purchase order ${poNumber} could not be created — the PO was not saved` }, { status: 500 });
+        }
         // Insert line items into erp_purchase_order_lines
         let lineCount = 0;
         if (poId) {
@@ -386,7 +392,7 @@ export async function POST(req: NextRequest) {
               [qty, poId, tenant, skuId],
             );
           }
-          await pgExec(
+          const moved = await pgExec(
             `INSERT INTO public.erp_inventory_movements
                (id, tenant_id, movement_type, sku_id, quantity, unit_cost, source_type,
                 reference, reason, metadata, performed_by, occurred_at, created_at)
@@ -394,7 +400,7 @@ export async function POST(req: NextRequest) {
                      'purchase_order', $5, 'PO receipt', '{}'::jsonb, $6::uuid, now(), now())`,
             [tenant, skuId, qty, cost, poId, actorId],
           );
-          movementCount++;
+          if (moved) movementCount++;
         }
         // Determine status: received if all lines fully received, else partially_received
         const lineTotals = await pgQuery<{ ordered: string; received: string }>(
@@ -499,6 +505,9 @@ export async function POST(req: NextRequest) {
             [tenant, poNumber, vendorId, warehouseId, expectedDate, currency, subtotal, taxTotal, shippingTotal, total, notes, actorId],
           );
           const poId = poRows[0]?.id ?? null;
+          if (!poId) {
+            return NextResponse.json({ ok: false, error: `Purchase order ${poNumber} could not be created — the PO was not saved` }, { status: 500 });
+          }
           await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { poNumber, vendorId, total }, actorUserId: actorId, ipAddress: ip });
           return NextResponse.json({ ok: true, poId, poNumber, vendorId, total, status: "sent" });
         }
@@ -511,13 +520,16 @@ export async function POST(req: NextRequest) {
         const status = String(payload.status || "draft");
         const paymentStatus = String(payload.payment_status || "unpaid");
         const orderId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-        await pgExec(
+        const inserted = await pgExec(
           `INSERT INTO public.commerce_orders
              (id, tenant_id, customer_email, customer_id, email, subtotal, total_amount,
               status, payment_status, fulfillment_status, fulfillment_method, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $3, $5, $6, $7, $8, $9, $10, now(), now())`,
           [orderId, tenant, customerEmail, customerId, subtotal, totalAmount, status, paymentStatus, fulfillmentStatus, fulfillmentMethod],
         );
+        if (!inserted) {
+          return NextResponse.json({ ok: false, error: `Order ${orderId} could not be created — the order was not saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { orderId, customerEmail, totalAmount, status }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, orderId, customerEmail, totalAmount, status });
       }
@@ -571,18 +583,21 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: `No active ${method} payment method configured` }, { status: 400 });
         }
         const payNum = `PAY-${Date.now().toString(36).toUpperCase()}`;
-        await pgExec(
+        const orderUpdated = await pgExec(
           `UPDATE public.commerce_orders
               SET status = 'paid', payment_status = 'paid', updated_at = now()
             WHERE id = $1 AND tenant_id = $2`,
           [orderId, tenant],
         );
-        await pgExec(
+        const paymentInserted = await pgExec(
           `INSERT INTO public.commerce_payments
              (id, tenant_id, payment_number, payment_method_id, amount, currency, status, created_at)
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4, 'USD', 'succeeded', now())`,
           [tenant, payNum, methodId, amount],
         );
+        if (!orderUpdated || !paymentInserted) {
+          return NextResponse.json({ ok: false, error: `Checkout for order ${orderId} did not complete — ${!orderUpdated ? "the order was not updated" : `payment ${payNum} was not saved`} (order updated: ${orderUpdated}, payment saved: ${paymentInserted})` }, { status: 500 });
+        }
         await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { amount, method, payNum }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, orderId, amount, paymentNumber: payNum, method, status: "paid" });
       }
@@ -705,8 +720,12 @@ export async function POST(req: NextRequest) {
           );
           results.push({ code: c.code, couponId: rows[0]?.id ?? null });
         }
-        await auditAction({ action, domain: "commerce", tableName: "commerce_coupons", recordId: null, afterData: { count: results.length, coupons: results }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, count: results.length, coupons: results });
+        const registeredCoupons = results.filter(r => r.couponId).length;
+        if (results.length > 0 && registeredCoupons === 0) {
+          return NextResponse.json({ ok: false, error: "None of the coupons could be registered — nothing was saved" }, { status: 500 });
+        }
+        await auditAction({ action, domain: "commerce", tableName: "commerce_coupons", recordId: null, afterData: { count: registeredCoupons, coupons: results }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, count: registeredCoupons, coupons: results });
       }
 
       case "register_discounts": {
@@ -751,8 +770,12 @@ export async function POST(req: NextRequest) {
           );
           results.push({ code: d.code, promotionId: rows[0]?.id ?? null });
         }
-        await auditAction({ action, domain: "commerce", tableName: "commerce_promotions", recordId: null, afterData: { count: results.length, discounts: results }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, count: results.length, discounts: results });
+        const registeredDiscounts = results.filter(r => r.promotionId).length;
+        if (results.length > 0 && registeredDiscounts === 0) {
+          return NextResponse.json({ ok: false, error: "None of the discounts could be registered — nothing was saved" }, { status: 500 });
+        }
+        await auditAction({ action, domain: "commerce", tableName: "commerce_promotions", recordId: null, afterData: { count: registeredDiscounts, discounts: results }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, count: registeredDiscounts, discounts: results });
       }
 
       // ───────────────────────────────────────────────────────────────────

@@ -88,6 +88,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), customerType, lifecycleStage, lifecycleStatus, firstName, lastName, email, phone],
         );
         const customerId = rows[0]?.id ?? null;
+        if (!customerId) {
+          return NextResponse.json({ ok: false, error: "Customer could not be created — the customer was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: customerId, afterData: { firstName, lastName, email, customerType, lifecycleStage }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, customerId, firstName, lastName, email, customerType });
       }
@@ -224,6 +227,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), customerId, name, species, breed, sex, alteredStatus, dateOfBirth, weight, weightUnit, microchip, vetName, vetPhone, medicalAlert, specialHandling, nervous, aggressive, firstVisit, senior, puppy, status],
         );
         const petId = rows[0]?.id ?? null;
+        if (!petId) {
+          return NextResponse.json({ ok: false, error: `Pet "${name}" could not be created — the pet was not saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_pets", recordId: petId, afterData: { name, species, breed, customerId }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, petId, name, species, breed, customerId });
       }
@@ -250,6 +256,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), customerId, petId, appointmentId, noteType, body, isPinned],
         );
         const noteId = rows[0]?.id ?? null;
+        if (!noteId) {
+          return NextResponse.json({ ok: false, error: "Note could not be saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: noteId, afterData: { customerId, noteType, body: body.slice(0, 100) }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, noteId, customerId, noteType });
       }
@@ -286,6 +295,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), customerId, channel, fromAddress, toAddress, subject, msgBody, provider, JSON.stringify({ source: "quick_action", action }), actorId],
         );
         const messageId = rows[0]?.id ?? null;
+        if (!messageId) {
+          return NextResponse.json({ ok: false, error: "Message could not be queued — the message was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_messages", recordId: messageId, afterData: { customerId, channel, subject: subject || msgBody.slice(0, 50) }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, messageId, customerId, channel, status: "queued" });
       }
@@ -317,6 +329,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), customerId, petId, name, status],
         );
         const formId = rows[0]?.id ?? null;
+        if (!formId) {
+          return NextResponse.json({ ok: false, error: "Intake form could not be created — the form was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_documents", recordId: formId, afterData: { customerId, petId, name, status }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, formId, customerId, petId, name, status });
       }
@@ -386,6 +401,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), campaignId, customerId],
         );
         const memberId = rows[0]?.id ?? null;
+        if (!memberId) {
+          return NextResponse.json({ ok: false, error: "Customer could not be added to the campaign — the enrollment was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_campaign_members", recordId: memberId, afterData: { campaignId, customerId }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, memberId, campaignId, customerId, message: "Customer added to campaign" });
       }

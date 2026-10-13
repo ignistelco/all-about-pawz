@@ -75,6 +75,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), name, code, addressLine1, city, state, postalCode, phone, email, timezone],
         );
         const locId = rows[0]?.id ?? null;
+        if (!locId) {
+          return NextResponse.json({ ok: false, error: `Location "${name}" could not be created — the location was not saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_locations", recordId: locId, afterData: { name, code, timezone }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, locationId: locId, name, code });
       }
@@ -149,6 +152,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), locationId, name, blackoutDate, endDate, blackoutType, isClosedAllDay, blocksBooking, notes],
         );
         const blackoutId = rows[0]?.id ?? null;
+        if (!blackoutId) {
+          return NextResponse.json({ ok: false, error: "Blackout could not be created — the blackout was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_holiday_blackouts", recordId: blackoutId, afterData: { name, blackoutDate, endDate, blackoutType }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, blackoutId, name, blackoutDate });
       }
@@ -182,6 +188,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), displayName, firstName, lastName, email, phone, role, isGroomer, hireDate],
         );
         const staffId = rows[0]?.id ?? null;
+        if (!staffId) {
+          return NextResponse.json({ ok: false, error: "Staff profile could not be created — the profile was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_staff", recordId: staffId, afterData: { firstName, lastName, email, role, isGroomer }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, staffId, email, role, message: "Staff profile created — use Supabase admin to invite the user and link auth.users.id" });
       }
@@ -204,6 +213,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), staffId, locationId, shiftDate, startsAt, endsAt, breakMinutes, role],
         );
         const shiftId = rows[0]?.id ?? null;
+        if (!shiftId) {
+          return NextResponse.json({ ok: false, error: "Shift could not be assigned — the shift was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_staff_shifts", recordId: shiftId, afterData: { staffId, shiftDate, startsAt, endsAt }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, shiftId, staffId, shiftDate });
       }
@@ -262,6 +274,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), staffId, notes],
         );
         const entryId = rows[0]?.id ?? null;
+        if (!entryId) {
+          return NextResponse.json({ ok: false, error: "Clock-in could not be recorded — the time entry was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_staff_time_clock_entries", recordId: entryId, afterData: { staffId }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, entryId, staffId, clockIn: new Date().toISOString() });
       }
@@ -297,6 +312,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), staffId, appointmentId, petId, severity, description, actionTaken, actorId],
         );
         const incidentId = rows[0]?.id ?? null;
+        if (!incidentId) {
+          return NextResponse.json({ ok: false, error: "Incident report could not be recorded — the report was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_staff_incident_reports", recordId: incidentId, afterData: { staffId, severity, description }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, incidentId, staffId, severity });
       }
@@ -322,6 +340,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), name, code, description, category, defaultDuration, defaultPrice],
         );
         const serviceId = rows[0]?.id ?? null;
+        if (!serviceId) {
+          return NextResponse.json({ ok: false, error: `Service "${name}" could not be created — the service was not saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_services", recordId: serviceId, afterData: { name, code, defaultPrice, defaultDuration }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, serviceId, name, code, defaultPrice, defaultDuration });
       }
@@ -371,6 +392,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), code, name, description, surchargeType, calcMethod, amount, percent, autoApply, taxable],
         );
         const surchargeId = rows[0]?.id ?? null;
+        if (!surchargeId) {
+          return NextResponse.json({ ok: false, error: `Surcharge ${code} could not be created — the surcharge was not saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_surcharges", recordId: surchargeId, afterData: { code, name, amount, percent, calcMethod }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, surchargeId, code, name });
       }
@@ -404,6 +428,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), customerId, purpose, tokenHash, expiresAt, actorId],
         );
         const linkId = rows[0]?.id ?? null;
+        if (!linkId) {
+          return NextResponse.json({ ok: false, error: "Magic link could not be created — no link was generated and no email was queued" }, { status: 500 });
+        }
         // Queue the email — the Resend cron picks up status='queued' rows
         await pgExec(
           `INSERT INTO public.crm_messages
@@ -707,6 +734,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), staffId, moduleCode, accessLevel, actorId],
         );
         const permId = rows[0]?.id ?? null;
+        if (!permId) {
+          return NextResponse.json({ ok: false, error: `Permission for ${moduleCode} could not be granted — the grant was not saved` }, { status: 500 });
+        }
         await auditAction({ action: "edit_role_grant", domain: "crm", tableName: "platform_module_permissions", recordId: permId, afterData: { staffId, moduleCode, accessLevel }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, permId, staffId, moduleCode, accessLevel, message: `Permission ${accessLevel} granted for ${moduleCode}` });
       }
@@ -742,12 +772,12 @@ export async function POST(req: NextRequest) {
         const required = payload.deposit_required !== undefined ? String(payload.deposit_required) : null;
         let updated = 0;
         if (defaultAmount) {
-          await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'deposit_default_amount', 'Default Deposit Amount', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), defaultAmount]);
-          updated++;
+          const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'deposit_default_amount', 'Default Deposit Amount', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), defaultAmount]);
+          if (saved) updated++;
         }
         if (required) {
-          await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'deposit_required', 'Deposit Required', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), required]);
-          updated++;
+          const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'deposit_required', 'Deposit Required', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), required]);
+          if (saved) updated++;
         }
         await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { defaultAmount, required, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, updated, message: `${updated} deposit settings saved` });
@@ -757,8 +787,8 @@ export async function POST(req: NextRequest) {
         const windowHours = payload.cancellation_window_hours !== undefined ? String(payload.cancellation_window_hours) : null;
         const fee = payload.cancellation_fee !== undefined ? String(payload.cancellation_fee) : null;
         let updated = 0;
-        if (windowHours) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'cancellation_window_hours', 'Cancellation Window (Hours)', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), windowHours]); updated++; }
-        if (fee) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'cancellation_fee', 'Cancellation Fee', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), fee]); updated++; }
+        if (windowHours) { const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'cancellation_window_hours', 'Cancellation Window (Hours)', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), windowHours]); if (saved) updated++; }
+        if (fee) { const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'cancellation_fee', 'Cancellation Fee', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), fee]); if (saved) updated++; }
         await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { windowHours, fee, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, updated, message: `${updated} cancellation policy settings saved` });
       }
@@ -767,8 +797,8 @@ export async function POST(req: NextRequest) {
         const fee = payload.no_show_fee !== undefined ? String(payload.no_show_fee) : null;
         const gracePeriod = payload.no_show_grace_period !== undefined ? String(payload.no_show_grace_period) : null;
         let updated = 0;
-        if (fee) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'no_show_fee', 'No-Show Fee', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), fee]); updated++; }
-        if (gracePeriod) { await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'no_show_grace_period', 'No-Show Grace Period (min)', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), gracePeriod]); updated++; }
+        if (fee) { const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'no_show_fee', 'No-Show Fee', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), fee]); if (saved) updated++; }
+        if (gracePeriod) { const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'no_show_grace_period', 'No-Show Grace Period (min)', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), gracePeriod]); if (saved) updated++; }
         await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { fee, gracePeriod, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, updated, message: `${updated} no-show penalty settings saved` });
       }
@@ -789,16 +819,17 @@ export async function POST(req: NextRequest) {
       }
 
       case "run_backup": {
-        // Insert a backup record into platform_backups.
+        // HONEST BEHAVIOR: this app has no backup process. Nothing in the
+        // codebase (no edge function, no cron, no worker) ever reads
+        // platform_backups or completes a 'running' row — the old handler
+        // inserted a row stuck at status='running' forever and reported
+        // "Backup initiated". Database backups are handled by the Supabase
+        // platform itself. We record the request in the audit log and say
+        // plainly that no in-app backup was started; we do NOT insert a
+        // platform_backups row.
         const backupType = String(payload.backup_type || "full");
-        const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.platform_backups (id, tenant_id, backup_type, scope, status, started_at, requested_by, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2, 'tenant', 'running', now(), $3::uuid, now(), now()) RETURNING id`,
-          [resolveTenantId(req), backupType, actorId],
-        );
-        const backupId = rows[0]?.id ?? null;
-        await auditAction({ action, domain: "crm", tableName: "platform_backups", recordId: backupId, afterData: { backupType, status: "running" }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, backupId, backupType, status: "running", message: "Backup initiated" });
+        await auditAction({ action, domain: "crm", tableName: "platform_backups", recordId: null, afterData: { backupType, status: "not_started", reason: "platform_managed" }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: false, error: "Backups are handled automatically by the Supabase platform — this app does not run its own backups, so no backup was started.", backupType, status: "not_started" }, { status: 501 });
       }
 
       case "view_quick_links": {

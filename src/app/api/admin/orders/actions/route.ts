@@ -81,7 +81,9 @@ export async function POST(req: NextRequest) {
       case "resend_alert": {
         const orderId = String(p.order_id || "");
         if (!orderId) return NextResponse.json({ error: "order_id required" }, { status: 400 });
-        await adminUpdate(T.orders, orderId, { alert_resent_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
+        const r = await adminUpdate(T.orders, orderId, { alert_resent_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
+        const rj = await r.clone().json().catch(() => null);
+        if (!r.ok || rj?.error || rj?._empty || !rj?.data) return r;
         return NextResponse.json({ ok: true, order_id: orderId, alert_resent: true });
       }
       case "export_csv": {

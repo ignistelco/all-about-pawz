@@ -61,6 +61,10 @@ export async function POST(req: NextRequest) {
         }
         const newQoh = Number(balanceRow.quantity_on_hand || 0) + delta;
         const upd = await adminUpdate(T.balances, balanceRow.id, { quantity_on_hand: newQoh }, { tenantId: resolveTenantId(req) });
+        const updJ = await upd.clone().json().catch(() => null);
+        if (!upd.ok || updJ?.error || updJ?._empty || !updJ?.data) {
+          return NextResponse.json({ error: "Inventory balance could not be updated — the stock change was not saved" }, { status: 502 });
+        }
         // Movement ledger entry
         await adminCreate(T.txns, {
           product_id: productId,
@@ -103,8 +107,9 @@ export async function POST(req: NextRequest) {
           const row = (bj?.data || [])[0];
           if (row) {
             const newQoh = Number(row.quantity_on_hand || 0) + qty;
-            await adminUpdate(T.balances, row.id, { quantity_on_hand: newQoh }, { tenantId: resolveTenantId(req) });
-            applied.push({ product_id: productId, quantity: qty, new_on_hand: newQoh });
+            const u = await adminUpdate(T.balances, row.id, { quantity_on_hand: newQoh }, { tenantId: resolveTenantId(req) });
+            const uj2 = await u.json().catch(() => null);
+            if (uj2?.data) applied.push({ product_id: productId, quantity: qty, new_on_hand: newQoh });
           }
         }
         await adminCreate(T.txns, {
@@ -125,15 +130,23 @@ export async function POST(req: NextRequest) {
         const fj = await fromBal.json().catch(() => ({ data: [] }));
         const fromRow = (fj?.data || [])[0];
         if (!fromRow || Number(fromRow.quantity_on_hand || 0) < qty) return NextResponse.json({ error: "Insufficient stock at source warehouse" }, { status: 422 });
-        await adminUpdate(T.balances, fromRow.id, { quantity_on_hand: Number(fromRow.quantity_on_hand) - qty }, { tenantId: resolveTenantId(req) });
+        const dec = await adminUpdate(T.balances, fromRow.id, { quantity_on_hand: Number(fromRow.quantity_on_hand) - qty }, { tenantId: resolveTenantId(req) });
+        const decJ = await dec.json().catch(() => null);
+        if (!decJ?.data) return NextResponse.json({ error: "Source warehouse balance could not be updated — transfer aborted, no stock moved" }, { status: 502 });
         const toBal = await adminList(T.balances, { tenantId: resolveTenantId(req),  filters: { product_id: productId, warehouse_id: toWh }, limit: 1 });
         const tj = await toBal.json().catch(() => ({ data: [] }));
         const toRow = (tj?.data || [])[0];
+        let credited = false;
         if (toRow) {
-          await adminUpdate(T.balances, toRow.id, { quantity_on_hand: Number(toRow.quantity_on_hand) + qty }, { tenantId: resolveTenantId(req) });
+          const inc = await adminUpdate(T.balances, toRow.id, { quantity_on_hand: Number(toRow.quantity_on_hand) + qty }, { tenantId: resolveTenantId(req) });
+          const incJ = await inc.json().catch(() => null);
+          credited = !!incJ?.data;
         } else {
-          await adminCreate(T.balances, { product_id: productId, warehouse_id: toWh, quantity_on_hand: qty, quantity_reserved: 0 }, { tenantId: resolveTenantId(req) });
+          const cre = await adminCreate(T.balances, { product_id: productId, warehouse_id: toWh, quantity_on_hand: qty, quantity_reserved: 0 }, { tenantId: resolveTenantId(req) });
+          const creJ = await cre.json().catch(() => null);
+          credited = !!creJ?.data;
         }
+        if (!credited) return NextResponse.json({ error: "Source warehouse was debited but the destination balance could not be updated — reconcile the destination balance manually" }, { status: 502 });
         return NextResponse.json({ ok: true, product_id: productId, transferred: qty, from: fromWh, to: toWh });
       }
       case "low_stock_report": {

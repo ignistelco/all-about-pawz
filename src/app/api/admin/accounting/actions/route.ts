@@ -157,7 +157,9 @@ export async function POST(req: NextRequest) {
       case "payment_send_reminder": {
         const id = String(p.payment_id || p.invoice_id || "");
         if (!id) return NextResponse.json({ error: "payment_id required" }, { status: 400 });
-        return NextResponse.json({ ok: true, payment_id: id, reminder_queued: true, message: "Reminder queued (email dispatch handled by notification service)" });
+        // HONEST: nothing is queued by this route — the old response claimed
+        // a reminder was queued for a dispatch that never happens here.
+        return NextResponse.json({ ok: false, error: "No reminder was queued — reminder dispatch is not wired in this route.", payment_id: id }, { status: 501 });
       }
       case "payment_batch_export": {
         return NextResponse.json({ ok: true, message: "Use GET /api/admin/accounting/payments?limit=500 for CSV export source" });
@@ -200,7 +202,11 @@ export async function POST(req: NextRequest) {
         const dj = await dep.json().catch(() => null);
         if (dj?._empty) return NextResponse.json({ error: "Deposits table not available" }, { status: 501 });
         if (!dj?.data) return NextResponse.json({ error: "Deposit not found" }, { status: 404 });
-        await adminUpdate(T.deposits, depId, { status: "applied", applied_to_invoice_id: invId, applied_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
+        const upd = await adminUpdate(T.deposits, depId, { status: "applied", applied_to_invoice_id: invId, applied_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
+        const updJ = await upd.json().catch(() => ({}));
+        if ((updJ as any)?.error || (updJ as any)?._empty || !(updJ as any)?.data) {
+          return NextResponse.json({ error: "Deposit could not be marked applied — the deposit update did not land" }, { status: 502 });
+        }
         // GL: debit customer deposits liability (2300), credit AR (1200)
         const appliedDollars = Number(dj.data.amount || 0);
         let appliedJe: string | null = null;

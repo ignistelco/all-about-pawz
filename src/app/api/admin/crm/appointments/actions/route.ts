@@ -159,12 +159,15 @@ export async function POST(req: NextRequest) {
       const reason = (payload.reason ? String(payload.reason) : null);
       const params: unknown[] = [newStatus, appointmentId, tenant];
       if (shortAction === "no_show" || shortAction === "cancel") params.push(reason);
-      await pgExec(
+      const statusUpdated = await pgExec(
         `UPDATE public.crm_appointments
             SET status = $1, updated_at = now()${tsUpdate}${reasonCol}${reasonColCancel}
           WHERE id = $2::uuid AND tenant_id = $3`,
         params,
       );
+      if (!statusUpdated) {
+        return NextResponse.json({ ok: false, error: "Appointment status could not be updated — the change was not saved" }, { status: 500 });
+      }
       // Record the status transition
       await pgExec(
         `INSERT INTO public.crm_appointment_status_history
@@ -354,6 +357,9 @@ export async function POST(req: NextRequest) {
            o.source_channel, o.internal_notes, o.customer_notes],
         );
         const newId = cloneRows[0]?.id ?? null;
+        if (!newId) {
+          return NextResponse.json({ ok: false, error: "Appointment could not be duplicated — the copy was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_appointments", recordId: newId, afterData: { clonedFrom: appointmentId }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, originalId: appointmentId, newAppointmentId: newId, message: "Appointment duplicated" });
       }
@@ -417,6 +423,9 @@ export async function POST(req: NextRequest) {
           [tenant, appointmentId, noteBody],
         );
         const noteId = rows[0]?.id ?? null;
+        if (!noteId) {
+          return NextResponse.json({ ok: false, error: "Follow-up note could not be saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: noteId, afterData: { appointmentId, noteBody: noteBody.slice(0, 80) }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, noteId, appointmentId, message: "Follow-up logged" });
       }
@@ -441,6 +450,9 @@ export async function POST(req: NextRequest) {
           [tenant, customerId, petId, serviceId, preferredDate, notes],
         );
         const waitlistId = rows[0]?.id ?? null;
+        if (!waitlistId) {
+          return NextResponse.json({ ok: false, error: "Waitlist entry could not be saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_waitlist", recordId: waitlistId, afterData: { customerId, petId, serviceId, preferredDate }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, waitlistId, customerId, message: "Added to waitlist" });
       }

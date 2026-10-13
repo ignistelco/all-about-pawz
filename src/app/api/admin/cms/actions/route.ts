@@ -165,6 +165,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), name, bannerType, headline, subheadline, body, imageUrl, ctaLabel, ctaUrl, placement, startsAt, endsAt, dismissible],
         );
         const bannerId = rows[0]?.id ?? null;
+        if (!bannerId) {
+          return NextResponse.json({ ok: false, error: `Banner "${name}" could not be created — the banner was not saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "cms_banners", recordId: bannerId, afterData: { name, headline, placement, bannerType }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, bannerId, name, placement, bannerType, message: "Banner created" });
       }
@@ -215,6 +218,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), resolvedGalleryId, imageUrl, beforeImageUrl, caption, altText, petId, staffId, serviceId, consentOnFile],
         );
         const galleryItemId = rows[0]?.id ?? null;
+        if (!galleryItemId) {
+          return NextResponse.json({ ok: false, error: "Gallery item could not be added — the item was not saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "cms_gallery_items", recordId: galleryItemId, afterData: { galleryId: resolvedGalleryId, imageUrl, caption }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, galleryItemId, galleryId: resolvedGalleryId, imageUrl, message: "Gallery item added" });
       }
@@ -267,6 +273,9 @@ export async function POST(req: NextRequest) {
             [resolveTenantId(req), menuKey, label, url, pageId, parentId, sortOrder, opensNewTab, icon, isActive],
           );
           const newNavId = rows[0]?.id ?? null;
+          if (!newNavId) {
+            return NextResponse.json({ ok: false, error: "Navigation link could not be created — the link was not saved" }, { status: 500 });
+          }
           await auditAction({ action, domain: "crm", tableName: "cms_navigation", recordId: newNavId, afterData: { label, url, menuKey }, actorUserId: actorId, ipAddress: ip });
           return NextResponse.json({ ok: true, navId: newNavId, menuKey, label, message: "Navigation link created" });
         }
@@ -303,6 +312,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), contentKey, label, valueText, valueJson, contentGroup, locale],
         );
         const contentId = rows[0]?.id ?? null;
+        if (!contentId) {
+          return NextResponse.json({ ok: false, error: `Global content "${contentKey}" could not be saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: contentId, afterData: { contentKey, label, contentGroup, locale }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, contentId, contentKey, label, message: "Global content updated" });
       }
@@ -367,6 +379,9 @@ export async function POST(req: NextRequest) {
           );
         }
         const seoId = rows[0]?.id ?? null;
+        if (!seoId) {
+          return NextResponse.json({ ok: false, error: "SEO metadata could not be saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "cms_seo", recordId: seoId, afterData: { pageId, scope, metaTitle }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, seoId, pageId, scope, message: "SEO metadata updated" });
       }
@@ -402,6 +417,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), slug, title, body, locale],
         );
         const pageId = rows[0]?.id ?? null;
+        if (!pageId) {
+          return NextResponse.json({ ok: false, error: "Legal waiver page could not be saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "cms_pages", recordId: pageId, afterData: { slug, title, pageType: "policy" }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, pageId, slug, title, message: "Legal waiver page updated" });
       }
@@ -525,6 +543,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), name, code, description, defaultDuration, defaultPrice, bookableOnline],
         );
         const packageId = rows[0]?.id ?? null;
+        if (!packageId) {
+          return NextResponse.json({ ok: false, error: `Service package ${code} could not be created — the package was not saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_services", recordId: packageId, afterData: { name, code, defaultPrice, serviceCategory: "package" }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, packageId, name, code, defaultPrice, message: "Service package created" });
       }
@@ -549,6 +570,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), name, code, description, defaultDuration, defaultPrice, parentServiceId, bookableOnline],
         );
         const addOnId = rows[0]?.id ?? null;
+        if (!addOnId) {
+          return NextResponse.json({ ok: false, error: `Add-on service ${code} could not be created — the add-on was not saved` }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_services", recordId: addOnId, afterData: { name, code, defaultPrice, isAddOn: true, parentServiceId }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, addOnId, name, code, defaultPrice, message: "Add-on service created" });
       }
@@ -572,6 +596,9 @@ export async function POST(req: NextRequest) {
           [resolveTenantId(req), slug, title, body, locale],
         );
         const pageId = rows[0]?.id ?? null;
+        if (!pageId) {
+          return NextResponse.json({ ok: false, error: "Policies page could not be saved" }, { status: 500 });
+        }
         await auditAction({ action, domain: "crm", tableName: "cms_pages", recordId: pageId, afterData: { slug, title, pageType: "policy" }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, pageId, slug, title, message: "Policies page updated" });
       }

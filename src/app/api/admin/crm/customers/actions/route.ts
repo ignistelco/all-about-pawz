@@ -53,17 +53,25 @@ export async function POST(req: NextRequest) {
             await adminUpdate(tbl, r.id, { customer_id: keepId }, { tenantId: resolveTenantId(req) }).catch(() => null);
           }
         }
-        await adminUpdate(T.customers, dropId, { status: "merged", merged_into_id: keepId, merged_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
+        const fin = await adminUpdate(T.customers, dropId, { status: "merged", merged_into_id: keepId, merged_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
+        const finJ = await fin.clone().json().catch(() => null);
+        if (!fin.ok || finJ?.error || finJ?._empty || !finJ?.data) return fin;
         return NextResponse.json({ ok: true, kept: keepId, merged: dropId });
       }
       case "merge_household": {
         const customerIds: string[] = Array.isArray(p.customer_ids) ? p.customer_ids : [];
         if (customerIds.length < 2) return NextResponse.json({ error: "customer_ids (2+) required" }, { status: 400 });
         const householdId = p.household_id || `HH-${Date.now().toString(36).toUpperCase()}`;
+        let linked = 0;
         for (const cid of customerIds) {
-          await adminUpdate(T.customers, cid, { household_id: householdId }, { tenantId: resolveTenantId(req) }).catch(() => null);
+          const r = await adminUpdate(T.customers, cid, { household_id: householdId }, { tenantId: resolveTenantId(req) }).catch(() => null);
+          if (r && r.ok) {
+            const rj = await r.clone().json().catch(() => null);
+            if (rj?.data) linked++;
+          }
         }
-        return NextResponse.json({ ok: true, household_id: householdId, members: customerIds });
+        if (!linked) return NextResponse.json({ error: `Household ${householdId} was not applied — no customer records were updated` }, { status: 500 });
+        return NextResponse.json({ ok: true, household_id: householdId, members: customerIds, linked });
       }
       case "send_magic_link":
       case "send_rebooking_link": {
@@ -74,7 +82,7 @@ export async function POST(req: NextRequest) {
         if (!cj?.data) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
         const token = Buffer.from(`${customerId}:${Date.now()}`).toString("base64url");
         const kind = action === "send_magic_link" ? "magic_login" : "rebooking";
-        await adminCreate(T.messages, {
+        const msgRes = await adminCreate(T.messages, {
           customer_id: customerId,
           channel: "email",
           direction: "outbound",
@@ -83,6 +91,10 @@ export async function POST(req: NextRequest) {
           status: "queued",
           metadata: { kind, token },
         }, { tenantId: resolveTenantId(req) }).catch(() => null);
+        const msgJ = msgRes ? await msgRes.clone().json().catch(() => null) : null;
+        if (!msgRes || !msgRes.ok || msgJ?.error || msgJ?._empty || !msgJ?.data) {
+          return NextResponse.json({ error: "The message could not be queued — the link was not sent" }, { status: 502 });
+        }
         return NextResponse.json({ ok: true, customer_id: customerId, kind, token });
       }
       case "add_to_campaign": {
@@ -91,6 +103,7 @@ export async function POST(req: NextRequest) {
         if (!customerId || !campaignId) return NextResponse.json({ error: "customer_id and campaign_id required" }, { status: 400 });
         const r = await adminCreate(T.campaigns, { customer_id: customerId, campaign_id: campaignId, status: "added", added_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
         const rj = await r.json().catch(() => ({}));
+        if (rj?.error) return r;
         if (rj?._empty) return NextResponse.json({ error: "Campaign members table not available" }, { status: 501 });
         return NextResponse.json({ data: rj?.data }, { status: 201 });
       }
@@ -110,12 +123,14 @@ export async function POST(req: NextRequest) {
         const customerId = String(p.customer_id || "");
         const amount = Number(p.amount_cents ?? 0);
         if (!customerId || !amount) return NextResponse.json({ error: "customer_id and amount_cents required" }, { status: 400 });
+        // HONEST: this route captures nothing and records nothing — the old
+        // response claimed "recorded intent" for a write that never happened.
         return NextResponse.json({
-          ok: true,
+          ok: false,
+          error: "No payment was captured and nothing was recorded here — use /api/admin/payments (Stripe) to capture this payment.",
           customer_id: customerId,
           amount_cents: amount,
-          message: "Use /api/admin/payments (Stripe) to capture — recorded intent",
-        });
+        }, { status: 501 });
       }
       case "create_invoice": {
         const customerId = String(p.customer_id || "");
