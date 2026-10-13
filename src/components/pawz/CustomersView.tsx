@@ -62,6 +62,24 @@ export interface ExtendedCustomerRecord extends Omit<Customer, 'totalSpent' | 'l
   followupReason?: string;
   followupUrgency?: 'amber' | 'rose';
   assignedStaff?: string;
+  lifecycleStage?: string;
+  crmCustomerId?: string;
+}
+
+// ---- Lifecycle stages ----
+const LIFECYCLE_STAGES = [
+  { value: 'new_lead', label: 'New Lead', color: 'bg-gray-100 text-gray-700 border-gray-300' },
+  { value: 'new_customer', label: 'New Customer', color: 'bg-blue-100 text-blue-700 border-blue-300' },
+  { value: 'active', label: 'Active', color: 'bg-green-100 text-green-700 border-green-300' },
+  { value: 'vip', label: 'VIP', color: 'bg-purple-100 text-purple-700 border-purple-300' },
+  { value: 'returning', label: 'Returning', color: 'bg-teal-100 text-teal-700 border-teal-300' },
+  { value: 'lapsed', label: 'Lapsed', color: 'bg-yellow-100 text-yellow-700 border-yellow-300' },
+  { value: 'at_risk', label: 'At Risk', color: 'bg-orange-100 text-orange-700 border-orange-300' },
+  { value: 'lost', label: 'Lost', color: 'bg-red-100 text-red-700 border-red-300' },
+] as const;
+
+function lifecycleMeta(stage?: string) {
+  return LIFECYCLE_STAGES.find((s) => s.value === stage) || LIFECYCLE_STAGES[0];
 }
 
 const EXTENDED_MOCK_CUSTOMERS: ExtendedCustomerRecord[] = [
@@ -786,11 +804,64 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             isLiveDb: true,
           };
         });
-        setLiveDbCustomers(mapped);
+        // Merge lifecycle_stage from crm_customers (matched by email)
+        fetch('/api/admin/crm/customers?limit=500')
+          .then((res) => (res.ok ? res.json() : null))
+          .then((crmData) => {
+            const rows = crmData?.data || crmData?.customers || [];
+            if (!Array.isArray(rows) || rows.length === 0) {
+              setLiveDbCustomers(mapped);
+              return;
+            }
+            const byEmail = new Map<string, any>();
+            for (const r of rows) {
+              if (r.email) byEmail.set(String(r.email).toLowerCase(), r);
+            }
+            const merged = mapped.map((m) => {
+              const crm = m.email ? byEmail.get(String(m.email).toLowerCase()) : null;
+              if (crm) {
+                return { ...m, lifecycleStage: crm.lifecycle_stage || 'new_lead', crmCustomerId: crm.id };
+              }
+              return { ...m, lifecycleStage: 'new_lead' };
+            });
+            setLiveDbCustomers(merged);
+          })
+          .catch(() => setLiveDbCustomers(mapped));
       })
       .catch((err) => {
         console.log('Using local cached customer profiles:', err);
       });
+  };
+
+  // ---- Update lifecycle_stage via admin API ----
+  const updateLifecycle = async (cust: ExtendedCustomerRecord, newStage: string) => {
+    const prev = cust.lifecycleStage;
+    // Optimistic update
+    setLiveDbCustomers((prevList) =>
+      prevList.map((c) => (c.id === cust.id ? { ...c, lifecycleStage: newStage } : c))
+    );
+    setLifecycleDropdownFor(null);
+    if (!cust.crmCustomerId) {
+      console.log('No crm_customer_id for', cust.email, '- cannot persist lifecycle');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/admin/crm/customers/${cust.crmCustomerId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lifecycle_stage: newStage }),
+      });
+      if (!res.ok) {
+        // Revert on error
+        setLiveDbCustomers((prevList) =>
+          prevList.map((c) => (c.id === cust.id ? { ...c, lifecycleStage: prev } : c))
+        );
+      }
+    } catch {
+      setLiveDbCustomers((prevList) =>
+        prevList.map((c) => (c.id === cust.id ? { ...c, lifecycleStage: prev } : c))
+      );
+    }
   };
 
   React.useEffect(() => {
@@ -853,6 +924,16 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   // Directory filter states
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<FilterTab>('active');
+  const [customerViewMode, setCustomerViewMode] = useState<'table' | 'lifecycle'>('table');
+  const [lifecycleDropdownFor, setLifecycleDropdownFor] = useState<string | null>(null);
+
+  // Close lifecycle dropdown on outside click
+  React.useEffect(() => {
+    if (!lifecycleDropdownFor) return;
+    const handler = () => setLifecycleDropdownFor(null);
+    document.addEventListener('click', handler);
+    return () => document.removeEventListener('click', handler);
+  }, [lifecycleDropdownFor]);
   const [locationFilter, setLocationFilter] = useState('All Locations');
   const [typeFilter, setTypeFilter] = useState('All Customer Types');
   const [staffFilter, setStaffFilter] = useState('All Staff');
@@ -1685,13 +1766,87 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               </span>
             </div>
 
-            {/* 3. Customers Table with Specialized Tab Columns */}
+            {/* View toggle: Table | Lifecycle Kanban */}
+            <div className="flex items-center gap-2 mb-3">
+              <button
+                onClick={() => setCustomerViewMode('table')}
+                className={`px-3 py-1.5 text-[12px] font-semibold rounded-md border ${
+                  customerViewMode === 'table'
+                    ? 'bg-foreground text-background border-foreground'
+                    : 'bg-background text-foreground border-border hover:bg-accent'
+                }`}
+              >
+                Table
+              </button>
+              <button
+                onClick={() => setCustomerViewMode('lifecycle')}
+                className={`px-3 py-1.5 text-[12px] font-semibold rounded-md border ${
+                  customerViewMode === 'lifecycle'
+                    ? 'bg-foreground text-background border-foreground'
+                    : 'bg-background text-foreground border-border hover:bg-accent'
+                }`}
+              >
+                Lifecycle Kanban
+              </button>
+            </div>
+
+            {customerViewMode === 'lifecycle' ? (
+              /* Lifecycle Kanban - 8 columns */
+              <div className="overflow-x-auto">
+                <div className="flex gap-3 min-w-max pb-4">
+                  {LIFECYCLE_STAGES.map((stage) => {
+                    const stageCustomers = filtered.filter(
+                      (c) => (c.lifecycleStage || 'new_lead') === stage.value
+                    );
+                    return (
+                      <div key={stage.value} className="w-64 shrink-0 bg-muted/30 rounded-lg border border-border">
+                        <div className={`px-3 py-2 border-b border-border rounded-t-lg ${stage.color.split(' ').slice(0, 2).join(' ')}`}>
+                          <div className="font-semibold text-[12px]">{stage.label}</div>
+                          <div className="text-[11px] opacity-70">{stageCustomers.length} customers</div>
+                        </div>
+                        <div className="p-2 space-y-2 max-h-[500px] overflow-y-auto">
+                          {stageCustomers.map((cust) => (
+                            <div
+                              key={cust.id}
+                              onClick={() => handleRowClick(cust)}
+                              className="bg-background border border-border rounded-md p-2 cursor-pointer hover:shadow-sm"
+                            >
+                              <div className="font-semibold text-[12px] truncate">{cust.name}</div>
+                              <div className="text-[10px] text-muted-foreground truncate">{cust.email}</div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {cust.petCount || cust.pets.length} pets
+                              </div>
+                              <div className="mt-1" onClick={(e) => e.stopPropagation()}>
+                                <select
+                                  value={cust.lifecycleStage || 'new_lead'}
+                                  onChange={(e) => updateLifecycle(cust, e.target.value)}
+                                  className="w-full text-[11px] border border-border rounded px-1 py-0.5 bg-background"
+                                >
+                                  {LIFECYCLE_STAGES.map((s) => (
+                                    <option key={s.value} value={s.value}>{s.label}</option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+                          ))}
+                          {stageCustomers.length === 0 && (
+                            <div className="text-[11px] text-muted-foreground text-center py-4">No customers</div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+            /* 3. Customers Table with Specialized Tab Columns */
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[13px]">
                 <thead className="bg-muted/40 text-muted-foreground font-semibold uppercase text-[11px] tracking-wider border-b border-border">
                   <tr>
                     <th className="py-3 px-4 font-semibold" scope="col">Customer</th>
                     <th className="py-3 px-3 text-center font-semibold" scope="col">Pets</th>
+                    <th className="py-3 px-4 font-semibold" scope="col">Lifecycle</th>
 
                     {activeTab === 'upcoming' ? (
                       <>
@@ -1761,6 +1916,34 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                         {/* Pets */}
                         <td className="py-3 px-3 text-center font-semibold text-foreground tabular-nums">
                           {cust.petCount || cust.pets.length}
+                        </td>
+
+                        {/* Lifecycle badge + dropdown */}
+                        <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
+                          <div className="relative">
+                            <button
+                              onClick={() => setLifecycleDropdownFor(lifecycleDropdownFor === cust.id ? null : cust.id)}
+                              className={`inline-flex items-center px-2 py-0.5 border text-[10px] font-semibold uppercase tracking-wider rounded-full cursor-pointer hover:opacity-80 ${lifecycleMeta(cust.lifecycleStage).color}`}
+                            >
+                              {lifecycleMeta(cust.lifecycleStage).label}
+                            </button>
+                            {lifecycleDropdownFor === cust.id && (
+                              <div className="absolute z-50 mt-1 w-40 bg-background border border-border rounded-md shadow-lg py-1">
+                                {LIFECYCLE_STAGES.map((stage) => (
+                                  <button
+                                    key={stage.value}
+                                    onClick={() => updateLifecycle(cust, stage.value)}
+                                    className={`w-full text-left px-3 py-1.5 text-[12px] hover:bg-accent flex items-center gap-2 ${
+                                      cust.lifecycleStage === stage.value ? 'font-bold' : ''
+                                    }`}
+                                  >
+                                    <span className={`inline-block w-2 h-2 rounded-full border ${stage.color.split(' ')[0]}`} />
+                                    {stage.label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </td>
 
                         {/* Middle Columns based on activeTab */}
@@ -1867,6 +2050,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 </tbody>
               </table>
             </div>
+            )}
 
             {/* Pagination / Table footer */}
             <div className="p-3 border-t border-border bg-background flex flex-col sm:flex-row items-center justify-between gap-3 text-[13px]">
