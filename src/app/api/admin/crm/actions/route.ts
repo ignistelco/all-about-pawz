@@ -357,6 +357,25 @@ export async function POST(req: NextRequest) {
         if (!messageId) {
           return NextResponse.json({ ok: false, error: "Message could not be created — the message was not saved" }, { status: 500 });
         }
+        // Portal bell: this reply now sits in the customer's Support
+        // thread, so leave an in-app notification too — the customer
+        // learns support answered without re-checking the thread by
+        // hand. (The 'crm_message' email template is not in the
+        // customer-notifications TEMPLATE_META, so sendEmail's own
+        // hook never writes this row.) Best-effort: a failed bell
+        // write must never fail the send. Shop-linked customers only —
+        // the bell resolves rows by shop customer id; everyone else
+        // still gets the email and the thread row.
+        if (!isRebooking && custRows[0].source_customer_id) {
+          await pgExec(
+            `INSERT INTO public.customer_notifications
+               (id, tenant_id, "customerId", type, title, body, link, "relatedId", "createdAt")
+             VALUES (gen_random_uuid()::text, $1, $2, 'message', $3,
+                     'The salon replied to your message — read it in Support.',
+                     '/customer/support', $4, now())`,
+            [tenant, custRows[0].source_customer_id, subject, messageId],
+          ).catch(() => {});
+        }
         const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#1a1a1a">` +
           `<p>${esc(msgBody).replace(/\n/g, "<br>")}</p>` +
           (isRebooking ? `<p><a href="https://aapawz.com/book" style="display:inline-block;background:#ea580c;color:#ffffff;padding:10px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Book your next visit</a></p>` : "") +

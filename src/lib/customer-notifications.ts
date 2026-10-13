@@ -175,8 +175,8 @@ const TEMPLATE_META: Record<
   // Salon → customer messages
   salon_message: {
     type: "message",
-    link: "/customer/messages",
-    body: "The salon sent you a message — read it in Messages.",
+    link: "/customer/support",
+    body: "The salon sent you a message — read it in Support.",
   },
 
   // Reminder automations (quick actions)
