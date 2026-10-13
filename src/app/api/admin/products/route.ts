@@ -120,6 +120,7 @@ export async function POST(req: NextRequest) {
     openingStock: Number(body.inventory_count ?? body.stock ?? body.openingStock) || 0,
     featured: body.featured === true,
     ecommerceEnabled: body.ecommerce_enabled !== false,
+    posEnabled: body.pos_enabled !== false,
     badge: body.badge || null,
     categoryId: body.category_id ?? body.categoryId ?? null,
     category: body.category || null,
@@ -135,6 +136,16 @@ export async function POST(req: NextRequest) {
 
   try {
     const created = await createCatalogProduct(input)
+    // createCatalogProduct runs on withPg, which swallows DB errors and
+    // returns null. A null here means the write did NOT land — never report
+    // a false success (the UI would toast "Product created" for a product
+    // that does not exist).
+    if (!created) {
+      return NextResponse.json(
+        { error: "Create failed: the catalog write did not complete" },
+        { status: 502 },
+      )
+    }
     revalidateShop()
     return NextResponse.json({ product: created })
   } catch (e) {

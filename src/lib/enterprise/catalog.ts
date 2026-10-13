@@ -714,6 +714,10 @@ export type CatalogProductInput = {
   featured?: boolean
   badge?: string
   ecommerceEnabled?: boolean
+  // Sellable in the POS register (commerce_catalog_items.pos_enabled).
+  // Defaults to true — a product created in admin is sellable in-store
+  // unless the caller explicitly opts out.
+  posEnabled?: boolean
   categoryId?: number | null
   category?: string
   // detail fields
@@ -775,15 +779,16 @@ export async function createCatalogProduct(input: CatalogProductInput): Promise<
 
       // 3. commerce_catalog_items (the ecommerce bridge)
       const ecommerceEnabled = input.ecommerceEnabled !== false
+      const posEnabled = input.posEnabled !== false
       const { rows: ci } = await client.query(`
         INSERT INTO public.commerce_catalog_items
           (tenant_id, sku_id, item_type, sku, name, description, short_description,
-           brand, taxable, active, ecommerce_enabled, purchasable, sellable, metadata)
-        VALUES ($1, $2, 'product', $3, $4, $5, $6, $7, true, true, $8, true, true, $9)
+           brand, taxable, active, ecommerce_enabled, pos_enabled, purchasable, sellable, metadata)
+        VALUES ($1, $2, 'product', $3, $4, $5, $6, $7, true, true, $8, $9, true, true, $10)
         RETURNING id
       `, [
         tenant, skuId, sku, input.name, input.description || null,
-        input.shortDescription || null, input.brand || null, ecommerceEnabled,
+        input.shortDescription || null, input.brand || null, ecommerceEnabled, posEnabled,
         JSON.stringify({ slug, product_id: productId, sort_order: input.sortOrder ?? 99 }),
       ])
       const catalogItemId = ci[0].id

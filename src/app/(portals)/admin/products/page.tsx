@@ -79,13 +79,15 @@ type FilterExtras = {
   supplier_reorder_url: string;
 };
 
-export default function ProductsPage() {
+export default function ProductsPage({
+  initialShowForm = false,
+}: { initialShowForm?: boolean } = {}) {
   const [products, setProducts] = useState<Product[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Product | null>(null);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(initialShowForm);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<'all' | 'dropship' | 'instore'>('all');
