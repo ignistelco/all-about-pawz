@@ -49,7 +49,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
           role: s.role || (s.isGroomer ? 'Groomer' : 'Staff'),
           class: s.isGroomer ? 'Groomer' : 'Staff',
           baseWage: 0,
-          commissionRate: Math.round((s.commissionRate || 0.5) * 100),
+          // Audit 3.11: commission rate is not configured in the DB — show
+          // null honestly instead of a fake 50%.
+          commissionRate: s.commissionRate == null ? null : Math.round(s.commissionRate * 100),
           otMultiplier: 1.5,
           w4Status: '—',
           account: '—',
@@ -74,16 +76,12 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   const [selectedEmpId, setSelectedEmployeeId] = useState<string | null>(null);
   const [filterClass, setFilterFilterClass] = useState<string>('ALL');
 
-  // Timesheets State
-  const [timesheetPunches, setTimesheetPunches] = useState([
-    { id: 'EMP-0101', name: 'Marcus Reyes', station: 'Salon Bay 01', punchIn: '07:55 AM', punchOut: '05:05 PM', break: '45m', regHr: 8.2, otHr: 0.8, status: 'OVERTIME ATTN', comm: 7, tips: 125 },
-    { id: 'EMP-0102', name: 'Sarah Miller', station: 'Salon Bay 02', punchIn: '08:00 AM', punchOut: '04:30 PM', break: '30m', regHr: 8.0, otHr: 0.0, status: 'APPROVED', comm: 6, tips: 95 },
-    { id: 'EMP-0103', name: 'Elena Rostova', station: 'Spa / Tub 01', punchIn: '08:15 AM', punchOut: '04:45 PM', break: '30m', regHr: 8.0, otHr: 0.0, status: 'APPROVED', comm: 5, tips: 60 },
-    { id: 'EMP-0104', name: 'David Kim', station: 'Drying Bay', punchIn: '08:30 AM', punchOut: '[OPEN]', break: '--', regHr: 7.5, otHr: 0.0, status: 'MISSED PUNCH OUT', comm: 5, tips: 40 },
-    { id: 'EMP-0105', name: 'Chloe Bennett', station: 'Reception Desk', punchIn: '07:30 AM', punchOut: '04:00 PM', break: '30m', regHr: 8.0, otHr: 0.0, status: 'APPROVED', comm: 0, tips: 0 },
-  ]);
+  // Timesheets State — audit 3.11: was 5 hardcoded fake employees.
+  // payroll_timesheets table exists but is empty; show an honest empty state
+  // until real punches are recorded.
+  const [timesheetPunches, setTimesheetPunches] = useState<any[]>([]);
 
-  const [selectedPunchId, setSelectedPunchId] = useState<string>('EMP-0104');
+  const [selectedPunchId, setSelectedPunchId] = useState<string | null>(null);
   const [adjustedTime, setAdjustedTime] = useState<string>('17:00 EST');
 
   const selectedEmployee = employeesList.find(e => e.id === selectedEmpId) || employeesList[0] || {
@@ -92,7 +90,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
     ytdGross: 0, ytdNet: 0, ytdTax: 0, regHours: 0, otHours: 0,
     commissionAmt: 0, tipsAmt: 0, appointmentCount: 0,
   };
-  const selectedPunch = timesheetPunches.find(p => p.id === selectedPunchId) || timesheetPunches[0];
+  const selectedPunch = timesheetPunches.find(p => p.id === selectedPunchId) || null;
 
   // Helper calculations for active batch run
   const activeBatchHeadcount = employeesList.length;
@@ -118,10 +116,11 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   const activeBatchTax = activeBatchGross - activeBatchNet;
 
   const handleOverridePunch = () => {
-    setTimesheetPunches(prev => 
+    // Audit 3.11: no punches to override until real timesheet data exists.
+    if (!selectedPunchId) return;
+    setTimesheetPunches(prev =>
       prev.map(p => p.id === selectedPunchId ? { ...p, punchOut: '05:00 PM', status: 'APPROVED', otHr: 0.5 } : p)
     );
-    alert(`Biometric state adjusted! David Kim marked as CLOCK_OUT at 05:00 PM.`);
   };
 
   const handleInitiateDisbursement = () => {
@@ -446,7 +445,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                       role,
                       class: 'W-2 Salon',
                       baseWage: wage,
-                      commissionRate: 40,
+                      commissionRate: null, // not configured — user didn't enter one
                       otMultiplier: 1.5,
                       w4Status: 'Single (0)',
                       account: '—',
@@ -589,7 +588,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">COMMISSION ALLOCATION:</span>
-                    <span className="font-semibold">{selectedEmployee.commissionRate}% SERVICE GROSS</span>
+                    <span className="font-semibold">{selectedEmployee.commissionRate == null ? 'Not set' : `${selectedEmployee.commissionRate}% SERVICE GROSS`}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">OVERTIME MULTIPLIER:</span>
@@ -764,7 +763,13 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border bg-card">
-                    {timesheetPunches.map((punch) => (
+                    {timesheetPunches.length === 0 ? (
+                      <tr>
+                        <td colSpan={12} className="p-12 text-center text-muted-foreground text-[13px]">
+                          No timesheet punches recorded. Punches will appear here once time tracking is wired to the payroll_timesheets table.
+                        </td>
+                      </tr>
+                    ) : timesheetPunches.map((punch) => (
                       <tr 
                         key={punch.id} 
                         onClick={() => setSelectedPunchId(punch.id)}
@@ -795,6 +800,12 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
 
             {/* Right Inspector & Biometrics override (4 Cols) */}
             <div className="lg:col-span-4 flex flex-col bg-card overflow-y-auto">
+              {!selectedPunch ? (
+                <div className="p-12 text-center text-muted-foreground text-[13px]">
+                  Select a punch to inspect it.
+                </div>
+              ) : (
+              <>
               <div className="p-2 border-b border-border bg-primary text-primary-foreground text-[10px] font-semibold flex justify-between items-center">
                 <span>BIOMETRIC AUDIT &amp; EXCEPTION INSPECTOR</span>
                 <span className="text-[9px] uppercase tracking-wider">PANEL // 04</span>
@@ -888,6 +899,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                   </button>
                 </div>
               </div>
+              </>
+              )}
             </div>
           </div>
         </div>
@@ -918,27 +931,28 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
             </div>
           </div>
 
-          {/* HISTORICAL KPIs */}
+          {/* HISTORICAL KPIs — audit 3.11: was hardcoded fake totals.
+              acct_payroll_runs is empty; show honest empty state. */}
           <div className="grid grid-cols-1 md:grid-cols-4 border-b border-border text-[13px] shrink-0">
             <div className="p-3 border-r border-border">
               <div className="text-[10px] uppercase font-semibold text-muted-foreground">YTD CUMULATIVE</div>
-              <div className="text-lg font-semibold tracking-tight my-1 tabular-nums">$182,450.00</div>
-              <div className="text-[9px] uppercase tabular-nums text-muted-foreground">10 CYCLES SETTLED // ZERO REVERSALS</div>
+              <div className="text-lg font-semibold tracking-tight my-1 tabular-nums">—</div>
+              <div className="text-[9px] uppercase tabular-nums text-muted-foreground">No payroll runs recorded</div>
             </div>
             <div className="p-3 border-r border-border">
               <div className="text-[10px] uppercase font-semibold text-muted-foreground">LAST SETTLEMENT</div>
-              <div className="text-lg font-semibold tracking-tight my-1 tabular-nums">$14,890.12</div>
-              <div className="text-[9px] uppercase tabular-nums text-muted-foreground">BATCH #PR-2025-04B // CLEARED APR 30</div>
+              <div className="text-lg font-semibold tracking-tight my-1 tabular-nums">—</div>
+              <div className="text-[9px] uppercase tabular-nums text-muted-foreground">No batches settled</div>
             </div>
             <div className="p-3 border-r border-border">
-              <div className="text-[10px] uppercase font-semibold text-muted-foreground">NACHA SUCCESS RATE</div>
-              <div className="text-lg font-semibold tracking-tight my-1 tabular-nums">100.0%</div>
-              <div className="text-[9px] uppercase tabular-nums text-muted-foreground">120/120 ACH CLEARANCE // ZERO BOUNCE</div>
+              <div className="text-[10px] uppercase font-semibold text-muted-foreground">PAYROLL RUNS</div>
+              <div className="text-lg font-semibold tracking-tight my-1 tabular-nums">0</div>
+              <div className="text-[9px] uppercase tabular-nums text-muted-foreground">acct_payroll_runs is empty</div>
             </div>
             <div className="p-3">
-              <div className="text-[10px] uppercase font-semibold text-muted-foreground">COA #1020 RECONCILIATION</div>
-              <div className="text-lg font-semibold tracking-tight my-1 tabular-nums">BALANCED</div>
-              <div className="text-[9px] uppercase tabular-nums text-muted-foreground">DRIFT $0.00 // GAAP COMPLIANT</div>
+              <div className="text-[10px] uppercase font-semibold text-muted-foreground">RECONCILIATION</div>
+              <div className="text-lg font-semibold tracking-tight my-1 tabular-nums">—</div>
+              <div className="text-[9px] uppercase tabular-nums text-muted-foreground">Nothing to reconcile</div>
             </div>
           </div>
 
@@ -963,48 +977,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border tabular-nums">
-                    <tr className="bg-muted/30 hover:bg-muted/40 cursor-pointer font-semibold">
-                      <td className="p-2 border-r border-border">PR-2025-04B</td>
-                      <td className="p-2 border-r border-border whitespace-nowrap">2025-04-16 - 2025-04-30</td>
-                      <td className="p-2 border-r border-border text-center">12 Staff</td>
-                      <td className="p-2 border-r border-border text-right">$18,120.00</td>
-                      <td className="p-2 border-r border-border text-right">$3,450.12</td>
-                      <td className="p-2 border-r border-border text-right">$14,669.88</td>
-                      <td className="p-2 text-center">
-                        <span className="bg-primary text-primary-foreground px-2 py-0.5 text-[9px] font-semibold">SETTLED</span>
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-muted/40 cursor-pointer">
-                      <td className="p-2 border-r border-border">PR-2025-04A</td>
-                      <td className="p-2 border-r border-border whitespace-nowrap">2025-04-01 - 2025-04-15</td>
-                      <td className="p-2 border-r border-border text-center">12 Staff</td>
-                      <td className="p-2 border-r border-border text-right">$17,950.00</td>
-                      <td className="p-2 border-r border-border text-right">$3,380.00</td>
-                      <td className="p-2 border-r border-border text-right">$14,570.00</td>
-                      <td className="p-2 text-center">
-                        <span className="border border-border px-1.5 py-0.5 text-[9px] font-semibold">SETTLED</span>
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-muted/40 cursor-pointer">
-                      <td className="p-2 border-r border-border">PR-2025-03B</td>
-                      <td className="p-2 border-r border-border whitespace-nowrap">2025-03-16 - 2025-03-31</td>
-                      <td className="p-2 border-r border-border text-center">11 Staff</td>
-                      <td className="p-2 border-r border-border text-right">$16,840.00</td>
-                      <td className="p-2 border-r border-border text-right">$3,210.00</td>
-                      <td className="p-2 border-r border-border text-right">$13,630.00</td>
-                      <td className="p-2 text-center">
-                        <span className="border border-border px-1.5 py-0.5 text-[9px] font-semibold">SETTLED</span>
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-muted/40 cursor-pointer">
-                      <td className="p-2 border-r border-border">PR-2025-03A</td>
-                      <td className="p-2 border-r border-border whitespace-nowrap">2025-03-01 - 2025-03-15</td>
-                      <td className="p-2 border-r border-border text-center">11 Staff</td>
-                      <td className="p-2 border-r border-border text-right">$16,500.00</td>
-                      <td className="p-2 border-r border-border text-right">$3,120.00</td>
-                      <td className="p-2 border-r border-border text-right">$13,380.00</td>
-                      <td className="p-2 text-center">
-                        <span className="border border-border px-1.5 py-0.5 text-[9px] font-semibold">SETTLED</span>
+                    {/* Audit 3.11: was hardcoded fake batches. acct_payroll_runs is empty. */}
+                    <tr>
+                      <td colSpan={7} className="p-12 text-center text-muted-foreground text-[13px]">
+                        No payroll batches recorded. Run payroll to generate batches here.
                       </td>
                     </tr>
                   </tbody>
@@ -1018,116 +994,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                 <span className="font-semibold text-[10px] tracking-wider uppercase">PAY STUB &amp; VOUCHER INSPECTOR</span>
                 <span className="text-[9px] bg-card text-foreground px-1 font-semibold">STUB AUDIT</span>
               </div>
-              <div className="p-3.5 space-y-3">
-                <div className="border border-border p-3 bg-muted/30 space-y-1">
-                  <div className="text-[9px] text-muted-foreground uppercase font-semibold">SELECTED RECIPIENT // BATCH PR-2025-04B</div>
-                  <div className="text-sm font-semibold uppercase tracking-tight text-foreground">Marcus Reyes (EMP-0101)</div>
-                  <div className="flex justify-between text-[11px] tabular-nums pt-1">
-                    <span>TAX ID: <strong>XXX-XX-4192</strong></span>
-                    <span>CLASS: <strong>W2 FULL-TIME</strong></span>
-                  </div>
-                </div>
-
-                {/* Earnings breakdown */}
-                <div className="border border-border p-3 space-y-2">
-                  <span className="font-semibold text-[9px] uppercase tracking-wider block border-b border-border pb-1">EARNINGS BREAKDOWN</span>
-                  <div className="space-y-1 text-[11px] tabular-nums">
-                    <div className="flex justify-between">
-                      <span>Regular Base (80h @ $26)</span>
-                      <span className="font-semibold">$2,080.00</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Overtime (4h @ $39)</span>
-                      <span className="font-semibold">$156.00</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Service Commission (45% on $2,533.33)</span>
-                      <span className="font-semibold">$1,140.00</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Direct Tips (Pass-through)</span>
-                      <span className="font-semibold">$420.00</span>
-                    </div>
-                    <div className="flex justify-between pt-1 border-t border-border font-semibold bg-muted/40 px-1">
-                      <span>TOTAL GROSS</span>
-                      <span>$3,796.00</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Statutory deductions */}
-                <div className="border border-border p-3 space-y-2">
-                  <span className="font-semibold text-[9px] uppercase tracking-wider block border-b border-border pb-1">STATUTORY TAX WITHHOLDINGS</span>
-                  <div className="space-y-1 text-[11px] tabular-nums">
-                    <div className="flex justify-between text-foreground">
-                      <span>Federal Income Tax (FIT)</span>
-                      <span>-$412.50</span>
-                    </div>
-                    <div className="flex justify-between text-foreground">
-                      <span>FICA Social Security (6.2%)</span>
-                      <span>-$235.35</span>
-                    </div>
-                    <div className="flex justify-between text-foreground">
-                      <span>FICA Medicare (1.45%)</span>
-                      <span>-$55.04</span>
-                    </div>
-                    <div className="flex justify-between text-foreground">
-                      <span>NY State Tax (NYS-IT)</span>
-                      <span>-$162.20</span>
-                    </div>
-                    <div className="flex justify-between text-foreground">
-                      <span>NY Disability Surcharge (SDI)</span>
-                      <span>-$3.25</span>
-                    </div>
-                    <div className="flex justify-between pt-1 border-t border-border font-semibold bg-muted/40 px-1">
-                      <span>TOTAL TAX WITHHELD</span>
-                      <span>-$868.34</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Net payout direct deposit */}
-                <div className="border border-border p-3 space-y-1 text-center bg-card">
-                  <div className="text-[9px] uppercase font-semibold text-muted-foreground">NET DISBURSED PAYOUT AMOUNT</div>
-                  <div className="text-xl font-semibold tabular-nums text-foreground underline decoration-double">$2,927.66</div>
-                  <div className="text-[10px] text-muted-foreground">DIRECT DEPOSIT ACH TRANSFERRED TO Chase ••••4192</div>
-                </div>
-
-                {/* Double Entry Verification */}
-                <div className="border border-border p-3 space-y-2 bg-muted/30">
-                  <div className="flex justify-between items-center text-[10px] font-semibold">
-                    <span className="uppercase">GAAP DOUBLE-ENTRY BALANCING</span>
-                    <span className="bg-primary text-primary-foreground px-1 text-[9px]">ASC-958</span>
-                  </div>
-                  <div className="border border-border text-[10px] bg-card divide-y divide-border">
-                    <div className="p-1.5 flex justify-between">
-                      <div>
-                        <span className="font-semibold bg-muted px-1 mr-1">[DR]</span>
-                        <span className="font-semibold">#5010</span> Direct Labor Expense
-                      </div>
-                      <span className="font-semibold">$3,796.00</span>
-                    </div>
-                    <div className="p-1.5 flex justify-between pl-4">
-                      <div>
-                        <span className="font-semibold bg-muted px-1 mr-1">[CR]</span>
-                        <span className="font-semibold">#2040</span> Payroll Taxes Payable
-                      </div>
-                      <span className="font-semibold">$868.34</span>
-                    </div>
-                    <div className="p-1.5 flex justify-between pl-4 bg-muted/30">
-                      <div>
-                        <span className="font-semibold bg-muted px-1 mr-1">[CR]</span>
-                        <span className="font-semibold">#1020</span> Payroll Clearing Cash
-                      </div>
-                      <span className="font-semibold">$2,927.66</span>
-                    </div>
-                  </div>
-                  <div className="flex justify-between font-semibold text-[9px] text-muted-foreground">
-                    <span>DEBITS: $3,796.00</span>
-                    <span>CREDITS: $3,796.00</span>
-                    <span className="text-success">[BALANCED]</span>
-                  </div>
-                </div>
+              {/* Audit 3.11: was a hardcoded fake pay stub (wrong state, fake SSN).
+                  No payroll runs exist — honest empty state. */}
+              <div className="p-12 text-center text-muted-foreground text-[13px]">
+                No pay stubs yet. Stubs will appear here once payroll batches are run.
               </div>
             </div>
           </div>

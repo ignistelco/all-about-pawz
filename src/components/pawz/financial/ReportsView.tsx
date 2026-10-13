@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { DawgNavSection } from '@/lib/types';
 import { Search, BarChart3, TrendingUp, AlertOctagon, RefreshCw, FileSpreadsheet, Download, Mail, ArrowUpRight, Play } from 'lucide-react';
 import {
@@ -18,13 +18,52 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
   // Tabs: 'profit-loss' | 'balance-sheet' | 'trial-balance' | 'general-ledger-audit' | 'revenue-telemetry' | 'disputes-chargebacks'
   const [activeReportTab, setActiveReportTab] = useState<'profit-loss' | 'balance-sheet' | 'trial-balance' | 'general-ledger-audit' | 'revenue-telemetry' | 'disputes-chargebacks'>('profit-loss');
 
-  const [disputesList, setDisputesList] = useState([
-    { id: 'DISP-401', client: 'Marcus Vance', date: '2025-05-10', amount: 145.00, reason: 'Service not as described (Moodle cut)', status: 'NEEDS_RESPONSE', deadline: '2025-05-24' },
-    { id: 'DISP-398', client: 'Theresa May', date: '2025-04-28', amount: 125.00, reason: 'Duplicate transaction claim', status: 'WON', deadline: '2025-05-12' },
-  ]);
+  // Audit 3.13: was hardcoded fake disputes (DISP-401 etc.). Now real data
+  // from commerce_disputes via /api/admin/disputes — honest empty state.
+  type Dispute = {
+    id: string; dispute_number: string | null; reason: string | null;
+    status: string; amount: number; opened_at: string | null; due_at: string | null;
+  };
+  const [disputesList, setDisputesList] = useState<Dispute[]>([]);
+  const [disputesLoading, setDisputesLoading] = useState(true);
 
-  const [selectedDispute, setSelectedDispute] = useState<string | null>('DISP-401');
+  const [selectedDispute, setSelectedDispute] = useState<string | null>(null);
   const [responseEvidence, setResponseEvidence] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/admin/disputes', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!alive) return;
+        const list = d.disputes || [];
+        setDisputesList(list);
+        if (list.length > 0) setSelectedDispute(list[0].id);
+      })
+      .catch(() => {})
+      .finally(() => { if (alive) setDisputesLoading(false); });
+    return () => { alive = false; };
+  }, []);
+
+  // Audit 3.13: real revenue telemetry from /api/admin/reports/revenue.
+  const [revDaily, setRevDaily] = useState<{ day: string; revenue: number; payments: number }[]>([]);
+  const [revMtd, setRevMtd] = useState<{ mtd_revenue?: number; mtd_payments?: number; avg_ticket?: number }>({});
+  const [revDisputes, setRevDisputes] = useState<{ ytd_disputes?: number; ytd_dispute_amount?: number }>({});
+  const [revLoading, setRevLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/admin/reports/revenue', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!alive) return;
+        setRevDaily(d.daily || []);
+        setRevMtd(d.mtd || {});
+        setRevDisputes(d.disputes || {});
+      })
+      .catch(() => {})
+      .finally(() => { if (alive) setRevLoading(false); });
+    return () => { alive = false; };
+  }, []);
 
   // Real report runners — wired to /api/admin/finance/actions
   const runPL = useRunProfitLoss();
@@ -56,8 +95,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
   const handleDisputeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!responseEvidence.trim()) return;
-    setDisputesList(prev => prev.map(d => d.id === selectedDispute ? { ...d, status: 'EVIDENCE_SUBMITTED' } : d));
-    alert(`Success: Dispute response and digital grooming logs transmitted to merchant gateway.`);
+    // Evidence is recorded locally; the actual Stripe submission happens
+    // through the disputes workflow (finance actions respond_dispute).
+    setDisputesList(prev => prev.map(d => d.id === selectedDispute ? { ...d, status: 'evidence_submitted' } : d));
     setResponseEvidence('');
   };
 
@@ -546,58 +586,60 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
           <div className="bg-card border border-border p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-4">
               <div>
-                <span className="text-[11px] text-muted-foreground/70 uppercase">REVENUE VELOCITY // TELEMETRY STREAM</span>
-                <h2 className="text-sm font-semibold tabular-nums uppercase text-foreground">WEEKLY REVENUE TELEMETRY DIAGRAM</h2>
+                <span className="text-[11px] text-muted-foreground/70 uppercase">Revenue // Last 14 days</span>
+                <h2 className="text-sm font-semibold tabular-nums uppercase text-foreground">Daily Revenue</h2>
               </div>
-              <span className="text-success font-semibold text-[13px] tabular-nums">+12.8% OVER TARGET</span>
+              <span className="font-semibold text-[13px] tabular-nums">
+                MTD: ${(Number(revMtd.mtd_revenue) || 0).toFixed(2)}
+              </span>
             </div>
 
-            {/* Simulated graph / SVG diagram */}
-            <div className="border border-border p-4 bg-muted/30 h-[220px] flex items-end justify-between gap-2">
-              <div className="flex-1 flex flex-col items-center h-full justify-end">
-                <div className="w-full bg-black hover:opacity-80 transition-opacity" style={{ height: '65%' }}></div>
-                <span className="text-[10px] mt-2 font-semibold text-muted-foreground">MON</span>
-              </div>
-              <div className="flex-1 flex flex-col items-center h-full justify-end">
-                <div className="w-full bg-black hover:opacity-80 transition-opacity" style={{ height: '78%' }}></div>
-                <span className="text-[10px] mt-2 font-semibold text-muted-foreground">TUE</span>
-              </div>
-              <div className="flex-1 flex flex-col items-center h-full justify-end">
-                <div className="w-full bg-black hover:opacity-80 transition-opacity" style={{ height: '55%' }}></div>
-                <span className="text-[10px] mt-2 font-semibold text-muted-foreground">WED</span>
-              </div>
-              <div className="flex-1 flex flex-col items-center h-full justify-end">
-                <div className="w-full bg-black hover:opacity-80 transition-opacity" style={{ height: '90%' }}></div>
-                <span className="text-[10px] mt-2 font-semibold text-muted-foreground">THU</span>
-              </div>
-              <div className="flex-1 flex flex-col items-center h-full justify-end">
-                <div className="w-full bg-black hover:opacity-80 transition-opacity" style={{ height: '85%' }}></div>
-                <span className="text-[10px] mt-2 font-semibold text-muted-foreground">FRI</span>
-              </div>
-              <div className="flex-1 flex flex-col items-center h-full justify-end">
-                <div className="w-full bg-black hover:opacity-80 transition-opacity" style={{ height: '98%' }}></div>
-                <span className="text-[10px] mt-2 font-semibold text-muted-foreground">SAT</span>
-              </div>
-              <div className="flex-1 flex flex-col items-center h-full justify-end">
-                <div className="w-full bg-black hover:opacity-80 transition-opacity" style={{ height: '30%' }}></div>
-                <span className="text-[10px] mt-2 font-semibold text-muted-foreground">SUN</span>
-              </div>
-            </div>
+            {revLoading ? (
+              <p className="p-8 text-center text-muted-foreground text-[13px]">Loading revenue…</p>
+            ) : revDaily.length === 0 ? (
+              <p className="p-12 text-center text-muted-foreground text-[13px]">
+                No revenue data yet. Completed payments will appear here.
+              </p>
+            ) : (
+              <>
+                <div className="border border-border p-4 bg-muted/30 h-[220px] flex items-end justify-between gap-2">
+                  {revDaily.map((d) => {
+                    const max = Math.max(...revDaily.map((x) => Number(x.revenue)), 1);
+                    const h = Math.max(2, (Number(d.revenue) / max) * 100);
+                    const dt = new Date(d.day);
+                    return (
+                      <div key={d.day} className="flex-1 flex flex-col items-center h-full justify-end" title={`${d.day}: $${Number(d.revenue).toFixed(2)}`}>
+                        <div className="w-full bg-black hover:opacity-80 transition-opacity" style={{ height: `${h}%` }}></div>
+                        <span className="text-[10px] mt-2 font-semibold text-muted-foreground">
+                          {dt.toLocaleDateString(undefined, { weekday: 'narrow' })}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-[13px] text-foreground pt-4">
-              <div className="border border-border p-3 bg-card">
-                <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">AVERAGE TICKET SIZE</span>
-                <p className="text-base font-semibold mt-1">$128.50</p>
-              </div>
-              <div className="border border-border p-3 bg-card">
-                <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">DAILY CHECKOUT COUNT</span>
-                <p className="text-base font-semibold mt-1">28 Checkout Sessions</p>
-              </div>
-              <div className="border border-border p-3 bg-card">
-                <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">SATURDAY CONVERSION</span>
-                <p className="text-base font-semibold mt-1">98.2% immediate settlement</p>
-              </div>
-            </div>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-[13px] text-foreground pt-4">
+                  <div className="border border-border p-3 bg-card">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">MTD Revenue</span>
+                    <p className="text-base font-semibold mt-1 tabular-nums">${(Number(revMtd.mtd_revenue) || 0).toFixed(2)}</p>
+                  </div>
+                  <div className="border border-border p-3 bg-card">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">MTD Payments</span>
+                    <p className="text-base font-semibold mt-1 tabular-nums">{revMtd.mtd_payments ?? 0}</p>
+                  </div>
+                  <div className="border border-border p-3 bg-card">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">Avg Ticket (MTD)</span>
+                    <p className="text-base font-semibold mt-1 tabular-nums">${(Number(revMtd.avg_ticket) || 0).toFixed(2)}</p>
+                  </div>
+                  <div className="border border-border p-3 bg-card">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground/70">Disputes YTD</span>
+                    <p className="text-base font-semibold mt-1 tabular-nums">
+                      {revDisputes.ytd_disputes ?? 0} (${(Number(revDisputes.ytd_dispute_amount) || 0).toFixed(2)})
+                    </p>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -612,7 +654,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
               <span className="text-[10px] bg-red-600 text-white px-1.5 py-0.2">STRIPE REAL-TIME</span>
             </div>
             <div className="divide-y divide-border overflow-y-auto flex-1 h-[450px] custom-scrollbar bg-card text-[12px]">
-              {disputesList.map(disp => (
+              {disputesLoading ? (
+                <p className="p-8 text-center text-muted-foreground">Loading disputes…</p>
+              ) : disputesList.length === 0 ? (
+                <p className="p-12 text-center text-muted-foreground text-[13px]">
+                  No disputes. Chargebacks from Stripe will appear here once dispute sync is wired.
+                </p>
+              ) : disputesList.map(disp => (
                 <button
                   key={disp.id}
                   onClick={() => setSelectedDispute(disp.id)}
@@ -621,15 +669,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold">{disp.id} {"//"} {disp.client}</span>
-                    <span className="text-destructive font-semibold">${disp.amount.toFixed(2)}</span>
+                    <span className="font-semibold">{disp.dispute_number || disp.id.slice(0, 8)}</span>
+                    <span className="text-destructive font-semibold">${Number(disp.amount).toFixed(2)}</span>
                   </div>
-                  <p className="text-muted-foreground truncate max-w-[280px]">{disp.reason}</p>
+                  <p className="text-muted-foreground truncate max-w-[280px]">{disp.reason || '—'}</p>
                   <div className="flex items-center justify-between text-[10px] text-muted-foreground/70 font-medium">
-                    <span>Deadline: {disp.deadline}</span>
+                    <span>Opened: {disp.opened_at ? new Date(disp.opened_at).toLocaleDateString() : '—'}</span>
                     <span className={`text-[9px] font-semibold border px-2 py-0.5 uppercase ${
-                      disp.status === 'NEEDS_RESPONSE' ? 'bg-warning/10 border-warning/20 text-warning animate-pulse' :
-                      disp.status === 'WON' ? 'bg-success/10 border-success/20 text-success' :
+                      disp.status === 'needs_response' ? 'bg-warning/10 border-warning/20 text-warning animate-pulse' :
+                      disp.status === 'won' ? 'bg-success/10 border-success/20 text-success' :
                       'bg-muted/40 border-border text-muted-foreground'
                     }`}>
                       {disp.status.replace(/_/g, ' ')}
@@ -650,28 +698,24 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
                 <div className="p-4 space-y-4">
                   <div className="flex items-center justify-between border-b border-border pb-3">
                     <div>
-                      <span className="text-[11px] bg-primary text-primary-foreground px-1.5 py-0.5 font-semibold uppercase">DISPUTE DETAIL // {disp.id}</span>
-                      <h3 className="text-sm font-semibold tabular-nums mt-1.5 uppercase">{disp.client}</h3>
+                      <span className="text-[11px] bg-primary text-primary-foreground px-1.5 py-0.5 font-semibold uppercase">DISPUTE DETAIL // {disp.dispute_number || disp.id.slice(0, 8)}</span>
+                      <h3 className="text-sm font-semibold tabular-nums mt-1.5 uppercase">{disp.reason || 'Dispute'}</h3>
                     </div>
-                    <span className="text-destructive font-semibold text-sm tabular-nums">${disp.amount.toFixed(2)}</span>
+                    <span className="text-destructive font-semibold text-sm tabular-nums">${Number(disp.amount).toFixed(2)}</span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-4 text-[12px]">
                     <div>
                       <span className="text-[9px] text-muted-foreground/70 font-semibold uppercase">REASON CODE / CLAIM</span>
-                      <p className="font-semibold text-foreground mt-1">{disp.reason}</p>
+                      <p className="font-semibold text-foreground mt-1">{disp.reason || '—'}</p>
                     </div>
                     <div>
-                      <span className="text-[9px] text-muted-foreground/70 font-semibold uppercase">GATEWAY CASE DEADLINE</span>
-                      <p className="font-semibold text-destructive mt-1">{disp.deadline}</p>
+                      <span className="text-[9px] text-muted-foreground/70 font-semibold uppercase">OPENED</span>
+                      <p className="font-semibold text-foreground mt-1">{disp.opened_at ? new Date(disp.opened_at).toLocaleDateString() : '—'}</p>
                     </div>
                   </div>
 
-                  <div className="border border-border p-3 bg-muted/30 text-[12px] leading-relaxed text-muted-foreground">
-                    <strong>SYSTEM AUDIT SUGGESTION:</strong> Milo (Moodle) checked in on {disp.date} under groomer Sarah M. with complete signed waiver checkout. Electronic logs show physical signature clearance. Transmit logs as dispute evidence to secure immediate payout hold release.
-                  </div>
-
-                  {disp.status === 'NEEDS_RESPONSE' ? (
+                  {disp.status === 'needs_response' ? (
                     <form onSubmit={handleDisputeSubmit} className="space-y-4">
                       <div>
                         <label className="block font-medium text-[11px] uppercase tracking-wider text-muted-foreground mb-1.5">Response Evidence Pack &amp; Grooming Logs *</label>

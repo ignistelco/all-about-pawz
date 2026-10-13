@@ -21,8 +21,10 @@ export async function GET(req: NextRequest) {
     );
     const staff = r.rows.map((row: any) => {
       const gross = num(row.gross_revenue);
-      const commissionRate = 0.5;
-      const commissionOwed = num(gross * commissionRate);
+      // Audit 3.11: no commission_rate column on crm_staff — return null
+      // (not configured) instead of a fake 50%. UI shows "—" until set.
+      const commissionRate = null;
+      const commissionOwed = 0;
       const tipsEarned = num(row.tips_earned);
       return {
         id: row.staff_id, name: row.display_name, role: row.role, isGroomer: !!row.is_groomer, isActive: !!row.is_active,
