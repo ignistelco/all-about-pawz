@@ -173,6 +173,33 @@ const TEMPLATE_META: Record<
     link: "/customer/messages",
     body: "The salon sent you a message — read it in Messages.",
   },
+
+  // Reminder automations (quick actions)
+  rebooking_reminder: {
+    type: "appointment",
+    link: "/customer/appointments",
+    body: "It's been a while since your last visit — book your next appointment any time.",
+  },
+  vaccine_reminder: {
+    type: "message",
+    link: "/customer/pets",
+    body: "A vaccine on your pet's record is coming due — details are in your email.",
+  },
+  pet_birthday: {
+    type: "message",
+    link: "/customer/pets",
+    body: "A birthday is coming up at your house — your pet's treat is in your email.",
+  },
+  winback_offer: {
+    type: "appointment",
+    link: "/customer/appointments",
+    body: "It's been a while since your last visit — book your next appointment any time.",
+  },
+  unsigned_doc_reminder: {
+    type: "message",
+    link: "/customer/dashboard",
+    body: "A document on your account is waiting for your signature — details are in your email.",
+  },
 }
 
 /** True when the template is one a CUSTOMER receives (not an internal alert). */

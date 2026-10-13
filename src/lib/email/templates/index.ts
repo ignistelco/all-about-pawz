@@ -69,6 +69,18 @@ import {
 } from "./accounts"
 import { enrollmentWelcomeHtml, classReminderHtml, completionCongratulationsHtml } from "./learning"
 import { couponMailerHtml, SAMPLE_COUPON } from "./marketing"
+import {
+  rebookingReminderHtml,
+  vaccineReminderHtml,
+  petBirthdayHtml,
+  winbackOfferHtml,
+  unsignedDocReminderHtml,
+  SAMPLE_REBOOKING,
+  SAMPLE_VACCINE,
+  SAMPLE_BIRTHDAY,
+  SAMPLE_WINBACK,
+  SAMPLE_UNSIGNED_DOC,
+} from "./reminders"
 import { bookingNotificationHtml, consultationNotificationHtml, enrollmentNotificationHtml } from "./internal"
 
 export type TemplateChannel = "resend" | "supabase"
@@ -389,7 +401,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     description: "Reminder to a cardholder with remaining balance.",
     subject: "Don't forget your All About Pawz gift card balance",
     html: giftCardReminderHtml(SAMPLE_GIFT_CARD_REMINDER),
-    wired: "Sent manually from Admin → Gift Cards → Remind.",
+    wired: "Sent manually from Admin → Gift Cards → Remind, and in batch by the Send Gift Card Reminders quick action.",
   },
   {
     id: "invoice_send",
@@ -409,7 +421,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     description: "Payment reminder for an outstanding invoice.",
     subject: "Reminder: your All About Pawz invoice is due",
     html: invoiceEmailHtml({ ...SAMPLE_INVOICE_EMAIL, isReminder: true }),
-    wired: "Sent manually from Admin → Invoices → Send Reminder.",
+    wired: "Sent manually from Admin → Invoices → Send Reminder, and by the payment-reminder quick actions (single, per-customer, and overdue batch).",
   },
   {
     id: "order_confirmation",
@@ -592,6 +604,56 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
   },
 
   // ---- Marketing ------------------------------------------------------------------------
+  {
+    id: "rebooking_reminder",
+    name: "Rebooking — win-back reminder",
+    group: "marketing",
+    channel: "resend",
+    description: "Win-back email to a customer whose last completed appointment was 42+ days ago with nothing booked.",
+    subject: "We miss you at All About Pawz — time for a visit?",
+    html: rebookingReminderHtml(SAMPLE_REBOOKING),
+    wired: "Sent by the Run Rebooking Automation quick action (Admin → System → Automation), deduped 30 days per customer.",
+  },
+  {
+    id: "vaccine_reminder",
+    name: "Vaccine — due reminder",
+    group: "marketing",
+    channel: "resend",
+    description: "Reminder listing a customer's pets' vaccinations expiring within 30 days (or just expired).",
+    subject: "Vaccine reminder from All About Pawz",
+    html: vaccineReminderHtml(SAMPLE_VACCINE),
+    wired: "Sent by the Run Vaccine Reminders quick action (Admin → System → Automation), deduped 30 days per customer.",
+  },
+  {
+    id: "pet_birthday",
+    name: "Pet birthday — coming up",
+    group: "marketing",
+    channel: "resend",
+    description: "Birthday greeting for pets with a birthday today through the next 7 days, grouped per owner.",
+    subject: "Happy birthday from All About Pawz!",
+    html: petBirthdayHtml(SAMPLE_BIRTHDAY),
+    wired: "Sent by the Run Birthday Messages quick action (Admin → System → Automation), deduped 7 days per customer.",
+  },
+  {
+    id: "winback_offer",
+    name: "Win-back — 90+ day lapsed",
+    group: "marketing",
+    channel: "resend",
+    description: "Win-back email to a customer whose last completed appointment was 90+ days ago with nothing booked. No discount is promised — no live coupon backs one.",
+    subject: "We miss you at All About Pawz — it's been a while",
+    html: winbackOfferHtml(SAMPLE_WINBACK),
+    wired: "Sent by the Run Winback quick action (Admin → System → Automation), deduped 30 days per customer.",
+  },
+  {
+    id: "unsigned_doc_reminder",
+    name: "Unsigned document — signature reminder",
+    group: "accounts",
+    channel: "resend",
+    description: "Reminder listing a customer's documents still waiting for their signature (crm_unsigned_documents, status pending), grouped per customer.",
+    subject: "A document is waiting for your signature",
+    html: unsignedDocReminderHtml(SAMPLE_UNSIGNED_DOC),
+    wired: "Sent by the Run Unsigned Docs quick action (Admin → System → Automation), deduped 7 days per customer.",
+  },
   {
     id: "sales_coupon_mailer",
     name: "Sales / discount coupons mailer",

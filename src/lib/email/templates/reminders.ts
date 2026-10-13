@@ -136,3 +136,85 @@ export const SAMPLE_BIRTHDAY: PetBirthdayData = {
   customerName: "Jamie",
   pets: [{ petName: "Biscuit", dateLabel: "Thursday, October 16" }],
 }
+
+// ---- Win-back (90+ days lapsed) ------------------------------------------------
+// Backs sys_run_winback. NOTE: the note-only handler this replaces promised
+// "15% off your next grooming" — no live coupon backs that discount (the only
+// coupon under the master tenant, SAVE10, expired 2025-12-31 and its
+// promotion doesn't resolve), so this email makes NO discount promise. If a
+// real win-back promotion is ever configured, add its code here deliberately.
+
+export interface WinbackOfferData {
+  customerName?: string
+  /** Human label of the last completed visit, e.g. "June 3, 2026". */
+  lastVisitLabel?: string | null
+}
+
+export function winbackOfferHtml(d: WinbackOfferData): string {
+  return frame({
+    preheader: `It's been a while since your last visit — your pet is overdue for some pampering.`,
+    nav: true,
+    body: [
+      eyebrow("We miss you"),
+      h1("It's been a while"),
+      p(d.customerName ? `Hi ${esc(d.customerName)},` : `Hi there,`),
+      p(
+        `We haven't seen you since your last visit${
+          d.lastVisitLabel ? ` on <strong>${esc(d.lastVisitLabel)}</strong>` : ""
+        } — that means your pet is overdue for a groom. Book a visit and we'll get them looking (and feeling) their best again.`,
+      ),
+      button(BOOK_URL, "Book an appointment"),
+      p(`Prefer to talk it through? Call us at (901) 722-1114, or just reply to this email.`),
+    ].join(""),
+    reason: `You're receiving this because it's been over 90 days since your pet's last completed visit to All About Pawz.`,
+  })
+}
+
+export const SAMPLE_WINBACK: WinbackOfferData = {
+  customerName: "Jamie",
+  lastVisitLabel: "June 3, 2026",
+}
+
+// ---- Unsigned documents ----------------------------------------------------------
+
+export interface UnsignedDocItem {
+  name: string
+  documentType?: string
+}
+
+export interface UnsignedDocReminderData {
+  customerName?: string
+  items: UnsignedDocItem[]
+}
+
+export function unsignedDocReminderHtml(d: UnsignedDocReminderData): string {
+  return frame({
+    preheader: `A document on your account is waiting for your signature.`,
+    nav: true,
+    body: [
+      eyebrow("Signature needed"),
+      h1("A document is waiting for you"),
+      p(d.customerName ? `Hi ${esc(d.customerName)},` : `Hi there,`),
+      p(
+        `Our records show the following document${d.items.length === 1 ? " is" : "s are"} still waiting for your signature. ` +
+          `Signing keeps your pet's file complete and their visits running smoothly.`,
+      ),
+      detailsCard(
+        "Waiting for your signature",
+        d.items.map((i) => ({
+          label: i.name,
+          value: i.documentType || "Signature requested",
+        })),
+      ),
+      p(`Sign in to your customer portal to review and sign — or mention it at your next visit and we'll walk you through it.`),
+      button(`${SITE_URL}/customer/dashboard`, "Review & sign in my portal"),
+      p(`Questions? Call us at (901) 722-1114, or just reply to this email.`),
+    ].join(""),
+    reason: `You're receiving this because a document on your All About Pawz account is waiting for your signature.`,
+  })
+}
+
+export const SAMPLE_UNSIGNED_DOC: UnsignedDocReminderData = {
+  customerName: "Jamie",
+  items: [{ name: "Standard Intake Form", documentType: "Intake form" }],
+}
