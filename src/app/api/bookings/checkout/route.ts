@@ -10,6 +10,8 @@ import { checkSlotAvailable } from "@/lib/booking/availability"
 import { isBathClubMember } from "@/lib/subscriptions"
 import { validatePromo, recordRedemption, rejectionText } from "@/lib/promos"
 import { perksBalance, redeemPoints } from "@/lib/perks"
+import { bookingDepositCents } from "@/lib/crm/booking-fees"
+import { TENANT_ID } from "@/lib/crm/enterprise"
 
 // ============================================================================
 // POST /api/bookings/checkout — the last step of the 5-step booking flow.
@@ -29,12 +31,12 @@ import { perksBalance, redeemPoints } from "@/lib/perks"
 //   • slot availability (double-booking protection at write time)
 //
 // The booking is created PENDING_PAYMENT and a Stripe Checkout Session is
-// issued for the FULL total or the $25 deposit. Payment flips the booking
+// issued for the FULL total or the tenant's booking-rule deposit (Settings
+// → Booking Rules: booking_require_deposit / flat amount / percent — no
+// tenant rule means no deposit is charged). Payment flips the booking
 // to CONFIRMED — via the Stripe webhook and/or the /api/bookings/status
 // verifier (both idempotent).
 // ============================================================================
-
-const DEPOSIT_CENTS = 2500
 
 let _stripe: Stripe | null = null
 function getStripe(): Stripe | null {
@@ -260,7 +262,8 @@ export async function POST(req: NextRequest) {
       cart.lines.map((l) => ({ id: l.id, name: l.name, qty: l.qty, unitCents: l.unitCents, lineCents: l.lineCents, customQuote: l.customQuote || undefined })),
     )
     const packageName = cart.packageLine.name
-    const deposit = Math.min(DEPOSIT_CENTS, totalCentsFinal)
+    // The deposit is the TENANT'S booking rule — never a global constant.
+    const deposit = await bookingDepositCents(TENANT_ID(), totalCentsFinal)
     const booking = (await repo.create("bookings", {
       ownerName,
       dogName: String(dogName),
@@ -363,6 +366,9 @@ export async function POST(req: NextRequest) {
       birthDate: birthDate ? String(birthDate) : null,
       promoCode: appliedPromo?.valid ? appliedPromo.code : "",
       pointsRedeemed: pointsRedeemed > 0 ? pointsRedeemed : null,
+      // The request email names the deposit the tenant's rule will
+      // actually charge (no deposit rule → no deposit is mentioned).
+      depositLabel: deposit > 0 ? `${centsToDollars(deposit)} deposit` : null,
     }).catch(() => {})
 
     // 9. The customer's real signal — they started a booking.
@@ -380,7 +386,17 @@ export async function POST(req: NextRequest) {
       })
     }
     const payingFull = mode === "FULL"
-    const amount = payingFull ? totalCentsFinal : deposit
+    const amount = payingFull ? totalCentsFinal : Math.min(deposit, totalCentsFinal)
+    if (!payingFull && amount <= 0) {
+      // The tenant charges no deposit: nothing is due now, so there is
+      // no Stripe session to create. The booking stands; the balance is
+      // settled at the salon (same honest shape as payments-unconfigured).
+      return NextResponse.json({
+        bookingId: booking?.id,
+        paymentReady: false,
+        url: `${requestOrigin(req)}/book/appointment?success=booking&booking_id=${booking?.id}`,
+      })
+    }
     const origin = requestOrigin(req)
     try {
       const session = await stripe.checkout.sessions.create({

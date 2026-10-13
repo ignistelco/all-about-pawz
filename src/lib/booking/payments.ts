@@ -1,9 +1,10 @@
 import Stripe from "stripe"
 import { repo } from "@/lib/repo"
 import { sendBookingConfirmation } from "@/lib/email"
-import { syncCrmAppointment } from "@/lib/crm/enterprise"
+import { syncCrmAppointment, TENANT_ID } from "@/lib/crm/enterprise"
 import { setCustomerSignal, bookingSignal, totalCentsOf } from "@/lib/booking/status"
 import { centsToDollars } from "@/lib/booking/pricing"
+import { bookingDepositCents } from "@/lib/crm/booking-fees"
 
 // ---------------------------------------------------------------------------
 // applyBookingPayment — the ONE place a booking's payment state changes.
@@ -17,8 +18,6 @@ import { centsToDollars } from "@/lib/booking/pricing"
 // (branded design-system frame + the .ics calendar attachment + the salon's
 // internal notification) — with the payment facts rendered as a card.
 // ---------------------------------------------------------------------------
-
-const DEPOSIT_CENTS = 2500
 
 type PaymentResult =
   | { ok: true; booking: any; changed: boolean }
@@ -46,7 +45,9 @@ export async function applyBookingPayment(opts: {
 
   const totalCents = totalCentsOf(booking)
   const alreadyPaid = Number(booking.paidCents || 0)
-  const depositCents = totalCents > 0 ? Math.min(DEPOSIT_CENTS, totalCents) : DEPOSIT_CENTS
+  // The confirmation threshold is the TENANT'S booking-rule deposit
+  // (0 when the tenant charges none — any real payment then confirms).
+  const depositCents = await bookingDepositCents(TENANT_ID(), totalCents).catch(() => 0)
 
   // Idempotency — a session that was already applied must not double-count.
   if (booking.stripePaymentIntentId && opts.paymentIntentId && booking.stripePaymentIntentId === opts.paymentIntentId) {
@@ -79,7 +80,6 @@ export async function applyBookingPayment(opts: {
   // Best-effort: never breaks the booking flow.
   try {
     const { pgQuery, pgExec } = await import("@/lib/pg")
-    const { TENANT_ID } = await import("@/lib/crm/enterprise")
     const tid = TENANT_ID()
     const pi = opts.paymentIntentId || null
     const dup = pi ? await pgQuery<{ id: string }>(
@@ -171,6 +171,13 @@ export async function applyBookingPayment(opts: {
             total: totalCents > 0 ? centsToDollars(totalCents) : booking.servicePrice || "",
             paid: centsToDollars(opts.amountCents),
             balance: centsToDollars(Math.max(0, totalCents - newPaid)),
+            // Deposit acknowledgment: when this payment IS the booking
+            // deposit (the commerce_deposits row written above carries
+            // exactly this amount), the confirmation names it as the
+            // deposit and what it applies to — never a placeholder.
+            ...(paymentStatus === "DEPOSIT_PAID" && opts.amountCents > 0
+              ? { deposit: centsToDollars(opts.amountCents) }
+              : {}),
           },
         })
       }

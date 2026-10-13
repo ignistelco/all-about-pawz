@@ -39,6 +39,65 @@ export interface BookingRules {
   noShowFee: number;
 }
 
+export interface BookingDepositRule {
+  /** booking_require_deposit — the tenant turned the deposit ON. */
+  required: boolean;
+  /** booking_deposit_flat_amount (dollars) — overrides percent when > 0. */
+  flatAmount: number;
+  /** booking_deposit_percent — percent of the booking total. */
+  percent: number;
+}
+
+/**
+ * The tenant's stored booking-DEPOSIT rule (Sunny ruling 2026-10-13:
+ * the deposit is the tenant's booking-rule setting, never a global
+ * constant). Same store and discipline as the fee rules above: stored
+ * rows only, read by tenant_id, locale 'en-US'. No stored rule, the
+ * toggle off, or no amount set means NO deposit is charged — honest
+ * absence, never a baked-in default.
+ */
+export async function getBookingDepositRule(tenantId: string): Promise<BookingDepositRule> {
+  const rows = await pgQuery<{ content_key: string; value_text: string | null }>(
+    `SELECT content_key, value_text FROM public.cms_global_content
+      WHERE tenant_id = $1 AND locale = 'en-US'
+        AND content_key IN ('booking_require_deposit', 'booking_deposit_flat_amount', 'booking_deposit_percent')`,
+    [tenantId],
+  );
+  const map = new Map(rows.map((r) => [r.content_key, r.value_text]));
+  const raw = map.get("booking_require_deposit");
+  const required = raw !== undefined && raw !== null && ["true", "1", "yes"].includes(String(raw).trim().toLowerCase());
+  const num = (k: string): number => {
+    const v = Number(map.get(k));
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  };
+  return {
+    required,
+    flatAmount: num("booking_deposit_flat_amount"),
+    percent: num("booking_deposit_percent"),
+  };
+}
+
+/**
+ * The deposit, in cents, for a booking total under a rule. Flat wins
+ * over percent (the settings screen's own semantics); percent is of
+ * the total; the result never exceeds the total. 0 = no deposit due.
+ * A percent rule with an unknown total (0) yields 0 — a percentage of
+ * nothing is nothing, never a guessed flat amount.
+ */
+export function depositCentsForRule(rule: BookingDepositRule, totalCents: number): number {
+  if (!rule.required) return 0;
+  let cents = 0;
+  if (rule.flatAmount > 0) cents = Math.round(rule.flatAmount * 100);
+  else if (rule.percent > 0 && totalCents > 0) cents = Math.round((totalCents * rule.percent) / 100);
+  if (cents <= 0) return 0;
+  return totalCents > 0 ? Math.min(cents, totalCents) : cents;
+}
+
+/** Rule + total in one call — the booking flow / pay action path. */
+export async function bookingDepositCents(tenantId: string, totalCents: number): Promise<number> {
+  return depositCentsForRule(await getBookingDepositRule(tenantId), totalCents);
+}
+
 export interface BookingFeeResult {
   applied: boolean;
   kind: "no_show" | "late_cancellation";

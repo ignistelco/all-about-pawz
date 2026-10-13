@@ -7,6 +7,8 @@ import {
 } from "@/lib/booking/pricing"
 import { isBathClubMember, listBathClubPlans } from "@/lib/subscriptions"
 import { redemptionRate } from "@/lib/perks"
+import { getBookingDepositRule } from "@/lib/crm/booking-fees"
+import { TENANT_ID } from "@/lib/crm/enterprise"
 
 // ============================================================================
 // GET /api/booking/menu — everything the 5-step booking flow needs in ONE
@@ -52,6 +54,14 @@ export async function GET() {
 
     const email = session?.user?.email ? String(session.user.email).toLowerCase() : ""
     const isMember = email ? await isBathClubMember(email).catch(() => false) : false
+
+    // The deposit the flow offers is the TENANT'S booking rule (Settings
+    // → Booking Rules) — flat amount when one is set, otherwise a percent
+    // of the cart total, otherwise no deposit at all. Never a constant.
+    const depRule = await getBookingDepositRule(TENANT_ID()).catch(() => ({ required: false, flatAmount: 0, percent: 0 }))
+    const depositFlatCents = depRule.required && depRule.flatAmount > 0 ? Math.round(depRule.flatAmount * 100) : 0
+    const depositPercent = depRule.required && depositFlatCents === 0 ? depRule.percent : 0
+    const depositRequired = depRule.required && (depositFlatCents > 0 || depositPercent > 0)
 
     const breeds = (breedRows as any[])
       .filter((b) => b && b.name)
@@ -134,7 +144,9 @@ export async function GET() {
       tiers,
       taxRatePercent,
       salon,
-      depositCents: 2500,
+      depositCents: depositFlatCents,
+      depositPercent,
+      depositRequired,
       isMember,
       bathClub,
       perks: { pointsPerDollar: perksRate.pointsPerDollar },
