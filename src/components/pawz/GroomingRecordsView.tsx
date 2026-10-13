@@ -3,12 +3,16 @@
 import React from 'react';
 import { GroomingRecord } from '@/lib/types';
 import { Check } from 'lucide-react';
+import { TablePagination, useTablePagination } from './_shared/TablePagination';
 
 interface GroomingRecordsViewProps {
   records: GroomingRecord[];
 }
 
 export const GroomingRecordsView: React.FC<GroomingRecordsViewProps> = ({ records }) => {
+  const { pagedRows, pageCount, safePage, rangeStart, rangeEnd, pageSize, setPageSize, setPage } =
+    useTablePagination(records, { resetDeps: [] });
+
   return (
     <div className="p-6 space-y-6 max-w-[1600px] mx-auto text-foreground bg-card min-h-full">
       {/* Header */}
@@ -39,7 +43,7 @@ export const GroomingRecordsView: React.FC<GroomingRecordsViewProps> = ({ record
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {records.map((rec) => (
+              {pagedRows.map((rec) => (
                 <tr key={rec.id} className="hover:bg-accent/50 transition-colors">
                   <td className="py-3.5 px-4 font-semibold tabular-nums text-foreground whitespace-nowrap border-r border-border">
                     {rec.date}
@@ -79,6 +83,26 @@ export const GroomingRecordsView: React.FC<GroomingRecordsViewProps> = ({ record
             </tbody>
           </table>
         </div>
+        {records.length === 0 ? (
+          <div className="py-14 text-center">
+            <p className="text-[13px] font-medium text-foreground">No grooming records yet</p>
+            <p className="text-[12px] text-muted-foreground mt-1">
+              Completed appointments appear here as grooming records.
+            </p>
+          </div>
+        ) : (
+          <TablePagination
+            total={records.length}
+            rangeStart={rangeStart}
+            rangeEnd={rangeEnd}
+            pageSize={pageSize}
+            onPageSizeChange={setPageSize}
+            safePage={safePage}
+            pageCount={pageCount}
+            onPageChange={setPage}
+            unitLabel="records"
+          />
+        )}
       </div>
     </div>
   );

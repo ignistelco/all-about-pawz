@@ -4,9 +4,20 @@ import React, { useState } from 'react';
 import { PetRecord } from '@/lib/types';
 import { Plus, User, Calendar, Search, PawPrint } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { TablePagination, useTablePagination } from './_shared/TablePagination';
+
+/**
+ * A pet row as the real profiles endpoint returns it. vaccinationStatus
+ * adds 'No record' to the PetRecord union: most pets have no vaccination
+ * rows on file, and the honest state is its own badge — never an
+ * invented 'Up to date'.
+ */
+export type PetRow = Omit<PetRecord, 'vaccinationStatus'> & {
+  vaccinationStatus: PetRecord['vaccinationStatus'] | 'No record';
+};
 
 interface PetsViewProps {
-  pets: PetRecord[];
+  pets: PetRow[];
   onAddPet: () => void;
 }
 
@@ -29,7 +40,13 @@ export const PetsView: React.FC<PetsViewProps> = ({ pets, onAddPet }) => {
   });
 
   const upToDateCount = pets.filter((p) => p.vaccinationStatus === 'Up to date').length;
-  const vaxDueCount = pets.length - upToDateCount;
+  const vaxDueCount = pets.filter(
+    (p) => p.vaccinationStatus === 'Expired' || p.vaccinationStatus === 'Expiring Soon',
+  ).length;
+  const noRecordCount = pets.filter((p) => p.vaccinationStatus === 'No record').length;
+
+  const { pagedRows, pageCount, safePage, rangeStart, rangeEnd, pageSize, setPageSize, setPage } =
+    useTablePagination(filteredPets, { resetDeps: [searchQuery, vaccinationFilter] });
 
   return (
     <div className="flex flex-col w-full bg-background text-foreground min-h-full">
@@ -44,6 +61,9 @@ export const PetsView: React.FC<PetsViewProps> = ({ pets, onAddPet }) => {
             Vaccinations: <span className="text-success font-semibold">{upToDateCount} up to date</span>
             {vaxDueCount > 0 && (
               <span className="text-warning font-semibold"> · {vaxDueCount} due</span>
+            )}
+            {noRecordCount > 0 && (
+              <span className="font-semibold"> · {noRecordCount} no vaccine record</span>
             )}
           </span>
         </div>
@@ -135,8 +155,9 @@ export const PetsView: React.FC<PetsViewProps> = ({ pets, onAddPet }) => {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 animate-fade-in-up">
-            {filteredPets.map((pet) => {
+            {pagedRows.map((pet) => {
               const isVaxUpToDate = pet.vaccinationStatus === 'Up to date';
+              const isNoRecord = pet.vaccinationStatus === 'No record';
               return (
                 <div
                   key={pet.id}
@@ -145,7 +166,7 @@ export const PetsView: React.FC<PetsViewProps> = ({ pets, onAddPet }) => {
                   <div className="flex items-start justify-between border-b border-border pb-3">
                     <div className="flex items-center gap-3">
                       <div className="size-10 rounded-lg text-primary border border-primary/20 flex items-center justify-center text-xl">
-                        {pet.emoji}
+                        {pet.emoji ? pet.emoji : <PawPrint className="size-5" />}
                       </div>
                       <div>
                         <h3 className="font-display font-semibold text-foreground text-[15px]">{pet.name}</h3>
@@ -157,7 +178,9 @@ export const PetsView: React.FC<PetsViewProps> = ({ pets, onAddPet }) => {
                         'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border',
                         isVaxUpToDate
                           ? 'bg-success/10 text-success border-success/20'
-                          : 'bg-warning/10 text-warning border-warning/20',
+                          : isNoRecord
+                            ? 'bg-muted text-muted-foreground border-border'
+                            : 'bg-warning/10 text-warning border-warning/20',
                       )}
                     >
                       {pet.vaccinationStatus}
@@ -184,6 +207,22 @@ export const PetsView: React.FC<PetsViewProps> = ({ pets, onAddPet }) => {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {filteredPets.length > 0 && (
+          <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
+            <TablePagination
+              total={filteredPets.length}
+              rangeStart={rangeStart}
+              rangeEnd={rangeEnd}
+              pageSize={pageSize}
+              onPageSizeChange={setPageSize}
+              safePage={safePage}
+              pageCount={pageCount}
+              onPageChange={setPage}
+              unitLabel="pets"
+            />
           </div>
         )}
       </div>
