@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { PromotionDealForm } from '@/components/pawz/PromotionDealForm';
 
 // ============================================================================
 // Admin → Products
@@ -87,6 +88,7 @@ export default function ProductsPage({
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Product | null>(null);
+  const [dealProduct, setDealProduct] = useState<Product | null>(null);
   const [showForm, setShowForm] = useState(initialShowForm);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -422,6 +424,12 @@ export default function ProductsPage({
                     Edit
                   </button>
                   <button
+                    onClick={() => setDealProduct(p)}
+                    className="text-foreground hover:underline text-xs font-semibold"
+                  >
+                    Deal
+                  </button>
+                  <button
                     onClick={() => deleteProduct(p)}
                     disabled={busy}
                     className="text-red-600 hover:underline text-xs"
@@ -455,6 +463,24 @@ export default function ProductsPage({
             setEditing(null);
           }}
         />
+      )}
+
+      {/* Deal generator — pre-scoped to this product (same generator as
+          the catalog workflow, Settings, and /admin/promotions). */}
+      {dealProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold">Create a Deal</h2>
+              <button onClick={() => setDealProduct(null)} className="text-muted-foreground hover:text-foreground">✕</button>
+            </div>
+            <PromotionDealForm
+              heading={`Scoped to: ${dealProduct.name}`}
+              presetTargets={[{ kind: 'product', id: String(dealProduct.id), label: dealProduct.name }]}
+              onCreated={() => flash('Deal published')}
+            />
+          </div>
+        </div>
       )}
     </div>
   );
@@ -1183,6 +1209,21 @@ function ProductForm({
             />
             Hidden (legacy)
           </label>
+        </div>
+
+        {/* Deals — create a promotion for this product in-flow, without
+            leaving the editor (the publish-flow door Sunny asked for). */}
+        <div className="border-t pt-4">
+          {product?.id ? (
+            <PromotionDealForm
+              heading={`Create a deal for ${product.name}`}
+              presetTargets={[{ kind: 'product', id: String(product.id), label: product.name }]}
+            />
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Save this product first — then you can attach a deal to it right here, in this editor.
+            </p>
+          )}
         </div>
 
         <div className="flex gap-3 pt-4 border-t">

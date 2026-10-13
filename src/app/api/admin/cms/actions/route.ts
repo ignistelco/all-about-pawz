@@ -455,6 +455,40 @@ export async function POST(req: NextRequest) {
       }
 
       // ───────────────────────────────────────────────────────────────────
+      // ADD PROMOTION — the palette Quick Action (cms-add-promotion).
+      // Creates a cart-wide promotion on the real engine tables plus its
+      // claim code (unless claim=automatic). Scoped deals are created
+      // from the product/catalog generator, which posts targets.
+      // ───────────────────────────────────────────────────────────────────
+
+      case "add_promotion": {
+        const tenant = resolveTenantId(req);
+        const name = String(payload.name || "").trim();
+        if (!name) return NextResponse.json({ ok: false, error: "Promotion name is required" }, { status: 400 });
+        const code = (String(payload.code || name).toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)) || "DEAL";
+        const ptype = ["percent_off", "amount_off", "set_price"].includes(String(payload.promotion_type)) ? String(payload.promotion_type) : "percent_off";
+        const value = Number(payload.value);
+        if (!Number.isFinite(value) || value < 0) return NextResponse.json({ ok: false, error: "A numeric discount value is required" }, { status: 400 });
+        const claim = payload.claim === "automatic" ? "automatic" : "code";
+        const rows = await pgQuery(
+          `INSERT INTO public.commerce_promotions (tenant_id, code, name, promotion_type, value, active, is_automatic, rules, actions)
+           VALUES ($1, $2, $3, $4, $5, true, $6, '{}'::jsonb, '{}'::jsonb) RETURNING id`,
+          [tenant, code, name, ptype, value, claim === "automatic"],
+        );
+        const promotionId = rows[0]?.id ? String(rows[0].id) : null;
+        let couponCode: string | null = null;
+        if (claim === "code" && promotionId) {
+          couponCode = (String(payload.coupon_code || code).toUpperCase().replace(/\s+/g, "").slice(0, 40)) || code;
+          await pgExec(
+            `INSERT INTO public.commerce_coupons (tenant_id, promotion_id, code, status) VALUES ($1, $2, $3, 'active')`,
+            [tenant, promotionId, couponCode],
+          );
+        }
+        await auditAction({ action, domain: "commerce", tableName: "commerce_promotions", recordId: promotionId, afterData: { name, code, promotionType: ptype, value, claim, couponCode }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, promotionId, code, couponCode, message: claim === "automatic" ? "Automatic promotion created — it applies at the register on its own" : `Promotion created — customers claim it with code ${couponCode}` });
+      }
+
+      // ───────────────────────────────────────────────────────────────────
       // CMS OVERVIEW — read model for the CMS Management screen. Reads the
       // canonical stores the public site renders (cms_pages, cms_banners,
       // cms_navigation, cms_seo, cms_global_content[locale en-US],

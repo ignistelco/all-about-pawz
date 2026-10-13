@@ -11,6 +11,7 @@ import {
   Copy,
   Check,
 } from 'lucide-react';
+import { TargetPicker, type DealTarget } from '@/components/pawz/PromotionDealForm';
 
 // ============================================================================
 // Admin → Promotions
@@ -35,6 +36,8 @@ type Promotion = {
   usageLimit: number | null;
   usageCount: number;
   active: boolean;
+  isAutomatic: boolean;
+  targets: DealTarget[];
   couponCount: number;
 };
 
@@ -67,6 +70,8 @@ type PromoFormState = {
   end_at: string;
   usage_limit: string;
   active: boolean;
+  is_automatic: boolean;
+  targets: DealTarget[];
 };
 
 const EMPTY_PROMO_FORM: PromoFormState = {
@@ -80,6 +85,8 @@ const EMPTY_PROMO_FORM: PromoFormState = {
   end_at: '',
   usage_limit: '',
   active: true,
+  is_automatic: false,
+  targets: [],
 };
 
 type CouponFormState = {
@@ -100,18 +107,23 @@ const EMPTY_COUPON_FORM: CouponFormState = {
   status: 'active',
 };
 
+// Only the mechanics the register honors are offered. 'bogo' rows from
+// before this rule still render (label below) but can no longer be
+// created — the register refuses them honestly instead of discounting 0.
 const PROMO_TYPES: { value: string; label: string }[] = [
   { value: 'percent_off', label: 'Percent Off' },
   { value: 'amount_off', label: 'Amount Off' },
-  { value: 'bogo', label: 'Buy One Get One' },
+  { value: 'set_price', label: 'Set Sale Price' },
 ];
 
-const COUPON_STATUSES = ['active', 'disabled', 'expired'];
+// The commerce_coupons status CHECK set — 'cancelled' is the retire state.
+const COUPON_STATUSES = ['draft', 'active', 'paused', 'expired', 'exhausted', 'cancelled'];
 
 function fmtValue(promo: Promotion): string {
   if (promo.value == null) return '—';
   if (promo.promotionType === 'percent_off') return `${promo.value}%`;
   if (promo.promotionType === 'amount_off') return `$${Number(promo.value).toFixed(2)}`;
+  if (promo.promotionType === 'set_price') return `→ $${Number(promo.value).toFixed(2)}`;
   if (promo.promotionType === 'bogo') return 'BOGO';
   return String(promo.value);
 }
@@ -146,7 +158,19 @@ function toDateInput(iso: string | null): string {
 }
 
 function promoTypeLabel(t: string): string {
+  if (t === 'bogo') return 'Buy One Get One (legacy)';
   return PROMO_TYPES.find((p) => p.value === t)?.label || t;
+}
+
+function scopeLabel(p: Promotion): string {
+  const targets = p.targets || [];
+  if (targets.length === 0) return 'Whole cart';
+  const products = targets.filter((t) => t.kind === 'product').length;
+  const cats = targets.filter((t) => t.kind === 'taxonomy').length;
+  const parts: string[] = [];
+  if (products) parts.push(`${products} product${products === 1 ? '' : 's'}`);
+  if (cats) parts.push(`${cats} categor${cats === 1 ? 'y' : 'ies'}`);
+  return parts.join(' + ');
 }
 
 export default function PromotionsPage() {
@@ -239,6 +263,8 @@ export default function PromotionsPage() {
       end_at: toDateInput(p.endAt),
       usage_limit: p.usageLimit != null ? String(p.usageLimit) : '',
       active: p.active !== false,
+      is_automatic: p.isAutomatic === true,
+      targets: p.targets || [],
     });
     setShowPromoForm(true);
   }
@@ -263,6 +289,8 @@ export default function PromotionsPage() {
         end_at: promoForm.end_at || null,
         usage_limit: promoForm.usage_limit === '' ? null : Number(promoForm.usage_limit),
         active: promoForm.active,
+        is_automatic: promoForm.is_automatic,
+        targets: promoForm.targets,
       };
 
       if (editingPromo) {
@@ -474,6 +502,8 @@ export default function PromotionsPage() {
               <th className="p-3 text-left font-semibold">Name</th>
               <th className="p-3 text-left font-semibold">Type</th>
               <th className="p-3 text-left font-semibold">Value</th>
+              <th className="p-3 text-left font-semibold">Scope</th>
+              <th className="p-3 text-left font-semibold">Claim</th>
               <th className="p-3 text-left font-semibold">Active</th>
               <th className="p-3 text-left font-semibold">Usage</th>
               <th className="p-3 text-left font-semibold">Date Range</th>
@@ -506,6 +536,12 @@ export default function PromotionsPage() {
                   </span>
                 </td>
                 <td className="p-3 text-muted-foreground">{fmtValue(p)}</td>
+                <td className="p-3 text-muted-foreground">{scopeLabel(p)}</td>
+                <td className="p-3">
+                  <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                    {p.isAutomatic ? 'Automatic' : 'Code'}
+                  </span>
+                </td>
                 <td className="p-3">
                   <button
                     onClick={() => togglePromoActive(p)}
@@ -556,7 +592,7 @@ export default function PromotionsPage() {
             ))}
             {promotions.length === 0 && (
               <tr>
-                <td colSpan={9} className="p-6 text-center text-muted-foreground">
+                <td colSpan={11} className="p-6 text-center text-muted-foreground">
                   No promotions yet. Click <span className="font-semibold">+ Add Promotion</span>{' '}
                   to create your first.
                 </td>
@@ -787,11 +823,14 @@ function PromotionForm({
                   {t.label}
                 </option>
               ))}
+              {form.promotion_type === 'bogo' && (
+                <option value="bogo">Buy One Get One (legacy — not redeemable at the register)</option>
+              )}
             </select>
           </div>
           <div>
             <label className="text-xs font-bold uppercase text-muted-foreground">
-              Value {form.promotion_type === 'percent_off' ? '(%)' : '($)'}
+              {form.promotion_type === 'set_price' ? 'Sale Price ($)' : form.promotion_type === 'percent_off' ? 'Value (%)' : 'Value ($)'}
             </label>
             <input
               type="number"
@@ -880,6 +919,32 @@ function PromotionForm({
               />
               Active
             </label>
+          </div>
+        </div>
+
+        <div>
+          <label className="text-xs font-bold uppercase text-muted-foreground">
+            How customers claim it
+          </label>
+          <select
+            value={form.is_automatic ? 'automatic' : 'code'}
+            onChange={(e) => setForm({ ...form, is_automatic: e.target.value === 'automatic' })}
+            className="w-full border border-border rounded-lg p-2 mt-1 bg-white"
+          >
+            <option value="code">With a code (add the code in the Coupons section below)</option>
+            <option value="automatic">Automatic — applies at the register on its own</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="text-xs font-bold uppercase text-muted-foreground">
+            Scope — products & categories this promotion covers
+          </label>
+          <div className="mt-2">
+            <TargetPicker
+              value={form.targets}
+              onChange={(targets) => setForm({ ...form, targets })}
+            />
           </div>
         </div>
 

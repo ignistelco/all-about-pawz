@@ -509,6 +509,13 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'starts_at', label: 'Starts At', type: 'date' },
     { name: 'ends_at', label: 'Ends At', type: 'date' },
   ] },
+  { id: 'cms-add-promotion', domain: 'cms', subCategory: 'Website', label: 'Add Promotion', icon: 'BadgePercent', actionType: 'mutation', mutationKey: 'cms:actions', requiresPayload: true, payloadFields: [
+    { name: 'name', label: 'Promotion Name', type: 'text', required: true, placeholder: 'Fall Treat Sale' },
+    { name: 'promotion_type', label: 'Discount', type: 'select', options: ['percent_off', 'amount_off', 'set_price'], defaultValue: 'percent_off' },
+    { name: 'value', label: 'Value (% off, $ off, or sale price $)', type: 'number', required: true, placeholder: '15' },
+    { name: 'claim', label: 'Claim', type: 'select', options: ['code', 'automatic'], defaultValue: 'code' },
+    { name: 'coupon_code', label: 'Claim Code (blank = from name)', type: 'text', placeholder: 'FALL-TREATS' },
+  ] },
   { id: 'cms-update-gallery', domain: 'cms', subCategory: 'Website', label: 'Add Gallery Image', icon: 'Images', actionType: 'mutation', mutationKey: 'cms:actions', requiresPayload: true, payloadFields: [
     { name: 'gallery_slug', label: 'Gallery Slug', type: 'text', placeholder: 'before-after' },
     { name: 'image_url', label: 'Image URL', type: 'text', required: true, placeholder: 'https://...' },
