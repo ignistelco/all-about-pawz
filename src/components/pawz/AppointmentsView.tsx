@@ -73,6 +73,113 @@ type HorizonTab =
 
 type ViewMode = 'list' | 'kanban' | 'timeline' | 'calendar' | 'grid';
 
+// Booking outcome options (1.16)
+const BOOKING_OUTCOMES = [
+  { value: 'booked', label: 'Booked' },
+  { value: 'pending', label: 'Pending' },
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'lost', label: 'Lost' },
+  { value: 'no_response', label: 'No Response' },
+] as const;
+
+// OutcomeCell: shows booking outcome badge + dropdown to change it.
+// When outcome is 'lost', shows a second dropdown for lost reason (1.17).
+function OutcomeCell({
+  appt,
+  onUpdate,
+}: {
+  appt: AppointmentItem;
+  onUpdate: (id: string, outcome: string, lostReasonId?: string | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [lostReasons, setLostReasons] = useState<{ id: string; name: string }[]>([]);
+  const [showLostReason, setShowLostReason] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Load lost reasons when outcome is 'lost'
+  React.useEffect(() => {
+    if (appt.bookingOutcome === 'lost' && lostReasons.length === 0) {
+      fetch('/api/admin/crm/lost-reasons')
+        .then((r) => r.json())
+        .then((d) => {
+          const rows = d?.data || [];
+          setLostReasons(rows.map((x: any) => ({ id: x.id, name: x.name })));
+        })
+        .catch(() => {});
+    }
+  }, [appt.bookingOutcome]);
+
+  // Close on outside click
+  React.useEffect(() => {
+    const h = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, []);
+
+  const outcomeLabel = BOOKING_OUTCOMES.find((o) => o.value === appt.bookingOutcome)?.label;
+  const outcomeColor =
+    appt.bookingOutcome === 'booked' ? 'bg-success/10 text-success' :
+    appt.bookingOutcome === 'lost' ? 'bg-destructive/10 text-destructive' :
+    appt.bookingOutcome === 'cancelled' ? 'bg-destructive/5 text-destructive' :
+    appt.bookingOutcome === 'pending' ? 'bg-warning/10 text-warning' :
+    'bg-muted text-muted-foreground';
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen(!open)}
+        className={`inline-flex items-center px-1.5 py-0.5 border border-border text-[9px] font-semibold uppercase tracking-wider cursor-pointer hover:opacity-80 ${outcomeColor}`}
+        title="Click to set booking outcome"
+      >
+        {outcomeLabel || '— Set —'}
+      </button>
+      {open && (
+        <div className="absolute z-50 mt-1 bg-card border border-border shadow-lg min-w-[140px]">
+          {BOOKING_OUTCOMES.map((o) => (
+            <button
+              key={o.value}
+              onClick={() => {
+                if (o.value === 'lost') {
+                  setShowLostReason(true);
+                } else {
+                  onUpdate(appt.id, o.value, null);
+                  setOpen(false);
+                }
+              }}
+              className={`block w-full text-left px-3 py-2 text-[12px] hover:bg-accent ${appt.bookingOutcome === o.value ? 'font-bold' : ''}`}
+            >
+              {o.label}
+            </button>
+          ))}
+          {showLostReason && (
+            <div className="border-t border-border">
+              <div className="px-3 py-1 text-[10px] uppercase text-muted-foreground font-semibold">Lost reason</div>
+              {lostReasons.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => {
+                    onUpdate(appt.id, 'lost', r.id);
+                    setOpen(false);
+                    setShowLostReason(false);
+                  }}
+                  className="block w-full text-left px-3 py-2 text-[12px] hover:bg-accent"
+                >
+                  {r.name}
+                </button>
+              ))}
+              {lostReasons.length === 0 && (
+                <div className="px-3 py-2 text-[11px] text-muted-foreground">Loading reasons…</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   appointments: initialPropAppointments,
   onAddAppointment: propOnAddAppointment,
@@ -113,6 +220,8 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
           status: a.status
             ? a.status.charAt(0).toUpperCase() + a.status.slice(1)
             : 'Scheduled',
+          bookingOutcome: a.booking_outcome || a.bookingOutcome || null,
+          lostReasonId: a.lost_reason_id || a.lostReasonId || null,
           notes: a.notes || '',
         }));
         setAppointmentsList(mapped);
@@ -436,6 +545,30 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       }
     } catch (e) {
       console.log('Status update stored in local session:', e);
+    }
+  };
+
+  // Booking outcome update (1.16) — PATCH booking_outcome (+ lost_reason_id when lost)
+  const updateBookingOutcome = async (id: string, outcome: string, lostReasonId?: string | null) => {
+    // Optimistic UI update
+    setAppointmentsList((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, bookingOutcome: outcome as any, lostReasonId: lostReasonId ?? a.lostReasonId } : a))
+    );
+    try {
+      const body: Record<string, any> = { booking_outcome: outcome };
+      if (outcome === 'lost' && lostReasonId) body.lost_reason_id = lostReasonId;
+      if (outcome !== 'lost') body.lost_reason_id = null;
+      const res = await fetch(`/api/admin/crm/appointments/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d?.error) {
+        console.error('Booking outcome update failed:', d?.error || res.status);
+      }
+    } catch (e) {
+      console.log('Booking outcome stored in local session:', e);
     }
   };
 
@@ -1022,6 +1155,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                         <th className="py-3 px-4">Groomer</th>
                         <th className="py-3 px-4">Location</th>
                         <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Outcome</th>
                         <th className="py-3 px-4">Payment</th>
                         <th className="py-3 px-4 text-right">Assigned Row Actions</th>
                       </tr>
@@ -1107,6 +1241,11 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                               <span className={`inline-flex items-center px-1.5 py-0.5 border border-border text-[9px] font-semibold uppercase tracking-wider ${getStatusBadgeStyle(appt.status)}`}>
                                 {appt.status}
                               </span>
+                            </td>
+
+                            {/* Booking Outcome */}
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <OutcomeCell appt={appt} onUpdate={updateBookingOutcome} />
                             </td>
 
                             {/* Payment */}

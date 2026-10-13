@@ -28,6 +28,48 @@ interface CustomerDetailsViewProps {
   onOpenIntake?: () => void;
 }
 
+// Service Profile tab (1.20) — fetches per-customer service analytics
+function ServiceProfileTab({ customerId }: { customerId: string }) {
+  const [profile, setProfile] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  React.useEffect(() => {
+    fetch(`/api/admin/crm/customers/${customerId}/service-profile`)
+      .then((r) => r.json())
+      .then((d) => setProfile(d?.data || null))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [customerId]);
+
+  if (loading) return <div className="p-8 text-muted-foreground">Loading service profile…</div>;
+  if (!profile) return <div className="p-8 text-muted-foreground">No service data available.</div>;
+
+  const rows: [string, string][] = [
+    ['Most Common Service', profile.mostCommonService || '—'],
+    ['Average Frequency', profile.averageFrequencyDays ? `Every ${profile.averageFrequencyDays} days` : '—'],
+    ['Preferred Groomer', profile.preferredGroomer || '—'],
+    ['Average Spend', profile.averageSpend != null ? `$${Number(profile.averageSpend).toFixed(2)}` : '—'],
+    ['Last Service', profile.lastService ? `${profile.lastService} (${profile.lastServiceDate ? new Date(profile.lastServiceDate).toLocaleDateString() : ''})` : '—'],
+    ['Recommended Next Service', profile.recommendedNextService || '—'],
+    ['Recommended Next Visit', profile.recommendedNextVisitAt ? new Date(profile.recommendedNextVisitAt).toLocaleDateString() : '—'],
+    ['Total Completed Visits', String(profile.totalCompletedAppointments || 0)],
+  ];
+
+  return (
+    <div className="p-6 sm:p-8 max-w-4xl mx-auto" data-purpose="customer-service-profile-view">
+      <h3 className="text-lg font-bold mb-4">Service Profile</h3>
+      <div className="bg-card border border-border rounded-lg divide-y divide-border/10">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between px-4 py-3">
+            <span className="text-[13px] text-muted-foreground font-medium">{label}</span>
+            <span className="text-[13px] font-semibold text-foreground">{value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   customerProfile: initialProfile,
   onBackToDirectory,
@@ -456,6 +498,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     `Pets (${profile.pets.length})`,
     'Appointments',
     'Grooming History',
+    'Service Profile',
     'Payments',
     'Documents',
     'Notes & Activity',
@@ -847,6 +890,19 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   }`}>
                     {groomingRecords.length}
                   </span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('Service Profile')}
+                  className={`w-full flex items-center justify-between px-3 py-2 text-[13px] font-semibold transition-colors text-left cursor-pointer ${
+                    activeTab === 'Service Profile'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Star className="w-4 h-4" />
+                    <span>Service Profile</span>
+                  </div>
                 </button>
               </div>
             </div>
@@ -1964,6 +2020,13 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* -------------------------------------------------------------
+       * TAB: SERVICE PROFILE (1.20)
+       * ----------------------------------------------------------- */}
+      {activeTab === 'Service Profile' && (
+        <ServiceProfileTab customerId={profile.id} />
       )}
 
       {/* -------------------------------------------------------------

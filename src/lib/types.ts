@@ -177,6 +177,8 @@ export interface AppointmentItem {
   notes?: string;
   cancellationReason?: string;
   canceledAt?: string;
+  bookingOutcome?: 'booked' | 'pending' | 'cancelled' | 'lost' | 'no_response' | null;
+  lostReasonId?: string | null;
   preferredDate?: string;
   addedOn?: string;
 }
