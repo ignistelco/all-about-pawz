@@ -1,22 +1,25 @@
 "use client";
 
 // ---------------------------------------------------------------------------
-// All About Pawz — Cookie Consent UI.
+// All About Pawz — Cookie Consent UI (BLOCKING, CCPA/GDPR compliant).
 //
-//   • ConsentBanner — appears on load when the visitor has no stored choice
-//     (screenshot 1): "We Value Your Privacy & Tailored Care" with three
-//     actions — Customize Preferences / Reject Non-Essential / Accept All.
-//   • ConsentCenter — the "Consent Management Center" dialog (screenshot 2)
-//     with three granular categories, locked-essential toggle, key-token
-//     metadata rows, jurisdiction bar and Save Custom Choices.
+//   • ConsentBanner — BLOCKING full-screen modal shown on load when the
+//     visitor has no stored choice: the page is grayed out and body scroll
+//     is locked until the visitor picks "Accept All Cookies" or
+//     "Essential Only" (or opens Customize and saves a choice there). There
+//     is no dismiss-without-choosing: no close button, no backdrop-click,
+//     no Escape dismissal. Until a choice is stored, only strictly
+//     necessary cookies run (Consent Mode v2 defaults deny everything
+//     optional; GA4/PostHog/Clarity stay cookie-less and hit-less).
+//   • ConsentCenter — the "Consent Management Center" dialog with three
+//     granular categories, locked-essential toggle, key-token metadata rows,
+//     jurisdiction bar and Save Custom Choices. Re-openable anytime via the
+//     footer ("Cookie Preferences") after a choice exists.
 //
 // Both share one persistence layer (src/lib/consent.ts): a single
-// `pawz_cookie_consent` cookie. Every choice is dispatched on
-// `window` as `pawz:consent-changed` so the GoogleAnalytics loader can
-// translate it into Google Consent Mode v2 signals for the Google console.
-//
-// The center can be re-opened anytime — the site footer fires
-// `pawz:open-cookie-preferences` on this same window.
+// `pawz_cookie_consent` cookie mirrored to localStorage. Every choice is
+// dispatched on `window` as `pawz:consent-changed` so the GoogleAnalytics
+// loader can translate it into Google Consent Mode v2 signals.
 //
 // PORTALS: the admin / groomer / customer portals run on strictly-necessary
 // cookies only — no banner, no consent center, no cookie statement is
@@ -40,6 +43,7 @@ import {
   encodeConsentCookie,
   makeConsentId,
   readConsentCookie,
+  writeConsentLocalStorage,
   type ConsentCategories,
   type ConsentRecord,
 } from "@/lib/consent";
@@ -64,6 +68,9 @@ function persistConsent(cats: ConsentCategories, preferredId?: string): ConsentR
     "path=/",
     "SameSite=Lax",
   ].join("; ") + secure;
+  // Mirror to localStorage: the boot script reads it pre-paint as a fallback
+  // when the cookie is unavailable, and the UI re-hydrates from either.
+  writeConsentLocalStorage(record);
   // Keep the live window state in sync so consent-gated loaders (PostHog,
   // Clarity, the analytics fan-out) see the new choice immediately — not
   // just after a reload.
@@ -141,76 +148,96 @@ function ConsentBanner({
   onCustomize: () => void;
 }) {
   return (
-    // Enterprise mini-banner (the Petco/OneTrust pattern): a compact card
-    // anchored bottom-RIGHT. The fixed container is pointer-events-none and
-    // only the card re-enables them — so while the notice is up, EVERYTHING
-    // behind it (shop filters, nav, product grid) stays fully interactive.
-    // The full "Privacy Governance" experience lives in the ConsentCenter
-    // dialog (Customize); the banner itself is a notice, not a blockade.
+    // BLOCKING consent gate (CCPA/GDPR): full-screen overlay that grays out
+    // the page and cannot be dismissed without choosing. There is no close
+    // button, no backdrop-click dismissal, and no Escape dismissal — the
+    // visitor must pick "Accept All" or "Essential Only" (or open Customize
+    // and save a choice there). The root component also locks body scroll
+    // while no choice is stored, so nothing behind the modal is reachable.
     <div
       role="dialog"
-      aria-modal="false"
-      aria-label="Cookie consent"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-[90] flex justify-end px-3 pb-3 sm:px-6 sm:pb-6"
+      aria-modal="true"
+      aria-label="Cookie consent — please choose to continue"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-[2px] sm:p-6"
     >
-      <div className="consent-rise pointer-events-auto w-full max-w-sm overflow-hidden rounded-lg border border-gold/40 bg-cream shadow-[0_24px_60px_-12px_rgba(26,20,10,0.45)]">
-        {/* Compact header strip — shield, governance mark, close (40px
-            target, gold on ink): a visitor looking for a way to close the
-            notice finds it instantly. */}
-        <div className="flex items-center gap-2 border-b border-gold/25 bg-ink px-3.5 py-2">
-          <Shield className="h-3.5 w-3.5 shrink-0 text-gold" strokeWidth={1.8} aria-hidden="true" />
-          <span className="truncate text-[8.5px] font-bold tracking-[0.18em] text-on-dark">
-            ALL ABOUT PAWZ · PRIVACY
-          </span>
-          <button
-            type="button"
-            onClick={onRejectNonEssential}
-            title="Close (keep only essential cookies)"
-            aria-label="Close and keep only essential cookies"
-            className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gold/70 text-gold transition-colors hover:bg-gold hover:text-ink"
-          >
-            <X className="h-4 w-4" strokeWidth={2.4} aria-hidden="true" />
-          </button>
+      <div className="consent-rise max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center gap-3 border-b border-stone-200 bg-stone-950 px-5 py-4">
+          <Shield className="h-5 w-5 shrink-0 text-orange-500" strokeWidth={1.8} aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold tracking-[0.18em] text-white">
+              ALL ABOUT PAWZ &middot; PRIVACY
+            </p>
+            <p className="mt-0.5 text-[9px] font-bold tracking-[0.14em] text-orange-400/90">
+              YOUR CHOICE IS REQUIRED TO CONTINUE
+            </p>
+          </div>
         </div>
 
-        <div className="px-4 py-3.5">
-          <h2 className="font-display text-[15px] leading-tight text-ink">
-            We value your privacy &amp; tailored care
+        <div className="px-5 py-6 sm:px-7">
+          <h2 className="text-[22px] font-bold leading-tight text-stone-950 sm:text-[24px]">
+            We value your privacy
           </h2>
-          <p className="mt-1.5 text-[11px] leading-[1.6] text-ink-soft">
-            Essential cookies keep booking and your pet profile secure; optional
-            cookies add personalization and analytics. Adjust anytime or read our{" "}
-            <Link href="/policies/privacy-policy" className="font-bold text-gold-deep underline decoration-gold/50 underline-offset-2 hover:text-gold">
-              Privacy Policy
-            </Link>
-            .
+          <p className="mt-2.5 text-[13px] leading-[1.7] text-stone-600">
+            Before you browse, tell us how we may use cookies. Essential cookies
+            keep sign-in, your cart, booking, and checkout working and are
+            always on. Anything beyond that only runs with your permission.
           </p>
 
-          {/* Actions — one compact row */}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          {/* Choice explainer */}
+          <ul className="mt-4 space-y-2.5">
+            <li className="flex gap-3 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" strokeWidth={2} aria-hidden="true" />
+              <p className="text-[12px] leading-[1.6] text-stone-600">
+                <span className="font-bold text-stone-950">Accept All</span>
+                {" "}&mdash; personalization plus analytics that help us improve
+                the shop. Nothing is sold to third parties.
+              </p>
+            </li>
+            <li className="flex gap-3 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-stone-500" strokeWidth={2} aria-hidden="true" />
+              <p className="text-[12px] leading-[1.6] text-stone-600">
+                <span className="font-bold text-stone-950">Essential Only</span>
+                {" "}&mdash; strictly necessary cookies only. No analytics, no
+                personalization, no tracking.
+              </p>
+            </li>
+          </ul>
+
+          {/* Actions */}
+          <div className="mt-5 flex flex-col gap-2.5">
             <button
               type="button"
-              onClick={onCustomize}
-              className="inline-flex items-center gap-1.5 border border-ink/25 bg-transparent px-3 py-2 text-[8.5px] font-bold tracking-[0.14em] text-ink-soft transition-colors hover:border-gold-deep hover:text-gold-deep"
+              onClick={onAcceptAll}
+              className="w-full rounded-full bg-orange-600 px-5 py-3.5 text-[13px] font-bold tracking-wide text-white transition-colors hover:bg-orange-700"
             >
-              <SlidersHorizontal className="h-3 w-3" strokeWidth={1.8} aria-hidden="true" />
-              CUSTOMIZE
+              Accept All Cookies
             </button>
             <button
               type="button"
               onClick={onRejectNonEssential}
-              className="border border-gold-deep/60 bg-transparent px-3 py-2 text-[8.5px] font-bold tracking-[0.14em] text-gold-deep transition-colors hover:bg-gold/10"
+              className="w-full rounded-full border border-stone-300 bg-white px-5 py-3.5 text-[13px] font-bold tracking-wide text-stone-800 transition-colors hover:border-stone-950"
             >
-              REJECT OPTIONAL
+              Essential Only
             </button>
             <button
               type="button"
-              onClick={onAcceptAll}
-              className="ml-auto bg-gold-deep px-4 py-2 text-[8.5px] font-bold tracking-[0.14em] text-on-dark transition-colors hover:bg-ink hover:text-gold"
+              onClick={onCustomize}
+              className="mx-auto mt-1 inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-semibold text-stone-500 underline decoration-stone-300 underline-offset-4 hover:text-orange-700"
             >
-              ACCEPT ALL
+              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+              Customize Preferences
             </button>
           </div>
+
+          <p className="mt-4 text-center text-[11px] leading-[1.6] text-stone-500">
+            You can change your mind anytime from &ldquo;Cookie Preferences&rdquo;
+            in the footer. Read our{" "}
+            <Link href="/policies/privacy-policy" className="font-semibold text-orange-700 underline decoration-orange-300 underline-offset-2 hover:text-orange-600">
+              Privacy Policy
+            </Link>
+            .
+          </p>
         </div>
       </div>
     </div>
@@ -248,7 +275,7 @@ function ConsentCenter({
 
   return (
     <div
-      className="fixed inset-0 z-[95] flex items-end justify-center bg-ink/60 backdrop-blur-[2px] sm:items-center sm:px-6"
+      className="fixed inset-0 z-[95] flex items-end justify-center bg-stone-950/60 backdrop-blur-[2px] sm:items-center sm:px-6"
       onClick={onClose}
     >
       <div
@@ -258,16 +285,16 @@ function ConsentCenter({
         aria-label="Cookie and privacy preferences"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="consent-rise flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-gold/40 bg-cream shadow-[0_24px_60px_-12px_rgba(26,20,10,0.5)] outline-none sm:max-h-[88dvh]"
+        className="consent-rise flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl outline-none sm:max-h-[88dvh]"
       >
         {/* Header */}
-        <div className="flex items-center gap-3 border-b border-gold/25 bg-ink px-4 py-3 sm:px-6">
-          <ShieldCheck className="h-5 w-5 shrink-0 text-gold" strokeWidth={1.7} aria-hidden="true" />
+        <div className="flex items-center gap-3 border-b border-stone-200 bg-stone-950 px-4 py-3 sm:px-6">
+          <ShieldCheck className="h-5 w-5 shrink-0 text-orange-600" strokeWidth={1.7} aria-hidden="true" />
           <div className="min-w-0">
-            <p className="text-[10px] font-bold tracking-[0.22em] text-on-dark sm:text-[11px]">
+            <p className="text-[10px] font-bold tracking-[0.22em] text-white sm:text-[11px]">
               CONSENT MANAGEMENT CENTER
             </p>
-            <p className="mt-0.5 text-[8px] font-bold tracking-[0.18em] text-gold/80">
+            <p className="mt-0.5 text-[8px] font-bold tracking-[0.18em] text-orange-600/80">
               GDPR &amp; CCPA COMPLIANT
             </p>
           </div>
@@ -276,7 +303,7 @@ function ConsentCenter({
             onClick={onClose}
             title="Close"
             aria-label="Close cookie preferences"
-            className="ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gold/70 text-gold transition-colors hover:bg-gold hover:text-ink"
+            className="ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-stone-300 text-stone-500 transition-colors hover:border-orange-600 hover:text-orange-600"
           >
             <X className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
           </button>
@@ -285,10 +312,10 @@ function ConsentCenter({
         {/* Scrollable body */}
         <div className="consent-scroll overflow-y-auto">
           <div className="px-5 py-5 sm:px-7 sm:py-6">
-            <h2 className="font-display text-[24px] leading-[1.15] text-ink sm:text-[28px]">
+            <h2 className="text-[24px] leading-[1.15] text-stone-950 sm:text-[28px]">
               Cookie &amp; Privacy Preferences
             </h2>
-            <p className="mt-3 max-w-[62ch] text-[11.5px] leading-[1.75] text-ink-soft sm:text-[12px]">
+            <p className="mt-3 max-w-[62ch] text-[11.5px] leading-[1.75] text-stone-600 sm:text-[12px]">
               We respect your right to privacy. Customize which cookies and tracking technologies
               you permit while using our grooming and boutique services. Essential cookies cannot
               be disabled as they are required for security, appointment reservations, and core
@@ -297,14 +324,14 @@ function ConsentCenter({
           </div>
 
           {/* Jurisdiction bar */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-gold/25 bg-cream-deep px-5 py-3 sm:px-7">
-            <span className="flex items-center gap-1.5 text-[9.5px] font-bold tracking-[0.14em] text-ink-soft">
-              <Globe className="h-3.5 w-3.5 text-gold-deep" strokeWidth={1.8} aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-stone-200 bg-stone-50 px-5 py-3 sm:px-7">
+            <span className="flex items-center gap-1.5 text-[9.5px] font-bold tracking-[0.14em] text-stone-600">
+              <Globe className="h-3.5 w-3.5 text-orange-700" strokeWidth={1.8} aria-hidden="true" />
               JURISDICTION: GLOBAL / EU / US-CA
             </span>
             <Link
               href="/policies/privacy-policy"
-              className="text-[9.5px] font-bold tracking-[0.14em] text-gold-deep underline decoration-gold/50 underline-offset-2 hover:text-gold"
+              className="text-[9.5px] font-bold tracking-[0.14em] text-orange-700 underline decoration-orange-300 underline-offset-2 hover:text-orange-600"
             >
               READ FULL PRIVACY POLICY →
             </Link>
@@ -312,14 +339,14 @@ function ConsentCenter({
               <button
                 type="button"
                 onClick={() => setDraft({ ...ESSENTIAL_ONLY })}
-                className="border border-ink/25 px-3 py-2 text-[8.5px] font-bold tracking-[0.14em] text-ink-soft transition-colors hover:border-gold-deep hover:text-gold-deep"
+                className="border border-ink/25 px-3 py-2 text-[8.5px] font-bold tracking-[0.14em] text-stone-600 transition-colors hover:border-orange-700 hover:text-orange-700"
               >
                 REJECT NON-ESSENTIAL
               </button>
               <button
                 type="button"
                 onClick={() => setDraft({ ...ALL_GRANTED })}
-                className="bg-ink px-3 py-2 text-[8.5px] font-bold tracking-[0.14em] text-on-dark transition-colors hover:bg-gold-deep"
+                className="bg-stone-950 px-3 py-2 text-[8.5px] font-bold tracking-[0.14em] text-white transition-colors hover:bg-orange-600"
               >
                 ENABLE ALL
               </button>
@@ -327,23 +354,23 @@ function ConsentCenter({
           </div>
 
           {/* Categories */}
-          <div className="divide-y divide-gold/20">
+          <div className="divide-y divide-stone-200">
             {CATEGORIES.map((cat) => {
               const checked = draft[cat.key];
               return (
                 <section key={cat.key} className="px-5 py-5 sm:px-7">
                   <div className="flex items-center gap-3">
-                    <span className="text-[11px] font-bold tracking-[0.2em] text-gold-deep">
+                    <span className="text-[11px] font-bold tracking-[0.2em] text-orange-700">
                       {cat.n}.
                     </span>
-                    <h3 className="font-display text-[16px] text-ink sm:text-[18px]">{cat.title}</h3>
+                    <h3 className="text-[16px] text-stone-950 sm:text-[18px]">{cat.title}</h3>
                     {cat.badge === "ALWAYS ACTIVE" ? (
-                      <span className="ml-1 inline-flex items-center gap-1 border border-gold-deep/50 bg-gold/10 px-2 py-0.5 text-[7.5px] font-bold tracking-[0.16em] text-gold-deep">
+                      <span className="ml-1 inline-flex items-center gap-1 border border-orange-600/50 bg-orange-50 px-2 py-0.5 text-[7.5px] font-bold tracking-[0.16em] text-orange-700">
                         <Lock className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
                         ALWAYS ACTIVE
                       </span>
                     ) : (
-                      <span className="ml-1 border border-ink/20 px-2 py-0.5 text-[7.5px] font-bold tracking-[0.16em] text-ink-soft">
+                      <span className="ml-1 border border-ink/20 px-2 py-0.5 text-[7.5px] font-bold tracking-[0.16em] text-stone-600">
                         OPTIONAL
                       </span>
                     )}
@@ -353,17 +380,17 @@ function ConsentCenter({
                         disabled={cat.locked}
                         onCheckedChange={(v) => setCat(cat.key, v)}
                         aria-label={`${cat.title} cookies`}
-                        className="data-[state=checked]:bg-gold-deep data-[state=unchecked]:bg-ink/15 h-5 w-9 disabled:opacity-100"
+                        className="data-[state=checked]:bg-orange-600 data-[state=unchecked]:bg-stone-300 h-5 w-9 disabled:opacity-100"
                       />
                     </span>
                   </div>
-                  <p className="mt-2.5 max-w-[64ch] text-[11px] leading-[1.7] text-ink-soft">
+                  <p className="mt-2.5 max-w-[64ch] text-[11px] leading-[1.7] text-stone-600">
                     {cat.description}
                   </p>
-                  <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1.5 border-t border-gold/15 pt-2.5">
+                  <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1.5 border-t border-stone-200 pt-2.5">
                     {cat.meta.map((m) => (
-                      <p key={m.label} className="text-[9px] font-bold tracking-[0.1em] text-ink-soft/80">
-                        <span className="text-gold-deep">{m.label}:</span>{" "}
+                      <p key={m.label} className="text-[9px] font-bold tracking-[0.1em] text-stone-500">
+                        <span className="text-orange-700">{m.label}:</span>{" "}
                         <span className="font-semibold">{m.value}</span>
                       </p>
                     ))}
@@ -375,22 +402,22 @@ function ConsentCenter({
         </div>
 
         {/* Footer */}
-        <div className="border-t border-gold/25 bg-cream-deep px-5 py-3 sm:px-7">
-          <p className="text-[8.5px] font-bold tracking-[0.14em] text-ink-soft/75">
+        <div className="border-t border-stone-200 bg-stone-50 px-5 py-3 sm:px-7">
+          <p className="text-[8.5px] font-bold tracking-[0.14em] text-stone-500">
             CONSENT ID: {consentId} · UPDATED ACCORDING TO GLOBAL REGULATORY STANDARDS
           </p>
           <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:justify-end">
             <button
               type="button"
               onClick={() => onSaved(draft)}
-              className="border border-gold-deep/70 bg-transparent px-5 py-3 text-[9.5px] font-bold tracking-[0.16em] text-gold-deep transition-colors hover:bg-gold/10"
+              className="border border-orange-600/70 bg-transparent px-5 py-3 text-[9.5px] font-bold tracking-[0.16em] text-orange-700 transition-colors hover:bg-orange-50"
             >
               SAVE CUSTOM CHOICES
             </button>
             <button
               type="button"
               onClick={() => onSaved({ ...ALL_GRANTED })}
-              className="bg-gold-deep px-5 py-3 text-[9.5px] font-bold tracking-[0.16em] text-on-dark transition-colors hover:bg-ink hover:text-gold"
+              className="bg-orange-600 px-5 py-3 text-[9.5px] font-bold tracking-[0.16em] text-white transition-colors hover:bg-stone-950 hover:text-orange-600"
             >
               ACCEPT ALL COOKIES
             </button>
@@ -438,6 +465,24 @@ export function CookieConsent() {
     window.addEventListener("pawz:open-cookie-preferences", openCenter);
     return () => window.removeEventListener("pawz:open-cookie-preferences", openCenter);
   }, []);
+
+  // BLOCKING gate (CCPA): while no choice is stored, lock page scroll so the
+  // visitor cannot scroll or interact with the grayed-out page behind the
+  // consent modal. Restored the moment a choice is saved (or on unmount).
+  const blocking = hydrated && !isPortalPath(pathname) && !prior;
+  useEffect(() => {
+    if (!blocking) return;
+    const doc = document.documentElement;
+    const body = document.body;
+    const prevDoc = doc.style.overflow;
+    const prevBody = body.style.overflow;
+    doc.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    return () => {
+      doc.style.overflow = prevDoc;
+      body.style.overflow = prevBody;
+    };
+  }, [blocking]);
 
   const save = (cats: ConsentCategories, message?: string) => {
     persistConsent(cats, pendingId);

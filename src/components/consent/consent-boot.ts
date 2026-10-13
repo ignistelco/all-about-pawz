@@ -8,7 +8,8 @@
 //      Google requires defaults to be set before gtag.js loads; this is what
 //      keeps GA4 cookie-less until the visitor opts in.
 //   3. Restore a previously saved consent record from the
-//      `pawz_cookie_consent` cookie and immediately `gtag('consent','update')`
+//      `pawz_cookie_consent` cookie (falling back to the localStorage mirror)
+//      and immediately `gtag('consent','update')`
 //      with it — returning visitors keep their choice with no banner flash.
 //      On PORTAL pages (admin / groomer / customer + their auth screens) the
 //      restore is SKIPPED: portals run on strictly-necessary cookies only, so
@@ -39,10 +40,7 @@ var PORTALS=['/admin','/admin-login','/groomer','/customer','/access-customer','
 var p=location.pathname.toLowerCase(),onPortal=false;
 for(var i=0;i<PORTALS.length;i++){var pre=PORTALS[i];if(p===pre||p.indexOf(pre+'/')===0){onPortal=true;break;}}
 if(onPortal)return;
-var m=document.cookie.match(/(?:^|;\\s*)pawz_cookie_consent=([^;]*)/);
-if(m){
-  try{
-    var c=JSON.parse(decodeURIComponent(m[1]));
+var m=document.cookie.match(/(?:^|;\\s*)pawz_cookie_consent=([^;]*)/);\nvar raw=m?m[1]:null;\ntry{if(!raw){raw=window.localStorage.getItem('pawz_cookie_consent');}}catch(e){}\nif(raw){\n  try{\n    var c=JSON.parse(decodeURIComponent(raw));
     if(typeof c.functional==='boolean'&&typeof c.analytics==='boolean'){
       gtag('consent','update',{
         ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',
