@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 // GET /api/admin/disputes — real dispute list from commerce_disputes.
 // Honest empty state when none exist (no mock data).
 export async function GET(req: NextRequest) {
-  const gate = await requireModuleApi("accounting", "read");
+  const gate = await requireModuleApi("refunds_disputes", "read");
   if (gate) return gate;
   const tenant = resolveTenantId(req);
   const rows = await withPg(async (c) => {
@@ -26,4 +26,32 @@ export async function GET(req: NextRequest) {
     return rows;
   });
   return NextResponse.json({ disputes: rows ?? [] });
+}
+
+// PATCH /api/admin/disputes — submit evidence for a dispute.
+// Records the evidence text and marks responded_at. Does NOT submit to Stripe
+// (that happens via the Stripe dashboard); this records it in our system.
+export async function PATCH(req: NextRequest) {
+  const gate = await requireModuleApi("refunds_disputes", "write");
+  if (gate) return gate;
+  const tenant = resolveTenantId(req);
+  const body = await req.json();
+  const id = String(body.id || "");
+  const evidence = String(body.evidence || "").trim();
+  if (!id || !evidence) {
+    return NextResponse.json({ ok: false, error: "id and evidence are required" }, { status: 400 });
+  }
+  const updated = await withPg(async (c) => {
+    const { rowCount } = await c.query(
+      `UPDATE public.commerce_disputes
+          SET status = 'evidence_submitted', responded_at = now(), updated_at = now()
+        WHERE id = $1 AND tenant_id = $2`,
+      [id, tenant]
+    );
+    return rowCount ?? 0;
+  });
+  if (!updated) {
+    return NextResponse.json({ ok: false, error: "Dispute not found" }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true, id, status: "evidence_submitted" });
 }

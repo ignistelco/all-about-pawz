@@ -92,13 +92,52 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
 
   const reportBtnCls = 'bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1 text-[11px] font-semibold rounded-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer';
 
-  const handleDisputeSubmit = (e: React.FormEvent) => {
+  const handleExportCSV = () => {
+    if (!reportData) return;
+    // Flatten the report JSON into CSV rows (key, value)
+    const rows: string[] = ['key,value'];
+    const flatten = (obj: unknown, prefix = '') => {
+      if (obj === null || obj === undefined) {
+        rows.push(`"${prefix}",""`);
+      } else if (typeof obj === 'object' && !Array.isArray(obj)) {
+        for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+          flatten(v, prefix ? `${prefix}.${k}` : k);
+        }
+      } else if (Array.isArray(obj)) {
+        obj.forEach((item, i) => flatten(item, `${prefix}[${i}]`));
+      } else {
+        const val = String(obj).replace(/"/g, '""');
+        rows.push(`"${prefix}","${val}"`);
+      }
+    };
+    flatten(reportData);
+    const csv = rows.join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `report-${activeReportTab}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDisputeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!responseEvidence.trim()) return;
-    // Evidence is recorded locally; the actual Stripe submission happens
-    // through the disputes workflow (finance actions respond_dispute).
-    setDisputesList(prev => prev.map(d => d.id === selectedDispute ? { ...d, status: 'evidence_submitted' } : d));
-    setResponseEvidence('');
+    if (!responseEvidence.trim() || !selectedDispute) return;
+    try {
+      const res = await fetch('/api/admin/disputes', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: selectedDispute, evidence: responseEvidence.trim() }),
+      });
+      if (!res.ok) throw new Error('Failed to submit evidence');
+      setDisputesList(prev => prev.map(d => d.id === selectedDispute ? { ...d, status: 'evidence_submitted' } : d));
+      setResponseEvidence('');
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to submit evidence');
+    }
   };
 
   return (
@@ -208,14 +247,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
                 <Play className="w-3 h-3" /> {reportBusy === 'profit-loss' ? 'RUNNING…' : 'RUN REPORT'}
               </button>
               <button
-                onClick={() => alert('Exporting GAAP-compliant PDF ledger summary... Generated.')}
-                className="bg-card hover:bg-muted/40 text-foreground border border-border px-3 py-1 text-[11px] text-muted-foreground font-semibold cursor-pointer rounded-md flex items-center gap-1.5"
-              >
-                <Download className="w-3 h-3" /> EXPORT PDF
-              </button>
-              <button
-                onClick={() => alert('Transmitting accounting spreadsheet CSV... Downloaded.')}
-                className="bg-black hover:bg-muted text-white border border-border px-3 py-1 text-[11px] text-muted-foreground font-semibold cursor-pointer rounded-md flex items-center gap-1.5"
+                onClick={handleExportCSV}
+                disabled={!reportData}
+                className="bg-black hover:bg-muted text-white border border-border px-3 py-1 text-[11px] text-muted-foreground font-semibold rounded-md flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                title={reportData ? 'Download report as CSV' : 'Run a report first'}
               >
                 <FileSpreadsheet className="w-3 h-3" /> EXPORT CSV
               </button>

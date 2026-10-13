@@ -258,7 +258,6 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
           <span className="font-medium text-[11px] text-muted-foreground">Deposit Management</span>
         </div>
         <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
-          <span className="font-medium">Ledger State: <span className="text-success font-semibold">Balanced</span> <span className="text-muted-foreground/60">(Audit OK)</span></span>
         </div>
       </div>
 
@@ -673,11 +672,9 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                 </div>
               </div>
               <div>
-                <label className="block text-[11px] text-muted-foreground mb-1 uppercase">PAYMENT INTAKE CHANNEL //*</label>
-                <div className="grid grid-cols-3 gap-2 text-[11px] font-semibold">
-                  <button className="border border-border bg-primary text-primary-foreground p-2 text-center cursor-pointer" type="button">CARD ON FILE</button>
-                  <button className="border border-border bg-card text-foreground p-2 text-center hover:bg-muted/40 cursor-pointer" type="button">TERMINAL</button>
-                  <button className="border border-border bg-card text-foreground p-2 text-center hover:bg-muted/40 cursor-pointer" type="button">MANUAL LINK</button>
+                <label className="block text-[11px] text-muted-foreground mb-1 uppercase">Payment Method</label>
+                <div className="text-[11px] text-muted-foreground">
+                  Method is set when collecting the deposit via the Collect button above.
                 </div>
               </div>
               <div className="p-3 bg-muted/40 border border-border text-[11px] text-foreground">

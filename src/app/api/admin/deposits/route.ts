@@ -26,11 +26,11 @@ export async function GET(req: NextRequest) {
       await client.connect();
       try {
         const res = await client.query(
-          `SELECT id::text, created_at::text AS created_at, action, table_name, record_id,
+          `SELECT id::text, event_time::text AS created_at, action, table_name, record_id,
                   after_data::text AS after_data
              FROM public.acct_audit_log
             WHERE tenant_id = $1 AND table_name = 'commerce_deposits'
-            ORDER BY created_at DESC LIMIT 20`,
+            ORDER BY event_time DESC LIMIT 20`,
           [TENANT_ID],
         );
         const audit = res.rows.map((r: any) => {
