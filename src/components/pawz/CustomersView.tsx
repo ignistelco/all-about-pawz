@@ -403,6 +403,95 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     [leadSources]
   );
 
+  // ---- Operational flags (B.1.10) — per-customer indicators for the
+  // table + lifecycle board, from GET /api/admin/crm/customers/[id]/flags.
+  const [opFlagsByCrmId, setOpFlagsByCrmId] = useState<Record<string, string[]>>({});
+  const crmIdsKey = liveDbCustomers
+    .map((c) => c.crmCustomerId || '')
+    .filter(Boolean)
+    .sort()
+    .join(',');
+  React.useEffect(() => {
+    if (!crmIdsKey) return;
+    const ids = crmIdsKey.split(',');
+    let cancelled = false;
+    (async () => {
+      const out: Record<string, string[]> = {};
+      await Promise.all(
+        ids.map(async (crmId) => {
+          try {
+            const r = await fetch(`/api/admin/crm/customers/${crmId}/flags`, { cache: 'no-store' });
+            if (!r.ok) return;
+            const d = await r.json();
+            const op = d?.data?.operational || {};
+            const labels: string[] = [];
+            if (op.hasMissingDocuments?.value) labels.push('Missing Documents');
+            if (op.hasVaccineExpiring?.value) labels.push('Vaccine Expiring');
+            if (op.hasOutstandingBalance?.value) labels.push('Outstanding Balance');
+            if (op.hasNoUpcomingAppointment?.value) labels.push('No Upcoming Appointment');
+            if (op.hasIntakeIncomplete?.value) labels.push('Intake Incomplete');
+            out[crmId] = labels;
+          } catch {
+            /* indicator simply absent for that row */
+          }
+        }),
+      );
+      if (!cancelled) setOpFlagsByCrmId(out);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [crmIdsKey]);
+
+  // ---- Auto-calc (B.1.7/B.1.8): POST /api/admin/crm/customers/lifecycle
+  // runs scoreLifecycleBatch server-side and persists suggested stages.
+  const [recalcBusy, setRecalcBusy] = useState(false);
+  const [recalcMsg, setRecalcMsg] = useState<string | null>(null);
+  const recalculateStages = async () => {
+    if (recalcBusy) return;
+    setRecalcBusy(true);
+    setRecalcMsg(null);
+    try {
+      const res = await fetch('/api/admin/crm/customers/lifecycle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setRecalcMsg(j.error || 'Recalculation failed.');
+        return;
+      }
+      const d = j.data || {};
+      const n = d.changedCount ?? 0;
+      setRecalcMsg(
+        `Recalculated ${d.total ?? 0} customers — ${n} stage change${n === 1 ? '' : 's'} applied.`,
+      );
+      fetchLiveCustomers();
+    } catch {
+      setRecalcMsg('Recalculation failed.');
+    } finally {
+      setRecalcBusy(false);
+    }
+  };
+
+  const opFlagBadge = (cust: ExtendedCustomerRecord) => {
+    const fl = cust.crmCustomerId ? opFlagsByCrmId[cust.crmCustomerId] : undefined;
+    if (!fl || fl.length === 0) return null;
+    return (
+      <div
+        className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-amber-700"
+        title={fl.join(', ')}
+      >
+        <AlertTriangle className="w-3 h-3 shrink-0" />
+        <span className="truncate">
+          {fl.length} flag{fl.length === 1 ? '' : 's'}: {fl[0]}
+          {fl.length > 1 ? ` +${fl.length - 1}` : ''}
+        </span>
+      </div>
+    );
+  };
+
   // Live Supabase customers only — no demo records are merged into the directory.
   const allList: ExtendedCustomerRecord[] = liveDbCustomers;
 
@@ -1179,6 +1268,19 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               >
                 Lifecycle Kanban
               </button>
+              {customerViewMode === 'lifecycle' && (
+                <>
+                  <button
+                    onClick={recalculateStages}
+                    disabled={recalcBusy}
+                    className="px-3 py-1.5 text-[12px] font-semibold rounded-md border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40 cursor-pointer"
+                    title="Run lifecycle scoring over all customers and apply suggested stages"
+                  >
+                    {recalcBusy ? 'Recalculating…' : 'Recalculate Stages'}
+                  </button>
+                  {recalcMsg && <span className="text-[11px] text-muted-foreground">{recalcMsg}</span>}
+                </>
+              )}
             </div>
 
             {customerViewMode === 'lifecycle' ? (
@@ -1207,6 +1309,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                               <div className="text-[10px] text-muted-foreground">
                                 {cust.petCount || cust.pets.length} pets
                               </div>
+                              {opFlagBadge(cust)}
                               <div className="mt-1" onClick={(e) => e.stopPropagation()}>
                                 <select
                                   value={cust.lifecycleStage || 'new_lead'}
@@ -1336,6 +1439,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                               </div>
                             )}
                           </div>
+                          {opFlagBadge(cust)}
                         </td>
 
                         {/* Lead Source badge (1.14) */}
