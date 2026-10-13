@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
+import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
 
 export const dynamic = "force-dynamic"
 
@@ -164,6 +166,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Provide action (approve|reject) and listingId" }, { status: 400 })
   }
   const tenant = resolveTenantId(req)
+  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const ipAddress = requestIp(req)
   const nextStatus = action === "approve" ? "approved" : "rejected"
 
   // The review table exists live (public.seller_listings, with a status
@@ -185,6 +189,20 @@ export async function POST(req: NextRequest) {
       hasTenant ? [nextStatus, String(b.listingId), tenant] : [nextStatus, String(b.listingId)],
     )
     if (!rows[0]) return { error: "Listing not found" }
+    const sellerIdCol = pick(cols, SELLER_ID_LIKE)
+    let sellerRef: string | null = null
+    if (sellerIdCol) {
+      const s = await c.query(
+        `SELECT "${sellerIdCol}"::text AS seller_id FROM public."${linkTable}" WHERE id::text = $1`,
+        [String(b.listingId)],
+      )
+      sellerRef = s.rows[0]?.seller_id ? String(s.rows[0].seller_id) : null
+    }
+    await writeSellerAudit(c, {
+      tenantId: tenant, sellerId: sellerRef, actorId, ipAddress,
+      action: `listing.${action}`, entityType: "seller_listing", entityId: String(b.listingId),
+      afterState: { listing_id: String(b.listingId), status: nextStatus, table: linkTable },
+    })
     return { ok: true, listing: rows[0] }
   })
 

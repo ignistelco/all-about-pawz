@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
+import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +63,8 @@ export async function POST(req: NextRequest) {
   const categoryId = b.category_id ? String(b.category_id) : null;
   const from = b.effective_from ? String(b.effective_from) : null;
   const to = b.effective_to ? String(b.effective_to) : null;
+  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const ipAddress = requestIp(req);
 
   try {
     const out = await withPg(async (c) => {
@@ -78,6 +82,15 @@ export async function POST(req: NextRequest) {
           WHERE f.id = $1`,
         [rows[0].id]
       );
+      await writeSellerAudit(c, {
+        tenantId: tenant, sellerId, actorId, ipAddress,
+        action: "fee_schedule.created", entityType: "seller_fee_schedule",
+        entityId: rows[0].id ? String(rows[0].id) : null,
+        afterState: {
+          fee_type: feeType, rate, flat_amount: flat,
+          effective_from: from, effective_to: to, category_id: categoryId,
+        },
+      });
       return { schedule: full[0] };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
