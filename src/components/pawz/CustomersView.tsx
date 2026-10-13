@@ -9,6 +9,7 @@ import { QuickActionTakePaymentView, QuickActionNewAppointmentView, QuickActionA
 import { DataManagementPanel } from './customer/DataManagementPanel';
 import { Users, Search, Plus, Phone, Mail, MapPin, Dog, Calendar, DollarSign, ChevronDown, X, CreditCard, MessageSquare, FileText, FileCheck, CalendarPlus, Scissors, ArrowRight, Filter, Check, MoreHorizontal, Pencil, AlertTriangle, Clock, PawPrint, ChevronRight, SlidersHorizontal, Bookmark, Zap, CheckCircle2, ShieldCheck, Activity, AlertCircle, RotateCw, User, MoreVertical } from 'lucide-react';
 import { PageHeader, PageTabs, PageToolbar, FilterSelect } from './_shared/PageHeader';
+import { TablePagination, useTablePagination } from './_shared/TablePagination';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
 import { useSendMagicLink } from '@/hooks/admin/useActions';
@@ -662,6 +663,13 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     if (leadSourceFilter !== 'All Lead Sources' && c.leadSourceId !== leadSourceFilter) return false;
     if (lifecycleFilter !== 'All Lifecycle Stages' && (c.lifecycleStage || 'new_lead') !== lifecycleFilter) return false;
     return true;
+  });
+
+  // Real client-side pagination over the filtered directory (the
+  // directory endpoint returns the whole tenant set; paging composes
+  // AFTER the filters above — any filter change resets to page 1).
+  const customersPager = useTablePagination(filtered, {
+    resetDeps: [search, activeTab, locationFilter, typeFilter, staffFilter, leadSourceFilter, lifecycleFilter],
   });
 
   // Open Full Profile View
@@ -1394,7 +1402,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border font-normal">
-                  {filtered.map((cust) => {
+                  {customersPager.pagedRows.map((cust) => {
                     const isSelected = selectedCustomerForRail?.id === cust.id;
                     return (
                       <tr
@@ -1592,13 +1600,28 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             </div>
             )}
 
-            {/* Pagination / Table footer */}
-            <div className="p-3 border-t border-border bg-background flex flex-col sm:flex-row items-center justify-between gap-3 text-[13px]">
-              <div className="text-muted-foreground tabular-nums text-[11px]">
-                Showing all {filtered.length} entries
+            {/* Pagination / Table footer — real paging in table mode;
+                the lifecycle board is a board (it renders every stage
+                column), so it carries an honest total instead. */}
+            {customerViewMode === 'table' ? (
+              <TablePagination
+                total={customersPager.total}
+                rangeStart={customersPager.rangeStart}
+                rangeEnd={customersPager.rangeEnd}
+                pageSize={customersPager.pageSize}
+                onPageSizeChange={customersPager.setPageSize}
+                safePage={customersPager.safePage}
+                pageCount={customersPager.pageCount}
+                onPageChange={customersPager.setPage}
+                unitLabel="entries"
+              />
+            ) : (
+              <div className="p-3 border-t border-border bg-background flex items-center justify-between gap-3 text-[13px]">
+                <div className="text-muted-foreground tabular-nums text-[11px]">
+                  {filtered.length} customers on the board
+                </div>
               </div>
-              <div className="text-[11px] text-muted-foreground">All results loaded — no further pages</div>
-            </div>
+            )}
           </div>
         </div>
       </div>

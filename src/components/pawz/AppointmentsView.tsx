@@ -37,6 +37,7 @@ import {
   FilterSelect,
   ViewSwitcher,
 } from './_shared/PageHeader';
+import { TablePagination, useTablePagination } from './_shared/TablePagination';
 import { cn } from '@/lib/utils';
 import { 
   Calendar as CalendarIcon, 
@@ -49,9 +50,6 @@ import {
   Columns,
   Clock,
   Download, 
-  ChevronDown, 
-  ChevronLeft, 
-  ChevronRight, 
   MoreHorizontal,
   Info,
   CheckCircle2,
@@ -768,6 +766,19 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const effectiveViewMode: ViewMode = activeTab === 'Waitlist' ? 'list' : viewMode;
   const displayCount = activeTab === 'Waitlist' ? waitlistRows.length : filteredAppointments.length;
 
+  // Real client-side pagination for the LIST tables (calendar / kanban /
+  // timeline / grid keep the full filtered set — they are not tables).
+  // Paging composes AFTER the tab + search + dropdown filters above;
+  // any of them changing resets to page 1. The Waitlist tab pages its
+  // own queue through the same footer.
+  const apptPager = useTablePagination(filteredAppointments, {
+    resetDeps: [activeTab, searchQuery, groomerFilter, serviceFilter, statusFilter, locationFilter],
+  });
+  const waitlistPager = useTablePagination(waitlistRows, {
+    resetDeps: [activeTab],
+  });
+  const listPager = activeTab === 'Waitlist' ? waitlistPager : apptPager;
+
   const updateAppointmentStatus = async (id: string, newStatus: AppointmentStatus) => {
     // Optimistic UI update
     setAppointmentsList((prev) =>
@@ -1370,7 +1381,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                           </td>
                         </tr>
                       ) : (
-                        filteredAppointments.map((appt) => (
+                        apptPager.pagedRows.map((appt) => (
                           <tr key={appt.id} className="hover:bg-accent/50 transition-colors">
                             <td className="py-3.5 px-4 whitespace-nowrap font-semibold text-foreground">
                               {formatDateHeader(appt.date, activeTab)}{' '}
@@ -1429,7 +1440,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                           </td>
                         </tr>
                       ) : (
-                        waitlistRows.map((row) => (
+                        waitlistPager.pagedRows.map((row) => (
                           <tr key={row.id} className="hover:bg-accent/50 transition-colors">
                             <td className="py-3.5 px-5 whitespace-nowrap">
                               <div className="flex items-center gap-3">
@@ -1501,7 +1512,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                           </td>
                         </tr>
                       ) : (
-                        filteredAppointments.map((appt) => (
+                        apptPager.pagedRows.map((appt) => (
                           <tr key={appt.id} className="hover:bg-accent/50 transition-colors relative">
                             {/* Date & Time */}
                             <td className="py-3 px-4 whitespace-nowrap">
@@ -1681,38 +1692,19 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 )}
               </div>
 
-              {/* Table Pagination Footer matching design */}
-              <div className="px-4 py-3 border-t border-border bg-background flex flex-col sm:flex-row items-center justify-between gap-3 text-[13px] text-foreground">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold uppercase tracking-wider text-[11px]">Show</span>
-                  <div className="relative">
-                    <select className="appearance-none bg-card border border-border pl-2.5 pr-7 py-1 text-[13px] text-foreground font-semibold uppercase focus:outline-none cursor-pointer">
-                      <option>25</option>
-                      <option>50</option>
-                      <option>100</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-foreground absolute right-2 top-2 pointer-events-none" />
-                  </div>
-                  <span className="font-semibold uppercase tracking-wider text-[11px]">per page</span>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <button className="px-2 py-1 border border-border text-foreground hover:bg-black hover:text-white uppercase font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-40" disabled>
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button className="w-7 h-7 border border-border bg-primary text-primary-foreground font-semibold flex items-center justify-center text-[13px]">1</button>
-                  <button className="w-7 h-7 border border-border hover:bg-accent/50 text-foreground font-semibold flex items-center justify-center text-[13px] cursor-pointer">2</button>
-                  <button className="w-7 h-7 border border-border hover:bg-accent/50 text-foreground font-semibold flex items-center justify-center text-[13px] cursor-pointer">3</button>
-                  <button className="w-7 h-7 border border-border hover:bg-accent/50 text-foreground font-semibold flex items-center justify-center text-[13px] cursor-pointer">4</button>
-                  <button className="px-2 py-1 border border-border text-foreground hover:bg-black hover:text-white uppercase font-semibold text-[11px] transition-colors cursor-pointer">
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="text-foreground tabular-nums text-[11px]">
-                  1 – {filteredAppointments.length} of {appointmentsList.length} appointments
-                </div>
-              </div>
+              {/* Table Pagination Footer — real paging over the active
+                  tab's dataset (appointments, or the waitlist queue). */}
+              <TablePagination
+                total={listPager.total}
+                rangeStart={listPager.rangeStart}
+                rangeEnd={listPager.rangeEnd}
+                pageSize={listPager.pageSize}
+                onPageSizeChange={listPager.setPageSize}
+                safePage={listPager.safePage}
+                pageCount={listPager.pageCount}
+                onPageChange={listPager.setPage}
+                unitLabel={activeTab === 'Waitlist' ? 'waitlist entries' : 'appointments'}
+              />
             </div>
           )}
 
