@@ -114,8 +114,8 @@ export async function POST(req: NextRequest) {
         }
         // Guards (SA-52): never double-post the receipt JE for an invoice
         // that is already paid, and never "pay" a voided invoice.
-        const existing = await pgQuery<{ status: string }>(
-          `SELECT status FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+        const existing = await pgQuery<{ status: string; amount_paid: string }>(
+          `SELECT status, amount_paid::text FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         if (existing.length === 0) {
@@ -137,13 +137,16 @@ export async function POST(req: NextRequest) {
         if (!updated) {
           return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} could not be marked paid — no matching invoice was updated` }, { status: 500 });
         }
-        // GL posting: debit cash, credit AR (best-effort)
+        // GL posting: debit cash, credit AR (best-effort). Only the
+        // REMAINDER is posted here — amounts already collected through
+        // Record Payment posted their own Dr cash / Cr AR entries when
+        // they landed, so posting the full total would double-count them.
         try {
           const inv = await pgQuery<{ total: string }>(
             `SELECT total::text FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
             [invoiceId, resolveTenantId(req)]
           );
-          const amt = Number(inv[0]?.total || 0);
+          const amt = Math.max(0, Math.round((Number(inv[0]?.total || 0) - Number(existing[0]?.amount_paid || 0)) * 100) / 100);
           if (amt > 0) {
             const q = async (text: string, params?: unknown[]) => {
               const r = await pgQuery(text, params);
@@ -1491,6 +1494,17 @@ export async function POST(req: NextRequest) {
             );
           }
           results.push({ paymentId, orderId, amount, updated });
+          // The refunds list (GET /api/admin/refunds) reads commerce_refunds —
+          // a batch-registered refund that only flips payment/order status
+          // never appears there. Create the refunds-ledger row too.
+          if (updated > 0 && amount > 0) {
+            await pgExec(
+              `INSERT INTO public.commerce_refunds
+                 (id, tenant_id, refund_number, payment_id, amount, reason, status, refund_method, created_at, processed_at)
+               VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4, $5, 'completed', 'original_payment', now(), now())`,
+              [resolveTenantId(req), `RFN-${Date.now().toString(36).toUpperCase()}`, paymentId, amount, r.reason ? String(r.reason) : "register_refund"],
+            );
+          }
           // GL per landed refund: Dr 4000 revenue reversal / Cr 1000 cash.
           if (updated > 0 && amount > 0) {
             try {
@@ -2748,22 +2762,69 @@ export async function POST(req: NextRequest) {
         let updated = 0;
         let journalEntryId: string | null = null;
         if (refundId) {
-          const rows = await pgQuery<{ amount: string; status: string }>(
-            `SELECT amount::text, status FROM public.commerce_refunds WHERE id = $1::uuid AND tenant_id = $2`,
+          const rows = await pgQuery<{ amount: string; status: string; refund_method: string | null; payment_id: string | null; store_credit_id: string | null; sale_id: string | null }>(
+            `SELECT amount::text, status, refund_method, payment_id::text, store_credit_id::text, sale_id::text FROM public.commerce_refunds WHERE id = $1::uuid AND tenant_id = $2`,
             [refundId, tenant],
           );
           if (!rows[0]) return NextResponse.json({ ok: false, error: `Refund ${refundId} not found` }, { status: 404 });
           if (["completed", "rejected", "void"].includes(rows[0].status)) {
             return NextResponse.json({ ok: false, error: `Refund is '${rows[0].status}' — it cannot be approved` }, { status: 400 });
           }
+          const isStoreCredit = rows[0].refund_method === "store_credit";
           updated = await pgExec(
             `UPDATE public.commerce_refunds SET status = 'completed', approved_at = now(), processed_at = now()
               WHERE id = $1::uuid AND tenant_id = $2`,
             [refundId, tenant],
           );
           if (updated) {
+            const amt = Number(rows[0].amount || 0);
+            // Refunds held at 'requires_approval' were created WITHOUT a
+            // payment-ledger row or store credit — approval is when the
+            // money actually moves, so create them here.
             try {
-              const amt = Number(rows[0].amount || 0);
+              if (isStoreCredit && !rows[0].store_credit_id && amt > 0) {
+                let custId: string | null = null;
+                if (rows[0].sale_id) {
+                  const sRows = await pgQuery<{ customer_id: string | null }>(
+                    `SELECT customer_id::text FROM public.commerce_sales WHERE id = $1::uuid AND tenant_id = $2`,
+                    [rows[0].sale_id, tenant],
+                  );
+                  custId = sRows[0]?.customer_id ?? null;
+                }
+                const creditNumber = await issueStoreCredit({ customerId: custId, amount: amt });
+                if (creditNumber) {
+                  await pgExec(
+                    `UPDATE public.commerce_refunds SET store_credit_id = (
+                        SELECT id FROM public.commerce_store_credits WHERE credit_number = $1 AND tenant_id = $2
+                      ) WHERE id = $3::uuid AND tenant_id = $2`,
+                    [creditNumber, tenant, refundId],
+                  );
+                }
+              } else if (!isStoreCredit && !rows[0].payment_id && amt > 0) {
+                const methodRows = await pgQuery<{ id: string }>(
+                  `SELECT id::text AS id FROM public.commerce_payment_methods
+                    WHERE tenant_id = $1 AND active = true
+                    ORDER BY (code = 'manual_cash') DESC, (method_type = 'cash') DESC, id
+                    LIMIT 1`,
+                  [tenant],
+                );
+                if (methodRows[0]?.id) {
+                  const payRows = await pgQuery<{ id: string }>(
+                    `INSERT INTO public.commerce_payments
+                       (tenant_id, payment_number, payment_method_id, customer_id, amount, status, currency, external_reference, created_at)
+                     VALUES ($1::uuid, $2, $3::uuid, NULL, $4::numeric, 'refunded', 'USD', $5, now()) RETURNING id::text`,
+                    [tenant, `PAY-${Date.now().toString(36).toUpperCase()}`, methodRows[0].id, amt.toFixed(2), `refund_${refundId.slice(0, 8)}`],
+                  );
+                  if (payRows[0]?.id) {
+                    await pgExec(
+                      `UPDATE public.commerce_refunds SET payment_id = $1::uuid WHERE id = $2::uuid AND tenant_id = $3`,
+                      [payRows[0].id, refundId, tenant],
+                    );
+                  }
+                }
+              }
+            } catch (e) { console.error("[approve_refund] ledger completion failed:", e); }
+            try {
               if (amt > 0) {
                 const q = async (text: string, params?: unknown[]) => {
                   const r = await pgQuery(text, params);
@@ -2773,10 +2834,15 @@ export async function POST(req: NextRequest) {
                   source: "refund",
                   sourceId: refundId,
                   memo: `Refund ${refundId} approved and issued: $${amt}`,
-                  lines: [
-                    { accountCode: "4000", debit: amt, credit: 0 },
-                    { accountCode: "1000", debit: 0, credit: amt },
-                  ],
+                  lines: isStoreCredit
+                    ? [
+                        { accountCode: "4000", debit: amt, credit: 0 },
+                        { accountCode: "2310", debit: 0, credit: amt },
+                      ]
+                    : [
+                        { accountCode: "4000", debit: amt, credit: 0 },
+                        { accountCode: "1000", debit: 0, credit: amt },
+                      ],
                 });
               }
             } catch (e) { console.error("[GL] approve_refund failed:", e); }
@@ -2910,27 +2976,52 @@ export async function POST(req: NextRequest) {
 
       case "respond_dispute": {
         // Submit a rebuttal: dispute -> under_review with evidence notes.
+        // Evidence is stored LOCALLY on the dispute record (processor-
+        // neutral). Only open/under_review disputes can be responded to —
+        // a won/lost/accepted dispute is closed, and silently flipping it
+        // back to under_review would rewrite history. (Submission of the
+        // evidence to Stripe is gated off while the platform is disabled.)
         const disputeId = String(payload.dispute_id || "");
         const notes = payload.notes ? String(payload.notes) : null;
+        const existing = await pgQuery<{ status: string }>(
+          `SELECT status FROM public.commerce_disputes WHERE id = $1::uuid AND tenant_id = $2`,
+          [disputeId, resolveTenantId(req)],
+        );
+        if (!existing[0]) return NextResponse.json({ ok: false, error: `Dispute ${disputeId} not found` }, { status: 404 });
+        if (!["open", "under_review"].includes(existing[0].status)) {
+          return NextResponse.json({ ok: false, error: `Dispute is '${existing[0].status}' — closed disputes cannot be responded to` }, { status: 400 });
+        }
         const updated = await pgExec(
           `UPDATE public.commerce_disputes SET status = 'under_review', responded_at = now(),
               notes = CASE WHEN $1::text IS NULL THEN notes ELSE COALESCE(notes || E'\n', '') || $1::text END,
               updated_at = now()
-            WHERE id = $2::uuid AND tenant_id = $3`,
+            WHERE id = $2::uuid AND tenant_id = $3 AND status IN ('open','under_review')`,
           [notes, disputeId, resolveTenantId(req)],
         );
+        if (!updated) return NextResponse.json({ ok: false, error: "Dispute response did not land" }, { status: 500 });
         await auditAction({ action, domain: "commerce", tableName: "commerce_disputes", recordId: disputeId, afterData: { status: "under_review", updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, disputeId, status: "under_review", updated });
       }
 
       case "accept_dispute": {
-        // Concede a dispute: dispute -> lost, funds forfeited.
+        // Concede a dispute: dispute -> lost, funds forfeited. Only an
+        // open/under_review dispute can be conceded — accepting a dispute
+        // that was already won would falsely forfeit funds.
         const disputeId = String(payload.dispute_id || "");
-        const updated = await pgExec(
-          `UPDATE public.commerce_disputes SET status = 'lost', resolved_at = now(), updated_at = now()
-            WHERE id = $1::uuid AND tenant_id = $2`,
+        const existing = await pgQuery<{ status: string }>(
+          `SELECT status FROM public.commerce_disputes WHERE id = $1::uuid AND tenant_id = $2`,
           [disputeId, resolveTenantId(req)],
         );
+        if (!existing[0]) return NextResponse.json({ ok: false, error: `Dispute ${disputeId} not found` }, { status: 404 });
+        if (!["open", "under_review"].includes(existing[0].status)) {
+          return NextResponse.json({ ok: false, error: `Dispute is '${existing[0].status}' — only open disputes can be accepted` }, { status: 400 });
+        }
+        const updated = await pgExec(
+          `UPDATE public.commerce_disputes SET status = 'lost', resolved_at = now(), updated_at = now()
+            WHERE id = $1::uuid AND tenant_id = $2 AND status IN ('open','under_review')`,
+          [disputeId, resolveTenantId(req)],
+        );
+        if (!updated) return NextResponse.json({ ok: false, error: "Dispute acceptance did not land" }, { status: 500 });
         await auditAction({ action, domain: "commerce", tableName: "commerce_disputes", recordId: disputeId, afterData: { status: "lost", updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, disputeId, status: "lost", updated });
       }

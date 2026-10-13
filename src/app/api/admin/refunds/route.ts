@@ -67,6 +67,7 @@ export async function GET(req: NextRequest) {
     const { rows: refunds } = await client.query(`
       SELECT r.id::text, r.refund_number, r.sale_id::text AS sale_id,
              r.amount, r.reason, r.status, r.refund_method,
+             r.store_credit_id::text AS store_credit_id,
              r.processor_reference, r.created_at::text AS created_at,
              r.processed_at::text AS processed_at, r.created_by::text AS created_by,
              s.customer_id::text AS customer_id,
@@ -228,45 +229,113 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // No Stripe payment intent — record the refund in the ledger AND commerce_refunds
+  // No Stripe payment intent — record the refund in the ledger AND commerce_refunds.
+  // Two designed behaviors the old handler bypassed entirely:
+  //  • Approval policy (policy_settings refunds.approval_required_above_cents):
+  //    refunds at/above the threshold land as 'requires_approval' with NO
+  //    payment-ledger row and NO journal entry — both happen at approval
+  //    (SA-63, fin_approve_refund).
+  //  • Payout type: 'store_credit' converts the refund to a real store
+  //    credit (commerce_store_credits row linked via store_credit_id) with
+  //    GL Dr 4000 / Cr 2310 — no cash moves. Anything else is a cash/manual
+  //    refund with GL Dr 4000 / Cr 1000.
+  // The caller-supplied reference (invoice / txn id from the issue modal)
+  // is persisted on the payment row's external_reference + the audit row —
+  // it used to be silently dropped.
+  const refundMethod = String(body.refund_method || body.refundMethod || "manual");
+  const isStoreCredit = refundMethod === "store_credit";
+  const reference = body.reference ? String(body.reference).slice(0, 200) : null;
   return withPg(async (client) => {
     const tenant = resolveTenantId(req);
+    const pol = await client.query(
+      `SELECT value FROM public.policy_settings
+        WHERE tenant_id = $1 AND scope = 'refunds' AND key = 'approval_required_above_cents'`,
+      [tenant],
+    ).catch(() => ({ rows: [] as any[] }));
+    const thresholdCents = Number(pol.rows[0]?.value ?? 10000);
+    const requiresApproval = thresholdCents > 0 && Math.round(amount * 100) >= thresholdCents;
     await client.query("BEGIN");
     try {
-      const ledger = await refundLedgerFields(client, tenant);
-      if (!ledger) {
-        await client.query("ROLLBACK").catch(() => {});
-        return NextResponse.json({ error: "No payment method available — configure one in /admin/financial-settings" }, { status: 400 });
+      const refundNumber = `RFN-${Date.now().toString(36).toUpperCase()}`;
+      let paymentId: string | null = null;
+      let storeCreditId: string | null = null;
+      if (!requiresApproval && !isStoreCredit) {
+        const ledger = await refundLedgerFields(client, tenant);
+        if (!ledger) {
+          await client.query("ROLLBACK").catch(() => {});
+          return NextResponse.json({ error: "No payment method available — configure one in /admin/financial-settings" }, { status: 400 });
+        }
+        const ins = await client.query(
+          `INSERT INTO public.commerce_payments
+             (tenant_id, payment_number, payment_method_id, customer_id, amount, status, currency, external_reference, created_at)
+           VALUES ($1::uuid, $2, $3::uuid, $4, $5::numeric, 'refunded', 'USD', $6, now()) RETURNING id::text`,
+          [tenant, ledger.paymentNumber, ledger.methodId, body.customerId || null, amount.toFixed(2), reference || `manual_refund_${reason}`],
+        );
+        paymentId = ins.rows[0].id;
       }
-      const ins = await client.query(
-        `INSERT INTO public.commerce_payments
-           (tenant_id, payment_number, payment_method_id, customer_id, amount, status, currency, external_reference, created_at)
-         VALUES ($1::uuid, $2, $3::uuid, $4, $5::numeric, 'refunded', 'USD', $6, now()) RETURNING id::text`,
-        [tenant, ledger.paymentNumber, ledger.methodId, body.customerId || null, amount.toFixed(2), `manual_refund_${reason}`],
-      );
-      const paymentId = ins.rows[0].id;
-      await client.query(
+      if (!requiresApproval && isStoreCredit) {
+        const creditNumber = `SC-${Date.now().toString(36).toUpperCase()}`;
+        const sc = await client.query(
+          `INSERT INTO public.commerce_store_credits
+             (id, tenant_id, credit_number, customer_id, original_amount, balance, currency, status, issued_at)
+           VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4::numeric, $4::numeric, 'USD', 'active', now())
+           RETURNING id::text`,
+          [tenant, creditNumber, body.customerId || null, amount.toFixed(2)],
+        );
+        storeCreditId = sc.rows[0].id;
+      }
+      const rf = await client.query(
         `INSERT INTO public.commerce_refunds
-           (id, tenant_id, refund_number, payment_id, amount, reason, status,
-            refund_method, created_at, processed_at)
-         VALUES (gen_random_uuid(), $1::uuid, $2, $3::uuid, $4::numeric, $5, 'completed', 'manual', now(), now())`,
-        [tenant, `RFN-${Date.now().toString(36).toUpperCase()}`, paymentId, amount.toFixed(2), reason],
+           (id, tenant_id, refund_number, payment_id, store_credit_id, amount, reason, status,
+            refund_method, requires_approval, created_at, processed_at)
+         VALUES (gen_random_uuid(), $1::uuid, $2, $3::uuid, $4::uuid, $5::numeric, $6, $7, $8, $9, now(), $10)
+         RETURNING id::text`,
+        [
+          tenant, refundNumber, paymentId, storeCreditId, amount.toFixed(2), reason,
+          requiresApproval ? "requires_approval" : "completed",
+          isStoreCredit ? "store_credit" : "manual",
+          requiresApproval,
+          requiresApproval ? null : new Date().toISOString(),
+        ],
       );
+      const refundId = rf.rows[0].id;
       try {
         await client.query("SAVEPOINT audit_sp");
         await platformAudit(client, {
-          action: "refund.processed",
-          targetType: "commerce_payment",
-          targetId: ins.rows[0].id,
+          action: requiresApproval ? "refund.pending_approval" : "refund.processed",
+          targetType: "commerce_refund",
+          targetId: refundId,
           actorRole: "admin",
-          metadata: { amount, reason, customerId: body.customerId || null, manual: true },
+          metadata: { amount, reason, customerId: body.customerId || null, manual: true, reference, refundMethod: isStoreCredit ? "store_credit" : "manual", requiresApproval },
         });
         await client.query("RELEASE SAVEPOINT audit_sp");
       } catch { await client.query("ROLLBACK TO SAVEPOINT audit_sp").catch(() => {}); }
       await client.query("COMMIT");
-      // GL: reverse the sale — debit revenue (4000), credit cash (1000). Best-effort.
-      const manualJe = await postRefundGl(tenant, amount, `Manual refund — $${amount.toFixed(2)} (${reason})`, ins.rows[0].id);
-      return NextResponse.json({ ok: true, paymentId: ins.rows[0].id, amount, status: "refunded", journalEntryId: manualJe }, { status: 201 });
+      if (requiresApproval) {
+        return NextResponse.json({ ok: true, refundId, refundNumber, amount, status: "requires_approval", requiresApproval: true, message: `Refund of $${amount.toFixed(2)} is at/above the approval threshold — it is pending approval and no money has moved yet` }, { status: 201 });
+      }
+      // GL at issue (completed refunds only): cash → Dr 4000 / Cr 1000;
+      // store credit → Dr 4000 / Cr 2310 (liability, no cash). Best-effort.
+      let manualJe: string | null = null;
+      if (isStoreCredit) {
+        try {
+          const c2 = await getPg();
+          try {
+            manualJe = await postBalancedJournalEntry(clientQuery(c2), tenant, {
+              source: "refund",
+              sourceId: refundId,
+              memo: `Refund to store credit ${refundNumber} — $${amount.toFixed(2)} (${reason})`,
+              lines: [
+                { accountCode: "4000", debit: amount, credit: 0, memo: "Revenue reversal" },
+                { accountCode: "2310", debit: 0, credit: amount, memo: "Store credit liability" },
+              ],
+            });
+          } finally { c2.release(); }
+        } catch (e) { console.error("[api/admin/refunds] store-credit GL post failed (non-blocking):", e instanceof Error ? e.message : e); }
+      } else {
+        manualJe = await postRefundGl(tenant, amount, `Manual refund — $${amount.toFixed(2)} (${reason})`, paymentId);
+      }
+      return NextResponse.json({ ok: true, refundId, refundNumber, paymentId, storeCreditId, amount, status: "refunded", journalEntryId: manualJe }, { status: 201 });
     } catch (e: any) {
       await client.query("ROLLBACK").catch(() => {});
       return NextResponse.json({ error: e?.message }, { status: 500 });

@@ -28,13 +28,35 @@ export async function POST(req: NextRequest) {
     const result = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
       let synced = 0;
+      // commerce_disputes.status CHECK allows only open / under_review /
+      // won / lost / accepted — Stripe's raw statuses (needs_response,
+      // warning_needs_response, …) would die on the constraint, so map
+      // them onto the local lifecycle before writing.
+      const mapStatus = (s: string | null | undefined): string => {
+        switch (s) {
+          case "under_review":
+          case "warning_under_review":
+            return "under_review";
+          case "won":
+          case "warning_closed":
+            return "won";
+          case "lost":
+          case "charge_refunded":
+            return "lost";
+          case "accepted":
+            return "accepted";
+          default:
+            return "open"; // needs_response, warning_needs_response, unknown
+        }
+      };
       for (const d of list.data) {
         const amount = (d.amount || 0) / 100;
+        const localStatus = mapStatus(d.status);
         const upd = await client.query(
           `UPDATE public.commerce_disputes
               SET reason = $1, status = $2, amount = $3::numeric, updated_at = now()
             WHERE tenant_id = $4 AND processor_dispute_id = $5`,
-          [d.reason || "unknown", d.status || "needs_response", amount.toFixed(2), tenant, d.id],
+          [d.reason || "unknown", localStatus, amount.toFixed(2), tenant, d.id],
         );
         if ((upd.rowCount || 0) === 0) {
           await client.query(
@@ -47,7 +69,7 @@ export async function POST(req: NextRequest) {
               tenant,
               `DIS-${String(d.id).slice(3, 11).toUpperCase()}`,
               d.reason || "unknown",
-              d.status || "needs_response",
+              localStatus,
               amount.toFixed(2),
               d.id,
               d.created || Math.floor(Date.now() / 1000),
