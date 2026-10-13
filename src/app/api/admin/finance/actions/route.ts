@@ -31,6 +31,7 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, issueStoreCredit, logCustomerNote } from "@/lib/quick-actions/audit";
+import { postBalancedJournalEntry } from "@/lib/accounting/journal";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,6 +76,29 @@ export async function POST(req: NextRequest) {
             WHERE id = $1 AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
+        // GL posting: debit cash, credit AR (best-effort)
+        try {
+          const inv = await pgQuery<{ total: string }>(
+            `SELECT total::text FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+            [invoiceId, resolveTenantId(req)]
+          );
+          const amt = Number(inv[0]?.total || 0);
+          if (amt > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: "invoice_paid",
+              sourceId: invoiceId,
+              memo: `Invoice ${invoiceId} marked paid`,
+              lines: [
+                { accountCode: "1000", debit: amt, credit: 0 },
+                { accountCode: "1200", debit: 0, credit: amt },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] mark_paid failed:", e); }
         await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: payload, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, invoiceId, status: "paid" });
       }
@@ -100,6 +124,24 @@ export async function POST(req: NextRequest) {
             WHERE id = $1 AND tenant_id = $2`,
           [orderId, resolveTenantId(req)],
         );
+        // GL posting: debit revenue, credit cash (best-effort)
+        try {
+          if (amount > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: "refund",
+              sourceId: orderId,
+              memo: `Refund for order ${orderId}: ${reason}`,
+              lines: [
+                { accountCode: "4000", debit: amount, credit: 0 },
+                { accountCode: "1000", debit: 0, credit: amount },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] issue_refund failed:", e); }
         await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { amount, reason, ...payload }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, orderId, amount, reason, message: `Refund of $${amount} processed` });
       }
@@ -116,6 +158,24 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4, $4, 'USD', 'active', now(), $5)`,
           [resolveTenantId(req), cardNumber, customerId, initialBalance, recipientEmail],
         );
+        // GL posting: debit cash, credit gift card liability (best-effort)
+        try {
+          if (initialBalance > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: "giftcard_issue",
+              sourceId: cardNumber,
+              memo: `Gift card ${cardNumber} issued: $${initialBalance}`,
+              lines: [
+                { accountCode: "1000", debit: initialBalance, credit: 0 },
+                { accountCode: "2310", debit: 0, credit: initialBalance },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] issue_gift_card failed:", e); }
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardNumber, afterData: { initialBalance, customerId, recipientEmail }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, cardNumber, initialBalance });
       }
@@ -129,6 +189,24 @@ export async function POST(req: NextRequest) {
             WHERE card_number = $2 AND tenant_id = $3 AND status = 'active' AND balance >= $1`,
           [amount, cardNumber, resolveTenantId(req)],
         );
+        // GL posting: debit gift card liability, credit revenue (best-effort)
+        try {
+          if (amount > 0 && updated > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: "giftcard_redeem",
+              sourceId: cardNumber,
+              memo: `Gift card ${cardNumber} redeemed: $${amount}`,
+              lines: [
+                { accountCode: "2310", debit: amount, credit: 0 },
+                { accountCode: "4000", debit: 0, credit: amount },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] redeem_gift_card failed:", e); }
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardNumber, afterData: { amount, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, cardNumber, amount, updated, message: updated ? "Redeemed" : "No matching active card with sufficient balance" });
       }
@@ -295,6 +373,24 @@ export async function POST(req: NextRequest) {
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, 'USD', now(), $6, 'held', 'booking')`,
           [resolveTenantId(req), depNum, customerId, appointmentId, amount, method],
         );
+        // GL posting: debit cash, credit deposit liability (best-effort)
+        try {
+          if (amount > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: "deposit_collect",
+              sourceId: depNum,
+              memo: `Deposit ${depNum} collected: $${amount}`,
+              lines: [
+                { accountCode: "1000", debit: amount, credit: 0 },
+                { accountCode: "2300", debit: 0, credit: amount },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] collect_deposit failed:", e); }
         await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depNum, afterData: { amount, customerId, appointmentId, method }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, depositNumber: depNum, amount, status: "held" });
       }
@@ -330,6 +426,29 @@ export async function POST(req: NextRequest) {
             WHERE id = $2::uuid AND tenant_id = $3`,
           [invoiceId, depositId, resolveTenantId(req)],
         );
+        // GL posting: debit deposit liability, credit AR (best-effort)
+        try {
+          const dep = await pgQuery<{ amount: string }>(
+            `SELECT amount::text FROM public.commerce_deposits WHERE id = $1::uuid AND tenant_id = $2`,
+            [depositId, resolveTenantId(req)]
+          );
+          const amt = Number(dep[0]?.amount || 0);
+          if (amt > 0 && updated > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: "deposit_apply",
+              sourceId: depositId,
+              memo: `Deposit ${depositId} applied to invoice ${invoiceId}`,
+              lines: [
+                { accountCode: "2300", debit: amt, credit: 0 },
+                { accountCode: "1200", debit: 0, credit: amt },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] apply_deposit_to_invoice failed:", e); }
         await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { invoiceId, status: "applied" }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, depositId, invoiceId, updated, status: "applied" });
       }
