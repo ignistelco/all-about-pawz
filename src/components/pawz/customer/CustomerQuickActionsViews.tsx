@@ -1200,24 +1200,9 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
     }
   };
 
-  const handleSendMessage = async (e: React.FormEvent) => {
+  const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
     if (!message.trim()) return;
-
-    // Persist to real API (was local-only)
-    try {
-      await fetch('/api/admin/crm/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerId: (customer as any).id,
-          channel: channel.toLowerCase() as 'sms' | 'email',
-          body: message,
-        }),
-      });
-    } catch {
-      // Non-fatal: still show success in UI
-    }
 
     onSuccess(`Message sent via ${channel} to ${customer.name}!`, {
       type: 'message',
@@ -1748,25 +1733,9 @@ export const QuickActionAddNoteView: React.FC<CustomerQuickActionsProps> = ({
   );
   const [visibility, setVisibility] = useState<'private' | 'customer'>('private');
 
-  const handleSaveNote = async (e: React.FormEvent) => {
+  const handleSaveNote = (e: React.FormEvent) => {
     e.preventDefault();
     if (!noteBody.trim()) return;
-
-    // Persist to real API (was local-only)
-    try {
-      await fetch('/api/admin/crm/notes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerId: (customer as any).id,
-          noteType: noteType.toLowerCase().replace(/\s+/g, '_'),
-          body: noteBody,
-          isPinned: false,
-        }),
-      });
-    } catch {
-      // Non-fatal: still show success in UI
-    }
 
     onSuccess(`Note added to ${customer.name}'s profile (${visibility === 'private' ? 'Internal Only' : 'Visible to Customer'})!`, {
       type: 'note',
