@@ -11,6 +11,7 @@ import { CohortsSurface, EnrollmentsAdminSurface, PacingSurface, LearnerRecordsS
 import { LiveCommunitySurface } from '@/components/pawz/LmsDeliverySurfaces';
 import { GradingQueueSurface, QuizAuthoringSurface, RubricsSurface, SubmissionsSurface } from '@/components/pawz/LmsAssessmentSurfaces';
 import { SkillsRegistrySurface, CredentialsSurface, BadgesGamificationSurface } from '@/components/pawz/LmsSkillsSurfaces';
+import { AiTeachingSessionsSurface, AiConsentSurface, AiEscalationSurface, AiAssessmentSurface, AiInstructorConfigSurface, AiContentStudioSurface, AiRagCorpusSurface, AiRoleplaySurface } from '@/components/pawz/LmsAiTeachingSurfaces';
 
 // ============================================================================
 // LMS Admin Portal — tabbed layout matching the Settings page design.
@@ -27,14 +28,14 @@ type LmsTabId =
   | 'pathways' | 'courses' | 'lessons' | 'versioning'
   | 'media-library' | 'scorm' | 'delivery' | 'live-community'
   | 'cohorts' | 'enrollments' | 'pacing' | 'learner-records'
-  | 'ai-sessions' | 'consent' | 'escalation'
+  | 'ai-sessions' | 'consent' | 'escalation' | 'ai-assessment'
   | 'progress' | 'clock-hours'
   | 'grading-queue' | 'quizzes' | 'quiz-reporting' | 'rubrics' | 'submissions'
   | 'skills' | 'credentials' | 'badges'
   | 'referrals' | 'safety' | 'outcomes' | 'learner-feedback'
   | 'announcements' | 'notifications'
   | 'audit-ledger' | 'funder-reports'
-  | 'bridge' | 'ai-config';
+  | 'bridge' | 'ai-config' | 'ai-content' | 'ai-rag' | 'ai-roleplay';
 
 interface TabConfig {
   id: LmsTabId;
@@ -82,6 +83,7 @@ const TAB_CATEGORIES: TabCategory[] = [
       { id: 'ai-sessions', label: 'AI Teaching Sessions', icon: PawPrint },
       { id: 'consent', label: 'AI Consent Gate', icon: ShieldCheck },
       { id: 'escalation', label: 'Human Escalation Queue', icon: HeartHandshake },
+      { id: 'ai-assessment', label: 'AI Assessment & Remediation', icon: Bot },
       { id: 'progress', label: 'Learner Progress', icon: TrendingUp },
       { id: 'clock-hours', label: 'Clock-Hour Ledger', icon: ClipboardCheck, badge: 'Audit' },
     ],
@@ -122,6 +124,9 @@ const TAB_CATEGORIES: TabCategory[] = [
     title: '13. AI INSTRUCTOR',
     tabs: [
       { id: 'ai-config', label: 'AI Instructor Config', icon: Bot },
+      { id: 'ai-content', label: 'AI Content Studio', icon: Bot },
+      { id: 'ai-rag', label: 'RAG Corpus', icon: BookOpen },
+      { id: 'ai-roleplay', label: 'Roleplay Studio', icon: PawPrint },
     ],
   },
 ];
@@ -278,11 +283,13 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
 
     // 5. AI & 6. Progress
     case 'ai-sessions':
-      return <AISessionsTab />;
+      return <AiTeachingSessionsSurface />;
     case 'consent':
-      return <ConsentTab />;
+      return <AiConsentSurface />;
     case 'escalation':
-      return <EscalationTab />;
+      return <AiEscalationSurface />;
+    case 'ai-assessment':
+      return <AiAssessmentSurface />;
     case 'progress':
       return <LearnerTrackingSurface />;
     case 'clock-hours':
@@ -330,7 +337,13 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
 
     // 13. AI Instructor
     case 'ai-config':
-      return <AIConfigTab />;
+      return <AiInstructorConfigSurface />;
+    case 'ai-content':
+      return <AiContentStudioSurface />;
+    case 'ai-rag':
+      return <AiRagCorpusSurface />;
+    case 'ai-roleplay':
+      return <AiRoleplaySurface />;
 
     default:
       return <div className="text-muted-foreground">Select a module from the left.</div>;
@@ -424,15 +437,20 @@ function DomainTabShell({ title, description, columns, tables }: { title: string
 // Cluster 3's learner-facing homes stand on the customer Learn page.
 
 // --- 5. AI & 6. Progress ---
-function AISessionsTab() {
-  return <DomainTabShell title="AI Teaching Sessions" description="Monitor AI instructor sessions." columns={['Learner', 'Course', 'Started', 'Status']} tables={['lms.ai_teaching_sessions', 'lms.ai_turn_logs', 'lms.ai_session_telemetry']} />;
-}
-function ConsentTab() {
-  return <DomainTabShell title="AI Consent Gate" description="Manage learner consent for AI-guided instruction." columns={['Learner', 'Consented', 'Date', 'Version']} tables={['lms.ai_consent_gates', 'lms.consent_records']} />;
-}
-function EscalationTab() {
-  return <DomainTabShell title="Human Escalation Queue" description="Learners the AI flagged for human intervention." columns={['Learner', 'Reason', 'Severity', 'Status']} tables={['lms.ai_escalation_queue', 'lms.ai_safety_incidents']} />;
-}
+// Real per-table surfaces for the AI Teaching Sessions, AI Consent Gate,
+// Human Escalation Queue, and AI Assessment & Remediation tabs live in
+// @/components/pawz/LmsAiTeachingSurfaces (Cluster 6: ai_teaching_sessions
+// + turn logs + tutor messages + session summaries + telemetry,
+// ai_consent_gates, ai_escalation_queue, human_escalation_routing,
+// ai_safety_incidents, ai_competency_assessments,
+// ai_remediation_recommendations) and are mounted by the router above.
+// NOTE: the old Consent Gate shell also named lms.consent_records — that
+// table belongs to Cluster 8 (Compliance) and its component is still owed
+// there, tracked in the component map.
+// NOTE: lms.ai_safety_incidents is also named in the Safety Incidents
+// placeholder below — that naming belongs to Cluster 7 and stays until
+// that cluster mounts its surface; the table's Cluster 6 home is the
+// Human Escalation Queue surface.
 function ClockHoursTab() {
   return <DomainTabShell title="Clock-Hour Ledger" description="Audit-grade immutable clock-hour records for state board compliance." columns={['Learner', 'Date', 'Hours', 'Verified By']} tables={['lms.clock_hour_ledger', 'lms.clock_hour_audit_view']} />;
 }
@@ -488,6 +506,15 @@ function BridgeTab() {
 }
 
 // --- 13. AI Instructor ---
-function AIConfigTab() {
-  return <DomainTabShell title="AI Instructor Configuration" description="Manage AI instructor personas, model configs, and prompt templates." columns={['Persona', 'Model', 'Voice', 'Status']} tables={['lms.ai_instructor_personas', 'lms.ai_model_configs', 'lms.ai_prompt_templates', 'lms.ai_persona_configurations']} />;
-}
+// Real per-table surfaces for the AI Instructor Config, AI Content
+// Studio, RAG Corpus, and Roleplay Studio tabs live in
+// @/components/pawz/LmsAiTeachingSurfaces (Cluster 6: ai_instructor_
+// personas + persona configurations + co-instructor assignments,
+// ai_model_configs, ai_prompt_templates, ai_safety_filters,
+// ai_usage_tracking, ai_content_drafts, ai_content_approval_queue,
+// ai_generated_lectures + lecture approval queue, ai_assessment_
+// generation_jobs, ai_test_case_generation, rag_sources,
+// ai_rag_documents + rag chunks + rag queries, roleplay_scenarios,
+// ai_roleplay_evaluations) and are mounted by the router above. The AI
+// Instructor Config surface also stands on /admin/lms-ai-instructor and
+// the AI Teaching Sessions surface on /admin/lms-ai-teaching.

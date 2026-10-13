@@ -1,20 +1,18 @@
 'use client';
-import { useRouter } from 'next/navigation';
-import type { DawgNavSection } from '@/lib/types';
+import { AiInstructorConfigSurface } from '@/components/pawz/LmsAiTeachingSurfaces';
 
-export default function LmsaiinstructorPage() {
-  const router = useRouter();
-  const navigate = (s: DawgNavSection) => router.push(`/admin/${s}`);
+// LMS admin — AI Instructor. The full AI instructor configuration surface
+// (also mounted as the AI Instructor Config tab in the LMS dashboard
+// console): personas, persona configurations, co-instructor assignments,
+// model configs, prompt templates, safety filters, and usage tracking.
+export default function LmsAiInstructorPage() {
   return (
     <div className="p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Ai Instructor</h1>
-        <p className="text-[13px] text-muted-foreground mt-1">LMS admin — Ai Instructor management.</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">AI Instructor</h1>
+        <p className="text-[13px] text-muted-foreground mt-1">LMS admin — AI instructor personas, model configurations, prompt templates, safety filters, and usage metering.</p>
       </div>
-      <div className="border border-border rounded-xl p-12 text-center">
-        <p className="text-[14px] font-medium text-foreground">No data yet</p>
-        <p className="text-[13px] text-muted-foreground mt-1">This module will be wired to the lms.ai-instructor tables.</p>
-      </div>
+      <AiInstructorConfigSurface />
     </div>
   );
 }

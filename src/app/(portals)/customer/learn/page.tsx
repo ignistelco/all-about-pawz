@@ -56,6 +56,7 @@ import {
   ReviewsPortalPanel,
 } from '@/components/pawz/LmsAssessmentSurfaces';
 import { AchievementsPortalPanel } from '@/components/pawz/LmsSkillsSurfaces';
+import { AiTutorPortalPanel } from '@/components/pawz/LmsAiTeachingSurfaces';
 
 interface CourseInfo {
   id: string;
@@ -518,6 +519,9 @@ export default function LearnPage() {
 
           {/* ------- Achievements: badges, points, leaderboards (Cluster 5 portal) ------- */}
           <AchievementsPortalPanel />
+
+          {/* ------- AI tutor: consent, competency, recommendations, roleplay (Cluster 6 portal) ------- */}
+          <AiTutorPortalPanel />
 
           {/* ------------------------- Catalog ------------------------- */}
           <section aria-label="Course catalog" className="space-y-4">
