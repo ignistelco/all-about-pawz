@@ -223,12 +223,33 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   };
   const selectedPunch = timesheetPunches.find(p => p.id === selectedPunchId) || null;
 
+  // Dashboard run-preparation preview hours: APPROVED timesheets on file,
+  // aggregated per employee (PTO folds into regular hours — the same
+  // source and formula the run engine pays from). The /api/admin/payroll
+  // payload carries no hours; the mapped regHours/otHours were hardcoded
+  // 0, so the preview gross silently excluded every hourly wage.
+  const approvedHoursByEmp = React.useMemo(() => {
+    const m = new Map<string, { reg: number; ot: number }>();
+    for (const t of timesheetPunches) {
+      if (t.status !== 'approved') continue;
+      const cur = m.get(t.employee_id) || { reg: 0, ot: 0 };
+      cur.reg += Number(t.hours_regular || 0) + Number(t.hours_pto || 0);
+      cur.ot += Number(t.hours_overtime || 0);
+      m.set(t.employee_id, cur);
+    }
+    return m;
+  }, [timesheetPunches]);
+  const previewEmployees = employeesList.map((e) => {
+    const h = approvedHoursByEmp.get(e.id);
+    return h ? { ...e, regHours: h.reg, otHours: h.ot } : e;
+  });
+
   // Helper calculations for active batch run
-  const activeBatchHeadcount = employeesList.length;
-  const activeBatchRegularHours = employeesList.reduce((sum, e) => sum + (e.regHours || 0), 0);
-  const activeBatchOtHours = employeesList.reduce((sum, e) => sum + (e.otHours || 0), 0);
-  const activeBatchCommission = employeesList.reduce((sum, e) => sum + (e.commissionAmt || 0), 0);
-  const activeBatchTips = employeesList.reduce((sum, e) => sum + (e.tipsAmt || 0), 0);
+  const activeBatchHeadcount = previewEmployees.length;
+  const activeBatchRegularHours = previewEmployees.reduce((sum, e) => sum + (e.regHours || 0), 0);
+  const activeBatchOtHours = previewEmployees.reduce((sum, e) => sum + (e.otHours || 0), 0);
+  const activeBatchCommission = previewEmployees.reduce((sum, e) => sum + (e.commissionAmt || 0), 0);
+  const activeBatchTips = previewEmployees.reduce((sum, e) => sum + (e.tipsAmt || 0), 0);
   
   const calculateGross = (e: typeof employeesList[0]) => {
     const hourlyGross = (e.regHours * e.baseWage) + (e.otHours * e.baseWage * e.otMultiplier);
@@ -241,8 +262,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
     return calculateGross(e);
   };
 
-  const activeBatchGross = employeesList.reduce((sum, e) => sum + calculateGross(e), 0);
-  const activeBatchNet = employeesList.reduce((sum, e) => sum + calculateNet(e), 0);
+  const activeBatchGross = previewEmployees.reduce((sum, e) => sum + calculateGross(e), 0);
+  const activeBatchNet = previewEmployees.reduce((sum, e) => sum + calculateNet(e), 0);
   const activeBatchTax = activeBatchGross - activeBatchNet;
 
   // SA-89 — Edit Timesheet: real edit through the finance quick action
@@ -299,8 +320,31 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   };
 
   const [disbursing, setDisbursing] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [runNotice, setRunNotice] = useState<string | null>(null);
   const [payrollRuns, setPayrollRuns] = useState<any[]>([]);
   const [latestRunId, setLatestRunId] = useState<string | null>(null);
+
+  // Pay-stub inspector (Transactions tab): the selected run's real
+  // payroll_run_items via GET /api/admin/payroll/runs/[id]. A run's stubs
+  // ARE its items — nothing is rendered that the run didn't record.
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [runDetail, setRunDetail] = useState<{ run: any; items: any[] } | null>(null);
+  const [runDetailLoading, setRunDetailLoading] = useState(false);
+  React.useEffect(() => {
+    if (!selectedRunId && payrollRuns.length > 0) setSelectedRunId(payrollRuns[0].id);
+  }, [payrollRuns, selectedRunId]);
+  React.useEffect(() => {
+    if (!selectedRunId) { setRunDetail(null); return; }
+    let alive = true;
+    setRunDetailLoading(true);
+    fetch(`/api/admin/payroll/runs/${selectedRunId}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => { if (alive && d.ok) setRunDetail({ run: d.run, items: d.items || [] }); })
+      .catch(() => {})
+      .finally(() => { if (alive) setRunDetailLoading(false); });
+    return () => { alive = false; };
+  }, [selectedRunId]);
 
   React.useEffect(() => {
     fetch('/api/admin/payroll/runs', { cache: 'no-store' })
@@ -346,6 +390,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
     start.setDate(start.getDate() - 14);
     const fmt = (d: Date) => d.toISOString().slice(0, 10);
     setDisbursing(true);
+    setRunError(null); setRunNotice(null);
     try {
       const r = await fetch('/api/admin/payroll/runs', {
         method: 'POST',
@@ -359,12 +404,17 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error || 'Failed to create run');
       setLatestRunId(d.run.id);
+      setSelectedRunId(d.run.id);
+      if (d.summary?.note) setRunNotice(d.summary.note);
+      else if ((d.summary?.employees ?? 0) === 0) setRunNotice('Run created with no payable lines — no approved timesheets or pending commissions fell in the last 14 days, so this draft totals $0.00.');
       // Refresh runs list
       const r2 = await fetch('/api/admin/payroll/runs', { cache: 'no-store' });
       const d2 = await r2.json();
       setPayrollRuns(d2.runs || []);
     } catch (e) {
-      console.error('Disbursement run failed:', e);
+      // Was console.error only — the operator saw a button that silently
+      // did nothing. Surface it.
+      setRunError(e instanceof Error ? e.message : 'Disbursement run failed');
     } finally {
       setDisbursing(false);
     }
@@ -403,12 +453,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
           </span>
         </div>
         <div className="flex items-center gap-4 text-[10px] uppercase text-muted-foreground">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 bg-success/100 inline-block"></span>
-            <span className="text-foreground font-semibold">LEDGER_SYNC: 100.00% SYNCED [31MS]</span>
-          </div>
+          <span>RUNS ON RECORD: <strong className="text-foreground">{payrollRuns.length}</strong></span>
           <span>|</span>
-          <span>FISCAL_CYCLE: <strong className="text-foreground">FY25-Q1 OPEN</strong></span>
+          <span>LATEST RUN: <strong className="text-foreground">{payrollRuns[0] ? `${payrollRuns[0].number} · ${String(payrollRuns[0].status).toUpperCase()} · ${payrollRuns[0].pay_date}` : 'NONE YET'}</strong></span>
         </div>
       </div>
 
@@ -489,6 +536,12 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
             </div>
           </div>
 
+          {(runError || runNotice) && (
+            <div className={`px-4 py-2 border-b border-border text-[11px] font-semibold ${runError ? 'text-destructive bg-destructive/5' : 'text-muted-foreground bg-muted/30'}`}>
+              {runError ? `RUN FAILED: ${runError}` : runNotice}
+            </div>
+          )}
+
           {/* SUMMARY METRICS */}
           <div className="grid grid-cols-1 md:grid-cols-4 border-b border-border divide-y md:divide-y-0 md:divide-x divide-border bg-card">
             <div className="p-4 flex flex-col justify-between">
@@ -502,7 +555,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
               <div className="text-[10px] text-muted-foreground font-semibold uppercase">METRIC:02 // GROSS PAYROLL</div>
               <div className="my-2">
                 <div className="text-lg font-semibold tracking-tight">${activeBatchGross.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                <div className="text-[10px] text-muted-foreground font-sans uppercase font-semibold mt-1">[{activeBatchHeadcount} ACTIVE ELIGIBLE STAFF]</div>
+                <div className="text-[10px] text-muted-foreground font-sans uppercase font-semibold mt-1">[{activeBatchHeadcount} STAFF ON FILE]</div>
               </div>
             </div>
             <div className="p-4 flex flex-col justify-between">
@@ -549,7 +602,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border bg-card">
-                    {employeesList.map((emp) => (
+                    {previewEmployees.map((emp) => (
                       <tr key={emp.id} className="hover:bg-muted/30">
                         <td className="p-2 border-r border-border text-center">
                           <input type="checkbox" defaultChecked className="h-3 w-3 border-border text-foreground" />
@@ -560,8 +613,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                           <div className="text-[9px] text-muted-foreground uppercase">{emp.role}</div>
                         </td>
                         <td className="p-2 border-r border-border">{emp.class}</td>
-                        <td className="p-2 border-r border-border text-right">{emp.class === 'SALARY' ? '--' : emp.regHours}</td>
-                        <td className="p-2 border-r border-border text-right">{emp.class === 'SALARY' ? '--' : emp.otHours}</td>
+                        <td className="p-2 border-r border-border text-right">{(emp.payType === 'salary' || emp.payType === 'salary_plus_commission') ? '--' : emp.regHours}</td>
+                        <td className="p-2 border-r border-border text-right">{(emp.payType === 'salary' || emp.payType === 'salary_plus_commission') ? '--' : emp.otHours}</td>
                         <td className="p-2 border-r border-border text-right">${emp.commissionAmt.toFixed(2)}</td>
                         <td className="p-2 border-r border-border text-right">${emp.tipsAmt.toFixed(2)}</td>
                         <td className="p-2 border-r border-border text-right font-semibold">${calculateGross(emp).toFixed(2)}</td>
@@ -575,7 +628,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                   <tfoot>
                     <tr className="border-t-2 border-border bg-muted/30 font-semibold uppercase text-[10px]">
                       <td className="p-2 border-r border-border text-center">-</td>
-                      <td className="p-2 border-r border-border" colSpan={3}>AGGREGATE PREVIEW TOTALS ({employeesList.length} STAFF)</td>
+                      <td className="p-2 border-r border-border" colSpan={3}>AGGREGATE PREVIEW TOTALS ({previewEmployees.length} STAFF · HOURS FROM APPROVED TIMESHEETS ON FILE)</td>
                       <td className="p-2 border-r border-border text-right">{activeBatchRegularHours}h</td>
                       <td className="p-2 border-r border-border text-right">{activeBatchOtHours}h</td>
                       <td className="p-2 border-r border-border text-right">${activeBatchCommission.toFixed(2)}</td>
@@ -693,17 +746,17 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                   >
                     ALL ({employeesList.length})
                   </button>
-                  <button 
-                    onClick={() => setFilterFilterClass('W-2 Salon')}
-                    className={`border border-border px-2 py-0.5 font-semibold cursor-pointer ${filterClass === 'W-2 Salon' ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground'}`}
+                  <button
+                    onClick={() => setFilterFilterClass('Groomer')}
+                    className={`border border-border px-2 py-0.5 font-semibold cursor-pointer ${filterClass === 'Groomer' ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground'}`}
                   >
-                    W-2 SALON ({employeesList.filter(e => e.class === 'W-2 Salon').length})
+                    GROOMERS ({employeesList.filter(e => e.class === 'Groomer').length})
                   </button>
-                  <button 
-                    onClick={() => setFilterFilterClass('1099-NEC')}
-                    className={`border border-border px-2 py-0.5 font-semibold cursor-pointer ${filterClass === '1099-NEC' ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground'}`}
+                  <button
+                    onClick={() => setFilterFilterClass('Staff')}
+                    className={`border border-border px-2 py-0.5 font-semibold cursor-pointer ${filterClass === 'Staff' ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground'}`}
                   >
-                    1099-NEC ({employeesList.filter(e => e.class === '1099-NEC').length})
+                    STAFF ({employeesList.filter(e => e.class === 'Staff').length})
                   </button>
                 </div>
                 <div className="text-[10px] uppercase font-semibold text-muted-foreground">SORT: EMP_ID ASC</div>
@@ -753,7 +806,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                         <td className="p-2 border-r border-border">{emp.w4Status}</td>
                         <td className="p-2 border-r border-border tabular-nums">{emp.account}</td>
                         <td className="p-2 text-center">
-                          <span className="bg-primary text-primary-foreground px-1.5 py-0.5 text-[9px] font-semibold">ACTIVE</span>
+                          <span className={`px-1.5 py-0.5 text-[9px] font-semibold ${emp.status === 'ACTIVE' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground border border-border'}`}>{emp.status}</span>
                         </td>
                       </tr>
                     ))}
@@ -768,10 +821,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
               <div className="p-3 border-b border-border bg-muted/30">
                 <div className="flex items-center justify-between">
                   <span className="text-[9px] font-medium uppercase tracking-wider text-muted-foreground">Employee Record {selectedEmployee.id}</span>
-                  <span className="bg-primary text-primary-foreground px-1.5 py-0.5 text-[9px] font-semibold uppercase">{selectedEmployee.class} Verified</span>
+                  <span className="bg-primary text-primary-foreground px-1.5 py-0.5 text-[9px] font-semibold uppercase">{selectedEmployee.class} · {selectedEmployee.status}</span>
                 </div>
                 <h2 className="font-display text-sm font-semibold tracking-tight text-foreground mt-1">{selectedEmployee.name}</h2>
-                <div className="text-[10px] text-muted-foreground font-medium uppercase mt-0.5">{selectedEmployee.role} {"//"} Full-Time</div>
+                <div className="text-[10px] text-muted-foreground font-medium uppercase mt-0.5">{selectedEmployee.role}</div>
               </div>
 
               {/* Attributes Details */}
@@ -1131,6 +1184,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
             <div className="lg:col-span-7 border-b lg: lg:border-r border-border flex flex-col bg-card">
               <div className="p-2 border-b border-border flex items-center justify-between text-[11px] bg-muted/30 shrink-0">
                 <span className="font-semibold">HISTORICAL BATCH ARCHIVE</span>
+                <span className="text-[10px] font-normal text-muted-foreground">CLICK A BATCH TO INSPECT ITS PAY STUBS</span>
               </div>
               <div className="overflow-x-auto w-full">
                 <table className="w-full text-left border-collapse text-[11px]">
@@ -1153,7 +1207,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                         </td>
                       </tr>
                     ) : payrollRuns.map((r: any) => (
-                      <tr key={r.id} className="hover:bg-muted/30">
+                      <tr key={r.id} onClick={() => setSelectedRunId(r.id)}
+                        className={`hover:bg-muted/30 cursor-pointer ${r.id === selectedRunId ? 'bg-muted/40 font-semibold border-l-4 border-l-black' : ''}`}>
                         <td className="p-2 border-r border-border font-semibold">{r.number}</td>
                         <td className="p-2 border-r border-border">{r.pay_period_start} → {r.pay_period_end}</td>
                         <td className="p-2 border-r border-border">{r.pay_date}</td>
@@ -1174,11 +1229,54 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                 <span className="font-semibold text-[10px] tracking-wider uppercase">PAY STUB &amp; VOUCHER INSPECTOR</span>
                 <span className="text-[9px] bg-card text-foreground px-1 font-semibold">STUB AUDIT</span>
               </div>
-              {/* Audit 3.11: was a hardcoded fake pay stub (wrong state, fake SSN).
-                  No payroll runs exist — honest empty state. */}
-              <div className="p-12 text-center text-muted-foreground text-[13px]">
-                No pay stubs yet. Stubs will appear here once payroll batches are run.
-              </div>
+              {/* Pay stubs = the selected run's real payroll_run_items.
+                  Runs recorded before the unified engine have no items —
+                  that is stated, never backfilled with invented stubs. */}
+              {runDetailLoading ? (
+                <div className="p-12 text-center text-muted-foreground text-[13px]">Loading run items…</div>
+              ) : !runDetail ? (
+                <div className="p-12 text-center text-muted-foreground text-[13px]">
+                  Select a payroll batch to see its per-employee pay stubs.
+                </div>
+              ) : runDetail.items.length === 0 ? (
+                <div className="p-12 text-center text-muted-foreground text-[13px]">
+                  Run {runDetail.run.number} recorded no per-employee items, so it has no pay stubs.
+                  Runs created by the current payroll engine record one item per paid employee.
+                </div>
+              ) : (
+                <div className="overflow-x-auto w-full">
+                  <div className="p-2.5 border-b border-border bg-muted/30 text-[10px] font-semibold uppercase">
+                    {runDetail.run.number} · {runDetail.run.pay_period_start} → {runDetail.run.pay_period_end} · PAY DATE {runDetail.run.pay_date}
+                  </div>
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                      <tr className="bg-muted/40 border-b border-border text-[10px] uppercase font-semibold tabular-nums">
+                        <th className="p-2 border-r border-border">EMPLOYEE</th>
+                        <th className="p-2 border-r border-border text-right">REG HR</th>
+                        <th className="p-2 border-r border-border text-right">OT HR</th>
+                        <th className="p-2 border-r border-border text-right">COMM</th>
+                        <th className="p-2 border-r border-border text-right">GROSS</th>
+                        <th className="p-2 border-r border-border text-right">TAX WH</th>
+                        <th className="p-2 text-right">NET</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border tabular-nums">
+                      {runDetail.items.map((it: any) => (
+                        <tr key={it.id} className="hover:bg-muted/30">
+                          <td className="p-2 border-r border-border font-semibold">{it.employee_name || it.employee_id}</td>
+                          <td className="p-2 border-r border-border text-right">{Number(it.hours_regular || 0)}</td>
+                          <td className="p-2 border-r border-border text-right">{Number(it.hours_overtime || 0)}</td>
+                          <td className="p-2 border-r border-border text-right">${Number(it.commission_amount || 0).toFixed(2)}</td>
+                          <td className="p-2 border-r border-border text-right">${Number(it.gross_wages || 0).toFixed(2)}</td>
+                          <td className="p-2 border-r border-border text-right">${Number(it.tax_withheld || 0).toFixed(2)}</td>
+                          <td className="p-2 text-right font-semibold">${Number(it.net_paid || 0).toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="p-2.5 text-[10px] text-muted-foreground">Tax withheld is $0.00 on every stub — no withholding engine exists; net equals gross.</p>
+                </div>
+              )}
             </div>
           </div>
         </div>
