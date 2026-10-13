@@ -102,7 +102,7 @@ async function mirrorToCommercePayments(supabase: any, opts: {
 
     const payNumber = `PAY-${Date.now().toString().slice(-10)}-${Math.random().toString(36).slice(2, 5)}`
     const { error } = await supabase.from("commerce_payments").insert({
-      tenant_id: TENANT_ID,
+      tenant_id: TENANT_ID(),
       payment_number: payNumber,
       sale_id: null, // no POS sale — this is an online Stripe payment
       customer_id: opts.customerId || null,
@@ -384,7 +384,7 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
         customer_email: customerEmail,
       },
       processed_at: new Date().toISOString(),
-      tenant_id: TENANT_ID,
+      tenant_id: TENANT_ID(),
     }, { onConflict: "provider_transaction_id" })
   } catch (e: any) {
     console.error("[stripe/webhook] ledger write failed:", e?.message)
@@ -440,7 +440,7 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
       // 4. Log fulfillment event
       await supabase.from("commerce_fulfillment_events").insert({
         id: crypto.randomUUID(),
-        tenant_id: TENANT_ID,
+        tenant_id: TENANT_ID(),
         order_id: null, // FK is to erp_orders, not commerce_orders
         event_type: "payment_confirmed",
         old_status: "pending",
@@ -572,7 +572,7 @@ async function handlePaymentIntentSucceeded(supabase: any, event: Stripe.Event) 
         metadata: pi?.metadata,
       },
       processed_at: new Date().toISOString(),
-      tenant_id: TENANT_ID,
+      tenant_id: TENANT_ID(),
     }, { onConflict: "provider_transaction_id" })
   } catch (e: any) {
     console.error("[stripe/webhook] ledger write failed:", e?.message)
@@ -627,7 +627,7 @@ async function handleChargeRefunded(supabase: any, event: Stripe.Event) {
         original_amount: charge?.amount ? charge.amount / 100 : 0,
       },
       processed_at: new Date().toISOString(),
-      tenant_id: TENANT_ID,
+      tenant_id: TENANT_ID(),
     })
   } catch (e: any) {
     console.error("[stripe/webhook] refund ledger write failed:", e?.message)
@@ -660,7 +660,7 @@ async function handleInvoicePaid(supabase: any, event: Stripe.Event) {
         customer_email: customerEmail,
       },
       processed_at: new Date().toISOString(),
-      tenant_id: TENANT_ID,
+      tenant_id: TENANT_ID(),
     }, { onConflict: "provider_transaction_id" })
   } catch (e: any) {
     console.error("[stripe/webhook] subscription ledger write failed:", e?.message)
@@ -801,7 +801,7 @@ async function postStripePaymentToGl(
         if (tax > 0) {
           lines.push({ accountCode: "2200", debit: 0, credit: tax, memo: "Sales tax payable" });
         }
-        const jeId = await postBalancedJournalEntry(clientQuery(client), TENANT_ID, {
+        const jeId = await postBalancedJournalEntry(clientQuery(client), TENANT_ID(), {
           source: "stripe_payment",
           sourceId: session.id,
           reference: `Stripe ${session.id}`,
@@ -812,7 +812,7 @@ async function postStripePaymentToGl(
       } else {
         // Non-shop payment (e.g. booking deposit): debit checking (1010), credit
         // customer deposits LIABILITY (2300) — not revenue until earned.
-        const jeId = await postBalancedJournalEntry(clientQuery(client), TENANT_ID, {
+        const jeId = await postBalancedJournalEntry(clientQuery(client), TENANT_ID(), {
           source: "stripe_payment",
           sourceId: session.id,
           reference: `Stripe ${session.id}`,
