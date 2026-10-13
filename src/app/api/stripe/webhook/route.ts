@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js"
 import Stripe from "stripe"
 import { revalidatePath } from "next/cache"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { syncTenantStripeAccountByStripeId } from "@/lib/stripe-connect"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -202,6 +203,9 @@ export async function POST(request: NextRequest) {
         break
       case "customer.updated":
         await handleCustomerUpdated(supabase, event)
+        break
+      case "account.updated":
+        await handleAccountUpdated(supabase, event)
         break
       default:
         // Unhandled event — log but don't fail
@@ -832,6 +836,19 @@ async function postStripePaymentToGl(
 // customer.subscription.updated / deleted — keep the Free Shipping Club cache
 // in step with Stripe (cancellations, failed renewals, resumes).
 // ============================================================================
+// Stripe Connect (Express) account changed — onboarding progress, charges /
+// payouts enablement. Sync the flags into tenant_stripe_accounts for
+// whichever tenant owns the account so the admin Stripe page stays truthful
+// between visits.
+async function handleAccountUpdated(supabase: any, event: Stripe.Event) {
+  const account = event.data?.object as Stripe.Account
+  if (!account?.id) return
+  console.log(
+    `[stripe/webhook] account.updated: id=${account.id} charges=${account.charges_enabled} payouts=${account.payouts_enabled} details_submitted=${account.details_submitted}`,
+  )
+  await syncTenantStripeAccountByStripeId(supabase, account)
+}
+
 async function handleShippingClubSubscription(event: Stripe.Event) {
   const sub = event.data?.object as Stripe.Subscription
   if (sub?.metadata?.type !== "shipping_club") return
