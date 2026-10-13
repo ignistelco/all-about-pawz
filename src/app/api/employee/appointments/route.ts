@@ -2,14 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { resolveTenantId } from "@/lib/admin-api";
 import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions";
+import { employeeUserId } from "@/lib/employee/staff";
 
 // GET /api/employee/appointments — appointments assigned to the logged-in groomer.
 // Resolves the groomer via crm_staff.user_id matched to the session user.
-// For now, accepts ?staff_id directly (the groomer portal passes it from session).
+// The session is the identity authority (employeeUserId); ?staff_id /
+// ?user_id are accepted for the portal's own client, which sends the
+// session user's id.
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const staffId = searchParams.get("staff_id");
-  const userId = searchParams.get("user_id");
+  const userId = await employeeUserId(searchParams.get("user_id"));
 
   if (!staffId && !userId) {
     return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
@@ -34,6 +37,7 @@ export async function GET(req: NextRequest) {
 
       const r = await client.query(
         `SELECT a.id::text, a.appointment_number, a.starts_at, a.ends_at, a.status,
+                a.pickup_notification_sent_at,
                 a.deposit_amount, a.subtotal, a.total, a.amount_paid, a.customer_notes,
                 c.id::text AS customer_id, c.first_name, c.last_name, c.phone, c.email,
                 (SELECT string_agg(p.name, ', ') FROM public.crm_appointment_pets ap
@@ -72,7 +76,9 @@ export async function GET(req: NextRequest) {
 const TRANSITIONS: Record<string, { to: string; tsCol: string | null; from: string[] }> = {
   check_in: { to: "checked_in", tsCol: "checked_in_at", from: ["scheduled", "confirmed", "precheck", "rescheduled"] },
   in_service: { to: "in_service", tsCol: "started_at", from: ["checked_in"] },
-  complete: { to: "completed", tsCol: "completed_at", from: ["in_service", "checked_in"] },
+  hold: { to: "hold", tsCol: null, from: ["checked_in", "in_service"] },
+  resume: { to: "in_service", tsCol: null, from: ["hold"] },
+  complete: { to: "completed", tsCol: "completed_at", from: ["in_service", "checked_in", "hold"] },
 };
 
 export async function PATCH(req: NextRequest) {
@@ -80,11 +86,11 @@ export async function PATCH(req: NextRequest) {
   const appointmentId = body?.appointment_id ? String(body.appointment_id) : "";
   const action = body?.action ? String(body.action) : "";
   const staffId = body?.staff_id ? String(body.staff_id) : null;
-  const userId = body?.user_id ? String(body.user_id) : null;
+  const userId = await employeeUserId(body?.user_id ? String(body.user_id) : null);
 
   const transition = TRANSITIONS[action];
-  if (!appointmentId || !transition) {
-    return NextResponse.json({ error: "appointment_id and a valid action (check_in | in_service | complete) are required" }, { status: 400 });
+  if (!appointmentId || (!transition && action !== "release")) {
+    return NextResponse.json({ error: "appointment_id and a valid action (check_in | in_service | hold | resume | complete | release) are required" }, { status: 400 });
   }
   if (!staffId && !userId) {
     return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
@@ -95,21 +101,19 @@ export async function PATCH(req: NextRequest) {
       const tenant = resolveTenantId(req);
 
       let resolvedStaffId: string | null = staffId;
-      let staffUserId: string | null = userId;
       if (!resolvedStaffId && userId) {
         const s = await client.query(
-          `SELECT id::text, user_id::text FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
+          `SELECT id::text FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
           [tenant, userId]
         );
         resolvedStaffId = s.rows[0]?.id || null;
-        staffUserId = s.rows[0]?.user_id || userId;
       }
       if (!resolvedStaffId) {
         return NextResponse.json({ error: "Groomer not found" }, { status: 404 });
       }
 
       const cur = await client.query(
-        `SELECT status FROM public.crm_appointments
+        `SELECT status, pickup_notification_sent_at FROM public.crm_appointments
           WHERE id = $1::uuid AND tenant_id = $2 AND assigned_groomer_id = $3::uuid`,
         [appointmentId, tenant, resolvedStaffId]
       );
@@ -117,6 +121,40 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ error: "Appointment not found or not assigned to you" }, { status: 404 });
       }
       const fromStatus = cur.rows[0].status as string;
+
+      // RELEASE TO FRONT DESK (SA-131) — the groom is complete and the pet
+      // is waiting at the desk. Not a status change: it stamps the pickup
+      // notification column (the flow's own "customer notified" marker) and
+      // records the handoff in the status history. Requires completed;
+      // a second release is a conflict, not a silent re-stamp.
+      if (action === "release") {
+        if (fromStatus !== "completed") {
+          return NextResponse.json(
+            { error: `Cannot release an appointment in status "${fromStatus}" — complete the groom first` },
+            { status: 409 }
+          );
+        }
+        if (cur.rows[0].pickup_notification_sent_at) {
+          return NextResponse.json(
+            { error: "This appointment was already released to the front desk" },
+            { status: 409 }
+          );
+        }
+        await client.query(
+          `UPDATE public.crm_appointments
+              SET pickup_notification_sent_at = now(), updated_at = now()
+            WHERE id = $1::uuid AND tenant_id = $2`,
+          [appointmentId, tenant]
+        );
+        await client.query(
+          `INSERT INTO public.crm_appointment_status_history
+             (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
+           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now(), $6)`,
+          [tenant, appointmentId, fromStatus, fromStatus, resolvedStaffId, "Groomer portal: released to front desk"]
+        );
+        return NextResponse.json({ ok: true, appointment_id: appointmentId, status: fromStatus, released: true });
+      }
+
       if (!transition.from.includes(fromStatus)) {
         return NextResponse.json(
           { error: `Cannot ${action} an appointment in status "${fromStatus}"` },
@@ -134,7 +172,7 @@ export async function PATCH(req: NextRequest) {
         `INSERT INTO public.crm_appointment_status_history
            (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
          VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now(), $6)`,
-        [tenant, appointmentId, fromStatus, transition.to, staffUserId || resolvedStaffId, `Groomer portal: ${action}`]
+        [tenant, appointmentId, fromStatus, transition.to, resolvedStaffId, `Groomer portal: ${action}`]
       );
 
       // Commission accrual — completing the appointment earns commission

@@ -1,38 +1,106 @@
 'use client';
 
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Calendar, CheckCircle2, Clock, Loader2, PawPrint, ArrowRight } from 'lucide-react';
+import Link from 'next/link';
 import { useAppStore } from '@/lib/store';
-import { Calendar, Clock, PawPrint, DollarSign, CheckCircle2 } from 'lucide-react';
+import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 import { cn } from '@/lib/utils';
 
-export default function GroomerDashboardPage() {
-  const { appointments, staffSchedules, currentUser } = useAppStore();
+// ============================================================================
+// Employee dashboard — real data only: GET /api/employee/appointments
+// (own assignments, ownership enforced server-side) drives every number
+// and row here, and the time clock writes crm_staff_time_clock_entries.
+// (Replaces the previous store-backed mock dashboard.)
+// ============================================================================
 
-  const myAppts = appointments.filter(a => a.staffName?.includes('Sarah') || true).slice(0, 5);
-  const completed = appointments.filter(a => a.status === 'Completed').length;
-  const inProgress = appointments.filter(a => a.status === 'In Progress').length;
-  const scheduled = appointments.filter(a => a.status === 'Scheduled').length;
-  const todayRevenue = appointments
-    .filter(a => a.status === 'Completed')
-    .reduce((sum, a) => sum + (a.price || 0), 0);
+interface GroomerAppointment {
+  id: string;
+  starts_at: string;
+  status: string;
+  pet_names: string | null;
+  service_names: string | null;
+  first_name: string | null;
+  last_name: string | null;
+}
+
+const TZ = 'America/Chicago';
+const dayKey = (d: Date) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const fmtTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
+
+const STATUS_TONE: Record<string, string> = {
+  in_service: 'bg-primary/10 text-primary border-primary/20',
+  checked_in: 'bg-warning/10 text-warning border-warning/20',
+  hold: 'bg-warning/10 text-warning border-warning/20',
+  completed: 'bg-success/10 text-success border-success/20',
+};
+const STATUS_LABEL: Record<string, string> = {
+  in_service: 'In Service',
+  checked_in: 'Checked In',
+  hold: 'On Hold',
+  completed: 'Completed',
+};
+
+export default function GroomerDashboardPage() {
+  const currentUser = useAppStore((s) => s.currentUser);
+  const userId = currentUser?.id;
+  const [appointments, setAppointments] = useState<GroomerAppointment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!userId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/employee/appointments?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to load appointments');
+      setAppointments(Array.isArray(j.appointments) ? j.appointments : []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load appointments');
+    } finally {
+      setLoading(false);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
+
+  const todayK = dayKey(new Date());
+  const today = useMemo(
+    () => appointments.filter((a) => dayKey(new Date(a.starts_at)) === todayK),
+    [appointments, todayK],
+  );
+  const inService = today.filter((a) => a.status === 'in_service').length;
+  const completedToday = today.filter((a) => a.status === 'completed').length;
+  const upcoming = appointments.filter((a) => dayKey(new Date(a.starts_at)) > todayK).length;
+  const nextUp = today.find((a) => ['scheduled', 'confirmed', 'checked_in', 'in_service', 'hold', 'precheck', 'rescheduled'].includes(a.status));
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-6 bg-background p-6 md:p-8">
       <div>
         <h1 className="font-bar text-2xl font-semibold tracking-tight text-foreground">
-          Welcome, {currentUser?.name}
+          Welcome back{currentUser?.name ? `, ${String(currentUser.name).split(' ')[0]}` : ''}
         </h1>
-        <p className="text-[13px] text-muted-foreground mt-1">
-          Your station schedule and active appointments for today.
-        </p>
+        <p className="text-[13px] text-muted-foreground mt-1">Your day at the salon, from your real assignments.</p>
       </div>
 
-      {/* KPI tiles */}
+      <div className="bg-card border border-border rounded-xl p-4 shadow-card">
+        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-3">Time clock</h2>
+        <ClockWidget userId={userId} />
+      </div>
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Scheduled Today', value: scheduled, icon: Calendar, tone: 'text-primary' },
-          { label: 'In Progress', value: inProgress, icon: Clock, tone: 'text-warning' },
-          { label: 'Completed', value: completed, icon: CheckCircle2, tone: 'text-success' },
-          { label: 'Revenue Today', value: `$${todayRevenue.toFixed(0)}`, icon: DollarSign, tone: 'text-primary' },
+          { label: 'Today', value: today.length, icon: Calendar, tone: 'text-primary' },
+          { label: 'In Service Now', value: inService, icon: Clock, tone: 'text-warning' },
+          { label: 'Completed Today', value: completedToday, icon: CheckCircle2, tone: 'text-success' },
+          { label: 'Upcoming Days', value: upcoming, icon: PawPrint, tone: 'text-primary' },
         ].map((kpi) => {
           const Icon = kpi.icon;
           return (
@@ -41,44 +109,68 @@ export default function GroomerDashboardPage() {
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{kpi.label}</span>
                 <Icon className={cn('size-4', kpi.tone)} />
               </div>
-              <div className="text-2xl font-bar font-semibold tabular-nums text-foreground mt-2">{kpi.value}</div>
+              <div className="text-2xl font-bar font-semibold tabular-nums text-foreground mt-2">
+                {loading ? '—' : kpi.value}
+              </div>
             </div>
           );
         })}
       </div>
 
-      {/* Today's Appointments */}
       <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
         <div className="bg-muted/40 border-b border-border px-4 py-2.5 flex items-center justify-between">
-          <span className="text-[13px] font-medium text-foreground">Today's Appointments</span>
-          <span className="text-[11px] text-muted-foreground">{myAppts.length} scheduled</span>
+          <span className="text-[13px] font-medium text-foreground">Today’s appointments</span>
+          <Link
+            href="/employee/schedule"
+            className="inline-flex items-center gap-1 text-[12px] font-semibold text-primary hover:text-primary/80"
+          >
+            Open my schedule <ArrowRight className="size-3.5" />
+          </Link>
         </div>
-        <div className="divide-y divide-border">
-          {myAppts.map((appt) => (
-            <div key={appt.id} className="flex items-center gap-4 p-4 hover:bg-accent/50 transition-colors">
-              <div className="size-10 rounded-lg bg-primary/10 text-primary border border-primary/20 flex items-center justify-center text-lg">
-                <PawPrint className="size-5" />
+        {loading ? (
+          <p className="p-6 text-[13px] text-muted-foreground flex items-center gap-2">
+            <Loader2 className="size-4 animate-spin" /> Loading your appointments…
+          </p>
+        ) : error ? (
+          <p className="p-6 text-[13px] text-destructive">{error}</p>
+        ) : today.length === 0 ? (
+          <p className="p-6 text-[13px] text-muted-foreground">No appointments assigned to you today.</p>
+        ) : (
+          <div className="divide-y divide-border">
+            {today.map((a) => (
+              <div key={a.id} className="flex items-center gap-4 px-4 py-3">
+                <div className="size-9 rounded-lg bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
+                  <PawPrint className="size-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-[13px] font-medium text-foreground truncate">
+                    {a.pet_names || 'Pet'} — {a.service_names || 'Grooming service'}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    {[a.first_name, a.last_name].filter(Boolean).join(' ') || 'Customer'}
+                  </p>
+                </div>
+                <span className="text-[12px] font-medium tabular-nums text-foreground">{fmtTime(a.starts_at)}</span>
+                <span
+                  className={cn(
+                    'inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase',
+                    STATUS_TONE[a.status] || 'bg-muted text-muted-foreground border-border',
+                  )}
+                >
+                  {STATUS_LABEL[a.status] || a.status.replace(/_/g, ' ')}
+                </span>
               </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-[13px] font-medium text-foreground">{appt.petName} — {appt.breed}</p>
-                <p className="text-[11px] text-muted-foreground">{appt.serviceName} · {appt.customerName}</p>
-              </div>
-              <div className="text-right">
-                <p className="text-[12px] font-medium tabular-nums text-foreground">{appt.time}</p>
-                <p className="text-[10px] text-muted-foreground">{appt.staffName}</p>
-              </div>
-              <span className={cn(
-                'inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase',
-                appt.status === 'Completed' ? 'bg-success/10 text-success border-success/20' :
-                appt.status === 'In Progress' ? 'bg-primary/10 text-primary border-primary/20' :
-                'bg-muted text-muted-foreground border-border'
-              )}>
-                {appt.status}
-              </span>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
+
+      {nextUp && (
+        <p className="text-[12px] text-muted-foreground">
+          Next up: {nextUp.pet_names || 'Pet'} at {fmtTime(nextUp.starts_at)} — work it from{' '}
+          <Link href="/employee/schedule" className="font-semibold text-primary hover:text-primary/80">My Schedule</Link>.
+        </p>
+      )}
     </div>
   );
 }

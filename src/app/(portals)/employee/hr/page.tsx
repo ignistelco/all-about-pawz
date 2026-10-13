@@ -1,0 +1,399 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle, Award, FileText, GraduationCap, Loader2, Save, TrendingUp, User,
+} from 'lucide-react';
+import { useAppStore } from '@/lib/store';
+import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
+
+// ============================================================================
+// HR & Profile — the employee's own HR surface, all real:
+//   profile + edit (phone / bio)  GET + PATCH /api/employee/hr
+//   documents (SA-134)            crm_staff_documents
+//   training (SA-137)             crm_staff_training_records
+//   performance (SA-135)          this month's appointments, hours, and
+//                                 commission from the real ledgers
+//   time clock (SA-132/133)       ClockWidget → crm_staff_time_clock_entries
+//   incident reports (SA-138)     /api/employee/incidents (crm_staff_incident_reports)
+// Pay, role, and identity are manager-set and read-only here.
+// ============================================================================
+
+interface HrData {
+  profile: {
+    displayName: string | null; email: string | null; phone: string | null;
+    bio: string | null; role: string | null; isGroomer: boolean; hireDate: string | null;
+  } | null;
+  documents: { id: string; name: string | null; type: string | null; status: string | null; uploadedAt: string | null; expiresAt: string | null; url: string | null }[];
+  training: { id: string; name: string | null; status: string | null; completedAt: string | null; expiresAt: string | null }[];
+  performance: {
+    completedThisMonth: number; appointmentsThisMonth: number; inServiceNow: number;
+    hoursThisMonth: number; commissionPending: number; commissionPaid: number;
+  };
+}
+
+interface IncidentRow {
+  id: string; severity: string; description: string; action_taken: string | null;
+  appointment_number: string | null; pet_name: string | null; created_at: string;
+}
+
+interface MyAppointment { id: string; appointment_number: string | null; starts_at: string; pet_names: string | null }
+
+const TZ = 'America/Chicago';
+const fmtDay = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+const fmtWhen = (iso: string) =>
+  new Date(iso).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const money = (n: number) => `$${n.toFixed(2)}`;
+
+const inputCls =
+  'w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px] text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-primary';
+
+export default function EmployeeHrPage() {
+  const currentUser = useAppStore((s) => s.currentUser);
+  const userId = currentUser?.id;
+
+  const [data, setData] = useState<HrData | null>(null);
+  const [incidents, setIncidents] = useState<IncidentRow[]>([]);
+  const [myAppointments, setMyAppointments] = useState<MyAppointment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [phone, setPhone] = useState('');
+  const [bio, setBio] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+
+  const [severity, setSeverity] = useState('low');
+  const [description, setDescription] = useState('');
+  const [actionTaken, setActionTaken] = useState('');
+  const [incidentAppt, setIncidentAppt] = useState('');
+  const [filing, setFiling] = useState(false);
+  const [incidentMsg, setIncidentMsg] = useState<string | null>(null);
+  const [incidentErr, setIncidentErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!userId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [hrRes, incRes, apptRes] = await Promise.all([
+        fetch(`/api/employee/hr?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' }),
+        fetch(`/api/employee/incidents?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' }),
+        fetch(`/api/employee/appointments?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' }),
+      ]);
+      const hr = await hrRes.json().catch(() => ({}));
+      if (!hrRes.ok) throw new Error(hr.error || 'Failed to load HR profile');
+      setData(hr);
+      setPhone(hr.profile?.phone || '');
+      setBio(hr.profile?.bio || '');
+      const inc = await incRes.json().catch(() => ({}));
+      if (incRes.ok) setIncidents(Array.isArray(inc.incidents) ? inc.incidents : []);
+      const appts = await apptRes.json().catch(() => ({}));
+      if (apptRes.ok) setMyAppointments(Array.isArray(appts.appointments) ? appts.appointments : []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load HR profile');
+    } finally {
+      setLoading(false);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
+
+  const saveProfile = async () => {
+    if (!userId) return;
+    setSaving(true);
+    setSaveMsg(null);
+    setSaveErr(null);
+    try {
+      const res = await fetch('/api/employee/hr', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, phone: phone.trim(), bio: bio.trim() }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not save profile');
+      setSaveMsg('Profile saved.');
+      await load();
+    } catch (e) {
+      setSaveErr(e instanceof Error ? e.message : 'Could not save profile');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fileIncident = async () => {
+    if (!userId || !description.trim()) return;
+    setFiling(true);
+    setIncidentMsg(null);
+    setIncidentErr(null);
+    try {
+      const res = await fetch('/api/employee/incidents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: userId,
+          severity,
+          description: description.trim(),
+          action_taken: actionTaken.trim() || undefined,
+          appointment_id: incidentAppt || undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not file report');
+      setDescription('');
+      setActionTaken('');
+      setIncidentAppt('');
+      setSeverity('low');
+      setIncidentMsg('Report filed — management can see it on your record.');
+      const incRes = await fetch(`/api/employee/incidents?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' });
+      const inc = await incRes.json().catch(() => ({}));
+      if (incRes.ok) setIncidents(Array.isArray(inc.incidents) ? inc.incidents : []);
+    } catch (e) {
+      setIncidentErr(e instanceof Error ? e.message : 'Could not file report');
+    } finally {
+      setFiling(false);
+    }
+  };
+
+  const perf = data?.performance;
+
+  return (
+    <div className="mx-auto w-full max-w-[1600px] space-y-6 bg-background p-6 md:p-8">
+      <div>
+        <h1 className="font-bar text-2xl font-semibold tracking-tight text-foreground">HR &amp; Profile</h1>
+        <p className="text-[13px] text-muted-foreground mt-1">
+          Your documents, training, performance, and profile — pulled from your real staff record.
+        </p>
+      </div>
+
+      {loading ? (
+        <div className="bg-card border border-border rounded-xl shadow-card p-10 flex items-center justify-center gap-2 text-muted-foreground text-[13px]">
+          <Loader2 className="size-4 animate-spin" /> Loading your HR profile…
+        </div>
+      ) : error ? (
+        <div className="bg-card border border-border rounded-xl shadow-card p-10 text-center">
+          <p className="text-[13px] text-destructive">{error}</p>
+          <button onClick={load} className="mt-3 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[12px] font-semibold cursor-pointer">
+            Retry
+          </button>
+        </div>
+      ) : !data?.profile ? (
+        <div className="bg-card border border-border rounded-xl shadow-card p-10 text-center text-[13px] text-muted-foreground">
+          No staff profile is linked to your login yet. Ask a manager to link your employee profile — your documents, training, and performance live there.
+        </div>
+      ) : (
+        <>
+          <div className="grid lg:grid-cols-2 gap-6 items-start">
+            <div className="bg-card border border-border rounded-xl shadow-card p-5 space-y-4">
+              <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
+                <User className="size-4 text-muted-foreground" /> My profile
+              </h2>
+              <div className="grid grid-cols-2 gap-3 text-[13px]">
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Name</p>
+                  <p className="font-medium text-foreground">{data.profile.displayName || '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Role</p>
+                  <p className="font-medium text-foreground">{data.profile.role || '—'}{data.profile.isGroomer ? ' · Groomer' : ''}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Email</p>
+                  <p className="font-medium text-foreground break-all">{data.profile.email || '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Hired</p>
+                  <p className="font-medium text-foreground">{fmtDay(data.profile.hireDate)}</p>
+                </div>
+              </div>
+              <div className="space-y-3">
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Phone</label>
+                  <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} placeholder="Your phone number" />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Bio</label>
+                  <textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={3} maxLength={1000} className={inputCls} placeholder="A line or two customers and teammates see about you" />
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={saveProfile}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground text-[12px] font-semibold hover:bg-primary/90 disabled:opacity-60 cursor-pointer"
+                  >
+                    {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />} Save profile
+                  </button>
+                  {saveMsg && <span className="text-[12px] text-success">{saveMsg}</span>}
+                  {saveErr && <span className="text-[12px] text-destructive">{saveErr}</span>}
+                </div>
+                <p className="text-[11px] text-muted-foreground">Pay, role, and email are set by management — ask a manager to change those.</p>
+              </div>
+            </div>
+
+            <div className="space-y-6">
+              <div className="bg-card border border-border rounded-xl shadow-card p-5">
+                <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-3">Time clock</h2>
+                <ClockWidget userId={userId} />
+              </div>
+
+              <div className="bg-card border border-border rounded-xl shadow-card p-5">
+                <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground mb-3">
+                  <TrendingUp className="size-4 text-muted-foreground" /> Performance — this month
+                </h2>
+                <div className="grid grid-cols-3 gap-4 text-[13px]">
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">Completed</p>
+                    <p className="text-lg font-semibold tabular-nums text-foreground">{perf?.completedThisMonth ?? 0}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">Appointments</p>
+                    <p className="text-lg font-semibold tabular-nums text-foreground">{perf?.appointmentsThisMonth ?? 0}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">Hours clocked</p>
+                    <p className="text-lg font-semibold tabular-nums text-foreground">{(perf?.hoursThisMonth ?? 0).toFixed(1)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">Commission pending</p>
+                    <p className="text-lg font-semibold tabular-nums text-foreground">{money(perf?.commissionPending ?? 0)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">Commission paid</p>
+                    <p className="text-lg font-semibold tabular-nums text-foreground">{money(perf?.commissionPaid ?? 0)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">In service now</p>
+                    <p className="text-lg font-semibold tabular-nums text-foreground">{perf?.inServiceNow ?? 0}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-6 items-start">
+            <div className="bg-card border border-border rounded-xl shadow-card p-5">
+              <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground mb-3">
+                <FileText className="size-4 text-muted-foreground" /> My documents
+              </h2>
+              {data.documents.length === 0 ? (
+                <p className="text-[13px] text-muted-foreground">No documents on your file yet. Management uploads offer letters, certifications, and handbook acknowledgements here.</p>
+              ) : (
+                <div className="divide-y divide-border">
+                  {data.documents.map((d) => (
+                    <div key={d.id} className="flex items-center justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-medium text-foreground truncate">{d.name || d.type || 'Document'}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {d.type || 'Document'}{d.status ? ` · ${d.status}` : ''} · {fmtDay(d.uploadedAt)}
+                          {d.expiresAt ? ` · expires ${fmtDay(d.expiresAt)}` : ''}
+                        </p>
+                      </div>
+                      {d.url && (
+                        <a href={d.url} target="_blank" rel="noreferrer" className="text-[12px] font-semibold text-primary hover:text-primary/80 shrink-0">
+                          Open
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-card border border-border rounded-xl shadow-card p-5">
+              <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground mb-3">
+                <GraduationCap className="size-4 text-muted-foreground" /> Training &amp; certifications
+              </h2>
+              {data.training.length === 0 ? (
+                <p className="text-[13px] text-muted-foreground">No training records yet. Completed courses and certifications will appear here with their expiry dates.</p>
+              ) : (
+                <div className="divide-y divide-border">
+                  {data.training.map((t) => (
+                    <div key={t.id} className="flex items-center justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-medium text-foreground truncate">{t.name || 'Training'}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {t.status || ''}{t.completedAt ? ` · completed ${fmtDay(t.completedAt)}` : ''}
+                          {t.expiresAt ? ` · expires ${fmtDay(t.expiresAt)}` : ''}
+                        </p>
+                      </div>
+                      <Award className="size-4 text-muted-foreground shrink-0" />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-card border border-border rounded-xl shadow-card p-5 space-y-4">
+            <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
+              <AlertTriangle className="size-4 text-muted-foreground" /> File an incident report
+            </h2>
+            <div className="grid md:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Severity</label>
+                <select value={severity} onChange={(e) => setSeverity(e.target.value)} className={inputCls}>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="critical">Critical</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Appointment (optional)</label>
+                <select value={incidentAppt} onChange={(e) => setIncidentAppt(e.target.value)} className={inputCls}>
+                  <option value="">Not tied to an appointment</option>
+                  {myAppointments.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.appointment_number || 'Appointment'} — {a.pet_names || 'Pet'} ({fmtDay(a.starts_at)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">What happened</label>
+              <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={4000} className={inputCls} placeholder="Describe the incident plainly — pet injuries, equipment failures, safety issues." />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Action taken (optional)</label>
+              <input value={actionTaken} onChange={(e) => setActionTaken(e.target.value)} maxLength={2000} className={inputCls} placeholder="What you did right away" />
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={fileIncident}
+                disabled={filing || !description.trim()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground text-[12px] font-semibold hover:bg-primary/90 disabled:opacity-60 cursor-pointer"
+              >
+                {filing ? <Loader2 className="size-3.5 animate-spin" /> : <AlertTriangle className="size-3.5" />} File report
+              </button>
+              {incidentMsg && <span className="text-[12px] text-success">{incidentMsg}</span>}
+              {incidentErr && <span className="text-[12px] text-destructive">{incidentErr}</span>}
+            </div>
+            {incidents.length > 0 && (
+              <div className="border-t border-border pt-3 space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">My reports</p>
+                {incidents.map((i) => (
+                  <div key={i.id} className="text-[13px]">
+                    <p className="text-foreground">
+                      <span className="font-semibold capitalize">{i.severity}</span>
+                      {i.pet_name ? ` · ${i.pet_name}` : ''}
+                      {i.appointment_number ? ` · ${i.appointment_number}` : ''}
+                      <span className="text-muted-foreground"> · {fmtWhen(i.created_at)}</span>
+                    </p>
+                    <p className="text-muted-foreground whitespace-pre-wrap">{i.description}</p>
+                    {i.action_taken && <p className="text-muted-foreground">Action taken: {i.action_taken}</p>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
