@@ -27,6 +27,7 @@ import { getEmailProviderSettings } from "@/lib/email/provider-settings";
 import { petBirthdayHtml, rebookingReminderHtml, unsignedDocReminderHtml, vaccineReminderHtml, winbackOfferHtml, type VaccineDueItem } from "@/lib/email/templates/reminders";
 import { appointmentReminderHtml } from "@/lib/email/templates/appointments";
 import { deliverInvoiceReminder, deliverReminderEmail, emptyTally, selectOverdueInvoices, tallyMessage } from "@/lib/quick-actions/reminderDelivery";
+import { BACKUP_UPSELL_MESSAGE, BackupNotEntitledError, runTenantBackup } from "@/lib/backups/engine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -1154,17 +1155,32 @@ export async function POST(req: NextRequest) {
       }
 
       case "run_backup": {
-        // HONEST BEHAVIOR: this app has no backup process. Nothing in the
-        // codebase (no edge function, no cron, no worker) ever reads
-        // platform_backups or completes a 'running' row — the old handler
-        // inserted a row stuck at status='running' forever and reported
-        // "Backup initiated". Database backups are handled by the Supabase
-        // platform itself. We record the request in the audit log and say
-        // plainly that no in-app backup was started; we do NOT insert a
-        // platform_backups row.
+        // REAL BACKUP: delegates to the per-tenant backup engine
+        // (src/lib/backups/engine.ts). Backups are a paid add-on — the
+        // engine enforces tenants.backup_addon_enabled, archives the
+        // tenant's operational tables as JSON to the private tenant-backups
+        // bucket, and records the run in platform_backups. Entitled tenants
+        // get a real backup with real size/counts; non-entitled tenants get
+        // the upsell refusal; a failed run surfaces the real error.
+        const tenant = resolveTenantId(req);
         const backupType = String(payload.backup_type || "full");
-        await auditAction({ action, domain: "crm", tableName: "platform_backups", recordId: null, afterData: { backupType, status: "not_started", reason: "platform_managed" }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: false, error: "Backups are handled automatically by the Supabase platform — this app does not run its own backups, so no backup was started.", backupType, status: "not_started" }, { status: 501 });
+        try {
+          const result = await runTenantBackup(tenant, { requestedBy: actorId, backupType, source: "quick_action" });
+          await auditAction({ action, domain: "crm", tableName: "platform_backups", recordId: result.id, afterData: { backupType, status: "completed", sizeBytes: result.sizeBytes, totalRows: result.totalRows, tableCount: result.tableCount, storagePath: result.storagePath }, actorUserId: actorId, ipAddress: ip });
+          const mb = (result.sizeBytes / (1024 * 1024)).toFixed(2);
+          return NextResponse.json({
+            ok: true,
+            backup: { id: result.id, status: result.status, sizeBytes: result.sizeBytes, totalRows: result.totalRows, tableCount: result.tableCount, storagePath: result.storagePath, completedAt: result.completedAt },
+            message: `Backup completed — ${result.tableCount} tables, ${result.totalRows.toLocaleString()} rows, ${mb} MB archived. Download it from Settings → Backups.`,
+          });
+        } catch (e: any) {
+          if (e instanceof BackupNotEntitledError) {
+            await auditAction({ action, domain: "crm", tableName: "platform_backups", recordId: null, afterData: { backupType, status: "refused_not_entitled" }, actorUserId: actorId, ipAddress: ip });
+            return NextResponse.json({ ok: false, upsell: true, error: BACKUP_UPSELL_MESSAGE, backupType, status: "not_entitled" }, { status: 403 });
+          }
+          await auditAction({ action, domain: "crm", tableName: "platform_backups", recordId: e?.backupId || null, afterData: { backupType, status: "failed", error: e?.message || "Backup failed" }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({ ok: false, error: e?.message || "Backup failed", backupType, status: "failed", backupId: e?.backupId || null }, { status: 500 });
+        }
       }
 
       case "view_quick_links": {
