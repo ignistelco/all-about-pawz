@@ -19,6 +19,9 @@ export type ModuleCode =
   // routes failed type-check; the call sites' intent is unambiguous.
   | "accounting"
   | "reports" | "staff_groomer_management" | "administration" | "policies" | "docs"
+  // "support" gates the Support Desk (ticket queue for every user type) —
+  // added by migration 20261024_support_module_code.sql.
+  | "support"
 
 /** Runtime list of every grantable module code — must stay in lockstep with
  * the ModuleCode union above AND the platform_module_permissions
@@ -29,7 +32,7 @@ export const MODULE_CODES: ModuleCode[] = [
   "communications", "customers", "deposits", "docs", "gift_cards_credits",
   "inventory", "invoices", "lms", "marketing", "orders", "payments",
   "policies", "products_services", "purchasing", "refunds_disputes",
-  "reports", "sellers", "shipping", "staff_groomer_management",
+  "reports", "sellers", "shipping", "staff_groomer_management", "support",
   "trust_safety",
 ]
 export type AccessLevel = "read" | "write" | "full"

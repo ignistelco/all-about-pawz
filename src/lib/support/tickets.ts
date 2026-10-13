@@ -1,0 +1,321 @@
+// ============================================================================
+// Support tickets — the spine of the support chain (Sunny, 2026-10-13).
+//
+// A ticket owns ONE conversation: the crm_messages rows that carry the
+// ticket's conversation_id. The customer Support page, the employee and
+// seller intake surfaces, and the admin Support Desk all write through the
+// helpers here so the model stays identical from every door:
+//
+//   - one open (open/pending) ticket per customer support thread — a new
+//     customer message reuses it; a message after resolve/close opens a
+//     fresh ticket with a fresh conversation;
+//   - non-customer requesters (employee / seller / vet / pharmacy /
+//     franchise) carry their identity + user type on the ticket itself;
+//     their messages are crm_messages rows with customer_id NULL and the
+//     ticket's conversation_id set, so no customer's thread ever sees them;
+//   - ticket_ref (SUP-<seq>) is the human identity staff quote back.
+//
+// Statuses: open → pending → resolved → closed (the CHECK on
+// public.support_tickets). Priorities: low / normal / high / urgent.
+// ============================================================================
+
+export type SupportRequesterType =
+  | "customer" | "employee" | "seller" | "vet" | "pharmacy" | "franchise" | "external"
+
+/** Ticket categories = the desk's departments. */
+export type SupportCategory = "general" | "billing" | "technical" | "seller_support" | "payments" | "dmca"
+export const SUPPORT_CATEGORIES: SupportCategory[] = [
+  "general", "billing", "technical", "seller_support", "payments", "dmca",
+]
+
+export type SupportTicketStatus = "open" | "pending" | "resolved" | "closed"
+export type SupportPriority = "low" | "normal" | "high" | "urgent"
+
+export interface SupportTicket {
+  id: string
+  tenantId: string
+  ticketRef: string
+  requesterType: SupportRequesterType
+  requesterCustomerId: string | null
+  requesterStaffId: string | null
+  requesterSellerId: string | null
+  requesterUserId: string | null
+  requesterName: string | null
+  requesterEmail: string | null
+  subject: string
+  category: SupportCategory
+  status: SupportTicketStatus
+  priority: SupportPriority
+  assignedStaffId: string | null
+  conversationId: string
+  metadata: Record<string, unknown>
+  firstPublicReplyAt: string | null
+  mergedIntoId: string | null
+  lastMessageAt: string | null
+  resolvedAt: string | null
+  closedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+const TICKET_COLS = `
+  id::text AS id, tenant_id::text AS tenant_id, ticket_ref, requester_type,
+  requester_customer_id::text AS requester_customer_id,
+  requester_staff_id::text AS requester_staff_id,
+  requester_seller_id::text AS requester_seller_id,
+  requester_user_id::text AS requester_user_id,
+  requester_name, requester_email, subject, category, status, priority,
+  assigned_staff_id::text AS assigned_staff_id,
+  conversation_id::text AS conversation_id, metadata,
+  first_public_reply_at::text AS first_public_reply_at,
+  merged_into_id::text AS merged_into_id,
+  last_message_at::text AS last_message_at,
+  resolved_at::text AS resolved_at, closed_at::text AS closed_at,
+  created_at::text AS created_at, updated_at::text AS updated_at`
+
+export function mapTicket(r: any): SupportTicket {
+  return {
+    id: r.id,
+    tenantId: r.tenant_id,
+    ticketRef: r.ticket_ref,
+    requesterType: r.requester_type,
+    requesterCustomerId: r.requester_customer_id ?? null,
+    requesterStaffId: r.requester_staff_id ?? null,
+    requesterSellerId: r.requester_seller_id ?? null,
+    requesterUserId: r.requester_user_id ?? null,
+    requesterName: r.requester_name ?? null,
+    requesterEmail: r.requester_email ?? null,
+    subject: r.subject,
+    category: r.category,
+    status: r.status,
+    priority: r.priority,
+    assignedStaffId: r.assigned_staff_id ?? null,
+    conversationId: r.conversation_id,
+    metadata: (r.metadata as Record<string, unknown>) ?? {},
+    firstPublicReplyAt: r.first_public_reply_at ?? null,
+    mergedIntoId: r.merged_into_id ?? null,
+    lastMessageAt: r.last_message_at ?? null,
+    resolvedAt: r.resolved_at ?? null,
+    closedAt: r.closed_at ?? null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  }
+}
+
+/** A ticket subject from a first message: its first line, trimmed. */
+export function subjectFromText(text: string, fallback = "Support conversation"): string {
+  const line = String(text || "").split("\n").map((s) => s.trim()).find(Boolean) || ""
+  if (!line) return fallback
+  return line.length > 80 ? `${line.slice(0, 77)}…` : line
+}
+
+export async function findOpenTicketForCustomer(
+  client: any, tenant: string, customerId: string,
+): Promise<SupportTicket | null> {
+  const r = await client.query(
+    `SELECT ${TICKET_COLS} FROM public.support_tickets
+      WHERE tenant_id = $1 AND requester_customer_id = $2::uuid
+        AND status IN ('open','pending')
+      ORDER BY created_at ASC LIMIT 1`,
+    [tenant, customerId],
+  )
+  return r.rows[0] ? mapTicket(r.rows[0]) : null
+}
+
+export async function getTicketById(
+  client: any, tenant: string, ticketId: string,
+): Promise<SupportTicket | null> {
+  const r = await client.query(
+    `SELECT ${TICKET_COLS} FROM public.support_tickets
+      WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
+    [tenant, ticketId],
+  )
+  return r.rows[0] ? mapTicket(r.rows[0]) : null
+}
+
+export interface CreateTicketInput {
+  requesterType: SupportRequesterType
+  requesterCustomerId?: string | null
+  requesterStaffId?: string | null
+  requesterSellerId?: string | null
+  requesterUserId?: string | null
+  requesterName?: string | null
+  requesterEmail?: string | null
+  subject: string
+  category?: SupportCategory
+  priority?: SupportPriority
+  /** Conversation channel for the crm_conversations row (chat default). */
+  channel?: string
+  metadata?: Record<string, unknown>
+}
+
+export async function createTicket(
+  client: any, tenant: string, input: CreateTicketInput,
+): Promise<SupportTicket> {
+  // The conversation is a REAL crm_conversations row: crm_messages has a
+  // composite FK (tenant_id, conversation_id) → crm_conversations, so
+  // the thread must exist before any message can attach to it. The
+  // ticket owns the conversation 1:1 for its whole life.
+  const conv = await client.query(
+    `INSERT INTO public.crm_conversations
+       (id, tenant_id, customer_id, channel, status, subject, last_message_at, created_at, updated_at)
+     VALUES (gen_random_uuid(), $1, $2::uuid, $3, 'open', $4, now(), now(), now())
+     RETURNING id::text AS id`,
+    [tenant, input.requesterCustomerId ?? null, input.channel ?? "chat", input.subject],
+  )
+  const conversationId = conv.rows[0].id
+  const r = await client.query(
+    `INSERT INTO public.support_tickets
+       (id, tenant_id, requester_type, requester_customer_id, requester_staff_id,
+        requester_seller_id, requester_user_id, requester_name, requester_email,
+        subject, category, priority, conversation_id, metadata, last_message_at, created_at, updated_at)
+     VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
+             $7, $8, $9, $10, $11, $12::uuid, $13::jsonb, now(), now(), now())
+     RETURNING ${TICKET_COLS}`,
+    [
+      tenant, input.requesterType,
+      input.requesterCustomerId ?? null, input.requesterStaffId ?? null,
+      input.requesterSellerId ?? null, input.requesterUserId ?? null,
+      input.requesterName ?? null, input.requesterEmail ?? null,
+      input.subject, input.category ?? "general", input.priority ?? "normal",
+      conversationId, JSON.stringify(input.metadata ?? {}),
+    ],
+  )
+  const ticket = mapTicket(r.rows[0])
+  await logTicketEvent(client, tenant, ticket.id, {
+    type: "created",
+    actorLabel: input.requesterName || input.requesterEmail || input.requesterType,
+    detail: { requesterType: input.requesterType, category: ticket.category },
+  }).catch(() => {})
+  return ticket
+}
+
+/** The customer's current support ticket, created on first contact. */
+export async function getOrCreateCustomerTicket(
+  client: any, tenant: string,
+  customer: { id: string; name: string | null; email: string | null },
+  subjectHint: string,
+): Promise<{ ticket: SupportTicket; created: boolean }> {
+  const existing = await findOpenTicketForCustomer(client, tenant, customer.id)
+  if (existing) return { ticket: existing, created: false }
+  const ticket = await createTicket(client, tenant, {
+    requesterType: "customer",
+    requesterCustomerId: customer.id,
+    requesterName: customer.name,
+    requesterEmail: customer.email,
+    subject: subjectFromText(subjectHint),
+  })
+  return { ticket, created: true }
+}
+
+export interface AppendMessageInput {
+  customerId?: string | null
+  channel: string
+  direction: "inbound" | "outbound"
+  status: string
+  fromAddress?: string | null
+  toAddress?: string | null
+  subject?: string | null
+  body: string
+  createdBy?: string | null
+  metadata?: Record<string, unknown>
+}
+
+/** Write one conversation row onto the ticket and stamp the ticket. */
+export async function appendTicketMessage(
+  client: any, tenant: string, ticket: SupportTicket, input: AppendMessageInput,
+): Promise<{ id: string; at: string }> {
+  const ins = await client.query(
+    `INSERT INTO public.crm_messages
+       (id, tenant_id, conversation_id, customer_id, channel, direction, status,
+        from_address, to_address, subject, body, metadata, created_by, sent_at, created_at)
+     VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, $6,
+             $7, $8, $9, $10, $11::jsonb, $12::uuid, now(), now())
+     RETURNING id::text AS id, created_at::text AS at`,
+    [
+      tenant, ticket.conversationId, input.customerId ?? null, input.channel,
+      input.direction, input.status, input.fromAddress ?? null,
+      input.toAddress ?? null, input.subject ?? ticket.subject, input.body,
+      JSON.stringify(input.metadata ?? {}), input.createdBy ?? null,
+    ],
+  )
+  await client.query(
+    `UPDATE public.support_tickets
+        SET last_message_at = now(), updated_at = now(),
+            last_requester_reply_at = CASE WHEN $2 = 'inbound' THEN now() ELSE last_requester_reply_at END
+      WHERE id = $1::uuid`,
+    [ticket.id, input.direction],
+  )
+  // Keep the designed conversation row's activity stamp truthful too.
+  await client.query(
+    `UPDATE public.crm_conversations SET last_message_at = now(), updated_at = now() WHERE id = $1::uuid`,
+    [ticket.conversationId],
+  ).catch(() => {})
+  return { id: ins.rows[0].id, at: ins.rows[0].at }
+}
+
+/** Append-only ticket audit trail — every lifecycle event, dated. */
+export async function logTicketEvent(
+  client: any,
+  tenant: string,
+  ticketId: string,
+  e: { type: string; actorStaffId?: string | null; actorLabel?: string | null; detail?: Record<string, unknown> },
+) {
+  await client.query(
+    `INSERT INTO public.support_ticket_events
+       (tenant_id, ticket_id, actor_staff_id, actor_label, event_type, detail)
+     VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6::jsonb)`,
+    [tenant, ticketId, e.actorStaffId ?? null, e.actorLabel ?? null, e.type, JSON.stringify(e.detail ?? {})],
+  )
+}
+
+export async function listTicketEvents(client: any, ticketId: string) {
+  const r = await client.query(
+    `SELECT id::text AS id, event_type, actor_label, detail, created_at::text AS at
+       FROM public.support_ticket_events
+      WHERE ticket_id = $1::uuid
+      ORDER BY created_at ASC
+      LIMIT 500`,
+    [ticketId],
+  )
+  return r.rows.map((e: any) => ({
+    id: e.id, type: e.event_type, actorLabel: e.actor_label ?? null,
+    detail: e.detail ?? {}, at: e.at,
+  }))
+}
+
+/**
+ * The conversation on a ticket, oldest first.
+ *
+ * Internal notes (staff-only, conventional ticketing pattern) are
+ * crm_messages rows with metadata.internal_note = true and customer_id
+ * NULL. Requester-facing reads must exclude them — pass includeInternal
+ * only from the staff desk. (The customer thread reads by customer_id,
+ * so NULL-customer internal notes can never surface there either.)
+ */
+export async function listTicketMessages(
+  client: any, ticket: SupportTicket, opts: { includeInternal?: boolean } = {},
+) {
+  const r = await client.query(
+    `SELECT id::text AS id, direction, channel, status, body, subject,
+            from_address, metadata, COALESCE(sent_at, created_at)::text AS at
+       FROM public.crm_messages
+      WHERE conversation_id = $1::uuid
+        AND ($2::boolean OR NOT (metadata @> '{"internal_note":true}'::jsonb))
+      ORDER BY COALESCE(sent_at, created_at) ASC, created_at ASC
+      LIMIT 500`,
+    [ticket.conversationId, !!opts.includeInternal],
+  )
+  return r.rows.map((m: any) => ({
+    id: m.id,
+    from: m.direction === "inbound" ? "requester" : "support",
+    direction: m.direction,
+    channel: m.channel,
+    status: m.status,
+    text: m.body || m.subject || "",
+    subject: m.subject ?? null,
+    fromAddress: m.from_address ?? null,
+    internal: (m.metadata as any)?.internal_note === true,
+    at: m.at,
+  }))
+}
