@@ -3,6 +3,7 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -54,9 +55,14 @@ export async function PATCH(req: NextRequest) {
   }
   const tenant = resolveTenantId(req);
   const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const ipAddress = requestIp(req);
 
   try {
     const out = await withPg(async (c) => {
+      const { rows: before } = await c.query(
+        `SELECT seller_id, status FROM public.seller_appeals WHERE id = $1::uuid AND tenant_id = $2`,
+        [id, tenant]
+      );
       // Stamp the decision columns the table carries (decision / decided_by /
       // decided_at) — previously a decision left no record of who decided or
       // when. Reopening (status back to pending) clears the stamp.
@@ -72,12 +78,27 @@ export async function PATCH(req: NextRequest) {
               RETURNING id, status, violation_id, decision, decided_at`,
         status === "pending" ? [status, id, tenant] : [status, id, tenant, actorId]
       );
+      if (rows[0]) {
+        await writeSellerAudit(c, {
+          tenantId: tenant, sellerId: before[0]?.seller_id ?? null, actorId, ipAddress,
+          action: status === "pending" ? "appeal.reopened" : "appeal.decided",
+          entityType: "seller_appeal", entityId: id,
+          beforeState: { status: before[0]?.status ?? null },
+          afterState: { status, decision: status === "pending" ? null : status },
+        });
+      }
       // If approved, also resolve the underlying violation
       if (rows[0] && status === "approved" && rows[0].violation_id) {
         await c.query(
           `UPDATE public.seller_violations SET status = 'dismissed' WHERE id = $1::uuid AND tenant_id = $2`,
           [rows[0].violation_id, tenant]
         );
+        await writeSellerAudit(c, {
+          tenantId: tenant, sellerId: before[0]?.seller_id ?? null, actorId, ipAddress,
+          action: "violation.status_changed", entityType: "seller_violation",
+          entityId: rows[0].violation_id,
+          afterState: { status: "dismissed", via: "appeal_approved" },
+        });
       }
       return { updated: rows.length > 0, appeal: rows[0] || null };
     });

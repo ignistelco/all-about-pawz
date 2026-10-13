@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
+import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -54,13 +56,27 @@ export async function PATCH(req: NextRequest) {
   const status = String(body.status || "");
   if (!id || !status) return NextResponse.json({ error: "id and status required" }, { status: 400 });
   const tenant = resolveTenantId(req);
+  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const ipAddress = requestIp(req);
 
   try {
     const out = await withPg(async (c) => {
+      const { rows: before } = await c.query(
+        `SELECT seller_id, status FROM public.seller_violations WHERE id = $1::uuid AND tenant_id = $2`,
+        [id, tenant]
+      );
       const { rows } = await c.query(
         `UPDATE public.seller_violations SET status = $1 WHERE id = $2::uuid AND tenant_id = $3 RETURNING id, status`,
         [status, id, tenant]
       );
+      if (rows[0]) {
+        await writeSellerAudit(c, {
+          tenantId: tenant, sellerId: before[0]?.seller_id ?? null, actorId, ipAddress,
+          action: "violation.status_changed", entityType: "seller_violation", entityId: id,
+          beforeState: { status: before[0]?.status ?? null },
+          afterState: { status },
+        });
+      }
       return { updated: rows.length > 0, violation: rows[0] || null };
     });
     return NextResponse.json(out);
