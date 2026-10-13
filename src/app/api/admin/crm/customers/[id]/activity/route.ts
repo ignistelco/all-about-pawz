@@ -143,7 +143,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       const audit = await c.query(
         `SELECT id::text AS id, action, after_data, occurred_at
            FROM public.crm_audit_log
-          WHERE tenant_id = $1 AND entity_type = 'crm_customer' AND entity_id = $2::uuid
+          WHERE tenant_id = $1 AND entity_type = 'crm_customers' AND entity_id = $2::uuid
           ORDER BY occurred_at DESC
           LIMIT 200`,
         [tenant, crmId],
