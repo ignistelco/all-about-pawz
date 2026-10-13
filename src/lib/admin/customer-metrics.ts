@@ -394,3 +394,42 @@ export async function getCustomerIntelligence(customerId: string): Promise<Custo
   ]);
   return { metrics, behavioral, operational, marketing, serviceProfile };
 }
+
+// ---------------------------------------------------------------------------
+// 1.6 Individual metric functions (thin wrappers over getCustomerMetrics)
+// ---------------------------------------------------------------------------
+
+/** SUM from acct_ar_receipts WHERE customer_id */
+export async function getLifetimeValue(customerId: string): Promise<number> {
+  return (await getCustomerMetrics(customerId)).lifetimeValue;
+}
+
+/** COUNT from crm_appointments WHERE customer_id AND status='completed' */
+export async function getTotalVisits(customerId: string): Promise<number> {
+  return (await getCustomerMetrics(customerId)).totalVisits;
+}
+
+/** LTV / visits */
+export async function getAverageTicket(customerId: string): Promise<number> {
+  return (await getCustomerMetrics(customerId)).averageTicket;
+}
+
+/** COUNT status='no_show' / COUNT all */
+export async function getNoShowRate(customerId: string): Promise<number> {
+  return (await getCustomerMetrics(customerId)).noShowRate;
+}
+
+/** COUNT status='cancelled' / COUNT all */
+export async function getCancellationRate(customerId: string): Promise<number> {
+  return (await getCustomerMetrics(customerId)).cancellationRate;
+}
+
+/** completed appointments followed by another completed appointment / total completed */
+export async function getRebookRate(customerId: string): Promise<number> {
+  return (await getCustomerMetrics(customerId)).rebookRate;
+}
+
+/** SUM balance_due from acct_ar_invoices WHERE status NOT IN ('paid','void','cancelled') */
+export async function getOutstandingBalance(customerId: string): Promise<number> {
+  return (await getCustomerMetrics(customerId)).outstandingBalance;
+}

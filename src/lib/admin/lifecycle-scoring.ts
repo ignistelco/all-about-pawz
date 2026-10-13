@@ -129,12 +129,12 @@ export async function scoreLifecycle(
   }
 
   // --- Suggested stage (1.8) ---
-  const suggestedStage = suggestStage(m, health, daysSinceLastVisit, expectedCycleDays);
+  const suggestedStage = suggestStageFromMetrics(m, health, daysSinceLastVisit, expectedCycleDays);
 
   return { health, reasons, suggestedStage, daysSinceLastVisit, expectedCycleDays };
 }
 
-function suggestStage(
+function suggestStageFromMetrics(
   m: CustomerMetrics,
   health: LifecycleHealth,
   daysSinceLastVisit: number | null,
@@ -177,4 +177,31 @@ export async function scoreLifecycleBatch(
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// 1.7 scoreCustomer — spec-named wrapper
+// Returns 'healthy'|'needs_attention'|'at_risk' + reasons[]
+// Rules: no visit in 60d → needs_attention; no visit in 120d → at_risk;
+//        2+ no-shows → at_risk; balance > 100 → needs_attention
+// ---------------------------------------------------------------------------
+
+export interface CustomerScore {
+  health: LifecycleHealth;
+  reasons: string[];
+}
+
+export async function scoreCustomer(customerId: string): Promise<CustomerScore> {
+  const s = await scoreLifecycle(customerId);
+  return { health: s.health, reasons: s.reasons };
+}
+
+// ---------------------------------------------------------------------------
+// 1.8 suggestStage(customerId) — spec-named exported version
+// Maps score → new_lead/new_customer/active/vip/returning/lapsed/at_risk/lost
+// ---------------------------------------------------------------------------
+
+export async function suggestStage(customerId: string): Promise<string | null> {
+  const s = await scoreLifecycle(customerId);
+  return s.suggestedStage;
 }
