@@ -1,21 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { 
-  FileText, 
-  DollarSign, 
-  ShieldCheck, 
-  AlertTriangle, 
-  Clock, 
-  Search, 
-  ArrowRight, 
-  RefreshCw, 
-  Download, 
-  Printer, 
+import {
+  ShieldCheck,
   Lock,
   ExternalLink,
-  HelpCircle,
-  Copy
+  Copy,
 } from 'lucide-react';
 
 interface ScreenProps {
@@ -26,32 +16,71 @@ interface ScreenProps {
   saveSettingsToDb?: (updates: any) => Promise<void>;
 }
 
+// This screen is a STATUS surface, not a key editor. Connection state
+// comes from GET /api/admin/stripe-connections/status (the tenant's
+// tenant_stripe_accounts row, refreshed live from Stripe when the API
+// is reachable). API keys are environment-managed: the secret key lives
+// only in the production environment and is never displayed, edited, or
+// stored in the settings table from here. Onboarding and connection
+// management live on /admin/stripe-connections.
+
+type StripeStatus = {
+  connected: boolean;
+  synced?: boolean;
+  stripe_account_id?: string;
+  charges_enabled?: boolean;
+  payouts_enabled?: boolean;
+  onboarding_complete?: boolean;
+  updated_at?: string;
+};
+
+const WEBHOOK_URL = 'https://aapawz.com/api/stripe/webhook';
+
+// The event types src/app/api/stripe/webhook actually handles.
+const HANDLED_EVENTS = [
+  'checkout.session.completed',
+  'payment_intent.succeeded',
+  'charge.refunded',
+  'invoice.paid',
+  'invoice.upcoming',
+  'customer.subscription.updated',
+  'customer.subscription.deleted',
+  'customer.updated',
+  'account.updated',
+];
+
+const flag = (v?: boolean) => (v === undefined ? '—' : v ? 'YES' : 'NO');
+
 export const StripeIntegrationScreen: React.FC<ScreenProps> = ({
   onNavigateScreen,
-  selectedLocation,
-  onSelectLocation,
-  systemSettings,
-  saveSettingsToDb,
 }) => {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [stripeMode, setStripeMode] = useState<'live' | 'test'>('live');
-  const [publicKey, setPublicKey] = useState('pk_live_••••••••••••••••••••');
-  const [webhookSecret, setWebhookSecret] = useState('whsec_••••••••••••••••••');
+  const [status, setStatus] = useState<StripeStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
-  /* eslint-disable react-hooks/set-state-in-effect */
   React.useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (systemSettings) {
-      if (systemSettings.payment_processing_mode) setStripeMode(systemSettings.payment_processing_mode as 'live' | 'test');
-      if (systemSettings.stripe_public_key) setPublicKey(systemSettings.stripe_public_key);
-    }
-  }, [systemSettings]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await fetch('/api/admin/stripe-connections/status');
+        const j = await r.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!r.ok) { setStatusError(j.error || `Status check failed (${r.status})`); return; }
+        setStatus(j as StripeStatus);
+      } catch {
+        if (!cancelled) setStatusError('Status check could not reach the server');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3500);
   };
+
+  const connected = status?.connected === true;
+  const statusWord = statusError ? 'STATUS UNAVAILABLE' : status === null ? 'CHECKING…' : connected ? 'CONNECTED' : 'NOT CONNECTED';
 
   return (
     <div className="w-full bg-card text-foreground font-sans antialiased text-[13px]">
@@ -64,19 +93,16 @@ export const StripeIntegrationScreen: React.FC<ScreenProps> = ({
         </div>
       )}
 
-      {/* SECURITY CLEARANCE BAR */}
+      {/* STATUS BAR */}
       <div className="w-full bg-primary text-primary-foreground px-4 py-2 flex flex-wrap items-center justify-between border-b border-border text-[10px] tabular-nums tracking-wider uppercase">
         <div className="flex items-center gap-2">
-          <span className="inline-block w-2 h-2 bg-destructive"></span>
-          <span className="text-destructive font-semibold tracking-tight">RESTRICTED MERCHANT CONNECT</span>
+          <span className={`inline-block w-2 h-2 ${connected ? 'bg-success' : 'bg-destructive'}`}></span>
+          <span className="font-semibold tracking-tight">MERCHANT CONNECT</span>
           <span className="text-muted-foreground">{"//"}</span>
-          <span className="text-white">AUTH_SCOPE: SUPER_ADMIN_LEVEL_0</span>
-          <span className="text-muted-foreground">{"//"}</span>
-          <span className="text-muted-foreground/50">NODE: TX-PROD-STRIPE-01</span>
+          <span className="text-white">STATUS READ FROM STRIPE</span>
         </div>
         <div className="flex items-center gap-4 text-[10px] tabular-nums text-muted-foreground/70">
-          <span>STRIPE VERSION: 2023-10-16</span>
-          <span>GATEWAY: CONNECTED</span>
+          <span>CONNECTION: {statusWord}</span>
         </div>
       </div>
 
@@ -95,29 +121,21 @@ export const StripeIntegrationScreen: React.FC<ScreenProps> = ({
             <span className="tabular-nums text-[11px] text-muted-foreground">{"// MERCHANT ACCOUNT DIRECTORY"}</span>
           </div>
         </div>
-        
-        {/* ACTION BUTTONS */}
+
+        {/* ACTION BUTTONS — both do exactly what they say */}
         <div className="flex flex-wrap items-center gap-2">
-          <button 
-            onClick={() => showToast('RE-VALIDATED WEBHOOK ENVELOPE SECRETS')}
+          <button
+            onClick={() => { navigator.clipboard.writeText(WEBHOOK_URL); showToast('COPIED WEBHOOK ENDPOINT'); }}
             className="h-8 px-3 bg-card border border-border text-foreground tabular-nums text-[10px] uppercase hover:bg-muted/40 transition-none flex items-center gap-1.5 cursor-pointer"
           >
-            TEST WEBHOOK ENVELOPES
+            COPY WEBHOOK URL
           </button>
-           <button 
-            onClick={async () => {
-              if (saveSettingsToDb) {
-                await saveSettingsToDb({
-                  payment_processing_mode: stripeMode,
-                  stripe_public_key: publicKey,
-                });
-              }
-              showToast('STRIPE GATEWAY SETTINGS SAVED & SUPABASE DB UPDATED');
-            }}
+          <a
+            href="/admin/stripe-connections"
             className="h-8 px-3 bg-primary text-primary-foreground border border-border tabular-nums text-[10px] uppercase hover:bg-muted transition-none flex items-center gap-1.5 cursor-pointer"
           >
-            SAVE CHANGES
-          </button>
+            MANAGE CONNECTION
+          </a>
         </div>
       </div>
 
@@ -155,61 +173,98 @@ export const StripeIntegrationScreen: React.FC<ScreenProps> = ({
 
       {/* TWO-COLUMN STRIPE GATEWAY CONFIG GRID */}
       <div className="p-6 grid grid-cols-1 xl:grid-cols-12 gap-6">
-        
-        {/* COLUMN 1-7: MERCHANT KEYS & ENVIRONMENT (7 COLS) */}
+
+        {/* COLUMN 1-7: CONNECTION STATUS, KEYS, WEBHOOK */}
         <div className="xl:col-span-7 space-y-6">
           <div className="border-2 border-border p-5 bg-card shadow-card-md">
             <div className="flex items-center justify-between border-b border-border pb-3 mb-4 tabular-nums">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-black"></span>
-                <h3 className="font-semibold text-sm uppercase text-foreground">SECTION A: API CREDENTIALS &amp; ENVIRONMENT MODULATION</h3>
+                <h3 className="font-semibold text-sm uppercase text-foreground">SECTION A: CONNECTION STATUS</h3>
               </div>
-              <div className="flex border border-border overflow-hidden tabular-nums text-[10px]">
-                <button 
-                  onClick={() => { setStripeMode('live'); showToast('GATEWAY ROUTED TO PRODUCTION'); }}
-                  className={`px-2.5 py-0.5 font-semibold uppercase transition-colors cursor-pointer ${stripeMode === 'live' ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground'}`}
+              <span className={`text-[10px] tabular-nums px-1.5 py-0.5 font-semibold uppercase ${connected ? 'bg-primary text-primary-foreground' : 'border border-border'}`}>{statusWord}</span>
+            </div>
+
+            {statusError ? (
+              <p className="tabular-nums text-[13px] text-destructive">Stripe status could not be read: {statusError}. Connection state is unknown — not assumed.</p>
+            ) : status === null ? (
+              <p className="tabular-nums text-[13px] text-muted-foreground">Reading connection status…</p>
+            ) : !connected ? (
+              <div className="space-y-3 tabular-nums text-[13px]">
+                <p className="text-muted-foreground">
+                  No Stripe Connect account is linked for this tenant yet, so card payments, payouts, and
+                  payroll disbursement stay off until onboarding completes.
+                </p>
+                <a
+                  href="/admin/stripe-connections"
+                  className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground px-3 py-2 text-[11px] uppercase font-semibold hover:bg-muted"
                 >
-                  LIVE
-                </button>
-                <button 
-                  onClick={() => { setStripeMode('test'); showToast('GATEWAY ROUTED TO SANDBOX'); }}
-                  className={`px-2.5 py-0.5 font-semibold uppercase transition-colors cursor-pointer ${stripeMode === 'test' ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground'}`}
-                >
-                  TEST
-                </button>
+                  <span>START STRIPE ONBOARDING</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
               </div>
+            ) : (
+              <div className="space-y-2 tabular-nums text-[13px]">
+                <div className="flex justify-between border-b border-border pb-1.5">
+                  <span className="text-muted-foreground text-[10px] uppercase font-semibold">STRIPE ACCOUNT ID</span>
+                  <span className="font-semibold">{status.stripe_account_id || '—'}</span>
+                </div>
+                <div className="flex justify-between border-b border-border pb-1.5">
+                  <span className="text-muted-foreground text-[10px] uppercase font-semibold">CHARGES ENABLED</span>
+                  <span className="font-semibold">{flag(status.charges_enabled)}</span>
+                </div>
+                <div className="flex justify-between border-b border-border pb-1.5">
+                  <span className="text-muted-foreground text-[10px] uppercase font-semibold">PAYOUTS ENABLED</span>
+                  <span className="font-semibold">{flag(status.payouts_enabled)}</span>
+                </div>
+                <div className="flex justify-between border-b border-border pb-1.5">
+                  <span className="text-muted-foreground text-[10px] uppercase font-semibold">ONBOARDING COMPLETE</span>
+                  <span className="font-semibold">{flag(status.onboarding_complete)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground text-[10px] uppercase font-semibold">STATUS SOURCE</span>
+                  <span className="font-semibold">
+                    {status.synced ? 'LIVE FROM STRIPE' : 'LAST SYNCED RECORD'}
+                    {status.updated_at ? ` · ${new Date(status.updated_at).toLocaleString()}` : ''}
+                  </span>
+                </div>
+                <p className="text-[10px] text-muted-foreground pt-1">
+                  Bank and payout-account details live in Stripe and are never stored in this app — change them from the connection page or the Stripe Dashboard.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="border-2 border-border p-5 bg-card shadow-card-md">
+            <div className="flex items-center justify-between border-b border-border pb-3 mb-4 tabular-nums">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 bg-black"></span>
+                <h3 className="font-semibold text-sm uppercase text-foreground">SECTION B: API KEYS — ENVIRONMENT MANAGED</h3>
+              </div>
+              <Lock className="w-4 h-4 text-foreground" />
             </div>
 
             <div className="space-y-4 tabular-nums text-[13px]">
               <div className="space-y-1.5">
                 <label className="block text-[10px] text-muted-foreground uppercase font-semibold">STRIPE PUBLISHABLE KEY</label>
-                <div className="flex items-center">
-                  <input 
-                    type="text" 
-                    value={publicKey} 
-                    onChange={(e) => setPublicKey(e.target.value)}
-                    className="flex-1 border-2 border-border p-2 bg-muted/30 tabular-nums text-foreground font-semibold focus:outline-none focus:bg-card" 
-                  />
-                  <button onClick={() => { navigator.clipboard.writeText(publicKey); showToast('COPIED PUBLISHABLE KEY'); }} className="border-2  border-border p-2 bg-muted/40 hover:bg-muted cursor-pointer">
-                    <Copy className="w-4 h-4 text-foreground" />
-                  </button>
-                </div>
+                <p className="text-muted-foreground">
+                  Served to the browser from the environment (<code className="bg-muted/40 px-1 font-semibold text-foreground">NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY</code>).
+                  It is not stored in the settings database and is not edited here.
+                </p>
               </div>
-
               <div className="space-y-1.5">
                 <label className="block text-[10px] text-muted-foreground uppercase font-semibold">STRIPE SECRET API KEY</label>
-                <div className="flex items-center">
-                  <input 
-                    type="password" 
-                    value="••••••••••••••••••••••••••••••••••••••••••••••••" 
-                    className="flex-1 border-2 border-border p-2 bg-muted/30 tabular-nums text-foreground font-semibold focus:outline-none" 
-                    readOnly
-                  />
-                  <button onClick={() => showToast('SECRET KEY CAN ONLY BE MUTATED SERVER-SIDE IN .ENV VAULT')} className="border-2  border-border p-2 bg-muted/40 hover:bg-muted cursor-pointer">
-                    <Lock className="w-4 h-4 text-foreground" />
-                  </button>
-                </div>
-                <span className="text-[10px] text-muted-foreground block">Stripe secret keys are restricted to server-side environments. To modify, populate <code className="bg-muted/40 px-1 font-semibold text-foreground">STRIPE_SECRET_KEY</code> in the environment console.</span>
+                <p className="text-muted-foreground">
+                  Server-side only (<code className="bg-muted/40 px-1 font-semibold text-foreground">STRIPE_SECRET_KEY</code> in the production
+                  environment). It is never displayed in this panel and never exercised from development machines.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-[10px] text-muted-foreground uppercase font-semibold">LIVE / TEST MODE</label>
+                <p className="text-muted-foreground">
+                  Determined by which keys the production environment holds — there is no in-app switch,
+                  because a settings toggle cannot reroute real charges.
+                </p>
               </div>
             </div>
           </div>
@@ -218,7 +273,7 @@ export const StripeIntegrationScreen: React.FC<ScreenProps> = ({
             <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-black"></span>
-                <h3 className="font-semibold text-sm uppercase tabular-nums tracking-wider">SECTION B: REALTIME EVENT WEBHOOK HANDLERS</h3>
+                <h3 className="font-semibold text-sm uppercase tabular-nums tracking-wider">SECTION C: REALTIME EVENT WEBHOOK HANDLERS</h3>
               </div>
               <span className="text-[10px] tabular-nums text-muted-foreground uppercase">ACTIVE CONFIG</span>
             </div>
@@ -227,13 +282,13 @@ export const StripeIntegrationScreen: React.FC<ScreenProps> = ({
               <div className="space-y-1.5">
                 <label className="block text-[10px] text-muted-foreground uppercase font-semibold">WEBHOOK LISTENER ENDPOINT</label>
                 <div className="flex items-center">
-                  <input 
-                    type="text" 
-                    value="https://api.pawzbookings.com/api/v1/webhooks/stripe" 
-                    className="flex-1 border border-border p-2 bg-muted/40 tabular-nums text-muted-foreground font-semibold focus:outline-none" 
-                    readOnly 
+                  <input
+                    type="text"
+                    value={WEBHOOK_URL}
+                    className="flex-1 border border-border p-2 bg-muted/40 tabular-nums text-muted-foreground font-semibold focus:outline-none"
+                    readOnly
                   />
-                  <button onClick={() => { navigator.clipboard.writeText("https://api.pawzbookings.com/api/v1/webhooks/stripe"); showToast('COPIED WEBHOOK ENDPOINT'); }} className="border  border-border p-2 bg-muted/40 hover:bg-muted cursor-pointer">
+                  <button onClick={() => { navigator.clipboard.writeText(WEBHOOK_URL); showToast('COPIED WEBHOOK ENDPOINT'); }} className="border border-border p-2 bg-muted/40 hover:bg-muted cursor-pointer">
                     <Copy className="w-4 h-4 text-foreground" />
                   </button>
                 </div>
@@ -241,65 +296,62 @@ export const StripeIntegrationScreen: React.FC<ScreenProps> = ({
 
               <div className="space-y-1.5">
                 <label className="block text-[10px] text-muted-foreground uppercase font-semibold">WEBHOOK SIGNING SECRET (WHSEC)</label>
-                <div className="flex items-center">
-                  <input 
-                    type="text" 
-                    value={webhookSecret} 
-                    onChange={(e) => setWebhookSecret(e.target.value)}
-                    className="flex-1 border-2 border-border p-2 bg-muted/30 tabular-nums text-foreground font-semibold focus:outline-none focus:bg-card" 
-                  />
-                  <button onClick={() => { navigator.clipboard.writeText(webhookSecret); showToast('COPIED WEBHOOK SIGNING SECRET'); }} className="border-2  border-border p-2 bg-muted/40 hover:bg-muted cursor-pointer">
-                    <Copy className="w-4 h-4 text-foreground" />
-                  </button>
-                </div>
-                <span className="text-[10px] text-muted-foreground block">Required to verify that inbound events originate exclusively from Stripe.com. Mutates <code className="bg-muted/40 px-1 font-semibold text-foreground">STRIPE_SIGNING_SECRET</code>.</span>
+                <p className="text-muted-foreground text-[13px]">
+                  Verified server-side from the environment (<code className="bg-muted/40 px-1 font-semibold text-foreground">STRIPE_WEBHOOK_SECRET</code>).
+                  The value is never shown here.
+                </p>
               </div>
 
               <div className="border border-border p-3 bg-muted/30 space-y-1.5">
                 <span className="text-[10px] text-muted-foreground uppercase font-semibold block">LISTENED EVENTS STATUS</span>
-                <div className="flex justify-between items-center text-[13px] tabular-nums">
-                  <span>↳ <code className="bg-muted/40 px-1 font-semibold text-foreground">payment_intent.succeeded</code>:</span>
-                  <span className="bg-primary text-primary-foreground text-[9px] px-1.5 py-0.2 font-semibold uppercase">HANDLED</span>
-                </div>
-                <div className="flex justify-between items-center text-[13px] tabular-nums">
-                  <span>↳ <code className="bg-muted/40 px-1 font-semibold text-foreground">charge.refunded</code>:</span>
-                  <span className="bg-primary text-primary-foreground text-[9px] px-1.5 py-0.2 font-semibold uppercase">HANDLED</span>
-                </div>
+                {HANDLED_EVENTS.map((evt) => (
+                  <div key={evt} className="flex justify-between items-center text-[13px] tabular-nums">
+                    <span>↳ <code className="bg-muted/40 px-1 font-semibold text-foreground">{evt}</code>:</span>
+                    <span className="bg-primary text-primary-foreground text-[9px] px-1.5 py-0.2 font-semibold uppercase">HANDLED</span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
         </div>
 
-        {/* COLUMN 8-12: STRIPE CONNECT CONNECTIVITY CARD */}
+        {/* COLUMN 8-12: CONNECT CARD + SECURITY NOTE */}
         <div className="xl:col-span-5 space-y-6">
           <div className="border-2 border-border p-4 bg-card shadow-card-md">
             <div className="flex items-center justify-between border-b border-border pb-2 mb-3">
-              <h4 className="font-semibold text-[13px] uppercase tabular-nums tracking-wider">STRIPE CONNECTED MERCHANT DIRECTORY</h4>
-              <span className="text-[10px] tabular-nums text-muted-foreground">LIVE MERCHANT</span>
+              <h4 className="font-semibold text-[13px] uppercase tabular-nums tracking-wider">STRIPE CONNECT</h4>
+              <span className="text-[10px] tabular-nums text-muted-foreground">{statusWord}</span>
             </div>
 
             <div className="space-y-3 tabular-nums text-[13px]">
               <div className="border border-border p-3 bg-muted/30 space-y-1">
-                <span className="text-[9px] text-muted-foreground uppercase block font-semibold">MERCHANT ACCOUNT DESIGNATION</span>
-                <div className="font-semibold text-sm text-foreground">All About Pawz Holdings LLC</div>
-                <span className="text-[10px] text-muted-foreground block">Stripe ID: acct_1Mv8X3LkdG3D0X7J</span>
-              </div>
-
-              <div className="border border-border p-3 bg-muted/30 space-y-1">
-                <span className="text-[9px] text-muted-foreground uppercase block font-semibold">DIRECT DEPOSIT BANK ROUTING</span>
-                <div className="font-semibold text-sm text-foreground">CHASE COMMERCIAL ******9812</div>
-                <span className="text-[10px] text-muted-foreground block">ACH Transfer Interval: Daily Rolling (02:00 UTC)</span>
+                <span className="text-[9px] text-muted-foreground uppercase block font-semibold">CONNECTED ACCOUNT</span>
+                <div className="font-semibold text-sm text-foreground">
+                  {connected ? (status?.stripe_account_id || 'Linked') : 'No account linked'}
+                </div>
+                <span className="text-[10px] text-muted-foreground block">
+                  {connected
+                    ? `Charges ${flag(status?.charges_enabled)} · Payouts ${flag(status?.payouts_enabled)} · Onboarding ${flag(status?.onboarding_complete)}`
+                    : 'Onboarding runs on the Stripe Connections page.'}
+                </span>
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-border">
-              <a 
-                href="https://dashboard.stripe.com" 
-                target="_blank" 
+            <div className="mt-4 pt-3 border-t border-border space-y-2">
+              <a
+                href="/admin/stripe-connections"
+                className="w-full border border-border py-2 text-[13px] tabular-nums uppercase font-semibold hover:bg-muted flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>CONNECTION &amp; ONBOARDING</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="https://dashboard.stripe.com"
+                target="_blank"
                 rel="noreferrer"
                 className="w-full bg-primary text-primary-foreground py-2 text-[13px] tabular-nums uppercase font-semibold hover:bg-muted flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>OPEN STRIPE EXECUTIVE CONSOLE</span>
+                <span>OPEN STRIPE DASHBOARD</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
@@ -308,54 +360,39 @@ export const StripeIntegrationScreen: React.FC<ScreenProps> = ({
           <div className="border border-border bg-muted/30 p-4 space-y-2.5 tabular-nums text-[13px]">
             <div className="flex items-center gap-1.5 font-semibold uppercase text-foreground border-b border-border pb-1.5">
               <ShieldCheck className="w-4 h-4 text-foreground" />
-              <span>SECURITY CERTIFICATION</span>
+              <span>SECURITY</span>
             </div>
             <p className="text-muted-foreground font-sans leading-tight">
-              Merchant processing operations comply fully with industry PCI-DSS Level 1 standards. Customer card information is tokens-only, securely isolated under high-standard encryption environments.
+              Card data is collected by Stripe (a PCI DSS Level 1 provider) — card numbers never touch this
+              application or its database. Secret keys live only in the production environment and are rotated
+              from the Stripe Dashboard, never from this panel.
             </p>
           </div>
         </div>
 
       </div>
 
-      {/* SUPER ADMIN SECURITY LOCK FOOTER / HARDWARE ATTESTATION */}
+      {/* FOOTER */}
       <div className="w-full bg-muted/30 border-t border-border border-b border-border p-4 flex flex-col md:flex-row items-center justify-between gap-4 select-none tabular-nums text-[13px]">
         <div className="flex items-center gap-3">
           <div className="w-6 h-6 bg-primary text-primary-foreground flex items-center justify-center border border-border font-semibold">
             <Lock className="w-3.5 h-3.5" />
           </div>
-          <div className="flex flex-col">
-            <div className="flex items-center gap-2 text-[10px] font-semibold text-foreground uppercase">
-              <span>SUPER_ADMIN LEVEL 0 // MERCHANT ENGINE ACCESS</span>
-              <span className="border border-border px-1.5 bg-card text-[9px] font-semibold">[YUBIKEY_FIDO2_ACTIVE]</span>
-            </div>
-            <span className="text-[11px] text-muted-foreground">
-              Changes to live publishable keys, webhook routes, ACH payout accounts, or merchant structures require dual-signature multi-factor hardware key verification.
-            </span>
-          </div>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="text-muted-foreground text-[10px] uppercase">AUDIT TRAIL:</span>
-          <span className="border border-border bg-card px-2 py-0.5 text-foreground font-semibold tabular-nums">STR_REF #TX-48210-9004</span>
-          <button 
-            onClick={() => showToast('SUPER_ADMIN ENCLAVE SESSION TERMINATED')}
-            className="h-6 px-3 bg-primary text-primary-foreground text-[10px] uppercase font-semibold hover:bg-muted transition-none cursor-pointer"
-          >
-            TERMINATE SESSION
-          </button>
+          <span className="text-[11px] text-muted-foreground">
+            Changes to keys, webhook routes, or payout accounts are made in the Stripe Dashboard and the
+            production environment — this panel reports status only.
+          </span>
         </div>
       </div>
 
-      {/* MONOCHROME TERMINAL STATUS LINE */}
+      {/* STATUS LINE */}
       <div className="w-full bg-primary text-primary-foreground px-4 py-1.5 flex items-center justify-between tabular-nums text-[11px]">
         <div className="flex items-center gap-2">
-          <span>&gt; STRIPE_GATEWAY: CONNECTED</span>
+          <span>&gt; STRIPE_GATEWAY: {statusWord}</span>
           <span className="inline-block w-[7px] h-[14px] bg-card animate-pulse"></span>
         </div>
         <div className="flex items-center gap-4 text-muted-foreground/70">
-          <span>MODE: PRODUCTION</span>
-          <span>SYNC: PASS [0.04ms]</span>
-          <span>DAWG-OS MERCHANT ENGINE v2.0</span>
+          <span>SOURCE: /API/ADMIN/STRIPE-CONNECTIONS/STATUS</span>
         </div>
       </div>
     </div>
