@@ -23,6 +23,7 @@ import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
 import { sendAppointmentCanceled, sendAppointmentRescheduled, sendAppointmentReminder } from "@/lib/email";
 import { accrueCommissionsForAppointment, runnerFromPool } from "@/lib/crm/commissions";
+import { applyBookingFee, type BookingFeeResult } from "@/lib/crm/booking-fees";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -148,8 +149,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: false, error: "appointment_id is required" }, { status: 400 });
       }
       // Fetch the current status for the history record
-      const currentRows = await pgQuery<{ status: string; customer_id: string | null }>(
-        `SELECT status, customer_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
+      const currentRows = await pgQuery<{ status: string; customer_id: string | null; starts_at: string | null; appointment_number: string | null; source_appointment_id: string | null }>(
+        `SELECT status, customer_id, starts_at::text AS starts_at, appointment_number, source_appointment_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
         [appointmentId, tenant],
       );
       if (currentRows.length === 0) {
@@ -274,7 +275,42 @@ export async function POST(req: NextRequest) {
           console.error("[appointments/actions] commission accrual failed:", e?.message);
         }
       }
-      return NextResponse.json({ ok: true, appointmentId, fromStatus, toStatus: newStatus });
+      // Booking Rules enforcement — a no-show, or a cancellation inside
+      // the tenant's cutoff window, charges the tenant's configured fee
+      // to the customer's account as an open invoice (a held deposit is
+      // applied first). Best-effort like perks/commissions: the status
+      // change already committed and never rolls back on a fee failure,
+      // but the outcome rides in the response so the UI can show it.
+      let bookingFee: BookingFeeResult | null = null;
+      if (shortAction === "no_show" || shortAction === "cancel") {
+        try {
+          bookingFee = await applyBookingFee({
+            tenantId: tenant,
+            appointmentId,
+            customerId,
+            appointmentNumber: currentRows[0].appointment_number,
+            startsAt: currentRows[0].starts_at,
+            sourceAppointmentId: currentRows[0].source_appointment_id,
+            kind: shortAction === "no_show" ? "no_show" : "late_cancellation",
+          });
+          if (bookingFee.applied && customerId) {
+            await logCustomerNote({
+              customerId,
+              body: `${bookingFee.kind === "no_show" ? "No-show" : "Late cancellation"} fee $${bookingFee.fee.toFixed(2)} charged on invoice ${bookingFee.invoiceNumber}${bookingFee.depositApplied ? ` (held deposit $${bookingFee.depositApplied.toFixed(2)} applied)` : ""}`,
+              noteType: "appointment",
+            });
+          }
+        } catch (e: any) {
+          console.error("[appointments/actions] booking fee failed:", e?.message);
+          bookingFee = {
+            applied: false,
+            kind: shortAction === "no_show" ? "no_show" : "late_cancellation",
+            fee: 0,
+            reason: `fee failed: ${e?.message || "unknown"}`,
+          };
+        }
+      }
+      return NextResponse.json({ ok: true, appointmentId, fromStatus, toStatus: newStatus, ...(bookingFee ? { bookingFee } : {}) });
     }
 
     // ───────────────────────────────────────────────────────────────────

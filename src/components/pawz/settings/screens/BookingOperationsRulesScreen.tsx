@@ -75,6 +75,7 @@ export const BookingOperationsRulesScreen: React.FC<ScreenProps> = ({
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-foreground">Booking Rules & Operations</h2>
           <p className="text-[13px] text-muted-foreground mt-1">Configure deposit rules, cancellation windows, no-show penalties, and station scheduling parameters.</p>
+          <p className="text-[12px] text-muted-foreground mt-1">These rules are yours — they apply only to your business. When an appointment is marked as a no-show, or cancelled inside your cutoff window, the fee below is charged to the customer&apos;s account as an open invoice (a deposit you already hold for that appointment is applied first). A fee of $0 means no charge.</p>
         </div>
         <button
           onClick={handleSave}
