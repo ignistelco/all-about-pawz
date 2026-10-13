@@ -293,17 +293,18 @@ export async function POST(req: NextRequest) {
         // order_create_po / po_create → create_po
         // CHECK constraint: status IN ('draft','pending_approval','approved',
         // 'sent','partially_received','received','closed','cancelled')
+        // POs are created as pending_approval — must be approved before sending to vendor.
         const vendorId = String(payload.vendor_id || "");
         const warehouseId = payload.warehouse_id ? String(payload.warehouse_id) : null;
         const poNumber = String(payload.po_number || `PO-${Date.now().toString(36).toUpperCase()}`);
         const currency = String(payload.currency || "USD");
         const expectedDate = payload.expected_date ? String(payload.expected_date) : null;
         const expectedTotal = Number(payload.expected_total ?? payload.total ?? 0);
-        const lineItems = (payload.line_items as Array<{ subtotal?: number; quantity?: number; unit_cost?: number }>) || [];
+        const lineItems = (payload.line_items as Array<{ sku_id?: string; description?: string; quantity?: number; unit_cost?: number; subtotal?: number; tax_amount?: number }>) || [];
         const subtotal = lineItems.length
           ? lineItems.reduce((s, i) => s + Number(i.subtotal ?? (Number(i.quantity || 0) * Number(i.unit_cost || 0))), 0)
           : expectedTotal;
-        const taxTotal = Number(payload.tax_total ?? 0);
+        const taxTotal = Number(payload.tax_total ?? lineItems.reduce((s, i) => s + Number(i.tax_amount || 0), 0));
         const shippingTotal = Number(payload.shipping_total ?? 0);
         const total = subtotal + taxTotal + shippingTotal;
         const notes = payload.notes ? String(payload.notes) : null;
@@ -312,35 +313,68 @@ export async function POST(req: NextRequest) {
              (id, tenant_id, po_number, vendor_id, warehouse_id, status, order_date,
               expected_date, currency, subtotal, tax_total, shipping_total, total,
               notes, created_by, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, 'sent', CURRENT_DATE,
+           VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, 'pending_approval', CURRENT_DATE,
                   $5, $6, $7, $8, $9, $10, $11, $12::uuid, now(), now())
            RETURNING id`,
           [tenant, poNumber, vendorId, warehouseId, expectedDate, currency, subtotal, taxTotal, shippingTotal, total, notes, actorId],
         );
         const poId = rows[0]?.id ?? null;
-        await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { poNumber, vendorId, total }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, poId, poNumber, vendorId, total, status: "sent" });
+        // Insert line items into erp_purchase_order_lines
+        let lineCount = 0;
+        if (poId) {
+          for (const li of lineItems) {
+            const skuId = li.sku_id ? String(li.sku_id) : null;
+            const qty = Number(li.quantity || 0);
+            const unitCost = Number(li.unit_cost || 0);
+            if (!skuId || qty <= 0) continue;
+            const lineTotal = Number(li.subtotal ?? (qty * unitCost));
+            const taxAmt = Number(li.tax_amount || 0);
+            await pgExec(
+              `INSERT INTO public.erp_purchase_order_lines
+                 (id, tenant_id, purchase_order_id, sku_id, description,
+                  quantity_ordered, quantity_received, unit_cost, tax_amount, line_total, created_at)
+               VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, 0, $6, $7, $8, now())`,
+              [tenant, poId, skuId, li.description ? String(li.description) : null, qty, unitCost, taxAmt, lineTotal],
+            );
+            lineCount++;
+          }
+        }
+        await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { poNumber, vendorId, total, lineCount }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, poId, poNumber, vendorId, total, status: "pending_approval", lineCount });
       }
 
       case "receive_po":
       case "receive": {
         // po_receive → receive (legacy alias receive_po)
+        // received_items: [{ line_id?, sku_id, quantity, unit_cost }]
+        // Updates quantity_received on lines, inserts inventory movements,
+        // sets PO status to partially_received or received.
         const poId = String(payload.po_id || "");
-        const updated = await pgExec(
-          `UPDATE public.erp_purchase_orders
-              SET status = 'received', updated_at = now()
-            WHERE id = $1::uuid AND tenant_id = $2`,
-          [poId, tenant],
-        );
-        // Also insert a purchase-receipt inventory movement for each line item
-        // if the caller provides them.
-        const receivedItems = (payload.received_items as Array<{ sku_id?: string; quantity?: number; unit_cost?: number }>) || [];
+        const receivedItems = (payload.received_items as Array<{ line_id?: string; sku_id?: string; quantity?: number; unit_cost?: number }>) || [];
         let movementCount = 0;
         for (const ri of receivedItems) {
           const skuId = ri.sku_id ? String(ri.sku_id) : null;
           const qty = Number(ri.quantity || 0);
           const cost = Number(ri.unit_cost || 0);
+          const lineId = ri.line_id ? String(ri.line_id) : null;
           if (!skuId || qty <= 0) continue;
+          // Update quantity_received on the PO line (capped by CHECK constraint)
+          if (lineId) {
+            await pgExec(
+              `UPDATE public.erp_purchase_order_lines
+                  SET quantity_received = LEAST(quantity_ordered, quantity_received + $1)
+                WHERE id = $2::uuid AND tenant_id = $3 AND purchase_order_id = $4::uuid`,
+              [qty, lineId, tenant, poId],
+            );
+          } else {
+            // Fallback: match by sku_id on this PO
+            await pgExec(
+              `UPDATE public.erp_purchase_order_lines
+                  SET quantity_received = LEAST(quantity_ordered, quantity_received + $1)
+                WHERE purchase_order_id = $2::uuid AND tenant_id = $3 AND sku_id = $4::uuid`,
+              [qty, poId, tenant, skuId],
+            );
+          }
           await pgExec(
             `INSERT INTO public.erp_inventory_movements
                (id, tenant_id, movement_type, sku_id, quantity, unit_cost, source_type,
@@ -351,20 +385,66 @@ export async function POST(req: NextRequest) {
           );
           movementCount++;
         }
-        await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { status: "received", movementCount }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, poId, updated, status: "received", movementCount });
+        // Determine status: received if all lines fully received, else partially_received
+        const lineTotals = await pgQuery<{ ordered: string; received: string }>(
+          `SELECT COALESCE(SUM(quantity_ordered),0)::text AS ordered,
+                  COALESCE(SUM(quantity_received),0)::text AS received
+             FROM public.erp_purchase_order_lines
+            WHERE purchase_order_id = $1::uuid AND tenant_id = $2`,
+          [poId, tenant],
+        );
+        const ordered = Number(lineTotals[0]?.ordered || 0);
+        const received = Number(lineTotals[0]?.received || 0);
+        const newStatus = ordered > 0 && received >= ordered ? "received" : movementCount > 0 ? "partially_received" : "sent";
+        const updated = await pgExec(
+          `UPDATE public.erp_purchase_orders
+              SET status = $1, updated_at = now()
+            WHERE id = $2::uuid AND tenant_id = $3`,
+          [newStatus, poId, tenant],
+        );
+        await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { status: newStatus, movementCount }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, poId, updated, status: newStatus, movementCount });
       }
 
       case "create_po_status": {
-        // Future-proof: update PO status (e.g. cancel, send, close)
+        // PO status transitions with approval workflow validation.
+        // Allowed: pending_approval → approved | cancelled | draft
+        //          approved → sent | cancelled
+        //          sent → partially_received | received | cancelled
+        //          draft → pending_approval | cancelled
         const poId = String(payload.po_id || "");
         const status = String(payload.status || "draft");
+        const allowedTransitions: Record<string, string[]> = {
+          draft: ["pending_approval", "cancelled"],
+          pending_approval: ["approved", "cancelled", "draft"],
+          approved: ["sent", "cancelled"],
+          sent: ["partially_received", "received", "cancelled"],
+          partially_received: ["received", "cancelled"],
+          received: ["closed"],
+          closed: [],
+          cancelled: [],
+        };
+        const current = await pgQuery<{ status: string }>(
+          `SELECT status FROM public.erp_purchase_orders WHERE id = $1::uuid AND tenant_id = $2`,
+          [poId, tenant],
+        );
+        const cur = current[0]?.status;
+        if (!cur) {
+          return NextResponse.json({ ok: false, error: "PO not found" }, { status: 404 });
+        }
+        const allowed = allowedTransitions[cur] || [];
+        if (!allowed.includes(status)) {
+          return NextResponse.json(
+            { ok: false, error: `Cannot transition PO from '${cur}' to '${status}'` },
+            { status: 400 },
+          );
+        }
         const updated = await pgExec(
           `UPDATE public.erp_purchase_orders SET status = $1, updated_at = now()
             WHERE id = $2::uuid AND tenant_id = $3`,
           [status, poId, tenant],
         );
-        await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { status, updated }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { from: cur, to: status, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, poId, status, updated });
       }
 
