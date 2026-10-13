@@ -196,7 +196,7 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
               COALESCE(cp.price, es.unit_price, 0)::int as price_cents,
               COALESCE(cp.compare_at_price, 0)::int as compare_at_cents,
               (SELECT url FROM commerce_product_media WHERE catalog_item_id = ci.id ORDER BY sort_order ASC LIMIT 1) as image,
-              COALESCE((SELECT SUM(quantity) FROM erp_inventory_movements WHERE sku_id = es.id), 0) > 0 as in_stock
+              COALESCE((SELECT SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship') THEN -quantity ELSE quantity END) FROM erp_inventory_movements WHERE sku_id = es.id), 0) > 0 as in_stock
          FROM commerce_catalog_items ci
          LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id AND cp.price_list_id = 'retail'
          LEFT JOIN erp_product_skus es ON es.id = (ci.metadata->>'erp_sku_id')::uuid
@@ -995,14 +995,14 @@ export async function adjustInventory(
       VALUES ($1, $2, $3, $4, $5, 0, 'admin', $6, now())
     `, [tenant, movementType, skuId, warehouseId, delta, reason || `Manual ${movementType}`])
     // return new stock-on-hand
-    const { rows } = await client.query(`SELECT COALESCE(SUM(quantity), 0) AS qty FROM public.erp_inventory_movements WHERE sku_id = $1`, [skuId])
+    const { rows } = await client.query(`SELECT COALESCE(SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship') THEN -quantity ELSE quantity END), 0) AS qty FROM public.erp_inventory_movements WHERE sku_id = $1`, [skuId])
     return Number(rows[0].qty) || 0
   })
 }
 
 export async function getStockOnHand(skuId: string): Promise<number> {
   return (await withPg(async (client) => {
-    const { rows } = await client.query(`SELECT COALESCE(SUM(quantity), 0) AS qty FROM public.erp_inventory_movements WHERE sku_id = $1`, [skuId])
+    const { rows } = await client.query(`SELECT COALESCE(SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship') THEN -quantity ELSE quantity END), 0) AS qty FROM public.erp_inventory_movements WHERE sku_id = $1`, [skuId])
     return Number(rows[0].qty) || 0
   })) ?? 0
 }

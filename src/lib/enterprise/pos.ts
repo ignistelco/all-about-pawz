@@ -105,7 +105,7 @@ export async function getPosCatalog(): Promise<{ items: PosCatalogItem[]; catego
       LEFT JOIN public.commerce_prices cp
         ON cp.catalog_item_id = ci.id
         AND cp.price_list_id = (SELECT id FROM public.commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active = true LIMIT 1)
-      LEFT JOIN (SELECT sku_id, SUM(quantity) AS qty FROM public.erp_inventory_movements GROUP BY sku_id) stock
+      LEFT JOIN (SELECT sku_id, SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship') THEN -quantity ELSE quantity END) AS qty FROM public.erp_inventory_movements GROUP BY sku_id) stock
         ON stock.sku_id = ci.sku_id
       LEFT JOIN public.commerce_categories cc ON cc.id::text = ci.metadata->>'category_id'
       WHERE ci.tenant_id = $1 AND ci.active = true AND ci.pos_enabled = true
@@ -521,9 +521,11 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
       }
 
       // ---- 8b. INVENTORY DECREMENT ----
-      // The register reads stock from erp_inventory_movements (SUM(quantity)
-      // GROUP BY sku_id). For each product line, write a negative "sale"
-      // movement so on-hand counts drop when the sale completes.
+      // The register reads stock from erp_inventory_movements. The schema's
+      // CHECK constraint requires quantity > 0 — direction is encoded in
+      // movement_type, so sales are written as POSITIVE qty with
+      // movement_type='sale', and every stock read subtracts the outbound
+      // types ('sale','damage','scrap','ship') via a CASE expression.
       // Service/subscription lines have no inventory — skipped.
       // NEVER fail the sale for inventory: log and continue.
       try {
@@ -561,7 +563,7 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
                  source_type, source_id, reason, performed_by, occurred_at)
               VALUES ($1, 'sale', $2, $3, $4, $5, 'pos_sale', $6, $7, $8, now())
             `, [
-              tenant, skuId, warehouseId, -qty,
+              tenant, skuId, warehouseId, qty,
               line.costAmount || 0, saleId,
               `POS sale ${saleNumber} — ${line.description} x${qty}`,
               performedBy,
