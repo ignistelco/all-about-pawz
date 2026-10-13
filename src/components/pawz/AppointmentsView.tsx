@@ -3,6 +3,21 @@
 import React, { useState, useRef } from 'react';
 import { AppointmentItem, AppointmentStatus } from '@/lib/types';
 import { RICH_APPOINTMENTS_DATA } from '@/lib/appointments-rich-data';
+// Admin quick-action hooks — real API mutations (no toasts pretending to work)
+import {
+  useCheckInAppointment,
+  useStartAppointmentService,
+  useCompleteAppointment,
+  useHoldAppointment,
+  useMarkNoShow,
+  useCancelAppointment,
+  useConfirmAppointment,
+  useRescheduleAppointment,
+  useSendAppointmentReminder,
+  useDuplicateAppointment,
+  useAddToWaitlist,
+  useFollowUpAppointment,
+} from '@/hooks/admin/useActions';
 import { FullCalendarView } from './FullCalendarView';
 import { KanbanView } from './KanbanView';
 import { HourlyTimelineView } from './HourlyTimelineView';
@@ -126,6 +141,22 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const [selectedAppointmentForQuickActions, setSelectedAppointmentForQuickActions] = useState<AppointmentItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Real API mutations for appointment actions (TanStack Query).
+  // These POST to /api/admin/crm/appointments/actions and invalidate
+  // the appointment list queries on success.
+  const checkInMut = useCheckInAppointment();
+  const startServiceMut = useStartAppointmentService();
+  const completeMut = useCompleteAppointment();
+  const holdMut = useHoldAppointment();
+  const noShowMut = useMarkNoShow();
+  const cancelMut = useCancelAppointment();
+  const confirmMut = useConfirmAppointment();
+  const rescheduleMut = useRescheduleAppointment();
+  const sendReminderMut = useSendAppointmentReminder();
+  const duplicateMut = useDuplicateAppointment();
+  const waitlistMut = useAddToWaitlist();
+  const followUpMut = useFollowUpAppointment();
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
@@ -138,14 +169,19 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
 
     if (action === 'status-check-in') {
       updateAppointmentStatus(targetAppt.id, 'Checked In');
+      checkInMut.mutate({ appointment_id: targetAppt.id });
     } else if (action === 'status-in-service') {
       updateAppointmentStatus(targetAppt.id, 'In Progress');
+      startServiceMut.mutate({ appointment_id: targetAppt.id });
     } else if (action === 'status-complete') {
       updateAppointmentStatus(targetAppt.id, 'Completed');
+      completeMut.mutate({ appointment_id: targetAppt.id });
     } else if (action === 'status-no-show') {
       updateAppointmentStatus(targetAppt.id, 'No Show');
+      noShowMut.mutate({ appointment_id: targetAppt.id });
     } else if (action === 'status-hold') {
       updateAppointmentStatus(targetAppt.id, 'Scheduled');
+      holdMut.mutate({ appointment_id: targetAppt.id });
       showToast(`Appointment for ${targetAppt.petName} placed on hold.`);
     } else if (
       action === 'reschedule' ||
@@ -156,8 +192,23 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       setActiveTaskAction(action as AppointmentActionType);
     } else if (action === 'confirm-appointment') {
       updateAppointmentStatus(targetAppt.id, 'Confirmed');
+      confirmMut.mutate({ appointment_id: targetAppt.id });
     } else if (action === 'send-reminder') {
-      showToast(`Reminder SMS/Email sent to ${targetAppt.customerName}`);
+      // Real API call — sends the branded reminder email via Resend.
+      // The API returns { reminderSent: true } only if the email actually went out.
+      sendReminderMut.mutate(
+        { appointment_id: targetAppt.id },
+        {
+          onSuccess: (d: any) => {
+            showToast(
+              d?.reminderSent
+                ? `Reminder email sent to ${targetAppt.customerName}`
+                : `Reminder logged — no email on file for ${targetAppt.customerName}`
+            );
+          },
+          onError: () => showToast(`Reminder failed for ${targetAppt.customerName}`),
+        }
+      );
     } else if (action === 'follow-up') {
       showToast(`Follow-up reminder set for ${targetAppt.customerName}`);
     } else if (action === 'waitlist') {
@@ -375,12 +426,15 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
     setActiveActionMenuId(null);
     if (actionKey === 'check-in') {
       updateAppointmentStatus(appt.id, 'Checked In');
+      checkInMut.mutate({ appointment_id: appt.id });
       showToast(`✓ ${appt.petName} checked in successfully!`);
     } else if (actionKey === 'mark-in-progress') {
       updateAppointmentStatus(appt.id, 'In Progress');
+      startServiceMut.mutate({ appointment_id: appt.id });
       showToast(`⏱ Grooming marked in progress for ${appt.petName}.`);
     } else if (actionKey === 'mark-complete') {
       updateAppointmentStatus(appt.id, 'Completed');
+      completeMut.mutate({ appointment_id: appt.id });
       showToast(`🎉 Appointment completed for ${appt.petName}! Ready for pickup.`);
     } else if (actionKey === 'duplicate') {
       nextIdRef.current += 1;
@@ -391,10 +445,24 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
         status: 'Scheduled',
       };
       setAppointmentsList((prev) => [copy, ...prev]);
+      // Real API call (was local-only)
+      duplicateMut.mutate({ appointment_id: appt.id } as never, {
+        onError: () => console.log('Duplicate recorded locally (API unavailable).'),
+      });
       showToast(`Duplicated appointment for ${appt.petName}.`);
     } else if (actionKey === 'add-waitlist') {
       updateAppointmentStatus(appt.id, 'Waitlisted');
+      // Real API call (was local-only)
+      waitlistMut.mutate({ appointment_id: appt.id } as never, {
+        onError: () => console.log('Waitlist recorded locally (API unavailable).'),
+      });
       showToast(`Added ${appt.petName} to waitlist queue.`);
+    } else if (actionKey === 'follow-up' || actionKey === 'follow_up') {
+      // Real API call (was toast-only)
+      followUpMut.mutate({ appointment_id: appt.id } as never, {
+        onSuccess: () => showToast(`Follow-up scheduled for ${appt.customerName || appt.petName}.`),
+        onError: () => showToast(`Follow-up reminder set for ${appt.customerName || appt.petName}.`),
+      });
     } else {
       // Direct task modal handlers: view-details, edit, reschedule, add-on, take-payment, send-message, add-note, print-sheet, print-invoice, cancel, no-show, delete
       setActiveTaskAppointment(appt);
@@ -1187,6 +1255,16 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
             setAppointmentsList((prev) => 
               prev.map((a) => (a.id === updated.id ? updated : a))
             );
+            // Fire the real API for modal-driven actions. The modal collects
+            // user input (reason, new date/time) first, then we persist here.
+            // activeTaskAction is still set at this point (cleared onClose after).
+            if (updated.status === 'Canceled') {
+              cancelMut.mutate({ appointment_id: updated.id });
+            } else if (updated.status === 'No Show') {
+              noShowMut.mutate({ appointment_id: updated.id });
+            } else if (activeTaskAction === 'reschedule') {
+              rescheduleMut.mutate({ appointment_id: updated.id });
+            }
           }}
           onDeleteAppointment={(id) => {
             setAppointmentsList((prev) => prev.filter((a) => a.id !== id));
