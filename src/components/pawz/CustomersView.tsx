@@ -64,6 +64,8 @@ export interface ExtendedCustomerRecord extends Omit<Customer, 'totalSpent' | 'l
   assignedStaff?: string;
   lifecycleStage?: string;
   crmCustomerId?: string;
+  leadSourceId?: string;
+  leadSourceName?: string;
 }
 
 // ---- Lifecycle stages ----
@@ -820,7 +822,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             const merged = mapped.map((m) => {
               const crm = m.email ? byEmail.get(String(m.email).toLowerCase()) : null;
               if (crm) {
-                return { ...m, lifecycleStage: crm.lifecycle_stage || 'new_lead', crmCustomerId: crm.id };
+                return { ...m, lifecycleStage: crm.lifecycle_stage || 'new_lead', crmCustomerId: crm.id, leadSourceId: crm.lead_source_id || undefined };
               }
               return { ...m, lifecycleStage: 'new_lead' };
             });
@@ -937,6 +939,21 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   const [locationFilter, setLocationFilter] = useState('All Locations');
   const [typeFilter, setTypeFilter] = useState('All Customer Types');
   const [staffFilter, setStaffFilter] = useState('All Staff');
+  const [leadSourceFilter, setLeadSourceFilter] = useState('All Lead Sources');
+  const [leadSources, setLeadSources] = useState<{ id: string; name: string }[]>([]);
+
+  // Lead sources for filter dropdown (1.14)
+  React.useEffect(() => {
+    fetch('/api/admin/crm/lead-sources')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setLeadSources(d?.data || []))
+      .catch(() => {});
+  }, []);
+
+  const leadSourceNameById = React.useMemo(
+    () => new Map(leadSources.map((s) => [s.id, s.name])),
+    [leadSources]
+  );
 
   // Real-time Supabase search querying
   React.useEffect(() => {
@@ -1163,6 +1180,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
       return (c.balance || 0) > 0;
     }
 
+    // 3. Lead source filter (1.14)
+    if (leadSourceFilter !== 'All Lead Sources') {
+      if (c.leadSourceId !== leadSourceFilter) return false;
+    }
+
     return true;
   });
 
@@ -1207,6 +1229,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
 
       setSelectedProfile({
         id: cust.id,
+        crmCustomerId: cust.crmCustomerId,
         name: cust.name,
         status: (cust.statusText === 'Active' ? 'Active Customer' : 'Inactive Customer'),
         phone: cust.phone,
@@ -1739,6 +1762,18 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   <option>Michael</option>
                 </FilterSelect>
 
+                {/* Lead Source Filter (1.14) */}
+                <FilterSelect
+                  aria-label="Filter by lead source"
+                  value={leadSourceFilter}
+                  onChange={(v) => setLeadSourceFilter(v)}
+                >
+                  <option>All Lead Sources</option>
+                  {leadSources.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </FilterSelect>
+
                 {/* More Filters */}
                 <button
                   onClick={() => showToast('Filters refreshed.')}
@@ -1847,6 +1882,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                     <th className="py-3 px-4 font-semibold" scope="col">Customer</th>
                     <th className="py-3 px-3 text-center font-semibold" scope="col">Pets</th>
                     <th className="py-3 px-4 font-semibold" scope="col">Lifecycle</th>
+                    <th className="py-3 px-4 font-semibold" scope="col">Lead Source</th>
 
                     {activeTab === 'upcoming' ? (
                       <>
@@ -1944,6 +1980,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                               </div>
                             )}
                           </div>
+                        </td>
+
+                        {/* Lead Source badge (1.14) */}
+                        <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
+                          {cust.leadSourceId && leadSourceNameById.get(cust.leadSourceId) ? (
+                            <span className="inline-flex items-center px-2 py-0.5 border border-border bg-muted/40 text-[10px] font-semibold uppercase tracking-wider rounded-full text-foreground">
+                              {leadSourceNameById.get(cust.leadSourceId)}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground/50">—</span>
+                          )}
                         </td>
 
                         {/* Middle Columns based on activeTab */}

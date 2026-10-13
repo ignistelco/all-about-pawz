@@ -70,6 +70,81 @@ function ServiceProfileTab({ customerId }: { customerId: string }) {
   );
 }
 
+// Pet tags row (1.13) — badges + add/remove, wired to /api/admin/crm/pets/[id]/tags
+function PetTagRow({ petId }: { petId: string }) {
+  const [tags, setTags] = useState<{ id: string; name: string; color: string }[]>([]);
+  const [available, setAvailable] = useState<{ id: string; name: string; color: string }[]>([]);
+  const [open, setOpen] = useState(false);
+
+  const load = () => {
+    if (!petId) return;
+    fetch(`/api/admin/crm/pets/${petId}/tags`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        setTags(d.assigned || []);
+        setAvailable(d.available || []);
+      })
+      .catch(() => {});
+  };
+  React.useEffect(() => { load(); }, [petId]);
+
+  const assign = async (tagId: string) => {
+    const res = await fetch(`/api/admin/crm/pets/${petId}/tags`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag_id: tagId }),
+    });
+    if (res.ok) load();
+    setOpen(false);
+  };
+  const remove = async (tagId: string) => {
+    const res = await fetch(`/api/admin/crm/pets/${petId}/tags?tag_id=${tagId}`, { method: 'DELETE' });
+    if (res.ok) load();
+  };
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+      <Tag className="w-3 h-3 text-muted-foreground" />
+      {tags.map((t) => (
+        <span
+          key={t.id}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded-full border"
+          style={{ borderColor: t.color || '#6B7280', color: t.color || '#6B7280', backgroundColor: `${t.color || '#6B7280'}14` }}
+        >
+          {t.name}
+          <button onClick={() => remove(t.id)} className="hover:opacity-70 cursor-pointer" aria-label={`Remove ${t.name}`}>
+            <X className="w-2.5 h-2.5" />
+          </button>
+        </span>
+      ))}
+      <div className="relative">
+        <button
+          onClick={() => setOpen(!open)}
+          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium rounded-full border border-dashed border-border text-muted-foreground hover:text-foreground cursor-pointer"
+        >
+          <Plus className="w-2.5 h-2.5" /> Tag
+        </button>
+        {open && (
+          <div className="absolute z-50 mt-1 w-40 bg-background border border-border rounded-md shadow-lg py-1 max-h-48 overflow-y-auto">
+            {available.length === 0 && <div className="px-3 py-1.5 text-[11px] text-muted-foreground">No tags available</div>}
+            {available.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => assign(t.id)}
+                className="w-full text-left px-3 py-1.5 text-[12px] hover:bg-accent flex items-center gap-2 cursor-pointer"
+              >
+                <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: t.color || '#6B7280' }} />
+                {t.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   customerProfile: initialProfile,
   onBackToDirectory,
@@ -215,6 +290,105 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [noteContent, setNoteContent] = useState('');
   const [notePetSelection, setNotePetSelection] = useState('');
   const [activityFilter, setActivityFilter] = useState<'All' | 'Notes' | 'Activity' | 'System'>('All');
+
+  // ---- Tags & Lead Info (1.12, 1.14, 1.15) — real data from API ----
+  const crmId = (initialProfile as any)?.crmCustomerId || '';
+  const [customerTags, setCustomerTags] = useState<{ id: string; name: string; color: string }[]>([]);
+  const [availableTags, setAvailableTags] = useState<{ id: string; name: string; color: string }[]>([]);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const [leadSources, setLeadSources] = useState<{ id: string; name: string }[]>([]);
+  const [leadInfo, setLeadInfo] = useState({
+    lead_source_id: '',
+    lead_owner_id: '',
+    first_contact_at: '',
+    last_activity_at: '',
+    next_follow_up_at: '',
+    lead_status: '',
+    conversion_date: '',
+  });
+  const [leadSaving, setLeadSaving] = useState(false);
+  const [leadSavedTick, setLeadSavedTick] = useState(false);
+
+  const loadCustomerTags = () => {
+    if (!crmId) return;
+    fetch(`/api/admin/crm/customers/${crmId}/tags`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        setCustomerTags(d.assigned || []);
+        setAvailableTags(d.available || []);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadCustomerTags();
+    fetch('/api/admin/crm/lead-sources')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setLeadSources(d?.data || []))
+      .catch(() => {});
+    if (crmId) {
+      fetch(`/api/admin/crm/customers/${crmId}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          const row = d?.data || {};
+          setLeadInfo({
+            lead_source_id: row.lead_source_id || '',
+            lead_owner_id: row.lead_owner_id || '',
+            first_contact_at: row.first_contact_at ? String(row.first_contact_at).slice(0, 10) : '',
+            last_activity_at: row.last_activity_at ? String(row.last_activity_at).slice(0, 10) : '',
+            next_follow_up_at: row.next_follow_up_at ? String(row.next_follow_up_at).slice(0, 10) : '',
+            lead_status: row.lead_status || '',
+            conversion_date: row.conversion_date ? String(row.conversion_date).slice(0, 10) : '',
+          });
+        })
+        .catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [crmId]);
+
+  const assignTag = async (tagId: string) => {
+    if (!crmId || !tagId) return;
+    const res = await fetch(`/api/admin/crm/customers/${crmId}/tags`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag_id: tagId }),
+    });
+    if (res.ok) loadCustomerTags();
+    setTagPickerOpen(false);
+  };
+
+  const removeTag = async (tagId: string) => {
+    if (!crmId || !tagId) return;
+    const res = await fetch(`/api/admin/crm/customers/${crmId}/tags?tag_id=${tagId}`, { method: 'DELETE' });
+    if (res.ok) loadCustomerTags();
+  };
+
+  const saveLeadInfo = async () => {
+    if (!crmId) return;
+    setLeadSaving(true);
+    try {
+      const payload: Record<string, any> = {
+        lead_source_id: leadInfo.lead_source_id || null,
+        lead_owner_id: leadInfo.lead_owner_id || null,
+        first_contact_at: leadInfo.first_contact_at || null,
+        next_follow_up_at: leadInfo.next_follow_up_at || null,
+        lead_status: leadInfo.lead_status || null,
+        conversion_date: leadInfo.conversion_date || null,
+      };
+      const res = await fetch(`/api/admin/crm/customers/${crmId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        setLeadSavedTick(true);
+        setTimeout(() => setLeadSavedTick(false), 2000);
+      }
+    } finally {
+      setLeadSaving(false);
+    }
+  };
 
   // Communication Tab State
   const [commSubTab, setCommSubTab] = useState<'Messages' | 'Email History' | 'SMS History' | 'Templates'>('Messages');
@@ -1086,6 +1260,150 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </div>
               </section>
 
+          {/* Tags & Lead Info (1.12, 1.14, 1.15) */}
+          <section className="grid grid-cols-12 gap-5" data-purpose="tags-and-lead-info">
+            {/* Customer Tags */}
+            <div className="col-span-12 lg:col-span-5">
+              <h2 className="text-sm font-semibold text-foreground mb-3">Tags</h2>
+              <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  {customerTags.map((t) => (
+                    <span
+                      key={t.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-semibold rounded-full border"
+                      style={{ borderColor: t.color || '#6B7280', color: t.color || '#6B7280', backgroundColor: `${t.color || '#6B7280'}14` }}
+                    >
+                      {t.name}
+                      <button onClick={() => removeTag(t.id)} className="hover:opacity-70 cursor-pointer" aria-label={`Remove ${t.name}`}>
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                  {customerTags.length === 0 && (
+                    <span className="text-[12px] text-muted-foreground">No tags assigned</span>
+                  )}
+                  <div className="relative">
+                    <button
+                      onClick={() => setTagPickerOpen(!tagPickerOpen)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium rounded-full border border-dashed border-border text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> Add Tag
+                    </button>
+                    {tagPickerOpen && (
+                      <div className="absolute z-50 mt-1 w-48 bg-background border border-border rounded-md shadow-lg py-1 max-h-56 overflow-y-auto">
+                        {availableTags.length === 0 && (
+                          <div className="px-3 py-1.5 text-[11px] text-muted-foreground">No tags available</div>
+                        )}
+                        {availableTags.map((t) => (
+                          <button
+                            key={t.id}
+                            onClick={() => assignTag(t.id)}
+                            className="w-full text-left px-3 py-1.5 text-[12px] hover:bg-accent flex items-center gap-2 cursor-pointer"
+                          >
+                            <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: t.color || '#6B7280' }} />
+                            {t.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {!crmId && (
+                  <div className="mt-2 text-[11px] text-muted-foreground">Link this profile to a CRM record to manage tags.</div>
+                )}
+              </div>
+            </div>
+
+            {/* Lead Info */}
+            <div className="col-span-12 lg:col-span-7">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-sm font-semibold text-foreground">Lead Info</h2>
+                <button
+                  onClick={saveLeadInfo}
+                  disabled={leadSaving || !crmId}
+                  className="px-3 py-1.5 text-[12px] font-semibold rounded-md bg-foreground text-background hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                >
+                  {leadSaving ? 'Saving…' : leadSavedTick ? 'Saved ✓' : 'Save Lead Info'}
+                </button>
+              </div>
+              <div className="bg-card border border-border rounded-xl p-4 shadow-2xs grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Lead Source</span>
+                  <select
+                    value={leadInfo.lead_source_id}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, lead_source_id: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  >
+                    <option value="">— Select —</option>
+                    {leadSources.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Lead Status</span>
+                  <select
+                    value={leadInfo.lead_status}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, lead_status: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  >
+                    <option value="">— Select —</option>
+                    <option value="new">New</option>
+                    <option value="contacted">Contacted</option>
+                    <option value="qualified">Qualified</option>
+                    <option value="converted">Converted</option>
+                    <option value="lost">Lost</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Lead Owner</span>
+                  <input
+                    type="text"
+                    value={leadInfo.lead_owner_id}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, lead_owner_id: e.target.value })}
+                    placeholder="Staff name or ID"
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Next Follow-Up</span>
+                  <input
+                    type="date"
+                    value={leadInfo.next_follow_up_at}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, next_follow_up_at: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">First Contact</span>
+                  <input
+                    type="date"
+                    value={leadInfo.first_contact_at}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, first_contact_at: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Conversion Date</span>
+                  <input
+                    type="date"
+                    value={leadInfo.conversion_date}
+                    onChange={(e) => setLeadInfo({ ...leadInfo, conversion_date: e.target.value })}
+                    className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
+                  />
+                </label>
+                <div className="sm:col-span-2 flex items-center justify-between pt-1 border-t border-border/60">
+                  <span className="text-[11px] text-muted-foreground">
+                    Last activity: {leadInfo.last_activity_at || '—'}
+                  </span>
+                  {!crmId && (
+                    <span className="text-[11px] text-muted-foreground">Link this profile to a CRM record to edit lead info.</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* Middle Grid Section: Pets, Account & Payment, Quick Actions */}
           <section className="grid grid-cols-12 gap-5" data-purpose="pets-and-quick-actions-row">
             {/* Pets Grid Container (Col span 7) */}
@@ -1144,6 +1462,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                             <span>{pet.medicalAlert}</span>
                           </div>
                         )}
+                        <PetTagRow petId={pet.id} />
                       </div>
                     </div>
 

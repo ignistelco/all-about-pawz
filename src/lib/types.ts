@@ -313,6 +313,7 @@ export interface AuthUser {
 
 export interface CustomerFullProfile {
   id: string;
+  crmCustomerId?: string;
   name: string;
   email: string;
   phone: string;
