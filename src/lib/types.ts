@@ -34,6 +34,7 @@ export type DawgNavSection =
   | "payroll"
   | "taxes"
   | "reports"
+  | "analytics"
   | "financial-settings"
   | "stripe-connections"
   | "settings"

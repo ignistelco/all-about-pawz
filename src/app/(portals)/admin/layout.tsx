@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/lib/store';
 import { Sidebar } from '@/components/pawz/Sidebar';
@@ -9,6 +9,7 @@ import { QuickActionModals } from '@/components/pawz/Modals/QuickActionModals';
 import { ModuleNav } from '@/components/pawz/_shared/ModuleNav';
 import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkeleton';
 import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
+import { allowedSectionIds } from '@/lib/admin/portal-nav';
 import { cn } from '@/lib/utils';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -135,6 +136,61 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
   }, [session.isResolved, session.user, router]);
 
+  // Module permissions — real grants from public.portal_module_permissions,
+  // fetched in the same pattern as the switchable tenants above. The roster
+  // lookup finds the portal_users row for the current user (auth user id,
+  // falling back to email), then the detail fetch returns their
+  // modulePermissions map plus is_owner.
+  //
+  // FAIL OPEN: allowedModules stays null when the fetch can't complete
+  // (network, table missing, no portal row) — the header then shows
+  // everything instead of locking an admin out. A successful fetch with an
+  // empty grant set is real data and IS applied (deny). Owner bypasses.
+  const [allowedModules, setAllowedModules] = useState<string[] | null>(null);
+  const [isOwner, setIsOwner] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    const user = session.user || currentUser;
+    if (!user?.id) return;
+    (async () => {
+      try {
+        const listRes = await fetch('/api/admin/users/permissions?list=1', { cache: 'no-store' });
+        if (!listRes.ok) return;
+        const listJson = await listRes.json().catch(() => ({}));
+        const roster: any[] = listJson.roster || [];
+        const row =
+          roster.find((r: any) => r.user_id === user.id) ||
+          roster.find((r: any) => (r.email || '').toLowerCase() === (user.email || '').toLowerCase());
+        if (!row) return; // no portal_users row for this user → fail open
+        const dRes = await fetch(
+          `/api/admin/users/permissions?portalUserId=${encodeURIComponent(row.id)}`,
+          { cache: 'no-store' },
+        );
+        if (!dRes.ok) return;
+        const dJson = await dRes.json().catch(() => ({}));
+        const detail = dJson.detail;
+        if (!detail || cancelled) return;
+        if (detail.is_owner || detail.role_type === 'owner') {
+          setIsOwner(true);
+          return; // owner bypass — null grants mean "everything"
+        }
+        const perms: Record<string, string> = detail.modulePermissions || {};
+        setAllowedModules(
+          Object.entries(perms)
+            .filter(([, level]) => level && level !== 'none')
+            .map(([key]) => key),
+        );
+      } catch { /* fail open — header shows everything */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.user?.id, currentUser?.id]);
+
+  const allowedSections = useMemo(
+    () => allowedSectionIds(allowedModules, isOwner),
+    [allowedModules, isOwner],
+  );
+
   if (!hasHydrated || !currentUser || currentUser.role !== 'admin') {
     return <PortalShellSkeleton />;
   }
@@ -246,11 +302,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           selectedLocation={activeTenantName}
           onSelectLocation={switchTenant}
           locationsList={switchableTenants.length > 0 ? switchableTenants.map((t) => t.name) : locations.map((l) => l.name)}
+          allowedModules={allowedModules}
+          isOwner={isOwner}
+          tenantName={activeTenantName}
         />
 
         <div className="flex-1 overflow-y-auto custom-scrollbar bg-background">
           {/* Module icon navigation */}
-          <ModuleNav activeSection={activeSection} onNavigate={navigate} />
+          <ModuleNav activeSection={activeSection} onNavigate={navigate} allowedSections={allowedSections} />
           {children}
         </div>
       </main>

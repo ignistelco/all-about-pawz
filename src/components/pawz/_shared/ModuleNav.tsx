@@ -4,8 +4,9 @@ import {
   LayoutGrid, Users, PawPrint, Calendar, FileText, CalendarRange,
   Tag, CalendarClock, Receipt, FileSearch, Package, Truck,
   ArrowDownLeft, Inbox, BookOpen, CreditCard, Repeat, Coins, RotateCcw,
-  Gift, Scale, BarChart3, Terminal,
-  Tags, Filter, Boxes, Percent,
+  Gift, Scale, BarChart3, Terminal, LineChart,
+  Tags, Filter, Boxes, Percent, Award, Send,
+  Store, LayoutList, FileCheck, DollarSign, ShieldCheck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { DawgNavSection } from '@/lib/types';
@@ -25,10 +26,16 @@ const moduleGroups: Record<string, { id: DawgNavSection; label: string; icon: Re
   ORDERS: [
     { id: 'orders', label: 'Orders', icon: Receipt },
     { id: 'order-details', label: 'Details', icon: FileSearch },
-    { id: 'inventory', label: 'Products & Inv', icon: Package },
+    { id: 'products', label: 'Products', icon: Package },
+    { id: 'categories', label: 'Categories', icon: Tags },
+    { id: 'brands', label: 'Brands', icon: Award },
+    { id: 'filters', label: 'Filters', icon: Filter },
+    { id: 'inventory', label: 'Products & Inv', icon: Boxes },
     { id: 'shipping', label: 'Shipping', icon: Truck },
     { id: 'returns', label: 'Returns', icon: ArrowDownLeft },
     { id: 'purchase-orders', label: 'POs', icon: Inbox },
+    { id: 'supplier-orders', label: 'Supplier Orders', icon: Send },
+    { id: 'promotions', label: 'Promotions', icon: Percent },
   ],
   ACCOUNTING: [
     { id: 'books', label: 'Books', icon: BookOpen },
@@ -39,8 +46,16 @@ const moduleGroups: Record<string, { id: DawgNavSection; label: string; icon: Re
     { id: 'gift-cards', label: 'Gift Cards', icon: Gift },
     { id: 'payroll', label: 'Payroll', icon: Users },
     { id: 'taxes', label: 'Taxes', icon: Scale },
+    { id: 'analytics', label: 'Analytics', icon: LineChart },
     { id: 'reports', label: 'Reports', icon: BarChart3 },
     { id: 'stripe-connections', label: 'Stripe', icon: Terminal },
+  ],
+  MARKETPLACE: [
+    { id: 'sellers', label: 'Sellers', icon: Store },
+    { id: 'listings', label: 'Listings', icon: LayoutList },
+    { id: 'catalog-review', label: 'Catalog Review', icon: FileCheck },
+    { id: 'fees', label: 'Fees', icon: DollarSign },
+    { id: 'trust-safety', label: 'Trust & Safety', icon: ShieldCheck },
   ],
   POS: [
     { id: 'pos', label: 'Register', icon: CreditCard },
@@ -51,15 +66,24 @@ const moduleGroups: Record<string, { id: DawgNavSection; label: string; icon: Re
 export function ModuleNav({
   activeSection,
   onNavigate,
+  /** Section ids the current user may see (from portal_module_permissions).
+   *  null/undefined = fail open, everything renders. The admin layout
+   *  computes this via allowedSectionIds(). */
+  allowedSections,
 }: {
   activeSection: DawgNavSection;
   onNavigate: (section: DawgNavSection) => void;
+  allowedSections?: string[] | null;
 }) {
   const activeModule = Object.entries(moduleGroups).find(([, items]) =>
     items.some((item) => item.id === activeSection)
   );
   if (!activeModule) return null;
-  const items = activeModule[1];
+  const items = allowedSections
+    ? activeModule[1].filter((item) => allowedSections.includes(item.id))
+    : activeModule[1];
+  // A group with nothing allowed hides entirely — no dead nav row.
+  if (items.length === 0) return null;
 
   return (
     <nav className="flex items-center gap-1 px-4 py-1.5 border-b border-border bg-card overflow-x-auto custom-scrollbar">
