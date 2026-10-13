@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { DawgNavSection } from '@/lib/types';
+import { openPrintDocument, escapeHtmlClient as esc } from '@/lib/printing/client';
 import { PageHeader, PageTabs, KpiTiles, FilterSelect } from '../_shared/PageHeader';
 import { cn } from '@/lib/utils';
 import {
@@ -781,7 +782,28 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               <div className="flex justify-between"><span className="text-muted-foreground">Collected</span><span className="tabular-nums">{receiptData.collectedAt ? new Date(receiptData.collectedAt).toLocaleString() : '—'}</span></div>
             </div>
             <div className="p-4 bg-muted/40 border-t border-border flex justify-end">
-              <button onClick={() => window.print()} className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer">Print</button>
+              <button
+                onClick={async () => {
+                  // Print the deposit receipt as a standalone document
+                  // on this device's printer — not the admin screen.
+                  const row = (l: string, v: string) =>
+                    `<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0;"><span style="color:#666;">${l}</span><span style="font-weight:600;">${v}</span></div>`;
+                  const ok = await openPrintDocument({
+                    docType: 'receipt',
+                    title: `Deposit Receipt ${receiptData.depositNumber}`,
+                    bodyHtml: `
+                      <h1 style="font-size:16px;margin:0 0 4px;">All About Pawz</h1>
+                      <p style="margin:0 0 10px;color:#666;font-size:11px;">Deposit Receipt</p>
+                      ${row('Deposit #', esc(receiptData.depositNumber))}
+                      ${row('Amount', `$${Number(receiptData.amount || 0).toFixed(2)}`)}
+                      ${row('Status', esc(String(receiptData.status || '').toUpperCase()))}
+                      ${row('Method', esc(receiptData.method || '—'))}
+                      ${row('Collected', receiptData.collectedAt ? esc(new Date(receiptData.collectedAt).toLocaleString()) : '—')}`,
+                  });
+                  if (!ok) alert('Pop-ups are blocked — allow pop-ups for this site to print.');
+                }}
+                className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer"
+              >Print</button>
             </div>
           </div>
         </div>

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Eye, Edit3, Calendar as CalendarIcon, PawPrint, Check, Clock, CheckCircle2, CreditCard, Send, FileText, Printer, Receipt, Copy, XCircle, UserMinus, Trash2, Phone, Mail, User, DollarSign, AlertCircle, ShieldCheck, MessageSquare, Scissors, CheckSquare } from 'lucide-react';
 import { AppointmentItem, AppointmentStatus } from '@/lib/types';
+import { openPrintDocument, escapeHtmlClient as esc } from '@/lib/printing/client';
 import {
   useTakeAppointmentPayment,
   useCancelAppointment,
@@ -1873,8 +1874,37 @@ const PrintCheckoutSheetModalContent: React.FC<{
   appointment: AppointmentItem;
   onClose: () => void;
 }> = ({ appointment, onClose }) => {
-  const handlePrint = () => {
-    window.print();
+  // Print a standalone checkout-sheet document on this device's printer
+  // (print dialog) — not the admin screen behind the modal.
+  const handlePrint = async () => {
+    const tasks = ['Pre-Bath Brush Out', 'Warm Hydro-Bath & Shampoo', 'Tearless Facial Scrub', 'High-Velocity Blow Dry', 'Full Coat Scissor / Clip', 'Sanitary & Paw Pad Trim', 'Ear Cleaning & Plucking', 'Dremel Nail Grind'];
+    const cell = 'border:1px solid #d1d5db;border-radius:8px;padding:8px;font-size:13px;';
+    const label = 'display:block;font-size:10px;color:#6b7280;text-transform:uppercase;font-weight:600;';
+    const ok = await openPrintDocument({
+      docType: 'document',
+      title: `Checkout Sheet ${appointment.appointmentNumber || appointment.id.slice(0, 8)}`,
+      bodyHtml: `
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:12px;">
+          <div><h1 style="font-size:17px;margin:0;text-transform:uppercase;">All About Pawz Salon</h1>
+          <p style="margin:2px 0 0;color:#666;font-size:11px;">Kennel &amp; Service Routing Sheet</p></div>
+          <div style="text-align:right;"><span style="font-size:13px;font-weight:600;">${esc(appointment.appointmentNumber || appointment.id.slice(0, 8))}</span>
+          <p style="margin:2px 0 0;color:#666;font-size:11px;">${esc(appointment.date || '—')} • ${esc(appointment.time || '—')}</p></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;background:#f9fafb;padding:12px;border-radius:10px;margin-top:14px;">
+          <div><span style="${label}">Pet Name &amp; Breed</span><span style="font-weight:600;font-size:14px;">${esc(appointment.petName)} (${esc(appointment.breed)})</span></div>
+          <div><span style="${label}">Owner &amp; Phone</span><span style="font-weight:600;font-size:13px;">${esc(appointment.customerName || 'Customer')} • ${esc(appointment.customerPhone || 'No phone on file')}</span></div>
+          <div><span style="${label}">Assigned Groomer</span><span style="font-weight:600;font-size:13px;">${esc(appointment.staffName || 'Unassigned')}</span></div>
+          <div><span style="${label}">Service Package</span><span style="font-weight:600;font-size:13px;">${esc(appointment.serviceName)}${appointment.price != null ? ` ($${appointment.price.toFixed(2)})` : ''}</span></div>
+        </div>
+        <p style="font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#666;margin:18px 0 8px;">Service Stage Checklist</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          ${tasks.map((t) => `<div style="${cell}"><span style="display:inline-block;width:13px;height:13px;border:1.5px solid #9ca3af;border-radius:3px;margin-right:8px;vertical-align:-2px;"></span>${esc(t)}</div>`).join('')}
+        </div>
+        <div style="border-top:1px solid #e5e7eb;margin-top:18px;padding-top:12px;display:flex;justify-content:space-between;font-size:11px;color:#666;">
+          <span>Groomer Initial: __________</span><span>Pickup Checked: __________</span>
+        </div>`,
+    });
+    if (!ok) alert('Pop-ups are blocked — allow pop-ups for this site to print the checkout sheet.');
   };
 
   return (
@@ -1974,8 +2004,39 @@ const PrintInvoiceModalContent: React.FC<{
   appointment: AppointmentItem;
   onClose: () => void;
 }> = ({ appointment, onClose }) => {
-  const handlePrint = () => {
-    window.print();
+  // Print a standalone invoice document on this device's printer (print
+  // dialog) — not the admin screen behind the modal.
+  const handlePrint = async () => {
+    const td = 'padding:7px 4px;border-bottom:1px solid #e5e7eb;font-size:13px;';
+    const ok = await openPrintDocument({
+      docType: 'document',
+      title: `Invoice ${appointment.appointmentNumber || appointment.id.slice(0, 8)}`,
+      bodyHtml: `
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:12px;">
+          <div><h1 style="font-size:17px;margin:0;">ALL ABOUT PAWZ</h1>
+          <p style="margin:2px 0 0;color:#666;font-size:11px;">699 Waring Rd, Memphis, TN 38122</p>
+          <p style="margin:0;color:#666;font-size:11px;">901-722-1114</p></div>
+          <div style="text-align:right;"><span style="font-weight:600;">APPOINTMENT ${esc(appointment.appointmentNumber || `#${appointment.id.slice(0, 8).toUpperCase()}`)}</span>
+          <p style="margin:2px 0 0;color:#666;font-size:11px;">Date: ${esc(appointment.date || '—')}</p>
+          <p style="margin:4px 0 0;font-size:11px;font-weight:600;">${esc(appointment.paymentStatus || 'Deposit Paid')}</p></div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;margin-top:14px;">
+          <thead><tr style="color:#6b7280;font-size:10px;text-transform:uppercase;">
+            <th style="text-align:left;padding:4px;">Description</th><th style="text-align:right;padding:4px;">Qty</th><th style="text-align:right;padding:4px;">Amount</th>
+          </tr></thead>
+          <tbody>
+            <tr><td style="${td}font-weight:500;">${esc(appointment.serviceName)} (${esc(appointment.petName)} - ${esc(appointment.breed)})</td><td style="${td}text-align:right;">1</td><td style="${td}text-align:right;">${basePrice != null ? `$${basePrice.toFixed(2)}` : '—'}</td></tr>
+            <tr><td style="${td}font-weight:500;">Amount Paid</td><td style="${td}text-align:right;">1</td><td style="${td}text-align:right;">-$${amountPaid.toFixed(2)}</td></tr>
+          </tbody>
+        </table>
+        <div style="border-top:1px solid #e5e7eb;margin-top:12px;padding-top:10px;font-size:13px;">
+          <div style="display:flex;justify-content:space-between;color:#555;"><span>Appointment Total:</span><span>${basePrice != null ? `$${basePrice.toFixed(2)}` : '—'}</span></div>
+          ${tax != null ? `<div style="display:flex;justify-content:space-between;color:#555;"><span>Tax (as recorded):</span><span>$${tax.toFixed(2)}</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between;color:#555;"><span>Amount Paid:</span><span>-$${amountPaid.toFixed(2)}</span></div>
+          <div style="display:flex;justify-content:space-between;font-weight:800;font-size:14px;border-top:1px solid #e5e7eb;margin-top:6px;padding-top:6px;"><span>Total Remaining:</span><span>${outstanding != null ? `$${outstanding.toFixed(2)}` : '—'}</span></div>
+        </div>`,
+    });
+    if (!ok) alert('Pop-ups are blocked — allow pop-ups for this site to print the invoice.');
   };
 
   // Real figures only — the shop's real identity and the appointment's

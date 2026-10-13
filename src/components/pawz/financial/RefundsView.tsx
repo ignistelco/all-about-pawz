@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { DawgNavSection } from '@/lib/types';
+import { openPrintDocument, escapeHtmlClient as esc } from '@/lib/printing/client';
 import { PageTabs, KpiTiles, FilterSelect } from '../_shared/PageHeader';
 import { cn } from '@/lib/utils';
 import {
@@ -810,7 +811,22 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               ))}
             </div>
             <div className="p-4 bg-muted/40 border-t border-border flex justify-end">
-              <button onClick={() => window.print()} className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer">Print</button>
+              <button
+                onClick={async () => {
+                  // Print the record as a standalone receipt document on
+                  // this device's printer — not the admin screen behind
+                  // the modal.
+                  const rows = Object.entries(detailModal.body).map(([k, v]) =>
+                    `<div style="display:flex;justify-content:space-between;gap:16px;font-size:13px;padding:3px 0;border-bottom:1px solid #f3f4f6;"><span style="color:#666;">${esc(k)}</span><span style="font-weight:500;text-align:right;">${esc(String(v))}</span></div>`).join('');
+                  const ok = await openPrintDocument({
+                    docType: 'receipt',
+                    title: detailModal.title,
+                    bodyHtml: `<h1 style="font-size:16px;margin:0 0 10px;">${esc(detailModal.title)}</h1>${rows}`,
+                  });
+                  if (!ok) alert('Pop-ups are blocked — allow pop-ups for this site to print.');
+                }}
+                className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer"
+              >Print</button>
             </div>
           </div>
         </div>

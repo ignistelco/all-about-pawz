@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { DawgNavSection } from '@/lib/types';
 import { PageHeader, PageTabs, KpiTiles, FilterSelect } from '../_shared/PageHeader';
 import { cn } from '@/lib/utils';
+import { openPrintDocument } from '@/lib/printing/client';
 import {
   FileText, Plus, RefreshCw, Search, CreditCard, CheckCircle2,
   AlertTriangle, Clock, X, Loader2, DollarSign, Send, Download,
@@ -1071,22 +1072,24 @@ function EditInvoiceModal({
   );
 }
 
-// ---- Print invoice via browser print dialog ----
-function printInvoice(inv: Invoice) {
-  const w = window.open('', `_blank`, 'width=720,height=920');
-  if (!w) return;
+// ---- Print invoice on this device's printer via the shared print
+// document (letter/A4 geometry + auto-print from printer settings) ----
+async function printInvoice(inv: Invoice) {
   const items = inv.items.map((it) => `<tr><td>${escapeHtml(it.description)}</td><td style="text-align:center">${it.quantity}</td><td style="text-align:right">${fmt(it.unitPrice, inv.currency)}</td><td style="text-align:right">${fmt(it.totalPrice, inv.currency)}</td></tr>`).join('');
-  w.document.write(`<!doctype html><html><head><title>${escapeHtml(inv.number)}</title><style>
-    body{font:14px/1.5 system-ui,sans-serif;color:#1a1a1a;max-width:680px;margin:24px auto;padding:0 24px}
-    h1{font-size:24px;margin:0}h2{font-size:16px;margin:0 0 8px;color:#444}
-    table{width:100%;border-collapse:collapse;margin-top:16px}
-    th,td{padding:8px 4px;border-bottom:1px solid #ddd;text-align:left;font-size:13px}
-    th{background:#f5f5f5;font-weight:600}
-    .totals{margin-top:16px;margin-left:auto;width:280px}
-    .totals td{padding:4px 8px}
-    .balance{font-weight:700;font-size:16px;border-top:2px solid #1a1a1a}
-    .meta{display:flex;justify-content:space-between;margin-top:24px;font-size:12px;color:#666}
-  </style></head><body>
+  const ok = await openPrintDocument({
+    docType: 'document',
+    title: inv.number,
+    extraCss: `
+      h1{font-size:24px;margin:0}h2{font-size:16px;margin:0 0 8px;color:#444}
+      table{width:100%;border-collapse:collapse;margin-top:16px}
+      th,td{padding:8px 4px;border-bottom:1px solid #ddd;text-align:left;font-size:13px}
+      th{background:#f5f5f5;font-weight:600}
+      .totals{margin-top:16px;margin-left:auto;width:280px}
+      .totals td{padding:4px 8px}
+      .balance{font-weight:700;font-size:16px;border-top:2px solid #1a1a1a}
+      .meta{display:flex;justify-content:space-between;margin-top:24px;font-size:12px;color:#666}
+    `,
+    bodyHtml: `
     <h1>All About Pawz</h1><h2>Invoice ${escapeHtml(inv.number)}</h2>
     <table><thead><tr><th>Description</th><th style="text-align:center">Qty</th><th style="text-align:right">Unit</th><th style="text-align:right">Total</th></tr></thead><tbody>${items}</tbody></table>
     <table class="totals">
@@ -1096,11 +1099,9 @@ function printInvoice(inv: Invoice) {
       <tr class="balance"><td>Balance due</td><td style="text-align:right">${fmt(inv.balanceDue, inv.currency)}</td></tr>
     </table>
     <div class="meta"><div>Issued ${dateStr(inv.createdAt)}</div><div>Status: ${escapeHtml(inv.status)}</div></div>
-    <div style="margin-top:24px;font-size:12px;color:#888">All About Pawz · aapawz.com</div>
-  </body></html>`);
-  w.document.close();
-  w.focus();
-  setTimeout(() => { w.print(); }, 250);
+    <div style="margin-top:24px;font-size:12px;color:#888">All About Pawz · aapawz.com</div>`,
+  });
+  if (!ok) alert('Pop-ups are blocked — allow pop-ups for this site to print invoices.');
 }
 function escapeHtml(s: string) {
   return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));

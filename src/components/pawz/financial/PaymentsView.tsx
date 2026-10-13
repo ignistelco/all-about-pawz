@@ -7,6 +7,7 @@ import { PageHeader, PageTabs, FilterSelect, KpiTiles } from '../_shared/PageHea
 import { FailedPaymentsList } from './FailedPayments';
 import { usePrintReceipt, useCreateInvoiceAction, useSendPaymentReminders } from '@/hooks/admin/useActions';
 import { cn } from '@/lib/utils';
+import { openPrintDocument, escapeHtmlClient as esc } from '@/lib/printing/client';
 
 interface PaymentRow {
   id: string;
@@ -259,30 +260,30 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
       const res: any = await printReceipt.mutateAsync({ payment_id: p.dbId });
       if (res?.ok && res?.receipt) {
         const r = res.receipt;
-        const w = window.open('', '_blank', 'width=420,height=600');
-        if (w) {
-          w.document.write(`<!doctype html><html><head><title>Receipt ${r.paymentNumber}</title><style>
-            body{font:13px/1.5 system-ui,sans-serif;max-width:360px;margin:24px auto;padding:0 16px;color:#111}
+        // SA-47: render the server-assembled receipt into the shared
+        // print document — receipt paper geometry from the tenant's
+        // printer settings, printed on this device's printer.
+        const ok = await openPrintDocument({
+          docType: 'receipt',
+          title: `Receipt ${r.paymentNumber}`,
+          extraCss: `
             h1{font-size:18px;margin:0 0 4px} .meta{color:#666;font-size:12px;margin-bottom:16px}
             table{width:100%;border-collapse:collapse;margin:12px 0}
             td{padding:6px 0;border-bottom:1px solid #eee} .total{font-weight:700;font-size:16px;border-top:2px solid #111}
-          </style></head><body>
+          `,
+          bodyHtml: `
             <h1>All About Pawz</h1><div class="meta">Payment Receipt</div>
             <table>
-              <tr><td>Receipt #</td><td style="text-align:right">${r.paymentNumber}</td></tr>
-              ${r.customerName ? `<tr><td>Customer</td><td style="text-align:right">${r.customerName}</td></tr>` : ''}
-              ${r.tender ? `<tr><td>Method</td><td style="text-align:right">${r.tender}</td></tr>` : ''}
-              <tr><td>Date</td><td style="text-align:right">${new Date(r.date).toLocaleString()}</td></tr>
-              <tr><td>Status</td><td style="text-align:right">${r.status}</td></tr>
-              <tr class="total"><td>Amount</td><td style="text-align:right">${fmtMoney(Number(r.amount))}</td></tr>
+              <tr><td>Receipt #</td><td style="text-align:right">${esc(r.paymentNumber)}</td></tr>
+              ${r.customerName ? `<tr><td>Customer</td><td style="text-align:right">${esc(r.customerName)}</td></tr>` : ''}
+              ${r.tender ? `<tr><td>Method</td><td style="text-align:right">${esc(r.tender)}</td></tr>` : ''}
+              <tr><td>Date</td><td style="text-align:right">${esc(new Date(r.date).toLocaleString())}</td></tr>
+              <tr><td>Status</td><td style="text-align:right">${esc(r.status)}</td></tr>
+              <tr class="total"><td>Amount</td><td style="text-align:right">${esc(fmtMoney(Number(r.amount)))}</td></tr>
             </table>
-            <div class="meta">aapawz.com · Thank you!</div>
-          </body></html>`);
-          w.document.close();
-          w.focus();
-          setTimeout(() => w.print(), 250);
-        }
-        setActionMsg(`Receipt ${r.paymentNumber} ready.`);
+            <div class="meta">aapawz.com · Thank you!</div>`,
+        });
+        setActionMsg(ok ? `Receipt ${r.paymentNumber} ready.` : 'Pop-ups are blocked — allow pop-ups for this site to print receipts.');
       } else {
         setActionMsg(res?.error || 'Print failed.');
       }

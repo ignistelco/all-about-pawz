@@ -6,6 +6,7 @@ import { ChevronRight, MoreHorizontal, Pencil, Plus, ChevronDown, Phone, Mail, M
 import Image from 'next/image';
 import { EditPetModal, ManageVaccinesModal, RescheduleModal, AddonServiceModal, AppointmentDetailsModal, ViewGroomingRecordModal, ViewPhotosModal, RecommendNextVisitModal, InvoiceModal, RefundModal, AuditLogModal, CampaignModal, OptInOutModal } from './customer/CustomerModals';
 import { QuickActionTakePaymentView, QuickActionNewAppointmentView, QuickActionAddPetView, QuickActionSendMessageView, QuickActionUpdateDocumentsView, QuickActionAddNoteView } from './customer/CustomerQuickActionsViews';
+import { openPrintDocument, escapeHtmlClient as escHtml } from '@/lib/printing/client';
 import {
   useEditCustomer,
   useMergeCustomer,
@@ -1449,18 +1450,17 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   // Print History (grooming tab) — compiles the customer's REAL grooming
   // records into a print window (the A.2.19 pattern), instead of printing
   // the whole admin page with window.print().
-  const handlePrintGroomingHistory = () => {
+  const handlePrintGroomingHistory = async () => {
     const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
     const rows = groomingRecords.map((r: any) => `<tr><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.date)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.pet)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.service)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.groomer)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.duration || '—')}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.notes)}</td></tr>`).join('');
-    const w = window.open('', '_blank');
-    if (!w) {
+    const ok = await openPrintDocument({
+      docType: 'document',
+      title: `Grooming History — ${profile.name}`,
+      bodyHtml: `<h2 style="margin:0 0 8px;">All About Pawz — Grooming History</h2><p><strong>${esc(profile.name)}</strong>${profile.email ? ` · ${esc(profile.email)}` : ''}</p><table style="border-collapse:collapse;width:100%"><thead><tr><th style="text-align:left;padding:4px 8px">Date</th><th style="text-align:left;padding:4px 8px">Pet</th><th style="text-align:left;padding:4px 8px">Service</th><th style="text-align:left;padding:4px 8px">Groomer</th><th style="text-align:left;padding:4px 8px">Duration</th><th style="text-align:left;padding:4px 8px">Notes</th></tr></thead><tbody>${rows || '<tr><td colspan="6" style="padding:8px">No grooming records on file.</td></tr>'}</tbody></table><p style="color:#666;font-size:12px;margin-top:16px">699 Waring Rd, Memphis, TN 38122 · 901-722-1114</p>`,
+    });
+    if (!ok) {
       showToast('History compiled — allow pop-ups to print it.');
-      return;
     }
-    w.document.write(`<html><head><title>Grooming History — ${esc(profile.name)}</title></head><body style="font-family:Arial,sans-serif;padding:24px"><h2>All About Pawz — Grooming History</h2><p><strong>${esc(profile.name)}</strong>${profile.email ? ` · ${esc(profile.email)}` : ''}</p><table style="border-collapse:collapse;width:100%"><thead><tr><th style="text-align:left;padding:4px 8px">Date</th><th style="text-align:left;padding:4px 8px">Pet</th><th style="text-align:left;padding:4px 8px">Service</th><th style="text-align:left;padding:4px 8px">Groomer</th><th style="text-align:left;padding:4px 8px">Duration</th><th style="text-align:left;padding:4px 8px">Notes</th></tr></thead><tbody>${rows || '<tr><td colspan="6" style="padding:8px">No grooming records on file.</td></tr>'}</tbody></table><p style="color:#666;font-size:12px;margin-top:16px">699 Waring Rd, Memphis, TN 38122 · 901-722-1114</p></body></html>`);
-    w.document.close();
-    w.focus();
-    w.print();
   };
 
   // Recommend Next Visit — persists a real crm_rebooking_recommendations
@@ -2700,7 +2700,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     printHistory.mutate(
                       { customer_id: crmId || profile.id } as never,
                       {
-                        onSuccess: (data: any) => {
+                        onSuccess: async (data: any) => {
                           // The route compiles the customer's real history —
                           // actually print it instead of discarding the data
                           // behind a fake "sent to printer" toast.
@@ -2711,17 +2711,17 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                           }
                           const rows = (ph.appointments || []).map((a: any) => {
                             const when = a.date ? new Date(a.date).toLocaleString() : '—';
-                            return `<tr><td style="padding:4px 8px;border-bottom:1px solid #ddd">${when}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${a.status || ''}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd;text-align:right">$${Number(a.total || 0).toFixed(2)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd;text-align:right">$${Number(a.amountPaid || 0).toFixed(2)}</td></tr>`;
+                            return `<tr><td style="padding:4px 8px;border-bottom:1px solid #ddd">${escHtml(when)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${escHtml(a.status || '')}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd;text-align:right">$${Number(a.total || 0).toFixed(2)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd;text-align:right">$${Number(a.amountPaid || 0).toFixed(2)}</td></tr>`;
                           }).join('');
-                          const w = window.open('', '_blank');
-                          if (!w) {
+                          const ok = await openPrintDocument({
+                            docType: 'document',
+                            title: `Customer History — ${profile.name}`,
+                            bodyHtml: `<h2 style="margin:0 0 8px;">All About Pawz — Customer History</h2><p><strong>${escHtml(profile.name)}</strong>${profile.email ? ` · ${escHtml(profile.email)}` : ''}</p><table style="border-collapse:collapse;width:100%"><thead><tr><th style="text-align:left;padding:4px 8px">Appointment</th><th style="text-align:left;padding:4px 8px">Status</th><th style="text-align:right;padding:4px 8px">Total</th><th style="text-align:right;padding:4px 8px">Paid</th></tr></thead><tbody>${rows || '<tr><td colspan="4" style="padding:8px">No appointments on record.</td></tr>'}</tbody></table><p style="margin-top:16px">Visits: ${ph.totals?.totalVisits ?? 0} · Total paid: $${Number(ph.totals?.totalSpend || 0).toFixed(2)} · Outstanding: $${Number(ph.totals?.totalOutstanding || 0).toFixed(2)}</p><p style="color:#666;font-size:12px">699 Waring Rd, Memphis, TN 38122 · 901-722-1114</p>`,
+                          });
+                          if (!ok) {
                             showToast('History compiled — allow pop-ups to print it.');
                             return;
                           }
-                          w.document.write(`<html><head><title>Customer History — ${profile.name}</title></head><body style="font-family:Arial,sans-serif;padding:24px"><h2>All About Pawz — Customer History</h2><p><strong>${profile.name}</strong>${profile.email ? ` · ${profile.email}` : ''}</p><table style="border-collapse:collapse;width:100%"><thead><tr><th style="text-align:left;padding:4px 8px">Appointment</th><th style="text-align:left;padding:4px 8px">Status</th><th style="text-align:right;padding:4px 8px">Total</th><th style="text-align:right;padding:4px 8px">Paid</th></tr></thead><tbody>${rows || '<tr><td colspan="4" style="padding:8px">No appointments on record.</td></tr>'}</tbody></table><p style="margin-top:16px">Visits: ${ph.totals?.totalVisits ?? 0} · Total paid: $${Number(ph.totals?.totalSpend || 0).toFixed(2)} · Outstanding: $${Number(ph.totals?.totalOutstanding || 0).toFixed(2)}</p><p style="color:#666;font-size:12px">699 Waring Rd, Memphis, TN 38122 · 901-722-1114</p></body></html>`);
-                          w.document.close();
-                          w.focus();
-                          w.print();
                           showToast('Customer history opened for printing.');
                         },
                         onError: (err: any) => showToast(err?.message || 'Failed to compile customer history.'),

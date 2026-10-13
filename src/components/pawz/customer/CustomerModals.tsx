@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { CustomerFullProfile, CustomerPetDetail, CustomerAppointmentItem } from '@/lib/types';
 import { X, Pencil, Plus, Trash2, Calendar, Clock, Scissors, CheckCircle, AlertCircle, Camera, FileText, DollarSign, Download, CreditCard, ShieldCheck, Send, PawPrint, RefreshCw, Mail, MessageSquare, History, Tag, UserCheck, Printer, ChevronRight } from 'lucide-react';
 import Image from 'next/image';
+import { openPrintDocument, escapeHtmlClient as esc } from '@/lib/printing/client';
 
 /* -------------------------------------------------------------
  * 1. EDIT PET MODAL
@@ -1005,8 +1006,34 @@ export const InvoiceModal: React.FC<{
 
           <div className="pt-2 flex justify-end gap-2">
             <button
-              onClick={() => {
-                window.print();
+              onClick={async () => {
+                // Print a standalone receipt document on this device's
+                // printer — the same figures this modal shows, nothing
+                // invented — instead of printing the admin screen.
+                const row = (l: string, v: string, strong = false) =>
+                  `<div style="display:flex;justify-content:space-between;font-size:13px;${strong ? 'font-weight:700;font-size:15px;border-top:2px solid #111;padding-top:6px;' : 'padding:2px 0;'}"><span>${l}</span><span>${v}</span></div>`;
+                const itemRows = hasItems
+                  ? items.map((it: any) => row(
+                      `${esc(it.description)}${Number(it.quantity ?? 1) !== 1 ? ` × ${Number(it.quantity)}` : ''}`,
+                      `$${(it.totalPrice != null ? Number(it.totalPrice) : Number(it.unitPrice ?? 0) * Number(it.quantity ?? 1)).toFixed(2)}`,
+                    )).join('')
+                  : row(esc(payment.description || 'Payment'), `$${total.toFixed(2)}`);
+                const ok = await openPrintDocument({
+                  docType: 'receipt',
+                  title: invoiceNumber ? `Invoice ${invoiceNumber}` : 'Payment Receipt',
+                  bodyHtml: `
+                    <h1 style="font-size:17px;margin:0;">All About Pawz Grooming</h1>
+                    <p style="margin:2px 0 10px;color:#666;font-size:11px;">699 Waring Rd, Memphis, TN${payment.date ? ` &bull; ${esc(payment.date)}` : ''}${statusText ? ` &bull; ${esc(statusText.toUpperCase())}` : ''}</p>
+                    ${itemRows}
+                    ${subtotal != null ? row('Subtotal', `$${subtotal.toFixed(2)}`) : ''}
+                    ${taxAmount != null ? row('Sales Tax', `$${taxAmount.toFixed(2)}`) : ''}
+                    ${depositPaid != null && depositPaid > 0 ? row('Deposit Applied', `-$${depositPaid.toFixed(2)}`) : ''}
+                    ${amountPaid != null ? row('Amount Paid', `$${amountPaid.toFixed(2)}`) : ''}
+                    ${balanceDue != null && balanceDue > 0 ? row('Balance Due', `$${balanceDue.toFixed(2)}`) : ''}
+                    ${row(hasItems ? 'Total' : 'Total Paid', `$${total.toFixed(2)}`, true)}
+                    ${payment.method ? `<p style="color:#666;font-size:11px;margin-top:10px;">Paid via ${esc(payment.method)}</p>` : ''}`,
+                });
+                if (!ok) alert('Pop-ups are blocked — allow pop-ups for this site to print.');
               }}
               className="px-4 py-2 border rounded-xl font-medium text-foreground hover:bg-muted/40 flex items-center gap-1.5 cursor-pointer"
             >
