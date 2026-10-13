@@ -229,6 +229,20 @@ function mapCrmAppointmentRow(a: any): CustomerApptRow {
   };
 }
 
+// Display label for a stored payment/invoice status. The stored value is
+// the truth — this only renders it readably ('succeeded' → 'Paid').
+function mapPaymentStatus(raw: string): string {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'succeeded' || s === 'paid') return 'Paid';
+  if (s === 'refunded') return 'Refunded';
+  if (s === 'pending') return 'Pending';
+  if (s === 'failed') return 'Failed';
+  if (s === 'unpaid') return 'Unpaid';
+  if (s === 'open') return 'Open';
+  if (!s) return '—';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   customerProfile: initialProfile,
   onBackToDirectory,
@@ -493,6 +507,47 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     loadCommunications();
   }, [loadCommunications]);
 
+  // Payment History — real records from
+  // GET /api/admin/crm/customers/[id]/payments (commerce_payments +
+  // shop invoices + acct_ar_receipts for this customer). Fetched rows are
+  // kept apart from profile.paymentHistory, which holds only payments
+  // recorded in this session; the tab renders the two merged.
+  const [fetchedPayments, setFetchedPayments] = useState<any[]>([]);
+
+  const loadPaymentHistory = useCallback(async () => {
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) return;
+    try {
+      const qs = crmId ? `?crm_id=${encodeURIComponent(crmId)}` : '';
+      const res = await fetch(`/api/admin/crm/customers/${customerId}/payments${qs}`, { cache: 'no-store' });
+      const j = res.ok ? await res.json().catch(() => ({})) : {};
+      const rows = Array.isArray(j.data) ? j.data : [];
+      setFetchedPayments(
+        rows.map((r: any) => ({
+          id: r.id,
+          date: r.timestamp
+            ? new Date(r.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+            : '—',
+          type: r.type,
+          description: r.description,
+          amount: Number(r.amount) || 0,
+          status: mapPaymentStatus(r.status),
+          method: r.method || 'Unspecified',
+          invoiceNumber: r.invoiceNumber || null,
+          reference: r.reference || null,
+          petName: r.petName || null,
+        })),
+      );
+    } catch {
+      setFetchedPayments([]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [(initialProfile as any)?.id, crmId]);
+
+  useEffect(() => {
+    loadPaymentHistory();
+  }, [loadPaymentHistory]);
+
   // Sub-tabs act as a channel filter on top of the dropdown filters.
   const commSubTabChannel =
     commSubTab === 'Email History' ? 'Email' : commSubTab === 'SMS History' ? 'SMS' : 'All Channels';
@@ -678,13 +733,13 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const handleAddCard = (e: React.FormEvent) => {
     e.preventDefault();
     if (!cardNumber) return;
-    const last4 = cardNumber.slice(-4) || '4242';
+    const last4 = cardNumber.replace(/\D/g, '').slice(-4);
     setProfile(prev => ({
       ...prev,
       defaultPaymentMethod: {
-        cardBrand: 'VISA',
+        cardBrand: 'Card',
         last4,
-        expires: cardExpiry || '06/28',
+        expires: cardExpiry || '',
       },
     }));
     setIsAddPaymentMethodOpen(false);
@@ -766,7 +821,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 description: data.notes || 'Counter Payment / Quick Action',
                 amount: data.amount,
                 status: 'Paid' as const,
-                method: data.method || 'Credit Card (*4242)',
+                method: data.method || 'Unspecified',
               };
               setProfile(prev => ({
                 ...prev,
@@ -782,7 +837,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   time: 'Just Now',
                   actor: 'Staff',
                   actorType: 'Staff',
-                  description: `Payment received: $${data.amount.toFixed(2)} via ${data.method || 'Card'}`,
+                  description: data.method
+                    ? `Payment received: $${data.amount.toFixed(2)} via ${data.method}`
+                    : `Payment received: $${data.amount.toFixed(2)} (method not specified)`,
                   isPinned: false,
                 },
                 ...prev,
@@ -942,6 +999,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       </main>
     );
   }
+
+  // In-session payments first, then the customer's fetched real history.
+  const paymentRows = [...(profile.paymentHistory || []), ...fetchedPayments];
 
   return (
     <div className="min-w-0 flex-1 flex flex-col h-screen overflow-hidden bg-card antialiased font-sans text-[13px] sm:text-sm text-foreground" data-purpose="customer-profile-container">
@@ -1537,24 +1597,32 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
               <div className="bg-card border border-border rounded-xl p-4 flex flex-col justify-between h-[calc(100%-2rem)] shadow-2xs">
                 <div className="space-y-4">
                   <div className="text-[13px] font-medium text-muted-foreground">Default Payment Method</div>
-                  <div className="p-3 bg-muted/40 border border-border rounded-xl flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-7 bg-primary text-primary-foreground font-semibold rounded flex items-center justify-center text-[10px]">
-                        {profile.defaultPaymentMethod?.cardBrand || 'VISA'}
-                      </div>
-                      <div>
-                        <div className="text-[13px] font-semibold text-foreground">
-                          Visa •••• {profile.defaultPaymentMethod?.last4 || '4242'}
+                  {profile.defaultPaymentMethod?.last4 ? (
+                    <div className="p-3 bg-muted/40 border border-border rounded-xl flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-7 bg-primary text-primary-foreground font-semibold rounded flex items-center justify-center text-[10px]">
+                          {profile.defaultPaymentMethod.cardBrand || 'Card'}
                         </div>
-                        <div className="text-[10px] text-muted-foreground/70">
-                          Expires {profile.defaultPaymentMethod?.expires || '04/27'}
+                        <div>
+                          <div className="text-[13px] font-semibold text-foreground">
+                            {profile.defaultPaymentMethod.cardBrand || 'Card'} •••• {profile.defaultPaymentMethod.last4}
+                          </div>
+                          {profile.defaultPaymentMethod.expires ? (
+                            <div className="text-[10px] text-muted-foreground/70">
+                              Expires {profile.defaultPaymentMethod.expires}
+                            </div>
+                          ) : null}
                         </div>
                       </div>
+                      <span className="bg-success/10 text-success text-[10px] font-semibold px-2 py-0.5 rounded border border-success/20">
+                        Default
+                      </span>
                     </div>
-                    <span className="bg-success/10 text-success text-[10px] font-semibold px-2 py-0.5 rounded border border-success/20">
-                      Default
-                    </span>
-                  </div>
+                  ) : (
+                    <div className="p-3 bg-muted/40 border border-border rounded-xl text-[13px] text-muted-foreground">
+                      No payment method on file
+                    </div>
+                  )}
 
                   <button
                     onClick={() => setIsAddPaymentMethodOpen(true)}
@@ -1827,7 +1895,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   </button>
                 </div>
                 <div className="space-y-2 mt-3">
-                  {(profile.paymentHistory || []).slice(0, 3).map((item) => (
+                  {paymentRows.slice(0, 3).map((item) => (
                     <div key={item.id} className="flex items-center justify-between text-[13px] py-1 border-b border-border">
                       <div>
                         <div className="font-semibold text-foreground">{item.description}</div>
@@ -2412,7 +2480,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
               <div className="flex items-center gap-3">
                 <h2 className="text-sm font-semibold text-foreground">Payment Ledger</h2>
                 <span className="text-[13px] bg-muted/40 text-muted-foreground px-2 py-0.5 rounded-full font-medium">
-                  {(profile.paymentHistory || []).length} transactions
+                  {paymentRows.length} transactions
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -2459,44 +2527,64 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {(profile.paymentHistory || [])
+                  {paymentRows
                     .filter((p) =>
                       p.description.toLowerCase().includes(paymentSearch.toLowerCase()) ||
                       p.type.toLowerCase().includes(paymentSearch.toLowerCase())
                     )
-                    .map((item, idx) => (
+                    .map((item) => (
                       <tr key={item.id} className="hover:bg-muted/40/70 transition-colors">
                         <td className="py-3.5 px-6 text-foreground font-medium whitespace-nowrap">{item.date}</td>
                         <td className="py-3.5 px-4 text-muted-foreground whitespace-nowrap">{item.type}</td>
                         <td className="py-3.5 px-6 text-foreground font-medium whitespace-nowrap">{item.description}</td>
                         <td className="py-3.5 px-4 text-muted-foreground whitespace-nowrap">
-                          {item.description.includes('Luna') ? 'Luna' : item.description.includes('Buddy') ? 'Buddy' : '-'}
+                          {item.petName || '—'}
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          <button
-                            onClick={() => setInvoiceToView(item)}
-                            className="text-primary hover:text-primary font-medium cursor-pointer underline"
-                          >
-                            INV-10{482 - idx * 190}
-                          </button>
+                          {item.invoiceNumber ? (
+                            <button
+                              onClick={() => setInvoiceToView(item)}
+                              className="text-primary hover:text-primary font-medium cursor-pointer underline"
+                            >
+                              {item.invoiceNumber}
+                            </button>
+                          ) : item.reference ? (
+                            <span className="text-muted-foreground">{item.reference}</span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 font-semibold text-foreground whitespace-nowrap">${item.amount.toFixed(2)}</td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-success/10 text-success border border-success/20">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border ${
+                              item.status === 'Paid'
+                                ? 'bg-success/10 text-success border-success/20'
+                                : item.status === 'Refunded' || item.status === 'Failed'
+                                  ? 'bg-destructive/10 text-destructive border-destructive/20'
+                                  : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
+                            }`}
+                          >
                             {item.status}
                           </span>
                         </td>
                         <td className="py-3.5 px-6 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-2">
-                            <button
-                              onClick={() => setInvoiceToView(item)}
-                              className="px-2 py-1 bg-muted/40 hover:bg-muted text-foreground rounded text-[11px] font-medium cursor-pointer"
-                            >
-                              View Invoice
-                            </button>
+                            {item.invoiceNumber ? (
+                              <button
+                                onClick={() => setInvoiceToView(item)}
+                                className="px-2 py-1 bg-muted/40 hover:bg-muted text-foreground rounded text-[11px] font-medium cursor-pointer"
+                              >
+                                View Invoice
+                              </button>
+                            ) : null}
                             <button
                               onClick={() => {
-                                showToast(`Receipt for ${item.description} downloaded & emailed.`);
+                                showToast(
+                                  item.reference
+                                    ? `Receipt reference: ${item.reference}`
+                                    : 'No receipt reference is recorded for this entry.',
+                                );
                               }}
                               className="px-2 py-1 bg-muted/40 hover:bg-muted text-foreground rounded text-[11px] font-medium cursor-pointer"
                             >
@@ -2512,6 +2600,13 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                         </td>
                       </tr>
                     ))}
+                  {paymentRows.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="py-8 px-6 text-center text-muted-foreground">
+                        No payments recorded for this customer yet.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

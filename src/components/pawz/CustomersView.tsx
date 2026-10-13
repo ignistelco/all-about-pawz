@@ -250,9 +250,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             notes: c.notes || '',
             customerSince: c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '2026',
             loyaltyPoints: Math.floor((c.totalSpent || 0) / 2),
-            cardBrand: 'VISA',
-            cardLast4: '4242',
-            cardExpiry: '12/28',
             assignedStaff: 'Sarah Mitchell',
             isLiveDb: true,
           };
@@ -354,9 +351,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             notes: c.notes || '',
             customerSince: c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '2026',
             loyaltyPoints: Math.floor((c.totalSpent || 0) / 2),
-            cardBrand: 'VISA',
-            cardLast4: '4242',
-            cardExpiry: '12/28',
             assignedStaff: 'Sarah Mitchell',
             isLiveDb: true,
           };
@@ -445,9 +439,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               notes: c.notes || '',
               customerSince: c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '2026',
               loyaltyPoints: Math.floor((c.totalSpent || 0) / 2),
-              cardBrand: 'VISA',
-              cardLast4: '4242',
-              cardExpiry: '12/28',
               assignedStaff: 'Sarah Mitchell',
               isLiveDb: true,
             };
@@ -555,9 +546,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
         preferredContact: 'Text / Email',
         customerSince: 'Today',
         isLiveDb: true,
-        cardBrand: 'VISA',
-        cardLast4: '4242',
-        cardExpiry: '12/28',
         assignedStaff: 'Sarah Mitchell',
       };
 
