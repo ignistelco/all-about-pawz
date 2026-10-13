@@ -66,6 +66,7 @@ export const FOOTER_NAV: FooterColumn[] = [
         { label: "Seller Program", href: "/seller" },
       ]},
       { label: "Grooming Partners", href: "/partners/grooming" },
+      { label: "Pharmacy Partners", href: "/partners/pharmacy" },
       { label: "Gift Cards", href: "/gift-cards" },
       { label: "Coupons and Promos", href: "/pricing" },
       { label: "Investors", href: "/contact" },
