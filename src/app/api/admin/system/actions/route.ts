@@ -23,9 +23,6 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireAdminApi } from "@/lib/admin/gate";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
-import { getEmailProviderSettings } from "@/lib/email/provider-settings";
-import { petBirthdayHtml, rebookingReminderHtml, vaccineReminderHtml, type VaccineDueItem } from "@/lib/email/templates/reminders";
-import { deliverReminderEmail, emptyTally, tallyMessage } from "@/lib/quick-actions/reminderDelivery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -490,165 +487,58 @@ export async function POST(req: NextRequest) {
 
       case "run_birthday_msgs":
       case "run_birthday": {
-        // sys_run_birthday — REAL delivery via Resend (pet_birthday template).
-        // Selection: pets with a birthday TODAY through the next 7 days
-        // (real crm_pets.date_of_birth), grouped into one email per owner,
-        // deduped against the email outbox for 7 days. (Previously: note-only.)
-        const tenant = resolveTenantId(req);
-        const dryRun = payload.dry_run === true;
-        const provider = await getEmailProviderSettings(tenant);
-        if (!provider.resendApiKey) {
-          return NextResponse.json({ ok: false, error: "Email not configured", detail: "Set a Resend API key at Admin → Settings → Email" }, { status: 503 });
-        }
-        const tally = emptyTally();
-        const rows = await pgQuery<{ pet_id: string; pet_name: string; dob: string; customer_id: string; first_name: string | null; email: string | null }>(
-          `SELECT p.id::text AS pet_id, p.name AS pet_name, p.date_of_birth::text AS dob,
-                  p.primary_customer_id::text AS customer_id, c.first_name, c.email
-             FROM public.crm_pets p
-             LEFT JOIN public.crm_customers c ON c.id = p.primary_customer_id
-            WHERE p.tenant_id = $1
-              AND p.date_of_birth IS NOT NULL
-              AND p.deceased_at IS NULL
-              AND p.primary_customer_id IS NOT NULL
-              AND EXISTS (
-                SELECT 1 FROM generate_series(CURRENT_DATE, CURRENT_DATE + INTERVAL '7 days', INTERVAL '1 day') AS d
-                 WHERE EXTRACT(MONTH FROM d) = EXTRACT(MONTH FROM p.date_of_birth)
-                   AND EXTRACT(DAY FROM d) = EXTRACT(DAY FROM p.date_of_birth)
-              )
-            ORDER BY p.date_of_birth
-            LIMIT 200`,
-          [tenant],
+        // sys_run_birthday_msgs → run_birthday_msgs (legacy alias run_birthday)
+        const pets = await pgQuery<{ id: string; name: string; primary_customer_id: string | null }>(
+          `SELECT id, name, primary_customer_id FROM public.crm_pets
+            WHERE tenant_id = $1
+              AND date_of_birth IS NOT NULL
+              AND EXTRACT(MONTH FROM date_of_birth) = EXTRACT(MONTH FROM CURRENT_DATE)
+              AND EXTRACT(DAY FROM date_of_birth) = EXTRACT(DAY FROM CURRENT_DATE)
+            LIMIT 100`,
+          [resolveTenantId(req)],
         );
-        const birthdayLabel = (dob: string) => {
-          const parts = dob.split("-").map(Number);
-          const m = parts[1]; const d = parts[2];
-          const now = new Date();
-          const startTodayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-          let when = Date.UTC(now.getUTCFullYear(), m - 1, d);
-          if (when < startTodayUtc) when = Date.UTC(now.getUTCFullYear() + 1, m - 1, d);
-          return new Date(when).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-        };
-        const groups = new Map<string, { first_name: string | null; email: string | null; pets: { petName: string; dateLabel: string }[] }>();
-        for (const r of rows) {
-          const g = groups.get(r.customer_id) ?? { first_name: r.first_name, email: r.email, pets: [] };
-          g.pets.push({ petName: r.pet_name, dateLabel: birthdayLabel(r.dob) });
-          groups.set(r.customer_id, g);
-        }
-        for (const [customerId, g] of groups) {
-          if (!g.email) {
-            tally.skipped_no_email++;
-            continue;
-          }
-          const outcome = await deliverReminderEmail(tally, {
-            tenantId: tenant,
-            customerId,
-            to: g.email,
-            template: "pet_birthday",
-            subject: `Happy birthday, ${g.pets.map((pt) => pt.petName).join(" & ")}!`,
-            html: petBirthdayHtml({ customerName: g.first_name || undefined, pets: g.pets }),
-            dedupeDays: 7,
-            dryRun,
-          });
-          if (outcome === "sent" && !dryRun) {
+        for (const p of pets) {
+          if (p.primary_customer_id) {
             await logCustomerNote({
-              customerId,
-              body: `Birthday email sent for ${g.pets.map((pt) => `${pt.petName} (${pt.dateLabel})`).join(", ")}.`,
+              customerId: p.primary_customer_id,
+              body: `Happy birthday to ${p.name} from all of us at AllAboutPawz! Here's a complimentary birthday treat on your next visit.`,
               noteType: "birthday_message",
             });
           }
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_pets", recordId: null, afterData: { pets: rows.length, customers: groups.size, dryRun, ...tally }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({
-          ok: true, ...tally, count: tally.sent, pets: rows.length, dryRun,
-          message: rows.length === 0
-            ? "No pet birthdays in the next 7 days — nothing sent"
-            : dryRun
-              ? `Dry run — no emails sent. Would email ${tally.sent} birthday message(s) covering ${rows.length} pet(s); ${tally.skipped_no_email} skipped (no email on file); ${tally.skipped_recent} skipped (already sent this week)`
-              : tallyMessage(tally, tally.sent === 1 ? "birthday message" : "birthday messages"),
-        });
+        await auditAction({ action, domain: "crm", tableName: "crm_pets", recordId: null, afterData: { count: pets.length }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, count: pets.length, message: `Sent ${pets.length} birthday messages` });
       }
 
       case "run_vaccine_reminders":
       case "run_vaccine": {
-        // sys_run_vaccine — REAL delivery via Resend (vaccine_reminder
-        // template). Selection: vaccinations expiring within 30 days (or up
-        // to 7 days past), grouped into one email per pet owner, deduped
-        // against the email outbox for 30 days. (Previously: note-only.)
-        const tenant = resolveTenantId(req);
-        const dryRun = payload.dry_run === true;
-        const provider = await getEmailProviderSettings(tenant);
-        if (!provider.resendApiKey) {
-          return NextResponse.json({ ok: false, error: "Email not configured", detail: "Set a Resend API key at Admin → Settings → Email" }, { status: 503 });
-        }
-        const tally = emptyTally();
-        const rows = await pgQuery<{
-          vaccination_id: string; expires_label: string; overdue: boolean;
-          pet_id: string; pet_name: string; vaccine_name: string;
-          customer_id: string | null; first_name: string | null; email: string | null;
-        }>(
-          `SELECT v.id::text AS vaccination_id,
-                  to_char(v.expires_on, 'FMMonth FMDD, YYYY') AS expires_label,
-                  (v.expires_on < CURRENT_DATE) AS overdue,
-                  p.id::text AS pet_id, p.name AS pet_name,
-                  COALESCE(t.name, 'Vaccination') AS vaccine_name,
-                  p.primary_customer_id::text AS customer_id, c.first_name, c.email
-             FROM public.crm_pet_vaccinations v
-             JOIN public.crm_pets p ON p.id = v.pet_id
-             LEFT JOIN public.crm_vaccine_types t ON t.id = v.vaccine_type_id
-             LEFT JOIN public.crm_customers c ON c.id = p.primary_customer_id
-            WHERE v.tenant_id = $1
-              AND v.expires_on IS NOT NULL
-              AND v.expires_on <= CURRENT_DATE + INTERVAL '30 days'
-              AND v.expires_on >= CURRENT_DATE - INTERVAL '7 days'
-              AND p.deceased_at IS NULL
-            ORDER BY v.expires_on ASC
-            LIMIT 200`,
-          [tenant],
+        // sys_run_vaccine_reminders → run_vaccine_reminders (legacy alias run_vaccine)
+        // CRITICAL FIX: column is expires_on, NOT expires_at
+        const due = await pgQuery<{ id: string; pet_id: string; vaccine_type_id: string | null; expires_on: string }>(
+          `SELECT id, pet_id, vaccine_type_id, expires_on
+             FROM public.crm_pet_vaccinations
+            WHERE tenant_id = $1
+              AND expires_on IS NOT NULL
+              AND expires_on <= CURRENT_DATE + INTERVAL '30 days'
+              AND expires_on >= CURRENT_DATE - INTERVAL '7 days'
+            LIMIT 100`,
+          [resolveTenantId(req)],
         );
-        const groups = new Map<string, { first_name: string | null; email: string | null; items: VaccineDueItem[] }>();
-        const orphanPets = new Set<string>();
-        for (const r of rows) {
-          if (!r.customer_id) {
-            orphanPets.add(r.pet_id);
-            continue;
-          }
-          const g = groups.get(r.customer_id) ?? { first_name: r.first_name, email: r.email, items: [] };
-          g.items.push({ petName: r.pet_name, vaccineName: r.vaccine_name, expiresLabel: r.expires_label, overdue: r.overdue });
-          groups.set(r.customer_id, g);
-        }
-        tally.skipped_no_email += orphanPets.size;
-        for (const [customerId, g] of groups) {
-          if (!g.email) {
-            tally.skipped_no_email++;
-            continue;
-          }
-          const outcome = await deliverReminderEmail(tally, {
-            tenantId: tenant,
-            customerId,
-            to: g.email,
-            template: "vaccine_reminder",
-            subject: "Vaccine reminder from All About Pawz",
-            html: vaccineReminderHtml({ customerName: g.first_name || undefined, items: g.items }),
-            dedupeDays: 30,
-            dryRun,
-          });
-          if (outcome === "sent" && !dryRun) {
+        for (const v of due) {
+          const pets = await pgQuery<{ primary_customer_id: string | null; name: string }>(
+            `SELECT primary_customer_id, name FROM public.crm_pets WHERE id = $1::uuid AND tenant_id = $2`,
+            [v.pet_id, resolveTenantId(req)],
+          );
+          if (pets[0]?.primary_customer_id) {
             await logCustomerNote({
-              customerId,
-              body: `Vaccine reminder emailed: ${g.items.map((i) => `${i.petName} — ${i.vaccineName} (${i.overdue ? "expired" : "expires"} ${i.expiresLabel})`).join("; ")}.`,
+              customerId: pets[0].primary_customer_id,
+              body: `Vaccine reminder: ${pets[0].name}'s vaccination expires on ${v.expires_on}. Book a vet visit to keep records current.`,
               noteType: "vaccine_reminder",
             });
           }
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_pet_vaccinations", recordId: null, afterData: { vaccinations: rows.length, customers: groups.size, dryRun, ...tally }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({
-          ok: true, ...tally, count: tally.sent, vaccinations: rows.length, dryRun,
-          message: rows.length === 0
-            ? "No vaccinations due in the next 30 days — nothing sent"
-            : dryRun
-              ? `Dry run — no emails sent. Would email ${tally.sent} vaccine reminder(s) covering ${rows.length} vaccination(s); ${tally.skipped_no_email} skipped (no email on file); ${tally.skipped_recent} skipped (already reminded this month)`
-              : tallyMessage(tally, tally.sent === 1 ? "vaccine reminder" : "vaccine reminders"),
-        });
+        await auditAction({ action, domain: "crm", tableName: "crm_pet_vaccinations", recordId: null, afterData: { count: due.length }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, count: due.length, message: `Sent ${due.length} vaccine reminders` });
       }
 
       case "run_payment_reminders": {
@@ -678,72 +568,26 @@ export async function POST(req: NextRequest) {
       }
 
       case "run_rebooking": {
-        // sys_run_rebooking — REAL delivery via Resend (rebooking_reminder
-        // template). Selection: active customers whose last COMPLETED
-        // appointment was 42+ days ago and who have no upcoming appointment,
-        // deduped against the email outbox for 30 days. (Previously: note-only,
-        // keyed off crm_customers.last_visit_at which almost nobody has set.)
-        const tenant = resolveTenantId(req);
-        const dryRun = payload.dry_run === true;
-        const provider = await getEmailProviderSettings(tenant);
-        if (!provider.resendApiKey) {
-          return NextResponse.json({ ok: false, error: "Email not configured", detail: "Set a Resend API key at Admin → Settings → Email" }, { status: 503 });
-        }
-        const tally = emptyTally();
-        const rows = await pgQuery<{ id: string; first_name: string | null; email: string | null; last_visit_label: string }>(
-          `SELECT c.id::text AS id, c.first_name, c.email,
-                  to_char(lc.last_completed AT TIME ZONE 'America/Chicago', 'FMMonth FMDD, YYYY') AS last_visit_label
+        // sys_run_rebooking → run_rebooking
+        // Find customers who haven't been in for >= 6 weeks
+        const rows = await pgQuery<{ id: string; first_name: string; email: string | null }>(
+          `SELECT c.id, c.first_name, c.email
              FROM public.crm_customers c
-             JOIN LATERAL (
-               SELECT max(a.starts_at) AS last_completed
-                 FROM public.crm_appointments a
-                WHERE a.customer_id = c.id AND a.tenant_id = c.tenant_id AND a.status = 'completed'
-             ) lc ON lc.last_completed IS NOT NULL
-            WHERE c.tenant_id = $1
-              AND c.is_active = true
-              AND lc.last_completed < now() - INTERVAL '42 days'
-              AND NOT EXISTS (
-                SELECT 1 FROM public.crm_appointments a
-                 WHERE a.customer_id = c.id AND a.tenant_id = c.tenant_id
-                   AND a.starts_at >= now()
-                   AND a.status NOT IN ('cancelled', 'no_show', 'completed')
-              )
-            ORDER BY lc.last_completed ASC
+            WHERE c.tenant_id = $1 AND c.is_active = true
+              AND c.last_visit_at IS NOT NULL
+              AND c.last_visit_at < CURRENT_DATE - INTERVAL '42 days'
             LIMIT 100`,
-          [tenant],
+          [resolveTenantId(req)],
         );
         for (const c of rows) {
-          if (!c.email) {
-            tally.skipped_no_email++;
-            continue;
-          }
-          const outcome = await deliverReminderEmail(tally, {
-            tenantId: tenant,
+          await logCustomerNote({
             customerId: c.id,
-            to: c.email,
-            template: "rebooking_reminder",
-            subject: "We miss you at All About Pawz — time for a visit?",
-            html: rebookingReminderHtml({ customerName: c.first_name || undefined, lastVisitLabel: c.last_visit_label }),
-            dedupeDays: 30,
-            dryRun,
+            body: `Rebooking reminder: It's been a while since ${c.first_name}'s last visit. Book your next grooming today!`,
+            noteType: "rebooking_reminder",
           });
-          if (outcome === "sent" && !dryRun) {
-            await logCustomerNote({
-              customerId: c.id,
-              body: `Rebooking reminder emailed — last completed visit ${c.last_visit_label}.`,
-              noteType: "rebooking_reminder",
-            });
-          }
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { candidates: rows.length, dryRun, ...tally }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({
-          ok: true, ...tally, count: tally.sent, dryRun,
-          message: rows.length === 0
-            ? "No customers due for rebooking — nothing sent"
-            : dryRun
-              ? `Dry run — no emails sent. Would email ${tally.sent} rebooking reminder(s); ${tally.skipped_no_email} skipped (no email on file); ${tally.skipped_recent} skipped (already reminded this month)`
-              : tallyMessage(tally, tally.sent === 1 ? "rebooking reminder" : "rebooking reminders"),
-        });
+        await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { count: rows.length }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, count: rows.length, message: `Sent ${rows.length} rebooking reminders` });
       }
 
       case "run_unsigned_docs": {

@@ -335,13 +335,23 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [groomingRecords, setGroomingRecords] = useState<any[]>([]);
 
   useEffect(() => {
-    const customerId = (initialProfile as any)?.id;
-    if (!customerId) return;
-    fetch(`/api/admin/crm/grooming-records?customer_id=${customerId}`)
-      .then(r => r.ok ? r.json() : { data: [] })
-      .then(d => setGroomingRecords(d.data || []))
+    // The grooming-records route keys rows by the CRM customer id
+    // (crm_grooming_records.customer_id → crm_customers.id) and reads
+    // the `customerId` param; it returns { records } with presented
+    // field names (petName / serviceName / cutDetails), mapped here
+    // to the field names this tab renders.
+    const crmCustomerId = (initialProfile as any)?.crmCustomerId;
+    if (!crmCustomerId) return;
+    fetch(`/api/admin/crm/grooming-records?customerId=${crmCustomerId}`)
+      .then(r => r.ok ? r.json() : { records: [] })
+      .then(d => setGroomingRecords((d.records || []).map((rec: any) => ({
+        ...rec,
+        pet: rec.petName ?? '',
+        service: rec.serviceName ?? '',
+        notes: rec.cutDetails ?? '',
+      }))))
       .catch(() => {});
-  }, [(initialProfile as any)?.id]);
+  }, [(initialProfile as any)?.crmCustomerId]);
   const [recordToView, setRecordToView] = useState<any | null>(null);
   const [photosPetName, setPhotosPetName] = useState<string | null>(null);
   const [recommendPetName, setRecommendPetName] = useState<string | null>(null);
@@ -355,13 +365,23 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [documentsList, setDocumentsList] = useState<any[]>([]);
 
   useEffect(() => {
-    const customerId = (initialProfile as any)?.id;
-    if (!customerId) return;
-    fetch(`/api/admin/crm/documents?customer_id=${customerId}`)
-      .then(r => r.ok ? r.json() : { data: [] })
-      .then(d => setDocumentsList(d.data || []))
+    // The documents route keys rows by the CRM customer id
+    // (crm_documents.customer_id → crm_customers.id) and reads the
+    // `customerId` param; it returns { documents } with presented field
+    // names (uploadedAt / expiresAt / mimeType), mapped here to the
+    // field names this tab renders.
+    const crmCustomerId = (initialProfile as any)?.crmCustomerId;
+    if (!crmCustomerId) return;
+    fetch(`/api/admin/crm/documents?customerId=${crmCustomerId}`)
+      .then(r => r.ok ? r.json() : { documents: [] })
+      .then(d => setDocumentsList((d.documents || []).map((doc: any) => ({
+        ...doc,
+        type: doc.mimeType || '',
+        uploaded: doc.uploadedAt ? String(doc.uploadedAt).slice(0, 10) : '',
+        expires: doc.expiresAt || '',
+      }))))
       .catch(() => {});
-  }, [(initialProfile as any)?.id]);
+  }, [(initialProfile as any)?.crmCustomerId]);
 
   // Notes & Timeline State
   const [notesList, setNotesList] = useState<any[]>([]);
