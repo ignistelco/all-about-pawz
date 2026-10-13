@@ -156,9 +156,9 @@ const InvoiceRowActions: React.FC<{ inv: Invoice; onDone: () => void }> = ({ inv
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div className="absolute right-0 z-50 mt-1 w-44 rounded-md border border-border bg-card py-1 shadow-lg">
-            <button className={itemCls} disabled={true}
-              title="Email sending is not configured for invoices yet">
-              <Send className="h-3.5 w-3.5" /> Send / Resend (disabled)
+            <button className={itemCls} disabled={!!busy}
+              onClick={() => run('Send', () => sendReminder.mutateAsync({ invoice_id: inv.id }))}>
+              <Send className="h-3.5 w-3.5" /> {busy === 'Send' ? 'Sending…' : 'Send / Resend'}
             </button>
             {inv.balanceDue > 0 && (
               <button className={itemCls} disabled={!!busy}
@@ -166,9 +166,9 @@ const InvoiceRowActions: React.FC<{ inv: Invoice; onDone: () => void }> = ({ inv
                 <CheckCircle2 className="h-3.5 w-3.5" /> {busy === 'Mark paid' ? 'Marking…' : 'Mark as Paid'}
               </button>
             )}
-            <button className={itemCls} disabled={true}
-              title="Email sending is not configured for invoices yet">
-              <Bell className="h-3.5 w-3.5" /> Send Reminder (disabled)
+            <button className={itemCls} disabled={!!busy}
+              onClick={() => run('Remind', () => sendReminder.mutateAsync({ invoice_id: inv.id }))}>
+              <Bell className="h-3.5 w-3.5" /> {busy === 'Remind' ? 'Sending…' : 'Send Reminder'}
             </button>
             <button className={itemCls} disabled={!!busy}
               onClick={() => run('Void', () => voidInv.mutateAsync({ invoice_id: inv.id }), `Void invoice ${inv.number}?`)}>

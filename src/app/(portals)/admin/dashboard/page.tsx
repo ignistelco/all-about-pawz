@@ -3,13 +3,12 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { DashboardView } from '@/components/pawz/DashboardView';
-import type { DawgNavSection, KPIMetric, AppointmentItem, FunnelStage } from '@/lib/types';
+import type { DawgNavSection, KPIMetric, AppointmentItem } from '@/lib/types';
 
 export default function DashboardPage() {
   const router = useRouter();
   const [metrics, setMetrics] = useState<KPIMetric[]>([]);
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
-  const [bookingFunnel, setBookingFunnel] = useState<FunnelStage[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -37,27 +36,6 @@ export default function DashboardPage() {
           customerName: a.customer_name || a.customerName || '',
           status: a.status || 'Scheduled',
         })));
-
-        // Booking funnel: count appointments by status
-        const funnelRes = await fetch('/api/admin/crm/appointments?limit=500');
-        const funnelData = funnelRes.ok ? await funnelRes.json() : {};
-        const allAppts = funnelData.data || funnelData.appointments || [];
-        const statusCounts: Record<string, number> = {};
-        allAppts.forEach((a: any) => {
-          const s = (a.status || 'scheduled').toLowerCase();
-          statusCounts[s] = (statusCounts[s] || 0) + 1;
-        });
-        const funnelStages = ['scheduled', 'confirmed', 'checked_in', 'in_service', 'completed'];
-        const funnel: FunnelStage[] = funnelStages
-          .map((stage) => ({
-            stage: stage.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-            count: statusCounts[stage] || 0,
-            subtext: `${statusCounts[stage] || 0} appointments`,
-            bgClass: '',
-            textClass: '',
-          }))
-          .filter((f) => f.count > 0);
-        setBookingFunnel(funnel);
       } catch {}
       setLoading(false);
     })();
@@ -67,19 +45,6 @@ export default function DashboardPage() {
     router.push(`/admin/${section === 'dashboard' ? 'dashboard' : section}`);
   };
 
-  const handleQuickAction = (action: string) => {
-    const routes: Record<string, string> = {
-      appointment: '/admin/appointments',
-      customer: '/admin/customers',
-      pet: '/admin/customers',
-      intake: '/admin/appointments',
-      payment: '/admin/payments',
-      invoice: '/admin/invoices',
-    };
-    const route = routes[action];
-    if (route) router.push(route);
-  };
-
   if (loading) return <div className="p-8">Loading dashboard...</div>;
 
   return (
@@ -87,11 +52,11 @@ export default function DashboardPage() {
       metrics={metrics}
       appointments={appointments}
       staffSchedules={[]}
-      bookingFunnel={bookingFunnel}
+      bookingFunnel={[]}
       groomingRecords={[]}
       alerts={[]}
       onNavigateSection={navigate}
-      onOpenQuickAction={handleQuickAction}
+      onOpenQuickAction={() => {}}
       onToggleAppointmentStatus={(id) => {
         setAppointments((prev) =>
           prev.map((a) => (a.id === id ? { ...a, status: a.status === 'Scheduled' ? 'Confirmed' : 'Scheduled' } : a))

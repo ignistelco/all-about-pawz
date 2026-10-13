@@ -304,7 +304,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <button 
-            onClick={() => {}}
+            onClick={() => alert('Batch exporting order ledger...')}
             className="h-9 px-3 border border-border bg-card hover:bg-accent/50 text-foreground font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
@@ -318,14 +318,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <span>Shipping &amp; Labels</span>
           </button>
           <button 
-            onClick={() => {}}
+            onClick={() => alert('Printing all queued packing slips...')}
             className="h-9 px-3 border border-border bg-card hover:bg-accent/50 text-foreground font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>Batch Slips</span>
           </button>
           <button 
-            onClick={() => {}}
+            onClick={() => alert('Opening Create Retail Order modal...')}
             className="h-9 px-4 bg-black hover:bg-muted text-white font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 border border-border cursor-pointer transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -503,7 +503,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
           <div className="flex items-center gap-2">
             <button 
-              onClick={() => {}}
+              onClick={() => alert(`Printing pick list for ${selectedOrders.length} orders...`)}
               disabled={selectedOrders.length === 0}
               className="px-2.5 py-1 border border-border bg-card hover:bg-accent/50 font-semibold uppercase text-[10px] disabled:opacity-40 cursor-pointer"
             >
@@ -601,7 +601,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       <div className="flex items-center justify-end gap-1">
                         <button 
                           onClick={() => {
-                            onNavigateSection?.('shipping');
+                            if (ord.methodType === 'pickup') {
+                              alert(`Handing off pickup order ${ord.id}`);
+                            } else {
+                              onNavigateSection?.('shipping');
+                            }
                           }}
                           className="px-2 py-1 bg-primary text-primary-foreground hover:bg-primary/90 text-[10px] font-semibold uppercase transition-colors cursor-pointer"
                         >

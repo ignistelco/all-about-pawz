@@ -349,9 +349,9 @@ export function GiftCardsAdmin() {
                               }}>
                               {busyKey('Replace') ? '…' : 'Replace'}
                             </button>
-                            <button className={smallBtn} disabled={true}
-                              title="Email reminders are not configured for gift cards yet">
-                              Remind (disabled)
+                            <button className={smallBtn} disabled={!!cardBusy}
+                              onClick={() => act('Remind', () => sendGiftCardReminder.mutateAsync({ card_id: c.id }).then(() => setMsg('Reminder sent.'))) }>
+                              {busyKey('Remind') ? '…' : 'Remind'}
                             </button>
                           </>
                         )}
