@@ -33,41 +33,25 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
   const [groomerFilter, setGroomerFilter] = useState<string>('All');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const calendarRef = React.useRef<FullCalendar | null>(null);
-  const [currentTitle, setCurrentTitle] = useState('May 2025');
+  const [currentTitle, setCurrentTitle] = useState('');
 
-  // Map appointment items to FullCalendar event format
+  // Map appointment items to FullCalendar event format — from the REAL
+  // ISO timestamps (startsAt/endsAt from crm_appointments). The old code
+  // concatenated the locale display date ("10/20/2026") with a parsed
+  // display time and fell back to '2025-05-16', producing invalid event
+  // dates for every real appointment.
+  const groomerOptions = Array.from(new Set(appointments.map((a) => a.staffName).filter((x): x is string => !!x))).sort();
+  const statusOptions = Array.from(new Set(appointments.map((a) => a.status).filter(Boolean))).sort();
   const calendarEvents = appointments
     .filter((a) => {
-      const matchGroomer = groomerFilter === 'All' || a.staffName?.includes(groomerFilter);
+      const matchGroomer = groomerFilter === 'All' || a.staffName === groomerFilter;
       const matchStatus = statusFilter === 'All' || a.status === statusFilter;
-      return matchGroomer && matchStatus;
+      return matchGroomer && matchStatus && !!a.startsAt;
     })
     .map((appt) => {
-      // Determine date and time
-      const datePart = appt.date || '2025-05-16';
-      
-      // Parse time e.g. "8:30 AM" or "10:30 AM"
-      let startHour = 9;
-      let startMinute = 0;
-      if (appt.time) {
-        const timeMatch = appt.time.match(/(\d+):(\d+)\s*(AM|PM)/i);
-        if (timeMatch) {
-          let h = parseInt(timeMatch[1], 10);
-          const m = parseInt(timeMatch[2], 10);
-          const ampm = timeMatch[3].toUpperCase();
-          if (ampm === 'PM' && h < 12) h += 12;
-          if (ampm === 'AM' && h === 12) h = 0;
-          startHour = h;
-          startMinute = m;
-        }
-      }
-
-      const formattedHour = startHour.toString().padStart(2, '0');
-      const formattedMinute = startMinute.toString().padStart(2, '0');
-      const endHour = (startHour + 2).toString().padStart(2, '0');
-
-      const startIso = `${datePart}T${formattedHour}:${formattedMinute}:00`;
-      const endIso = `${datePart}T${endHour}:${formattedMinute}:00`;
+      const startIso = appt.startsAt as string;
+      const endIso = (appt as any).endsAt
+        || new Date(new Date(startIso).getTime() + 2 * 60 * 60 * 1000).toISOString();
 
       // Status color matching Design Spec
       let bg = '#4f46e5'; // indigo
@@ -89,9 +73,6 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
       } else if (appt.status === 'Canceled') {
         bg = '#f43f5e'; // rose
         border = '#e11d48';
-      } else if (appt.status === 'Waitlisted') {
-        bg = '#f97316'; // orange
-        border = '#ea580c';
       } else if (appt.status === 'Scheduled') {
         bg = '#3b82f6'; // blue
         border = '#2563eb';
@@ -99,7 +80,7 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
 
       return {
         id: appt.id,
-        title: `${appt.petEmoji || '🐶'} ${appt.petName} (${appt.serviceName})`,
+        title: `${appt.petName} (${appt.serviceName})`,
         start: startIso,
         end: endIso,
         backgroundColor: bg,
@@ -192,7 +173,7 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
           </div>
 
           <h3 className="text-base font-semibold text-foreground ml-1 tracking-tight">
-            {currentTitle || 'May 16, 2025'}
+            {currentTitle}
           </h3>
         </div>
 
@@ -205,9 +186,9 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
             className="px-3 py-1.5 rounded-xl border border-border bg-card text-[13px] font-medium text-foreground focus:outline-none focus:border-primary shadow-2xs cursor-pointer"
           >
             <option value="All">All Groomers</option>
-            <option value="Sarah M.">Sarah M.</option>
-            <option value="Mike R.">Mike R.</option>
-            <option value="Jessica L.">Jessica L.</option>
+            {groomerOptions.map((g) => (
+              <option key={g} value={g}>{g}</option>
+            ))}
           </select>
 
           {/* Status Filter */}
@@ -217,13 +198,9 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
             className="px-3 py-1.5 rounded-xl border border-border bg-card text-[13px] font-medium text-foreground focus:outline-none focus:border-primary shadow-2xs cursor-pointer"
           >
             <option value="All">All Statuses</option>
-            <option value="Scheduled">Scheduled</option>
-            <option value="Checked In">Checked In</option>
-            <option value="In Progress">In Progress</option>
-            <option value="Confirmed">Confirmed</option>
-            <option value="Completed">Completed</option>
-            <option value="Waitlisted">Waitlisted</option>
-            <option value="Canceled">Canceled</option>
+            {statusOptions.map((st) => (
+              <option key={st} value={st}>{st}</option>
+            ))}
           </select>
 
           {/* View Mode Buttons */}
@@ -280,7 +257,6 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
           ref={calendarRef}
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
           initialView="timeGridWeek"
-          initialDate="2025-05-16"
           headerToolbar={false}
           events={calendarEvents}
           editable={true}
@@ -292,6 +268,7 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
           slotMaxTime="20:00:00"
           slotDuration="00:30:00"
           allDaySlot={false}
+          datesSet={(arg) => setCurrentTitle(arg.view.title)}
           eventClick={handleEventClick}
           select={handleDateSelect}
           height={680}
@@ -325,10 +302,6 @@ export const FullCalendarView: React.FC<FullCalendarViewProps> = ({
           <span className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-destructive/50" />
             <span>Canceled</span>
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-warning/50" />
-            <span>Waitlisted</span>
           </span>
         </div>
         <div className="text-muted-foreground/70 font-medium">

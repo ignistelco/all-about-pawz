@@ -63,6 +63,17 @@ const STAGES: StageColumn[] = [
     borderColor: 'border-primary/20',
     statusFilter: ['Completed'],
   },
+  {
+    // Terminal column — without it, canceled / no-show appointments in
+    // the filtered set silently vanished from the board and the column
+    // counts could never sum to the table count for the same window.
+    id: 'Canceled',
+    title: 'Canceled / No Show',
+    badgeBg: 'bg-destructive/5',
+    badgeText: 'text-destructive',
+    borderColor: 'border-destructive/20',
+    statusFilter: ['Canceled', 'No Show'],
+  },
 ];
 
 export const KanbanView: React.FC<KanbanViewProps> = ({
@@ -207,7 +218,7 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
                                 {appt.petName}
                               </h4>
                               <span className="text-[13px] font-semibold text-success shrink-0 ml-1">
-                                ${appt.price?.toFixed(2) || '75.00'}
+                                {appt.price != null ? `$${appt.price.toFixed(2)}` : '—'}
                               </span>
                             </div>
                             <p className="text-[11px] text-muted-foreground truncate flex items-center gap-1">
