@@ -153,12 +153,26 @@ export async function POST(req: NextRequest) {
       case "update_documents": {
         const customerId = String(p.customer_id || "");
         if (!customerId) return NextResponse.json({ error: "customer_id required" }, { status: 400 });
+        // crm_documents has NO document_type / file_url / file_name columns and
+        // its status CHECK rejects 'active' — the old insert could never land.
+        // Real columns only: a document that already has a stored file is
+        // 'submitted'; a metadata-only record starts 'pending'. Actual file
+        // bytes go through POST /api/admin/crm/documents (multipart), which
+        // writes this same shape after uploading to the customer-documents
+        // bucket. p.file_url is still accepted as a legacy alias for the
+        // stored location.
+        const storagePath = p.storage_path || p.file_url || null;
         return adminCreate(T.documents, {
           customer_id: customerId,
-          document_type: p.document_type || "general",
-          file_url: p.file_url || null,
-          file_name: p.file_name || null,
-          status: "active",
+          pet_id: p.pet_id || null,
+          document_type_id: p.document_type_id || null,
+          name: p.name || p.file_name || "Document",
+          status: storagePath ? "submitted" : "pending",
+          storage_path: storagePath,
+          mime_type: p.mime_type || null,
+          file_size_bytes: p.file_size_bytes ?? null,
+          uploaded_at: storagePath ? new Date().toISOString() : null,
+          expires_at: p.expires_at || null,
         }, { tenantId: resolveTenantId(req) });
       }
       case "view_grooming_history": {
