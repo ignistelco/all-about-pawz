@@ -475,13 +475,60 @@ export async function POST(req: NextRequest) {
         const depId = String(p.deposit_id || "");
         if (!depId) return NextResponse.json({ error: "deposit_id required" }, { status: 400 });
         const status = action === "deposit_release" ? "released" : action === "deposit_refund" ? "refunded" : "forfeited";
-        return adminUpdate(T.deposits, depId, { status, [`${status}_at`]: new Date().toISOString(), note: p.note || null }, { tenantId: resolveTenantId(req) });
+        const tenant = resolveTenantId(req);
+        const dep = await adminGet(T.deposits, depId, { tenantId: tenant });
+        const dj = await dep.json().catch(() => null);
+        if (!dj?.data) return NextResponse.json({ error: "Deposit not found" }, { status: 404 });
+        if (["released", "refunded", "forfeited", "applied"].includes(String(dj.data.status))) {
+          return NextResponse.json({ error: `Deposit is '${dj.data.status}' — only a collected/held deposit can be ${status}` }, { status: 400 });
+        }
+        // acct_ar_deposits has released_at / refunded_at columns but NO
+        // forfeited_at — the old computed-key update wrote a nonexistent
+        // column for forfeits and the update died. Forfeit stamps `notes`.
+        const patch: Record<string, unknown> = { status };
+        if (status === "released") patch.released_at = new Date().toISOString();
+        if (status === "refunded") patch.refunded_at = new Date().toISOString();
+        if (p.note) patch.notes = String(p.note);
+        if (status === "forfeited" && !p.note) patch.notes = `Forfeited ${new Date().toISOString()}`;
+        const upd = await adminUpdate(T.deposits, depId, patch, { tenantId: tenant });
+        const uj = await upd.json().catch(() => ({}));
+        if ((uj as any)?.error || !(uj as any)?.data) {
+          return NextResponse.json({ error: "Deposit update did not land" }, { status: 502 });
+        }
+        // GL: release/refund returns the money (Dr 2300 / Cr 1000);
+        // forfeit converts the liability to revenue (Dr 2300 / Cr 4000).
+        const amt = Number(dj.data.amount || 0);
+        let journalEntryId: string | null = null;
+        if (amt > 0) {
+          journalEntryId = await postGl(tenant, {
+            source: status === "forfeited" ? "deposit_forfeited" : "deposit_released",
+            sourceId: depId,
+            memo: `Deposit ${depId} ${status} — $${amt.toFixed(2)}`,
+            lines: status === "forfeited"
+              ? [
+                  { accountCode: "2300", debit: amt, credit: 0, memo: "Customer deposit liability" },
+                  { accountCode: "4000", debit: 0, credit: amt, memo: "Forfeit revenue" },
+                ]
+              : [
+                  { accountCode: "2300", debit: amt, credit: 0, memo: "Customer deposit liability" },
+                  { accountCode: "1000", debit: 0, credit: amt, memo: "Cash returned to customer" },
+                ],
+          });
+        }
+        return NextResponse.json({ ok: true, deposit_id: depId, status, journalEntryId });
       }
       case "deposit_transfer": {
         const depId = String(p.deposit_id || "");
-        const toCustomer = String(p.to_customer_id || "");
+        const toCustomer = String(p.to_customer_id || p.new_customer_id || "");
         if (!depId || !toCustomer) return NextResponse.json({ error: "deposit_id and to_customer_id required" }, { status: 400 });
-        return adminUpdate(T.deposits, depId, { customer_id: toCustomer, transferred_at: new Date().toISOString(), note: p.note || "Transferred" }, { tenantId: resolveTenantId(req) });
+        // acct_ar_deposits has no transferred_at column (the old update
+        // wrote one and died) — the transfer is stamped in notes/metadata.
+        // No GL: the 2300 liability is unchanged, only its owner.
+        return adminUpdate(T.deposits, depId, {
+          customer_id: toCustomer,
+          notes: p.note || `Transferred to customer ${toCustomer} at ${new Date().toISOString()}`,
+          metadata: { transferred_to: toCustomer, transferred_at: new Date().toISOString() },
+        }, { tenantId: resolveTenantId(req) });
       }
 
       // ── REFUNDS ───────────────────────────────────────────────────
@@ -518,13 +565,62 @@ export async function POST(req: NextRequest) {
       case "refund_reject": {
         const id = String(p.refund_id || "");
         if (!id) return NextResponse.json({ error: "refund_id required" }, { status: 400 });
-        const status = action === "refund_approve" ? "approved" : "rejected";
-        return adminUpdate(T.refunds, id, { status, decided_at: new Date().toISOString(), decision_note: p.note || null }, { tenantId: resolveTenantId(req) });
+        const tenant = resolveTenantId(req);
+        const isApprove = action === "refund_approve";
+        // SA-64: rejection requires a reason.
+        const note = String(p.note || p.reason || "");
+        if (!isApprove && !note) return NextResponse.json({ error: "A rejection reason is required" }, { status: 400 });
+        const cur = await adminGet(T.refunds, id, { tenantId: tenant });
+        const cj = await cur.json().catch(() => null);
+        if (!cj?.data) return NextResponse.json({ error: "Refund not found" }, { status: 404 });
+        if (["approved", "rejected", "disputed", "issued"].includes(String(cj.data.status)) && isApprove && cj.data.status !== "issued") {
+          return NextResponse.json({ error: `Refund is '${cj.data.status}' — it cannot be approved` }, { status: 400 });
+        }
+        // acct_ar_refunds has approved_at but NO decided_at / decision_note /
+        // rejected_at columns (the old update wrote them and died). The
+        // decision note rides in metadata.
+        const patch: Record<string, unknown> = isApprove
+          ? { status: "approved", approved_at: new Date().toISOString(), metadata: { ...(cj.data.metadata || {}), decision_note: note || null, decided_at: new Date().toISOString() } }
+          : { status: "rejected", metadata: { ...(cj.data.metadata || {}), decision_note: note, decided_at: new Date().toISOString(), rejected_at: new Date().toISOString() } };
+        const upd = await adminUpdate(T.refunds, id, patch, { tenantId: tenant });
+        const uj = await upd.json().catch(() => ({}));
+        if ((uj as any)?.error || !(uj as any)?.data) {
+          return NextResponse.json({ error: "Refund decision did not land" }, { status: 502 });
+        }
+        // SA-63 → SA-29: approval triggers the refund's GL
+        // (Dr 4000 revenue reversal / Cr 1000 cash).
+        let journalEntryId: string | null = null;
+        if (isApprove) {
+          const amt = Number(cj.data.amount || 0);
+          if (amt > 0) {
+            journalEntryId = await postGl(tenant, {
+              source: "refund",
+              sourceId: id,
+              memo: `Refund ${id} approved and issued — $${amt.toFixed(2)}`,
+              lines: [
+                { accountCode: "4000", debit: amt, credit: 0, memo: "Revenue reversal" },
+                { accountCode: "1000", debit: 0, credit: amt, memo: "Cash refunded" },
+              ],
+            });
+          }
+        }
+        return NextResponse.json({ ok: true, refund_id: id, status: isApprove ? "approved" : "rejected", journalEntryId });
       }
       case "refund_dispute": {
         const id = String(p.refund_id || "");
         if (!id) return NextResponse.json({ error: "refund_id required" }, { status: 400 });
-        return adminUpdate(T.refunds, id, { status: "disputed", disputed_at: new Date().toISOString(), dispute_note: p.note || null }, { tenantId: resolveTenantId(req) });
+        const tenant = resolveTenantId(req);
+        const cur = await adminGet(T.refunds, id, { tenantId: tenant });
+        const cj = await cur.json().catch(() => null);
+        if (!cj?.data) return NextResponse.json({ error: "Refund not found" }, { status: 404 });
+        // acct_ar_refunds has no disputed_at / dispute_note columns — the
+        // dispute stamps ride in metadata. (The dispute RECORD itself is
+        // created by the finance route's dispute_refund case in
+        // commerce_disputes, which plugs B.10.7.)
+        return adminUpdate(T.refunds, id, {
+          status: "disputed",
+          metadata: { ...(cj.data.metadata || {}), dispute_note: p.note || null, disputed_at: new Date().toISOString() },
+        }, { tenantId: tenant });
       }
 
       // ── GIFT CARDS & STORE CREDIT ─────────────────────────────────

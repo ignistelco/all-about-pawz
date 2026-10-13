@@ -601,22 +601,60 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                               if (a === 'Edit') handleEditRefund(item);
                               else if (a === 'Void') handleVoidRefund(item);
                               else if (a === 'Notes') handleRefundNotes(item);
-                              else if (a === 'Receipt') showDetail(`Receipt — ${item.id}`, {
-                                'Refund #': item.id,
-                                Amount: `$${item.amount.toFixed(2)}`,
-                                Status: item.status,
-                                Reason: item.reason || '—',
-                                Method: item.refundMethod || '—',
-                                Date: item.disputeDate,
-                                'Original Txn': item.origTxId || '—',
-                              });
-                              else if (a === 'Original') showDetail(`Original transaction — ${item.id}`, {
-                                'Original Txn': item.origTxId || '—',
-                                'Txn Date': item.origTxDate,
-                                Customer: item.customer,
-                                Amount: `$${item.amount.toFixed(2)}`,
-                                Service: item.service,
-                              });
+                              else if (a === 'Receipt') {
+                                // SA-47: server receipt (fin_receipt_refund), local data as fallback.
+                                fetch('/api/admin/finance/actions', {
+                                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ action: 'fin_receipt_refund', refund_id: item.uuid }),
+                                }).then(async (r) => {
+                                  const d = await r.json();
+                                  if (!r.ok || !d?.receipt) throw new Error(d?.error || 'Receipt failed');
+                                  const rc = d.receipt;
+                                  showDetail(`Receipt — ${item.id}`, {
+                                    'Refund #': rc.refundNumber || item.id,
+                                    Amount: `$${Number(rc.amount || 0).toFixed(2)}`,
+                                    Status: rc.status || item.status,
+                                    Reason: rc.reason || '—',
+                                    Method: rc.method || '—',
+                                    Date: rc.date || item.disputeDate,
+                                    'Processor Ref': rc.processorReference || '—',
+                                  });
+                                }).catch(() => showDetail(`Receipt — ${item.id}`, {
+                                  'Refund #': item.id,
+                                  Amount: `$${item.amount.toFixed(2)}`,
+                                  Status: item.status,
+                                  Reason: item.reason || '—',
+                                  Method: item.refundMethod || '—',
+                                  Date: item.disputeDate,
+                                  'Original Txn': item.origTxId || '—',
+                                }));
+                              }
+                              else if (a === 'Original') {
+                                // SA-68: server view of the original transaction, local data as fallback.
+                                fetch('/api/admin/finance/actions', {
+                                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ action: 'fin_view_original_refund', refund_id: item.uuid }),
+                                }).then(async (r) => {
+                                  const d = await r.json();
+                                  if (!r.ok || !d?.originalPayment) throw new Error(d?.error || 'Lookup failed');
+                                  const op = d.originalPayment;
+                                  showDetail(`Original transaction — ${item.id}`, {
+                                    'Payment #': op.paymentNumber || '—',
+                                    'Original Txn': op.externalReference || item.origTxId || '—',
+                                    Status: op.status || '—',
+                                    Amount: `$${Number(op.amount || 0).toFixed(2)}`,
+                                    Date: op.date || item.origTxDate,
+                                    Customer: item.customer,
+                                    Service: item.service,
+                                  });
+                                }).catch(() => showDetail(`Original transaction — ${item.id}`, {
+                                  'Original Txn': item.origTxId || '—',
+                                  'Txn Date': item.origTxDate,
+                                  Customer: item.customer,
+                                  Amount: `$${item.amount.toFixed(2)}`,
+                                  Service: item.service,
+                                }));
+                              }
                             }}
                             className="h-6 px-2 rounded border border-border bg-background text-[10px] font-medium hover:bg-accent cursor-pointer disabled:opacity-50"
                           >

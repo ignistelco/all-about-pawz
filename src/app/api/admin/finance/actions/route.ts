@@ -217,38 +217,63 @@ export async function POST(req: NextRequest) {
       }
 
       case "issue_refund": {
+        // SA-29: issue a refund against an order. Creates the refunds-ledger
+        // row (commerce_refunds) in addition to flipping the order, posts the
+        // balanced GL (Dr 4000 revenue reversal / Cr 1000 cash), and is
+        // idempotent per order: a repeat call returns the existing refund
+        // row instead of double-refunding.
+        const tenant = resolveTenantId(req);
         const orderId = String(payload.order_id || "");
         const amount = Number(payload.amount || 0);
         const reason = String(payload.reason || "customer_request");
+        if (!orderId) return NextResponse.json({ ok: false, error: "order_id is required to issue a refund" }, { status: 400 });
+        if (!(amount > 0)) return NextResponse.json({ ok: false, error: "A positive refund amount is required" }, { status: 400 });
+        const idemRef = `fin_issue_${orderId}`;
+        const existing = await pgQuery<{ id: string; refund_number: string }>(
+          `SELECT id::text AS id, refund_number FROM public.commerce_refunds
+            WHERE tenant_id = $1 AND processor_reference = $2 LIMIT 1`,
+          [tenant, idemRef],
+        );
+        if (existing[0]) {
+          return NextResponse.json({ ok: true, orderId, refundId: existing[0].id, refundNumber: existing[0].refund_number, amount, reason, idempotent: true, message: `Refund ${existing[0].refund_number} already issued for this order` });
+        }
         const updated = await pgExec(
           `UPDATE public.commerce_orders
               SET status = 'refunded', payment_status = 'refunded', updated_at = now()
             WHERE id = $1 AND tenant_id = $2`,
-          [orderId, resolveTenantId(req)],
+          [orderId, tenant],
         );
         if (!updated) {
           return NextResponse.json({ ok: false, error: `Refund for order ${orderId} could not be recorded — no matching order was updated` }, { status: 500 });
         }
+        const refundNumber = `RFN-${Date.now().toString(36).toUpperCase()}`;
+        const refRows = await pgQuery<{ id: string }>(
+          `INSERT INTO public.commerce_refunds
+             (id, tenant_id, refund_number, amount, reason, status, processor_reference, refund_method, created_at, processed_at)
+           VALUES (gen_random_uuid(), $1, $2, $3, $4, 'completed', $5, 'original_payment', now(), now())
+           RETURNING id`,
+          [tenant, refundNumber, amount, reason, idemRef],
+        );
+        const refundId = refRows[0]?.id ?? null;
         // GL posting: debit revenue, credit cash (best-effort)
+        let journalEntryId: string | null = null;
         try {
-          if (amount > 0) {
-            const q = async (text: string, params?: unknown[]) => {
-              const r = await pgQuery(text, params);
-              return { rows: r as Record<string, unknown>[] };
-            };
-            await postBalancedJournalEntry(q, resolveTenantId(req), {
-              source: "refund",
-              sourceId: orderId,
-              memo: `Refund for order ${orderId}: ${reason}`,
-              lines: [
-                { accountCode: "4000", debit: amount, credit: 0 },
-                { accountCode: "1000", debit: 0, credit: amount },
-              ],
-            });
-          }
+          const q = async (text: string, params?: unknown[]) => {
+            const r = await pgQuery(text, params);
+            return { rows: r as Record<string, unknown>[] };
+          };
+          journalEntryId = await postBalancedJournalEntry(q, tenant, {
+            source: "refund",
+            sourceId: refundId || orderId,
+            memo: `Refund for order ${orderId}: ${reason}`,
+            lines: [
+              { accountCode: "4000", debit: amount, credit: 0 },
+              { accountCode: "1000", debit: 0, credit: amount },
+            ],
+          });
         } catch (e) { console.error("[GL] issue_refund failed:", e); }
-        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { amount, reason, ...payload }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, orderId, amount, reason, message: `Refund of $${amount} processed` });
+        await auditAction({ action, domain: "commerce", tableName: "commerce_refunds", recordId: refundId, afterData: { orderId, amount, reason, refundNumber, journalEntryId }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, orderId, refundId, refundNumber, amount, reason, journalEntryId, message: `Refund of $${amount} processed` });
       }
 
       case "issue_gift_card": {
@@ -578,6 +603,8 @@ export async function POST(req: NextRequest) {
           ? amountCents / 100
           : Number(payload.amount || 0);
         const method = payload.method ? String(payload.method) : "card";
+        if (!customerId) return NextResponse.json({ ok: false, error: "customer_id is required to collect a deposit" }, { status: 400 });
+        if (!(amount > 0)) return NextResponse.json({ ok: false, error: "A positive deposit amount is required" }, { status: 400 });
         const depNum = `DEP-${Date.now().toString(36).toUpperCase()}`;
         const inserted = await pgExec(
           `INSERT INTO public.commerce_deposits
@@ -612,25 +639,89 @@ export async function POST(req: NextRequest) {
       }
 
       case "release_deposit": {
-        const depositId = String(payload.deposit_id || "");
+        // SA-58: releasing a held deposit returns the money to the customer —
+        // GL Dr 2300 Customer Deposits / Cr 1000 Cash. Only 'held' deposits
+        // can be released; anything else is an honest 400, not silent success.
+        const tenant = resolveTenantId(req);
+        const rawId = String(payload.deposit_id || "").trim();
+        const depRows = await pgQuery<{ id: string; amount: string; status: string }>(
+          `SELECT id::text AS id, amount::text, status FROM public.commerce_deposits
+            WHERE tenant_id = $1 AND (id::text = $2 OR UPPER(deposit_number) = UPPER($2)) LIMIT 1`,
+          [tenant, rawId],
+        );
+        if (!depRows[0]) return NextResponse.json({ ok: false, error: `Deposit ${rawId || "(blank)"} not found` }, { status: 404 });
+        const dep = depRows[0];
+        if (dep.status !== "held") return NextResponse.json({ ok: false, error: `Deposit is '${dep.status}' — only held deposits can be released` }, { status: 400 });
         const updated = await pgExec(
           `UPDATE public.commerce_deposits SET status = 'released', updated_at = now()
-            WHERE id = $1::uuid AND tenant_id = $2`,
-          [depositId, resolveTenantId(req)],
+            WHERE id = $1::uuid AND tenant_id = $2 AND status = 'held'`,
+          [dep.id, tenant],
         );
-        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { status: "released" }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, depositId, updated, status: "released" });
+        if (!updated) return NextResponse.json({ ok: false, error: "Deposit release did not land" }, { status: 500 });
+        let journalEntryId: string | null = null;
+        try {
+          const amt = Number(dep.amount || 0);
+          if (amt > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            journalEntryId = await postBalancedJournalEntry(q, tenant, {
+              source: "deposit_release",
+              sourceId: dep.id,
+              memo: `Deposit ${dep.id} released to customer: $${amt}`,
+              lines: [
+                { accountCode: "2300", debit: amt, credit: 0 },
+                { accountCode: "1000", debit: 0, credit: amt },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] release_deposit failed:", e); }
+        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: dep.id, afterData: { status: "released", journalEntryId }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, depositId: dep.id, updated, status: "released", journalEntryId });
       }
 
       case "forfeit_deposit": {
-        const depositId = String(payload.deposit_id || "");
+        // SA-59: forfeiture per policy converts the held liability to revenue —
+        // GL Dr 2300 Customer Deposits / Cr 4000 Revenue. Held deposits only.
+        const tenant = resolveTenantId(req);
+        const rawId = String(payload.deposit_id || "").trim();
+        const reason = payload.reason ? String(payload.reason) : "Forfeited per policy";
+        const depRows = await pgQuery<{ id: string; amount: string; status: string }>(
+          `SELECT id::text AS id, amount::text, status FROM public.commerce_deposits
+            WHERE tenant_id = $1 AND (id::text = $2 OR UPPER(deposit_number) = UPPER($2)) LIMIT 1`,
+          [tenant, rawId],
+        );
+        if (!depRows[0]) return NextResponse.json({ ok: false, error: `Deposit ${rawId || "(blank)"} not found` }, { status: 404 });
+        const dep = depRows[0];
+        if (dep.status !== "held") return NextResponse.json({ ok: false, error: `Deposit is '${dep.status}' — only held deposits can be forfeited` }, { status: 400 });
         const updated = await pgExec(
           `UPDATE public.commerce_deposits SET status = 'forfeited', updated_at = now()
-            WHERE id = $1::uuid AND tenant_id = $2`,
-          [depositId, resolveTenantId(req)],
+            WHERE id = $1::uuid AND tenant_id = $2 AND status = 'held'`,
+          [dep.id, tenant],
         );
-        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { status: "forfeited" }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, depositId, updated, status: "forfeited" });
+        if (!updated) return NextResponse.json({ ok: false, error: "Deposit forfeit did not land" }, { status: 500 });
+        let journalEntryId: string | null = null;
+        try {
+          const amt = Number(dep.amount || 0);
+          if (amt > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            journalEntryId = await postBalancedJournalEntry(q, tenant, {
+              source: "deposit_forfeit",
+              sourceId: dep.id,
+              memo: `Deposit ${dep.id} forfeited (${reason}): $${amt}`,
+              lines: [
+                { accountCode: "2300", debit: amt, credit: 0 },
+                { accountCode: "4000", debit: 0, credit: amt },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] forfeit_deposit failed:", e); }
+        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: dep.id, afterData: { status: "forfeited", reason, journalEntryId }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, depositId: dep.id, updated, status: "forfeited", journalEntryId });
       }
 
       case "apply_deposit_to_invoice": {
@@ -723,14 +814,98 @@ export async function POST(req: NextRequest) {
       }
 
       case "refund_deposit": {
-        const depositId = String(payload.deposit_id || "");
+        // SA-29: refund a held deposit. Idempotent — the held→refunded
+        // transition can only fire once (status guard + a repeat call gets an
+        // honest 400). When the deposit is linked to a Stripe PaymentIntent,
+        // the processor refund runs FIRST (idempotency key per deposit) and
+        // the state only flips on success. GL: Dr 2300 / Cr 1000.
+        const tenant = resolveTenantId(req);
+        const rawId = String(payload.deposit_id || "").trim();
+        const depRows = await pgQuery<{ id: string; amount: string; status: string; payment_id: string | null }>(
+          `SELECT cd.id::text AS id, cd.amount::text, cd.status, cd.payment_id::text,
+                  cp.processor_transaction_id
+             FROM public.commerce_deposits cd
+             LEFT JOIN public.commerce_payments cp ON cp.id = cd.payment_id
+            WHERE cd.tenant_id = $1 AND (cd.id::text = $2 OR UPPER(cd.deposit_number) = UPPER($2)) LIMIT 1`,
+          [tenant, rawId],
+        );
+        if (!depRows[0]) return NextResponse.json({ ok: false, error: `Deposit ${rawId || "(blank)"} not found` }, { status: 404 });
+        const dep = depRows[0] as any;
+        if (dep.status !== "held") return NextResponse.json({ ok: false, error: `Deposit is '${dep.status}' — only held deposits can be refunded (idempotency guard)` }, { status: 400 });
+        const amt = Number(dep.amount || 0);
+        let processorRefundId: string | null = null;
+        const pi = dep.processor_transaction_id ? String(dep.processor_transaction_id) : "";
+        const stripeKey = process.env.STRIPE_SECRET_KEY;
+        if (pi.startsWith("pi_") && stripeKey) {
+          try {
+            const Stripe = (await import("stripe")).default;
+            const stripe = new Stripe(stripeKey);
+            const refund = await stripe.refunds.create(
+              { payment_intent: pi, amount: Math.round(amt * 100), reason: "requested_by_customer" },
+              { idempotencyKey: `deposit-refund-${dep.id}` },
+            );
+            processorRefundId = refund.id;
+          } catch (e: any) {
+            return NextResponse.json({ ok: false, error: `Stripe deposit refund failed: ${e?.message || "processor error"} — deposit left held` }, { status: 502 });
+          }
+        }
         const updated = await pgExec(
           `UPDATE public.commerce_deposits SET status = 'refunded', updated_at = now()
-            WHERE id = $1::uuid AND tenant_id = $2`,
-          [depositId, resolveTenantId(req)],
+            WHERE id = $1::uuid AND tenant_id = $2 AND status = 'held'`,
+          [dep.id, tenant],
         );
-        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { status: "refunded" }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, depositId, updated, status: "refunded" });
+        if (!updated) return NextResponse.json({ ok: false, error: "Deposit refund did not land" }, { status: 500 });
+        let journalEntryId: string | null = null;
+        try {
+          if (amt > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            journalEntryId = await postBalancedJournalEntry(q, tenant, {
+              source: "deposit_refund",
+              sourceId: dep.id,
+              memo: `Deposit ${dep.id} refunded: $${amt}${processorRefundId ? ` (Stripe ${processorRefundId})` : " (manual — no Stripe payment linked)"}`,
+              lines: [
+                { accountCode: "2300", debit: amt, credit: 0 },
+                { accountCode: "1000", debit: 0, credit: amt },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] refund_deposit failed:", e); }
+        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: dep.id, afterData: { status: "refunded", processorRefundId, journalEntryId }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, depositId: dep.id, updated, status: "refunded", processorRefundId, journalEntryId });
+      }
+
+      case "export_deposits": {
+        // SA-62: server-built CSV of the deposit registry for a date range
+        // (payload.from / payload.to, ISO dates; collected_at range).
+        // Mirrors the orders/inventory CSV export pattern: the server reads
+        // the real rows and returns the CSV text; the view downloads it.
+        const tenant = resolveTenantId(req);
+        const from = payload.from ? String(payload.from) : null;
+        const to = payload.to ? String(payload.to) : null;
+        const statusFilter = payload.status ? String(payload.status) : null;
+        const rows = await pgQuery<{ deposit_number: string; customer: string; amount: string; status: string; method: string | null; collected_at: string; deposit_type: string | null }>(
+          `SELECT cd.deposit_number,
+                  COALESCE(NULLIF(TRIM(cc.first_name || ' ' || cc.last_name), ''), cc.email, '') AS customer,
+                  cd.amount::text, cd.status, cd.method, cd.collected_at::text, cd.deposit_type
+             FROM public.commerce_deposits cd
+             LEFT JOIN public.crm_customers cc ON cc.id = cd.customer_id
+            WHERE cd.tenant_id = $1
+              AND ($2::timestamptz IS NULL OR cd.collected_at >= $2::timestamptz)
+              AND ($3::timestamptz IS NULL OR cd.collected_at < $3::timestamptz)
+              AND ($4::text IS NULL OR cd.status = $4)
+            ORDER BY cd.collected_at DESC`,
+          [tenant, from, to, statusFilter],
+        );
+        const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const header = ["Deposit Number", "Customer", "Amount", "Status", "Method", "Collected At", "Type"];
+        const lines = rows.map((r) => [r.deposit_number, r.customer, Number(r.amount || 0).toFixed(2), r.status, r.method || "", r.collected_at || "", r.deposit_type || ""].map(esc).join(","));
+        const csv = [header.join(","), ...lines].join("\n");
+        const filename = `deposits-export-${new Date().toISOString().slice(0, 10)}.csv`;
+        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: null, afterData: { count: rows.length, from, to, statusFilter }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, filename, csv, count: rows.length });
       }
 
       case "run_payroll": {
@@ -1253,6 +1428,24 @@ export async function POST(req: NextRequest) {
             );
           }
           results.push({ paymentId, orderId, amount, updated });
+          // GL per landed refund: Dr 4000 revenue reversal / Cr 1000 cash.
+          if (updated > 0 && amount > 0) {
+            try {
+              const q = async (text: string, params?: unknown[]) => {
+                const r = await pgQuery(text, params);
+                return { rows: r as Record<string, unknown>[] };
+              };
+              await postBalancedJournalEntry(q, resolveTenantId(req), {
+                source: "refund",
+                sourceId: paymentId || orderId,
+                memo: `Register refund ${paymentId || orderId}: $${amount}`,
+                lines: [
+                  { accountCode: "4000", debit: amount, credit: 0 },
+                  { accountCode: "1000", debit: 0, credit: amount },
+                ],
+              });
+            } catch (e) { console.error("[GL] register_refunds failed:", e); }
+          }
         }
         await auditAction({ action, domain: "commerce", tableName: "commerce_payments", recordId: null, afterData: { count: results.length, refunds: results }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, count: results.length, refunds: results });
@@ -2390,22 +2583,57 @@ export async function POST(req: NextRequest) {
       }
 
       case "transfer_deposit": {
-        const depositId = String(payload.deposit_id || "");
+        // SA-60: transfer moves the liability between customers — no GL
+        // (the 2300 balance is unchanged, only its owner). Full audit trail
+        // via transferred_from/to columns + acct_audit_log.
+        const tenant = resolveTenantId(req);
+        const rawId = String(payload.deposit_id || "").trim();
         const newCustomerId = payload.new_customer_id ? String(payload.new_customer_id) : null;
         const reason = payload.reason ? String(payload.reason) : "Transfer";
         if (!newCustomerId) return NextResponse.json({ ok: false, error: "new_customer_id required" }, { status: 400 });
-        const updated = await pgExec(
-          `UPDATE public.commerce_deposits SET customer_id = $1::uuid, transferred_from_id = customer_id,
-              transferred_to_id = $1::uuid, transferred_at = now(), transfer_reason = $2, updated_at = now()
-            WHERE id = $3::uuid AND tenant_id = $4`,
-          [newCustomerId, reason, depositId, resolveTenantId(req)],
+        const cust = await pgQuery<{ id: string }>(
+          `SELECT id::text AS id FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2 LIMIT 1`,
+          [newCustomerId, tenant],
         );
-        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { newCustomerId, reason, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, depositId, newCustomerId, updated });
+        if (!cust[0]) return NextResponse.json({ ok: false, error: `Customer ${newCustomerId} not found` }, { status: 400 });
+        const depRows = await pgQuery<{ id: string; customer_id: string | null }>(
+          `SELECT id::text AS id, customer_id::text FROM public.commerce_deposits
+            WHERE tenant_id = $1 AND (id::text = $2 OR UPPER(deposit_number) = UPPER($2)) LIMIT 1`,
+          [tenant, rawId],
+        );
+        if (!depRows[0]) return NextResponse.json({ ok: false, error: `Deposit ${rawId || "(blank)"} not found` }, { status: 404 });
+        const depositId = depRows[0].id;
+        const previousCustomerId = depRows[0].customer_id;
+        // NOTE: transferred_from_id / transferred_to_id FK to
+        // commerce_deposits(id) — they are deposit-CHAIN links, not customer
+        // ids. The old handler wrote the customer UUID into them and every
+        // transfer died on the FK. The customer move is recorded here via
+        // customer_id + transferred_at + transfer_reason, and the from→to
+        // pair lives in the audit row below.
+        const updated = await pgExec(
+          `UPDATE public.commerce_deposits SET customer_id = $1::uuid,
+              transferred_at = now(), transfer_reason = $2, updated_at = now()
+            WHERE id = $3::uuid AND tenant_id = $4`,
+          [newCustomerId, reason, depositId, tenant],
+        );
+        if (!updated) return NextResponse.json({ ok: false, error: "Deposit transfer did not land" }, { status: 500 });
+        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { previousCustomerId, newCustomerId, reason, updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, depositId, previousCustomerId, newCustomerId, updated });
       }
 
       case "edit_deposit": {
-        const depositId = String(payload.deposit_id || "");
+        // SA-61: metadata/amount edit with audit. (Amount edits on a held
+        // deposit change the recorded liability; the audit row carries the
+        // before/after so the books can be reconciled.)
+        const tenant = resolveTenantId(req);
+        const rawId = String(payload.deposit_id || "").trim();
+        const depRows = await pgQuery<{ id: string; amount: string }>(
+          `SELECT id::text AS id, amount::text FROM public.commerce_deposits
+            WHERE tenant_id = $1 AND (id::text = $2 OR UPPER(deposit_number) = UPPER($2)) LIMIT 1`,
+          [tenant, rawId],
+        );
+        if (!depRows[0]) return NextResponse.json({ ok: false, error: `Deposit ${rawId || "(blank)"} not found` }, { status: 404 });
+        const depositId = depRows[0].id;
         const amount = payload.amount !== undefined ? Number(payload.amount) : null;
         const method = payload.method ? String(payload.method) : null;
         const notes = payload.notes !== undefined ? String(payload.notes) : null;
@@ -2413,19 +2641,22 @@ export async function POST(req: NextRequest) {
           `UPDATE public.commerce_deposits SET amount = COALESCE($1, amount),
               method = COALESCE($2, method), notes = COALESCE($3, notes), updated_at = now()
             WHERE id = $4::uuid AND tenant_id = $5`,
-          [amount, method, notes, depositId, resolveTenantId(req)],
+          [amount, method, notes, depositId, tenant],
         );
-        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { amount, method, updated }, actorUserId: actorId, ipAddress: ip });
+        if (!updated) return NextResponse.json({ ok: false, error: "Deposit edit did not land" }, { status: 500 });
+        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { amount, previousAmount: Number(depRows[0].amount), method, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, depositId, updated });
       }
 
       case "receipt_deposit": {
-        const depositId = String(payload.deposit_id || "");
+        const rawId = String(payload.deposit_id || "").trim();
         const rows = await pgQuery<{ deposit_number: string; amount: string; status: string; customer_id: string | null; collected_at: string; method: string | null }>(
           `SELECT deposit_number, amount::text, status, customer_id, collected_at::text, method
-             FROM public.commerce_deposits WHERE id = $1::uuid AND tenant_id = $2`,
-          [depositId, resolveTenantId(req)],
+             FROM public.commerce_deposits
+            WHERE tenant_id = $2 AND (id::text = $1 OR UPPER(deposit_number) = UPPER($1)) LIMIT 1`,
+          [rawId, resolveTenantId(req)],
         );
+        const depositId = rawId;
         if (rows.length === 0) return NextResponse.json({ ok: false, error: "Deposit not found" }, { status: 404 });
         const r = rows[0];
         await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { depositNumber: r.deposit_number, amount: Number(r.amount) }, actorUserId: actorId, ipAddress: ip });
@@ -2433,29 +2664,65 @@ export async function POST(req: NextRequest) {
       }
 
       case "approve_refund": {
+        // SA-63: approval moves the refund to completed AND triggers the
+        // refund itself (SA-29 ledger effect): GL Dr 4000 / Cr 1000 for the
+        // refund amount. Already-completed/rejected/voided refunds cannot
+        // be approved again.
+        const tenant = resolveTenantId(req);
         const paymentId = String(payload.payment_id || "");
         const refundId = String(payload.refund_id || "");
         let updated = 0;
+        let journalEntryId: string | null = null;
         if (refundId) {
+          const rows = await pgQuery<{ amount: string; status: string }>(
+            `SELECT amount::text, status FROM public.commerce_refunds WHERE id = $1::uuid AND tenant_id = $2`,
+            [refundId, tenant],
+          );
+          if (!rows[0]) return NextResponse.json({ ok: false, error: `Refund ${refundId} not found` }, { status: 404 });
+          if (["completed", "rejected", "void"].includes(rows[0].status)) {
+            return NextResponse.json({ ok: false, error: `Refund is '${rows[0].status}' — it cannot be approved` }, { status: 400 });
+          }
           updated = await pgExec(
             `UPDATE public.commerce_refunds SET status = 'completed', approved_at = now(), processed_at = now()
               WHERE id = $1::uuid AND tenant_id = $2`,
-            [refundId, resolveTenantId(req)],
+            [refundId, tenant],
           );
+          if (updated) {
+            try {
+              const amt = Number(rows[0].amount || 0);
+              if (amt > 0) {
+                const q = async (text: string, params?: unknown[]) => {
+                  const r = await pgQuery(text, params);
+                  return { rows: r as Record<string, unknown>[] };
+                };
+                journalEntryId = await postBalancedJournalEntry(q, tenant, {
+                  source: "refund",
+                  sourceId: refundId,
+                  memo: `Refund ${refundId} approved and issued: $${amt}`,
+                  lines: [
+                    { accountCode: "4000", debit: amt, credit: 0 },
+                    { accountCode: "1000", debit: 0, credit: amt },
+                  ],
+                });
+              }
+            } catch (e) { console.error("[GL] approve_refund failed:", e); }
+          }
         } else {
           updated = await pgExec(
             `UPDATE public.commerce_payments SET status = 'succeeded' WHERE id = $1::uuid AND tenant_id = $2 AND status IN ('pending','processing')`,
-            [paymentId, resolveTenantId(req)],
+            [paymentId, tenant],
           );
         }
-        await auditAction({ action, domain: "commerce", tableName: refundId ? "commerce_refunds" : "commerce_payments", recordId: refundId || paymentId, afterData: { status: refundId ? "completed" : "succeeded", updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, refundId: refundId || null, paymentId: paymentId || null, updated });
+        await auditAction({ action, domain: "commerce", tableName: refundId ? "commerce_refunds" : "commerce_payments", recordId: refundId || paymentId, afterData: { status: refundId ? "completed" : "succeeded", updated, journalEntryId }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, refundId: refundId || null, paymentId: paymentId || null, updated, journalEntryId });
       }
 
       case "reject_refund": {
+        // SA-64: a rejection reason is REQUIRED (audit carries it).
         const paymentId = String(payload.payment_id || "");
         const refundId = String(payload.refund_id || "");
-        const reason = payload.reason ? String(payload.reason) : null;
+        const reason = payload.reason ? String(payload.reason).trim() : "";
+        if (!reason) return NextResponse.json({ ok: false, error: "A rejection reason is required" }, { status: 400 });
         let updated = 0;
         if (refundId) {
           updated = await pgExec(
@@ -2477,7 +2744,18 @@ export async function POST(req: NextRequest) {
       }
 
       case "edit_refund": {
+        // SA-65: edit with audit. Completed/voided/rejected refunds are
+        // closed books — editing them would desync the posted GL, so they
+        // get an honest 400 instead of a silent rewrite.
         const refundId = String(payload.refund_id || payload.order_id || "");
+        const existing = await pgQuery<{ status: string; amount: string }>(
+          `SELECT status, amount::text FROM public.commerce_refunds WHERE id = $1::uuid AND tenant_id = $2`,
+          [refundId, resolveTenantId(req)],
+        );
+        if (!existing[0]) return NextResponse.json({ ok: false, error: `Refund ${refundId} not found` }, { status: 404 });
+        if (["completed", "void", "rejected"].includes(existing[0].status)) {
+          return NextResponse.json({ ok: false, error: `Refund is '${existing[0].status}' — closed refunds cannot be edited` }, { status: 400 });
+        }
         const amount = payload.amount !== undefined ? Number(payload.amount) : null;
         const reason = payload.reason !== undefined ? String(payload.reason) : null;
         const method = payload.refund_method !== undefined ? String(payload.refund_method) : null;
@@ -2487,7 +2765,8 @@ export async function POST(req: NextRequest) {
             WHERE id = $4::uuid AND tenant_id = $5`,
           [amount, reason, method, refundId, resolveTenantId(req)],
         );
-        await auditAction({ action, domain: "commerce", tableName: "commerce_refunds", recordId: refundId, afterData: { amount, reason, updated }, actorUserId: actorId, ipAddress: ip });
+        if (!updated) return NextResponse.json({ ok: false, error: "Refund edit did not land" }, { status: 500 });
+        await auditAction({ action, domain: "commerce", tableName: "commerce_refunds", recordId: refundId, afterData: { amount, previousAmount: Number(existing[0].amount), reason, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, refundId, updated });
       }
 
@@ -2496,19 +2775,23 @@ export async function POST(req: NextRequest) {
         const refundId = String(payload.refund_id || "");
         const reason = String(payload.reason || payload.notes || "customer_dispute");
         const amount = Number(payload.amount || 0);
-        // Resolve the payment when given a refund id.
+        // Resolve the payment when given a refund id — and fall back to the
+        // refund's own amount (callers like RefundsView send only notes, so
+        // disputes were being created at $0).
         let pid: string | null = paymentId || null;
-        if (!pid && refundId) {
+        let effAmount = amount;
+        if (refundId) {
           const rRows = await pgQuery<{ payment_id: string | null; amount: string }>(
             `SELECT payment_id::text, amount::text FROM public.commerce_refunds WHERE id = $1::uuid AND tenant_id = $2`,
             [refundId, resolveTenantId(req)],
           );
-          pid = rRows[0]?.payment_id ?? null;
+          if (!pid) pid = rRows[0]?.payment_id ?? null;
+          if (!(effAmount > 0)) effAmount = Number(rRows[0]?.amount || 0);
         }
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.commerce_disputes (id, tenant_id, dispute_number, refund_id, payment_id, reason, status, amount, opened_at, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, 'open', $6, now(), now(), now()) RETURNING id`,
-          [resolveTenantId(req), `DIS-${Date.now().toString(36).toUpperCase()}`, refundId || null, pid, reason, amount],
+          [resolveTenantId(req), `DIS-${Date.now().toString(36).toUpperCase()}`, refundId || null, pid, reason, effAmount],
         );
         const disputeId = rows[0]?.id ?? null;
         if (!disputeId) {
@@ -2517,21 +2800,38 @@ export async function POST(req: NextRequest) {
         if (pid) {
           await pgExec(`UPDATE public.commerce_payments SET status = 'disputed' WHERE id = $1::uuid AND tenant_id = $2`, [pid, resolveTenantId(req)]);
         }
-        await auditAction({ action, domain: "commerce", tableName: "commerce_disputes", recordId: disputeId, afterData: { refundId: refundId || null, paymentId: pid, reason, amount }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, disputeId, refundId: refundId || null, paymentId: pid, reason, amount, message: "Dispute opened" });
+        await auditAction({ action, domain: "commerce", tableName: "commerce_disputes", recordId: disputeId, afterData: { refundId: refundId || null, paymentId: pid, reason, amount: effAmount }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, disputeId, refundId: refundId || null, paymentId: pid, reason, amount: effAmount, message: "Dispute opened" });
       }
 
       case "void_refund": {
-        // Void a refund that hasn't been processed — flips commerce_refunds to voided.
+        // SA-66: void a refund that hasn't been processed. No GL reversal is
+        // posted because a pre-completion refund has no GL yet (the entry
+        // posts at approval/issue-to-completed). A COMPLETED refund cannot
+        // be voided — that gets an honest 400 instead of silent success.
         const refundId = String(payload.refund_id || "");
         const reason = payload.reason ? String(payload.reason) : null;
+        const existing = await pgQuery<{ status: string }>(
+          `SELECT status FROM public.commerce_refunds WHERE id = $1::uuid AND tenant_id = $2`,
+          [refundId, resolveTenantId(req)],
+        );
+        if (!existing[0]) return NextResponse.json({ ok: false, error: `Refund ${refundId} not found` }, { status: 404 });
+        if (existing[0].status === "completed") {
+          return NextResponse.json({ ok: false, error: "Refund is 'completed' — completed refunds cannot be voided; the GL entry already posted" }, { status: 400 });
+        }
+        // NOTE: the commerce_refunds status CHECK allows 'void', NOT
+        // 'voided' — the old handler wrote 'voided' and every void died on
+        // the constraint. Stored status is 'void'.
+        if (existing[0].status === "void") {
+          return NextResponse.json({ ok: true, refundId, status: "void", updated: 0, idempotent: true });
+        }
         const updated = await pgExec(
-          `UPDATE public.commerce_refunds SET status = 'voided', rejection_reason = COALESCE($1, rejection_reason)
-            WHERE id = $2::uuid AND tenant_id = $3 AND status NOT IN ('completed', 'voided')`,
+          `UPDATE public.commerce_refunds SET status = 'void', rejection_reason = COALESCE($1, rejection_reason)
+            WHERE id = $2::uuid AND tenant_id = $3 AND status NOT IN ('completed', 'void')`,
           [reason, refundId, resolveTenantId(req)],
         );
-        await auditAction({ action, domain: "commerce", tableName: "commerce_refunds", recordId: refundId, afterData: { status: "voided", reason, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, refundId, status: "voided", updated });
+        await auditAction({ action, domain: "commerce", tableName: "commerce_refunds", recordId: refundId, afterData: { status: "void", reason, updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, refundId, status: "void", updated });
       }
 
       case "respond_dispute": {
@@ -2562,7 +2862,22 @@ export async function POST(req: NextRequest) {
       }
 
       case "receipt_refund": {
+        // SA-47: receipt for a refund. Accepts refund_id (what RefundsView
+        // has) as well as the legacy payment_id — the receipt is built from
+        // the commerce_refunds row when a refund id is given.
         const paymentId = String(payload.payment_id || "");
+        const refundId = String(payload.refund_id || "");
+        if (refundId) {
+          const rRows = await pgQuery<{ refund_number: string; amount: string; status: string; reason: string | null; refund_method: string | null; processor_reference: string | null; created_at: string; processed_at: string | null }>(
+            `SELECT refund_number, amount::text, status, reason, refund_method, processor_reference, created_at::text, processed_at::text
+               FROM public.commerce_refunds WHERE id = $1::uuid AND tenant_id = $2`,
+            [refundId, resolveTenantId(req)],
+          );
+          if (rRows.length === 0) return NextResponse.json({ ok: false, error: "Refund not found" }, { status: 404 });
+          const r = rRows[0];
+          await auditAction({ action, domain: "commerce", tableName: "commerce_refunds", recordId: refundId, afterData: { refundNumber: r.refund_number }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({ ok: true, receipt: { refundId, refundNumber: r.refund_number, amount: Number(r.amount), status: r.status, reason: r.reason, method: r.refund_method, processorReference: r.processor_reference, date: r.processed_at || r.created_at }, refundReceipt: { refundId, refundNumber: r.refund_number, amount: Number(r.amount), status: r.status, date: r.processed_at || r.created_at } });
+        }
         const rows = await pgQuery<{ payment_number: string; amount: string; status: string; customer_id: string | null; created_at: string }>(
           `SELECT payment_number, amount::text, status, customer_id, created_at::text
              FROM public.commerce_payments WHERE id = $1::uuid AND tenant_id = $2`,
@@ -2595,21 +2910,50 @@ export async function POST(req: NextRequest) {
         if (customerId) {
           await logCustomerNote({ customerId, body: `Refund note for ${refundId ? `refund ${refundId.slice(0, 8)}` : `payment ${paymentId.slice(0, 8)}`}: ${note}`, noteType: "internal" });
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: refundId || paymentId, afterData: { note: note.slice(0, 80) }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, refundId: refundId || null, paymentId: paymentId || null, note, message: "Note added" });
+        // SA-09: the note always persists — as a crm_notes row when the
+        // customer resolves, and in full in the audit log either way.
+        await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: refundId || paymentId, afterData: { note, customerNoted: !!customerId }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, refundId: refundId || null, paymentId: paymentId || null, note, customerNoted: !!customerId, message: customerId ? "Note added" : "Note recorded in the refund audit log (no customer linked to this refund)" });
       }
 
       case "view_original_refund": {
-        const paymentId = String(payload.payment_id || "");
-        const rows = await pgQuery<{ payment_number: string; amount: string; status: string; external_reference: string | null; created_at: string }>(
-          `SELECT payment_number, amount::text, status, external_reference, created_at::text
-             FROM public.commerce_payments WHERE id = $1::uuid AND tenant_id = $2`,
-          [paymentId, resolveTenantId(req)],
-        );
-        if (rows.length === 0) return NextResponse.json({ ok: false, error: "Payment not found" }, { status: 404 });
-        const r = rows[0];
-        await auditAction({ action, domain: "commerce", tableName: "commerce_payments", recordId: paymentId, afterData: { paymentNumber: r.payment_number }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, originalPayment: { paymentId, paymentNumber: r.payment_number, amount: Number(r.amount), status: r.status, externalReference: r.external_reference, date: r.created_at } });
+        // SA-68: read-only view of the original transaction behind a refund.
+        // Accepts refund_id (resolves its payment / sale linkage) or a
+        // direct payment_id.
+        const refundId = String(payload.refund_id || "");
+        let paymentId = String(payload.payment_id || "");
+        let refundCtx: { refund_number: string; sale_id: string | null; processor_reference: string | null; amount: string } | null = null;
+        if (refundId) {
+          const rRows = await pgQuery<{ refund_number: string; sale_id: string | null; payment_id: string | null; processor_reference: string | null; amount: string }>(
+            `SELECT refund_number, sale_id::text, payment_id::text, processor_reference, amount::text
+               FROM public.commerce_refunds WHERE id = $1::uuid AND tenant_id = $2`,
+            [refundId, resolveTenantId(req)],
+          );
+          if (!rRows[0] && !paymentId) return NextResponse.json({ ok: false, error: `Refund ${refundId} not found` }, { status: 404 });
+          if (rRows[0]) {
+            refundCtx = rRows[0];
+            if (!paymentId && rRows[0].payment_id) paymentId = rRows[0].payment_id;
+          }
+        }
+        if (paymentId) {
+          const rows = await pgQuery<{ payment_number: string; amount: string; status: string; external_reference: string | null; created_at: string }>(
+            `SELECT payment_number, amount::text, status, external_reference, created_at::text
+               FROM public.commerce_payments WHERE id = $1::uuid AND tenant_id = $2`,
+            [paymentId, resolveTenantId(req)],
+          );
+          if (rows.length > 0) {
+            const r = rows[0];
+            await auditAction({ action, domain: "commerce", tableName: "commerce_payments", recordId: paymentId, afterData: { paymentNumber: r.payment_number }, actorUserId: actorId, ipAddress: ip });
+            return NextResponse.json({ ok: true, originalPayment: { paymentId, paymentNumber: r.payment_number, amount: Number(r.amount), status: r.status, externalReference: r.external_reference, date: r.created_at }, refund: refundCtx ? { refundId, refundNumber: refundCtx.refund_number, saleId: refundCtx.sale_id } : null });
+          }
+        }
+        if (refundCtx) {
+          // No payment row linked — the refund's own origin data is the
+          // original-transaction record (sale + processor reference).
+          await auditAction({ action, domain: "commerce", tableName: "commerce_refunds", recordId: refundId, afterData: { refundNumber: refundCtx.refund_number }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({ ok: true, originalPayment: { paymentId: null, paymentNumber: null, amount: Number(refundCtx.amount), status: "no linked payment row", externalReference: refundCtx.processor_reference, saleId: refundCtx.sale_id, refundNumber: refundCtx.refund_number } });
+        }
+        return NextResponse.json({ ok: false, error: "Payment not found" }, { status: 404 });
       }
 
       case "check_card_balance": {

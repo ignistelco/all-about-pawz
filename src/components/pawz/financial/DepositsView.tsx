@@ -174,7 +174,34 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
     fetch('/api/admin/deposits?audit=1').then((r) => r.json()).then((d) => setAuditLog(d.audit || [])).catch(() => {});
   };
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
+    // SA-62: server-built CSV export (fin_export_deposits) for the current
+    // date-range filter. Falls back to a local CSV of the filtered rows if
+    // the server export is unavailable — either way the data is real.
+    const day = 24 * 3600 * 1000;
+    const now = Date.now();
+    let from: string | null = null;
+    let to: string | null = null;
+    if (rangeFilter === 'today') { from = new Date(now - day).toISOString(); to = new Date(now + day).toISOString(); }
+    if (rangeFilter === '7d') { from = new Date(now).toISOString(); to = new Date(now + 7 * day).toISOString(); }
+    if (rangeFilter === '30d') { from = new Date(now).toISOString(); to = new Date(now + 30 * day).toISOString(); }
+    if (rangeFilter === 'past') { to = new Date(now).toISOString(); }
+    try {
+      const res = await fetch('/api/admin/finance/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'fin_export_deposits', from, to }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d?.csv) throw new Error(d?.error || 'Export failed');
+      const blob = new Blob([d.csv], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = d.filename || `deposits-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      return;
+    } catch { /* fall through to local export */ }
     const header = ['Deposit ID', 'Customer', 'Phone', 'Pet', 'Service', 'Amount', 'Collected', 'Target Appt', 'Method', 'Status', 'Type'];
     const lines = filteredDeposits.map((d) => [
       d.id, d.customer, d.phone, d.pet, d.service, d.amount.toFixed(2),

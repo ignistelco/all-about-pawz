@@ -185,7 +185,7 @@ export async function POST(req: NextRequest) {
             `INSERT INTO public.commerce_refunds
                (id, tenant_id, refund_number, payment_id, amount, reason, status,
                 processor_reference, refund_method, created_at, processed_at)
-             VALUES (gen_random_uuid(), $1::uuid, $2, $3::uuid, $4::numeric, $5, 'completed', $6, 'card', now(), now())`,
+             VALUES (gen_random_uuid(), $1::uuid, $2, $3::uuid, $4::numeric, $5, 'completed', $6, 'original_payment', now(), now())`,
             [tenant, `RFN-${Date.now().toString(36).toUpperCase()}`, paymentRowId, amount.toFixed(2), reason, refund.id],
           );
           await platformAudit(client, {
