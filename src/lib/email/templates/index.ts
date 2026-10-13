@@ -29,6 +29,7 @@ import {
   bookingConfirmedHtml,
   bookingRequestHtml,
   appointmentReminderHtml,
+  pickupReadyHtml,
   appointmentCanceledHtml,
   appointmentRescheduledHtml,
   abandonedBookingHtml,
@@ -82,6 +83,13 @@ import {
   SAMPLE_UNSIGNED_DOC,
 } from "./reminders"
 import { bookingNotificationHtml, consultationNotificationHtml, enrollmentNotificationHtml } from "./internal"
+import {
+  supportTicketReceivedHtml,
+  supportAgentReplyHtml,
+  supportReminderHtml,
+  supportResolvedHtml,
+  SAMPLE_SUPPORT_MAIL,
+} from "./support"
 
 export type TemplateChannel = "resend" | "supabase"
 export type TemplateGroupId =
@@ -93,6 +101,7 @@ export type TemplateGroupId =
   | "learning"
   | "marketing"
   | "internal"
+  | "support"
 
 export interface EmailTemplateDef {
   id: string
@@ -118,6 +127,7 @@ export const TEMPLATE_GROUPS: { id: TemplateGroupId; label: string; description:
   { id: "learning", label: "Leashed Learning Center", description: "Sent via Resend for enrollments, class nudges, and completions." },
   { id: "marketing", label: "Marketing & Offers", description: "Campaign sends — these include an unsubscribe link." },
   { id: "internal", label: "Salon Notifications (Staff)", description: "Internal alerts to booking@ and the management team." },
+  { id: "support", label: "Support Desk", description: "Ticket lifecycle emails from the Support Desk — received, reply, reminder, resolved — sent via Resend." },
 ]
 
 const SUPABASE_NOTES = [
@@ -307,6 +317,16 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     subject: "Tomorrow at 10:00 AM — Bella's groom",
     html: appointmentReminderHtml(SAMPLE_APPOINTMENT),
     wired: "Ready — fires from the daily automation sweep for next-day appointments.",
+  },
+  {
+    id: "appointment_pickup_ready",
+    name: "Pickup ready (groom complete)",
+    group: "appointments",
+    channel: "resend",
+    description: "Pickup-ready + thank-you email when a groom is completed and released to the front desk.",
+    subject: "Benji is ready for pickup — thank you!",
+    html: pickupReadyHtml({ ...SAMPLE_APPOINTMENT, groomerName: "Brea" }),
+    wired: "Sent from the employee portal when the groomer releases a completed appointment to the front desk (SA-131).",
   },
   {
     id: "appointment_canceled",
@@ -718,6 +738,48 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       enrolledAt: "January 12, 2026 at 8:42 PM",
     }),
     wired: "Sent to management when a learner enrolls.",
+  },
+
+  // ---- Support Desk -------------------------------------------------------------
+  {
+    id: "support_ticket_received",
+    name: "Support ticket received",
+    group: "support",
+    channel: "resend",
+    description: "Confirmation to the requester when a support ticket is created, with the ticket reference.",
+    subject: "We got your message [SUP-1042]",
+    html: supportTicketReceivedHtml(SAMPLE_SUPPORT_MAIL),
+    wired: "Sent on ticket creation from every intake (customer/employee/seller support pages, DMCA form, SMS, webhook).",
+  },
+  {
+    id: "support_agent_reply",
+    name: "Support agent reply",
+    group: "support",
+    channel: "resend",
+    description: "Notifies the requester when staff reply on their ticket; the reply text rides along.",
+    subject: "Re: Question about my grooming appointment [SUP-1042]",
+    html: supportAgentReplyHtml(SAMPLE_SUPPORT_MAIL),
+    wired: "Sent from the admin Support Desk reply action.",
+  },
+  {
+    id: "support_reminder",
+    name: "Support ticket reminder",
+    group: "support",
+    channel: "resend",
+    description: "A nudge when a ticket is waiting on the requester's reply.",
+    subject: "Reminder: we're waiting to hear from you [SUP-1042]",
+    html: supportReminderHtml(SAMPLE_SUPPORT_MAIL),
+    wired: "Sent from the admin Support Desk 'Send reminder' action.",
+  },
+  {
+    id: "support_resolved",
+    name: "Support ticket resolved / closed",
+    group: "support",
+    channel: "resend",
+    description: "Resolved/closed confirmation with the thank-you.",
+    subject: "Your ticket is resolved [SUP-1042] — thank you",
+    html: supportResolvedHtml(SAMPLE_SUPPORT_MAIL),
+    wired: "Sent when a ticket transitions to resolved or closed in the Support Desk.",
   },
 ]
 

@@ -5,8 +5,6 @@ import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import {
   useAdvanceFulfillment,
-  usePrintPackingSlip,
-  usePrintBatchSlips,
   useResendFulfillmentAlert,
 } from '@/hooks/admin/useActions';
 import {
@@ -28,6 +26,7 @@ type Order = {
   shippingAddress: string | null;
   trackingNumber: string | null;
   carrier: string | null;
+  packedAt: string | null;
   createdAt: string;
   items: { id: string; name: string; quantity: number; unitPrice: string }[];
 };
@@ -57,8 +56,6 @@ export default function FulfillmentPage() {
 
   // Quick action hooks — tree §5 fulfillment actions
   const advanceStage = useAdvanceFulfillment();
-  const printSlip = usePrintPackingSlip();
-  const printBatch = usePrintBatchSlips();
   const resendAlert = useResendFulfillmentAlert();
 
   const doAdvance = (orderId: string) => {
@@ -71,9 +68,10 @@ export default function FulfillmentPage() {
   };
 
   const doSlip = (orderId: string) => {
-    printSlip.mutate({ order_id: orderId }, {
-      onError: (e) => setMsg(e.message),
-    });
+    // Printable packing slip (HTML endpoint, auto-prints) — the same one
+    // the Orders list and order detail open. The old handler fired the
+    // data action and discarded the result, so nothing ever printed.
+    window.open(`/api/admin/orders/${orderId}/packing-slip`, '_blank');
   };
 
   const doLabel = (orderId: string) => {
@@ -119,12 +117,15 @@ export default function FulfillmentPage() {
   };
 
   const doBatchSlips = () => {
+    // Open each order's printable slip (capped — browsers block mass
+    // popups). The old handler announced "queued" while printing nothing.
     const ids = activeOrders.map(o => o.id);
     if (!ids.length) return;
-    printBatch.mutate({ order_ids: ids }, {
-      onSuccess: () => setMsg(`Batch slips queued for ${ids.length} orders.`),
-      onError: (e) => setMsg(e.message),
-    });
+    const cap = 20;
+    ids.slice(0, cap).forEach(id => window.open(`/api/admin/orders/${id}/packing-slip`, '_blank'));
+    setMsg(ids.length > cap
+      ? `Opened packing slips for the first ${cap} of ${ids.length} orders — print or save each tab.`
+      : `Opened packing slips for ${ids.length} order${ids.length === 1 ? '' : 's'} — print or save each tab.`);
   };
 
   const doPostage = () => {
@@ -157,11 +158,19 @@ export default function FulfillmentPage() {
     return orders.filter((o) => {
       const fs = String(o.fulfillmentStatus || '').toUpperCase();
       const isPickup = (o.fulfillmentMethod || '').toLowerCase().includes('pickup');
+      // The order-detail "Mark packed" transition stamps metadata.packed_at
+      // and deliberately keeps fulfillment_status='processing' (the commerce
+      // advance-stage action is the one that writes fs='packed'). A packed
+      // order therefore shows in Packed & Staged via packedAt until it ships —
+      // without this, orders packed from the detail page never appeared in
+      // this queue and stayed double-listed under Ready/Unfulfilled.
+      const isPacked = fs === 'PACKED' || fs === 'STAGED' ||
+        (Boolean(o.packedAt) && !['SHIPPED', 'DELIVERED', 'DISPATCHED', 'CANCELLED'].includes(fs));
       switch (stage) {
-        case 'unfulfilled': return fs === 'PENDING' || fs === 'UNFULFILLED' || fs === 'PROCESSING';
+        case 'unfulfilled': return !isPacked && (fs === 'PENDING' || fs === 'UNFULFILLED' || fs === 'PROCESSING');
         case 'rush': return fs === 'PENDING' && (o.createdAt && (Date.now() - new Date(o.createdAt).getTime()) > 3600000);
-        case 'ready': return fs === 'PROCESSING' || (fs === 'PENDING' && !isPickup);
-        case 'packed': return fs === 'PACKED' || fs === 'STAGED';
+        case 'ready': return !isPacked && (fs === 'PROCESSING' || (fs === 'PENDING' && !isPickup));
+        case 'packed': return isPacked;
         case 'pickup': return isPickup && fs !== 'DELIVERED' && fs !== 'DISPATCHED';
         case 'curbside': return isPickup && (fs === 'CURBSIDE' || fs === 'READY');
         case 'shipped': return fs === 'SHIPPED';

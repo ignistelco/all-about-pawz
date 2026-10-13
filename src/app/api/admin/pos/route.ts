@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireModuleApi } from "@/lib/admin/modules"
+import { getCurrentUser } from "@/lib/auth/server"
+import { validateCoupon } from "@/lib/enterprise/promotions"
 import {
   getPosCatalog,
   getPosPaymentMethods,
@@ -12,9 +14,17 @@ import {
   processRefund,
   queryGiftCard,
   getPosTodaySummary,
+  getPosTaxRates,
+  getPosTodaySales,
+  getRegisterSessionReport,
   type PosSaleInput,
   type RefundInput,
 } from "@/lib/enterprise/pos"
+import {
+  resolveRegisterStaff,
+  setStaffRegisterPin,
+  isValidPinFormat,
+} from "@/lib/enterprise/register-pin"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -35,11 +45,12 @@ export async function GET(_req: NextRequest) {
   const gate = await requireModuleApi("payments", "read")
   if (gate) return gate
 
-  const [catalogData, paymentMethods, registers, todaySummary] = await Promise.all([
+  const [catalogData, paymentMethods, registers, todaySummary, taxRates] = await Promise.all([
     getPosCatalog(),
     getPosPaymentMethods(),
     getPosRegisters(),
     getPosTodaySummary(),
+    getPosTaxRates(),
   ])
 
   const registersWithSessions = await Promise.all(
@@ -49,12 +60,28 @@ export async function GET(_req: NextRequest) {
     })),
   )
 
+  // Cashier identity for the register header — the signed-in staff member
+  // (display only; opened_by/created_by columns are staff UUIDs and are
+  // not populated from the client).
+  let cashier: { name: string | null; email: string | null } | null = null
+  try {
+    const user: any = await getCurrentUser()
+    if (user) {
+      cashier = {
+        name: user.user_metadata?.full_name || user.user_metadata?.name || null,
+        email: user.email || null,
+      }
+    }
+  } catch { /* header simply omits the cashier line */ }
+
   return NextResponse.json({
     catalog: catalogData.items,
     categories: catalogData.categories,
     paymentMethods,
     registers: registersWithSessions,
     todaySummary,
+    taxRates,
+    cashier,
   })
 }
 
@@ -69,8 +96,49 @@ export async function POST(req: NextRequest) {
     if (action === "open_register") {
       const { registerId, openingCash } = body
       if (!registerId) return NextResponse.json({ error: "registerId required" }, { status: 400 })
-      const session = await openRegister(registerId, Number(openingCash) || 0, body.createdBy)
-      return NextResponse.json({ session })
+      // Access gate: the acting cashier is the SIGNED-IN user, resolved
+      // to their staff profile; their own PIN opens the register. No
+      // staff profile / no PIN / wrong PIN = honest refusal, no session.
+      const user: any = await getCurrentUser().catch(() => null)
+      if (!user?.id) return NextResponse.json({ error: "Sign in to open a register." }, { status: 401 })
+      const staff = await resolveRegisterStaff(String(user.id))
+      if (!staff) {
+        return NextResponse.json({
+          error: "No staff profile is linked to your sign-in — a manager must link your staff profile before you can open a register.",
+          code: "no_staff_profile",
+        }, { status: 403 })
+      }
+      const result = await openRegister(registerId, Number(openingCash) || 0, {
+        staffId: staff.id,
+        userId: staff.userId,
+        pin: body.pin ? String(body.pin) : "",
+      })
+      if (result && "error" in result) {
+        return NextResponse.json({ error: result.error, code: result.code }, { status: 403 })
+      }
+      return NextResponse.json({ session: result })
+    }
+
+    if (action === "set_register_pin") {
+      // Self-service: the signed-in staff member sets their OWN register
+      // PIN on their staff profile. Stored hashed (register-pin.ts); the
+      // PIN itself is never echoed back.
+      const user: any = await getCurrentUser().catch(() => null)
+      if (!user?.id) return NextResponse.json({ error: "Sign in to set your register PIN." }, { status: 401 })
+      const pin = body.pin ? String(body.pin) : ""
+      if (!isValidPinFormat(pin)) {
+        return NextResponse.json({ error: "PIN must be 4–8 digits." }, { status: 400 })
+      }
+      const staff = await resolveRegisterStaff(String(user.id))
+      if (!staff) {
+        return NextResponse.json({
+          error: "No staff profile is linked to your sign-in — a manager must link your staff profile first.",
+          code: "no_staff_profile",
+        }, { status: 403 })
+      }
+      const ok = await setStaffRegisterPin(staff.id, pin)
+      if (!ok) return NextResponse.json({ error: "PIN could not be saved — try again." }, { status: 500 })
+      return NextResponse.json({ ok: true })
     }
 
     if (action === "close_register") {
@@ -88,12 +156,48 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok })
     }
 
+    if (action === "today_log") {
+      // Register transaction log — today's real sales with their tenders.
+      const sales = await getPosTodaySales()
+      return NextResponse.json({ sales })
+    }
+
+    if (action === "session_report") {
+      // Shift / end-of-day report for one register session.
+      const { sessionId } = body
+      if (!sessionId) return NextResponse.json({ error: "sessionId required" }, { status: 400 })
+      const report = await getRegisterSessionReport(String(sessionId))
+      if (!report) return NextResponse.json({ error: "Session not found" }, { status: 404 })
+      return NextResponse.json({ report })
+    }
+
     if (action === "query_gift_card") {
       const { cardNumber } = body
       if (!cardNumber) return NextResponse.json({ error: "cardNumber required" }, { status: 400 })
       const card = await queryGiftCard(String(cardNumber).trim())
       if (!card) return NextResponse.json({ error: "Gift card not found" }, { status: 404 })
       return NextResponse.json({ card })
+    }
+
+    if (action === "validate_coupon") {
+      // SA-83 pre-check for the register UI. The authoritative validation
+      // + redemption counting happens again inside completePosSale's
+      // transaction — this call only prices the discount for display.
+      const { code, subtotal } = body
+      if (!code) return NextResponse.json({ error: "code required" }, { status: 400 })
+      // Cart lines (when the register sends them) make the pre-check
+      // scope-aware: targeted promotions price only their eligible lines,
+      // exactly as the sale transaction will charge.
+      const lines = Array.isArray(body.lines)
+        ? body.lines.map((l: any) => ({
+            catalogItemId: l?.catalogItemId ?? null,
+            quantity: Number(l?.quantity) || 0,
+            unitPrice: Number(l?.unitPrice) || 0,
+          }))
+        : undefined
+      const v = await validateCoupon(String(code).trim(), Number(subtotal) || 0, lines)
+      if (!v.valid) return NextResponse.json({ ok: false, valid: false, message: v.message || "Coupon is not valid" }, { status: 422 })
+      return NextResponse.json({ ok: true, valid: true, discount: v.discount, message: v.message || "Coupon applied" })
     }
 
     if (action === "complete_sale") {
@@ -107,6 +211,7 @@ export async function POST(req: NextRequest) {
         staffId: body.staffId || null,
         lines: body.lines || [],
         discountTotal: body.discountTotal || 0,
+        couponCode: body.couponCode || null,
         taxTotal: body.taxTotal || 0,
         payments: body.payments || [],
         depositAmount: body.depositAmount || 0,

@@ -192,8 +192,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <Truck className="w-3.5 h-3.5" />
             <span>Shipping &amp; Labels</span>
           </button>
-          <button 
-            onClick={() => alert('Printing all queued packing slips...')}
+          <button
+            onClick={() => {
+              // SA-43: batch print document for the orders in the current
+              // view — prints on this device's printer via the dialog.
+              const ids = filteredOrders.slice(0, 50).map((o) => o.id);
+              if (!ids.length) { alert('No orders in the current view to print slips for.'); return; }
+              window.open(`/api/admin/orders/packing-slips?ids=${ids.map(encodeURIComponent).join(',')}`, '_blank');
+            }}
             className="h-9 px-3 border border-border bg-card hover:bg-accent/50 text-foreground font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <Printer className="w-3.5 h-3.5" />

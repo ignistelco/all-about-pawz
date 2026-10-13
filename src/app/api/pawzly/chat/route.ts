@@ -3,6 +3,7 @@ import { repo } from "@/lib/repo"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { searchAlgoliaProducts } from "@/lib/algolia"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
+import { logAiInvocation } from "@/lib/ai/log-invocation"
 
 // POST /api/pawzly/chat
 //   Triage + shopping assistant. Triage (urgency, red flags, vet escalation)
@@ -32,9 +33,10 @@ function limited(ip: string): boolean {
   return ++h.n > 20
 }
 
-async function gateway(messages: { role: string; content: string }[], maxTokens = 400, json = false) {
+async function gateway(messages: { role: string; content: string }[], maxTokens = 400, json = false, feature = "pawzsly_chat") {
   if (!GATEWAY_KEY) return null
   for (const model of MODELS) {
+    const startedAt = Date.now()
     try {
       const r = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
         method: "POST",
@@ -48,11 +50,58 @@ async function gateway(messages: { role: string; content: string }[], maxTokens 
         }),
         signal: AbortSignal.timeout(model.endsWith("-free") ? 12_000 : 20_000),
       })
-      if (!r.ok) continue
+      if (!r.ok) {
+        await logAiInvocation({
+          feature,
+          provider: "vercel-ai-gateway",
+          modelRef: model,
+          tenantId: TENANT_ID(),
+          latencyMs: Date.now() - startedAt,
+          status: "error",
+          error: `gateway HTTP ${r.status}`,
+          metadata: { http_status: r.status },
+        })
+        continue
+      }
       const j = await r.json()
       const out = (j.choices?.[0]?.message?.content as string) || ""
-      if (out.trim()) return out
-    } catch {
+      const usage = {
+        inputTokens: j?.usage?.prompt_tokens ?? null,
+        outputTokens: j?.usage?.completion_tokens ?? null,
+      }
+      if (out.trim()) {
+        await logAiInvocation({
+          feature,
+          provider: "vercel-ai-gateway",
+          modelRef: model,
+          tenantId: TENANT_ID(),
+          ...usage,
+          latencyMs: Date.now() - startedAt,
+          status: "success",
+        })
+        return out
+      }
+      await logAiInvocation({
+        feature,
+        provider: "vercel-ai-gateway",
+        modelRef: model,
+        tenantId: TENANT_ID(),
+        ...usage,
+        latencyMs: Date.now() - startedAt,
+        status: "error",
+        error: "gateway returned empty content",
+        metadata: { reason: "empty_content" },
+      })
+    } catch (e) {
+      await logAiInvocation({
+        feature,
+        provider: "vercel-ai-gateway",
+        modelRef: model,
+        tenantId: TENANT_ID(),
+        latencyMs: Date.now() - startedAt,
+        status: e instanceof Error && /timeout|abort/i.test(`${e.name} ${e.message}`) ? "timeout" : "error",
+        error: e instanceof Error ? e.message : String(e),
+      })
       continue
     }
   }
@@ -110,6 +159,7 @@ async function productQuery(message: string, reply: string, pets: string) {
     ],
     120,
     true,
+    "pawzsly_product_pick",
   )
   if (!out) return null
   try {
@@ -188,7 +238,7 @@ export async function POST(req: NextRequest) {
         },
         ...history,
         { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
-      ])) || ""
+      ], 400, false, "pawzsly_chat")) || ""
   }
   if (!reply) {
     return NextResponse.json({ message: "I couldn't reach the assistant just now. Please try again in a moment — and for anything urgent, call your vet.", urgency: "INFO", products: [] })
@@ -236,6 +286,8 @@ export async function POST(req: NextRequest) {
         { role: "user", content: `Shopper: ${message}\nPets on file: ${pets || "none"}\nDraft answer: ${reply}` },
       ],
       260,
+      false,
+      "pawzsly_grounding",
     )
     if (grounded) reply = grounded.trim()
   }

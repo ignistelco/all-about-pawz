@@ -19,7 +19,17 @@ import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 
 export const DEFAULT_TENANT = TENANT_ID
 
-export type PromotionType = "percent_off" | "amount_off" | "bogo"
+export type PromotionType = "percent_off" | "amount_off" | "bogo" | "set_price"
+
+// A promotion's scope is a SET of targets in any mix (Sunny 2026-10-13):
+// catalog products and/or taxonomy nodes at any level (a node covers its
+// whole subtree). An empty target set means the promotion is cart-wide.
+// Fulfillment type (stocked vs dropship) is never a scope dimension.
+export type PromotionTarget = {
+  kind: "product" | "taxonomy"
+  id: string
+  label: string | null
+}
 
 export type Promotion = {
   id: string
@@ -35,6 +45,10 @@ export type Promotion = {
   usageLimit: number | null
   usageCount: number
   active: boolean
+  // Claim model: a promotion is claimed by a code (a commerce_coupons row
+  // pointing at it) OR applies automatically when isAutomatic is true.
+  isAutomatic: boolean
+  targets: PromotionTarget[]
   rules: Record<string, any>
   actions: Record<string, any>
   couponCount: number
@@ -71,6 +85,8 @@ export type PromotionInput = {
   endAt?: string | null
   usageLimit?: number | null
   active?: boolean
+  isAutomatic?: boolean
+  targets?: PromotionTarget[]
   rules?: Record<string, any>
   actions?: Record<string, any>
 }
@@ -115,6 +131,7 @@ export async function listPromotions(): Promise<Promotion[]> {
         p.usage_limit AS "usageLimit",
         p.usage_count AS "usageCount",
         p.active,
+        p.is_automatic AS "isAutomatic",
         p.rules,
         p.actions,
         COALESCE(c.cnt, 0) AS "couponCount"
@@ -130,6 +147,7 @@ export async function listPromotions(): Promise<Promotion[]> {
       `,
       [DEFAULT_TENANT()],
     )
+    await attachTargets(client, rows)
     return rows.map(rowToPromotion)
   })) ?? []
 }
@@ -152,6 +170,7 @@ export async function getPromotion(id: string): Promise<Promotion | null> {
         p.usage_limit AS "usageLimit",
         p.usage_count AS "usageCount",
         p.active,
+        p.is_automatic AS "isAutomatic",
         p.rules,
         p.actions,
         COALESCE(c.cnt, 0) AS "couponCount"
@@ -167,6 +186,7 @@ export async function getPromotion(id: string): Promise<Promotion | null> {
       `,
       [id, DEFAULT_TENANT()],
     )
+    await attachTargets(client, rows)
     return rows[0] ? rowToPromotion(rows[0]) : null
   })) ?? null
 }
@@ -182,8 +202,8 @@ export async function createPromotion(input: PromotionInput): Promise<Promotion 
       `
       INSERT INTO public.commerce_promotions
         (tenant_id, code, name, promotion_type, value, minimum_subtotal,
-         maximum_discount, start_at, end_at, usage_limit, active, rules, actions)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         maximum_discount, start_at, end_at, usage_limit, active, is_automatic, rules, actions)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       RETURNING id
       `,
       [
@@ -198,10 +218,12 @@ export async function createPromotion(input: PromotionInput): Promise<Promotion 
         input.endAt || null,
         input.usageLimit ?? null,
         input.active !== false,
+        input.isAutomatic === true,
         JSON.stringify(input.rules ?? {}),
         JSON.stringify(input.actions ?? {}),
       ],
     )
+    if (input.targets) await replaceTargets(client, tenant, rows[0].id, input.targets)
     revalidateShopPaths()
     return await getPromotion(rows[0].id)
   })) ?? null
@@ -231,7 +253,8 @@ export async function updatePromotion(
         usage_limit = CASE WHEN $10::int IS NULL THEN usage_limit ELSE $10 END,
         active = COALESCE($11, active),
         rules = COALESCE($12, rules),
-        actions = COALESCE($13, actions)
+        actions = COALESCE($13, actions),
+        is_automatic = COALESCE($15, is_automatic)
       WHERE id = $1 AND tenant_id = $14
       `,
       [
@@ -249,8 +272,10 @@ export async function updatePromotion(
         patch.rules != null ? JSON.stringify(patch.rules) : null,
         patch.actions != null ? JSON.stringify(patch.actions) : null,
         tenant,
+        patch.isAutomatic ?? null,
       ],
     )
+    if (patch.targets !== undefined) await replaceTargets(client, tenant, id, patch.targets)
     revalidateShopPaths()
     return await getPromotion(id)
   })) ?? null
@@ -453,6 +478,150 @@ export async function deleteCoupon(id: string): Promise<boolean> {
 }
 
 // ============================================================================
+// SCOPE + MATH — shared by validateCoupon, the POS pre-check, and the
+// register transaction (completePosSale imports these same helpers so the
+// pre-check and the charged amount can never drift apart).
+//
+// A cart line is { catalogItemId, quantity, unitPrice }. Services and
+// subscription lines carry no catalogItemId and are only eligible for
+// cart-wide promotions (no targets).
+// ============================================================================
+
+export type PromoLine = {
+  catalogItemId?: string | null
+  quantity: number
+  unitPrice: number
+}
+
+type QueryClient = {
+  query: (sql: string, params?: any[]) => Promise<{ rows: any[] }>
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export async function loadPromotionTargets(
+  client: QueryClient,
+  tenant: string,
+  promotionId: string,
+): Promise<PromotionTarget[]> {
+  const { rows } = await client.query(
+    `SELECT target_kind, target_id, target_label FROM public.commerce_promotion_targets
+     WHERE tenant_id = $1 AND promotion_id = $2 ORDER BY target_kind, target_label`,
+    [tenant, promotionId],
+  )
+  return rows.map((r: any) => ({
+    kind: r.target_kind === "taxonomy" ? "taxonomy" : "product",
+    id: String(r.target_id),
+    label: r.target_label ?? null,
+  })) as PromotionTarget[]
+}
+
+// Resolve which cart lines a promotion's target set covers. Taxonomy
+// targets cover their whole subtree (taxonomy_nodes.parent_id walk — the
+// same recursive pattern the storefront grid uses); a product's nodes
+// come from commerce_catalog_items.metadata.taxonomy_node_ids.
+export async function resolveEligibleLines(
+  client: QueryClient,
+  tenant: string,
+  targets: PromotionTarget[],
+  lines: PromoLine[],
+): Promise<PromoLine[]> {
+  if (!targets.length) return lines
+  const productIds = new Set(targets.filter((t) => t.kind === "product").map((t) => t.id))
+  const taxIds = targets.filter((t) => t.kind === "taxonomy").map((t) => t.id).filter((id) => UUID_RE.test(id))
+  let subtree = new Set<string>()
+  if (taxIds.length) {
+    const { rows } = await client.query(
+      `WITH RECURSIVE scope AS (
+         SELECT id FROM public.taxonomy_nodes WHERE id = ANY($1::uuid[])
+         UNION ALL
+         SELECT tn.id FROM public.taxonomy_nodes tn JOIN scope s ON tn.parent_id = s.id
+       ) SELECT id::text AS id FROM scope`,
+      [taxIds],
+    )
+    subtree = new Set(rows.map((r: any) => String(r.id)))
+  }
+  const itemIds = [...new Set(lines.map((l) => l.catalogItemId).filter((x): x is string => !!x && UUID_RE.test(x)))]
+  const itemNodes = new Map<string, string[]>()
+  if (itemIds.length) {
+    const { rows } = await client.query(
+      `SELECT id::text AS id, COALESCE(metadata->'taxonomy_node_ids', '[]'::jsonb) AS nodes
+       FROM public.commerce_catalog_items WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+      [tenant, itemIds],
+    )
+    for (const r of rows) {
+      itemNodes.set(String(r.id), Array.isArray(r.nodes) ? r.nodes.map(String) : [])
+    }
+  }
+  return lines.filter((l) => {
+    if (!l.catalogItemId) return false
+    if (productIds.has(l.catalogItemId)) return true
+    const nodes = itemNodes.get(l.catalogItemId) || []
+    return nodes.some((n) => subtree.has(n))
+  })
+}
+
+// The three price mechanics the register honors. eligibleSubtotal is the
+// gross of the eligible lines; set_price works per line (each eligible
+// unit is repriced to `value`). maximum_discount caps the total.
+export function computePromotionDiscount(
+  p: { promotionType: string; value: number | null; maximumDiscount: number | null },
+  eligibleSubtotal: number,
+  eligibleLines: PromoLine[],
+): number {
+  const value = Number(p.value || 0)
+  const t = String(p.promotionType || "").toLowerCase()
+  let d = 0
+  if (t === "percent_off" || t === "percentage") {
+    d = (eligibleSubtotal * value) / 100
+  } else if (t === "amount_off" || t === "fixed" || t === "fixed_amount") {
+    d = Math.min(value, eligibleSubtotal)
+  } else if (t === "set_price") {
+    d = eligibleLines.reduce((s, l) => s + Math.max(0, l.unitPrice - value) * l.quantity, 0)
+  }
+  if (p.maximumDiscount != null && d > 0) {
+    const max = Number(p.maximumDiscount)
+    if (Number.isFinite(max) && d > max) d = max
+  }
+  return Math.max(0, Math.round(d * 100) / 100)
+}
+
+// Automatic promotions (claim = automatic, no code): the single best
+// discount among active, in-window, under-cap automatic promotions for
+// the given cart lines. Returns null when none yields a discount.
+export async function findAutomaticPromotion(
+  lines: PromoLine[],
+): Promise<{ promotion: Promotion; discount: number } | null> {
+  const ids = (await withPg(async (client) => {
+    const tenant = DEFAULT_TENANT()
+    const { rows } = await client.query(
+      `SELECT id FROM public.commerce_promotions
+       WHERE tenant_id = $1 AND active = true AND is_automatic = true
+         AND (start_at IS NULL OR start_at <= now())
+         AND (end_at IS NULL OR end_at >= now())
+         AND (usage_limit IS NULL OR usage_count < usage_limit)
+       ORDER BY created_at ASC`,
+      [tenant],
+    )
+    return rows.map((r: any) => String(r.id))
+  })) ?? []
+  let best: { promotion: Promotion; discount: number } | null = null
+  for (const id of ids) {
+    const promo = await getPromotion(id)
+    if (!promo) continue
+    const scoped = (await withPg(async (client) => {
+      const tenant = DEFAULT_TENANT()
+      return resolveEligibleLines(client, tenant, promo.targets, lines)
+    })) ?? []
+    const basis = scoped.reduce((s, l) => s + l.unitPrice * l.quantity, 0)
+    if (promo.minimumSubtotal != null && Number(promo.minimumSubtotal) > 0 && basis < Number(promo.minimumSubtotal)) continue
+    const discount = computePromotionDiscount(promo, basis, scoped)
+    if (discount > 0 && (!best || discount > best.discount)) best = { promotion: promo, discount }
+  }
+  return best
+}
+
+// ============================================================================
 // VALIDATE — the canonical coupon validator.
 //
 // Looks up commerce_coupons by UPPER(code) + tenant_id, then validates:
@@ -479,6 +648,7 @@ export async function deleteCoupon(id: string): Promise<boolean> {
 export async function validateCoupon(
   code: string,
   subtotal: number,
+  lines?: PromoLine[],
 ): Promise<CouponValidation> {
   const result: CouponValidation = { valid: false, discount: 0, promotion: null, coupon: null }
   const trimmed = String(code || "").trim()
@@ -596,34 +766,48 @@ export async function validateCoupon(
     result.message = "Promotion usage limit reached."
     return result
   }
+  // Scope: when the caller supplies cart lines, the discount basis is the
+  // ELIGIBLE lines only (targets resolved against the taxonomy tree) and
+  // the minimum is checked against that basis. Without lines the legacy
+  // whole-subtotal basis stands.
+  let basis = subtotal
+  let eligibleLines: PromoLine[] = lines ?? []
+  if (lines && lines.length > 0) {
+    const scoped = await withPg(async (client) => {
+      const tenant = DEFAULT_TENANT()
+      return resolveEligibleLines(client, tenant, promotion.targets, lines)
+    })
+    if (scoped) {
+      eligibleLines = scoped
+      basis = scoped.reduce((s, l) => s + l.unitPrice * l.quantity, 0)
+    }
+  }
+
   if (
     promotion.minimumSubtotal != null &&
     Number(promotion.minimumSubtotal) > 0 &&
-    subtotal < Number(promotion.minimumSubtotal)
+    basis < Number(promotion.minimumSubtotal)
   ) {
     result.message = `Coupon requires a $${Number(promotion.minimumSubtotal).toFixed(2)} minimum subtotal.`
     return result
   }
 
-  // Discount math.
-  const value = Number(promotion.value || 0)
+  // Discount math (shared with the register via computePromotionDiscount).
   const ptype = String(promotion.promotionType || "").toLowerCase()
-  let discount = 0
-  if (ptype === "percent_off" || ptype === "percentage") {
-    discount = (subtotal * value) / 100
-  } else if (ptype === "amount_off" || ptype === "fixed") {
-    discount = Math.min(value, subtotal)
-  } else if (ptype === "bogo") {
+  if (ptype === "bogo") {
     result.valid = true
     result.discount = 0
     result.message = "Buy-one-get-one coupon applied — discount computed at checkout."
     return result
   }
-
-  if (promotion.maximumDiscount != null && discount > 0) {
-    const max = Number(promotion.maximumDiscount)
-    if (Number.isFinite(max) && discount > max) discount = max
+  if (ptype === "set_price" && (!lines || lines.length === 0)) {
+    result.valid = true
+    result.discount = 0
+    result.message = "Set-price promotion — priced per item at the register."
+    return result
   }
+
+  const discount = computePromotionDiscount(promotion, basis, eligibleLines)
 
   if (discount <= 0) {
     result.valid = true
@@ -641,6 +825,53 @@ export async function validateCoupon(
 // helpers
 // ============================================================================
 
+async function attachTargets(client: QueryClient, rows: any[]): Promise<void> {
+  const ids = rows.map((r) => r.id).filter(Boolean)
+  if (!ids.length) return
+  const t = await client.query(
+    `SELECT promotion_id, target_kind, target_id, target_label FROM public.commerce_promotion_targets
+     WHERE promotion_id = ANY($1::uuid[]) ORDER BY target_kind, target_label`,
+    [ids],
+  )
+  const byPromo = new Map<string, PromotionTarget[]>()
+  for (const row of t.rows) {
+    const arr = byPromo.get(String(row.promotion_id)) || []
+    arr.push({
+      kind: row.target_kind === "taxonomy" ? "taxonomy" : "product",
+      id: String(row.target_id),
+      label: row.target_label ?? null,
+    })
+    byPromo.set(String(row.promotion_id), arr)
+  }
+  for (const r of rows) r.targets = byPromo.get(String(r.id)) || []
+}
+
+async function replaceTargets(
+  client: QueryClient,
+  tenant: string,
+  promotionId: string,
+  targets: PromotionTarget[],
+): Promise<void> {
+  await client.query(
+    `DELETE FROM public.commerce_promotion_targets WHERE promotion_id = $1 AND tenant_id = $2`,
+    [promotionId, tenant],
+  )
+  const seen = new Set<string>()
+  for (const t of targets) {
+    const kind = t.kind === "taxonomy" ? "taxonomy" : "product"
+    const id = String(t.id || "").trim()
+    if (!id) continue
+    const key = `${kind}:${id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    await client.query(
+      `INSERT INTO public.commerce_promotion_targets (tenant_id, promotion_id, target_kind, target_id, target_label)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [tenant, promotionId, kind, id, t.label ?? null],
+    )
+  }
+}
+
 function rowToPromotion(r: any): Promotion {
   return {
     id: r.id,
@@ -656,6 +887,8 @@ function rowToPromotion(r: any): Promotion {
     usageLimit: r.usageLimit != null ? Number(r.usageLimit) : null,
     usageCount: Number(r.usageCount || 0),
     active: r.active === true,
+    isAutomatic: r.isAutomatic === true,
+    targets: Array.isArray(r.targets) ? r.targets : [],
     rules: typeof r.rules === "string" ? safeJson(r.rules) : (r.rules || {}),
     actions: typeof r.actions === "string" ? safeJson(r.actions) : (r.actions || {}),
     couponCount: Number(r.couponCount || 0),

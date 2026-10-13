@@ -688,6 +688,7 @@ export async function finalizePendingCharge(
         staffId: sale.staffId ?? null,
         lines: sale.lines || [],
         discountTotal: sale.discountTotal || 0,
+        couponCode: sale.couponCode || null,
         taxTotal: sale.taxTotal || 0,
         payments: [
           ...priorPayments,

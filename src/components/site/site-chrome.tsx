@@ -19,6 +19,7 @@ import { useWishlist } from "@/lib/wishlist-store"
 import { ShopByPetButton, ShopByPetPrompt, PetProfileLoader } from "./shop-by-pet"
 import { BUSINESS } from "@/lib/business"
 import { SiteFooter } from "@/components/site/footer"
+import { PromoBannerBar } from "@/components/site/islands/promo-banner"
 import { ShopFlyout } from "@/components/site/shop-flyout"
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
@@ -513,6 +514,9 @@ export function SiteChrome({ children, settings: initialSettings }: { children: 
   const s = { ...(fetched || initialSettings || {}) }
   return (
     <div className="min-h-screen bg-white">
+      {/* Published CMS banners (Admin → CMS) — renders nothing until the
+          owner publishes an active banner. */}
+      <PromoBannerBar />
       {/* Hamburger sidebar — slides in from left on ALL screen sizes. */}
 
       <Sidebar

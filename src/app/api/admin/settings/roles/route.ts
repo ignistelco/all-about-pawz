@@ -3,7 +3,10 @@ import { adminList, adminCreate, adminQuery, resolveTenantId} from "@/lib/admin-
 
 const TABLE = "platform_module_permissions";
 const SCHEMA = "public";
-const SEARCH_COLS = ["module", "permission"];
+// Real columns on platform_module_permissions are module_code and
+// access_level — searching "module"/"permission" made every ?search=
+// request fail against columns that don't exist.
+const SEARCH_COLS = ["module_code", "access_level"];
 
 export async function GET(req: NextRequest) {
   const q = adminQuery(req);

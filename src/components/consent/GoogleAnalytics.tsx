@@ -40,6 +40,7 @@ import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { toConsentMode, readConsentCookie, type ConsentCategories } from "@/lib/consent";
 import { isPortalPath } from "@/lib/portal-paths";
+import { trackPageViewBeacon } from "@/lib/analytics";
 
 declare global {
   interface Window {
@@ -121,6 +122,11 @@ export function GoogleAnalytics() {
       page_path: path,
       page_title: document.title,
     });
+    // The salon's OWN funnel (crm_funnel_events.website_visit) reads the
+    // same single-source page view via the events beacon — GA4's hit
+    // goes to Google only and never reaches the own-analytics pipeline.
+    // trackPageViewBeacon re-checks consent and beacons only.
+    trackPageViewBeacon(path);
   };
 
   // Initial state (restored by the boot script) + live updates from the UI.

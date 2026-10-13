@@ -123,6 +123,10 @@ type MenuData = {
   taxRatePercent: number
   salon: { name: string; address: string; cityState: string; phone: string }
   depositCents: number
+  /** tenant booking rule: percent-of-total deposit when no flat amount is set */
+  depositPercent?: number
+  /** tenant booking rule: whether a deposit is charged at all */
+  depositRequired?: boolean
   /** signed-in visitor holds an ACTIVE PAWfection Bath Club membership */
   isMember: boolean
   bathClub: { id: string; sizeTier: string; sizeLabel: string; weightRange: string; monthlyPriceCents: number | null }[]
@@ -2235,7 +2239,22 @@ function StepReview({
     flow.patch({ payMode: m })
   }
 
-  const depositCents = menu?.depositCents || 2500
+  // The deposit is the TENANT'S booking rule, delivered by the menu:
+  // flat cents when the tenant set a flat amount, else their percent of
+  // the cart total, else 0 — no deposit is charged and the option below
+  // is not offered. (The server re-derives the charge from the same
+  // stored rule at checkout; this figure is the honest preview.)
+  const depositCents = (() => {
+    if (!menu) return 2500
+    if (typeof menu.depositCents === "number" && menu.depositCents > 0) {
+      return cart ? Math.min(menu.depositCents, cart.total) : menu.depositCents
+    }
+    if (menu.depositPercent && menu.depositPercent > 0 && cart) {
+      return Math.min(Math.round((cart.total * menu.depositPercent) / 100), cart.total)
+    }
+    return 0
+  })()
+  const effectivePayMode: PayMode = depositCents > 0 ? payMode : "FULL"
 
   const book = async () => {
     setError("")
@@ -2259,7 +2278,7 @@ function StepReview({
             ...(flow.treatmentId ? [{ id: flow.treatmentId, qty: 1 }] : []),
             ...flow.addonIds.map((id) => ({ id, qty: 1 })),
           ],
-          payMode,
+          payMode: effectivePayMode,
           notes: flow.notes,
           promoCode: appliedPromo?.code ?? "",
           pointsToRedeem: validPoints > 0 ? validPoints : 0,
@@ -2286,7 +2305,7 @@ function StepReview({
         setError(data?.error || "Booking failed — please try again.")
         return
       }
-      if (data.bookingId) flow.patch({ bookingId: data.bookingId, payMode })
+      if (data.bookingId) flow.patch({ bookingId: data.bookingId, payMode: effectivePayMode })
       window.location.href = data.url
     } catch {
       setError("Network problem — please try again.")
@@ -2439,6 +2458,7 @@ function StepReview({
               </span>
             </span>
           </button>
+          {depositCents > 0 && (
           <button
             type="button"
             role="radio"
@@ -2460,6 +2480,7 @@ function StepReview({
               </span>
             </span>
           </button>
+          )}
         </div>
       </div>
 

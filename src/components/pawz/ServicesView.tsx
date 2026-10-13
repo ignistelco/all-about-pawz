@@ -52,6 +52,39 @@ export const ServicesView: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const editPricingRules = useEditPricingRules();
+  // Pricing Rules panel — real crm_surcharges rows via
+  // cms_services_catalog_view; saves go through cms_edit_pricing_rules.
+  // (The previous button fired edit_pricing_rules with an EMPTY payload —
+  // a guaranteed no-op. It now opens this panel and edits real rules.)
+  const [showPricingRules, setShowPricingRules] = useState(false);
+  const [surcharges, setSurcharges] = useState<Array<{ id: string; name: string; surchargeType: string | null }> | null>(null);
+  const [surchargeEdits, setSurchargeEdits] = useState<Record<string, { amount: string; percent: string; autoApply: boolean; isActive: boolean }>>({});
+  const loadSurcharges = useCallback(() => {
+    fetch('/api/admin/cms/actions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'cms_services_catalog_view', payload: {} }),
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((j) => {
+        const rows: any[] = j.catalog?.surcharges || [];
+        setSurcharges(rows.map((x) => ({ id: String(x.id), name: x.name, surchargeType: x.surchargeType ?? null })));
+        setSurchargeEdits(Object.fromEntries(rows.map((x) => [String(x.id), {
+          amount: x.amount !== null && x.amount !== undefined ? String(x.amount) : '',
+          percent: x.percent !== null && x.percent !== undefined ? String(x.percent) : '',
+          autoApply: !!x.autoApply, isActive: !!x.isActive,
+        }])));
+      })
+      .catch((e: Error) => { setSurcharges([]); setActionError(e.message); });
+  }, []);
+  const saveSurchargeRule = (id: string) => {
+    const ed = surchargeEdits[id];
+    if (!ed) return;
+    editPricingRules.mutate(
+      { rules: [{ surcharge_id: id, amount: ed.amount === '' ? undefined : Number(ed.amount), percent: ed.percent === '' ? undefined : Number(ed.percent), auto_apply: ed.autoApply, is_active: ed.isActive }] },
+      { onSuccess: () => loadSurcharges(), onError: (e: Error) => setActionError(e.message) },
+    );
+  };
   const addPackage = useAddServicePackage();
   const addAddon = useAddServiceAddon();
   const addService = useAddService();
@@ -192,7 +225,7 @@ export const ServicesView: React.FC = () => {
             Add Add-on
           </button>
           <button
-            onClick={() => editPricingRules.mutate({})}
+            onClick={() => { const next = !showPricingRules; setShowPricingRules(next); if (next) loadSurcharges(); }}
             className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
           >
             <DollarSign className="size-4" />
@@ -232,6 +265,47 @@ export const ServicesView: React.FC = () => {
             {filtered.length} of {catalog.length} services
           </span>
         </div>
+
+        {/* PRICING RULES PANEL — real crm_surcharges */}
+        {showPricingRules && (
+          <div className="bg-card border border-border rounded-xl shadow-card p-5">
+            <h3 className="text-[14px] font-semibold text-foreground mb-1">Pricing Rules & Surcharges</h3>
+            <p className="text-[12px] text-muted-foreground mb-3">These rows are crm_surcharges — the rules the booking engine applies. Saving writes the rule immediately.</p>
+            {surcharges === null ? (
+              <p className="text-[13px] text-muted-foreground">Loading rules…</p>
+            ) : surcharges.length === 0 ? (
+              <p className="text-[13px] text-muted-foreground">No surcharge rules configured for this shop yet. Add one with the Add Surcharge quick action or in Settings → Services & Pricing.</p>
+            ) : (
+              <div className="divide-y divide-border">
+                {surcharges.map((s) => {
+                  const ed = surchargeEdits[s.id] || { amount: '', percent: '', autoApply: false, isActive: true };
+                  const setEd = (patch: Partial<typeof ed>) => setSurchargeEdits((prev) => ({ ...prev, [s.id]: { ...ed, ...patch } }));
+                  return (
+                    <div key={s.id} className="py-3 flex flex-wrap items-center gap-3">
+                      <div className="min-w-40 flex-1">
+                        <p className="text-[13px] font-medium text-foreground">{s.name}</p>
+                        <p className="text-[11px] text-muted-foreground capitalize">{(s.surchargeType || 'other').replace(/_/g, ' ')}</p>
+                      </div>
+                      <label className="text-[11px] text-muted-foreground">Amount $
+                        <input type="number" step="0.01" min="0" value={ed.amount} onChange={(e) => setEd({ amount: e.target.value })} className="ml-1.5 w-24 h-8 bg-background border border-input rounded-md px-2 text-[13px] tabular-nums" />
+                      </label>
+                      <label className="text-[11px] text-muted-foreground">Percent %
+                        <input type="number" step="0.1" min="0" value={ed.percent} onChange={(e) => setEd({ percent: e.target.value })} className="ml-1.5 w-20 h-8 bg-background border border-input rounded-md px-2 text-[13px] tabular-nums" />
+                      </label>
+                      <label className="flex items-center gap-1.5 cursor-pointer text-[12px] text-foreground">
+                        <input type="checkbox" checked={ed.autoApply} onChange={(e) => setEd({ autoApply: e.target.checked })} className="size-4 accent-primary" /> Auto-apply
+                      </label>
+                      <label className="flex items-center gap-1.5 cursor-pointer text-[12px] text-foreground">
+                        <input type="checkbox" checked={ed.isActive} onChange={(e) => setEd({ isActive: e.target.checked })} className="size-4 accent-primary" /> Active
+                      </label>
+                      <button onClick={() => saveSurchargeRule(s.id)} disabled={editPricingRules.isPending} className="h-8 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[12px] font-medium cursor-pointer disabled:opacity-50">Save Rule</button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* CATEGORY FILTER PILLS */}
         <div className="flex items-center gap-2 flex-wrap">

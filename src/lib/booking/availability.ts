@@ -1,15 +1,57 @@
 import { repo } from "@/lib/repo"
+import { pgQuery } from "@/lib/pg"
+import { TENANT_ID } from "@/lib/crm/enterprise"
 
 // ---------------------------------------------------------------------------
 // Slot availability — shared by booking checkout and customer reschedule.
-// One definition of "this time is open", enforced server-side at write time:
-// business hours 7:00 AM – 6:00 PM (closed Mondays), 120-minute standard
-// groom duration, existing bookings and blocked times occupy the day.
+// One definition of "this time is open", enforced server-side at write time.
+// Operating hours edited via the org quick actions land in
+// crm_operating_hours: when a row exists for a weekday it governs that day
+// (closed flag + open/close window). Weekdays without a row — and any read
+// failure — fall back to the salon's defaults: 7:00 AM – 6:00 PM, closed
+// Mondays. 120-minute standard groom duration; existing bookings and
+// blocked times occupy the day.
 // ---------------------------------------------------------------------------
 
 const OPEN_MIN = 7 * 60
 const CLOSE_MIN = 18 * 60
 const DEFAULT_DURATION = 120
+
+type HoursRow = { opens: number | null; closes: number | null; closed: boolean }
+let hoursCache: { at: number; byDow: Map<number, HoursRow> } | null = null
+
+function hhmmToMin(t: string | null): number | null {
+  if (!t) return null
+  const [h, m] = String(t).split(":").map((x) => parseInt(x, 10))
+  if (!Number.isFinite(h)) return null
+  return h * 60 + (Number.isFinite(m) ? m : 0)
+}
+
+async function loadHoursForDay(dow: number): Promise<HoursRow | null> {
+  try {
+    if (!hoursCache || Date.now() - hoursCache.at > 60_000) {
+      const raw = await pgQuery<{ location_id: string; day_of_week: number; opens_at: string | null; closes_at: string | null; is_closed: boolean }>(
+        `SELECT location_id, day_of_week, opens_at, closes_at, is_closed
+           FROM public.crm_operating_hours
+          WHERE tenant_id = $1
+          ORDER BY created_at ASC`,
+        [TENANT_ID()],
+      )
+      const byDow = new Map<number, HoursRow>()
+      if (raw.length) {
+        const loc = raw[0].location_id
+        for (const r of raw) {
+          if (r.location_id !== loc) continue
+          byDow.set(Number(r.day_of_week), { opens: hhmmToMin(r.opens_at), closes: hhmmToMin(r.closes_at), closed: r.is_closed === true })
+        }
+      }
+      hoursCache = { at: Date.now(), byDow }
+    }
+    return hoursCache.byDow.get(dow) ?? null
+  } catch {
+    return null
+  }
+}
 
 export function parseTimeToMin(t: string): number {
   const m = String(t || "").match(/^(\d+):(\d+)\s*(AM|PM)$/i)
@@ -34,13 +76,21 @@ export async function checkSlotAvailable(
   excludeBookingId?: string | null,
 ): Promise<SlotCheck> {
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, reason: "Pick a valid date." }
-  const start = parseTimeToMin(time)
-  if (start < OPEN_MIN) return { ok: false, reason: "Pick a valid time." }
-  const end = start + DEFAULT_DURATION
-  if (end > CLOSE_MIN) return { ok: false, reason: "That time is too late in the day for a full groom." }
-
   const day = new Date(`${date}T00:00:00`).getDay()
-  if (day === 1) return { ok: false, reason: "We're closed on Mondays." }
+
+  // crm_operating_hours row for this weekday (when the owner has set one)
+  // overrides the defaults below.
+  const hours = await loadHoursForDay(day)
+  if (hours?.closed) return { ok: false, reason: "We're closed that day." }
+  const openMin = hours?.opens ?? OPEN_MIN
+  const closeMin = hours?.closes ?? CLOSE_MIN
+
+  const start = parseTimeToMin(time)
+  if (start < openMin) return { ok: false, reason: "Pick a valid time." }
+  const end = start + DEFAULT_DURATION
+  if (end > closeMin) return { ok: false, reason: "That time is too late in the day for a full groom." }
+
+  if (!hours && day === 1) return { ok: false, reason: "We're closed on Mondays." }
 
   let bookings: any[] = []
   let blocked: any[] = []

@@ -22,6 +22,25 @@ async function enrichedList(req: NextRequest) {
       const r = await client.query(
         `SELECT a.id::text, a.appointment_number, a.starts_at, a.ends_at, a.status,
                 a.total, a.amount_paid, a.assigned_groomer_id::text,
+                a.customer_id::text, a.deposit_amount, a.outstanding_amount,
+                a.subtotal, a.tax_total, a.customer_notes, a.internal_notes,
+                a.booking_outcome, a.lost_reason_id::text, a.service_type_confirmed,
+                a.payment_method_confirmed, a.ends_at, a.cancellation_reason,
+                a.pickup_notification_sent_at, a.processed_payment_sent_at, a.thank_you_sent_at,
+                (SELECT NULLIF(trim(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')), '')
+                   FROM public.crm_customers c
+                  WHERE c.id = a.customer_id AND c.tenant_id = a.tenant_id) AS customer_name,
+                (SELECT c.email FROM public.crm_customers c
+                  WHERE c.id = a.customer_id AND c.tenant_id = a.tenant_id) AS customer_email,
+                (SELECT c.phone FROM public.crm_customers c
+                  WHERE c.id = a.customer_id AND c.tenant_id = a.tenant_id) AS customer_phone,
+                (SELECT ap.pet_id::text FROM public.crm_appointment_pets ap
+                  WHERE ap.appointment_id = a.id
+                  ORDER BY ap.sequence_no NULLS LAST LIMIT 1) AS pet_id,
+                (SELECT p.breed FROM public.crm_appointment_pets ap
+                   JOIN public.crm_pets p ON p.id = ap.pet_id AND p.tenant_id = a.tenant_id
+                  WHERE ap.appointment_id = a.id
+                  ORDER BY ap.sequence_no NULLS LAST LIMIT 1) AS pet_breed,
                 (SELECT string_agg(p.name, ', ') FROM public.crm_appointment_pets ap
                    JOIN public.crm_pets p ON p.id = ap.pet_id AND p.tenant_id = a.tenant_id
                   WHERE ap.appointment_id = a.id) AS pet_names,

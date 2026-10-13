@@ -8,9 +8,15 @@
 //
 // Both expose identical generateText / generateJson signatures, so the API
 // routes import from here and never need to know which provider is active.
+//
+// Every call through this router is logged to public.ai_invocations via
+// lib/ai/log-invocation.ts (fail-soft — logging never breaks a call). The
+// provider wrappers return only the generated value, so token/cost are not
+// exposed at this layer and are logged as NULL; latency is measured here.
 
 import * as gemini from "./gemini";
 import * as zai from "./zai";
+import { logAiInvocation } from "./ai/log-invocation";
 
 export type AiProvider = "gemini" | "zai";
 
@@ -27,15 +33,55 @@ export const modelLabel =
 
 type History = Array<{ role: "user" | "model"; text: string }>;
 
+function providerModel(provider: AiProvider) {
+  return provider === "gemini"
+    ? { modelRef: gemini.modelRef, modelLabel: gemini.modelLabel }
+    : { modelRef: zai.modelRef, modelLabel: zai.modelLabel };
+}
+
+function failureStatus(error: unknown): "error" | "timeout" {
+  const name = error instanceof Error ? error.name : "";
+  const message = error instanceof Error ? error.message : String(error);
+  return /timeout|timed out|abort/i.test(`${name} ${message}`)
+    ? "timeout"
+    : "error";
+}
+
 export async function generateText(
   visitorToken: string,
   systemInstruction: string,
   history: History,
   description: string,
+  feature = "ai_router",
 ): Promise<string> {
-  return activeProvider() === "gemini"
-    ? gemini.generateText(visitorToken, systemInstruction, history, description)
-    : zai.generateText(visitorToken, systemInstruction, history, description);
+  const provider = activeProvider();
+  const startedAt = Date.now();
+  try {
+    const out =
+      provider === "gemini"
+        ? await gemini.generateText(visitorToken, systemInstruction, history, description)
+        : await zai.generateText(visitorToken, systemInstruction, history, description);
+    await logAiInvocation({
+      feature,
+      provider,
+      ...providerModel(provider),
+      latencyMs: Date.now() - startedAt,
+      status: "success",
+      metadata: { description, kind: "text" },
+    });
+    return out;
+  } catch (error) {
+    await logAiInvocation({
+      feature,
+      provider,
+      ...providerModel(provider),
+      latencyMs: Date.now() - startedAt,
+      status: failureStatus(error),
+      error: error instanceof Error ? error.message : String(error),
+      metadata: { description, kind: "text" },
+    });
+    throw error;
+  }
 }
 
 export async function generateJson<T>(
@@ -44,8 +90,34 @@ export async function generateJson<T>(
   userPrompt: string,
   schema: Record<string, unknown>,
   description: string,
+  feature = "ai_router",
 ): Promise<T> {
-  return activeProvider() === "gemini"
-    ? gemini.generateJson<T>(visitorToken, systemInstruction, userPrompt, schema, description)
-    : zai.generateJson<T>(visitorToken, systemInstruction, userPrompt, schema, description);
+  const provider = activeProvider();
+  const startedAt = Date.now();
+  try {
+    const out =
+      provider === "gemini"
+        ? await gemini.generateJson<T>(visitorToken, systemInstruction, userPrompt, schema, description)
+        : await zai.generateJson<T>(visitorToken, systemInstruction, userPrompt, schema, description);
+    await logAiInvocation({
+      feature,
+      provider,
+      ...providerModel(provider),
+      latencyMs: Date.now() - startedAt,
+      status: "success",
+      metadata: { description, kind: "json" },
+    });
+    return out;
+  } catch (error) {
+    await logAiInvocation({
+      feature,
+      provider,
+      ...providerModel(provider),
+      latencyMs: Date.now() - startedAt,
+      status: failureStatus(error),
+      error: error instanceof Error ? error.message : String(error),
+      metadata: { description, kind: "json" },
+    });
+    throw error;
+  }
 }

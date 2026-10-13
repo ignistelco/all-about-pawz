@@ -10,7 +10,10 @@ type Appeal = {
   id: string;
   sellerName: string;
   violationId: string;
+  violationType: string | null;
+  appealText: string | null;
   submittedAt: string;
+  decidedAt: string | null;
   status: AppealStatus;
 };
 
@@ -43,7 +46,10 @@ export default function AppealsPage() {
             id: r.id,
             sellerName: r.seller_name || 'Unknown seller',
             violationId: r.violation_id || '—',
+            violationType: r.violation_type ?? null,
+            appealText: r.appeal_text ?? null,
             submittedAt: r.created_at ? new Date(r.created_at).toLocaleDateString() : '—',
+            decidedAt: r.decided_at ? new Date(r.decided_at).toLocaleDateString() : null,
             status: (r.status || 'pending') as AppealStatus,
           }))
         );
@@ -52,14 +58,26 @@ export default function AppealsPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const decide = (id: string, status: AppealStatus) => {
-    fetch('/api/admin/trust-safety/appeals', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status }),
-    })
-      .then(() => setAppeals((as) => as.map((a) => (a.id === id ? { ...a, status } : a))))
-      .catch(() => {});
+  const decide = async (id: string, status: AppealStatus) => {
+    // Apply the decision locally only after the server confirms it recorded.
+    try {
+      const res = await fetch('/api/admin/trust-safety/appeals', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, status }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.updated) return;
+      setAppeals((as) =>
+        as.map((a) =>
+          a.id === id
+            ? { ...a, status, decidedAt: j.appeal?.decided_at ? new Date(j.appeal.decided_at).toLocaleDateString() : a.decidedAt }
+            : a
+        )
+      );
+    } catch {
+      /* leave the row unchanged — the decision was not recorded */
+    }
   };
 
   const filtered = appeals.filter((a) => {
@@ -119,6 +137,7 @@ export default function AppealsPage() {
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Appeal ID</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Seller</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Related Violation</th>
+                <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Appeal</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Submitted</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Status</th>
                 <th className="p-3 text-right text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Actions</th>
@@ -127,12 +146,23 @@ export default function AppealsPage() {
             <tbody>
               {filtered.map((a) => (
                 <tr key={a.id} className="border-t border-border hover:bg-muted/50">
-                  <td className="p-3 font-medium">{a.id}</td>
+                  <td className="p-3 font-medium" title={a.id}>{a.id.slice(0, 8)}…</td>
                   <td className="p-3 text-muted-foreground">{a.sellerName}</td>
-                  <td className="p-3 text-muted-foreground">{a.violationId}</td>
+                  <td className="p-3 text-muted-foreground">
+                    <span title={a.violationId}>{a.violationId === '—' ? '—' : `${a.violationId.slice(0, 8)}…`}</span>
+                    {a.violationType ? <span className="block text-[11px] capitalize">{a.violationType.replace(/_/g, ' ')}</span> : null}
+                  </td>
+                  <td className="p-3 text-muted-foreground max-w-[320px]">
+                    {a.appealText ? (
+                      <span className="block whitespace-pre-wrap break-words text-[12px]" title={a.appealText}>{a.appealText}</span>
+                    ) : (
+                      <span className="text-[12px]">No statement submitted.</span>
+                    )}
+                  </td>
                   <td className="p-3 text-muted-foreground">{a.submittedAt}</td>
                   <td className="p-3">
                     <span className={`px-2 py-1 rounded text-xs font-semibold ${STATUS_STYLES[a.status]}`}>{STATUS_LABELS[a.status]}</span>
+                    {a.decidedAt ? <span className="block text-[11px] text-muted-foreground mt-1">Decided {a.decidedAt}</span> : null}
                   </td>
                   <td className="p-3 text-right">
                     <div className="flex items-center justify-end gap-2">

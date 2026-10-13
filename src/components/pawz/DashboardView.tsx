@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   DawgNavSection,
   KPIMetric,
@@ -164,18 +164,27 @@ const STAFF_SLOT_STYLES: Record<string, string> = {
   blocked: 'bg-muted-foreground',
 };
 
-const REVENUE_DATA = [
-  { day: 'Mon', amount: 4200 },
-  { day: 'Tue', amount: 4800 },
-  { day: 'Wed', amount: 6200 },
-  { day: 'Thu', amount: 5900 },
-  { day: 'Fri', amount: 8400 },
-  { day: 'Sat', amount: 6900 },
-  { day: 'Sun', amount: 5400 },
-];
-
+// Revenue figures come from /api/admin/reports/revenue (real
+// commerce_payments aggregates). The previous hardcoded series
+// (Mon $4,200 … total $34,341, +16.4%) was invented demo data and has
+// been removed — the card now renders only what the API returns.
 const REVENUE_PERIODS = ['This Week', 'This Month', 'Quarter'] as const;
 type RevenuePeriod = (typeof REVENUE_PERIODS)[number];
+const REVENUE_PERIOD_DAYS: Record<RevenuePeriod, number> = {
+  'This Week': 7,
+  'This Month': 30,
+  Quarter: 90,
+};
+
+interface RevenueCardData {
+  series: { day: string; amount: number }[];
+  total: number;
+  changePct: number | null;
+  services: number;
+  products: number;
+  servicesShare: number;
+  productsShare: number;
+}
 
 const FUNNEL_COLORS = [
   'var(--chart-1)',
@@ -183,12 +192,6 @@ const FUNNEL_COLORS = [
   'var(--chart-3)',
   'var(--chart-4)',
   'var(--chart-5)',
-];
-
-const REVENUE_BREAKDOWN = [
-  { label: 'Services', amount: '$26,541', share: 77 },
-  { label: 'Products', amount: '$4,842', share: 14 },
-  { label: 'Add-ons', amount: '$2,958', share: 9 },
 ];
 
 function formatCurrency(value: number): string {
@@ -230,6 +233,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onToggleAppointmentStatus,
 }) => {
   const [revenuePeriod, setRevenuePeriod] = useState<RevenuePeriod>('This Week');
+  const [revenue, setRevenue] = useState<RevenueCardData | null>(null);
 
   const cycleRevenuePeriod = () => {
     const idx = REVENUE_PERIODS.indexOf(revenuePeriod);
@@ -237,7 +241,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setRevenuePeriod(next);
   };
 
-  const visibleKpis = metrics.slice(0, 4);
+  // Real revenue for the selected window: daily payment series for the
+  // chart, window total + change vs the previous window, and the
+  // operational services/products mix. Fetch failures leave the card in
+  // its "No data yet" state rather than showing invented numbers.
+  useEffect(() => {
+    const days = REVENUE_PERIOD_DAYS[revenuePeriod];
+    let cancelled = false;
+    fetch(`/api/admin/reports/revenue?days=${days}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled || !j) return;
+        const series = (j.daily || []).map((d: any) => {
+          const dt = new Date(d.day);
+          return {
+            day: days <= 7
+              ? dt.toLocaleDateString('en-US', { weekday: 'short' })
+              : dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+            amount: Number(d.revenue || 0),
+          };
+        });
+        setRevenue({
+          series,
+          total: Number(j.window?.revenue ?? 0),
+          changePct: j.window?.changePct ?? null,
+          services: Number(j.breakdown?.services ?? 0),
+          products: Number(j.breakdown?.products ?? 0),
+          servicesShare: Number(j.breakdown?.servicesShare ?? 0),
+          productsShare: Number(j.breakdown?.productsShare ?? 0),
+        });
+      })
+      .catch(() => { /* keep "No data yet" */ });
+    return () => { cancelled = true; };
+  }, [revenuePeriod]);
+
+  const visibleKpis = metrics.slice(0, 8);
   const visibleAppointments = appointments.slice(0, 5);
   const visibleRecords = groomingRecords.slice(0, 4);
   const visibleAlerts = alerts.slice(0, 4);
@@ -249,6 +287,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     funnelTotal > 0
       ? ((funnelCompleted / funnelTotal) * 100).toFixed(1)
       : '0.0';
+  const funnelHasData = bookingFunnel.some((s) => s.count > 0);
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-6 bg-background p-6 text-foreground md:p-8">
@@ -476,15 +515,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="flex items-baseline gap-3">
                 <span className="font-display text-xl font-semibold tracking-tight tabular-nums text-foreground">
-                  $34,341
+                  {revenue ? formatCurrency(revenue.total) : '—'}
                 </span>
-                <Badge
-                  variant="outline"
-                  className="gap-0.5 border-success/20 bg-success/10 px-1.5 py-0 text-[10px] font-medium text-success"
-                >
-                  <ArrowUpRight className="size-3" />
-                  16.4%
-                </Badge>
+                {revenue?.changePct != null && (
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      'gap-0.5 px-1.5 py-0 text-[10px] font-medium',
+                      revenue.changePct >= 0
+                        ? 'border-success/20 bg-success/10 text-success'
+                        : 'border-destructive/20 bg-destructive/10 text-destructive'
+                    )}
+                  >
+                    {revenue.changePct >= 0 ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
+                    {Math.abs(revenue.changePct)}% vs prior
+                  </Badge>
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -502,7 +548,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="h-[200px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart
-                  data={REVENUE_DATA}
+                  data={revenue?.series ?? []}
                   margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
                 >
                   <defs>
@@ -581,24 +627,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </ResponsiveContainer>
             </div>
             <Separator className="my-4" />
-            <div className="grid grid-cols-3 gap-3">
-              {REVENUE_BREAKDOWN.map((item) => (
-                <div
-                  key={item.label}
-                  className="rounded-lg border border-border bg-muted/40 px-3 py-2"
-                >
-                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                    {item.label}
-                  </p>
-                  <p className="font-display text-[15px] font-semibold tabular-nums text-foreground">
-                    {item.amount}
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">
-                    {item.share}% of total
-                  </p>
+            {revenue && (revenue.services > 0 || revenue.products > 0) ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { label: 'Services', amount: revenue.services, share: revenue.servicesShare },
+                    { label: 'Products', amount: revenue.products, share: revenue.productsShare },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-lg border border-border bg-muted/40 px-3 py-2"
+                    >
+                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                        {item.label}
+                      </p>
+                      <p className="font-display text-[15px] font-semibold tabular-nums text-foreground">
+                        {formatCurrency(item.amount)}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {item.share}% of mix
+                      </p>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+                <p className="mt-2 text-[10px] text-muted-foreground">
+                  Operational mix — completed appointments vs shop orders in this window.
+                </p>
+              </>
+            ) : (
+              <p className="text-[12px] text-muted-foreground">
+                No data yet — no completed appointments or shop orders in this window.
+              </p>
+            )}
           </CardContent>
         </Card>
       </section>
@@ -619,6 +679,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-4">
+            {funnelHasData ? (
+            <>
             <div className="h-[220px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
@@ -694,6 +756,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {overallConversion}%
               </span>
             </div>
+            </>
+            ) : (
+              <p className="py-6 text-[12px] text-muted-foreground">
+                No data yet — no booking funnel events recorded in the last 30 days.
+              </p>
+            )}
           </CardContent>
         </Card>
 

@@ -1,17 +1,24 @@
 /**
- * Service Profile — per-customer service analytics (1.20)
- * Pure computation over existing tables. No new tables. Defensive: missing data → null/0, never crash.
+ * Service Profile — per-customer service analytics (Master Tree 1.20).
+ *
+ * Pure computation over existing tables. No new tables. Defensive:
+ * missing data → null/0, never crash.
+ *
+ * REWRITE (2026-10-13, B.1.20 execution): the previous version queried
+ * crm_appointments through the Supabase client selecting columns that do
+ * not exist on the table (service_id, service_name, groomer_id,
+ * staff_name, start_at) — PostgREST errored on every call and the route
+ * returned an all-null profile for every customer, forever. The real
+ * schema (verified live): services live on crm_appointment_services
+ * (joined to crm_services), the groomer is crm_appointments
+ * .assigned_groomer_id (joined to crm_staff), the timestamp is
+ * starts_at, and the appointment total is crm_appointments.total. The
+ * SQL shapes below are the same ones customer-metrics.ts uses and were
+ * hand-checked against raw appointment rows.
  */
 
-import { createClient } from "@supabase/supabase-js";
-
-const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "";
-const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-
-function sb() {
-  if (!SB_URL || !SB_KEY) return null;
-  return createClient(SB_URL, SB_KEY);
-}
+import { pgQuery } from "@/lib/pg";
+import { TENANT_ID } from "@/lib/crm/enterprise";
 
 export interface ServiceProfile {
   mostCommonService: string | null;
@@ -27,17 +34,7 @@ export interface ServiceProfile {
   totalCompletedAppointments: number;
 }
 
-function mode<T>(arr: T[]): T | null {
-  if (!arr.length) return null;
-  const counts = new Map<T, number>();
-  for (const v of arr) counts.set(v, (counts.get(v) || 0) + 1);
-  let best: T | null = null;
-  let bestCount = 0;
-  for (const [v, c] of counts) {
-    if (c > bestCount) { bestCount = c; best = v; }
-  }
-  return best;
-}
+const num = (v: unknown) => (v == null ? 0 : Number(v) || 0);
 
 export async function getServiceProfile(customerId: string, tenantId?: string): Promise<ServiceProfile> {
   const empty: ServiceProfile = {
@@ -54,79 +51,78 @@ export async function getServiceProfile(customerId: string, tenantId?: string): 
     totalCompletedAppointments: 0,
   };
 
-  const client = sb();
-  if (!client || !customerId) return empty;
+  if (!customerId) return empty;
+  const t = tenantId || TENANT_ID();
 
-  try {
-    let q = client
-      .from("crm_appointments")
-      .select("id, service_id, service_name, groomer_id, staff_name, start_at, total, status")
-      .eq("customer_id", customerId)
-      .in("status", ["completed", "Completed"])
-      .order("start_at", { ascending: true });
+  const [svc, groomer, last, agg] = await Promise.all([
+    pgQuery<{ name: string | null; sid: string | null; n: string }>(
+      `SELECT sv.name AS name, aps.service_id::text AS sid, COUNT(*)::text AS n
+         FROM public.crm_appointment_services aps
+         JOIN public.crm_appointments a ON a.id = aps.appointment_id AND a.tenant_id = aps.tenant_id
+         LEFT JOIN public.crm_services sv ON sv.id = aps.service_id
+        WHERE aps.tenant_id = $1 AND a.customer_id = $2::uuid AND a.status = 'completed'
+        GROUP BY sv.name, aps.service_id ORDER BY COUNT(*) DESC LIMIT 1`,
+      [t, customerId],
+    ).catch(() => []),
+    pgQuery<{ name: string | null; gid: string | null; n: string }>(
+      `SELECT s.display_name AS name, a.assigned_groomer_id::text AS gid, COUNT(*)::text AS n
+         FROM public.crm_appointments a
+         LEFT JOIN public.crm_staff s ON s.id = a.assigned_groomer_id
+        WHERE a.tenant_id = $1 AND a.customer_id = $2::uuid AND a.status = 'completed'
+          AND a.assigned_groomer_id IS NOT NULL
+        GROUP BY s.display_name, a.assigned_groomer_id ORDER BY COUNT(*) DESC LIMIT 1`,
+      [t, customerId],
+    ).catch(() => []),
+    pgQuery<{ name: string | null; at: string | null }>(
+      `SELECT (SELECT sv.name FROM public.crm_appointment_services aps
+                 LEFT JOIN public.crm_services sv ON sv.id = aps.service_id
+                WHERE aps.appointment_id = a.id LIMIT 1) AS name,
+              a.starts_at::text AS at
+         FROM public.crm_appointments a
+        WHERE a.tenant_id = $1 AND a.customer_id = $2::uuid AND a.status = 'completed'
+        ORDER BY a.starts_at DESC LIMIT 1`,
+      [t, customerId],
+    ).catch(() => []),
+    pgQuery<{ completed: string; avg_total: string | null; first_at: string | null; last_at: string | null }>(
+      `SELECT COUNT(*)::text AS completed,
+              AVG(total)::text AS avg_total,
+              MIN(starts_at)::text AS first_at,
+              MAX(starts_at)::text AS last_at
+         FROM public.crm_appointments
+        WHERE tenant_id = $1 AND customer_id = $2::uuid AND status = 'completed'`,
+      [t, customerId],
+    ).catch(() => []),
+  ]);
 
-    if (tenantId) q = q.eq("tenant_id", tenantId);
+  const completed = num(agg[0]?.completed);
+  if (completed === 0) return empty;
 
-    const { data, error } = await q;
-    if (error || !data || !data.length) return empty;
+  const profile: ServiceProfile = { ...empty, totalCompletedAppointments: completed };
 
-    const appts = data as any[];
-    empty.totalCompletedAppointments = appts.length;
+  profile.mostCommonService = svc[0]?.name ?? null;
+  profile.mostCommonServiceId = svc[0]?.sid ?? null;
+  profile.preferredGroomer = groomer[0]?.name ?? null;
+  profile.preferredGroomerId = groomer[0]?.gid ?? null;
+  profile.averageSpend = agg[0]?.avg_total != null ? Math.round(num(agg[0].avg_total) * 100) / 100 : null;
+  profile.lastService = last[0]?.name ?? null;
+  profile.lastServiceDate = last[0]?.at ?? null;
 
-    // Most common service
-    const serviceIds = appts.map((a) => a.service_id).filter(Boolean);
-    const topServiceId = mode(serviceIds);
-    empty.mostCommonServiceId = topServiceId;
-    if (topServiceId) {
-      const svc = appts.find((a) => a.service_id === topServiceId);
-      empty.mostCommonService = svc?.service_name || null;
-    }
-
-    // Average frequency (days between completed appointments)
-    if (appts.length >= 2) {
-      const dates = appts.map((a) => new Date(a.start_at).getTime()).filter((t) => !isNaN(t)).sort((a, b) => a - b);
-      if (dates.length >= 2) {
-        const gaps: number[] = [];
-        for (let i = 1; i < dates.length; i++) {
-          gaps.push((dates[i] - dates[i - 1]) / (1000 * 60 * 60 * 24));
-        }
-        empty.averageFrequencyDays = Math.round(gaps.reduce((s, g) => s + g, 0) / gaps.length);
-      }
-    }
-
-    // Preferred groomer
-    const groomerIds = appts.map((a) => a.groomer_id).filter(Boolean);
-    const topGroomerId = mode(groomerIds);
-    empty.preferredGroomerId = topGroomerId;
-    if (topGroomerId) {
-      const g = appts.find((a) => a.groomer_id === topGroomerId);
-      empty.preferredGroomer = g?.staff_name || null;
-    }
-
-    // Average spend
-    const totals = appts.map((a) => parseFloat(String(a.total || 0))).filter((t) => t > 0);
-    if (totals.length) {
-      empty.averageSpend = Math.round((totals.reduce((s, t) => s + t, 0) / totals.length) * 100) / 100;
-    }
-
-    // Last service
-    const sorted = [...appts].sort((a, b) => new Date(b.start_at).getTime() - new Date(a.start_at).getTime());
-    const last = sorted[0];
-    if (last) {
-      empty.lastService = last.service_name || null;
-      empty.lastServiceDate = last.start_at || null;
-    }
-
-    // Recommended next service + visit date
-    empty.recommendedNextService = empty.mostCommonService;
-    if (empty.lastServiceDate && empty.averageFrequencyDays) {
-      const next = new Date(empty.lastServiceDate);
-      next.setDate(next.getDate() + empty.averageFrequencyDays);
-      empty.recommendedNextVisitAt = next.toISOString();
-    }
-
-    return empty;
-  } catch {
-    return empty;
+  // Average frequency: span between first and last completed visit
+  // divided by the gaps between them (same formula as getCustomerMetrics).
+  if (completed > 1 && agg[0]?.first_at && agg[0]?.last_at) {
+    const days = (new Date(agg[0].last_at).getTime() - new Date(agg[0].first_at).getTime()) / 86400000;
+    if (days >= 0) profile.averageFrequencyDays = Math.round(days / (completed - 1));
   }
+
+  // Recommended next service = the computed most-common service; the
+  // next-visit date = last visit + average frequency. Nothing invented:
+  // with no frequency there is no date.
+  profile.recommendedNextService = profile.mostCommonService;
+  if (profile.lastServiceDate && profile.averageFrequencyDays) {
+    const next = new Date(profile.lastServiceDate);
+    next.setDate(next.getDate() + profile.averageFrequencyDays);
+    profile.recommendedNextVisitAt = next.toISOString();
+  }
+
+  return profile;
 }

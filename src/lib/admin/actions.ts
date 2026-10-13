@@ -212,6 +212,7 @@ export type FinanceAction =
   | "fin_run_balance_sheet"
   | "fin_run_trial_balance"
   | "fin_run_general_ledger"
+  | "fin_deactivate_gift_card"
   | "fin_reactivate_gift_card"
   | "fin_expire_gift_card"
   | "fin_transfer_gift_card"
@@ -382,6 +383,7 @@ export type CmsAction =
   | "cms_edit_pricing_rules"
   | "cms_edit_service"
   | "cms_pricing_rules"
+  | "cms_overview"
   | "cms_services_catalog_view"
   | "cms_update_gallery"
   | "cms_update_page"
@@ -471,6 +473,7 @@ export type SystemAction =
   | "sys_run_birthday_msgs"
   | "sys_run_duplicate"
   | "sys_run_duplicate_detection"
+  | "sys_run_missing_contact_info"
   | "sys_run_payment_reminders"
   | "sys_run_rebooking"
   | "sys_run_unsigned_docs"
@@ -484,6 +487,9 @@ export type SystemAction =
   | "sys_toggle_booking"
   | "sys_toggle_online_booking"
   | "sys_view_quick_links"
+  | "sys_add_quick_link"
+  | "sys_edit_quick_link"
+  | "sys_delete_quick_link"
   | "sys_view_system_health";
 
 // ============================================================================

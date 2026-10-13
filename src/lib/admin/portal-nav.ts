@@ -61,6 +61,7 @@ export const SECTION_MODULE: Record<string, string> = {
   'catalog-review': 'sellers',
   fees: 'sellers',
   'trust-safety': 'trust_safety',
+  messages: 'support',
   settings: 'administration',
   policies: 'policies',
   docs: 'docs',

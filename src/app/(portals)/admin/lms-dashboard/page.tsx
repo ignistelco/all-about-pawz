@@ -3,8 +3,15 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { GraduationCap, BookOpen, FolderOpen, Users, PawPrint, TrendingUp, ClipboardCheck, Award, HeartHandshake, Bell, ShieldCheck, ArrowRightLeft, Bot, LayoutGrid, Search, ChevronRight, FileText } from 'lucide-react';
+import { GraduationCap, BookOpen, FolderOpen, Users, PawPrint, TrendingUp, ClipboardCheck, Award, HeartHandshake, Bell, ShieldCheck, ArrowRightLeft, Bot, LayoutGrid, Search, ChevronRight, FileText, Truck, Video } from 'lucide-react';
 import type { DawgNavSection } from '@/lib/types';
+import { LearnerTrackingSurface, QuizReportingSurface, LearnerFeedbackSurface } from '@/components/pawz/LmsReportingSurfaces';
+import { PathwaysSurface, CourseAuthoringSurface, LessonsContentSurface, PublishingSurface, MediaLibrarySurface, DeliveryModesSurface } from '@/components/pawz/LmsCurriculumSurfaces';
+import { CohortsSurface, EnrollmentsAdminSurface, PacingSurface, LearnerRecordsSurface } from '@/components/pawz/LmsEnrollmentSurfaces';
+import { LiveCommunitySurface } from '@/components/pawz/LmsDeliverySurfaces';
+import { GradingQueueSurface, QuizAuthoringSurface, RubricsSurface, SubmissionsSurface } from '@/components/pawz/LmsAssessmentSurfaces';
+import { SkillsRegistrySurface, CredentialsSurface, BadgesGamificationSurface } from '@/components/pawz/LmsSkillsSurfaces';
+import { AiTeachingSessionsSurface, AiConsentSurface, AiEscalationSurface, AiAssessmentSurface, AiInstructorConfigSurface, AiContentStudioSurface, AiRagCorpusSurface, AiRoleplaySurface } from '@/components/pawz/LmsAiTeachingSurfaces';
 
 // ============================================================================
 // LMS Admin Portal — tabbed layout matching the Settings page design.
@@ -19,16 +26,16 @@ import type { DawgNavSection } from '@/lib/types';
 type LmsTabId =
   | 'overview'
   | 'pathways' | 'courses' | 'lessons' | 'versioning'
-  | 'media-library' | 'scorm'
-  | 'cohorts' | 'enrollments' | 'pacing'
-  | 'ai-sessions' | 'consent' | 'escalation'
+  | 'media-library' | 'scorm' | 'delivery' | 'live-community'
+  | 'cohorts' | 'enrollments' | 'pacing' | 'learner-records'
+  | 'ai-sessions' | 'consent' | 'escalation' | 'ai-assessment'
   | 'progress' | 'clock-hours'
-  | 'grading-queue' | 'quizzes' | 'rubrics' | 'submissions'
+  | 'grading-queue' | 'quizzes' | 'quiz-reporting' | 'rubrics' | 'submissions'
   | 'skills' | 'credentials' | 'badges'
-  | 'referrals' | 'safety' | 'outcomes'
+  | 'referrals' | 'safety' | 'outcomes' | 'learner-feedback'
   | 'announcements' | 'notifications'
   | 'audit-ledger' | 'funder-reports'
-  | 'bridge' | 'ai-config';
+  | 'bridge' | 'ai-config' | 'ai-content' | 'ai-rag' | 'ai-roleplay';
 
 interface TabConfig {
   id: LmsTabId;
@@ -62,9 +69,12 @@ const TAB_CATEGORIES: TabCategory[] = [
     title: '3. MEDIA & 4. DELIVERY',
     tabs: [
       { id: 'media-library', label: 'Media Library', icon: FolderOpen },
+      { id: 'delivery', label: 'Delivery Modes', icon: Truck },
+      { id: 'live-community', label: 'Live & Community', icon: Video },
       { id: 'cohorts', label: 'Cohorts', icon: Users },
       { id: 'enrollments', label: 'Enrollments', icon: Users },
       { id: 'pacing', label: 'Pacing Schedules', icon: TrendingUp },
+      { id: 'learner-records', label: 'Learner Records', icon: FileText },
     ],
   },
   {
@@ -73,6 +83,7 @@ const TAB_CATEGORIES: TabCategory[] = [
       { id: 'ai-sessions', label: 'AI Teaching Sessions', icon: PawPrint },
       { id: 'consent', label: 'AI Consent Gate', icon: ShieldCheck },
       { id: 'escalation', label: 'Human Escalation Queue', icon: HeartHandshake },
+      { id: 'ai-assessment', label: 'AI Assessment & Remediation', icon: Bot },
       { id: 'progress', label: 'Learner Progress', icon: TrendingUp },
       { id: 'clock-hours', label: 'Clock-Hour Ledger', icon: ClipboardCheck, badge: 'Audit' },
     ],
@@ -82,6 +93,7 @@ const TAB_CATEGORIES: TabCategory[] = [
     tabs: [
       { id: 'grading-queue', label: 'Grading Queue', icon: ClipboardCheck },
       { id: 'quizzes', label: 'Quiz Bank', icon: BookOpen },
+      { id: 'quiz-reporting', label: 'Quiz Reporting', icon: TrendingUp },
       { id: 'rubrics', label: 'Rubrics', icon: ClipboardCheck },
       { id: 'submissions', label: 'Artifact Submissions', icon: FolderOpen },
       { id: 'skills', label: 'Skills Registry', icon: Award },
@@ -95,6 +107,7 @@ const TAB_CATEGORIES: TabCategory[] = [
       { id: 'referrals', label: 'Support Referrals', icon: HeartHandshake },
       { id: 'safety', label: 'Safety Incidents', icon: ShieldCheck },
       { id: 'outcomes', label: 'Workforce Outcomes', icon: TrendingUp },
+      { id: 'learner-feedback', label: 'Learner Feedback', icon: HeartHandshake },
       { id: 'announcements', label: 'Announcements', icon: Bell },
       { id: 'notifications', label: 'Notification Log', icon: Bell },
     ],
@@ -111,6 +124,9 @@ const TAB_CATEGORIES: TabCategory[] = [
     title: '13. AI INSTRUCTOR',
     tabs: [
       { id: 'ai-config', label: 'AI Instructor Config', icon: Bot },
+      { id: 'ai-content', label: 'AI Content Studio', icon: Bot },
+      { id: 'ai-rag', label: 'RAG Corpus', icon: BookOpen },
+      { id: 'ai-roleplay', label: 'Roleplay Studio', icon: PawPrint },
     ],
   },
 ];
@@ -121,12 +137,23 @@ export default function LMSDashboardPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<LmsTabId>('overview');
   const [search, setSearch] = useState('');
-  const [stats, setStats] = useState({ courses: 0, pathways: 6, enrollments: 0, sessions: 0 });
+  const [stats, setStats] = useState<{ courses: number; pathways: number; enrollments: number; sessions: number | string }>({ courses: 0, pathways: 0, enrollments: 0, sessions: '—' });
 
   useEffect(() => {
     fetch('/api/courses')
       .then(r => r.ok ? r.json() : null)
       .then(d => { if (d?.courses) setStats(prev => ({ ...prev, courses: d.courses.length })); })
+      .catch(() => {});
+    // Real academy counts from the lms schema via the existing admin LMS API.
+    // If the read is not exposed yet, the count stays at its honest initial
+    // state rather than a hardcoded figure.
+    fetch('/api/admin/lms/pathways?limit=1')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d && !d._empty && typeof d.total === 'number') setStats(prev => ({ ...prev, pathways: d.total })); })
+      .catch(() => {});
+    fetch('/api/admin/lms/enrollments?limit=1')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d && !d._empty && typeof d.total === 'number') setStats(prev => ({ ...prev, enrollments: d.total })); })
       .catch(() => {});
   }, []);
 
@@ -230,51 +257,61 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
 
     // 2. Curriculum
     case 'pathways':
-      return <PathwaysTab />;
+      return <PathwaysSurface />;
     case 'courses':
-      return <CoursesTab />;
+      return <CourseAuthoringSurface />;
     case 'lessons':
-      return <LessonsTab />;
+      return <LessonsContentSurface />;
     case 'versioning':
-      return <VersioningTab />;
+      return <PublishingSurface />;
 
     // 3. Media & 4. Delivery
     case 'media-library':
-      return <MediaLibraryTab />;
+      return <MediaLibrarySurface />;
+    case 'delivery':
+      return <DeliveryModesSurface />;
+    case 'live-community':
+      return <LiveCommunitySurface />;
     case 'cohorts':
-      return <CohortsTab />;
+      return <CohortsSurface />;
     case 'enrollments':
-      return <EnrollmentsTab />;
+      return <EnrollmentsAdminSurface />;
     case 'pacing':
-      return <PacingTab />;
+      return <PacingSurface />;
+    case 'learner-records':
+      return <LearnerRecordsSurface />;
 
     // 5. AI & 6. Progress
     case 'ai-sessions':
-      return <AISessionsTab />;
+      return <AiTeachingSessionsSurface />;
     case 'consent':
-      return <ConsentTab />;
+      return <AiConsentSurface />;
     case 'escalation':
-      return <EscalationTab />;
+      return <AiEscalationSurface />;
+    case 'ai-assessment':
+      return <AiAssessmentSurface />;
     case 'progress':
-      return <ProgressTab />;
+      return <LearnerTrackingSurface />;
     case 'clock-hours':
       return <ClockHoursTab />;
 
     // 7. Assessment & 8. Credentials
     case 'grading-queue':
-      return <GradingQueueTab />;
+      return <GradingQueueSurface />;
     case 'quizzes':
-      return <QuizzesTab />;
+      return <QuizAuthoringSurface />;
+    case 'quiz-reporting':
+      return <QuizReportingSurface />;
     case 'rubrics':
-      return <RubricsTab />;
+      return <RubricsSurface />;
     case 'submissions':
-      return <SubmissionsTab />;
+      return <SubmissionsSurface />;
     case 'skills':
-      return <SkillsTab />;
+      return <SkillsRegistrySurface />;
     case 'credentials':
-      return <CredentialsTab />;
+      return <CredentialsSurface />;
     case 'badges':
-      return <BadgesTab />;
+      return <BadgesGamificationSurface />;
 
     // 9. Support & 10. Comms
     case 'referrals':
@@ -283,6 +320,8 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
       return <SafetyTab />;
     case 'outcomes':
       return <OutcomesTab />;
+    case 'learner-feedback':
+      return <LearnerFeedbackSurface />;
     case 'announcements':
       return <AnnouncementsTab />;
     case 'notifications':
@@ -298,7 +337,13 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
 
     // 13. AI Instructor
     case 'ai-config':
-      return <AIConfigTab />;
+      return <AiInstructorConfigSurface />;
+    case 'ai-content':
+      return <AiContentStudioSurface />;
+    case 'ai-rag':
+      return <AiRagCorpusSurface />;
+    case 'ai-roleplay':
+      return <AiRoleplaySurface />;
 
     default:
       return <div className="text-muted-foreground">Select a module from the left.</div>;
@@ -312,10 +357,10 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
 // --- Overview ---
 function OverviewTab({ stats }: { stats: any }) {
   const cards = [
-    { label: 'Pathways', value: stats.pathways, sub: '6 Leashed programs' },
+    { label: 'Pathways', value: stats.pathways, sub: 'Career pathways in lms.pathways' },
     { label: 'Courses', value: stats.courses, sub: 'Authored curriculum' },
-    { label: 'Enrollments', value: stats.enrollments, sub: 'Active learners' },
-    { label: 'AI Sessions', value: stats.sessions, sub: 'Teaching sessions' },
+    { label: 'Enrollments', value: stats.enrollments, sub: 'Enrollments in lms.enrollments' },
+    { label: 'AI Sessions', value: stats.sessions, sub: 'Teaching sessions · count API pending' },
   ];
   return (
     <div className="space-y-6">
@@ -331,11 +376,11 @@ function OverviewTab({ stats }: { stats: any }) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="border border-border rounded-xl p-5">
           <h3 className="text-[14px] font-semibold mb-2">Curriculum Status</h3>
-          <p className="text-[13px] text-muted-foreground">6 pathways published. Last update: September 2026. All courses authored from the Leashed Program Delivery Guide v1.0.</p>
+          <p className="text-[13px] text-muted-foreground">Pathways, courses, and lessons are authored under Curriculum. Published courses land in the customer portal's Learn face with their classes.</p>
         </div>
         <div className="border border-border rounded-xl p-5">
           <h3 className="text-[14px] font-semibold mb-2">Compliance Status</h3>
-          <p className="text-[13px] text-muted-foreground">Clock-hour ledger: 0 entries. No pending audits. State board report: not yet generated.</p>
+          <p className="text-[13px] text-muted-foreground">Clock-hour records live in the Clock-Hour Ledger. The audit trail and funder/state-board reporting live under Compliance &amp; Bridge.</p>
         </div>
       </div>
     </div>
@@ -376,73 +421,61 @@ function DomainTabShell({ title, description, columns, tables }: { title: string
   );
 }
 
-// --- 2. Curriculum ---
-function PathwaysTab() {
-  return <DomainTabShell title="Pathways" description="Manage the 6 Leashed career pathways (IPDG, PDT, ACA, PPS, CAT, PPC)." columns={['Code', 'Name', 'Courses', 'Status']} tables={['lms.pathways', 'lms.pathway_courses']} />;
-}
-function CoursesTab() {
-  return <DomainTabShell title="Courses" description="Manage courses within each pathway." columns={['Title', 'Pathway', 'Lessons', 'Published']} tables={['lms.courses', 'lms.pathway_courses']} />;
-}
-function LessonsTab() {
-  return <DomainTabShell title="Lessons & Content Blocks" description="Author lessons with connect/learn/see-it/do-it/check phases." columns={['Lesson', 'Course', 'Phase', 'Status']} tables={['lms.lessons', 'lms.content_blocks']} />;
-}
-function VersioningTab() {
-  return <DomainTabShell title="Publishing & Versions" description="Curriculum versioning and publishing workflow." columns={['Version', 'Course', 'Status', 'Published At']} tables={['lms.publishing_workflows', 'lms.course_versions']} />;
-}
-
-// --- 3. Media & 4. Delivery ---
-function MediaLibraryTab() {
-  return <DomainTabShell title="Media Library" description="Video, audio, documents, SCORM packages." columns={['File', 'Type', 'Size', 'Attached To']} tables={['lms.scorm_packages', 'lms.captions_transcripts', 'lms.accessibility_variants']} />;
-}
-function CohortsTab() {
-  return <DomainTabShell title="Cohorts" description="Create and manage learner cohorts." columns={['Cohort', 'Course', 'Members', 'Start Date']} tables={['lms.cohorts', 'lms.cohort_members', 'lms.cohort_enrollments']} />;
-}
-function EnrollmentsTab() {
-  return <DomainTabShell title="Enrollments" description="Manage learner enrollments across pathways and courses." columns={['Learner', 'Course', 'Mode', 'Status']} tables={['lms.cohort_enrollments', 'lms.program_tracks']} />;
-}
-function PacingTab() {
-  return <DomainTabShell title="Pacing Schedules" description="Set pacing schedules for cohorts." columns={['Cohort', 'Module', 'Start', 'End']} tables={['lms.pacing_schedules', 'lms.cohort_calendar']} />;
-}
+// --- 2. Curriculum + 3. Media & 4. Delivery ---
+// Real per-table surfaces live in @/components/pawz/LmsCurriculumSurfaces
+// (Cluster 1: pathways, course authoring, lessons/content, publishing,
+// media library, delivery modes) and are mounted by the router above.
+// Real per-table surfaces for Cohorts / Enrollments / Pacing / Learner
+// Records live in @/components/pawz/LmsEnrollmentSurfaces (Cluster 2:
+// cohorts + cohort panels, program tracks, mass enrollment batches,
+// pacing schedules, emergency contacts, guardian consents, minor records)
+// and are mounted by the router above.
+// The Live & Community tab's per-table surfaces live in
+// @/components/pawz/LmsDeliverySurfaces (Cluster 3: live sessions +
+// breakout rooms + recordings, meetings + participants, discussions +
+// replies, forum threads + posts, Q&A threads, mentorship matches);
+// Cluster 3's learner-facing homes stand on the customer Learn page.
 
 // --- 5. AI & 6. Progress ---
-function AISessionsTab() {
-  return <DomainTabShell title="AI Teaching Sessions" description="Monitor AI instructor sessions." columns={['Learner', 'Course', 'Started', 'Status']} tables={['lms.ai_teaching_sessions', 'lms.ai_turn_logs', 'lms.ai_session_telemetry']} />;
-}
-function ConsentTab() {
-  return <DomainTabShell title="AI Consent Gate" description="Manage learner consent for AI-guided instruction." columns={['Learner', 'Consented', 'Date', 'Version']} tables={['lms.ai_consent_gates', 'lms.consent_records']} />;
-}
-function EscalationTab() {
-  return <DomainTabShell title="Human Escalation Queue" description="Learners the AI flagged for human intervention." columns={['Learner', 'Reason', 'Severity', 'Status']} tables={['lms.ai_escalation_queue', 'lms.ai_safety_incidents']} />;
-}
-function ProgressTab() {
-  return <DomainTabShell title="Learner Progress" description="Track lesson/module completion across all learners." columns={['Learner', 'Course', 'Progress', 'Last Active']} tables={['lms.progress_snapshots', 'lms.reading_progress']} />;
-}
+// Real per-table surfaces for the AI Teaching Sessions, AI Consent Gate,
+// Human Escalation Queue, and AI Assessment & Remediation tabs live in
+// @/components/pawz/LmsAiTeachingSurfaces (Cluster 6: ai_teaching_sessions
+// + turn logs + tutor messages + session summaries + telemetry,
+// ai_consent_gates, ai_escalation_queue, human_escalation_routing,
+// ai_safety_incidents, ai_competency_assessments,
+// ai_remediation_recommendations) and are mounted by the router above.
+// NOTE: the old Consent Gate shell also named lms.consent_records — that
+// table belongs to Cluster 8 (Compliance) and its component is still owed
+// there, tracked in the component map.
+// NOTE: lms.ai_safety_incidents is also named in the Safety Incidents
+// placeholder below — that naming belongs to Cluster 7 and stays until
+// that cluster mounts its surface; the table's Cluster 6 home is the
+// Human Escalation Queue surface.
 function ClockHoursTab() {
   return <DomainTabShell title="Clock-Hour Ledger" description="Audit-grade immutable clock-hour records for state board compliance." columns={['Learner', 'Date', 'Hours', 'Verified By']} tables={['lms.clock_hour_ledger', 'lms.clock_hour_audit_view']} />;
 }
 
 // --- 7. Assessment & 8. Credentials ---
-function GradingQueueTab() {
-  return <DomainTabShell title="Grading Queue" description="Pending submissions awaiting instructor review." columns={['Learner', 'Assignment', 'Submitted', 'Status']} tables={['lms.submission_reviews', 'lms.artifact_submissions']} />;
-}
-function QuizzesTab() {
-  return <DomainTabShell title="Quiz Bank" description="Manage quiz questions and settings." columns={['Quiz', 'Course', 'Questions', 'Status']} tables={['lms.quizzes', 'lms.question_bank', 'lms.quiz_questions']} />;
-}
-function RubricsTab() {
-  return <DomainTabShell title="Rubrics" description="Manage grading rubrics." columns={['Rubric', 'Criteria', 'Max Score', 'Status']} tables={['lms.rubrics', 'lms.rubric_criteria']} />;
-}
-function SubmissionsTab() {
-  return <DomainTabShell title="Artifact Submissions" description="Learner-submitted work awaiting review." columns={['Learner', 'Assignment', 'File', 'Submitted']} tables={['lms.artifact_submissions', 'lms.submission_attachments', 'lms.submission_storage']} />;
-}
-function SkillsTab() {
-  return <DomainTabShell title="Skills Registry" description="Manage skill domains and individual skills." columns={['Skill', 'Domain', 'Level', 'Signoffs']} tables={['lms.skills', 'lms.skill_domains', 'lms.skill_signoffs', 'lms.skill_progress']} />;
-}
-function CredentialsTab() {
-  return <DomainTabShell title="Credentials & Diplomas" description="Issue and verify credentials." columns={['Credential', 'Learner', 'Issued', 'Verification']} tables={['lms.credentials', 'lms.salon_conversions']} />;
-}
-function BadgesTab() {
-  return <DomainTabShell title="Badges" description="Manage digital badges (Mozilla Open Badges compatible)." columns={['Badge', 'Earned By', 'Criteria', 'Status']} tables={['lms.badges', 'lms.point_transactions']} />;
-}
+// Real per-table surfaces for the Grading Queue, Quiz Bank (authoring),
+// Rubrics, and Artifact Submissions tabs live in
+// @/components/pawz/LmsAssessmentSurfaces (Cluster 4: submission reviews,
+// grading workflow, grading scales, grade book categories, assignments,
+// question variants, oral/practical assessments, rubrics + criteria,
+// artifact submissions + attachments + storage) and are mounted by the
+// router above. Quiz definitions/questions/settings and attempt reporting
+// stand in Quiz Reporting (LmsReportingSurfaces) — not rebuilt here.
+// Real per-table surfaces for the Skills Registry, Credentials &
+// Diplomas, and Badges tabs live in @/components/pawz/LmsSkillsSurfaces
+// (Cluster 5: skill domains, skills, skill progress, skill sign-offs +
+// sign-off events, credential definitions + definition skills +
+// requirements, issued credentials, credential verifications, credential
+// sync log, salon conversions, badge definitions, learner badges,
+// learner points, point transactions, leaderboards + snapshots,
+// gamification settings) and are mounted by the router above.
+// NOTE: lms.salon_conversions is also named in the Platform Bridge
+// placeholder below — that naming belongs to Cluster 9 and stays until
+// that cluster mounts its surface; the table's Cluster 5 home is the
+// Credentials surface.
 
 // --- 9. Support & 10. Comms ---
 function ReferralsTab() {
@@ -473,6 +506,15 @@ function BridgeTab() {
 }
 
 // --- 13. AI Instructor ---
-function AIConfigTab() {
-  return <DomainTabShell title="AI Instructor Configuration" description="Manage AI instructor personas, model configs, and prompt templates." columns={['Persona', 'Model', 'Voice', 'Status']} tables={['lms.ai_instructor_personas', 'lms.ai_model_configs', 'lms.ai_prompt_templates', 'lms.ai_persona_configurations']} />;
-}
+// Real per-table surfaces for the AI Instructor Config, AI Content
+// Studio, RAG Corpus, and Roleplay Studio tabs live in
+// @/components/pawz/LmsAiTeachingSurfaces (Cluster 6: ai_instructor_
+// personas + persona configurations + co-instructor assignments,
+// ai_model_configs, ai_prompt_templates, ai_safety_filters,
+// ai_usage_tracking, ai_content_drafts, ai_content_approval_queue,
+// ai_generated_lectures + lecture approval queue, ai_assessment_
+// generation_jobs, ai_test_case_generation, rag_sources,
+// ai_rag_documents + rag chunks + rag queries, roleplay_scenarios,
+// ai_roleplay_evaluations) and are mounted by the router above. The AI
+// Instructor Config surface also stands on /admin/lms-ai-instructor and
+// the AI Teaching Sessions surface on /admin/lms-ai-teaching.

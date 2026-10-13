@@ -20,6 +20,38 @@ import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Policy pages on the public site are served from the `policies` table
+// (policy-boxes island + /policies/[slug], slug = slugified title). The
+// legal-waivers and policies-page quick actions write there so an edit in
+// the admin is what the site renders. (They used to write cms_pages,
+// which has no public renderer.)
+const slugifyTitle = (title: string) =>
+  title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+async function upsertPolicy(tenant: string, title: string, body: string | null): Promise<{ id: string; slug: string; created: boolean }> {
+  const slug = slugifyTitle(title);
+  const existing = await pgQuery<{ id: string; title: string }>(
+    `SELECT id, title FROM public.policies WHERE tenant_id = $1`,
+    [tenant],
+  );
+  const match = existing.find((p) => slugifyTitle(p.title) === slug);
+  if (match) {
+    await pgExec(
+      `UPDATE public.policies SET title = $1, body = COALESCE($2, body) WHERE id = $3 AND tenant_id = $4`,
+      [title, body, match.id, tenant],
+    );
+    return { id: match.id, slug, created: false };
+  }
+  const rows = await pgQuery<{ id: string }>(
+    `INSERT INTO public.policies (id, title, body, "order", tenant_id)
+     VALUES (gen_random_uuid()::text, $1, $2,
+             (SELECT COALESCE(MAX("order"), 0) + 1 FROM public.policies WHERE tenant_id = $3), $3)
+     RETURNING id`,
+    [title, body ?? "", tenant],
+  );
+  return { id: rows[0]?.id ?? "", slug, created: true };
+}
+
 export async function POST(req: NextRequest) {
   const gate = await requireModuleApi("administration", "write");
   if (gate) return gate;
@@ -178,51 +210,33 @@ export async function POST(req: NextRequest) {
 
       case "update_gallery": {
         // cms_update_gallery → update_gallery
-        // Add a gallery item (image upload with caption, alt text, pet/staff
-        // links, consent flag). Looks up the gallery by slug or ID.
+        // Add a photo to the PUBLIC gallery. The site's gallery reads
+        // gallery_photos (GalleryGrid island via repo) — this used to write
+        // cms_gallery_items, a store with no public reader, so photos added
+        // here never appeared on the site.
         const gallerySlug = payload.gallery_slug ? String(payload.gallery_slug) : null;
-        const galleryId = payload.gallery_id ? String(payload.gallery_id) : null;
         const imageUrl = String(payload.image_url || "");
-        const beforeImageUrl = payload.before_image_url ? String(payload.before_image_url) : null;
         const caption = payload.caption ? String(payload.caption) : null;
         const altText = payload.alt_text ? String(payload.alt_text) : null;
-        const petId = payload.pet_id ? String(payload.pet_id) : null;
-        const staffId = payload.staff_id ? String(payload.staff_id) : null;
-        const serviceId = payload.service_id ? String(payload.service_id) : null;
-        const consentOnFile = Boolean(payload.consent_on_file ?? false);
-        // Resolve gallery_id from slug if needed; create if missing
-        let resolvedGalleryId = galleryId;
-        if (!resolvedGalleryId && gallerySlug) {
-          const gRows = await pgQuery<{ id: string }>(`SELECT id FROM public.cms_galleries WHERE slug = $1 AND tenant_id = $2`, [gallerySlug, resolveTenantId(req)]);
-          resolvedGalleryId = gRows[0]?.id ?? null;
-          if (!resolvedGalleryId) {
-            // Auto-create the gallery
-            const newGal = await pgQuery<{ id: string }>(
-              `INSERT INTO public.cms_galleries
-                 (id, tenant_id, name, slug, gallery_type, is_published, sort_order, metadata, created_at, updated_at)
-               VALUES (gen_random_uuid(), $1, $2, $3, 'before_after', true, 0, '{}'::jsonb, now(), now())
-               RETURNING id`,
-              [resolveTenantId(req), gallerySlug.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), gallerySlug],
-            );
-            resolvedGalleryId = newGal[0]?.id ?? null;
-          }
+        if (!imageUrl) {
+          return NextResponse.json({ ok: false, error: "image_url is required" }, { status: 400 });
         }
+        const tenant = resolveTenantId(req);
         const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.cms_gallery_items
-             (id, tenant_id, gallery_id, image_url, before_image_url, caption,
-              alt_text, pet_id, staff_id, service_id, consent_on_file,
-              sort_order, is_published, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5, $6, $7::uuid,
-                   $8::uuid, $9::uuid, $10, 0, true, now(), now())
+          `INSERT INTO public.gallery_photos
+             (id, image, alt, category, "order", visible, tenant_id, "createdAt", "updatedAt")
+           VALUES (gen_random_uuid()::text, $1, $2, $3,
+                   (SELECT COALESCE(MAX("order"), 0) + 1 FROM public.gallery_photos WHERE tenant_id = $4),
+                   true, $4, now(), now())
            RETURNING id`,
-          [resolveTenantId(req), resolvedGalleryId, imageUrl, beforeImageUrl, caption, altText, petId, staffId, serviceId, consentOnFile],
+          [imageUrl, altText || caption || "", gallerySlug || "general", tenant],
         );
         const galleryItemId = rows[0]?.id ?? null;
         if (!galleryItemId) {
           return NextResponse.json({ ok: false, error: "Gallery item could not be added — the item was not saved" }, { status: 500 });
         }
-        await auditAction({ action, domain: "crm", tableName: "cms_gallery_items", recordId: galleryItemId, afterData: { galleryId: resolvedGalleryId, imageUrl, caption }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, galleryItemId, galleryId: resolvedGalleryId, imageUrl, message: "Gallery item added" });
+        await auditAction({ action, domain: "crm", tableName: "gallery_photos", recordId: galleryItemId, afterData: { imageUrl, caption, category: gallerySlug }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, galleryItemId, imageUrl, message: "Gallery photo added — it is live on the public gallery" });
       }
 
       // ───────────────────────────────────────────────────────────────────
@@ -294,7 +308,9 @@ export async function POST(req: NextRequest) {
         const valueText = payload.value_text !== undefined ? String(payload.value_text) : null;
         const valueJson = payload.value_json ? JSON.stringify(payload.value_json) : null;
         const contentGroup = String(payload.content_group || "general");
-        const locale = String(payload.locale || "en");
+        // Canonical locale is 'en-US' — the settings API and repo.getSettings()
+        // read only that locale. (Default was 'en', which no reader saw.)
+        const locale = String(payload.locale || "en-US");
         if (!contentKey) {
           return NextResponse.json({ ok: false, error: "content_key is required" }, { status: 400 });
         }
@@ -392,36 +408,17 @@ export async function POST(req: NextRequest) {
 
       case "edit_legal_waivers": {
         // cms_edit_legal_waivers → edit_legal_waivers
-        // Create or update a legal waiver page (liability terms, intake
-        // waivers, etc.). Stored as a cms_pages row with page_type='policy'.
-        // CHECK: page_type IN ('standard','home','services','about','contact',
-        //   'policy','landing','blog_post','faq','gallery','custom')
-        // CHECK: status IN ('draft','in_review','scheduled','published','archived')
-        // CHECK: version >= 1 (NOT NULL)
-        const slug = String(payload.slug || "legal-waivers");
+        // Create or update a legal waiver / policy document. Writes the
+        // `policies` table the public site actually renders (see
+        // upsertPolicy above) — matched by slugified title.
         const title = String(payload.title || "Legal Waivers & Liability Release");
         const body = payload.body !== undefined ? String(payload.body) : null;
-        const locale = String(payload.locale || "en");
-        // Upsert by (tenant_id, slug, locale) — the unique index.
-        const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.cms_pages
-             (id, tenant_id, slug, title, page_type, body, body_format, blocks,
-              sort_order, status, version, locale, metadata, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2, $3, 'policy', $4, 'markdown',
-                   '{}'::jsonb, 0, 'published', 1, $5, '{}'::jsonb, now(), now())
-           ON CONFLICT (tenant_id, slug, locale)
-           DO UPDATE SET title = EXCLUDED.title,
-                         body = COALESCE(EXCLUDED.body, cms_pages.body),
-                         updated_at = now()
-           RETURNING id`,
-          [resolveTenantId(req), slug, title, body, locale],
-        );
-        const pageId = rows[0]?.id ?? null;
-        if (!pageId) {
+        const saved = await upsertPolicy(resolveTenantId(req), title, body);
+        if (!saved.id) {
           return NextResponse.json({ ok: false, error: "Legal waiver page could not be saved" }, { status: 500 });
         }
-        await auditAction({ action, domain: "crm", tableName: "cms_pages", recordId: pageId, afterData: { slug, title, pageType: "policy" }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, pageId, slug, title, message: "Legal waiver page updated" });
+        await auditAction({ action, domain: "crm", tableName: "policies", recordId: saved.id, afterData: { slug: saved.slug, title, created: saved.created }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, policyId: saved.id, slug: saved.slug, title, url: `/policies/${saved.slug}`, message: "Legal waiver updated — live on the public policies pages" });
       }
 
       // ───────────────────────────────────────────────────────────────────
@@ -458,6 +455,71 @@ export async function POST(req: NextRequest) {
       }
 
       // ───────────────────────────────────────────────────────────────────
+      // ADD PROMOTION — the palette Quick Action (cms-add-promotion).
+      // Creates a cart-wide promotion on the real engine tables plus its
+      // claim code (unless claim=automatic). Scoped deals are created
+      // from the product/catalog generator, which posts targets.
+      // ───────────────────────────────────────────────────────────────────
+
+      case "add_promotion": {
+        const tenant = resolveTenantId(req);
+        const name = String(payload.name || "").trim();
+        if (!name) return NextResponse.json({ ok: false, error: "Promotion name is required" }, { status: 400 });
+        const code = (String(payload.code || name).toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)) || "DEAL";
+        const ptype = ["percent_off", "amount_off", "set_price"].includes(String(payload.promotion_type)) ? String(payload.promotion_type) : "percent_off";
+        const value = Number(payload.value);
+        if (!Number.isFinite(value) || value < 0) return NextResponse.json({ ok: false, error: "A numeric discount value is required" }, { status: 400 });
+        const claim = payload.claim === "automatic" ? "automatic" : "code";
+        const rows = await pgQuery(
+          `INSERT INTO public.commerce_promotions (tenant_id, code, name, promotion_type, value, active, is_automatic, rules, actions)
+           VALUES ($1, $2, $3, $4, $5, true, $6, '{}'::jsonb, '{}'::jsonb) RETURNING id`,
+          [tenant, code, name, ptype, value, claim === "automatic"],
+        );
+        const promotionId = rows[0]?.id ? String(rows[0].id) : null;
+        let couponCode: string | null = null;
+        if (claim === "code" && promotionId) {
+          couponCode = (String(payload.coupon_code || code).toUpperCase().replace(/\s+/g, "").slice(0, 40)) || code;
+          await pgExec(
+            `INSERT INTO public.commerce_coupons (tenant_id, promotion_id, code, status) VALUES ($1, $2, $3, 'active')`,
+            [tenant, promotionId, couponCode],
+          );
+        }
+        await auditAction({ action, domain: "commerce", tableName: "commerce_promotions", recordId: promotionId, afterData: { name, code, promotionType: ptype, value, claim, couponCode }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, promotionId, code, couponCode, message: claim === "automatic" ? "Automatic promotion created — it applies at the register on its own" : `Promotion created — customers claim it with code ${couponCode}` });
+      }
+
+      // ───────────────────────────────────────────────────────────────────
+      // CMS OVERVIEW — read model for the CMS Management screen. Reads the
+      // canonical stores the public site renders (cms_pages, cms_banners,
+      // cms_navigation, cms_seo, cms_global_content[locale en-US],
+      // gallery_photos) plus commerce_payment_methods for gateway toggles.
+      // ───────────────────────────────────────────────────────────────────
+
+      case "overview": {
+        const [pages, banners, navigation, seo, globalContent, gallery, paymentMethods] = await Promise.all([
+          pgQuery(`SELECT id, slug, title, page_type, status, is_published, updated_at FROM cms_pages WHERE tenant_id = $1 ORDER BY updated_at DESC LIMIT 50`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, banner_type, placement, title, subtitle, cta_text, cta_url, image_url, is_active, sort_order FROM cms_banners WHERE tenant_id = $1 ORDER BY sort_order ASC, created_at ASC LIMIT 50`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, menu_type, label, url, parent_id, sort_order, is_active FROM cms_navigation WHERE tenant_id = $1 ORDER BY menu_type ASC, sort_order ASC LIMIT 100`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, page_slug, scope, meta_title, meta_description, og_title, og_description, canonical_url FROM cms_seo WHERE tenant_id = $1 ORDER BY scope ASC, page_slug ASC LIMIT 100`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, content_key, content_type, value_text FROM cms_global_content WHERE tenant_id = $1 AND locale = 'en-US' ORDER BY content_key ASC LIMIT 100`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, image_url, title, pet_name, sort_order FROM gallery_photos WHERE tenant_id = $1 ORDER BY sort_order ASC, created_at DESC LIMIT 24`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, code, name, is_active FROM commerce_payment_methods WHERE tenant_id = $1 ORDER BY code ASC`, [resolveTenantId(req)]),
+        ]);
+        return NextResponse.json({
+          ok: true,
+          overview: {
+            pages: pages.map((p: any) => ({ id: String(p.id), slug: p.slug, title: p.title, pageType: p.page_type ?? null, status: p.status, isPublished: !!p.is_published, updatedAt: p.updated_at })),
+            banners: banners.map((b: any) => ({ id: String(b.id), bannerType: b.banner_type, placement: b.placement, title: b.title, subtitle: b.subtitle ?? null, ctaText: b.cta_text ?? null, ctaUrl: b.cta_url ?? null, imageUrl: b.image_url ?? null, isActive: !!b.is_active, sortOrder: Number(b.sort_order ?? 0) })),
+            navigation: navigation.map((n: any) => ({ id: String(n.id), menuType: n.menu_type, label: n.label, url: n.url, parentId: n.parent_id ? String(n.parent_id) : null, sortOrder: Number(n.sort_order ?? 0), isActive: !!n.is_active })),
+            seo: seo.map((s: any) => ({ id: String(s.id), pageSlug: s.page_slug, scope: s.scope, metaTitle: s.meta_title ?? null, metaDescription: s.meta_description ?? null, ogTitle: s.og_title ?? null, ogDescription: s.og_description ?? null, canonicalUrl: s.canonical_url ?? null })),
+            globalContent: globalContent.map((g: any) => ({ id: String(g.id), contentKey: g.content_key, contentType: g.content_type, valueText: g.value_text ?? null })),
+            gallery: gallery.map((g: any) => ({ id: String(g.id), imageUrl: g.image_url, title: g.title ?? null, petName: g.pet_name ?? null, sortOrder: Number(g.sort_order ?? 0) })),
+            paymentMethods: paymentMethods.map((m: any) => ({ id: String(m.id), code: m.code, name: m.name ?? null, isActive: !!m.is_active })),
+          },
+        });
+      }
+
+      // ───────────────────────────────────────────────────────────────────
       // SERVICES CATALOG VIEW
       // ───────────────────────────────────────────────────────────────────
 
@@ -485,10 +547,32 @@ export async function POST(req: NextRequest) {
           defaultDurationMinutes: Number(r.default_duration_minutes),
           isActive: r.is_active, bookableOnline: r.bookable_online,
         }));
+        // Surcharges written by edit_pricing_rules / add_surcharge live in
+        // crm_surcharges — surface them here so the CMS catalog view reads
+        // back what those actions wrote (previously nothing read the table
+        // outside the writers).
+        const surchargeRows = await pgQuery<{
+          id: string; name: string; code: string | null; amount: string | null; percent: string | null;
+          surcharge_type: string | null; auto_apply: boolean; is_active: boolean;
+        }>(
+          `SELECT id, name, code, amount::text, percent::text, surcharge_type, auto_apply, is_active
+             FROM public.crm_surcharges
+            WHERE tenant_id = $1
+            ORDER BY name`,
+          [resolveTenantId(req)],
+        ).catch(() => []);
+        const surcharges = surchargeRows.map(r => ({
+          id: r.id, name: r.name, code: r.code,
+          amount: r.amount !== null ? Number(r.amount) : null,
+          percent: r.percent !== null ? Number(r.percent) : null,
+          surchargeType: r.surcharge_type, autoApply: r.auto_apply, isActive: r.is_active,
+        }));
         const result = {
           services,
+          surcharges,
           totals: {
             totalServices: services.length,
+            totalSurcharges: surcharges.length,
             categories: [...new Set(services.map(s => s.category).filter(Boolean))].length,
             avgPrice: services.length > 0 ? services.reduce((s, r) => s + r.defaultPrice, 0) / services.length : 0,
           },
@@ -578,29 +662,17 @@ export async function POST(req: NextRequest) {
       }
 
       case "edit_policies_page": {
-        const slug = String(payload.slug || "policies");
+        // Writes the `policies` table the public site renders (see
+        // upsertPolicy above) — the payload's slug selects the policy by
+        // its slugified title (e.g. slug 'cancellations' → "CANCELLATIONS").
         const title = String(payload.title || "Policies");
         const body = payload.body !== undefined ? String(payload.body) : null;
-        const locale = String(payload.locale || "en");
-        const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.cms_pages
-             (id, tenant_id, slug, title, page_type, body, body_format, blocks,
-              sort_order, status, version, locale, metadata, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2, $3, 'policy', $4, 'markdown',
-                   '{}'::jsonb, 0, 'published', 1, $5, '{}'::jsonb, now(), now())
-           ON CONFLICT (tenant_id, slug, locale)
-           DO UPDATE SET title = EXCLUDED.title,
-                         body = COALESCE(EXCLUDED.body, cms_pages.body),
-                         updated_at = now()
-           RETURNING id`,
-          [resolveTenantId(req), slug, title, body, locale],
-        );
-        const pageId = rows[0]?.id ?? null;
-        if (!pageId) {
+        const saved = await upsertPolicy(resolveTenantId(req), title, body);
+        if (!saved.id) {
           return NextResponse.json({ ok: false, error: "Policies page could not be saved" }, { status: 500 });
         }
-        await auditAction({ action, domain: "crm", tableName: "cms_pages", recordId: pageId, afterData: { slug, title, pageType: "policy" }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, pageId, slug, title, message: "Policies page updated" });
+        await auditAction({ action, domain: "crm", tableName: "policies", recordId: saved.id, afterData: { slug: saved.slug, title, created: saved.created }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, policyId: saved.id, slug: saved.slug, title, url: `/policies/${saved.slug}`, message: "Policy updated — live on the public policies pages" });
       }
 
       default:

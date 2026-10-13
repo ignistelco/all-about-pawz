@@ -32,15 +32,47 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function EmptySection({ icon: Icon, title, message }: { icon: React.ElementType; title: string; message: string }) {
+type SellerActivity = {
+  listings: Array<{ id: string; sku: string | null; title: string | null; price: number | null; stock: number | null; status: string | null; created_at: string }>;
+  orders: Array<{ id: string; order_number: string; customer_name: string | null; status: string | null; total: number | null; created_at: string }>;
+  payouts: Array<{ id: string; amount: number | null; status: string | null; scheduled_at: string | null; paid_at: string | null; created_at: string }>;
+  counts: { listings: number; orders: number; payouts: number };
+};
+
+function fmtMoney(n: number | null): string {
+  return n == null ? '—' : `$${Number(n).toFixed(2)}`;
+}
+
+// Real activity section: renders the latest rows from the seller's own
+// listings/orders/payouts tables (via /api/admin/sellers/activity) and only
+// shows the empty message when the count is actually zero.
+function ActivitySection({ icon: Icon, title, count, emptyMessage, children }: {
+  icon: React.ElementType; title: string; count: number; emptyMessage: string; children?: React.ReactNode;
+}) {
   return (
     <div className="bg-card border border-border rounded-xl p-6">
-      <h3 className="text-[14px] font-semibold flex items-center gap-2"><Icon className="size-4 text-muted-foreground" /> {title}</h3>
-      <div className="mt-3 text-center py-6">
-        <Icon className="size-8 mx-auto text-muted-foreground/30" />
-        <p className="text-[13px] text-muted-foreground mt-2">{message}</p>
-      </div>
+      <h3 className="text-[14px] font-semibold flex items-center gap-2">
+        <Icon className="size-4 text-muted-foreground" /> {title}
+        {count > 0 && <span className="ml-auto text-[12px] font-normal text-muted-foreground">{count} total · latest {Math.min(count, 5)}</span>}
+      </h3>
+      {count === 0 ? (
+        <div className="mt-3 text-center py-6">
+          <Icon className="size-8 mx-auto text-muted-foreground/30" />
+          <p className="text-[13px] text-muted-foreground mt-2">{emptyMessage}</p>
+        </div>
+      ) : (
+        <ul className="mt-3 space-y-2">{children}</ul>
+      )}
     </div>
+  );
+}
+
+function ActivityRow({ left, right }: { left: React.ReactNode; right: React.ReactNode }) {
+  return (
+    <li className="border border-border rounded-lg p-3 text-[13px] flex items-center justify-between gap-3">
+      <span className="min-w-0">{left}</span>
+      <span className="text-muted-foreground whitespace-nowrap">{right}</span>
+    </li>
   );
 }
 
@@ -56,6 +88,7 @@ export default function SellerDetailPage() {
     id: string; violation_type: string; severity: string; status: string;
     description: string | null; created_at: string;
   }>>([]);
+  const [activity, setActivity] = useState<SellerActivity | null>(null);
   const [showViolationModal, setShowViolationModal] = useState(false);
   const [vType, setVType] = useState('policy');
   const [vSeverity, setVSeverity] = useState('medium');
@@ -75,6 +108,10 @@ export default function SellerDetailPage() {
     fetch(`/api/admin/sellers/violations?seller_id=${encodeURIComponent(id)}`)
       .then(r => r.json())
       .then(d => { if (Array.isArray(d.rows)) setViolations(d.rows); })
+      .catch(() => {});
+    fetch(`/api/admin/sellers/activity?seller_id=${encodeURIComponent(id)}`)
+      .then(r => r.json())
+      .then(d => { if (d && d.counts) setActivity(d as SellerActivity); })
       .catch(() => {});
   };
 
@@ -264,9 +301,27 @@ export default function SellerDetailPage() {
 
           {/* Sub-sections */}
           <div className="grid md:grid-cols-2 gap-4">
-            <EmptySection icon={Package} title="Listings" message="No listings yet. Product listings for this seller will appear here." />
-            <EmptySection icon={ShoppingBag} title="Orders" message="No orders yet. Orders placed with this seller will appear here." />
-            <EmptySection icon={Wallet} title="Payouts" message="No payouts yet. Payout history for this seller will appear here." />
+            <ActivitySection icon={Package} title="Listings" count={activity?.counts.listings ?? 0} emptyMessage="No listings yet. Product listings for this seller will appear here.">
+              {(activity?.listings ?? []).map((l) => (
+                <ActivityRow key={l.id}
+                  left={<><span className="font-medium">{l.title || l.sku || 'Untitled listing'}</span>{l.status ? <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700 capitalize">{l.status}</span> : null}</>}
+                  right={`${fmtMoney(l.price)}${l.stock != null ? ` · ${l.stock} in stock` : ''}`} />
+              ))}
+            </ActivitySection>
+            <ActivitySection icon={ShoppingBag} title="Orders" count={activity?.counts.orders ?? 0} emptyMessage="No orders yet. Orders placed with this seller will appear here.">
+              {(activity?.orders ?? []).map((o) => (
+                <ActivityRow key={o.id}
+                  left={<><span className="font-medium">{o.order_number}</span>{o.customer_name ? <span className="text-muted-foreground"> · {o.customer_name}</span> : null}{o.status ? <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700 capitalize">{o.status}</span> : null}</>}
+                  right={fmtMoney(o.total)} />
+              ))}
+            </ActivitySection>
+            <ActivitySection icon={Wallet} title="Payouts" count={activity?.counts.payouts ?? 0} emptyMessage="No payouts yet. Payout history for this seller will appear here.">
+              {(activity?.payouts ?? []).map((p) => (
+                <ActivityRow key={p.id}
+                  left={<><span className="font-medium">{fmtMoney(p.amount)}</span>{p.status ? <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700 capitalize">{p.status}</span> : null}</>}
+                  right={p.paid_at ? `Paid ${new Date(p.paid_at).toLocaleDateString()}` : p.scheduled_at ? `Scheduled ${new Date(p.scheduled_at).toLocaleDateString()}` : new Date(p.created_at).toLocaleDateString()} />
+              ))}
+            </ActivitySection>
             <div className="bg-card border border-border rounded-xl p-6">
               <h3 className="text-[14px] font-semibold flex items-center gap-2">
                 <AlertTriangle className="size-4 text-muted-foreground" /> Violations

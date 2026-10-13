@@ -220,6 +220,22 @@ export async function POST(req: NextRequest) {
       console.error("[bookings] crm_appointments sync failed:", e.message);
     }
 
+    // Bookings funnel (B.9.2) — a booking created directly in CONFIRMED
+    // state (the admin/manual create path; the wizard goes through
+    // checkout + applyBookingPayment instead) is a completed booking.
+    // Non-fatal.
+    if (created && String(created.status || status || "CONFIRMED").toUpperCase() === "CONFIRMED") {
+      try {
+        const { recordFunnelEvent } = await import("@/lib/crm/funnel");
+        await recordFunnelEvent({
+          eventType: "booking_completed",
+          customerEmail: email || null,
+          source: "direct_booking",
+          metadata: { bookingId: created.id ?? null },
+        });
+      } catch { /* non-fatal */ }
+    }
+
     return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
     console.error("[api/bookings POST]", error);

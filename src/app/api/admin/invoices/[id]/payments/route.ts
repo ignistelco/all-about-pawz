@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { platformAudit, writeCommercePayment } from "@/lib/crm/enterprise";
+import { pgQuery } from "@/lib/pg";
+import { postBalancedJournalEntry } from "@/lib/accounting/journal";
+import { acctStatusToLegacy } from "@/lib/accounting/invoice-store";
 import pg from "pg";
 
 // ---------------------------------------------------------------------------
@@ -12,7 +15,9 @@ import pg from "pg";
 //   1. Lock the invoice row (SELECT … FOR UPDATE) and re-read the balance —
 //      never trust a client-computed balance.
 //   2. Validate amount (0 < amount ≤ balanceDue + half-cent slack).
-//   3. Update amount_paid / balanceDue / status / paidAt on invoices.
+//   3. Update amount_paid / status / paid_at on acct_ar_invoices (the
+//      single invoice record; balance is derived: total − amount_paid
+//      − amount_credited − deposit_paid).
 //   4. Record the ledger row via writeCommercePayment (manual payment method,
 //      deterministic PAY-<invoice>-<n> number, crm customer resolved by email
 //      when one exists — NULL otherwise; the column is nullable).
@@ -30,9 +35,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (gate) return gate;
 
   const { id } = await ctx.params;
-  // Live invoices.id is TEXT (uuid-shaped values, but the column is text).
+  // Invoice ids are acct_ar_invoices uuids.
   if (!id || id.length < 8 || id.length > 64 || !/^[0-9a-zA-Z-]+$/.test(id)) {
     return NextResponse.json({ error: "Invalid invoice id" }, { status: 400 });
+  }
+  if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id)) {
+    return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   }
 
   let body: any;
@@ -64,10 +72,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const tenant = resolveTenantId(req);
 
     const locked = await client.query(
-      `SELECT i.*, c.email AS customer_email
-       FROM public.invoices i
-       LEFT JOIN public.customers c ON i."customerId" = c.id
-       WHERE i.id = $1 AND i.tenant_id = $2
+      `SELECT i.id::text AS id, i.invoice_number AS number, i.total, i.amount_paid,
+              i.amount_credited, i.deposit_paid, i.paid_at, i.source_customer_id,
+              c.email AS customer_email
+       FROM public.acct_ar_invoices i
+       LEFT JOIN public.customers c ON i.source_customer_id = c.id
+       WHERE i.id = $1::uuid AND i.tenant_id = $2
        FOR UPDATE OF i`,
       [id, tenant],
     );
@@ -78,9 +88,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const inv = locked.rows[0];
 
     const total = parseFloat(String(inv.total ?? "0")) || 0;
-    const depositPaid = parseFloat(String(inv.depositPaid ?? "0")) || 0;
+    const depositPaid = parseFloat(String(inv.deposit_paid ?? "0")) || 0;
     const amountPaid = parseFloat(String(inv.amount_paid ?? "0")) || 0;
-    const balanceDue = Math.max(0, Math.round((total - amountPaid - depositPaid) * 100) / 100);
+    const amountCredited = parseFloat(String(inv.amount_credited ?? "0")) || 0;
+    const balanceDue = Math.max(0, Math.round((total - amountPaid - amountCredited - depositPaid) * 100) / 100);
 
     if (amount > balanceDue + 0.005) {
       await client.query("ROLLBACK").catch(() => {});
@@ -91,18 +102,20 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     }
 
     const newPaid = Math.round((amountPaid + amount) * 100) / 100;
-    const fullyPaid = newPaid + depositPaid >= total - 0.005;
+    const settled = newPaid + amountCredited + depositPaid;
+    const fullyPaid = settled >= total - 0.005;
+    const newStatus = fullyPaid ? "paid" : settled > 0 ? "partially_paid" : "posted";
 
     const updated = await client.query(
-      `UPDATE public.invoices SET
+      `UPDATE public.acct_ar_invoices SET
          amount_paid = $2,
-         "balanceDue" = $3,
-         status = $4,
-         "paidAt" = CASE WHEN $4 = 'PAID' THEN now() ELSE "paidAt" END,
-         "updatedAt" = now()
-       WHERE id = $1
-       RETURNING *`,
-      [id, money(newPaid), money(Math.max(0, total - newPaid - depositPaid)), fullyPaid ? "PAID" : "OPEN"],
+         status = $3::public.acct_document_status,
+         paid_at = CASE WHEN $3 = 'paid' THEN now() ELSE paid_at END,
+         updated_at = now()
+       WHERE id = $1::uuid
+       RETURNING id::text AS id, invoice_number AS number, total, amount_paid,
+                 amount_credited, deposit_paid, status::text AS status, paid_at`,
+      [id, money(newPaid), newStatus],
     );
     const invoiceRow = updated.rows[0];
 
@@ -155,7 +168,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           reference,
           note,
           fullyPaid,
-          balanceAfter: money(Math.max(0, total - newPaid - depositPaid)),
+          balanceAfter: money(Math.max(0, total - newPaid - amountCredited - depositPaid)),
         },
       });
       await client.query("RELEASE SAVEPOINT audit_sp");
@@ -166,18 +179,44 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     await client.query("COMMIT");
 
+    // GL posting (best-effort, after commit — a GL failure never un-takes
+    // a payment the ledger already recorded): debit cash/checking, credit
+    // AR, for THIS payment's amount. Partial payments each post their own
+    // entry; fin_mark_paid posts only the remainder it collects, so the
+    // two paths compose without double-counting.
+    let journalEntryId: string | null = null;
+    try {
+      const q = async (text: string, params?: unknown[]) => {
+        const r = await pgQuery(text, params);
+        return { rows: r as Record<string, unknown>[] };
+      };
+      journalEntryId = await postBalancedJournalEntry(q, tenant, {
+        source: "invoice_paid",
+        sourceId: id,
+        reference: paymentNumber,
+        memo: `Payment recorded on invoice ${inv.number} — $${money(amount)} via ${method}`,
+        lines: [
+          { accountCode: method === "cash" || method === "check" ? "1000" : "1010", debit: amount, credit: 0, memo: `Payment (${method})` },
+          { accountCode: "1200", debit: 0, credit: amount, memo: "Accounts receivable" },
+        ],
+      });
+    } catch (e) {
+      console.error("[POST /api/admin/invoices/:id/payments] GL post failed (non-blocking):", e);
+    }
+
     return NextResponse.json({
       ok: true,
       paymentNumber,
+      journalEntryId,
       invoice: {
         dbId: String(invoiceRow.id),
         id: invoiceRow.number,
         total: parseFloat(String(invoiceRow.total ?? "0")) || 0,
         amountPaid: parseFloat(String(invoiceRow.amount_paid ?? "0")) || 0,
-        depositPaid: parseFloat(String(invoiceRow.depositPaid ?? "0")) || 0,
-        balanceDue: Math.max(0, Math.round(((parseFloat(String(invoiceRow.total ?? "0")) || 0) - (parseFloat(String(invoiceRow.amount_paid ?? "0")) || 0) - (parseFloat(String(invoiceRow.depositPaid ?? "0")) || 0)) * 100) / 100),
-        status: String(invoiceRow.status || "OPEN").toUpperCase(),
-        paidAt: invoiceRow.paidAt,
+        depositPaid: parseFloat(String(invoiceRow.deposit_paid ?? "0")) || 0,
+        balanceDue: Math.max(0, Math.round(((parseFloat(String(invoiceRow.total ?? "0")) || 0) - (parseFloat(String(invoiceRow.amount_paid ?? "0")) || 0) - (parseFloat(String(invoiceRow.amount_credited ?? "0")) || 0) - (parseFloat(String(invoiceRow.deposit_paid ?? "0")) || 0)) * 100) / 100),
+        status: acctStatusToLegacy(invoiceRow.status || "posted"),
+        paidAt: invoiceRow.paid_at,
       },
     });
   } catch (e: any) {

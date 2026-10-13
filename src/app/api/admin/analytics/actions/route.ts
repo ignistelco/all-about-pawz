@@ -244,27 +244,40 @@ export async function POST(req: NextRequest) {
       case "service_revenue":
       case "service_report": {
         // analytics_view_service_revenue → view_service_revenue
-        // Revenue and appointment count grouped by service_type_confirmed
-        // from crm_appointments. Null service types are bucketed as
-        // "(unspecified)".
+        // Per-service report from the appointment line items:
+        // crm_appointment_services carries one row per booked service
+        // with a price snapshot. (The previous version grouped
+        // crm_appointments by service_type_confirmed — a BOOLEAN
+        // workflow flag, not a service type — and NULLIF(flag, '')
+        // threw 22P02 on every call.) Revenue counts completed
+        // appointments only; counts are distinct appointments per
+        // service (a multi-service appointment counts once per service).
         const startDate = String(payload.start_date || payload.from_date || "");
         const endDate = String(payload.end_date || payload.to_date || "");
         const dateFilter = startDate && endDate
-          ? `AND starts_at::date BETWEEN $2::date AND $3::date`
+          ? `AND a.starts_at::date BETWEEN $2::date AND $3::date`
           : "";
         const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
-        const rows = await pgQuery<{ service_type: string | null; count: string; revenue: string }>(
-          `SELECT COALESCE(NULLIF(service_type_confirmed, ''), '(unspecified)') AS service_type,
-                  COUNT(*)::text AS count,
-                  COALESCE(SUM(total),0)::text AS revenue
-             FROM public.crm_appointments
-            WHERE tenant_id = $1
+        const rows = await pgQuery<{ service_type: string; count: string; completed_count: string; revenue: string }>(
+          `SELECT sv.name AS service_type,
+                  COUNT(DISTINCT aps.appointment_id)::text AS count,
+                  COUNT(DISTINCT aps.appointment_id) FILTER (WHERE a.status = 'completed')::text AS completed_count,
+                  COALESCE(SUM(aps.total) FILTER (WHERE a.status = 'completed'), 0)::text AS revenue
+             FROM public.crm_appointment_services aps
+             JOIN public.crm_services sv ON sv.id = aps.service_id
+             JOIN public.crm_appointments a ON a.id = aps.appointment_id
+            WHERE aps.tenant_id = $1
             ${dateFilter}
-            GROUP BY service_type ORDER BY revenue DESC`,
+            GROUP BY sv.name ORDER BY revenue DESC`,
           params,
         );
-        const services = rows.map(r => ({ serviceType: r.service_type, appointmentCount: Number(r.count), revenue: Number(r.revenue) }));
+        const services = rows.map(r => ({
+          serviceType: r.service_type,
+          appointmentCount: Number(r.count),
+          completedCount: Number(r.completed_count),
+          revenue: Number(r.revenue),
+        }));
         const result = {
           dateRange: { from: startDate || null, to: endDate || null },
           services,
@@ -274,7 +287,7 @@ export async function POST(req: NextRequest) {
             serviceCount: services.length,
           },
         };
-        await auditAction({ action, domain: "crm", tableName: "crm_appointments", recordId: null, afterData: { totals: result.totals }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "crm", tableName: "crm_appointment_services", recordId: null, afterData: { totals: result.totals }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, serviceRevenue: result });
       }
 
@@ -282,36 +295,56 @@ export async function POST(req: NextRequest) {
       case "product_sales":
       case "product_report": {
         // analytics_view_product_sales → view_product_sales
-        // Revenue grouped by product from commerce_orders. Since orders
-        // don't have line items normalized per product in this table, we
-        // group by order as a proxy and report the order count + total.
-        // (When the commerce_order_items table has data, this can be
-        // rewritten to join against it.)
+        // Per-product sales from commerce_order_items. (The previous
+        // version grouped commerce_orders BY STATUS and labeled the rows
+        // as products — and its SUM(total_amount::numeric) cast threw on
+        // the "$25.27" text totals anyway. Line items are the real
+        // source: unit_price is also text, stripped and cast safely.)
         const startDate = String(payload.start_date || payload.from_date || "");
         const endDate = String(payload.end_date || payload.to_date || "");
         const dateFilter = startDate && endDate
-          ? `AND created_at::date BETWEEN $2::date AND $3::date`
+          ? `AND o.created_at::date BETWEEN $2::date AND $3::date`
           : "";
         const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
-        const rows = await pgQuery<{ status: string; count: string; revenue: string }>(
-          `SELECT status, COUNT(*)::text AS count, COALESCE(SUM(total_amount::numeric),0)::text AS revenue
-             FROM public.commerce_orders
-            WHERE tenant_id = $1
+        const rows = await pgQuery<{ product_name: string; order_count: string; units: string; revenue: string }>(
+          `SELECT COALESCE(i.name, o.id) AS product_name,
+                  COUNT(DISTINCT i.order_id)::text AS order_count,
+                  COALESCE(SUM(i.quantity), 0)::text AS units,
+                  COALESCE(SUM(i.quantity * NULLIF(regexp_replace(i.unit_price, '[^0-9.\\-]', '', 'g'), '')::numeric), 0)::text AS revenue
+             FROM public.commerce_order_items i
+             JOIN public.commerce_orders o ON o.id = i.order_id
+            WHERE i.tenant_id = $1
             ${dateFilter}
-            GROUP BY status ORDER BY revenue DESC`,
+            GROUP BY COALESCE(i.name, o.id) ORDER BY revenue DESC`,
           params,
         );
-        const products = rows.map(r => ({ status: r.status, orderCount: Number(r.count), revenue: Number(r.revenue) }));
+        const products = rows.map(r => ({
+          product: r.product_name,
+          orderCount: Number(r.order_count),
+          units: Number(r.units),
+          revenue: Number(r.revenue),
+        }));
+        // Distinct orders overall — summing the per-product distinct
+        // counts would double-count any order holding two products.
+        const orderTotals = await pgQuery<{ order_count: string }>(
+          `SELECT COUNT(DISTINCT i.order_id)::text AS order_count
+             FROM public.commerce_order_items i
+             JOIN public.commerce_orders o ON o.id = i.order_id
+            WHERE i.tenant_id = $1
+            ${dateFilter}`,
+          params,
+        );
         const result = {
           dateRange: { from: startDate || null, to: endDate || null },
           products,
           totals: {
             totalRevenue: products.reduce((s, r) => s + r.revenue, 0),
-            totalOrders: products.reduce((s, r) => s + r.orderCount, 0),
+            totalOrders: Number(orderTotals[0]?.order_count || 0),
+            totalUnits: products.reduce((s, r) => s + r.units, 0),
           },
         };
-        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: null, afterData: { totals: result.totals }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "commerce", tableName: "commerce_order_items", recordId: null, afterData: { totals: result.totals }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, productSales: result });
       }
 
@@ -328,9 +361,13 @@ export async function POST(req: NextRequest) {
           : "";
         const params: unknown[] = [resolveTenantId(req)];
         if (startDate && endDate) params.push(startDate, endDate);
-        const rows = await pgQuery<{ location_id: string | null; location_name: string | null; count: string; revenue: string }>(
+        // Revenue counts COMPLETED appointments only — scheduled/precheck
+        // totals are pipeline value, not earned revenue.
+        const rows = await pgQuery<{ location_id: string | null; location_name: string | null; count: string; completed_count: string; revenue: string }>(
           `SELECT a.location_id, COALESCE(l.name, '(unspecified)') AS location_name,
-                  COUNT(*)::text AS count, COALESCE(SUM(a.total),0)::text AS revenue
+                  COUNT(*)::text AS count,
+                  COUNT(*) FILTER (WHERE a.status = 'completed')::text AS completed_count,
+                  COALESCE(SUM(a.total) FILTER (WHERE a.status = 'completed'),0)::text AS revenue
              FROM public.crm_appointments a
              LEFT JOIN public.crm_locations l ON l.id = a.location_id
             WHERE a.tenant_id = $1
@@ -340,7 +377,8 @@ export async function POST(req: NextRequest) {
         );
         const locations = rows.map(r => ({
           locationId: r.location_id, locationName: r.location_name,
-          appointmentCount: Number(r.count), revenue: Number(r.revenue),
+          appointmentCount: Number(r.count), completedCount: Number(r.completed_count),
+          revenue: Number(r.revenue),
         }));
         const result = {
           dateRange: { from: startDate || null, to: endDate || null },
@@ -377,7 +415,7 @@ export async function POST(req: NextRequest) {
                   COALESCE(s.display_name, '(unassigned)') AS groomer_name,
                   COUNT(*)::text AS appt_count,
                   COUNT(*) FILTER (WHERE a.status = 'completed')::text AS completed_count,
-                  COALESCE(SUM(a.total),0)::text AS revenue
+                  COALESCE(SUM(a.total) FILTER (WHERE a.status = 'completed'),0)::text AS revenue
              FROM public.crm_appointments a
              LEFT JOIN public.crm_staff s ON s.id = a.assigned_groomer_id
             WHERE a.tenant_id = $1
@@ -495,39 +533,53 @@ export async function POST(req: NextRequest) {
       case "view_ar_aging":
       case "ar_aging": {
         // analytics_view_ar_aging → view_ar_aging
-        // AR aging report: outstanding invoices grouped by age bucket
-        // (current, 1-30, 31-60, 61-90, 90+). Uses acct_ar_invoices
-        // with status 'posted' or 'partially_paid' and outstanding > 0.
+        // AR aging report over the SINGLE invoice record —
+        // public.acct_ar_invoices, the enterprise AR table every invoice
+        // surface reads and writes since the 2026-10-13 consolidation.
+        // Semantics match the aging ledger screen's computeAging exactly,
+        // so the two surfaces tie to the cent: open = balance > 0 with
+        // balance = total − paid − credited − deposit; days past due
+        // counted in whole days from due_date (the consolidation set
+        // due_date = the legacy dueDate, falling back to the creation
+        // date — the same basis the ledger uses); buckets 1-30 / 31-60 /
+        // 61-90 / 90+. Open balances not yet past due are totalled
+        // separately (notYetDue) instead of dropped, so the report
+        // states all of AR.
         const asOfDate = String(payload.as_of_date || payload.end_date || "");
-        const rows = await pgQuery<{ invoice_id: string; invoice_number: string; customer_id: string | null; total: string; amount_paid: string; outstanding: string; days_outstanding: string }>(
-          `SELECT id AS invoice_id, invoice_number, customer_id,
-                  total::text, amount_paid::text,
-                  (total - amount_paid)::text AS outstanding,
-                  (CASE WHEN due_date IS NULL THEN 0
-                        ELSE GREATEST(EXTRACT(DAY FROM ${asOfDate ? "$2::date" : "CURRENT_DATE"} - due_date)::int, 0)
-                   END)::text AS days_outstanding
+        const asOf = asOfDate || new Date().toISOString().slice(0, 10);
+        const rows = await pgQuery<{ invoice_id: string; invoice_number: string; customer_id: string | null; total: string; balance_due: string; basis: string }>(
+          `SELECT id::text AS invoice_id, invoice_number, source_customer_id AS customer_id,
+                  total::text AS total,
+                  (total - amount_paid - amount_credited - deposit_paid)::text AS balance_due,
+                  due_date::text AS basis
              FROM public.acct_ar_invoices
-            WHERE tenant_id = $1
-              AND status IN ('posted','partially_paid','approved')
-              AND total > amount_paid
-            ORDER BY days_outstanding DESC`,
-          asOfDate ? [resolveTenantId(req), asOfDate] : [resolveTenantId(req)],
+            WHERE tenant_id = $1 AND (total - amount_paid - amount_credited - deposit_paid) > 0
+            ORDER BY basis ASC`,
+          [resolveTenantId(req)],
         );
+        const dayMs = 86400000;
+        const asOfDay = Date.UTC(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)) - 1, Number(asOf.slice(8, 10)));
         const invoices = rows.map(r => {
-          const days = Number(r.days_outstanding);
-          let bucket = "current";
+          const basisDate = new Date(r.basis);
+          const basisDay = Date.UTC(basisDate.getUTCFullYear(), basisDate.getUTCMonth(), basisDate.getUTCDate());
+          const days = Math.floor((asOfDay - basisDay) / dayMs);
+          let bucket = "not-yet-due";
           if (days > 90) bucket = "90+";
           else if (days > 60) bucket = "61-90";
           else if (days > 30) bucket = "31-60";
           else if (days > 0) bucket = "1-30";
+          const total = Number(r.total) || 0;
+          const outstanding = Number(r.balance_due) || 0;
           return {
             invoiceId: r.invoice_id, invoiceNumber: r.invoice_number, customerId: r.customer_id,
-            total: Number(r.total), amountPaid: Number(r.amount_paid),
-            outstanding: Number(r.outstanding), daysOutstanding: days, bucket,
+            total, amountPaid: Number((total - outstanding).toFixed(2)),
+            outstanding, daysOutstanding: Math.max(days, 0), bucket,
           };
         });
-        const buckets = ["current", "1-30", "31-60", "61-90", "90+"].map(b => {
-          const inBucket = invoices.filter(i => i.bucket === b);
+        const pastDue = invoices.filter(i => i.bucket !== "not-yet-due");
+        const notYetDue = invoices.filter(i => i.bucket === "not-yet-due");
+        const buckets = ["1-30", "31-60", "61-90", "90+"].map(b => {
+          const inBucket = pastDue.filter(i => i.bucket === b);
           return {
             bucket: b,
             count: inBucket.length,
@@ -535,15 +587,17 @@ export async function POST(req: NextRequest) {
           };
         });
         const result = {
-          asOfDate: asOfDate || new Date().toISOString().slice(0, 10),
+          asOfDate: asOf,
           buckets,
-          invoices,
+          invoices: pastDue,
           totals: {
-            totalOutstanding: invoices.reduce((s, i) => s + i.outstanding, 0),
-            invoiceCount: invoices.length,
+            totalOutstanding: pastDue.reduce((s, i) => s + i.outstanding, 0),
+            invoiceCount: pastDue.length,
+            notYetDueCount: notYetDue.length,
+            notYetDueTotal: notYetDue.reduce((s, i) => s + i.outstanding, 0),
           },
         };
-        await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: null, afterData: { totals: result.totals }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: null, afterData: { totals: result.totals }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, arAging: result });
       }
 
@@ -631,19 +685,28 @@ export async function POST(req: NextRequest) {
       case "full_client_database":
       case "client_database": {
         // Full client database export — every customer with pets, last visit, lifetime value.
+        // (Previous version selected c.name — crm_customers has no name
+        // column, names are first_name/last_name — and joined pets on
+        // p.customer_id, which doesn't exist either; pets link through
+        // primary_customer_id. It 500'd on every call. Lifetime value is
+        // the customer's real succeeded payments: commerce_payments
+        // .customer_id references crm_customers.id directly. Last visit
+        // is the latest COMPLETED appointment.)
         const rows = await pgQuery<{
-          id: string; name: string; email: string; phone: string;
+          id: string; name: string | null; email: string; phone: string;
           pet_count: string; last_visit: string | null; lifetime_value: string;
           created_at: string;
         }>(
-          `SELECT c.id::text, c.name, c.email, c.phone,
-                  (SELECT COUNT(*)::text FROM public.crm_pets p WHERE p.customer_id = c.id) AS pet_count,
-                  (SELECT MAX(starts_at)::text FROM public.crm_appointments a WHERE a.customer_id = c.id) AS last_visit,
-                  COALESCE((SELECT SUM(amount)::text FROM public.acct_ar_receipts r WHERE r.customer_id = c.id), '0') AS lifetime_value,
+          `SELECT c.id::text,
+                  COALESCE(NULLIF(TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')), ''), c.company_name, c.email) AS name,
+                  c.email, c.phone,
+                  (SELECT COUNT(*)::text FROM public.crm_pets p WHERE p.primary_customer_id = c.id AND p.tenant_id = c.tenant_id) AS pet_count,
+                  (SELECT MAX(starts_at)::text FROM public.crm_appointments a WHERE a.customer_id = c.id AND a.tenant_id = c.tenant_id AND a.status = 'completed') AS last_visit,
+                  COALESCE((SELECT SUM(amount)::text FROM public.commerce_payments pay WHERE pay.customer_id = c.id AND pay.tenant_id = c.tenant_id AND pay.status = 'succeeded'), '0') AS lifetime_value,
                   c.created_at::text
              FROM public.crm_customers c
             WHERE c.tenant_id = $1 AND c.is_active = true
-            ORDER BY c.name`,
+            ORDER BY name`,
           [resolveTenantId(req)],
         );
         const customers = rows.map(r => ({
@@ -686,7 +749,9 @@ export async function POST(req: NextRequest) {
           acquisition: acq.map(r => ({ month: r.month.slice(0, 7), newCustomers: Number(r.count) })),
           churn: churned.map(r => ({ month: r.month.slice(0, 7), churnedCustomers: Number(r.count) })),
           retention90d: active > 0 ? Math.round((retainedCount / active) * 100) : 0,
-          totalActive,
+          // The count, not the raw query rows — this field previously
+          // shipped the pg result array ([{count: "23"}]) as the value.
+          totalActive: active,
         };
         await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { totalActive: active }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, customerMetrics: result });
@@ -702,14 +767,14 @@ export async function POST(req: NextRequest) {
           customer_name: string; staff_name: string | null; service_name: string | null;
         }>(
           `SELECT a.id::text, a.starts_at::text, a.status,
-                  COALESCE(c.name, 'Unknown') AS customer_name,
-                  s.name AS staff_name,
+                  COALESCE(NULLIF(TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')), ''), c.company_name, 'Unknown') AS customer_name,
+                  COALESCE(s.display_name, NULLIF(TRIM(COALESCE(s.first_name,'') || ' ' || COALESCE(s.last_name,'')), '')) AS staff_name,
                   (SELECT string_agg(sv.name, ', ') FROM public.crm_appointment_services aps
                     JOIN public.crm_services sv ON sv.id = aps.service_id
                    WHERE aps.appointment_id = a.id) AS service_name
              FROM public.crm_appointments a
              LEFT JOIN public.crm_customers c ON c.id = a.customer_id
-             LEFT JOIN public.crm_staff s ON s.id = a.staff_id
+             LEFT JOIN public.crm_staff s ON s.id = a.assigned_groomer_id
             WHERE a.tenant_id = $1 AND a.starts_at::date BETWEEN $2 AND $3
             ORDER BY a.starts_at DESC`,
           [resolveTenantId(req), startDate, endDate],

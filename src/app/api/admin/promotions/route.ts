@@ -21,7 +21,26 @@ import {
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-const VALID_TYPES: PromotionType[] = ["percent_off", "amount_off", "bogo"]
+const VALID_TYPES: PromotionType[] = ["percent_off", "amount_off", "bogo", "set_price"]
+
+// Scope targets: a SET of { kind: 'product' | 'taxonomy', id, label? }.
+// Products are commerce_catalog_items ids; taxonomy ids are
+// taxonomy_nodes ids at any level (a node covers its subtree).
+function toTargets(v: any): Array<{ kind: "product" | "taxonomy"; id: string; label: string | null }> | undefined {
+  if (!Array.isArray(v)) return undefined
+  const out: Array<{ kind: "product" | "taxonomy"; id: string; label: string | null }> = []
+  for (const t of v) {
+    if (!t || typeof t !== "object") continue
+    const id = String((t as any).id || "").trim()
+    if (!id) continue
+    out.push({
+      kind: (t as any).kind === "taxonomy" ? "taxonomy" : "product",
+      id,
+      label: (t as any).label ? String((t as any).label) : null,
+    })
+  }
+  return out
+}
 
 function toNumber(v: any): number | null {
   if (v == null || v === "") return null
@@ -87,6 +106,8 @@ export async function POST(req: NextRequest) {
       ? Number(body.usage_limit ?? body.usageLimit)
       : null,
     active: body.active !== false,
+    isAutomatic: body.is_automatic === true || body.isAutomatic === true,
+    targets: toTargets(body.targets) ?? [],
     rules: body.rules && typeof body.rules === "object" ? body.rules : {},
     actions: body.actions && typeof body.actions === "object" ? body.actions : {},
   }

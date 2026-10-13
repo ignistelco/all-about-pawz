@@ -149,6 +149,16 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
         ],
       },
       {
+        // The Support Desk — its own first-class section (Sunny,
+        // 2026-10-13): one queue for every user type's tickets, DMCA
+        // included. Gated by the 'support' module (portal-nav).
+        category: 'SUPPORT',
+        categoryDefaultSection: 'messages',
+        items: [
+          { id: 'messages', label: 'Support Desk', icon: LifeBuoy },
+        ],
+      },
+      {
         category: 'ORDERS',
         categoryDefaultSection: 'orders',
         items: [
@@ -237,8 +247,10 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
           { id: 'appointments', label: 'Assigned Appointments', icon: Calendar },
           { id: 'schedule', label: 'My Shifts', icon: CalendarClock },
           { id: 'pay', label: 'My Pay', icon: Wallet },
+          { id: 'hr', label: 'HR & Profile', icon: ClipboardCheck },
           { id: 'grooming-records', label: 'Handling Notes', icon: FileText },
           { id: 'pets', label: 'Style Records', icon: Scissors },
+          { id: 'messages', label: 'Support', icon: LifeBuoy },
         ],
       },
     ],
@@ -339,9 +351,6 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
     ],
   },
   {
-    items: [{ label: 'Learn Courses', icon: GraduationCap, href: '/customer/learn' }],
-  },
-  {
     category: 'My Pet Health',
     items: [
       { label: 'Records', icon: FileText, href: '/customer/health/records' },
@@ -351,16 +360,23 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
     ],
   },
   {
+    // Learn sits BELOW My Records (owner ruling 2026-10-13) — the classroom
+    // face imported into the portal lives at /customer/learn.
+    items: [{ label: 'Learn Courses', icon: GraduationCap, href: '/customer/learn' }],
+  },
+  {
     category: 'My Profile',
     items: [
       { label: 'My Pets', icon: PawPrint, href: '/customer/pets' },
       { label: 'Payment Methods', icon: CreditCard, href: '/customer/profile/payment-methods' },
       { label: 'Address Book', icon: House, href: '/customer/profile/address-book' },
       { label: 'Communication Preferences', icon: Bell, href: '/customer/profile/communication-preferences' },
+      { label: 'Documents', icon: FileText, href: '/customer/documents' },
+      { label: 'Pet Gallery', icon: PawPrint, href: '/customer/pets/gallery' },
     ],
   },
   {
-    items: [{ label: 'Need Help?', icon: LifeBuoy, href: '/customer/help' }],
+    items: [{ label: 'Support', icon: LifeBuoy, href: '/customer/support' }],
   },
 ];
 
@@ -393,16 +409,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   };
 
-  const fallbackLocations = [
-    'All About Pawz – Main Location',
-    'All About Pawz – Westside Spa',
-    'All About Pawz – Mobile Van #1',
-  ];
-
+  // Real locations only — fed from the store, which the portal layouts
+  // hydrate from the active tenant's tenant_locations. There is NO
+  // fallback list: a tenant with no locations shows none.
   const displayLocations =
     locationsList && locationsList.length > 0
       ? locationsList.map((l) => l.name)
-      : fallbackLocations;
+      : [];
 
   const config = VARIANT_CONFIG[variant];
   const navGroups = config.groups ?? [];

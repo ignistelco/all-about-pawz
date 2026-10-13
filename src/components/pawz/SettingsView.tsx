@@ -40,6 +40,7 @@ import { BookingRulesPoliciesScreen } from './settings/screens/BookingRulesPolic
 import { ServicesPricingMatrixScreen } from './settings/screens/ServicesPricingMatrixScreen';
 import { ServicesAddonCatalogScreen } from './settings/screens/ServicesAddonCatalogScreen';
 import { PromoBuilderScreen } from './settings/screens/PromoBuilderScreen';
+import PromotionsPage from '@/app/(portals)/admin/promotions/page';
 import { StripeIntegrationScreen } from './settings/screens/StripeIntegrationScreen';
 import { PaymentsTaxLegalScreen } from './settings/screens/PaymentsTaxLegalScreen';
 import { InvoicesAgingLedgerScreen } from './settings/screens/InvoicesAgingLedgerScreen';
@@ -82,6 +83,7 @@ export type SettingsTabId =
   | 'services-pricing'
   | 'services-catalog'
   | 'promos'
+  | 'coupons'
   | 'payments'
   | 'revenue-stripe'
   | 'payments-tax'
@@ -151,6 +153,7 @@ const TAB_CATEGORIES: TabCategory[] = [
       { id: 'services-pricing', label: 'Services & Pricing Menu', icon: Tag },
       { id: 'services-catalog', label: 'Services Catalog', icon: Tag },
       { id: 'promos', label: 'Promo Codes & Offers', icon: Tag, badge: 'New' },
+      { id: 'coupons', label: 'Coupons & Deals', icon: Tag },
       { id: 'cms-wizard', label: 'CMS Management / AI Web Builder', icon: Globe },
       { id: 'legal-waivers', label: 'Legal & Waivers', icon: FileText },
       { id: 'customer-portal', label: 'Customer Portal Settings', icon: UserCheck },
@@ -211,16 +214,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     fetchSettings();
   }, []);
 
-  const saveSettingsToDb = async (updates: Partial<SystemSettings>) => {
+  // Returns true only when the API confirmed the write — screens gate
+  // their "Saved" indicators on this so a failed POST never paints as a
+  // successful save. (The local state merge stays optimistic for typing
+  // responsiveness; the return value is the persistence truth.)
+  const saveSettingsToDb = async (updates: Partial<SystemSettings>): Promise<boolean> => {
     setSystemSettings((prev) => ({ ...prev, ...updates }));
     try {
-      await fetch("/api/admin/settings", {
+      const res = await fetch("/api/admin/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updates),
       });
+      if (!res.ok) {
+        console.error("Failed to save settings to database:", res.status);
+        return false;
+      }
+      return true;
     } catch (err) {
       console.error("Failed to save settings to database:", err);
+      return false;
     }
   };
 
@@ -418,6 +431,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             />
           )}
           {activeTab === 'promos' && <PromoBuilderScreen />}
+          {/* Coupons & Deals — the SAME promotions manager as
+              /admin/promotions (second door, same store): commerce
+              promotions + coupons, not the booking-promo system above. */}
+          {activeTab === 'coupons' && <PromotionsPage />}
           {(activeTab === 'revenue-stripe' || activeTab === 'payments') && (
             <StripeIntegrationScreen
               onNavigateScreen={navigateToScreen}

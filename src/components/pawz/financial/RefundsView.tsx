@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { DawgNavSection } from '@/lib/types';
+import { openPrintDocument, escapeHtmlClient as esc } from '@/lib/printing/client';
 import { PageTabs, KpiTiles, FilterSelect } from '../_shared/PageHeader';
 import { cn } from '@/lib/utils';
 import {
@@ -68,6 +69,8 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
   const [formTxn, setFormTxn] = useState('');
   const [formAmount, setFormAmount] = useState('');
   const [formReason, setFormReason] = useState('requested_by_customer');
+  const [formPayout, setFormPayout] = useState<'original_payment' | 'store_credit'>('original_payment');
+  const [formCustomerId, setFormCustomerId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -142,12 +145,15 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
           amount,
           reason: formReason,
           reference: formTxn || undefined,
+          refund_method: formPayout === 'store_credit' ? 'store_credit' : 'manual',
+          customerId: formCustomerId.trim() || undefined,
         }),
       });
       const d = await res.json();
       if (!res.ok || d?.error) throw new Error(d?.error || `HTTP ${res.status}`);
       setShowIssueModal(false);
-      setFormTxn(''); setFormAmount('');
+      setFormTxn(''); setFormAmount(''); setFormCustomerId('');
+      if (d?.requiresApproval) setSyncMsg(d.message || 'Refund is pending approval.');
       loadData();
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : 'Refund failed');
@@ -172,6 +178,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
       reasonCode: r.reason || '',
       reason: r.reason || '',
       refundMethod: r.refund_method || '',
+      storeCreditId: r.store_credit_id || null,
       createdBy: r.created_by || '',
       acquirerRef: r.processor_reference || '',
       status: String(r.status || '').toUpperCase(),
@@ -193,6 +200,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
       reasonCode: d.reason || '',
       reason: d.reason || '',
       refundMethod: '',
+      storeCreditId: null,
       createdBy: '',
       acquirerRef: d.processor_dispute_id || '',
       status: String(d.status || '').toUpperCase(),
@@ -218,8 +226,11 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
   const filteredItems = refundsAndDisputes.filter((item) => {
     // Tab filter
     if (activeTab === 'disputes' && item.kind !== 'dispute') return false;
-    if (activeTab === 'pending' && !['PENDING', 'PENDING_APPROVAL', 'OPEN'].includes(item.status)) return false;
-    if (activeTab === 'credit' && item.refundStatus !== 'STORE_CREDIT_CONVERTED') return false;
+    if (activeTab === 'pending' && !['PENDING', 'PENDING_APPROVAL', 'REQUIRES_APPROVAL', 'OPEN'].includes(item.status)) return false;
+    // Store-credit refunds are real rows: refund_method='store_credit' (or a
+    // linked store_credit_id). The old filter matched a status that never
+    // exists ('STORE_CREDIT_CONVERTED'), so this tab was always empty.
+    if (activeTab === 'credit' && !(item.refundMethod === 'store_credit' || item.storeCreditId)) return false;
 
     // Stage filter (real — maps to dispute/refund statuses)
     if (stageFilter !== 'all') {
@@ -343,7 +354,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
           <span className="font-medium text-[11px] text-muted-foreground">Refunds &amp; Dispute Center</span>
         </div>
         <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
-          <span className="font-medium">Gateway: <span className="text-success font-semibold">Connected</span></span>
+          <span className="font-medium">Gateway: <span className="text-warning font-semibold">Stripe disabled</span> <span className="text-muted-foreground/60">(processor decision pending — refunds record to the local ledger only)</span></span>
           <span className="font-medium hidden sm:inline">Dispute Ratio: <span className="text-success font-semibold tabular-nums">{summary ? `${summary.refundRate.toFixed(2)}%` : '—'}</span> <span className="text-muted-foreground/60">(MTD)</span></span>
         </div>
       </div>
@@ -353,7 +364,8 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
         activeId={activeTab}
         onSelect={(id) => setActiveTab(id as typeof activeTab)}
         tabs={[
-          { id: 'disputes', label: 'Refunds & Disputes Active', count: disputes.length },
+          { id: 'all', label: 'All Refunds & Disputes', count: refunds.length + disputes.length },
+          { id: 'disputes', label: 'Disputes Active', count: disputes.length },
           { id: 'pending', label: 'Pending Approval', count: summary?.pendingApproval || 0 },
           { id: 'credit', label: 'Store Credit Issued' },
           { id: 'policies', label: 'Refund Policies' },
@@ -601,22 +613,60 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                               if (a === 'Edit') handleEditRefund(item);
                               else if (a === 'Void') handleVoidRefund(item);
                               else if (a === 'Notes') handleRefundNotes(item);
-                              else if (a === 'Receipt') showDetail(`Receipt — ${item.id}`, {
-                                'Refund #': item.id,
-                                Amount: `$${item.amount.toFixed(2)}`,
-                                Status: item.status,
-                                Reason: item.reason || '—',
-                                Method: item.refundMethod || '—',
-                                Date: item.disputeDate,
-                                'Original Txn': item.origTxId || '—',
-                              });
-                              else if (a === 'Original') showDetail(`Original transaction — ${item.id}`, {
-                                'Original Txn': item.origTxId || '—',
-                                'Txn Date': item.origTxDate,
-                                Customer: item.customer,
-                                Amount: `$${item.amount.toFixed(2)}`,
-                                Service: item.service,
-                              });
+                              else if (a === 'Receipt') {
+                                // SA-47: server receipt (fin_receipt_refund), local data as fallback.
+                                fetch('/api/admin/finance/actions', {
+                                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ action: 'fin_receipt_refund', refund_id: item.uuid }),
+                                }).then(async (r) => {
+                                  const d = await r.json();
+                                  if (!r.ok || !d?.receipt) throw new Error(d?.error || 'Receipt failed');
+                                  const rc = d.receipt;
+                                  showDetail(`Receipt — ${item.id}`, {
+                                    'Refund #': rc.refundNumber || item.id,
+                                    Amount: `$${Number(rc.amount || 0).toFixed(2)}`,
+                                    Status: rc.status || item.status,
+                                    Reason: rc.reason || '—',
+                                    Method: rc.method || '—',
+                                    Date: rc.date || item.disputeDate,
+                                    'Processor Ref': rc.processorReference || '—',
+                                  });
+                                }).catch(() => showDetail(`Receipt — ${item.id}`, {
+                                  'Refund #': item.id,
+                                  Amount: `$${item.amount.toFixed(2)}`,
+                                  Status: item.status,
+                                  Reason: item.reason || '—',
+                                  Method: item.refundMethod || '—',
+                                  Date: item.disputeDate,
+                                  'Original Txn': item.origTxId || '—',
+                                }));
+                              }
+                              else if (a === 'Original') {
+                                // SA-68: server view of the original transaction, local data as fallback.
+                                fetch('/api/admin/finance/actions', {
+                                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ action: 'fin_view_original_refund', refund_id: item.uuid }),
+                                }).then(async (r) => {
+                                  const d = await r.json();
+                                  if (!r.ok || !d?.originalPayment) throw new Error(d?.error || 'Lookup failed');
+                                  const op = d.originalPayment;
+                                  showDetail(`Original transaction — ${item.id}`, {
+                                    'Payment #': op.paymentNumber || '—',
+                                    'Original Txn': op.externalReference || item.origTxId || '—',
+                                    Status: op.status || '—',
+                                    Amount: `$${Number(op.amount || 0).toFixed(2)}`,
+                                    Date: op.date || item.origTxDate,
+                                    Customer: item.customer,
+                                    Service: item.service,
+                                  });
+                                }).catch(() => showDetail(`Original transaction — ${item.id}`, {
+                                  'Original Txn': item.origTxId || '—',
+                                  'Txn Date': item.origTxDate,
+                                  Customer: item.customer,
+                                  Amount: `$${item.amount.toFixed(2)}`,
+                                  Service: item.service,
+                                }));
+                              }
                             }}
                             className="h-6 px-2 rounded border border-border bg-background text-[10px] font-medium hover:bg-accent cursor-pointer disabled:opacity-50"
                           >
@@ -639,11 +689,11 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               {/* HEAD */}
               <div className="border-b border-border pb-4 mb-4 flex items-center justify-between">
                 <div>
-                  <div className="text-[11px] text-muted-foreground uppercase">STRIPE DISPUTE SYSTEM INTERACTIVE ENGINE</div>
+                  <div className="text-[11px] text-muted-foreground uppercase">DISPUTE RECORD — EVIDENCE STORED LOCALLY (STRIPE SUBMISSION GATED OFF)</div>
                   <h3 className="text-lg font-semibold tabular-nums mt-1 text-foreground">{selectedDispute.id} - EVIDENCE PACK</h3>
                 </div>
-                <span className="text-[10px] bg-destructive/10 border border-destructive/20 text-destructive px-2.5 py-1 font-semibold animate-pulse uppercase">
-                  REBUTTAL_WINDOW_OPEN
+                <span className="text-[10px] bg-destructive/10 border border-destructive/20 text-destructive px-2.5 py-1 font-semibold uppercase">
+                  STATUS: {selectedDispute.status.replace(/_/g, ' ')}
                 </span>
               </div>
 
@@ -761,7 +811,22 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               ))}
             </div>
             <div className="p-4 bg-muted/40 border-t border-border flex justify-end">
-              <button onClick={() => window.print()} className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer">Print</button>
+              <button
+                onClick={async () => {
+                  // Print the record as a standalone receipt document on
+                  // this device's printer — not the admin screen behind
+                  // the modal.
+                  const rows = Object.entries(detailModal.body).map(([k, v]) =>
+                    `<div style="display:flex;justify-content:space-between;gap:16px;font-size:13px;padding:3px 0;border-bottom:1px solid #f3f4f6;"><span style="color:#666;">${esc(k)}</span><span style="font-weight:500;text-align:right;">${esc(String(v))}</span></div>`).join('');
+                  const ok = await openPrintDocument({
+                    docType: 'receipt',
+                    title: detailModal.title,
+                    bodyHtml: `<h1 style="font-size:16px;margin:0 0 10px;">${esc(detailModal.title)}</h1>${rows}`,
+                  });
+                  if (!ok) alert('Pop-ups are blocked — allow pop-ups for this site to print.');
+                }}
+                className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer"
+              >Print</button>
             </div>
           </div>
         </div>
@@ -810,10 +875,27 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               <div>
                 <label className="block text-[11px] text-muted-foreground mb-1 uppercase">REVERSAL REFUND PAYOUT TYPE //*</label>
                 <div className="grid grid-cols-2 gap-2 text-[11px] font-semibold">
-                  <button className="border border-border bg-primary text-primary-foreground p-2 text-center cursor-pointer" type="button">CREDIT BACK TO CARD</button>
-                  <button className="border border-border bg-card text-foreground p-2 text-center hover:bg-muted/40 cursor-pointer" type="button">CONVERT TO STORE CREDIT</button>
+                  {([['original_payment', 'CREDIT BACK TO CARD'], ['store_credit', 'CONVERT TO STORE CREDIT']] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      onClick={() => setFormPayout(value)}
+                      className={`border border-border p-2 text-center cursor-pointer ${formPayout === value ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground hover:bg-muted/40'}`}
+                      type="button"
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
+                {formPayout === 'original_payment' && (
+                  <p className="mt-1 text-[11px] text-muted-foreground">Stripe is disabled, so this records a manual ledger refund (no processor chargeback is sent).</p>
+                )}
               </div>
+              {formPayout === 'store_credit' && (
+                <div>
+                  <label className="block text-[11px] text-muted-foreground mb-1 uppercase">CUSTOMER ID (UUID) FOR THE STORE CREDIT</label>
+                  <input value={formCustomerId} onChange={(e) => setFormCustomerId(e.target.value)} className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" placeholder="Optional — leave blank for an unassigned credit" />
+                </div>
+              )}
             </div>
             <div className="p-4 bg-muted/40 border-t border-border flex items-center justify-between">
               <button 

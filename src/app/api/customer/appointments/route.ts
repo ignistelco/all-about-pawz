@@ -15,6 +15,14 @@ import {
 } from "@/lib/booking/status"
 import { centsToDollars } from "@/lib/booking/pricing"
 import { checkSlotAvailable } from "@/lib/booking/availability"
+import { getBookingDepositRule, depositCentsForRule, type BookingDepositRule } from "@/lib/crm/booking-fees"
+import { reconcilePastDueBookingDeposits } from "@/lib/booking/deposit-reconcile"
+import { TENANT_ID } from "@/lib/crm/enterprise"
+
+const NO_DEPOSIT_RULE: BookingDepositRule = { required: false, flatAmount: 0, percent: 0 }
+async function tenantDepositRule(): Promise<BookingDepositRule> {
+  return getBookingDepositRule(TENANT_ID()).catch(() => NO_DEPOSIT_RULE)
+}
 
 // ============================================================================
 // /api/customer/appointments — the customer's own appointment registry.
@@ -30,7 +38,6 @@ import { checkSlotAvailable } from "@/lib/booking/availability"
 // ============================================================================
 
 const salonNotifyTo = "notifications@confirmation.aapawz.com"
-const DEPOSIT_CENTS = 2500
 
 let _stripe: Stripe | null = null
 function getStripe(): Stripe | null {
@@ -61,7 +68,7 @@ function parseItems(json: any): any[] {
   try { const v = JSON.parse(json); return Array.isArray(v) ? v : [] } catch { return [] }
 }
 
-function publicBooking(b: any, dog: any) {
+function publicBooking(b: any, dog: any, rule: BookingDepositRule = NO_DEPOSIT_RULE) {
   const signal = bookingSignal(b)
   const totalC = totalCentsOf(b)
   const paidC = Number(b.paidCents || 0)
@@ -87,7 +94,9 @@ function publicBooking(b: any, dog: any) {
     paid: paidC > 0 ? centsToDollars(paidC) : null,
     balanceDue: totalC > 0 ? centsToDollars(Math.max(0, totalC - paidC)) : null,
     amountDueCents: amountDueCents(b),
-    depositCents: totalC > 0 ? Math.min(DEPOSIT_CENTS, totalC) : DEPOSIT_CENTS,
+    // The deposit shown is the TENANT'S booking rule for this total —
+    // never a global constant. No rule → 0 (no deposit is charged).
+    depositCents: depositCentsForRule(rule, totalC),
     notes: b.notes || "",
     questionnaireComplete: !!b.questionnaireJson,
     createdAt: b.createdAt,
@@ -95,14 +104,16 @@ function publicBooking(b: any, dog: any) {
 }
 
 // The payments a booking still needs from the customer right now.
-function payableCents(b: any): number {
+function payableCents(b: any, rule: BookingDepositRule = NO_DEPOSIT_RULE): number {
   const signal = bookingSignal(b)
   const total = totalCentsOf(b)
   const paid = Number(b.paidCents || 0)
   if (total <= 0) return 0
   if (signal === "pending") {
-    // Unpaid: honor the pay mode they chose (deposit bookings pay $25 now).
-    return b.payMode === "FULL" ? total : Math.min(DEPOSIT_CENTS, total)
+    // Unpaid: honor the pay mode they chose — deposit bookings pay the
+    // tenant's rule deposit now (0 when the tenant charges no deposit:
+    // nothing is due online, the balance settles at the salon).
+    return b.payMode === "FULL" ? total : depositCentsForRule(rule, total)
   }
   if (signal === "booked") return Math.max(0, total - paid)
   return 0
@@ -126,6 +137,10 @@ export async function GET() {
     // Real signals stay honest — sweep stale unpaid checkouts on read.
     await abandonStaleBookings().catch(() => {})
 
+    // Past-due held deposits resolve on read too (applied / fee /
+    // customer credit — never limbo). Best-effort, never blocks the list.
+    await reconcilePastDueBookingDeposits(TENANT_ID()).catch(() => {})
+
     const [bookings, dogs, customers] = await Promise.all([
       repo.list("bookings").catch(() => []),
       repo.list("dogs").catch(() => []),
@@ -143,7 +158,8 @@ export async function GET() {
 
     const today = new Date().toISOString().slice(0, 10)
     const now = Date.now()
-    const enriched = mine.map((b) => publicBooking(b, (dogs as any[]).find((d) => d.id === b.dogId)))
+    const depositRule = await tenantDepositRule()
+    const enriched = mine.map((b) => publicBooking(b, (dogs as any[]).find((d) => d.id === b.dogId), depositRule))
 
     const upcoming = enriched
       .filter((b) => b.date >= today && !["cancelled", "abandoned"].includes(b.signal))
@@ -203,6 +219,7 @@ export async function POST(req: NextRequest) {
     if (String(booking.email || "").toLowerCase() !== email) {
       return NextResponse.json({ error: "not_found" }, { status: 404 })
     }
+    const depositRule = await tenantDepositRule()
 
     // ---- RESCHEDULE ----
     if (action === "reschedule") {
@@ -244,7 +261,7 @@ export async function POST(req: NextRequest) {
         relatedBookingId: booking.id,
       }).catch(() => {})
 
-      return NextResponse.json({ ok: true, booking: publicBooking(updated, null) })
+      return NextResponse.json({ ok: true, booking: publicBooking(updated, null, depositRule) })
     }
 
     // ---- CANCEL ----
@@ -286,7 +303,7 @@ export async function POST(req: NextRequest) {
         relatedBookingId: booking.id,
       }).catch(() => {})
 
-      return NextResponse.json({ ok: true, booking: publicBooking(updated, null) })
+      return NextResponse.json({ ok: true, booking: publicBooking(updated, null, depositRule) })
     }
 
     // ---- PAY (deposit / balance / full) ----
@@ -295,7 +312,7 @@ export async function POST(req: NextRequest) {
       if (!["pending", "booked"].includes(signal)) {
         return NextResponse.json({ error: "Nothing is owed on this appointment." }, { status: 409 })
       }
-      const amount = payableCents(booking)
+      const amount = payableCents(booking, depositRule)
       if (amount <= 0) {
         return NextResponse.json({ error: "Nothing is owed on this appointment." }, { status: 409 })
       }
@@ -389,7 +406,7 @@ export async function POST(req: NextRequest) {
         },
       }).catch(() => {})
 
-      return NextResponse.json({ ok: true, booking: publicBooking(updated, null) })
+      return NextResponse.json({ ok: true, booking: publicBooking(updated, null, depositRule) })
     }
 
     return NextResponse.json({ error: "Unknown action" }, { status: 400 })

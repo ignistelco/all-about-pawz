@@ -1,4 +1,6 @@
 import { repo } from "@/lib/repo"
+import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { getServicesRatePct } from "@/lib/tax/headline-rate"
 
 // ---------------------------------------------------------------------------
 // Booking pricing — the SERVER is the only pricing authority.
@@ -56,22 +58,23 @@ export function weightRangeLabel(tier: SizeTier): string {
   }
 }
 
-// Memphis combined rate (owner directive): 7.60% state + 2.65% local = 9.25%.
-// The DB settings row (payment_tax_rate_percent) overrides this; the fallback
-// only stands if the settings read ever fails.
-const FALLBACK_TAX_PERCENT = 9.25
-
-// The salon's configured tax rate (Settings → Business Profile). Live read,
-// cached briefly so a settings change takes effect on the next booking.
+// The salon's tax rate comes from the SAME source the register prices
+// from: the tenant's acct_tax_rules (Settings → Business Profile edits
+// the headline rate there; jurisdiction detail lives in Settings →
+// Taxes). Bookings are services, so this is the services rate — the
+// sum of the tenant's active auto-calc rules that are not goods-only,
+// exactly the split getPosTaxRates applies at the register. A tenant
+// with no tax rules charges no tax (0) — there is no hardcoded rate.
 let taxCache: { value: number; at: number } | null = null
 export async function getTaxRatePercent(): Promise<number> {
   if (taxCache && Date.now() - taxCache.at < 60_000) return taxCache.value
-  let pct = FALLBACK_TAX_PERCENT
+  let pct = 0
   try {
-    const s = await repo.getSettings()
-    const raw = parseFloat(String(s.payment_tax_rate_percent || ""))
-    if (Number.isFinite(raw) && raw >= 0 && raw < 50) pct = raw
-  } catch { /* settings read is best-effort; fallback stands */ }
+    const servicesRate = await withPg((client) => getServicesRatePct(client, TENANT_ID()))
+    if (servicesRate !== null && Number.isFinite(servicesRate) && servicesRate >= 0 && servicesRate < 50) {
+      pct = servicesRate
+    }
+  } catch { /* tax-rules read is best-effort; no rules → no tax */ }
   taxCache = { value: pct, at: Date.now() }
   return pct
 }

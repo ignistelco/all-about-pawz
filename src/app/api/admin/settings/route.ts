@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, SystemSettings } from "@/lib/settings-types";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { getCurrentUser } from "@/lib/auth/server";
 import { platformAudit } from "@/lib/crm/enterprise";
+import { getHeadlineRatePct, setHeadlineRatePct } from "@/lib/tax/headline-rate";
 
 async function getPgClient() {
   const connectionString = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
@@ -64,6 +65,17 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // The Business Profile tax rate is a VIEW of this tenant's real tax
+    // configuration — acct_tax_rules, the rules the register prices
+    // from — never a stored cms value. Override the merged settings
+    // with the tenant's live headline rate (null when the tenant has
+    // no tax rules, so the profile honestly shows no rate).
+    try {
+      settings.payment_tax_rate_percent = await getHeadlineRatePct(pgClient, resolveTenantId(req));
+    } catch (e: any) {
+      console.error("[GET /api/admin/settings] headline tax rate read failed:", e.message);
+    }
+
     await pgClient.end();
     return NextResponse.json(settings);
   } catch (err: any) {
@@ -101,8 +113,20 @@ export async function POST(req: NextRequest) {
     const labelFor = (key: string) =>
       key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
 
+    // payment_tax_rate_percent is NOT a cms setting — it is this
+    // tenant's headline sales-tax rate, and acct_tax_rules is the
+    // single source the register prices from. Saving the profile rate
+    // rebalances THIS tenant's tax rules to the new total; the key is
+    // never written to cms_global_content, so no orphan copy can drift
+    // away from the rules the register actually uses.
+    const { payment_tax_rate_percent: profileTaxRate, ...restBody } = body ?? {};
+    if (profileTaxRate !== undefined && profileTaxRate !== null && profileTaxRate !== "") {
+      await setHeadlineRatePct(pgClient, resolveTenantId(req), Number(profileTaxRate) || 0);
+      updatedKeys.push("payment_tax_rate_percent");
+    }
+
     // Dynamic upsert for each provided field in the body
-    for (const [key, val] of Object.entries(body)) {
+    for (const [key, val] of Object.entries(restBody)) {
       if (val === undefined) continue;
 
       const serializedVal = typeof val === "object" ? JSON.stringify(val) : String(val);

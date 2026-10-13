@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
+import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
 
 export const dynamic = "force-dynamic"
 
@@ -50,6 +52,8 @@ export async function POST(req: NextRequest) {
   const description = String(b.description || "").trim() || null
   const suspend = b.suspend === true
   if (!sellerId) return NextResponse.json({ error: "seller_id required" }, { status: 400 })
+  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const ipAddress = requestIp(req)
 
   const out = await withPg(async (c) => {
     const { rows } = await c.query(
@@ -59,6 +63,11 @@ export async function POST(req: NextRequest) {
        RETURNING id::text AS id, violation_type, severity, status`,
       [tenant, sellerId, violationType, severity, description],
     )
+    await writeSellerAudit(c, {
+      tenantId: tenant, sellerId, actorId, ipAddress,
+      action: "violation.flagged", entityType: "seller_violation", entityId: rows[0]?.id,
+      afterState: { violation_type: violationType, severity, status: "open" },
+    })
     let seller: any = null
     if (suspend) {
       const r = await c.query(
@@ -69,6 +78,13 @@ export async function POST(req: NextRequest) {
         [tenant, sellerId],
       )
       seller = r.rows[0] || null
+      if (seller) {
+        await writeSellerAudit(c, {
+          tenantId: tenant, sellerId, actorId, ipAddress,
+          action: "seller.suspend", entityType: "seller", entityId: sellerId,
+          afterState: { status: "suspended", via: "violation_flag" },
+        })
+      }
     }
     return { ok: true, violation: rows[0], seller }
   })

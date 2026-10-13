@@ -1,0 +1,35 @@
+-- ============================================================================
+-- 20261026_drop_legacy_invoices.sql
+--
+-- DROP of the duplicate invoice store (Sunny's ruling, 2026-10-13 ~16:12
+-- CDT: "just deprecate, drop the table from Supabase. No need in trying
+-- to archive it and hold on to it. We need all the space.")
+--
+-- Preconditions, all proven live immediately before this ran:
+--   1. Migration 20261025 moved all 9 rows + 2 line items into
+--      public.acct_ar_invoices — count 9, Σtotal 875.00 ties exactly;
+--      aging over the enterprise table reproduces the ledger to the
+--      cent (9 past due / $875.00; buckets 95 / 120 / 0 / 660);
+--      test@test.com = 4 open invoices / $300.00; per-customer balances
+--      unchanged (Alice $360, TestUser $300, Greggory $95, Pipeline $120).
+--   2. Every code reader/writer repointed (commits 2243299..851795b);
+--      grep over src = ZERO live references to public.invoices /
+--      public.invoice_items as tables.
+--   3. commerce_deposits.applied_invoice_id probe proved the FK now
+--      accepts a migrated invoice id (DEP-MURHP4GI -> INV-MURHP18Y) and
+--      was reverted to its exact prior state.
+--   4. Straggler check: public.invoices still held exactly the same 9
+--      rows (no crew minted new ones after the move).
+--
+-- CASCADE scope (verified pre-drop): the only dependents are the
+-- table's own indexes/RLS policies, the ar_aging view's rewrite rule
+-- (the view was already recreated on acct_ar_invoices in 20261025),
+-- and three FK constraints ON OTHER TABLES pointing at invoices(id) —
+-- estimates.converted_invoice_id, checkouts.invoice_id,
+-- sales_orders.converted_invoice_id — all with ZERO rows referencing
+-- the 9 invoices. CASCADE removes those three constraints; the columns
+-- themselves stay. public.invoice_items is NOT dropped (not part of
+-- the ruling; its 2 rows' content now lives in acct_ar_invoice_lines).
+-- ============================================================================
+
+DROP TABLE public.invoices CASCADE;

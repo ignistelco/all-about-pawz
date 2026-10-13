@@ -21,12 +21,19 @@ interface SystemHealth {
   icon: React.ElementType;
 }
 
+interface QuickLinkRow { id: string; label: string; url: string; opens_new_tab: boolean }
+
 export const SettingsOverviewDashboardScreen: React.FC<ScreenProps> = ({
   onNavigateScreen,
 }) => {
   const [settings, setSettings] = useState<Record<string, any> | null>(null);
   const [userCount, setUserCount] = useState<number>(0);
   const [roleCount, setRoleCount] = useState<number>(0);
+  const [stripeConnected, setStripeConnected] = useState<boolean | null>(null);
+  const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
+  const [quickLinks, setQuickLinks] = useState<QuickLinkRow[]>([]);
+  const [quickLinksLoaded, setQuickLinksLoaded] = useState(false);
 
   // Fetch live settings + user counts
   useEffect(() => {
@@ -50,24 +57,62 @@ export const SettingsOverviewDashboardScreen: React.FC<ScreenProps> = ({
     fetchData();
   }, []);
 
+  // Health inputs from the live surfaces: Stripe Connect status, the
+  // email settings route (is a Resend key configured?), and the backups
+  // route (last completed run). Nothing here is asserted without a
+  // source: SMS has no provider configured platform-wide, so it never
+  // reports "operational".
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch('/api/admin/stripe-connections/status');
+        if (r.ok) { const j = await r.json(); setStripeConnected(j.connected === true); }
+      } catch { /* stays unknown → degraded */ }
+      try {
+        const r = await fetch('/api/admin/settings/email');
+        if (r.ok) { const j = await r.json(); setEmailConfigured(j.configured === true); }
+      } catch { /* stays unknown → degraded */ }
+      try {
+        const r = await fetch('/api/admin/settings/backups');
+        if (r.ok) {
+          const j = await r.json();
+          setLastBackupAt(j.lastBackup?.completedAt || j.lastBackup?.createdAt || null);
+        }
+      } catch { /* no backup evidence → degraded */ }
+    })();
+  }, []);
+
+  // Quick Links render the tenant's stored platform_quick_links — the
+  // same rows the command palette's View Quick Links returns. Managed
+  // via the palette's Add/Edit/Retire Quick Link actions.
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch('/api/admin/settings/quick-links');
+        if (r.ok) { const j = await r.json(); setQuickLinks(j.links || []); }
+      } catch { /* card falls back to its honest empty state */ }
+      setQuickLinksLoaded(true);
+    })();
+  }, []);
+
   const systemHealth: SystemHealth[] = [
     { service: 'supabase', label: 'Supabase Database', status: settings ? 'operational' : 'down', icon: Database },
-    { service: 'auth', label: 'Login & Authentication', status: 'operational', icon: ShieldCheck },
-    { service: 'website', label: 'Public Website', status: 'operational', icon: Globe },
-    { service: 'portal', label: 'Customer Portal', status: settings?.portal_theme ? 'operational' : 'degraded', icon: Users },
-    { service: 'stripe', label: 'Stripe Payments', status: settings?.stripe_connection_status === 'CONNECTED' ? 'operational' : 'degraded', icon: CreditCard },
-    { service: 'email', label: 'Email Service (Resend)', status: 'operational', icon: Mail },
-    { service: 'sms', label: 'SMS Service', status: 'operational', icon: MessageSquare },
-    { service: 'backups', label: 'Database Backups', status: 'operational', icon: HardDrive },
+    { service: 'auth', label: 'Login & Authentication', status: settings ? 'operational' : 'down', icon: ShieldCheck },
+    { service: 'website', label: 'Public Website', status: settings ? 'operational' : 'down', icon: Globe },
+    { service: 'portal', label: 'Customer Portal', status: settings ? 'operational' : 'degraded', icon: Users },
+    { service: 'stripe', label: 'Stripe Payments', status: stripeConnected ? 'operational' : 'degraded', icon: CreditCard },
+    { service: 'email', label: 'Email Service (Resend)', status: emailConfigured ? 'operational' : 'degraded', icon: Mail },
+    { service: 'sms', label: 'SMS Service (not configured)', status: 'degraded', icon: MessageSquare },
+    { service: 'backups', label: 'Database Backups', status: lastBackupAt ? 'operational' : 'degraded', icon: HardDrive },
   ];
 
-  const quickLinks = [
-    { label: 'View Public Website', url: settings?.org_website || '#', icon: Globe },
-    { label: 'Customer Portal Login', url: settings?.portal_custom_domain || '#', icon: Users },
-    { label: 'Stripe Dashboard', url: 'https://dashboard.stripe.com', icon: CreditCard },
-    { label: 'Help Center', url: '#', icon: ShieldCheck },
-    { label: 'Video Tutorials', url: '#', icon: Activity },
-  ];
+  const downCount = systemHealth.filter((h) => h.status === 'down').length;
+  const degradedCount = systemHealth.filter((h) => h.status === 'degraded').length;
+  const healthBadge = !settings || downCount > 0
+    ? { text: 'Issues Detected', cls: 'text-destructive', dot: 'bg-destructive' }
+    : degradedCount > 0
+      ? { text: `${degradedCount} Need Attention`, cls: 'text-warning', dot: 'bg-warning' }
+      : { text: 'All Operational', cls: 'text-success', dot: 'bg-success' };
 
   const moduleCards = [
     { id: 'org-multiloc', title: 'Locations & Branches', desc: 'Manage physical salon facilities and mobile vans.', action: 'Manage Locations', icon: Building2 },
@@ -94,9 +139,9 @@ export const SettingsOverviewDashboardScreen: React.FC<ScreenProps> = ({
         <div className="bg-card border border-border rounded-xl shadow-card p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-[15px] font-semibold text-foreground">System Health Status</h2>
-            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-success">
-              <span className="size-2 rounded-full bg-success animate-pulse" />
-              All Operational
+            <span className={cn('inline-flex items-center gap-1.5 text-[12px] font-medium', healthBadge.cls)}>
+              <span className={cn('size-2 rounded-full animate-pulse', healthBadge.dot)} />
+              {healthBadge.text}
             </span>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -125,7 +170,7 @@ export const SettingsOverviewDashboardScreen: React.FC<ScreenProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between py-2 border-b border-border">
                 <span className="text-[13px] text-muted-foreground">Business Name</span>
-                <span className="text-[13px] font-medium text-foreground">{settings?.org_business_name || 'All About Pawz'}</span>
+                <span className="text-[13px] font-medium text-foreground">{settings?.org_business_name || '—'}</span>
               </div>
               <div className="flex items-center justify-between py-2 border-b border-border">
                 <span className="text-[13px] text-muted-foreground">Total Users</span>
@@ -137,15 +182,17 @@ export const SettingsOverviewDashboardScreen: React.FC<ScreenProps> = ({
               </div>
               <div className="flex items-center justify-between py-2 border-b border-border">
                 <span className="text-[13px] text-muted-foreground">Stripe Status</span>
-                <span className="text-[13px] font-medium text-success">{settings?.stripe_connection_status || 'Connected'}</span>
+                <span className={cn('text-[13px] font-medium', stripeConnected ? 'text-success' : 'text-foreground')}>
+                  {stripeConnected === null ? 'Checking…' : stripeConnected ? 'Connected' : 'Not connected'}
+                </span>
               </div>
               <div className="flex items-center justify-between py-2 border-b border-border">
                 <span className="text-[13px] text-muted-foreground">Tax Rate</span>
-                <span className="text-[13px] font-medium text-foreground tabular-nums">{settings?.payment_tax_rate_percent || 8.25}%</span>
+                <span className="text-[13px] font-medium text-foreground tabular-nums">{settings?.payment_tax_rate_percent ? `${settings.payment_tax_rate_percent}%` : '—'}</span>
               </div>
               <div className="flex items-center justify-between py-2">
                 <span className="text-[13px] text-muted-foreground">Commission Default</span>
-                <span className="text-[13px] font-medium text-foreground tabular-nums">{settings?.payment_commission_default_rate || 45}%</span>
+                <span className="text-[13px] font-medium text-foreground tabular-nums">{settings?.payment_commission_default_rate ? `${settings.payment_commission_default_rate}%` : '—'}</span>
               </div>
             </div>
           </div>
@@ -154,24 +201,28 @@ export const SettingsOverviewDashboardScreen: React.FC<ScreenProps> = ({
           <div className="bg-card border border-border rounded-xl shadow-card p-5">
             <h2 className="text-[15px] font-semibold text-foreground mb-4">Quick Links</h2>
             <div className="space-y-2">
-              {quickLinks.map((link) => {
-                const Icon = link.icon;
-                return (
+              {quickLinks.length === 0 ? (
+                <p className="text-[13px] text-muted-foreground leading-relaxed">
+                  {quickLinksLoaded
+                    ? 'No quick links configured yet. Add them from the command palette — search “Add Quick Link”.'
+                    : 'Loading quick links…'}
+                </p>
+              ) : (
+                quickLinks.map((link) => (
                   <a
-                    key={link.label}
+                    key={link.id}
                     href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    {...(link.opens_new_tab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
                     className="flex items-center justify-between p-2.5 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground transition-colors cursor-pointer"
                   >
                     <span className="flex items-center gap-2 text-[13px] font-medium text-foreground">
-                      <Icon className="size-4 text-muted-foreground" />
+                      <ExternalLink className="size-4 text-muted-foreground" />
                       {link.label}
                     </span>
                     <ExternalLink className="size-3.5 text-muted-foreground" />
                   </a>
-                );
-              })}
+                ))
+              )}
             </div>
           </div>
         </div>

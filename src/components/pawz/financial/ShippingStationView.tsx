@@ -47,13 +47,16 @@ export const ShippingStationView: React.FC<ShippingStationViewProps> = ({ onNavi
       .then((r) => (r.ok ? r.json() : { data: [] }))
       .then((j) => {
         const rows = (j.data || j.orders || []) as any[];
-        // Ready-to-ship: paid/confirmed but not yet shipped
+        // Ready-to-ship: paid/confirmed but not yet shipped. ONLY these
+        // belong on a dispatch station — the old fallback listed the
+        // first 20 orders of ANY status (drafts, already-shipped) as
+        // dispatch candidates when nothing was ready, which mislabels
+        // orders the buy path then has to refuse.
         const ready = rows.filter((r) =>
           ['paid', 'confirmed', 'ready_to_ship', 'processing'].includes(String(r.fulfillment_status || r.status || '').toLowerCase())
         );
-        setOrders(ready.length ? ready : rows.slice(0, 20));
+        setOrders(ready);
         if (ready.length) setSelectedOrderId(ready[0].id);
-        else if (rows.length) setSelectedOrderId(rows[0].id);
       })
       .catch(() => setOrders([]))
       .finally(() => setOrdersLoading(false));

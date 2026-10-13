@@ -34,15 +34,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Load the invoice with customer email
+    // Load the invoice (single invoice record: acct_ar_invoices) with
+    // customer email. Balance is derived from the disjoint counters.
+    if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(invoiceId)) {
+      return NextResponse.json({ ok: false, error: "Invoice not found" }, { status: 404 });
+    }
     const invRows = await pgQuery<{
       id: string; number: string; total: string; subtotal: string; balanceDue: string;
       depositPaid: string; dueDate: string | null; notes: string | null; sentAt: string | null;
       customerId: string | null;
     }>(
-      `SELECT id, number, total::text, subtotal::text, "balanceDue"::text, "depositPaid"::text,
-              "dueDate"::text, notes, "sentAt"::text, "customerId"::text
-       FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+      `SELECT id::text AS id, invoice_number AS number, total::text, subtotal::text,
+              (total - amount_paid - amount_credited - deposit_paid)::text AS "balanceDue",
+              deposit_paid::text AS "depositPaid",
+              due_date::text AS "dueDate", notes, sent_at::text AS "sentAt",
+              source_customer_id AS "customerId"
+       FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
       [invoiceId, tenant]
     );
     if (invRows.length === 0) {
@@ -52,9 +59,9 @@ export async function POST(req: NextRequest) {
 
     // Load line items
     const itemRows = await pgQuery<{ description: string; quantity: number; unitPrice: string; totalPrice: string }>(
-      `SELECT description, quantity, "unitPrice"::text, "totalPrice"::text
-       FROM public.invoice_items WHERE "invoiceId" = $1 AND tenant_id = $2 ORDER BY "createdAt"`,
-      [invoiceId, tenant]
+      `SELECT description, quantity, unit_price::text AS "unitPrice", line_subtotal::text AS "totalPrice"
+       FROM public.acct_ar_invoice_lines WHERE invoice_id = $1::uuid ORDER BY line_no`,
+      [invoiceId]
     );
 
     // Load customer email + name
@@ -71,6 +78,20 @@ export async function POST(req: NextRequest) {
         const fn = cRows[0].first_name || "";
         if (fn) customerName = fn;
         customerIdForNotif = inv.customerId;
+      }
+      // source_customer_id is a mixed id space — booking-created
+      // invoices carry salon `customers` ids, not CRM ids. Fall back to
+      // the salon record so those invoices can be sent too.
+      if (!customerEmail) {
+        const sRows = await pgQuery<{ email: string | null; first_name: string | null }>(
+          `SELECT email, "firstName" AS first_name FROM public.customers WHERE id = $1`,
+          [inv.customerId]
+        ).catch(() => [] as { email: string | null; first_name: string | null }[]);
+        if (sRows.length > 0 && sRows[0].email) {
+          customerEmail = sRows[0].email;
+          if (sRows[0].first_name) customerName = sRows[0].first_name;
+          customerIdForNotif = undefined;
+        }
       }
     }
     if (!customerEmail) {
@@ -117,8 +138,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: result.error || "Send failed" }, { status: 502 });
     }
 
-    // Mark sentAt
-    await pgQuery(`UPDATE public.invoices SET "sentAt" = now(), "updatedAt" = now() WHERE id = $1`, [invoiceId]);
+    // Mark sent_at; reminders also advance the reminder bookkeeping the
+    // enterprise table carries (reminder_count / last_reminder_at).
+    await pgQuery(
+      `UPDATE public.acct_ar_invoices
+          SET sent_at = now(), updated_at = now(),
+              reminder_count = CASE WHEN $2 THEN COALESCE(reminder_count, 0) + 1 ELSE reminder_count END,
+              last_reminder_at = CASE WHEN $2 THEN now() ELSE last_reminder_at END
+        WHERE id = $1::uuid`,
+      [invoiceId, isReminder]
+    );
 
     return NextResponse.json({ ok: true, invoiceId, messageId: result.messageId });
   } catch (e: any) {

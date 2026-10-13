@@ -2,7 +2,7 @@
 
 import React, { useState, useRef } from 'react';
 import { AppointmentItem, AppointmentStatus } from '@/lib/types';
-import { RICH_APPOINTMENTS_DATA } from '@/lib/appointments-rich-data';
+import { useAppStore } from '@/lib/store';
 // Admin quick-action hooks — real API mutations (no toasts pretending to work)
 import {
   useCheckInAppointment,
@@ -17,7 +17,12 @@ import {
   useDuplicateAppointment,
   useAddToWaitlist,
   useFollowUpAppointment,
+  useCreateInvoiceAction,
+  useAddInventory,
+  useSendMagicLink,
 } from '@/hooks/admin/useActions';
+import { fetchEnrichedAppointments } from '@/lib/appointments-map';
+import { NeedsAttentionPanel } from './NeedsAttentionPanel';
 import { FullCalendarView } from './FullCalendarView';
 import { KanbanView } from './KanbanView';
 import { HourlyTimelineView } from './HourlyTimelineView';
@@ -32,6 +37,8 @@ import {
   FilterSelect,
   ViewSwitcher,
 } from './_shared/PageHeader';
+import { TablePagination, useTablePagination } from './_shared/TablePagination';
+import { sortByDateTime, type SortDirection } from './_shared/sortByDateTime';
 import { cn } from '@/lib/utils';
 import { 
   Calendar as CalendarIcon, 
@@ -44,9 +51,6 @@ import {
   Columns,
   Clock,
   Download, 
-  ChevronDown, 
-  ChevronLeft, 
-  ChevronRight, 
   MoreHorizontal,
   Info,
   CheckCircle2,
@@ -96,18 +100,21 @@ function OutcomeCell({
   const [showLostReason, setShowLostReason] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  // Load lost reasons when outcome is 'lost'
+  // Load lost reasons when outcome is 'lost' OR when the picker opens the
+  // lost-reason step (first-time Lost picks need the list before the
+  // outcome value changes — keying only on bookingOutcome left the picker
+  // stuck on "Loading reasons…").
   React.useEffect(() => {
-    if (appt.bookingOutcome === 'lost' && lostReasons.length === 0) {
+    if ((appt.bookingOutcome === 'lost' || showLostReason) && lostReasons.length === 0) {
       fetch('/api/admin/crm/lost-reasons')
         .then((r) => r.json())
         .then((d) => {
-          const rows = d?.data || [];
+          const rows = d?.data || d?.lost_reasons || [];
           setLostReasons(rows.map((x: any) => ({ id: x.id, name: x.name })));
         })
         .catch(() => {});
     }
-  }, [appt.bookingOutcome]);
+  }, [appt.bookingOutcome, showLostReason]);
 
   // Close on outside click
   React.useEffect(() => {
@@ -187,55 +194,150 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
 }) => {
   const nextIdRef = useRef(1000);
 
-  // State for appointments
-  const [appointmentsList, setAppointmentsList] = useState<AppointmentItem[]>(
-    initialPropAppointments && initialPropAppointments.length > 0 
-      ? initialPropAppointments 
-      : RICH_APPOINTMENTS_DATA
-  );
+  // State for appointments — REAL data only. The list loads from the
+  // enriched admin API; an empty result is an honest empty list (the old
+  // RICH_APPOINTMENTS_DATA fake dataset fallback is gone).
+  // Always start empty and fill from the API — the prop list comes from
+  // the zustand store, which is still seeded with the legacy demo dataset;
+  // painting it would flash fabricated appointments before the fetch lands.
+  void initialPropAppointments;
+  const [appointmentsList, setAppointmentsList] = useState<AppointmentItem[]>([]);
+  const setActiveModal = useAppStore((s) => s.setActiveModal);
+
+  const loadAppointments = React.useCallback(async () => {
+    try {
+      // Shared mapping (lib/appointments-map) — the admin Calendar page
+      // renders the exact same transformation of the exact same API rows.
+      const mapped = await fetchEnrichedAppointments();
+      setAppointmentsList(mapped as AppointmentItem[]);
+    } catch (err) {
+      console.log('Failed to load appointments:', err);
+    }
+  }, []);
 
   React.useEffect(() => {
-    let isMounted = true;
-    // Use the new admin API (snake_case) and map to UI shape (camelCase)
-    fetch('/api/admin/crm/appointments?limit=200')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!isMounted) return;
-        const raw = data?.data || data?.appointments || [];
-        if (!Array.isArray(raw) || raw.length === 0) return;
-        // Map snake_case API fields to camelCase UI fields
-        const mapped = raw.map((a: any) => ({
-          id: a.id,
-          date: a.start_at ? new Date(a.start_at).toLocaleDateString() : (a.date || ''),
-          time: a.start_at ? new Date(a.start_at).toLocaleTimeString() : (a.time || ''),
-          startAt: a.start_at || a.startAt,
-          customerName: a.customer_name || a.customerName || '',
-          customerId: a.customer_id || a.customerId,
-          petName: a.pet_name || a.petName || '',
-          breed: a.breed || '',
-          petEmoji: '',
-          service: a.service_name || a.service || '',
-          serviceName: a.service_name || a.service || '',
-          groomer: a.staff_name || a.groomer || '',
-          staffName: a.staff_name || a.groomer || '',
-          assignedGroomerId: a.assigned_groomer_id || null,
-          status: a.status
-            ? a.status.charAt(0).toUpperCase() + a.status.slice(1)
-            : 'Scheduled',
-          bookingOutcome: a.booking_outcome || a.bookingOutcome || null,
-          lostReasonId: a.lost_reason_id || a.lostReasonId || null,
-          notes: a.notes || '',
-        }));
-        setAppointmentsList(mapped);
-      })
-      .catch((err) => {
-        console.log('Failed to load appointments:', err);
-      });
+    loadAppointments();
+  }, [loadAppointments]);
 
-    return () => {
-      isMounted = false;
-    };
+  // ── Waitlist tab (B.1.4.1.7) — REAL crm_waitlist rows ────────────────
+  // The tab used to filter appointmentsList for a 'Waitlisted' UI status
+  // that no real appointment can ever carry, so it was empty forever.
+  // It now reads the actual queue (GET /api/admin/crm/waitlist) and its
+  // row actions hit the waitlist API: convert books a real appointment,
+  // remove flips the row to 'cancelled', contact uses the real phone /
+  // customer record on the row.
+  interface WaitlistRow {
+    id: string;
+    customer_id: string;
+    customer_name: string | null;
+    customer_email: string | null;
+    customer_phone: string | null;
+    pet_name: string | null;
+    pet_breed: string | null;
+    service_name: string | null;
+    location_name: string | null;
+    groomer_name: string | null;
+    priority: number;
+    status: string;
+    notes: string | null;
+    requested_start_at: string | null;
+    created_at: string;
+  }
+  const [waitlistRows, setWaitlistRows] = useState<WaitlistRow[]>( []);
+  const loadWaitlist = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/crm/waitlist');
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      const rows = data?.waitlist || data?.data || [];
+      if (Array.isArray(rows)) setWaitlistRows(rows as WaitlistRow[]);
+    } catch (err) {
+      console.log('Failed to load waitlist:', err);
+    }
   }, []);
+  React.useEffect(() => { loadWaitlist(); }, [loadWaitlist]);
+
+  const removeFromWaitlist = async (row: WaitlistRow) => {
+    try {
+      const res = await fetch(`/api/admin/crm/waitlist/${row.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'cancelled' }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d?.error) { showToast(d?.error || 'Could not remove that waitlist entry — nothing changed.'); return; }
+      setWaitlistRows((prev) => prev.filter((r) => r.id !== row.id));
+      showToast(`${row.customer_name || 'Customer'} removed from the waitlist.`);
+    } catch (e: any) {
+      showToast(e?.message || 'Could not remove that waitlist entry — nothing changed.');
+    }
+  };
+
+  const convertWaitlistRow = async (row: WaitlistRow) => {
+    let startsAt: string | null = row.requested_start_at;
+    if (!startsAt) {
+      const picked = typeof window !== 'undefined'
+        ? window.prompt(`No requested time on this waitlist entry. Enter an appointment date for ${row.customer_name || 'the customer'} (YYYY-MM-DD):`)
+        : null;
+      if (!picked || !/^\d{4}-\d{2}-\d{2}$/.test(picked.trim())) {
+        if (picked !== null) showToast('Enter a date as YYYY-MM-DD to book this waitlist entry.');
+        return;
+      }
+      startsAt = new Date(`${picked.trim()}T14:00:00`).toISOString();
+    }
+    try {
+      const res = await fetch(`/api/admin/crm/waitlist/${row.id}/convert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ starts_at: startsAt }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d?.error) { showToast(d?.error || 'The waitlist booking could not be saved — nothing was booked.'); return; }
+      setWaitlistRows((prev) => prev.filter((r) => r.id !== row.id));
+      loadAppointments();
+      showToast(`Booked ${row.customer_name || 'customer'} from the waitlist${row.pet_name ? ` for ${row.pet_name}` : ''}.`);
+    } catch (e: any) {
+      showToast(e?.message || 'The waitlist booking could not be saved — nothing was booked.');
+    }
+  };
+
+  const contactWaitlistRow = (row: WaitlistRow) => {
+    if (row.customer_phone) { window.location.href = `tel:${row.customer_phone}`; return; }
+    if (row.customer_id) { window.location.href = `/admin/customers?customer_id=${row.customer_id}`; return; }
+    showToast('No phone or customer record on this waitlist entry.');
+  };
+
+  // Book Next Visit (customer profile) lands here with ?action=new —
+  // open the real booking modal once.
+  const bookNewHandledRef = useRef(false);
+  React.useEffect(() => {
+    if (bookNewHandledRef.current) return;
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('action') === 'new') {
+      bookNewHandledRef.current = true;
+      if (propOnAddAppointment) propOnAddAppointment();
+      else setActiveModal('appointment');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Global search lands here with ?appointment_id=<id> — open that
+  // appointment's detail once the list has loaded.
+  const apptDeepLinkHandledRef = useRef(false);
+  React.useEffect(() => {
+    if (apptDeepLinkHandledRef.current) return;
+    if (typeof window === 'undefined') return;
+    const param = new URLSearchParams(window.location.search).get('appointment_id');
+    if (!param || appointmentsList.length === 0) return;
+    const appt = appointmentsList.find((a) => a.id === param);
+    if (appt) {
+      apptDeepLinkHandledRef.current = true;
+      setActiveTaskAppointment(appt);
+      setActiveTaskAction('view-details');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appointmentsList]);
 
   // Navigation Horizon Tabs matching designs
   const [activeTab, setActiveTab] = useState<HorizonTab>('All Appointments');
@@ -257,7 +359,10 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const [groomerFilter, setGroomerFilter] = useState('All Groomers');
   const [serviceFilter, setServiceFilter] = useState('All Services');
   const [statusFilter, setStatusFilter] = useState('All Statuses');
-  const [sortBy] = useState('Date & Time');
+  // Sort control for the LIST tables. The designed element names one
+  // field — 'Date & Time' — so direction is the control's only variable.
+  // Default 'asc' reproduces the API's starts_at ASC order exactly.
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
 
   // Active row dropdown state
   const [activeActionMenuId, setActiveActionMenuId] = useState<string | null>(null);
@@ -316,6 +421,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   // Real API mutations for appointment actions (TanStack Query).
   // These POST to /api/admin/crm/appointments/actions and invalidate
   // the appointment list queries on success.
+  const sendMagicLinkMut = useSendMagicLink();
   const checkInMut = useCheckInAppointment();
   const startServiceMut = useStartAppointmentService();
   const completeMut = useCompleteAppointment();
@@ -328,10 +434,40 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const duplicateMut = useDuplicateAppointment();
   const waitlistMut = useAddToWaitlist();
   const followUpMut = useFollowUpAppointment();
+  const createInvoiceMut = useCreateInvoiceAction();
+  const addInventoryMut = useAddInventory();
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  // Local-only status set (optimistic paint). Persistence is the caller's
+  // job via exactly ONE mutation — the old code fired updateAppointmentStatus
+  // (its own POST) AND a TanStack mutation for the same transition, writing
+  // duplicate status-history rows.
+  const setLocalStatus = (id: string, status: AppointmentStatus) => {
+    setAppointmentsList((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
+    if (propOnUpdateStatus) propOnUpdateStatus(id, status as any);
+  };
+
+  // One real status transition: optimistic local paint + ONE mutation,
+  // reverting honestly on failure.
+  const runStatusAction = (
+    appt: AppointmentItem,
+    uiStatus: AppointmentStatus,
+    mut: { mutate: (vars: any, opts?: any) => void },
+    successMsg: string,
+  ) => {
+    const prevStatus = appt.status;
+    setLocalStatus(appt.id, uiStatus);
+    mut.mutate({ appointment_id: appt.id } as never, {
+      onSuccess: () => showToast(successMsg),
+      onError: (err: any) => {
+        setLocalStatus(appt.id, prevStatus);
+        showToast(err?.message || `That change could not be saved for ${appt.petName} — nothing changed.`);
+      },
+    });
   };
 
   const handleUnifiedQuickAction = (action: UnifiedQuickActionType) => {
@@ -340,31 +476,36 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
     if (!targetAppt) return;
 
     if (action === 'status-check-in') {
-      updateAppointmentStatus(targetAppt.id, 'Checked In');
-      checkInMut.mutate({ appointment_id: targetAppt.id });
+      runStatusAction(targetAppt, 'Checked In', checkInMut, `✓ ${targetAppt.petName} checked in.`);
     } else if (action === 'status-in-service') {
-      updateAppointmentStatus(targetAppt.id, 'In Progress');
-      startServiceMut.mutate({ appointment_id: targetAppt.id });
+      runStatusAction(targetAppt, 'In Progress', startServiceMut, `⏱ Grooming in progress for ${targetAppt.petName}.`);
     } else if (action === 'status-complete') {
-      updateAppointmentStatus(targetAppt.id, 'Completed');
-      completeMut.mutate({ appointment_id: targetAppt.id });
+      runStatusAction(targetAppt, 'Completed', completeMut, `🎉 Appointment completed for ${targetAppt.petName}.`);
     } else if (action === 'status-no-show') {
-      updateAppointmentStatus(targetAppt.id, 'No Show');
-      noShowMut.mutate({ appointment_id: targetAppt.id });
+      runStatusAction(targetAppt, 'No Show', noShowMut, `${targetAppt.petName} marked as no-show.`);
     } else if (action === 'status-hold') {
-      updateAppointmentStatus(targetAppt.id, 'Scheduled');
-      holdMut.mutate({ appointment_id: targetAppt.id });
-      showToast(`Appointment for ${targetAppt.petName} placed on hold.`);
+      // No dedicated UI 'Hold' status — the server records hold + history;
+      // the local row keeps its current status.
+      holdMut.mutate({ appointment_id: targetAppt.id } as never, {
+        onSuccess: () => showToast(`Appointment for ${targetAppt.petName} placed on hold.`),
+        onError: (err: any) => showToast(err?.message || `Hold could not be saved for ${targetAppt.petName}.`),
+      });
     } else if (
       action === 'reschedule' ||
       action === 'duplicate' ||
       action === 'cancel'
     ) {
-      setActiveTaskAppointment(targetAppt);
-      setActiveTaskAction(action as AppointmentActionType);
+      if (action === 'duplicate') {
+        duplicateMut.mutate({ appointment_id: targetAppt.id } as never, {
+          onSuccess: () => { loadAppointments(); showToast(`Duplicated appointment for ${targetAppt.petName}.`); },
+          onError: (err: any) => showToast(err?.message || `Duplicate failed for ${targetAppt.petName} — nothing was created.`),
+        });
+      } else {
+        setActiveTaskAppointment(targetAppt);
+        setActiveTaskAction(action as AppointmentActionType);
+      }
     } else if (action === 'confirm-appointment') {
-      updateAppointmentStatus(targetAppt.id, 'Confirmed');
-      confirmMut.mutate({ appointment_id: targetAppt.id });
+      runStatusAction(targetAppt, 'Confirmed', confirmMut, `Appointment confirmed for ${targetAppt.petName}.`);
     } else if (action === 'send-reminder') {
       // Real API call — sends the branded reminder email via Resend.
       // The API returns { reminderSent: true } only if the email actually went out.
@@ -382,24 +523,97 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
         }
       );
     } else if (action === 'follow-up') {
-      showToast(`Follow-up reminder set for ${targetAppt.customerName}`);
+      followUpMut.mutate({ appointment_id: targetAppt.id } as never, {
+        onSuccess: () => showToast(`Follow-up note recorded for ${targetAppt.customerName || targetAppt.petName}.`),
+        onError: (err: any) => showToast(err?.message || `Follow-up could not be recorded for ${targetAppt.petName}.`),
+      });
     } else if (action === 'waitlist') {
-      updateAppointmentStatus(targetAppt.id, 'Waitlisted');
+      if (!targetAppt.customerId) {
+        showToast(`Can't add to the waitlist — this appointment isn't linked to a customer record.`);
+      } else {
+        waitlistMut.mutate(
+          { customer_id: targetAppt.customerId, pet_id: targetAppt.petId || null, notes: `Waitlist from appointment ${targetAppt.appointmentNumber || targetAppt.id}` } as never,
+          {
+            onSuccess: () => showToast(`${targetAppt.customerName || targetAppt.petName} added to the waitlist.`),
+            onError: (err: any) => showToast(err?.message || `Waitlist add failed for ${targetAppt.petName}.`),
+          },
+        );
+      }
     } else if (action === 'new-appointment') {
       if (propOnAddAppointment) propOnAddAppointment();
-      else showToast('Opening new appointment booking flow...');
+      else setActiveModal('appointment');
     } else if (action === 'take-payment') {
-      showToast(`Payment portal loaded for ${targetAppt.customerName} ($${(targetAppt.price || 0).toFixed(2)})`);
+      setActiveTaskAppointment(targetAppt);
+      setActiveTaskAction('take-payment');
     } else if (action === 'send-message') {
-      showToast(`Messaging channel opened with ${targetAppt.customerName}`);
+      setActiveTaskAppointment(targetAppt);
+      setActiveTaskAction('send-message');
     } else if (action === 'add-note') {
-      showToast(`Grooming note modal opened for ${targetAppt.petName}`);
+      setActiveTaskAppointment(targetAppt);
+      setActiveTaskAction('add-note');
     } else if (action === 'add-pet') {
-      showToast(`Add pet flow started for ${targetAppt.customerName}`);
+      setActiveModal('pet');
     } else if (action === 'call-customer') {
-      showToast(`Calling ${targetAppt.customerName}...`);
+      if (targetAppt.customerPhone) {
+        window.location.href = `tel:${targetAppt.customerPhone}`;
+      } else {
+        showToast(`No phone number on file for ${targetAppt.customerName || 'this customer'}.`);
+      }
+    } else if (action === 'view-customer') {
+      if (targetAppt.customerId) {
+        window.location.href = `/admin/customers?customer_id=${targetAppt.customerId}`;
+      } else {
+        showToast(`This appointment isn't linked to a customer record.`);
+      }
+    } else if (action === 'create-invoice') {
+      // Real finance invoice for THIS appointment's customer + total
+      // (fin_create_invoice → acct_ar_invoices), not a generic modal.
+      if (!targetAppt.customerId) {
+        showToast(`Can't create an invoice — this appointment isn't linked to a customer record.`);
+      } else if (!targetAppt.price || targetAppt.price <= 0) {
+        showToast(`Can't create an invoice — this appointment has no total on file.`);
+      } else {
+        createInvoiceMut.mutate(
+          {
+            customer_id: targetAppt.customerId,
+            appointment_id: targetAppt.id,
+            line_items: [{ description: `${targetAppt.serviceName || 'Grooming appointment'} — ${targetAppt.petName || ''}`.trim(), quantity: 1, unit_price_cents: Math.round(targetAppt.price * 100) }],
+          } as never,
+          {
+            onSuccess: (d: any) => showToast(`Invoice ${d?.invoiceNumber || ''} created for ${targetAppt.customerName || targetAppt.petName}.`),
+            onError: (err: any) => showToast(err?.message || `Invoice could not be created for ${targetAppt.petName} — nothing was issued.`),
+          },
+        );
+      }
+    } else if (action === 'issue-refund') {
+      showToast('Refunds are issued from the payment record — open Payments and pick the payment to refund.');
+    } else if (action === 'send-magic-link') {
+      // Same SA the customer profile fires (sys_send_magic_link).
+      if (!targetAppt.customerId) {
+        showToast(`This appointment isn't linked to a customer record — no link sent.`);
+      } else {
+        sendMagicLinkMut.mutate(
+          { customer_id: targetAppt.customerId, email: targetAppt.customerEmail || '' } as never,
+          {
+            onSuccess: (d: any) => showToast(
+              d?.emailed
+                ? `Magic link emailed to ${targetAppt.customerName || 'the customer'}.`
+                : 'Magic link created, but the email could not be sent.',
+            ),
+            onError: (err: any) => showToast(err?.message || 'Failed to send magic link — nothing was sent.'),
+          },
+        );
+      }
+    } else if (action === 'update-documents') {
+      if (targetAppt.customerId) {
+        window.location.href = `/admin/customers?customer_id=${targetAppt.customerId}`;
+      } else {
+        showToast(`This appointment isn't linked to a customer record.`);
+      }
+    } else if (action === 'add-custom-action') {
+      showToast('Custom quick actions aren\'t configurable yet.');
     } else {
-      showToast(`Action "${action}" processed.`);
+      showToast(`"${action}" isn't wired yet.`);
     }
   };
 
@@ -457,70 +671,52 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   };
 
   const formatDateHeader = (dateStr?: string, tab?: HorizonTab) => {
-    if (!dateStr) return 'May 16, 2025';
-    if (tab === 'Next 7 Days') {
-      if (dateStr === '2025-05-18') return 'Sun, May 18, 2025';
-      if (dateStr === '2025-05-19') return 'Mon, May 19, 2025';
-      if (dateStr === '2025-05-20') return 'Tue, May 20, 2025';
-      if (dateStr === '2025-05-21') return 'Wed, May 21, 2025';
-      if (dateStr === '2025-05-22') return 'Thu, May 22, 2025';
-      if (dateStr === '2025-05-23') return 'Fri, May 23, 2025';
-    }
-    if (dateStr === '2025-05-16') return 'May 16, 2025';
-    if (dateStr === '2025-05-17') return 'May 17, 2025';
-    if (dateStr === '2025-05-15') return 'May 15, 2025';
-    if (dateStr === '2025-05-14') return 'May 14, 2025';
-    if (dateStr === '2025-05-13') return 'May 13, 2025';
-    if (dateStr === '2025-05-12') return 'May 12, 2025';
-    return dateStr;
+    void tab;
+    if (!dateStr) return '—';
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
   };
 
-  // Filter logic based on active horizon tab
+  // Filter logic based on active horizon tab — REAL date math against
+  // each appointment's starts_at (the old version compared against the
+  // fake dataset's hardcoded 2025-05 dates and appt-1xx ids, so real
+  // appointments could never appear on these tabs).
+  const startOfDay = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+  const itemDay = (item: AppointmentItem): Date | null => {
+    const raw = item.startsAt || item.date;
+    if (!raw) return null;
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : startOfDay(d);
+  };
   const filteredAppointments = appointmentsList.filter((item) => {
     // 1. Tab filter
+    const today = startOfDay(new Date());
+    const day = itemDay(item);
     if (activeTab === 'Today') {
-      const isToday =
-        item.date === '2025-05-16' ||
-        ['appt-101', 'appt-102', 'appt-103', 'appt-104', 'appt-105', 'appt-106'].includes(item.id);
-      if (!isToday) return false;
+      if (!day || day.getTime() !== today.getTime()) return false;
     } else if (activeTab === 'Tomorrow') {
-      const isTomorrow =
-        item.date === '2025-05-17' ||
-        ['appt-107', 'appt-108', 'appt-109', 'appt-110', 'appt-111'].includes(item.id);
-      if (!isTomorrow) return false;
+      const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
+      if (!day || day.getTime() !== tomorrow.getTime()) return false;
     } else if (activeTab === 'Next 7 Days') {
-      const isNext7 =
-        ['appt-113', 'appt-114', 'appt-115', 'appt-116', 'appt-117', 'appt-112'].includes(item.id) ||
-        (item.date && item.date >= '2025-05-18' && item.date <= '2025-05-24' && item.status !== 'Completed' && item.status !== 'Canceled');
-      if (!isNext7) return false;
+      const end = new Date(today); end.setDate(end.getDate() + 7);
+      if (!day || day < today || day >= end) return false;
+      if (item.status === 'Completed' || item.status === 'Canceled') return false;
     } else if (activeTab === 'This Week') {
-      const isThisWeek =
-        ['appt-101', 'appt-102', 'appt-103', 'appt-104', 'appt-105', 'appt-106', 'appt-107', 'appt-108', 'appt-110', 'appt-111', 'appt-112', 'appt-113', 'appt-114', 'appt-115', 'appt-116', 'appt-117'].includes(item.id) ||
-        (item.date && item.date >= '2025-05-16' && item.date <= '2025-05-23' && item.status !== 'Completed' && item.status !== 'Canceled' && item.status !== 'Waitlisted');
-      if (!isThisWeek) return false;
+      const weekStart = new Date(today); weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+      const weekEnd = new Date(weekStart); weekEnd.setDate(weekEnd.getDate() + 7);
+      if (!day || day < weekStart || day >= weekEnd) return false;
+      if (item.status === 'Completed' || item.status === 'Canceled' || item.status === 'Waitlisted') return false;
     } else if (activeTab === 'This Month') {
-      const isThisMonth =
-        (item.date && item.date.startsWith('2025-05') && item.status !== 'Canceled') ||
-        (!item.id.includes('canc') && !item.id.includes('wait'));
-      if (!isThisMonth) return false;
+      if (!day || day.getFullYear() !== today.getFullYear() || day.getMonth() !== today.getMonth()) return false;
+      if (item.status === 'Canceled') return false;
     } else if (activeTab === 'Waitlist') {
-      const isWaitlist =
-        item.status === 'Waitlisted' ||
-        item.id.startsWith('appt-wait') ||
-        item.id === 'appt-109';
-      if (!isWaitlist) return false;
+      if (item.status !== 'Waitlisted') return false;
     } else if (activeTab === 'Past') {
-      const isPast =
-        item.status === 'Completed' ||
-        item.id.startsWith('appt-past') ||
-        (item.date && item.date < '2025-05-16' && item.status !== 'Canceled');
+      const isPast = item.status === 'Completed' || (day !== null && day < today && item.status !== 'Canceled');
       if (!isPast) return false;
     } else if (activeTab === 'Canceled') {
-      const isCanceled =
-        item.status === 'Canceled' ||
-        item.status === 'No Show' ||
-        item.id.startsWith('appt-canc');
-      if (!isCanceled) return false;
+      if (item.status !== 'Canceled' && item.status !== 'No Show') return false;
     }
 
     // 2. Search filter
@@ -533,26 +729,67 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       if (!matchPet && !matchCustomer && !matchService && !matchGroomer) return false;
     }
 
-    // 3. Dropdown filters
-    if (activeTab !== 'Waitlist' && activeTab !== 'Canceled') {
-      if (groomerFilter === 'Unassigned') {
-        if ((item as any).assignedGroomerId) return false;
-      } else if (groomerFilter !== 'All Groomers' && item.staffName && !item.staffName.includes(groomerFilter)) {
-        return false;
-      }
-      if (serviceFilter !== 'All Services' && !item.serviceName.includes(serviceFilter)) {
-        return false;
-      }
-      if (statusFilter !== 'All Statuses' && item.status !== statusFilter) {
-        return false;
-      }
-      if (locationFilter !== 'All Locations' && item.location && !item.location.includes(locationFilter)) {
-        return false;
-      }
+    // 3. Dropdown filters — applied on EVERY tab (the old code skipped
+    //    Waitlist/Canceled entirely) and every comparison is exact against
+    //    the real field, so an unassigned / location-less row can no
+    //    longer slip through a groomer/location filter it doesn't match.
+    if (groomerFilter === 'Unassigned') {
+      if ((item as any).assignedGroomerId) return false;
+    } else if (groomerFilter !== 'All Groomers' && item.staffName !== groomerFilter) {
+      return false;
+    }
+    if (serviceFilter !== 'All Services') {
+      const services = (item.serviceName || '').split(',').map((s) => s.trim());
+      if (!services.includes(serviceFilter)) return false;
+    }
+    if (statusFilter !== 'All Statuses' && item.status !== statusFilter) {
+      return false;
+    }
+    if (locationFilter !== 'All Locations' && item.location !== locationFilter) {
+      return false;
     }
 
     return true;
   });
+
+  // Filter options come from the REAL loaded set (the old hardcoded
+  // lists named services/locations that may not exist and missed the
+  // ones that do — e.g. real locations are 'All About Pawz – Main
+  // Location' and 'Test Annex', real services number 18).
+  const locationOptions = React.useMemo(
+    () => Array.from(new Set(appointmentsList.map((a) => a.location).filter((x): x is string => !!x))).sort(),
+    [appointmentsList],
+  );
+  const serviceOptions = React.useMemo(
+    () => Array.from(new Set(appointmentsList.flatMap((a) => (a.serviceName || '').split(',').map((s) => s.trim()).filter(Boolean)))).sort(),
+    [appointmentsList],
+  );
+  // The Waitlist tab renders the real queue, not appointments — every
+  // other view (table/kanban/hourly/calendar/grid) gets the same
+  // filtered appointment set so their counts agree by construction.
+  const effectiveViewMode: ViewMode = activeTab === 'Waitlist' ? 'list' : viewMode;
+  const displayCount = activeTab === 'Waitlist' ? waitlistRows.length : filteredAppointments.length;
+
+  // Sort (list tables only): 'Date & Time' over the filtered set —
+  // appointments by starts_at, the Waitlist queue by its preferred
+  // (requested) date & time, undated rows last in both directions.
+  // Calendar / kanban / timeline / grid keep consuming the unsorted
+  // filtered set exactly as before.
+  const sortedAppointments = sortByDateTime(filteredAppointments, (a) => a.startsAt || a.date, sortDirection);
+  const sortedWaitlistRows = sortByDateTime(waitlistRows, (r) => r.requested_start_at, sortDirection);
+
+  // Real client-side pagination for the LIST tables (calendar / kanban /
+  // timeline / grid keep the full filtered set — they are not tables).
+  // Paging composes AFTER the tab + search + dropdown filters and the
+  // sort above; any of them changing resets to page 1. The Waitlist tab
+  // pages its own queue through the same footer.
+  const apptPager = useTablePagination(sortedAppointments, {
+    resetDeps: [activeTab, searchQuery, groomerFilter, serviceFilter, statusFilter, locationFilter, sortDirection],
+  });
+  const waitlistPager = useTablePagination(sortedWaitlistRows, {
+    resetDeps: [activeTab, sortDirection],
+  });
+  const listPager = activeTab === 'Waitlist' ? waitlistPager : apptPager;
 
   const updateAppointmentStatus = async (id: string, newStatus: AppointmentStatus) => {
     // Optimistic UI update
@@ -577,21 +814,27 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
     };
     const action = ACTION_MAP[newStatus];
     if (!action) {
-      console.log('Status update stored in local session (no API action):', newStatus);
+      // No server verb for this UI status (e.g. 'Waitlisted') — say so
+      // instead of silently keeping a local-only change.
+      showToast(`"${newStatus}" isn't a status the schedule can save — use Add to Waitlist from the row menu instead.`);
       return;
     }
     try {
       const res = await fetch('/api/admin/crm/appointments/actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, payload: { appointment_id: id } }),
+        body: JSON.stringify({ action: `apt_${action}`, payload: { appointment_id: id } }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || d?.error) {
-        console.error('Status transition failed:', d?.error || res.status);
+        // The server did not take it — resync the list from the server
+        // instead of leaving the optimistic paint standing.
+        loadAppointments();
+        showToast(d?.error || `Status change to "${newStatus}" could not be saved.`);
       }
-    } catch (e) {
-      console.log('Status update stored in local session:', e);
+    } catch (e: any) {
+      loadAppointments();
+      showToast(e?.message || `Status change to "${newStatus}" could not be saved.`);
     }
   };
 
@@ -612,54 +855,126 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || d?.error) {
-        console.error('Booking outcome update failed:', d?.error || res.status);
+        // Honest failure: revert the optimistic badge from the server and
+        // say so — never leave an unsaved outcome on screen.
+        loadAppointments();
+        showToast(d?.error || 'Booking outcome could not be saved — nothing was changed.');
       }
-    } catch (e) {
-      console.log('Booking outcome stored in local session:', e);
+    } catch (e: any) {
+      loadAppointments();
+      showToast(e?.message || 'Booking outcome could not be saved — nothing was changed.');
     }
   };
 
-  // Action Menu Dispatcher
+  // Action Menu Dispatcher — every branch performs exactly ONE real
+  // server write (or opens the modal that does), with honest toasts.
   const handleActionClick = (actionKey: string, appt: AppointmentItem) => {
     setActiveActionMenuId(null);
-    if (actionKey === 'check-in') {
-      updateAppointmentStatus(appt.id, 'Checked In');
-      checkInMut.mutate({ appointment_id: appt.id });
-      showToast(`✓ ${appt.petName} checked in successfully!`);
+    if (actionKey === 'quick-actions') {
+      setSelectedAppointmentForQuickActions(appt);
+      setIsGlobalQuickActionsOpen(true);
+    } else if (actionKey === 'convert-to-customer') {
+      // Appointments here are already linked to a crm_customers record —
+      // there is nothing to convert; open the real customer record.
+      if (appt.customerId) {
+        window.location.href = `/admin/customers?customer_id=${appt.customerId}`;
+      } else {
+        showToast(`This appointment isn't linked to a customer record yet.`);
+      }
+    } else if (actionKey === 'call-customer') {
+      if (appt.customerPhone) {
+        window.location.href = `tel:${appt.customerPhone}`;
+      } else {
+        showToast(`No phone number on file for ${appt.customerName || 'this customer'}.`);
+      }
+    } else if (actionKey === 'issue-refund') {
+      // A.3.17 pattern: refunds issue from the payment record (SA-29,
+      // commerce_refunds + GL) — route to Payments, never fake one here.
+      window.location.href = '/admin/payments';
+    } else if (actionKey === 'add-inventory') {
+      // SA-30 restock path: a real erp_inventory_movements row via the
+      // commerce actions route (com_add_inventory), keyed by a real SKU.
+      const sku = window.prompt('Product ID or SKU code to restock:');
+      if (!sku) return;
+      const qtyRaw = window.prompt(`Quantity to add for ${sku}:`, '1');
+      const qty = Number(qtyRaw);
+      if (!qtyRaw || !Number.isFinite(qty) || qty <= 0) { showToast('Enter a positive quantity to restock.'); return; }
+      addInventoryMut.mutate(
+        { sku_id: sku, quantity: qty, reason: `appointment_${appt.appointmentNumber || appt.id}` } as never,
+        {
+          onSuccess: () => showToast(`Restocked ${qty} × ${sku} — inventory movement recorded.`),
+          onError: (err: any) => showToast(err?.message || `Restock for ${sku} could not be recorded — nothing was added.`),
+        },
+      );
+    } else if (actionKey === 'check-in') {
+      runStatusAction(appt, 'Checked In', checkInMut, `✓ ${appt.petName} checked in successfully!`);
     } else if (actionKey === 'mark-in-progress') {
-      updateAppointmentStatus(appt.id, 'In Progress');
-      startServiceMut.mutate({ appointment_id: appt.id });
-      showToast(`⏱ Grooming marked in progress for ${appt.petName}.`);
+      runStatusAction(appt, 'In Progress', startServiceMut, `⏱ Grooming marked in progress for ${appt.petName}.`);
     } else if (actionKey === 'mark-complete') {
-      updateAppointmentStatus(appt.id, 'Completed');
-      completeMut.mutate({ appointment_id: appt.id });
-      showToast(`🎉 Appointment completed for ${appt.petName}! Ready for pickup.`);
+      runStatusAction(appt, 'Completed', completeMut, `🎉 Appointment completed for ${appt.petName}! Ready for pickup.`);
+    } else if (actionKey === 'confirm') {
+      runStatusAction(appt, 'Confirmed', confirmMut, `Appointment confirmed for ${appt.petName}.`);
+    } else if (actionKey === 'hold') {
+      holdMut.mutate({ appointment_id: appt.id } as never, {
+        onSuccess: () => showToast(`Appointment for ${appt.petName} placed on hold.`),
+        onError: (err: any) => showToast(err?.message || `Hold could not be saved for ${appt.petName}.`),
+      });
+    } else if (actionKey === 'send-reminder') {
+      sendReminderMut.mutate({ appointment_id: appt.id } as never, {
+        onSuccess: (d: any) => showToast(
+          d?.reminderSent
+            ? `Reminder email sent to ${appt.customerName}`
+            : `Reminder logged — no email on file for ${appt.customerName}`,
+        ),
+        onError: (err: any) => showToast(err?.message || `Reminder failed for ${appt.customerName}.`),
+      });
+    } else if (actionKey === 'view-customer') {
+      if (appt.customerId) {
+        window.location.href = `/admin/customers?customer_id=${appt.customerId}`;
+      } else {
+        showToast(`This appointment isn't linked to a customer record.`);
+      }
+    } else if (actionKey === 'create-invoice') {
+      if (!appt.customerId) {
+        showToast(`Can't create an invoice — this appointment isn't linked to a customer record.`);
+      } else if (!appt.price || appt.price <= 0) {
+        showToast(`Can't create an invoice — this appointment has no total on file.`);
+      } else {
+        createInvoiceMut.mutate(
+          {
+            customer_id: appt.customerId,
+            appointment_id: appt.id,
+            line_items: [{ description: `${appt.serviceName || 'Grooming appointment'} — ${appt.petName || ''}`.trim(), quantity: 1, unit_price_cents: Math.round(appt.price * 100) }],
+          } as never,
+          {
+            onSuccess: (d: any) => showToast(`Invoice ${d?.invoiceNumber || ''} created for ${appt.customerName || appt.petName}.`),
+            onError: (err: any) => showToast(err?.message || `Invoice could not be created for ${appt.petName} — nothing was issued.`),
+          },
+        );
+      }
     } else if (actionKey === 'duplicate') {
-      nextIdRef.current += 1;
-      const copy: AppointmentItem = {
-        ...appt,
-        id: `appt-dup-${nextIdRef.current}`,
-        time: '10:00 AM',
-        status: 'Scheduled',
-      };
-      setAppointmentsList((prev) => [copy, ...prev]);
-      // Real API call (was local-only)
+      // Real API call. No fabricated local row — the list refetches and
+      // shows the server's actual clone.
       duplicateMut.mutate({ appointment_id: appt.id } as never, {
-        onError: () => console.log('Duplicate recorded locally (API unavailable).'),
+        onSuccess: () => { loadAppointments(); showToast(`Duplicated appointment for ${appt.petName}.`); },
+        onError: (err: any) => showToast(err?.message || `Duplicate failed for ${appt.petName} — nothing was created.`),
       });
-      showToast(`Duplicated appointment for ${appt.petName}.`);
     } else if (actionKey === 'add-waitlist') {
-      updateAppointmentStatus(appt.id, 'Waitlisted');
-      // Real API call (was local-only)
-      waitlistMut.mutate({ appointment_id: appt.id } as never, {
-        onError: () => console.log('Waitlist recorded locally (API unavailable).'),
-      });
-      showToast(`Added ${appt.petName} to waitlist queue.`);
+      if (!appt.customerId) {
+        showToast(`Can't add to the waitlist — this appointment isn't linked to a customer record.`);
+        return;
+      }
+      waitlistMut.mutate(
+        { customer_id: appt.customerId, pet_id: appt.petId || null, notes: `Waitlist from appointment ${appt.appointmentNumber || appt.id}` } as never,
+        {
+          onSuccess: () => showToast(`Added ${appt.customerName || appt.petName} to the waitlist.`),
+          onError: (err: any) => showToast(err?.message || `Waitlist add failed for ${appt.petName}.`),
+        },
+      );
     } else if (actionKey === 'follow-up' || actionKey === 'follow_up') {
-      // Real API call (was toast-only)
       followUpMut.mutate({ appointment_id: appt.id } as never, {
-        onSuccess: () => showToast(`Follow-up scheduled for ${appt.customerName || appt.petName}.`),
-        onError: () => showToast(`Follow-up reminder set for ${appt.customerName || appt.petName}.`),
+        onSuccess: () => showToast(`Follow-up note recorded for ${appt.customerName || appt.petName}.`),
+        onError: (err: any) => showToast(err?.message || `Follow-up could not be recorded for ${appt.petName}.`),
       });
     } else {
       // Direct task modal handlers: view-details, edit, reschedule, add-on, take-payment, send-message, add-note, print-sheet, print-invoice, cancel, no-show, delete
@@ -669,33 +984,14 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   };
 
   const handleAddNewAppointment = (prefilledDate?: string, time?: string, groomer?: string, status?: AppointmentStatus) => {
+    // The real booking flow is the global appointment modal (SA-01) —
+    // never fabricate a local appointment row.
+    void prefilledDate; void time; void groomer; void status;
     if (propOnAddAppointment) {
       propOnAddAppointment();
       return;
     }
-    nextIdRef.current += 1;
-    const newAppt: AppointmentItem = {
-      id: `appt-new-${nextIdRef.current}`,
-      date: prefilledDate ? prefilledDate.split('T')[0] : '2025-05-16',
-      time: time || '9:00 AM',
-      duration: '2.5 hrs',
-      customerName: 'New Client',
-      customerInitials: 'NC',
-      petName: 'Bella',
-      breed: 'Poodle',
-      petEmoji: '🐩',
-      serviceName: 'Full Groom',
-      staffName: groomer || 'Sarah M.',
-      staffInitials: groomer ? groomer[0] : 'SM',
-      location: 'Main Location',
-      status: status || 'Scheduled',
-      price: 85.0,
-      paymentStatus: 'Deposit Paid',
-      depositAmount: 25.0,
-      notes: 'New intake appointment.',
-    };
-    setAppointmentsList([newAppt, ...appointmentsList]);
-    showToast(`New appointment booked for ${newAppt.petName}!`);
+    setActiveModal('appointment');
   };
 
   const hasActiveFilters = 
@@ -727,14 +1023,14 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       <PageHeader
         contextLabel="Appointments"
         statusItems={[
-          { label: "Active:", value: `${filteredAppointments.length}` },
+          { label: "Active:", value: `${displayCount}` },
           {
             label: "View:",
             value: viewMode.charAt(0).toUpperCase() + viewMode.slice(1),
           },
         ]}
         title="Appointments"
-        badge={`${filteredAppointments.length} Active`}
+        badge={`${displayCount} Active`}
         description="Manage scheduled, in-progress, and completed grooming appointments across all locations and groomers."
         actions={
           <>
@@ -751,7 +1047,26 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
             />
             <button
               type="button"
-              onClick={() => showToast("Exporting appointment schedule CSV...")}
+              onClick={() => {
+                // Real CSV export of the currently filtered real set.
+                const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                const header = ['Date', 'Time', 'Customer', 'Pet', 'Service', 'Groomer', 'Location', 'Status', 'Total', 'Amount Paid', 'Outstanding'];
+                const lines = filteredAppointments.map((a) => [
+                  a.date, a.time, a.customerName || '', a.petName || '', a.serviceName || '',
+                  a.staffName || '', a.location || '', a.status,
+                  a.price != null ? a.price.toFixed(2) : '',
+                  a.amountPaid != null ? a.amountPaid.toFixed(2) : '',
+                  a.outstandingAmount != null ? a.outstandingAmount.toFixed(2) : '',
+                ].map(esc).join(','));
+                const blob = new Blob([[header.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `appointments-${activeTab.toLowerCase().replace(/\s+/g, '-')}.csv`;
+                link.click();
+                URL.revokeObjectURL(url);
+                showToast(`Exported ${filteredAppointments.length} appointments to CSV.`);
+              }}
               className="hidden lg:inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground h-8 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <Download className="size-3.5" />
@@ -832,7 +1147,9 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 onChange={(v) => setLocationFilter(v)}
               >
                 <option>All Locations</option>
-                <option>Main Location</option>
+                {locationOptions.map((loc) => (
+                  <option key={loc} value={loc}>{loc}</option>
+                ))}
               </FilterSelect>
 
               {/* Groomer Select */}
@@ -855,10 +1172,9 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 onChange={(v) => setServiceFilter(v)}
               >
                 <option>All Services</option>
-                <option>Full Groom</option>
-                <option>Bath &amp; Brush</option>
-                <option>Deluxe Spa</option>
-                <option>Nail Trim</option>
+                {serviceOptions.map((svc) => (
+                  <option key={svc} value={svc}>{svc}</option>
+                ))}
               </FilterSelect>
 
               {/* Status Select */}
@@ -873,8 +1189,8 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 <option>Checked In</option>
                 <option>In Progress</option>
                 <option>Completed</option>
-                <option>Waitlisted</option>
                 <option>Canceled</option>
+                <option>No Show</option>
               </FilterSelect>
 
               {hasActiveFilters && (
@@ -904,7 +1220,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
           <div className="flex items-center justify-between text-[12px] px-1 flex-shrink-0">
             <div className="flex items-center gap-2 font-semibold text-foreground">
               <span>
-                {filteredAppointments.length}{' '}
+                {displayCount}{' '}
                 {activeTab === 'Waitlist'
                   ? 'Pets on Waitlist'
                   : activeTab === 'Past'
@@ -924,7 +1240,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                   : 'Appointments'}
               </span>
               <button
-                onClick={() => showToast('Refreshing appointment list...')}
+                onClick={() => { loadAppointments(); loadWaitlist(); showToast('Appointment list refreshed from the server.'); }}
                 className="p-1.5 rounded-md hover:bg-accent text-muted-foreground hover:text-accent-foreground transition-colors cursor-pointer border border-transparent hover:border-border"
                 title="Refresh"
                 aria-label="Refresh appointment list"
@@ -933,23 +1249,33 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
               </button>
             </div>
 
-            {viewMode === 'list' && (
+            {effectiveViewMode === 'list' && (
               <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
                 <span>Sort:</span>
-                <span className="font-semibold text-foreground">{sortBy}</span>
+                <select
+                  aria-label="Sort by date and time"
+                  value={sortDirection}
+                  onChange={(e) => setSortDirection(e.target.value as SortDirection)}
+                  className="font-semibold text-foreground text-[11px] bg-transparent cursor-pointer focus:outline-none"
+                >
+                  <option value="asc">Date &amp; Time — Earliest first</option>
+                  <option value="desc">Date &amp; Time — Newest first</option>
+                </select>
               </div>
             )}
           </div>
 
           {/* Main View Mode Switch: Calendar / Kanban / Timeline / Grid / List */}
-          {viewMode === 'calendar' ? (
-            /* FullCalendar Interactive Engine */
+          {effectiveViewMode === 'calendar' ? (
+            /* FullCalendar Interactive Engine — SAME filtered set as the
+               table/kanban/hourly/grid views (was the unfiltered list,
+               so its counts could never agree with the other views). */
             <FullCalendarView
-              appointments={appointmentsList}
+              appointments={filteredAppointments}
               onSelectAppointment={(appt) => handleActionClick('view-details', appt)}
               onAddAppointment={(dateStr) => handleAddNewAppointment(dateStr)}
             />
-          ) : viewMode === 'kanban' ? (
+          ) : effectiveViewMode === 'kanban' ? (
             /* Kanban Board by Stage */
             <KanbanView
               appointments={filteredAppointments}
@@ -958,7 +1284,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
               onAddAppointment={(status) => handleAddNewAppointment(undefined, undefined, undefined, status)}
               onActionClick={handleActionClick}
             />
-          ) : viewMode === 'timeline' ? (
+          ) : effectiveViewMode === 'timeline' ? (
             /* Hourly Timeline by Groomer (Collision-Free) */
             <HourlyTimelineView
               appointments={filteredAppointments}
@@ -967,7 +1293,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
               onUpdateStatus={updateAppointmentStatus}
               onActionClick={handleActionClick}
             />
-          ) : viewMode === 'grid' ? (
+          ) : effectiveViewMode === 'grid' ? (
             /* Grid View */
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {filteredAppointments.map((appt) => (
@@ -1020,7 +1346,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground uppercase tabular-nums">Price:</span>
-                      <span className="font-semibold text-foreground tabular-nums">${appt.price?.toFixed(2) || '85.00'}</span>
+                      <span className="font-semibold text-foreground tabular-nums">{appt.price != null ? `$${appt.price.toFixed(2)}` : '—'}</span>
                     </div>
                   </div>
 
@@ -1075,7 +1401,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                           </td>
                         </tr>
                       ) : (
-                        filteredAppointments.map((appt) => (
+                        apptPager.pagedRows.map((appt) => (
                           <tr key={appt.id} className="hover:bg-accent/50 transition-colors">
                             <td className="py-3.5 px-4 whitespace-nowrap font-semibold text-foreground">
                               {formatDateHeader(appt.date, activeTab)}{' '}
@@ -1093,7 +1419,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                               </div>
                             </td>
                             <td className="py-3.5 px-4 whitespace-nowrap text-foreground font-medium">{appt.serviceName}</td>
-                            <td className="py-3.5 px-4 whitespace-nowrap text-foreground">{appt.staffName || 'Sarah M.'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap text-foreground">{appt.staffName || 'Unassigned'}</td>
                             <td className="py-3.5 px-4 whitespace-nowrap">
                               <span className={`inline-flex items-center px-1.5 py-0.5 border border-border text-[9px] font-semibold uppercase tracking-wider ${
                                 appt.cancellationReason === 'Canceled by Salon'
@@ -1105,7 +1431,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                 {appt.cancellationReason || (appt.status === 'No Show' ? 'No Show' : 'Canceled by Customer')}
                               </span>
                             </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap text-muted-foreground tabular-nums text-[11px]">{appt.canceledAt || 'May 13, 2025 2:30 PM'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap text-muted-foreground tabular-nums text-[11px]">{appt.canceledAt || '—'}</td>
                             <td className="py-3.5 px-4 text-muted-foreground text-[11px]">{appt.notes || '—'}</td>
                           </tr>
                         ))
@@ -1119,73 +1445,62 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                         <th className="py-3.5 px-5">Customer / Pet</th>
                         <th className="py-3.5 px-4">Service</th>
                         <th className="py-3.5 px-4">Preferred Date</th>
+                        <th className="py-3.5 px-4">Priority</th>
                         <th className="py-3.5 px-4">Notes</th>
                         <th className="py-3.5 px-4">Added On</th>
                         <th className="py-3.5 px-4 text-right">Row Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/10 text-foreground text-[13px]">
-                      {filteredAppointments.length === 0 ? (
+                      {waitlistRows.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-12 text-center text-muted-foreground">
+                          <td colSpan={7} className="py-12 text-center text-muted-foreground">
                             <p className="font-semibold uppercase text-sm">No pets on waitlist</p>
-                            <p className="text-[13px] mt-1">Try clearing filters or search query.</p>
+                            <p className="text-[13px] mt-1">The waitlist queue is empty — add a customer from any appointment&apos;s row menu.</p>
                           </td>
                         </tr>
                       ) : (
-                        filteredAppointments.map((appt) => (
-                          <tr key={appt.id} className="hover:bg-accent/50 transition-colors">
+                        waitlistPager.pagedRows.map((row) => (
+                          <tr key={row.id} className="hover:bg-accent/50 transition-colors">
                             <td className="py-3.5 px-5 whitespace-nowrap">
                               <div className="flex items-center gap-3">
                                 <div className="w-8 h-8 border border-border bg-background overflow-hidden flex items-center justify-center shrink-0 text-foreground font-semibold text-[13px]">
-                                  {appt.petAvatar ? (
-                                    <img alt={appt.petName} className="w-full h-full object-cover" src={appt.petAvatar} />
-                                  ) : (
-                                    <span>{appt.customerInitials || appt.petEmoji}</span>
-                                  )}
+                                  <span>{(row.customer_name || '?').split(' ').map((x) => x[0]).join('').slice(0, 2).toUpperCase()}</span>
                                 </div>
                                 <div>
-                                  <div className="font-semibold text-foreground leading-tight">{appt.customerName}</div>
-                                  <div className="text-[11px] text-muted-foreground leading-tight">{appt.petName}</div>
+                                  <div className="font-semibold text-foreground leading-tight">{row.customer_name || '—'}</div>
+                                  <div className="text-[11px] text-muted-foreground leading-tight">{row.pet_name || 'No pet recorded'}{row.pet_breed ? ` • ${row.pet_breed}` : ''}</div>
                                 </div>
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap font-semibold text-foreground">{appt.serviceName}</td>
-                            <td className="py-3.5 px-4 whitespace-nowrap text-foreground tabular-nums">{appt.preferredDate || 'Anytime'}</td>
-                            <td className="py-3.5 px-4 text-muted-foreground">{appt.notes || '—'}</td>
-                            <td className="py-3.5 px-4 whitespace-nowrap text-muted-foreground tabular-nums text-[11px]">{appt.addedOn || 'May 16, 2025'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap font-semibold text-foreground">{row.service_name || '—'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap text-foreground tabular-nums">{row.requested_start_at ? new Date(row.requested_start_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'No preference recorded'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap text-foreground tabular-nums">{row.priority} · {row.status}</td>
+                            <td className="py-3.5 px-4 text-muted-foreground">{row.notes || '—'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap text-muted-foreground tabular-nums text-[11px]">{new Date(row.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
                             <td className="py-3.5 px-4 whitespace-nowrap text-right relative">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => handleAddNewAppointment(undefined, undefined, undefined, 'Scheduled')}
+                                  onClick={() => convertWaitlistRow(row)}
                                   className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 border border-border font-semibold uppercase text-[10px] transition-colors cursor-pointer"
                                 >
                                   Book Slot
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleActionClick('view-details', appt)}
+                                  onClick={() => contactWaitlistRow(row)}
                                   className="text-[11px] text-foreground font-semibold uppercase px-2 py-1 border border-border hover:bg-black hover:text-white transition-colors cursor-pointer"
                                 >
-                                  Details
+                                  Contact
                                 </button>
-                                <div className="relative">
-                                  <button
-                                    type="button"
-                                    onClick={() => setActiveActionMenuId(activeActionMenuId === appt.id ? null : appt.id)}
-                                    className="w-7 h-7 border border-border flex items-center justify-center hover:bg-black hover:text-white transition-colors text-foreground cursor-pointer"
-                                  >
-                                    <MoreHorizontal className="w-3.5 h-3.5" />
-                                  </button>
-                                  {activeActionMenuId === appt.id && (
-                                    <AppointmentActionMenu
-                                      appointment={appt}
-                                      onClose={() => setActiveActionMenuId(null)}
-                                      onAction={handleActionClick}
-                                    />
-                                  )}
-                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => removeFromWaitlist(row)}
+                                  className="text-[11px] text-destructive font-semibold uppercase px-2 py-1 border border-border hover:bg-destructive hover:text-white transition-colors cursor-pointer"
+                                >
+                                  Remove
+                                </button>
                               </div>
                             </td>
                           </tr>
@@ -1217,7 +1532,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                           </td>
                         </tr>
                       ) : (
-                        filteredAppointments.map((appt) => (
+                        apptPager.pagedRows.map((appt) => (
                           <tr key={appt.id} className="hover:bg-accent/50 transition-colors relative">
                             {/* Date & Time */}
                             <td className="py-3 px-4 whitespace-nowrap">
@@ -1245,7 +1560,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                 )}
                                 <div>
                                   <div className="font-semibold text-foreground leading-tight">
-                                    {appt.customerName || 'Sarah Johnson'}
+                                    {appt.customerName || '—'}
                                   </div>
                                   <div className="text-[11px] text-muted-foreground leading-tight">
                                     {appt.petName}
@@ -1274,14 +1589,14 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                   </div>
                                 )}
                                 <span className="text-foreground font-medium">
-                                  {appt.staffName || 'Sarah M.'}
+                                  {appt.staffName || 'Unassigned'}
                                 </span>
                               </div>
                             </td>
 
                             {/* Location */}
                             <td className="py-3 px-4 text-foreground whitespace-nowrap">
-                              {appt.location || 'Main Location'}
+                              {appt.location || '—'}
                             </td>
 
                             {/* Status Badge */}
@@ -1306,7 +1621,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                     {appt.paymentStatus || 'Deposit Paid'}
                                   </div>
                                   <div className="font-semibold text-foreground tabular-nums text-[13px]">
-                                    ${appt.depositAmount ? appt.depositAmount.toFixed(2) : appt.price ? appt.price.toFixed(2) : '25.00'}
+                                    {appt.depositAmount ? `$${appt.depositAmount.toFixed(2)}` : appt.price ? `$${appt.price.toFixed(2)}` : '—'}
                                   </div>
                                 </>
                               )}
@@ -1397,39 +1712,25 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 )}
               </div>
 
-              {/* Table Pagination Footer matching design */}
-              <div className="px-4 py-3 border-t border-border bg-background flex flex-col sm:flex-row items-center justify-between gap-3 text-[13px] text-foreground">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold uppercase tracking-wider text-[11px]">Show</span>
-                  <div className="relative">
-                    <select className="appearance-none bg-card border border-border pl-2.5 pr-7 py-1 text-[13px] text-foreground font-semibold uppercase focus:outline-none cursor-pointer">
-                      <option>25</option>
-                      <option>50</option>
-                      <option>100</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-foreground absolute right-2 top-2 pointer-events-none" />
-                  </div>
-                  <span className="font-semibold uppercase tracking-wider text-[11px]">per page</span>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <button className="px-2 py-1 border border-border text-foreground hover:bg-black hover:text-white uppercase font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-40" disabled>
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button className="w-7 h-7 border border-border bg-primary text-primary-foreground font-semibold flex items-center justify-center text-[13px]">1</button>
-                  <button className="w-7 h-7 border border-border hover:bg-accent/50 text-foreground font-semibold flex items-center justify-center text-[13px] cursor-pointer">2</button>
-                  <button className="w-7 h-7 border border-border hover:bg-accent/50 text-foreground font-semibold flex items-center justify-center text-[13px] cursor-pointer">3</button>
-                  <button className="w-7 h-7 border border-border hover:bg-accent/50 text-foreground font-semibold flex items-center justify-center text-[13px] cursor-pointer">4</button>
-                  <button className="px-2 py-1 border border-border text-foreground hover:bg-black hover:text-white uppercase font-semibold text-[11px] transition-colors cursor-pointer">
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="text-foreground tabular-nums text-[11px]">
-                  1 – {filteredAppointments.length} of {appointmentsList.length} appointments
-                </div>
-              </div>
+              {/* Table Pagination Footer — real paging over the active
+                  tab's dataset (appointments, or the waitlist queue). */}
+              <TablePagination
+                total={listPager.total}
+                rangeStart={listPager.rangeStart}
+                rangeEnd={listPager.rangeEnd}
+                pageSize={listPager.pageSize}
+                onPageSizeChange={listPager.setPageSize}
+                safePage={listPager.safePage}
+                pageCount={listPager.pageCount}
+                onPageChange={listPager.setPage}
+                unitLabel={activeTab === 'Waitlist' ? 'waitlist entries' : 'appointments'}
+              />
             </div>
+          )}
+
+          {/* B.1.5.3 Needs Attention — real derived signals, list view only */}
+          {effectiveViewMode === 'list' && activeTab !== 'Waitlist' && (
+            <NeedsAttentionPanel />
           )}
         </main>
       </div>
@@ -1459,34 +1760,39 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
             setActiveTaskAppointment(null);
           }}
           onUpdateAppointment={(updated) => {
-            setAppointmentsList((prev) => 
+            // Local paint ONLY. Each task modal performs its own real
+            // server write before calling onUpdate (cancel, no-show,
+            // reschedule, take-payment, notes…) — firing mutations here
+            // too double-wrote status history (and re-fired reschedule
+            // without a date, which the route rejects).
+            setAppointmentsList((prev) =>
               prev.map((a) => (a.id === updated.id ? updated : a))
             );
-            // Fire the real API for modal-driven actions. The modal collects
-            // user input (reason, new date/time) first, then we persist here.
-            // activeTaskAction is still set at this point (cleared onClose after).
-            if (updated.status === 'Canceled') {
-              cancelMut.mutate({ appointment_id: updated.id });
-            } else if (updated.status === 'No Show') {
-              noShowMut.mutate({ appointment_id: updated.id });
-            } else if (activeTaskAction === 'reschedule') {
-              rescheduleMut.mutate({ appointment_id: updated.id });
-            }
           }}
           onDeleteAppointment={(id) => {
             setAppointmentsList((prev) => prev.filter((a) => a.id !== id));
           }}
           onDuplicateAppointment={(appt) => {
-            nextIdRef.current += 1;
-            const copy: AppointmentItem = {
-              ...appt,
-              id: `appt-dup-${nextIdRef.current}`,
-              time: '10:00 AM',
-              status: 'Scheduled',
-            };
-            setAppointmentsList((prev) => [copy, ...prev]);
+            duplicateMut.mutate({ appointment_id: appt.id } as never, {
+              onSuccess: () => { loadAppointments(); showToast(`Duplicated appointment for ${appt.petName}.`); },
+              onError: (err: any) => showToast(err?.message || `Duplicate failed for ${appt.petName} — nothing was created.`),
+            });
           }}
           onShowToast={showToast}
+          onRequestAction={(actionKey, appt) => {
+            // Detail-modal operations: modal-type actions swap the open
+            // modal for the same appointment; everything else dispatches
+            // through the real row-action handler.
+            const modalActions: AppointmentActionType[] = ['send-message', 'add-note', 'take-payment', 'reschedule'];
+            if ((modalActions as string[]).includes(actionKey)) {
+              setActiveTaskAppointment(appt);
+              setActiveTaskAction(actionKey as AppointmentActionType);
+            } else {
+              setActiveTaskAction(null);
+              setActiveTaskAppointment(null);
+              handleActionClick(actionKey, appt);
+            }
+          }}
         />
       )}
     </div>

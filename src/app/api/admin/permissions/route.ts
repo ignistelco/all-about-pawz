@@ -6,11 +6,14 @@ import { getCurrentUser } from "@/lib/auth/server";
 import { ensureCrmStaffForUser, withPg } from "@/lib/crm/enterprise";
 
 // The owner's platform_module_permissions table is THE module-permission
-// registry. His CHECK constraint fixes the module codes to exactly these 14
-// (no app-invented codes), and access_level ∈ none/read/write/full. Grants
-// attach to crm_staff rows (his model: permissions hang off staff records,
-// staff records link to auth users via crm_staff.user_id).
+// registry. Its CHECK constraint allows exactly the codes below (the set
+// src/lib/admin/modules.ts gates routes on; widened by migration
+// 20261024_platform_module_permission_codes.sql), and access_level ∈
+// none/read/write/full. Grants attach to crm_staff rows (his model:
+// permissions hang off staff records, staff records link to auth users
+// via crm_staff.user_id).
 const MODULES = [
+  { code: 'accounting', label: 'Accounting', module: 'ACCOUNTING' },
   { code: 'customers', label: 'Customers', module: 'CRM' },
   { code: 'appointments', label: 'Appointments', module: 'CRM' },
   { code: 'communications', label: 'Communications', module: 'CRM' },

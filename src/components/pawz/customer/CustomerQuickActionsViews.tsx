@@ -12,6 +12,34 @@ interface CustomerQuickActionsProps {
   onOpenAddPetModal?: () => void;
 }
 
+// CRM-keyed writes (crm_pets / crm_notes / commerce_payments.customer_id)
+// must carry the crm_customers.id — NOT the shop profile id, which either
+// FK-fails or silently no-ops. Resolve it the same way the New
+// Appointment view does: the merged crmCustomerId prop when present,
+// otherwise an exact-email match against the CRM customer list (identity
+// discovery only — never used to match money or records across stores).
+function useResolvedCrmId(customer: CustomerFullProfile): string | null {
+  const [crmId, setCrmId] = useState<string | null>((customer as any).crmCustomerId || null);
+  useEffect(() => {
+    if (crmId) return;
+    const email = (customer.email || '').trim();
+    if (!email) return;
+    let cancelled = false;
+    fetch(`/api/admin/crm/customers?search=${encodeURIComponent(email)}&limit=10`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled || !j) return;
+        const rows: any[] = j?.data || j?.customers || [];
+        const match = rows.find((r) => String(r.email || '').toLowerCase() === email.toLowerCase());
+        if (match) setCrmId(String(match.id));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [(customer as any).crmCustomerId, customer.email]);
+  return crmId;
+}
+
 /* =========================================================================
  * 1. TAKE PAYMENT QUICK ACTION
  * ========================================================================= */
@@ -26,27 +54,78 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
   onCancel,
   onSuccess,
 }) => {
-  const [paymentTarget, setPaymentTarget] = useState<'appointment' | 'invoice' | 'custom'>('appointment');
-  const [selectedInvoice, setSelectedInvoice] = useState('INV-2025-089');
-  const [customAmount, setCustomAmount] = useState('50.00');
+  const crmId = useResolvedCrmId(customer);
+  const [paymentTarget, setPaymentTarget] = useState<'appointment' | 'invoice' | 'custom'>('invoice');
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState('');
+  const [customAmount, setCustomAmount] = useState('');
+  const [appointmentAmount, setAppointmentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<ManualTender>('Cash');
-  const [amountPaid, setAmountPaid] = useState('108.25');
+  const [amountPaid, setAmountPaid] = useState('');
+  const [amountTouched, setAmountTouched] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // Dynamic calculations based on selection
-  let subtotal = 100.0;
-  let taxRate = 0.0825;
+  // The customer's REAL open invoices from the canonical `invoices` table
+  // (via GET /api/admin/invoices, filtered to this customer's CRM id —
+  // invoice rows created from CRM flows carry the crm_customers id in
+  // "customerId"). An invoice is open when it still has a balance due and
+  // is not PAID / VOID / CANCELLED.
+  interface OpenInvoice { id: string; number: string; balanceDue: number; total: number; createdAt: string | null }
+  const [openInvoices, setOpenInvoices] = useState<OpenInvoice[]>([]);
+  const [invoicesLoaded, setInvoicesLoaded] = useState(false);
+  useEffect(() => {
+    if (!crmId) return;
+    let cancelled = false;
+    fetch('/api/admin/invoices', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled || !j) return;
+        const rows: any[] = Array.isArray(j.invoices) ? j.invoices : [];
+        const open = rows
+          .filter((inv) => String(inv.customerId || '') === crmId
+            && Number(inv.balanceDue || 0) > 0.005
+            && !['PAID', 'VOID', 'CANCELLED'].includes(String(inv.status || '').toUpperCase()))
+          .map((inv) => ({
+            id: String(inv.id),
+            number: String(inv.number || inv.id),
+            balanceDue: Number(inv.balanceDue || 0),
+            total: Number(inv.total || 0),
+            createdAt: inv.createdAt || null,
+          }));
+        setOpenInvoices(open);
+        setInvoicesLoaded(true);
+        if (open.length > 0) {
+          setSelectedInvoiceId((prev) => prev || open[0].id);
+        } else {
+          // Honest default: with nothing owed on invoice, the form opens
+          // on Custom Amount instead of a fabricated invoice.
+          setPaymentTarget((prev) => (prev === 'invoice' ? 'custom' : prev));
+        }
+      })
+      .catch(() => { if (!cancelled) setInvoicesLoaded(true); });
+    return () => { cancelled = true; };
+  }, [crmId]);
 
-  if (paymentTarget === 'invoice') {
-    subtotal = 95.0;
-  } else if (paymentTarget === 'custom') {
-    subtotal = parseFloat(customAmount) || 0;
-  }
+  const selectedInvoice = openInvoices.find((i) => i.id === selectedInvoiceId) || null;
+  const totalOutstanding = openInvoices.reduce((s, i) => s + i.balanceDue, 0);
 
-  const tax = Number((subtotal * taxRate).toFixed(2));
-  const total = Number((subtotal + tax).toFixed(2));
+  // Amount owed for the chosen target — always real: the selected
+  // invoice's balance due, or an amount the user enters. No starter
+  // amounts and no invented tax: invoice totals are already final.
+  const amountOwed = paymentTarget === 'invoice'
+    ? (selectedInvoice ? selectedInvoice.balanceDue : 0)
+    : paymentTarget === 'appointment'
+      ? (parseFloat(appointmentAmount) || 0)
+      : (parseFloat(customAmount) || 0);
+
+  // Default the Amount Paid field to the real amount owed whenever the
+  // target/selection changes — until the user types their own amount.
+  useEffect(() => {
+    if (!amountTouched) setAmountPaid(amountOwed > 0 ? amountOwed.toFixed(2) : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [amountOwed, invoicesLoaded]);
+
   const numericPaid = parseFloat(amountPaid) || 0;
-  const balanceDue = Math.max(0, total - numericPaid);
+  const balanceDue = Math.max(0, Math.round((amountOwed - numericPaid) * 100) / 100);
 
   // The customer's real card on file, if the profile carries one. Display
   // only — it is never charged from this form (see MANUAL_TENDERS note).
@@ -71,20 +150,25 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
       alert('Enter an amount greater than zero.');
       return;
     }
+    if (!crmId) {
+      alert('This profile is not linked to a CRM customer record, so the payment cannot be recorded.');
+      return;
+    }
     setIsProcessing(true);
     try {
       // Real write: POST finance take_payment records a commerce_payments row
       // for this customer (manual tender — card-on-file charging is not wired
-      // to a processor here). Success is only reported after the server
-      // confirms the row.
+      // to a processor here). commerce_payments.customer_id FKs to
+      // crm_customers, so the CRM id is required — the shop profile id
+      // FK-fails. Success is only reported after the server confirms the row.
       const res = await fetch('/api/admin/finance/actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'fin_take_payment',
-          customer_id: customer.id,
+          customer_id: crmId,
           amount: numericPaid,
-          reference: `Manual tender: ${paymentMethod}${paymentTarget === 'invoice' ? ` — ${selectedInvoice}` : ''}`,
+          reference: `Manual tender: ${paymentMethod}${paymentTarget === 'invoice' && selectedInvoice ? ` — ${selectedInvoice.number}` : ''}`,
         }),
       });
       const j = await res.json().catch(() => ({}));
@@ -161,36 +245,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                 Payment For
               </label>
               <div className="space-y-2.5">
-                {/* Option 1: Appointment */}
-                <label
-                  className={`relative flex items-start p-3.5 rounded-lg border transition-colors cursor-pointer ${
-                    paymentTarget === 'appointment'
-                      ? 'border-primary/20 bg-primary/5/20'
-                      : 'border-border hover:border-border hover:bg-muted/40/30'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="payment_target"
-                    value="appointment"
-                    checked={paymentTarget === 'appointment'}
-                    onChange={() => {
-                      setPaymentTarget('appointment');
-                      setAmountPaid('108.25');
-                    }}
-                    className="mt-1 h-4 w-4 text-primary border-border focus:ring-primary"
-                  />
-                  <div className="ml-3 flex-1 flex justify-between items-start">
-                    <div>
-                      <div className="text-sm font-semibold text-foreground">Appointment</div>
-                      <div className="text-[13px] text-muted-foreground mt-0.5">Buddy • Full Groom</div>
-                      <div className="text-[13px] text-muted-foreground/70 mt-0.5">May 16, 2025 at 10:30 AM</div>
-                    </div>
-                    <span className="text-sm font-semibold text-foreground">$85.00</span>
-                  </div>
-                </label>
-
-                {/* Option 2: Invoice */}
+                {/* Option 1: Invoice — the customer's real open invoices */}
                 <label
                   className={`relative flex items-start p-3.5 rounded-lg border transition-colors cursor-pointer ${
                     paymentTarget === 'invoice'
@@ -203,24 +258,83 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                     name="payment_target"
                     value="invoice"
                     checked={paymentTarget === 'invoice'}
-                    onChange={() => {
-                      setPaymentTarget('invoice');
-                      setAmountPaid('102.84');
-                    }}
+                    onChange={() => { setPaymentTarget('invoice'); setAmountTouched(false); }}
                     className="mt-1 h-4 w-4 text-primary border-border focus:ring-primary"
                   />
                   <div className="ml-3 flex-1">
-                    <div className="text-sm font-medium text-foreground">Invoice</div>
-                    <div className="text-[13px] text-muted-foreground/70 mt-0.5">Select an invoice</div>
-                    {paymentTarget === 'invoice' && (
-                      <select
-                        value={selectedInvoice}
-                        onChange={(e) => setSelectedInvoice(e.target.value)}
-                        className="mt-2 text-[13px] w-full rounded-md border-border py-1.5 px-2 bg-card"
-                      >
-                        <option value="INV-2025-089">INV-2025-089 (May 2, 2025) - $95.00</option>
-                        <option value="INV-2025-064">INV-2025-064 (Apr 12, 2025) - $70.00</option>
-                      </select>
+                    <div className="flex justify-between items-start">
+                      <div className="text-sm font-semibold text-foreground">Invoice</div>
+                      {invoicesLoaded && openInvoices.length > 0 && (
+                        <span className="text-sm font-semibold text-foreground">${totalOutstanding.toFixed(2)} owed</span>
+                      )}
+                    </div>
+                    {!invoicesLoaded && (
+                      <div className="text-[13px] text-muted-foreground/70 mt-0.5">Loading open invoices…</div>
+                    )}
+                    {invoicesLoaded && openInvoices.length === 0 && (
+                      <div className="text-[13px] text-muted-foreground/70 mt-0.5">
+                        This customer has no open invoices — nothing is owed on invoice.
+                      </div>
+                    )}
+                    {invoicesLoaded && openInvoices.length > 0 && (
+                      <>
+                        <div className="text-[13px] text-muted-foreground mt-0.5">
+                          {openInvoices.length} open invoice{openInvoices.length === 1 ? '' : 's'} — select one to pay
+                        </div>
+                        {paymentTarget === 'invoice' && (
+                          <select
+                            value={selectedInvoiceId}
+                            onChange={(e) => { setSelectedInvoiceId(e.target.value); setAmountTouched(false); }}
+                            className="mt-2 text-[13px] w-full rounded-md border-border py-1.5 px-2 bg-card"
+                          >
+                            {openInvoices.map((inv) => (
+                              <option key={inv.id} value={inv.id}>
+                                {inv.number}
+                                {inv.createdAt ? ` (${new Date(inv.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })})` : ''}
+                                {` - $${inv.balanceDue.toFixed(2)} due`}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </label>
+
+                {/* Option 2: Appointment — amount owed is entered here;
+                    appointment balances are not itemized on this form. */}
+                <label
+                  className={`relative flex items-start p-3.5 rounded-lg border transition-colors cursor-pointer ${
+                    paymentTarget === 'appointment'
+                      ? 'border-primary/20 bg-primary/5/20'
+                      : 'border-border hover:border-border hover:bg-muted/40/30'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="payment_target"
+                    value="appointment"
+                    checked={paymentTarget === 'appointment'}
+                    onChange={() => { setPaymentTarget('appointment'); setAmountTouched(false); }}
+                    className="mt-1 h-4 w-4 text-primary border-border focus:ring-primary"
+                  />
+                  <div className="ml-3 flex-1">
+                    <div className="text-sm font-medium text-foreground">Appointment</div>
+                    <div className="text-[13px] text-muted-foreground/70 mt-0.5">
+                      Record a payment toward an appointment — enter the amount owed.
+                    </div>
+                    {paymentTarget === 'appointment' && (
+                      <div className="mt-2 flex items-center max-w-xs">
+                        <span className="text-[13px] text-muted-foreground mr-2">$</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={appointmentAmount}
+                          onChange={(e) => setAppointmentAmount(e.target.value)}
+                          className="w-full text-[13px] rounded-md border-border py-1.5 px-2 text-foreground"
+                          placeholder="0.00"
+                        />
+                      </div>
                     )}
                   </div>
                 </label>
@@ -238,10 +352,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                     name="payment_target"
                     value="custom"
                     checked={paymentTarget === 'custom'}
-                    onChange={() => {
-                      setPaymentTarget('custom');
-                      setAmountPaid('54.13');
-                    }}
+                    onChange={() => { setPaymentTarget('custom'); setAmountTouched(false); }}
                     className="mt-1 h-4 w-4 text-primary border-border focus:ring-primary"
                   />
                   <div className="ml-3 flex-1">
@@ -254,12 +365,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                           type="number"
                           step="0.01"
                           value={customAmount}
-                          onChange={(e) => {
-                            setCustomAmount(e.target.value);
-                            const amt = parseFloat(e.target.value) || 0;
-                            const t = amt * 1.0825;
-                            setAmountPaid(t.toFixed(2));
-                          }}
+                          onChange={(e) => setCustomAmount(e.target.value)}
                           className="w-full text-[13px] rounded-md border-border py-1.5 px-2 text-foreground"
                           placeholder="0.00"
                         />
@@ -331,39 +437,36 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
               Order Summary
             </h3>
 
-            {/* Line Items */}
+            {/* What is owed — real figures only: an invoice's balance due
+                is already its final total; entered amounts are taken as
+                the amount owed. No tax is invented on top. */}
             <div className="space-y-2.5 text-[13px] pb-4 border-b border-border">
               <div className="flex justify-between text-muted-foreground">
-                <span>{paymentTarget === 'appointment' ? 'Full Groom' : paymentTarget === 'invoice' ? 'Grooming Services (Invoice)' : 'Custom Service'}</span>
-                <span className="font-medium text-foreground">${paymentTarget === 'appointment' ? '85.00' : subtotal.toFixed(2)}</span>
+                <span>
+                  {paymentTarget === 'invoice'
+                    ? (selectedInvoice ? `Invoice ${selectedInvoice.number}` : 'Invoice')
+                    : paymentTarget === 'appointment' ? 'Appointment payment' : 'Custom amount'}
+                </span>
+                <span className="font-medium text-foreground">${amountOwed.toFixed(2)}</span>
               </div>
-              {paymentTarget === 'appointment' && (
-                <div>
-                  <div className="text-muted-foreground/70 text-[11px]">Add-ons</div>
-                  <div className="flex justify-between text-muted-foreground pl-2 mt-0.5">
-                    <span>Blueberry Facial</span>
-                    <span className="font-medium text-foreground">$15.00</span>
-                  </div>
+              {paymentTarget === 'invoice' && selectedInvoice && (
+                <div className="flex justify-between text-muted-foreground/70 text-[11px]">
+                  <span>Invoice total</span>
+                  <span>${selectedInvoice.total.toFixed(2)}</span>
+                </div>
+              )}
+              {paymentTarget === 'invoice' && openInvoices.length > 1 && (
+                <div className="flex justify-between text-muted-foreground/70 text-[11px]">
+                  <span>Total outstanding (all open invoices)</span>
+                  <span>${totalOutstanding.toFixed(2)}</span>
                 </div>
               )}
             </div>
 
-            {/* Subtotal & Tax Calculation */}
-            <div className="space-y-2 text-[13px] py-3 border-b border-border">
-              <div className="flex justify-between text-muted-foreground">
-                <span>Subtotal</span>
-                <span className="font-medium text-foreground">${subtotal.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between text-muted-foreground">
-                <span>Tax (8.25%)</span>
-                <span className="font-medium text-foreground">${tax.toFixed(2)}</span>
-              </div>
-            </div>
-
-            {/* Total */}
+            {/* Total owed */}
             <div className="flex justify-between items-center py-4 border-b border-border">
-              <span className="text-sm font-semibold text-foreground">Total</span>
-              <span className="text-base font-semibold text-foreground">${total.toFixed(2)}</span>
+              <span className="text-sm font-semibold text-foreground">Amount Owed</span>
+              <span className="text-base font-semibold text-foreground">${amountOwed.toFixed(2)}</span>
             </div>
 
             {/* Amount Paid Input Field */}
@@ -379,7 +482,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                   type="text"
                   id="amount-paid"
                   value={amountPaid}
-                  onChange={(e) => setAmountPaid(e.target.value)}
+                  onChange={(e) => { setAmountPaid(e.target.value); setAmountTouched(true); }}
                   className="block w-full rounded-md border-border pl-7 pr-3 py-1.5 text-[13px] text-right font-medium text-foreground focus:border-primary focus:ring-primary"
                 />
               </div>
@@ -990,27 +1093,35 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
   onSuccess,
   onOpenManageVaccines,
 }) => {
-  const [petName, setPetName] = useState('Max');
+  const crmId = useResolvedCrmId(customer);
+  // All fields start EMPTY — the old form shipped prefilled with an
+  // invented pet ("Max", a fake microchip number, written-up behavior
+  // notes), so a rushed save would have recorded fiction as fact.
+  const [petName, setPetName] = useState('');
   const [species, setSpecies] = useState('Dog');
-  const [breed, setBreed] = useState('Goldendoodle');
+  const [breed, setBreed] = useState('');
   const [gender, setGender] = useState<'Male' | 'Female'>('Male');
-  const [dob, setDob] = useState('03/15/2023');
-  const [color, setColor] = useState('Apricot');
-  const [microchip, setMicrochip] = useState('985 141 000 123 456');
+  const [dob, setDob] = useState('');
+  const [color, setColor] = useState('');
+  const [microchip, setMicrochip] = useState('');
 
-  const [allergies, setAllergies] = useState('None');
-  const [medicalConditions, setMedicalConditions] = useState('None');
-  const [medications, setMedications] = useState('None');
-  const [behaviorNotes, setBehaviorNotes] = useState('Friendly and playful. Gets excited around other dogs.');
+  const [allergies, setAllergies] = useState('');
+  const [medicalConditions, setMedicalConditions] = useState('');
+  const [medications, setMedications] = useState('');
+  const [behaviorNotes, setBehaviorNotes] = useState('');
   const [vaccineStatus, setVaccineStatus] = useState<'Up to date' | 'Expiring Soon' | 'Expired'>('Up to date');
   const [preferredService, setPreferredService] = useState('Full Groom');
   const [preferredGroomer, setPreferredGroomer] = useState('No Preference');
-  const [generalNotes, setGeneralNotes] = useState('Likes blueberry facial!');
+  const [generalNotes, setGeneralNotes] = useState('');
 
   const handleSavePet = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!petName.trim()) {
       alert('Please enter a pet name');
+      return;
+    }
+    if (!crmId) {
+      alert('This profile is not linked to a CRM customer record, so the pet cannot be saved.');
       return;
     }
 
@@ -1022,21 +1133,26 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
       if (m) return `${m[3]}-${m[1]}-${m[2]}`;
       return /^\d{4}-\d{2}-\d{2}$/.test(dob.trim()) ? dob.trim() : undefined;
     })();
-    let petId = `pet-${Date.now()}`;
+    let petId = '';
     try {
       const res = await fetch('/api/admin/crm/actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'crm_add_pet',
-          customer_id: customer.id,
+          // crm_pets.primary_customer_id + the crm_customer_pets link key
+          // on the CRM customer id — the shop profile id FK-fails.
+          customer_id: crmId,
           name: petName.trim(),
           species,
           breed: breed || undefined,
           sex: gender.toLowerCase(),
           date_of_birth: dobIso,
+          color: color || undefined,
           microchip_number: microchip || undefined,
-          medical_alert: medicalConditions !== 'None' ? true : undefined,
+          medical_notes: medicalConditions || undefined,
+          medical_alert: medicalConditions ? true : undefined,
+          behavioral_notes: behaviorNotes || undefined,
         }),
       });
       const j = await res.json().catch(() => ({}));
@@ -1044,20 +1160,30 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
         alert(j.error || 'Pet could not be saved. Please try again.');
         return;
       }
-      petId = j.petId || petId;
+      petId = j.petId || '';
     } catch {
       alert('Pet could not be saved — network error.');
       return;
     }
+
+    // Age is computed from the entered DOB only; weight was never asked
+    // for on this form, so it stays empty rather than invented.
+    const ageLabel = (() => {
+      if (!dobIso) return '';
+      const born = new Date(`${dobIso}T00:00:00`);
+      if (Number.isNaN(born.getTime())) return '';
+      const years = Math.floor((Date.now() - born.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
+      return years >= 1 ? `${years} yrs` : '< 1 yr';
+    })();
 
     const newPetDetail: CustomerPetDetail = {
       id: petId,
       name: petName,
       breed,
       gender,
-      age: '2 yrs',
+      age: ageLabel,
       birthDate: dob,
-      weight: '35 lbs',
+      weight: '',
       imageUrl:
         species === 'Dog'
           ? 'https://images.unsplash.com/photo-1537151625747-768eb6cf92b2?auto=format&fit=crop&w=300&q=80'
@@ -1066,7 +1192,7 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
       lastGroomDate: 'None',
       nextApptDate: 'None',
       nextApptType: preferredService,
-      medicalAlert: medicalConditions !== 'None' ? medicalConditions : undefined,
+      medicalAlert: medicalConditions || undefined,
     };
 
     onSuccess(`Successfully added ${petName} (${breed}) to ${customer.name}'s household!`, {
@@ -1415,29 +1541,49 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
-  // Templates are editable drafts built from THIS customer's real record —
-  // no hardcoded names, pets, or dates.
+  // Templates come from the real endpoint — GET
+  // /api/admin/crm/message_templates returns the tenant's
+  // crm_message_templates rows, or the platform's code templates when the
+  // table is empty. Bodies use {customerName} / {petName} / {date} /
+  // {time} placeholders, substituted from THIS customer's real record.
+  // (The old selector invented four template names with locally written
+  // bodies that existed nowhere else in the system.)
   const firstName = customer.name?.split(' ')[0] || 'there';
   const petName = (customer.pets?.[0] as any)?.name || 'your pet';
-  const templateBody = (t: string) => {
-    if (t === 'Vaccine Due Notice') {
-      return `Hi ${firstName}! This is a friendly reminder that ${petName}'s vaccination records may be due for renewal soon. Please upload your updated certificates at your earliest convenience!`;
-    }
-    if (t === 'Pickup Ready') {
-      return `Great news! ${petName} is all done with their spa day and ready for pickup. See you soon!`;
-    }
-    if (t === 'Custom Follow-up') {
-      return `Hi ${firstName}! How is ${petName} feeling after their groom? Let us know if you need anything!`;
-    }
-    return `Hi ${firstName}! This is a reminder of ${petName}'s upcoming appointment at All About Pawz.\n\nWe look forward to seeing you!`;
-  };
-  const [message, setMessage] = useState(() => templateBody('Appointment Reminder'));
-  const [template, setTemplate] = useState('Appointment Reminder');
+  const [templates, setTemplates] = useState<{ id: string; name: string; channel: string; body: string }[]>([]);
+  const [message, setMessage] = useState('');
+  const [template, setTemplate] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/admin/crm/message_templates', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { templates: [] }))
+      .then((d) => {
+        if (cancelled) return;
+        const rows = Array.isArray(d.templates) ? d.templates : [];
+        setTemplates(rows);
+        if (rows.length > 0) {
+          setTemplate(String(rows[0].id));
+          setMessage(substituteTemplate(rows[0].body));
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const substituteTemplate = (body: string) =>
+    String(body || '')
+      .replaceAll('{customerName}', firstName)
+      .replaceAll('{petName}', petName)
+      .replaceAll('{date}', '')
+      .replaceAll('{time}', '');
 
   const handleTemplateChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const t = e.target.value;
-    setTemplate(t);
-    setMessage(templateBody(t));
+    const id = e.target.value;
+    setTemplate(id);
+    const tpl = templates.find((t) => String(t.id) === id);
+    if (tpl) setMessage(substituteTemplate(tpl.body));
   };
 
   // Real send via POST /api/admin/crm/customers/[id]/communications.
@@ -1602,10 +1748,10 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
                   onChange={handleTemplateChange}
                   className="w-full text-[13px] font-normal text-foreground bg-card border border-border rounded-lg py-2.5 pl-3 pr-10 focus:ring-1 focus:ring-primary focus:border-primary transition"
                 >
-                  <option>Appointment Reminder</option>
-                  <option>Vaccine Due Notice</option>
-                  <option>Pickup Ready</option>
-                  <option>Custom Follow-up</option>
+                  {templates.length === 0 && <option value="">No templates configured</option>}
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -2143,32 +2289,58 @@ export const QuickActionUpdateDocumentsView: React.FC<CustomerQuickActionsProps>
 /* =========================================================================
  * 6. ADD NOTE QUICK ACTION
  * ========================================================================= */
+// Resolve a profile (shop dog) pet id to its crm_pets id: the id itself
+// when it already is a CRM pet, otherwise via the source_pet_id link.
+async function resolveCrmPetIdForProfilePet(rawId: string): Promise<string | null> {
+  if (!rawId) return null;
+  try {
+    const byId = await fetch(`/api/admin/crm/pets?id=${rawId}&limit=1`, { cache: 'no-store' });
+    const bj = byId.ok ? await byId.json().catch(() => ({})) : {};
+    if (Array.isArray(bj.data) && bj.data.length > 0) return String(bj.data[0].id);
+    const bySource = await fetch(`/api/admin/crm/pets?source_pet_id=${rawId}&limit=1`, { cache: 'no-store' });
+    const sj = bySource.ok ? await bySource.json().catch(() => ({})) : {};
+    if (Array.isArray(sj.data) && sj.data.length > 0) return String(sj.data[0].id);
+  } catch { /* unresolved */ }
+  return null;
+}
+
 export const QuickActionAddNoteView: React.FC<CustomerQuickActionsProps> = ({
   customer,
   onCancel,
   onSuccess,
 }) => {
-  const [noteFor, setNoteFor] = useState(`${customer.name} (Customer)`);
+  const crmId = useResolvedCrmId(customer);
+  // noteFor holds '' for the customer or a real pet id from the profile —
+  // the old hardcoded "Buddy/Luna" options named pets this customer may
+  // not have, and the prefilled example body was one click away from
+  // being saved as a real note. Both are gone; the body starts empty.
+  const [noteFor, setNoteFor] = useState('');
   const [relatedTo, setRelatedTo] = useState('General');
   const [noteType, setNoteType] = useState('General Note');
-  const [noteBody, setNoteBody] = useState(
-    'Customer called to ask about deodorizing add-on. Recommended for Buddy due to sensitive skin. Will add to next appointment.'
-  );
+  const [noteBody, setNoteBody] = useState('');
   const [visibility, setVisibility] = useState<'private' | 'customer'>('private');
 
   const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!noteBody.trim()) return;
+    if (!crmId) {
+      alert('This profile is not linked to a CRM customer record, so the note cannot be saved.');
+      return;
+    }
 
     // Real write: POST crm add_note inserts the crm_notes row for this
-    // customer. Success is only reported after the server confirms.
+    // customer. crm_notes keys on the CRM customer id, and pet_id FKs to
+    // crm_pets — the profile's shop ids fail both, so resolve first; an
+    // unresolved pet simply leaves the note customer-level.
+    const crmPetId = noteFor ? await resolveCrmPetIdForProfilePet(noteFor) : null;
     try {
       const res = await fetch('/api/admin/crm/actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'crm_add_note',
-          customer_id: customer.id,
+          customer_id: crmId,
+          pet_id: crmPetId || undefined,
           body: noteBody.trim(),
           note_type: visibility === 'customer' ? 'customer_visible' : 'internal',
         }),
@@ -2183,9 +2355,12 @@ export const QuickActionAddNoteView: React.FC<CustomerQuickActionsProps> = ({
       return;
     }
 
+    const noteForLabel = noteFor
+      ? `${customer.pets?.find((p: any) => p.id === noteFor)?.name || 'Pet'} (Pet)`
+      : `${customer.name} (Customer)`;
     onSuccess(`Note added to ${customer.name}'s profile (${visibility === 'private' ? 'Internal Only' : 'Visible to Customer'})!`, {
       type: 'note',
-      noteFor,
+      noteFor: noteForLabel,
       relatedTo,
       noteType,
       description: noteBody,
@@ -2255,9 +2430,10 @@ export const QuickActionAddNoteView: React.FC<CustomerQuickActionsProps> = ({
                     onChange={(e) => setNoteFor(e.target.value)}
                     className="w-full text-[13px] rounded-lg border-border text-foreground bg-card py-2 pl-3 pr-8 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
                   >
-                    <option>{customer.name} (Customer)</option>
-                    <option>Buddy (Pet)</option>
-                    <option>Luna (Pet)</option>
+                    <option value="">{customer.name} (Customer)</option>
+                    {(customer.pets || []).map((pet: any) => (
+                      <option key={pet.id} value={pet.id}>{pet.name} (Pet)</option>
+                    ))}
                   </select>
                 </div>
               </div>

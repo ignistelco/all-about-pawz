@@ -30,7 +30,11 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const q = (searchParams.get("q") || "").trim();
-    const tenantFilter = (searchParams.get("tenant_id") || "").trim();
+    // tenant_id=active scopes to the caller's resolved tenant (the Org
+    // settings screen); an explicit uuid filters to that tenant; no
+    // param keeps the platform-wide list the Locations manager shows.
+    const tenantParam = (searchParams.get("tenant_id") || "").trim();
+    const tenantFilter = tenantParam === "active" ? resolveTenantId(req) : tenantParam;
 
     const data = await withPg(async (client) => {
       if (!(await tableExists(client, "tenant_locations"))) {

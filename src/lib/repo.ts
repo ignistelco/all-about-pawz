@@ -72,8 +72,11 @@ const TABLE: Record<CmsResource, string> = {
   blocked_times: "blocked_times",
   availability: "availability",
   service_pricing: "service_pricing",
-  invoices: "invoices",
-  invoice_items: "invoice_items",
+  // Invoice resources resolve to the single invoice record — the
+  // enterprise AR tables (the duplicate storefront invoices/invoice_items
+  // tables were consolidated into them and dropped, 2026-10-13).
+  invoices: "acct_ar_invoices",
+  invoice_items: "acct_ar_invoice_lines",
   email_messages: "email_messages",
   customer_notifications: "customer_notifications",
   communications: "communications",
@@ -96,6 +99,10 @@ const TABLE: Record<CmsResource, string> = {
 // default `createdAt.desc` would 400 against these. Each snake_case table
 // needs an explicit override here.
 const CUSTOM_ORDER: Partial<Record<CmsResource, string>> = {
+  // Invoice resources now resolve to the enterprise AR tables
+  // (snake_case created_at; lines have no created_at — order by line_no).
+  invoices: "created_at.desc",
+  invoice_items: "line_no.asc",
   commerce_products: "sort_order.asc",
   commerce_orders: "created_at.desc",
   commerce_order_items: "created_at.asc",

@@ -29,6 +29,15 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
+import { sendEmail } from "@/lib/email";
+import { esc } from "@/lib/email/design";
+import { withPg } from "@/lib/crm/enterprise";
+import {
+  appendTicketMessage,
+  getOrCreateCustomerTicket,
+  logTicketEvent,
+} from "@/lib/support/tickets";
+import { resolveActingStaff } from "@/lib/support/actor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -123,12 +132,25 @@ export async function POST(req: NextRequest) {
         // `cust_` → `merge`). Treat as merge_customer (the more common case).
         // Reassign all pets, appointments, notes, messages from source to target,
         // then deactivate the source.
-        const sourceId = String(payload.source_id || "");
-        const targetId = String(payload.target_id || "");
+        // Payload aliases: the command palette sends source_id/target_id;
+        // the customer-profile merge modal historically sent
+        // source_customer_id/target_customer_id and the typed payload uses
+        // duplicate_customer_id/surviving_customer_id — all three shapes
+        // land here (the modal previously matched NONE of them, so the
+        // merge ran with empty ids and died on a uuid cast).
+        const sourceId = String(payload.source_id || payload.source_customer_id || payload.duplicate_customer_id || "");
+        const targetId = String(payload.target_id || payload.target_customer_id || payload.surviving_customer_id || "");
+        if (!sourceId || !targetId) {
+          return NextResponse.json({ ok: false, error: "source_id and target_id are required to merge customers" }, { status: 400 });
+        }
+        if (sourceId === targetId) {
+          return NextResponse.json({ ok: false, error: "Cannot merge a customer into itself" }, { status: 400 });
+        }
         await pgExec(`UPDATE public.crm_pets SET primary_customer_id = $1 WHERE primary_customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
         await pgExec(`UPDATE public.crm_appointments SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
         await pgExec(`UPDATE public.crm_notes SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
         await pgExec(`UPDATE public.crm_messages SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
+        await pgExec(`UPDATE public.crm_documents SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
         const updated = await pgExec(
           `UPDATE public.crm_customers SET is_active = false, merged_into_customer_id = $1::uuid, updated_at = now()
             WHERE id = $2::uuid AND tenant_id = $3`,
@@ -230,6 +252,21 @@ export async function POST(req: NextRequest) {
         if (!petId) {
           return NextResponse.json({ ok: false, error: `Pet "${name}" could not be created — the pet was not saved` }, { status: 500 });
         }
+        // Link the pet to its household (crm_customer_pets) — the pet row
+        // alone doesn't surface the pet on the customer's household.
+        // Primary when the customer has no linked pet yet.
+        if (customerId && isUuid(customerId)) {
+          await pgExec(
+            `INSERT INTO public.crm_customer_pets
+               (id, tenant_id, customer_id, pet_id, relationship, is_primary, created_at)
+             VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, 'owner',
+                     NOT EXISTS (SELECT 1 FROM public.crm_customer_pets
+                                  WHERE tenant_id = $1 AND customer_id = $2::uuid),
+                     now())
+             ON CONFLICT DO NOTHING`,
+            [resolveTenantId(req), customerId, petId],
+          );
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_pets", recordId: petId, afterData: { name, species, breed, customerId }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, petId, name, species, breed, customerId });
       }
@@ -270,36 +307,187 @@ export async function POST(req: NextRequest) {
       case "send_message":
       case "send_rebooking_link":
       case "rebooking_link": {
-        // crm_send_message → send_message
-        // cust_send_rebooking_link → send_rebooking_link (alias send_message
-        // because they share the same INSERT path; the body differs)
-        // ALSO accept "rebooking_link" (frontend registry ID `cust-rebooking-link`
-        // prefix-strips `cust_` → `rebooking_link`).
+        // crm_send_message → send_message; cust_send_rebooking_link →
+        // send_rebooking_link; ALSO accept "rebooking_link" (frontend registry
+        // ID `cust-rebooking-link` prefix-strips `cust_` → `rebooking_link`).
+        // REAL DELIVERY: email goes out through sendEmail (Resend, tenant
+        // key) and the crm_messages row records the honest outcome ('sent'
+        // or 'failed'). SMS has NO provider in this platform — it returns
+        // an honest 501 instead of queueing a message nothing delivers.
+        // SUPPORT CHAIN: a send_message row is written ON the customer's
+        // support-ticket conversation via lib/support (the same helpers
+        // the Support Desk and the profile Send Message modal use), so
+        // the desk works the same conversation the customer thread shows.
         // CHECK: channel IN ('email','sms','phone','chat','whatsapp','push','in_app','other')
         //        direction IN ('inbound','outbound')
         //        status IN ('queued','sent','delivered','failed','read','received')
+        const tenant = resolveTenantId(req);
         const customerId = payload.customer_id ? String(payload.customer_id) : null;
-        const channel = String(payload.channel || "sms");
-        const msgBody = String(payload.body || payload.message || ((shortAction === "send_rebooking_link" || shortAction === "rebooking_link") ? "Book your next grooming at aapawz.com/book" : ""));
-        const toAddress = payload.to_address ? String(payload.to_address) : null;
-        const fromAddress = payload.from_address ? String(payload.from_address) : null;
-        const subject = payload.subject ? String(payload.subject) : null;
-        const provider = payload.provider ? String(payload.provider) : "twilio";
-        const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.crm_messages
-             (id, tenant_id, customer_id, channel, direction, status, from_address,
-              to_address, subject, body, provider, sent_at, metadata, created_by, created_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3, 'outbound', 'queued', $4,
-                   $5, $6, $7, $8, now(), $9::jsonb, $10::uuid, now())
-           RETURNING id`,
-          [resolveTenantId(req), customerId, channel, fromAddress, toAddress, subject, msgBody, provider, JSON.stringify({ source: "quick_action", action }), actorId],
-        );
-        const messageId = rows[0]?.id ?? null;
-        if (!messageId) {
-          return NextResponse.json({ ok: false, error: "Message could not be queued — the message was not saved" }, { status: 500 });
+        if (!customerId) {
+          return NextResponse.json({ ok: false, error: "customer_id is required" }, { status: 400 });
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_messages", recordId: messageId, afterData: { customerId, channel, subject: subject || msgBody.slice(0, 50) }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, messageId, customerId, channel, status: "queued" });
+        const isRebooking = shortAction !== "send_message";
+        const channel = isRebooking ? "email" : String(payload.channel || "email").toLowerCase();
+        if (channel === "sms") {
+          return NextResponse.json({ ok: false, error: "Text messaging isn't connected yet — no SMS provider is configured for this platform. Send by email instead." }, { status: 501 });
+        }
+        if (channel !== "email") {
+          return NextResponse.json({ ok: false, error: `Unsupported channel "${channel}" — email is the connected channel` }, { status: 400 });
+        }
+        const custRows = await pgQuery<{ email: string | null; first_name: string | null; last_name: string | null; source_customer_id: string | null }>(
+          `SELECT email, first_name, last_name, source_customer_id::text
+             FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2`,
+          [customerId, tenant],
+        );
+        if (custRows.length === 0) {
+          return NextResponse.json({ ok: false, error: "Customer not found" }, { status: 404 });
+        }
+        const email = custRows[0].email;
+        if (!email) {
+          return NextResponse.json({ ok: false, error: "Customer has no email on file — the message was not sent. Add an email to the profile first." }, { status: 400 });
+        }
+        const firstName = custRows[0].first_name || "there";
+        const subject = String(payload.subject || (isRebooking ? "Book your next visit to All About Pawz" : "A message from All About Pawz"));
+        const msgBody = String(
+          payload.body || payload.message ||
+          (isRebooking ? `Hi ${firstName}, we'd love to see you and your pet again soon. You can book your next visit online any time:` : ""),
+        );
+        if (!msgBody) {
+          return NextResponse.json({ ok: false, error: "Message body is required" }, { status: 400 });
+        }
+        // The message row. For send_message it is written ON the
+        // customer's support-ticket conversation through the shared
+        // support library (getOrCreateCustomerTicket +
+        // appendTicketMessage — identical model to the Support Desk and
+        // the profile Send Message modal), so the row carries the
+        // ticket's conversation_id and the desk sees the same message
+        // the customer thread and the profile render. Rebooking sends
+        // stay off the ticket — they are not support replies (same gate
+        // as the bell below). Best-effort: if the thread write fails,
+        // the send falls back to the standalone insert so a support-
+        // table hiccup never loses (or fails) the message itself.
+        let messageId: string | null = null;
+        let thread: { ticketRef: string; messageId: string } | null = null;
+        let threadTicketId: string | null = null;
+        let actingStaff: Awaited<ReturnType<typeof resolveActingStaff>> = null;
+        if (!isRebooking) {
+          actingStaff = await resolveActingStaff().catch(() => null);
+          const appended = await withPg(async (c) => {
+            const name = [custRows[0].first_name, custRows[0].last_name].filter(Boolean).join(" ") || null;
+            const { ticket } = await getOrCreateCustomerTicket(
+              c, tenant,
+              { id: customerId, name, email },
+              subject,
+            );
+            const msg = await appendTicketMessage(c, tenant, ticket, {
+              customerId,
+              channel: "chat",
+              direction: "outbound",
+              status: "queued",
+              fromAddress: actingStaff?.email ?? null,
+              toAddress: email,
+              subject,
+              body: msgBody,
+              createdBy: actingStaff?.staffId ?? null,
+              metadata: { source: "quick_action", action },
+            });
+            return { ticketId: ticket.id, ticketRef: ticket.ticketRef, messageId: msg.id };
+          }).catch(() => null);
+          if (appended) {
+            messageId = appended.messageId;
+            threadTicketId = appended.ticketId;
+            thread = { ticketRef: appended.ticketRef, messageId: appended.messageId };
+          }
+        }
+        if (!messageId) {
+          const rows = await pgQuery<{ id: string }>(
+            `INSERT INTO public.crm_messages
+               (id, tenant_id, customer_id, channel, direction, status, from_address,
+                to_address, subject, body, provider, sent_at, metadata, created_by, created_at)
+             VALUES (gen_random_uuid(), $1, $2::uuid, 'email', 'outbound', 'queued', NULL,
+                     $3, $4, $5, 'resend', now(), $6::jsonb, $7::uuid, now())
+             RETURNING id`,
+            [tenant, customerId, email, subject, msgBody, JSON.stringify({ source: "quick_action", action }), actorId],
+          );
+          messageId = rows[0]?.id ?? null;
+        }
+        if (!messageId) {
+          return NextResponse.json({ ok: false, error: "Message could not be created — the message was not saved" }, { status: 500 });
+        }
+        // Portal bell: this reply now sits in the customer's Support
+        // thread, so leave an in-app notification too — the customer
+        // learns support answered without re-checking the thread by
+        // hand. (The 'crm_message' email template is not in the
+        // customer-notifications TEMPLATE_META, so sendEmail's own
+        // hook never writes this row.) Best-effort: a failed bell
+        // write must never fail the send. Shop-linked customers only —
+        // the bell resolves rows by shop customer id; everyone else
+        // still gets the email and the thread row.
+        if (!isRebooking && custRows[0].source_customer_id) {
+          await pgExec(
+            `INSERT INTO public.customer_notifications
+               (id, tenant_id, "customerId", type, title, body, link, "relatedId", "createdAt")
+             VALUES (gen_random_uuid()::text, $1, $2, 'message', $3,
+                     'The salon replied to your message — read it in Support.',
+                     '/customer/support', $4, now())`,
+            [tenant, custRows[0].source_customer_id, subject, messageId],
+          ).catch(() => {});
+        }
+        const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#1a1a1a">` +
+          `<p>${esc(msgBody).replace(/\n/g, "<br>")}</p>` +
+          (isRebooking ? `<p><a href="https://aapawz.com/book" style="display:inline-block;background:#ea580c;color:#ffffff;padding:10px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Book your next visit</a></p>` : "") +
+          `<p style="color:#666;font-size:12px">All About Pawz · 699 Waring Rd, Memphis, TN 38122 · 901-722-1114</p></div>`;
+        const sent = await sendEmail({
+          customerId: custRows[0].source_customer_id || undefined,
+          to: email,
+          template: isRebooking ? "crm_rebooking_link" : "crm_message",
+          subject,
+          html,
+          tenantId: tenant,
+        });
+        await pgExec(
+          `UPDATE public.crm_messages SET status = $1 WHERE id = $2::uuid AND tenant_id = $3`,
+          [sent.ok ? "sent" : "failed", messageId, tenant],
+        );
+        if (!sent.ok && sent.error) {
+          await pgExec(
+            `UPDATE public.crm_messages
+                SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('delivery_error', $1::text)
+              WHERE id = $2::uuid AND tenant_id = $3`,
+            [sent.error, messageId, tenant],
+          );
+        }
+        // Desk lifecycle for a delivered quick-action reply — the same
+        // stamps the Support Desk and the profile modal apply once a
+        // reply lands: first public reply recorded, an open ticket
+        // moves to pending (the ball is with the customer now), and a
+        // 'reply' event joins the ticket history. Best-effort: the
+        // email has already been delivered; a stamp failure must never
+        // fail (or duplicate) the send.
+        if (!isRebooking && sent.ok && threadTicketId) {
+          const tid = threadTicketId;
+          await withPg(async (c) => {
+            await c.query(
+              `UPDATE public.support_tickets
+                  SET first_public_reply_at = COALESCE(first_public_reply_at, now()),
+                      status = CASE WHEN status = 'open' THEN 'pending' ELSE status END,
+                      updated_at = now()
+                WHERE id = $1::uuid`,
+              [tid],
+            ).catch(() => {});
+            await logTicketEvent(c, tenant, tid, {
+              type: "reply",
+              actorStaffId: actingStaff?.staffId ?? null,
+              actorLabel: actingStaff?.name ?? null,
+              detail: { messageId, source: "quick_action" },
+            }).catch(() => {});
+          }).catch(() => null);
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_messages", recordId: messageId, afterData: { customerId, channel: "email", subject, emailed: sent.ok }, actorUserId: actorId, ipAddress: ip });
+        if (!sent.ok) {
+          return NextResponse.json({ ok: false, error: `Message recorded but the email could not be sent: ${sent.error || "unknown error"}`, messageId, customerId, channel: "email", status: "failed", thread }, { status: 502 });
+        }
+        return NextResponse.json({ ok: true, messageId, customerId, channel: "email", status: "sent", emailed: true, thread });
       }
 
       // ───────────────────────────────────────────────────────────────────
@@ -406,6 +594,55 @@ export async function POST(req: NextRequest) {
         }
         await auditAction({ action, domain: "crm", tableName: "crm_campaign_members", recordId: memberId, afterData: { campaignId, customerId }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, memberId, campaignId, customerId, message: "Customer added to campaign" });
+      }
+
+      case "snooze_rebooking": {
+        // crm_snooze_rebooking → snooze_rebooking (B.1.19 Snooze)
+        // Real store: crm_rebooking_recommendations (status CHECK includes
+        // 'snoozed', snoozed_until date). The rebooking candidate view
+        // crm_needs_rebooking excludes customers with an active snooze, so
+        // this write is respected by the candidate query — not a toast.
+        const customerId = payload.customer_id ? String(payload.customer_id) : "";
+        if (!customerId || !isUuid(customerId)) {
+          return NextResponse.json({ ok: false, error: "customer_id (uuid) is required" }, { status: 400 });
+        }
+        const daysRaw = Number(payload.days ?? 30);
+        const days = Number.isFinite(daysRaw) ? Math.min(Math.max(Math.round(daysRaw), 1), 365) : 30;
+        const tenant = resolveTenantId(req);
+        const updated = await pgExec(
+          `UPDATE public.crm_rebooking_recommendations
+              SET status = 'snoozed',
+                  snoozed_until = CURRENT_DATE + $3::int,
+                  reason = COALESCE($4, reason),
+                  updated_at = now()
+            WHERE tenant_id = $1 AND customer_id = $2::uuid
+              AND status IN ('open', 'snoozed')`,
+          [tenant, customerId, days, payload.reason ? String(payload.reason).slice(0, 500) : null],
+        );
+        let recId: string | null = null;
+        if (!updated) {
+          const rows = await pgQuery<{ id: string; snoozed_until: string }>(
+            `INSERT INTO public.crm_rebooking_recommendations
+               (id, tenant_id, customer_id, status, snoozed_until, reason, created_at, updated_at)
+             VALUES (gen_random_uuid(), $1, $2::uuid, 'snoozed', CURRENT_DATE + $3::int, $4, now(), now())
+             RETURNING id, snoozed_until::text`,
+            [tenant, customerId, days, payload.reason ? String(payload.reason).slice(0, 500) : "Snoozed from customer profile"],
+          );
+          recId = rows[0]?.id ?? null;
+          if (!recId) {
+            return NextResponse.json({ ok: false, error: "Snooze could not be saved" }, { status: 500 });
+          }
+          await auditAction({ action, domain: "crm", tableName: "crm_rebooking_recommendations", recordId: recId, afterData: { customerId, days, status: "snoozed" }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({ ok: true, recommendationId: recId, customerId, snoozedUntil: rows[0].snoozed_until, days });
+        }
+        const rows = await pgQuery<{ id: string; snoozed_until: string }>(
+          `SELECT id, snoozed_until::text FROM public.crm_rebooking_recommendations
+            WHERE tenant_id = $1 AND customer_id = $2::uuid AND status = 'snoozed'
+            ORDER BY updated_at DESC LIMIT 1`,
+          [tenant, customerId],
+        );
+        await auditAction({ action, domain: "crm", tableName: "crm_rebooking_recommendations", recordId: rows[0]?.id ?? null, afterData: { customerId, days, status: "snoozed" }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, recommendationId: rows[0]?.id ?? null, customerId, snoozedUntil: rows[0]?.snoozed_until ?? null, days });
       }
 
       case "print_history": {

@@ -50,12 +50,13 @@ export const StatementsView: React.FC = () => {
     try {
       const [sRes, cRes] = await Promise.all([
         fetch('/api/admin/accounting/statements?limit=200&order=generated_at.desc', { cache: 'no-store' }),
-        fetch('/api/admin/customers?limit=500', { cache: 'no-store' }),
+        fetch('/api/admin/crm/customers?limit=500', { cache: 'no-store' }),
       ]);
       const sJson = await sRes.json().catch(() => ({}));
       const cJson = await cRes.json().catch(() => ({}));
       setStatements(Array.isArray(sJson.data) ? sJson.data : []);
-      const cData = Array.isArray(cJson.data) ? cJson.data : Array.isArray(cJson.customers) ? cJson.customers : [];
+      const cRaw = Array.isArray(cJson.data) ? cJson.data : Array.isArray(cJson.customers) ? cJson.customers : [];
+      const cData = cRaw.map((c: any) => ({ id: String(c.id), name: [c.first_name, c.last_name].filter(Boolean).join(' ').trim() || c.name || null, email: c.email || null }));
       setCustomers(cData);
     } finally {
       setLoading(false);

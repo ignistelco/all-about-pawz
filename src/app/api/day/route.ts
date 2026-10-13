@@ -252,7 +252,7 @@ SOURCE: ${course.companion.sources?.join("; ") || course.statute}${knowledgeBloc
         role: m.role === "learner" ? ("user" as const) : ("model" as const),
         text: m.content,
       }));
-      const reply = await generateText(visitor.token, system, history, "Professor conducts the active UNLEASHED Day");
+      const reply = await generateText(visitor.token, system, history, "Professor conducts the active UNLEASHED Day", "day_professor");
       await saveMessage(visitor.id, courseId, "professor", reply);
       await commandLearningDay(visitor.id, dayId, {
         eventType: "PROFESSOR_INSTRUCTION",
@@ -297,6 +297,7 @@ STAGE: ${stage}`,
         `Learner response: ${response}`,
         gradingSchema,
         "Evaluate an attempt in the active UNLEASHED Day",
+        "day_grading",
       );
       const safeScore = Math.max(0, Math.min(1, Number(grade.score) || 0));
       const attemptNo = snapshot.attempts.filter((a: any) =>

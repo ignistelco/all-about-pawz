@@ -7,7 +7,12 @@ export const dynamic = "force-dynamic"
 
 const PAGE = 50
 
-// In-store = stocked on our shelves (counted in erp_inventory_balances).
+// In-store = stocked on our shelves. Stock truth is the movement ledger
+// (erp_inventory_movements): quantities are stored positive and direction
+// lives in movement_type — reads subtract the outbound types
+// ('sale','damage','scrap','ship'). erp_inventory_balances has NO live
+// writer and zero rows for the master tenant; the old GET read on_hand
+// from it, so every stocked product showed 0 forever.
 // Dropship = the supplier ships it; we hold no stock.
 export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("inventory", "read")
@@ -17,54 +22,75 @@ export async function GET(req: NextRequest) {
   const q = (sp.get("q") || "").trim()
   const page = Math.max(0, Number(sp.get("page") || 0) || 0)
   const tenant = resolveTenantId(req)
+  const warehouseParam = (sp.get("warehouse_id") || "").trim()
 
   const out = await withPg(async (c) => {
+    // "In store" membership: flagged in_store (the Stock-in-store action)
+    // OR stocked in fact — the product has movement-ledger history. The
+    // opening stock load wrote 'opening' movements for the 1,526 shelf
+    // products without setting the metadata flag, so a flag-only filter
+    // showed an empty store while the ledger held the real stock.
     const counts = (
       await c.query(
         `SELECT
-           count(*) FILTER (WHERE metadata->>'fulfillment_type' = 'in_store')::int AS instore,
-           count(*) FILTER (WHERE metadata->>'fulfillment_type' = 'supplier_dropship' AND is_active)::int AS dropship
-         FROM public.erp_products WHERE tenant_id = $1`,
+           count(*) FILTER (WHERE p.metadata->>'fulfillment_type' = 'in_store'
+                              OR p.id IN (SELECT s.product_id FROM public.erp_product_skus s
+                                           JOIN public.erp_inventory_movements m
+                                             ON m.sku_id = s.id AND m.tenant_id = s.tenant_id
+                                          WHERE s.tenant_id = $1))::int AS instore,
+           count(*) FILTER (WHERE p.metadata->>'fulfillment_type' = 'supplier_dropship' AND p.is_active)::int AS dropship
+         FROM public.erp_products p WHERE p.tenant_id = $1`,
         [tenant],
       )
     ).rows[0]
     const like = `%${q.replace(/[%_]/g, "")}%`
 
     if (tab === "instore") {
+      // Per-location stock (20261021): quantities derive from
+      // erp_stock_levels (the movement-ledger view) scoped to ONE
+      // warehouse — the caller's warehouse_id, defaulting to the
+      // tenant's MAIN. Every movement resolves to MAIN today, so the
+      // default numbers match the old global derivation exactly.
+      const whRow = (
+        await c.query(
+          `SELECT id FROM public.erp_warehouses
+            WHERE tenant_id = $1 AND is_active AND ($2 = '' OR id::text = $2)
+            ORDER BY (code = 'MAIN') DESC, created_at LIMIT 1`,
+          [tenant, warehouseParam],
+        )
+      ).rows[0]
+      const whId = whRow?.id ?? null
       const { rows } = await c.query(
         `SELECT p.id AS product_id, s.id AS sku_id, s.sku, p.name, p.brand, s.unit_price::float AS unit_price,
-                COALESCE(sum(b.on_hand),0)::float AS on_hand, COALESCE(sum(b.reserved),0)::float AS reserved,
+                COALESCE(mv.on_hand, 0)::float AS on_hand,
+                COALESCE(mv.reserved, 0)::float AS reserved,
                 p.reorder_point::float AS reorder_point,
                 p.metadata->>'supplier_product_type' AS type,
-                string_agg(DISTINCT l.code, ', ') AS bin_locations
+                mv.bin_locations AS bin_locations
            FROM public.erp_products p
            JOIN public.erp_product_skus s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
-           LEFT JOIN public.erp_inventory_balances b ON b.sku_id = s.id
-           LEFT JOIN public.erp_warehouse_locations l ON l.id = b.location_id
-          WHERE p.tenant_id = $1 AND p.metadata->>'fulfillment_type' = 'in_store'
+           LEFT JOIN LATERAL (
+             SELECT SUM(sl.on_hand) AS on_hand, SUM(sl.reserved) AS reserved,
+                    string_agg(DISTINCT loc.code, ', ' ORDER BY loc.code)
+                      FILTER (WHERE sl.on_hand <> 0) AS bin_locations
+               FROM public.erp_stock_levels sl
+               LEFT JOIN public.erp_warehouse_locations loc
+                 ON loc.id = sl.location_id AND loc.tenant_id = sl.tenant_id
+              WHERE sl.sku_id = s.id AND sl.tenant_id = s.tenant_id
+                AND sl.warehouse_id = $3::uuid
+           ) mv ON true
+          WHERE p.tenant_id = $1
+            AND (p.metadata->>'fulfillment_type' = 'in_store' OR mv.on_hand IS NOT NULL)
             AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2)
-          GROUP BY p.id, s.id
           ORDER BY p.name LIMIT ${PAGE} OFFSET ${page * PAGE}`,
-        [tenant, like],
+        [tenant, like, whId],
       )
-      // bin_location text column is added by a later migration; read it defensively
-      // so the page keeps working before/after the ALTER TABLE runs.
-      let textBins: Record<string, string> = {}
-      try {
-        const br = await c.query(
-          `SELECT sku_id::text AS sku_id, string_agg(DISTINCT bin_location, ', ') AS bins
-             FROM public.erp_inventory_balances
-            WHERE tenant_id = $1 AND bin_location IS NOT NULL AND bin_location <> ''
-            GROUP BY sku_id`,
-          [tenant],
-        )
-        for (const r of br.rows) textBins[r.sku_id] = r.bins
-      } catch { /* column not yet migrated — location codes above still show */ }
-      for (const r of rows) {
-        const tb = textBins[r.sku_id]
-        if (tb) r.bin_locations = [r.bin_locations, tb].filter(Boolean).join(', ')
-      }
-      return { counts, rows }
+      // Bin locations are real erp_warehouse_locations codes now
+      // (the bins holding nonzero stock for that SKU at this warehouse). per-location/bin stock
+      // does not exist in the movements model (single MAIN warehouse), so
+      // the column reads null and the UI shows '—' until the per-location
+      // stock build lands (Sunny's decision, flagged in B.2.4).
+      return { counts, rows, warehouseId: whId }
     }
 
     const { rows } = await c.query(
@@ -109,27 +135,64 @@ export async function POST(req: NextRequest) {
       return r.rowCount ? { ok: true } : { error: "Only supplier products can return to dropship" }
     }
     if (b.action === "set_stock") {
+      // Set stock = a count correction against the movement ledger (the
+      // ONLY stock system: POS, catalog, and exports all derive from it).
+      // The old body upserted erp_inventory_balances — a table nothing
+      // else reads — so the edit appeared to save and changed nothing
+      // anywhere stock is actually shown. Now: compute the derived
+      // on-hand, write ONE movement for the delta (positive delta as
+      // 'count_adjustment'; negative delta as a positive-quantity removal
+      // under 'sale', the adjustInventory convention — movements.quantity
+      // has CHECK > 0 and direction lives in movement_type).
       const onHand = num(b.onHand)
       const reorder = b.reorderPoint === undefined ? undefined : num(b.reorderPoint)
       if (onHand === null || reorder === null) return { error: "Quantities must be 0 or more" }
       const sku = (await c.query(`SELECT id, product_id FROM public.erp_product_skus WHERE tenant_id = $1 AND id = $2`, [tenant, b.skuId])).rows[0]
       if (!sku) return { error: "SKU not found" }
-      const wh = (await c.query(`SELECT id FROM public.erp_warehouses WHERE tenant_id = $1 AND is_active ORDER BY code = 'MAIN' DESC LIMIT 1`, [tenant])).rows[0]
+      const wh = (await c.query(
+        `SELECT id FROM public.erp_warehouses
+          WHERE tenant_id = $1 AND is_active AND ($2::text IS NULL OR id::text = $2)
+          ORDER BY (code = 'MAIN') DESC, created_at LIMIT 1`,
+        [tenant, b.warehouseId ? String(b.warehouseId) : null],
+      )).rows[0]
       if (!wh) return { error: "No active warehouse for this tenant" }
-      const loc =
-        (await c.query(`SELECT id FROM public.erp_warehouse_locations WHERE tenant_id = $1 AND warehouse_id = $2 AND code = 'FLOOR'`, [tenant, wh.id])).rows[0] ||
-        (await c.query(
-          `INSERT INTO public.erp_warehouse_locations (tenant_id, warehouse_id, code, name) VALUES ($1,$2,'FLOOR','Sales floor') RETURNING id`,
-          [tenant, wh.id],
-        )).rows[0]
+      const whBin = (await c.query(
+        `SELECT id FROM public.erp_warehouse_locations
+          WHERE tenant_id = $1 AND warehouse_id = $2 AND code = 'DEFAULT' AND is_active LIMIT 1`,
+        [tenant, wh.id],
+      )).rows[0]
       await c.query("BEGIN")
       try {
+        const cur = (await c.query(
+          `SELECT COALESCE(SUM(on_hand), 0)::float AS qty
+             FROM public.erp_stock_levels
+            WHERE tenant_id = $1 AND sku_id = $2 AND warehouse_id = $3`,
+          [tenant, sku.id, wh.id],
+        )).rows[0]
+        const delta = Math.round((onHand - Number(cur?.qty || 0)) * 1000) / 1000
+        if (delta !== 0) {
+          const removal = delta < 0
+          await c.query(
+            `INSERT INTO public.erp_inventory_movements
+               (tenant_id, movement_type, sku_id, warehouse_id, from_location_id, to_location_id, quantity, unit_cost, source_type, reason, occurred_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 'admin', $8, now())`,
+            [
+              tenant,
+              removal ? "sale" : "count_adjustment",
+              sku.id, wh.id,
+              removal ? (whBin?.id ?? null) : null,
+              removal ? null : (whBin?.id ?? null),
+              Math.abs(delta),
+              removal
+                ? "Stock count correction (set_stock): negative count_adjustment recorded as a sale-type removal — quantity is always positive, direction lives in movement_type"
+                : "Stock count correction (set_stock)",
+            ],
+          )
+        }
         await c.query(
-          `INSERT INTO public.erp_inventory_balances (tenant_id, sku_id, warehouse_id, location_id, on_hand)
-           VALUES ($1,$2,$3,$4,$5)
-           ON CONFLICT (sku_id, location_id, inventory_status) DO UPDATE SET on_hand = EXCLUDED.on_hand, updated_at = now()`,
-          [tenant, sku.id, wh.id, loc.id, onHand],
-        )
+          `SELECT public.erp_rebuild_stock_balances($1::uuid, $2::uuid, $3::uuid)`,
+          [tenant, sku.id, wh.id],
+        ).catch(() => null)
         if (reorder !== undefined) {
           await c.query(`UPDATE public.erp_products SET reorder_point = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2`, [tenant, sku.product_id, reorder])
         }

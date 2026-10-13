@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { PromotionDealForm, type DealTarget } from '@/components/pawz/PromotionDealForm';
 
 // ============================================================================
 // Admin → Categories
@@ -61,6 +62,33 @@ export default function CategoriesPage() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [heroFile, setHeroFile] = useState<File | null>(null);
+  // Deal generator (category door). Deals attach to taxonomy_nodes —
+  // the tree catalog products hang from and the register resolves scope
+  // through. This page manages pet_product_categories (menu structure),
+  // so the taxonomy node is matched by slug; when no node carries the
+  // slug, the generator opens unscoped and the node is picked there.
+  const [dealCat, setDealCat] = useState<Category | null>(null);
+  const [dealPreset, setDealPreset] = useState<DealTarget[]>([]);
+  const [dealMatched, setDealMatched] = useState<boolean | null>(null);
+
+  function openDeal(c: Category) {
+    setDealCat(c);
+    setDealPreset([]);
+    setDealMatched(null);
+    fetch('/api/admin/promotions/targets', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { taxonomy: [] }))
+      .then((j) => {
+        const nodes: Array<{ id: string; name: string; slug: string | null }> = Array.isArray(j.taxonomy) ? j.taxonomy : [];
+        const match = nodes.find((n) => n.slug && n.slug === c.slug);
+        if (match) {
+          setDealPreset([{ kind: 'taxonomy', id: match.id, label: match.name }]);
+          setDealMatched(true);
+        } else {
+          setDealMatched(false);
+        }
+      })
+      .catch(() => setDealMatched(false));
+  }
 
   const loadCategories = useCallback(async () => {
     setLoading(true);
@@ -229,6 +257,13 @@ export default function CategoriesPage() {
             Edit
           </button>
           <button
+            onClick={() => openDeal(c)}
+            disabled={busy}
+            className="text-foreground text-xs hover:underline font-semibold"
+          >
+            Deal
+          </button>
+          <button
             onClick={() => deleteCategory(c)}
             disabled={busy}
             className="text-red-600 text-xs hover:underline"
@@ -267,6 +302,25 @@ export default function CategoriesPage() {
       )}
 
       <div className="border border-border rounded-lg p-4">{renderTree(roots)}</div>
+
+      {dealCat && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="text-xl font-bold">Create a Deal — {dealCat.name}</h2>
+              <button onClick={() => setDealCat(null)} className="text-muted-foreground hover:text-foreground">✕</button>
+            </div>
+            <p className="text-xs text-muted-foreground mb-4">
+              {dealMatched === null
+                ? 'Matching this category to its catalog taxonomy node…'
+                : dealMatched
+                  ? 'Scoped to the matching catalog taxonomy node — it covers every product under that node, subcategories included.'
+                  : 'This menu category has no matching catalog taxonomy node, so nothing is pre-scoped. Pick the taxonomy category inside the form — deals only attach to taxonomy nodes, because those are what products hang from and what the register resolves.'}
+            </p>
+            <PromotionDealForm presetTargets={dealPreset} onCreated={() => flash('Deal published')} />
+          </div>
+        </div>
+      )}
 
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">

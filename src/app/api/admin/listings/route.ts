@@ -2,17 +2,20 @@ import { NextRequest, NextResponse } from "next/server"
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
+import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
 
 export const dynamic = "force-dynamic"
 
 // Seller product-listing review queue.
 //
-// The seller onboarding / listing-approval workflow was never built, so there
-// is no canonical link table between sellers and catalog items. We probe
-// information_schema for any of the known candidate link tables (plus a
+// Reads the seller-listing link table (public.seller_listings exists live —
+// verified 2026-10-13 — with its own id, title, price and status columns).
+// We probe information_schema for the known candidate link tables (plus a
 // seller-ish column on commerce_catalog_items) and read the queue from
 // whatever we find. When nothing exists we return an empty queue with an
-// explanatory note — never a crash, never mock data.
+// explanatory note — never a crash, never mock data. Approve/reject writes
+// the row's real status column (see POST).
 const LINK_TABLES = [
   "commerce_seller_listings",
   "marketplace_seller_listings",
@@ -97,15 +100,20 @@ export async function GET(req: NextRequest) {
 
     // A link table exists — introspect its columns and read generically.
     const cols = await tableColumns(c, linkTable)
-    const idCol = pick(cols, ID_LIKE)
+    // The row's identity is its own "id" when the table has one (seller_listings
+    // does) — product_id is the catalog reference, NOT the listing id; using it
+    // here sent approve/reject actions at the wrong row.
+    const itemIdCol = pick(cols, ["catalog_item_id", "item_id"])
+    const idCol = cols.includes("id") ? "id" : itemIdCol
     const sellerIdCol = pick(cols, SELLER_ID_LIKE)
     const statusCol = pick(cols, STATUS_LIKE)
     const createdCol = pick(cols, CREATED_LIKE)
     const priceCol = pick(cols, ["price", "unit_price", "list_price"])
+    const nameCol = pick(cols, ["title", "name", "product_name"])
     const hasTenant = cols.includes("tenant_id")
 
-    const itemJoin = idCol && ["catalog_item_id", "item_id"].includes(idCol)
-      ? `LEFT JOIN public.commerce_catalog_items ci ON ci.id = l."${idCol}"`
+    const itemJoin = itemIdCol
+      ? `LEFT JOIN public.commerce_catalog_items ci ON ci.id = l."${itemIdCol}"`
       : ""
 
     let sellerJoin = ""
@@ -121,7 +129,7 @@ export async function GET(req: NextRequest) {
 
     const { rows } = await c.query(
       `SELECT l."${idCol ?? "id"}"::text AS listing_id,
-              ${itemJoin ? "ci.name" : "'Untitled'"} AS name,
+              ${itemJoin && nameCol ? `COALESCE(ci.name, l."${nameCol}")` : itemJoin ? "ci.name" : nameCol ? `l."${nameCol}"` : "'Untitled'"} AS name,
               ${sellerName},
               ${priceCol ? `l."${priceCol}"::float` : "NULL"} AS price,
               ${statusCol ? `l."${statusCol}"` : "'pending-review'"} AS status,
@@ -157,10 +165,54 @@ export async function POST(req: NextRequest) {
   if (!action || !b.listingId) {
     return NextResponse.json({ error: "Provide action (approve|reject) and listingId" }, { status: 400 })
   }
-  // The review workflow backend does not exist yet — there is no table to
-  // record approvals/rejections in. Report 501 so the UI degrades gracefully.
-  return NextResponse.json(
-    { error: "Listing review workflow is not implemented yet — the action was not recorded." },
-    { status: 501 },
-  )
+  const tenant = resolveTenantId(req)
+  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const ipAddress = requestIp(req)
+  const nextStatus = action === "approve" ? "approved" : "rejected"
+
+  // The review table exists live (public.seller_listings, with a status
+  // column) — record the decision on the row itself. The 501 below is kept
+  // only for the case where no writable review table can be resolved.
+  const out = await withPg(async (c) => {
+    const linkTable = await firstExisting(c, LINK_TABLES)
+    if (!linkTable) return { notImplemented: true as const }
+    const cols = await tableColumns(c, linkTable)
+    const statusCol = pick(cols, STATUS_LIKE)
+    if (!statusCol || !cols.includes("id")) return { notImplemented: true as const }
+    const hasTenant = cols.includes("tenant_id")
+    const hasUpdated = cols.includes("updated_at")
+    const { rows } = await c.query(
+      `UPDATE public."${linkTable}"
+          SET "${statusCol}" = $1${hasUpdated ? ", updated_at = now()" : ""}
+        WHERE id::text = $2 ${hasTenant ? "AND tenant_id = $3" : ""}
+        RETURNING id::text AS id, "${statusCol}" AS status`,
+      hasTenant ? [nextStatus, String(b.listingId), tenant] : [nextStatus, String(b.listingId)],
+    )
+    if (!rows[0]) return { error: "Listing not found" }
+    const sellerIdCol = pick(cols, SELLER_ID_LIKE)
+    let sellerRef: string | null = null
+    if (sellerIdCol) {
+      const s = await c.query(
+        `SELECT "${sellerIdCol}"::text AS seller_id FROM public."${linkTable}" WHERE id::text = $1`,
+        [String(b.listingId)],
+      )
+      sellerRef = s.rows[0]?.seller_id ? String(s.rows[0].seller_id) : null
+    }
+    await writeSellerAudit(c, {
+      tenantId: tenant, sellerId: sellerRef, actorId, ipAddress,
+      action: `listing.${action}`, entityType: "seller_listing", entityId: String(b.listingId),
+      afterState: { listing_id: String(b.listingId), status: nextStatus, table: linkTable },
+    })
+    return { ok: true, listing: rows[0] }
+  })
+
+  if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+  if ("notImplemented" in out) {
+    return NextResponse.json(
+      { error: "Listing review workflow is not implemented yet — the action was not recorded." },
+      { status: 501 },
+    )
+  }
+  if ("error" in out) return NextResponse.json(out, { status: 404 })
+  return NextResponse.json(out)
 }

@@ -4,6 +4,7 @@ import Stripe from "stripe"
 import { revalidatePath } from "next/cache"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { syncTenantStripeAccountByStripeId } from "@/lib/stripe-connect"
+import { fileDisputeTicket, noteDisputeClosed } from "@/lib/support/webhook-intake"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -206,6 +207,15 @@ export async function POST(request: NextRequest) {
         break
       case "account.updated":
         await handleAccountUpdated(supabase, event)
+        break
+      case "charge.dispute.created":
+        // Support Desk intake: a chargeback files a 'payments' ticket
+        // into the same queue every user type lands in (best-effort,
+        // deduped — see src/lib/support/webhook-intake.ts).
+        await fileDisputeTicket(event.data.object as any, stripe)
+        break
+      case "charge.dispute.closed":
+        await noteDisputeClosed(event.data.object as any)
         break
       default:
         // Unhandled event — log but don't fail

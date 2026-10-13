@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { DawgNavSection } from '@/lib/types';
+import { openPrintDocument, escapeHtmlClient as esc } from '@/lib/printing/client';
 import { PageHeader, PageTabs, KpiTiles, FilterSelect } from '../_shared/PageHeader';
 import { cn } from '@/lib/utils';
 import {
@@ -167,14 +168,48 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
   const [busyDepositId, setBusyDepositId] = useState<string | null>(null);
   const [collectAmount, setCollectAmount] = useState('50.00');
   const [collectCustomerId, setCollectCustomerId] = useState('');
+  const [collectMethod, setCollectMethod] = useState<'card' | 'cash' | 'manual_link'>('card');
+  const [collectApptId, setCollectApptId] = useState('');
   const [collectBusy, setCollectBusy] = useState(false);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 25;
+  const pageCount = Math.max(1, Math.ceil(filteredDeposits.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const pagedDeposits = filteredDeposits.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const reload = () => {
     loadDeposits();
     fetch('/api/admin/deposits?audit=1').then((r) => r.json()).then((d) => setAuditLog(d.audit || [])).catch(() => {});
   };
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
+    // SA-62: server-built CSV export (fin_export_deposits) for the current
+    // date-range filter. Falls back to a local CSV of the filtered rows if
+    // the server export is unavailable — either way the data is real.
+    const day = 24 * 3600 * 1000;
+    const now = Date.now();
+    let from: string | null = null;
+    let to: string | null = null;
+    if (rangeFilter === 'today') { from = new Date(now - day).toISOString(); to = new Date(now + day).toISOString(); }
+    if (rangeFilter === '7d') { from = new Date(now).toISOString(); to = new Date(now + 7 * day).toISOString(); }
+    if (rangeFilter === '30d') { from = new Date(now).toISOString(); to = new Date(now + 30 * day).toISOString(); }
+    if (rangeFilter === 'past') { to = new Date(now).toISOString(); }
+    try {
+      const res = await fetch('/api/admin/finance/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'fin_export_deposits', from, to }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d?.csv) throw new Error(d?.error || 'Export failed');
+      const blob = new Blob([d.csv], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = d.filename || `deposits-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      return;
+    } catch { /* fall through to local export */ }
     const header = ['Deposit ID', 'Customer', 'Phone', 'Pet', 'Service', 'Amount', 'Collected', 'Target Appt', 'Method', 'Status', 'Type'];
     const lines = filteredDeposits.map((d) => [
       d.id, d.customer, d.phone, d.pet, d.service, d.amount.toFixed(2),
@@ -258,7 +293,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
           <span className="font-medium text-[11px] text-muted-foreground">Deposit Management</span>
         </div>
         <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
-          <span className="font-medium">Ledger State: <span className="text-success font-semibold">Balanced</span> <span className="text-muted-foreground/60">(Audit OK)</span></span>
+          <span className="font-medium">Live registry: <span className="text-foreground font-semibold tabular-nums">{depositsList.length} deposits</span> · <span className="text-foreground font-semibold tabular-nums">${sum(heldRows).toFixed(2)}</span> held in escrow</span>
         </div>
       </div>
 
@@ -432,7 +467,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                     <td colSpan={9} className="p-8 text-center text-muted-foreground text-[13px]">No deposit records yet. Deposits appear here the moment the Stripe webhook confirms a $25 booking payment.</td>
                   </tr>
                 ) : (
-                filteredDeposits.map((dep) => (
+                pagedDeposits.map((dep) => (
                   <tr key={dep.id} className="hover:bg-accent/50 transition-colors">
                     <td className="p-3 border-r border-border font-semibold tabular-nums">{dep.id}</td>
                     <td className="p-3 border-r border-border">
@@ -497,14 +532,14 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
           </div>
           <div className="p-3 bg-muted/40 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-muted-foreground">
             <div className="flex items-center gap-4">
-              <span>Page 01 of 01</span>
+              <span>Page {String(safePage).padStart(2, '0')} of {String(pageCount).padStart(2, '0')}</span>
               <span className="text-muted-foreground/40">|</span>
-              <span>System Sync: <span className="text-success font-semibold">Active</span></span>
+              <span>Source: <span className="text-success font-semibold">commerce_deposits (live)</span></span>
             </div>
             <div className="flex items-center gap-2">
-              <button className="px-3 h-7 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-[11px] font-medium transition-colors cursor-pointer">Prev</button>
-              <button className="px-3 h-7 rounded-md bg-primary text-primary-foreground text-[11px] font-medium transition-colors cursor-pointer">01</button>
-              <button className="px-3 h-7 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-[11px] font-medium transition-colors cursor-pointer">Next</button>
+              <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="px-3 h-7 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50">Prev</button>
+              <button className="px-3 h-7 rounded-md bg-primary text-primary-foreground text-[11px] font-medium transition-colors cursor-pointer">{String(safePage).padStart(2, '0')}</button>
+              <button onClick={() => setPage((p) => Math.min(pageCount, p + 1))} disabled={safePage >= pageCount} className="px-3 h-7 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50">Next</button>
             </div>
           </div>
         </div>
@@ -668,16 +703,23 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                   <input className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" value={collectAmount} onChange={(e) => setCollectAmount(e.target.value)} />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-muted-foreground mb-1 uppercase">APPOINTMENT TARGET //*</label>
-                  <input className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" defaultValue="2025-05-20 11:00" />
+                  <label className="block text-[11px] text-muted-foreground mb-1 uppercase">APPOINTMENT ID (OPTIONAL)</label>
+                  <input className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md" type="text" value={collectApptId} onChange={(e) => setCollectApptId(e.target.value)} placeholder="Appointment UUID, if linked" />
                 </div>
               </div>
               <div>
                 <label className="block text-[11px] text-muted-foreground mb-1 uppercase">PAYMENT INTAKE CHANNEL //*</label>
                 <div className="grid grid-cols-3 gap-2 text-[11px] font-semibold">
-                  <button className="border border-border bg-primary text-primary-foreground p-2 text-center cursor-pointer" type="button">CARD ON FILE</button>
-                  <button className="border border-border bg-card text-foreground p-2 text-center hover:bg-muted/40 cursor-pointer" type="button">AT COUNTER</button>
-                  <button className="border border-border bg-card text-foreground p-2 text-center hover:bg-muted/40 cursor-pointer" type="button">MANUAL LINK</button>
+                  {([['card', 'CARD ON FILE'], ['cash', 'AT COUNTER'], ['manual_link', 'MANUAL LINK']] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      onClick={() => setCollectMethod(value)}
+                      className={`border border-border p-2 text-center cursor-pointer ${collectMethod === value ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground hover:bg-muted/40'}`}
+                      type="button"
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
               </div>
               <div className="p-3 bg-muted/40 border border-border text-[11px] text-foreground">
@@ -698,9 +740,15 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                   if (!collectCustomerId) { alert('Select a customer for this deposit'); return; }
                   setCollectBusy(true);
                   try {
-                    await collectDeposit.mutateAsync({ customer_id: collectCustomerId, amount_cents: cents });
+                    await collectDeposit.mutateAsync({
+                      customer_id: collectCustomerId,
+                      amount_cents: cents,
+                      ...(collectApptId.trim() ? { appointment_id: collectApptId.trim() } : {}),
+                      method: collectMethod === 'card' ? 'card' : collectMethod,
+                    } as any);
                     setShowCollectModal(false);
                     setCollectCustomerId('');
+                    setCollectApptId('');
                     reload();
                   } catch (e) {
                     alert(e instanceof Error ? e.message : 'Collect deposit failed');
@@ -734,7 +782,28 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               <div className="flex justify-between"><span className="text-muted-foreground">Collected</span><span className="tabular-nums">{receiptData.collectedAt ? new Date(receiptData.collectedAt).toLocaleString() : '—'}</span></div>
             </div>
             <div className="p-4 bg-muted/40 border-t border-border flex justify-end">
-              <button onClick={() => window.print()} className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer">Print</button>
+              <button
+                onClick={async () => {
+                  // Print the deposit receipt as a standalone document
+                  // on this device's printer — not the admin screen.
+                  const row = (l: string, v: string) =>
+                    `<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0;"><span style="color:#666;">${l}</span><span style="font-weight:600;">${v}</span></div>`;
+                  const ok = await openPrintDocument({
+                    docType: 'receipt',
+                    title: `Deposit Receipt ${receiptData.depositNumber}`,
+                    bodyHtml: `
+                      <h1 style="font-size:16px;margin:0 0 4px;">All About Pawz</h1>
+                      <p style="margin:0 0 10px;color:#666;font-size:11px;">Deposit Receipt</p>
+                      ${row('Deposit #', esc(receiptData.depositNumber))}
+                      ${row('Amount', `$${Number(receiptData.amount || 0).toFixed(2)}`)}
+                      ${row('Status', esc(String(receiptData.status || '').toUpperCase()))}
+                      ${row('Method', esc(receiptData.method || '—'))}
+                      ${row('Collected', receiptData.collectedAt ? esc(new Date(receiptData.collectedAt).toLocaleString()) : '—')}`,
+                  });
+                  if (!ok) alert('Pop-ups are blocked — allow pop-ups for this site to print.');
+                }}
+                className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer"
+              >Print</button>
             </div>
           </div>
         </div>

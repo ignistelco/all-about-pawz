@@ -10,7 +10,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const { id: petId } = await ctx.params;
   return withPg(async (client) => {
     const r = await client.query(
-      `SELECT v.*, vt.vaccine_name, d.name AS document_name, d.storage_path AS document_storage_path
+      `SELECT v.*, vt.name AS vaccine_name, d.name AS document_name, d.storage_path AS document_storage_path
        FROM public.crm_pet_vaccinations v
        LEFT JOIN public.crm_vaccine_types vt ON vt.id = v.vaccine_type_id AND vt.tenant_id = v.tenant_id
        LEFT JOIN public.crm_documents d ON d.id = v.document_id AND d.tenant_id = v.tenant_id
@@ -33,9 +33,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     // Find-or-create vaccine_type by name
     let vaccineTypeId = body.vaccineTypeId || null;
     if (!vaccineTypeId && body.vaccineName) {
-      const found = await client.query(`SELECT id FROM public.crm_vaccine_types WHERE tenant_id = $1 AND lower(vaccine_name) = lower($2) LIMIT 1`, [tenant, String(body.vaccineName)]);
+      const found = await client.query(`SELECT id FROM public.crm_vaccine_types WHERE tenant_id = $1 AND lower(name) = lower($2) LIMIT 1`, [tenant, String(body.vaccineName)]);
       if (found.rows[0]) vaccineTypeId = found.rows[0].id;
-      else { const ins = await client.query(`INSERT INTO public.crm_vaccine_types (tenant_id, vaccine_name) VALUES ($1, $2) RETURNING id`, [tenant, String(body.vaccineName)]); vaccineTypeId = ins.rows[0].id; }
+      else { const ins = await client.query(`INSERT INTO public.crm_vaccine_types (tenant_id, name) VALUES ($1, $2) RETURNING id`, [tenant, String(body.vaccineName)]); vaccineTypeId = ins.rows[0].id; }
     }
     await client.query("BEGIN");
     try {

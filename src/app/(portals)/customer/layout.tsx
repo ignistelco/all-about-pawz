@@ -9,6 +9,7 @@ import { Header } from '@/components/pawz/Header';
 import { NotificationBell } from '@/components/pawz/customer/notification-bell';
 import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkeleton';
 import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
+import { useTenantLocations } from '@/lib/useTenantLocations';
 import { cn } from '@/lib/utils';
 
 // ============================================================================
@@ -31,6 +32,7 @@ const SECTION_BY_PATH: [string, DawgNavSection][] = [
   ['/customer/invoices', 'invoices'],
   ['/customer/receipts', 'invoices'],
   ['/customer/messages', 'messages'],
+  ['/customer/support', 'messages'],
 ];
 
 export default function CustomerLayout({ children }: { children: React.ReactNode }) {
@@ -39,26 +41,11 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
   const [hasHydrated, setHasHydrated] = useState(false);
   const { currentUser, setUser, activeSection, setActiveSection, mobileOpen, setMobileOpen, isSidebarCollapsed, toggleSidebar, selectedLocation, setSelectedLocation, locations, activeModal, setActiveModal } = useAppStore();
 
-  // Real locations for the switcher — the store's INITIAL_LOCATIONS are mock
-  // seed data (Frisco/Plano TX) and must never render in the customer portal.
-  // Until /api/locations answers, the switcher stays hidden (no mock flash).
-  const [realLocations, setRealLocations] = useState<{ id: string; name: string }[] | null>(null);
-  useEffect(() => {
-    fetch("/api/locations", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        const list = Array.isArray(data?.locations) ? data.locations : [];
-        setRealLocations(list);
-        if (list.length > 0) {
-          const current = useAppStore.getState().selectedLocation;
-          if (!list.some((l: any) => l.name === current)) {
-            setSelectedLocation(list[0].name);
-          }
-        }
-      })
-      .catch(() => setRealLocations([]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Real locations for the switcher — the store starts empty and
+  // useTenantLocations hydrates it from /api/locations (the active
+  // tenant's real tenant_locations). Until it answers, the store is
+  // empty and the switcher stays hidden (no placeholder flash).
+  useTenantLocations('public');
 
   useEffect(() => {
     const unsub = useAppStore.persist.onFinishHydration(() => setHasHydrated(true));
@@ -145,7 +132,7 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
         <Header
           onOpenMobileMenu={() => setMobileOpen(true)}
           onOpenSearch={() => setActiveModal('search')}
-          currentDate="May 12, 2025"
+          currentDate={new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
           onNavigateSection={navigate}
           activeSection={activeSection}
           isSidebarCollapsed={isSidebarCollapsed}
@@ -157,7 +144,7 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
           currentUser={currentUser}
           selectedLocation={selectedLocation}
           onSelectLocation={setSelectedLocation}
-          locationsList={realLocations ? realLocations.map((l) => l.name) : []}
+          locationsList={locations.map((l) => l.name)}
         />
 
         <div className="flex-1 overflow-y-auto custom-scrollbar bg-background">

@@ -7,6 +7,7 @@ const MODEL = "gemini-2.5-flash";
 const PROVIDER = "__gemini-web-search";
 
 export const modelLabel = "Google Gemini 2.5 Flash";
+export const modelRef = MODEL;
 
 function endpoint() {
   const base = process.env.PROMPTQL_PLATFORM_API_URL?.replace(/\/$/, "");

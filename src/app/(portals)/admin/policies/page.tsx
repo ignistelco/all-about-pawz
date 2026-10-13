@@ -55,7 +55,10 @@ export default function PoliciesPage() {
           <button
             onClick={() => {
               const content = window.prompt('Legal & waivers content:');
-              if (content) editLegalWaivers.mutate({ content });
+              // The handler upserts into `policies` by title and reads
+              // payload.title / payload.body — the old { content } payload
+              // silently created an empty-titled row (or nothing).
+              if (content) editLegalWaivers.mutate({ title: 'Legal & Waivers & Liability Release', body: content });
             }}
             className="px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">
             Edit Legal & Waivers

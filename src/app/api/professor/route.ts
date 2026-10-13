@@ -91,6 +91,7 @@ ${source.slice(0, 28000)}${knowledgeBlock}`;
       system,
       history,
       `UNLEASHED Professor response for course ${courseId}`,
+      "professor_chat",
     );
     await saveMessage(visitor.id, courseId, "professor", reply);
 

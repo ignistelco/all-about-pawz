@@ -23,6 +23,7 @@ import {
   PauseCircle,
   Phone,
   User,
+  Mail,
   Receipt,
   RotateCcw,
   History,
@@ -60,6 +61,7 @@ export type UnifiedQuickActionType =
   | 'create-invoice'
   | 'issue-refund'
   | 'payment-history'
+  | 'send-magic-link'
   | 'add-custom-action';
 
 interface QuickActionsModalProps {
@@ -616,6 +618,24 @@ export const QuickActionsModal: React.FC<QuickActionsModalProps> = ({
                 <div>
                   <span className="text-[13px] font-semibold text-foreground block leading-snug truncate">Payment History</span>
                   <span className="text-[9.5px] text-muted-foreground/70 block leading-tight mt-0.5 truncate">View ledger & receipts</span>
+                </div>
+              </button>
+
+              {/* Send Magic Link */}
+              <button
+                type="button"
+                onClick={() => handleActionClick('send-magic-link')}
+                className="p-2.5 bg-card border border-border rounded-xl hover:border-primary/30 hover:shadow-xs transition-all text-left flex flex-col justify-between h-[88px] group cursor-pointer"
+              >
+                <div className="flex items-center justify-between w-full">
+                  <div className="w-7 h-7 rounded-lg bg-primary/5 text-primary flex items-center justify-center text-[13px]">
+                    <Mail className="w-3.5 h-3.5" />
+                  </div>
+                  <ArrowRight className="w-3 h-3 text-primary/70 group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                </div>
+                <div>
+                  <span className="text-[13px] font-semibold text-foreground block leading-snug truncate">Send Magic Link</span>
+                  <span className="text-[9.5px] text-muted-foreground/70 block leading-tight mt-0.5 truncate">Email a one-time sign-in link</span>
                 </div>
               </button>
             </div>

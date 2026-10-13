@@ -2,6 +2,12 @@ import "server-only"
 import pg from "pg"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions"
+import { verifyStaffPin } from "@/lib/enterprise/register-pin"
+import {
+  loadPromotionTargets,
+  resolveEligibleLines,
+  computePromotionDiscount,
+} from "@/lib/enterprise/promotions"
 
 // ============================================================================
 // enterprise/pos.ts — the Cloud POS data layer (enterprise-grade).
@@ -77,6 +83,16 @@ export type PosSaleResult = {
   changeDue: number
   receiptRaw: string  // ESC/POS raw text for thermal printers
   journalEntryId: string | null  // the GL posting (balanced)
+  // Lines sold beyond proper stock at the sale warehouse (Sunny's
+  // zero-stock ruling: warn, never block — and flag for the daily
+  // report; one pos_stock_alerts row per entry here).
+  oversoldLines: {
+    productName: string
+    skuCode: string | null
+    quantitySold: number
+    quantityAvailable: number
+    quantityShort: number
+  }[]
 }
 
 export type GiftCardBalance = {
@@ -88,12 +104,65 @@ export type GiftCardBalance = {
 }
 
 // ============================================================================
+// READ — register tax rates from the tenant's OWN acct_tax_rules.
+// Rates are per-tenant configuration (Settings → Taxes), never a global
+// constant: the register must charge what THIS store configured. Stored
+// rate values are percents (7.000 = 7%); the register works in fractions.
+// A rule whose classification marks it goods-only (RETAIL_GOODS_ONLY)
+// applies to product lines only; every other auto-calc rule applies to
+// the whole taxable base — the same split completePosSale uses when it
+// writes commerce_sale_taxes.
+// ============================================================================
+
+export type PosTaxRates = {
+  configured: boolean
+  /** fraction applied to product lines, e.g. 0.0925 */
+  productRate: number
+  /** fraction applied to service/subscription lines, e.g. 0.07 */
+  otherRate: number
+  rules: { jurisdiction: string; ratePct: number; classification: string | null; goodsOnly: boolean }[]
+}
+
+export async function getPosTaxRates(): Promise<PosTaxRates> {
+  return (await withPg(async (client) => {
+    const tenant = DEFAULT_TENANT()
+    const { rows } = await client.query(`
+      SELECT jurisdiction, rate::float8 AS rate, classification
+      FROM public.acct_tax_rules
+      WHERE tenant_id = $1 AND is_active = true AND auto_calc = true AND rate > 0
+      ORDER BY rate DESC
+    `, [tenant]).catch(() => ({ rows: [] as { jurisdiction: string; rate: number; classification: string | null }[] }))
+    const rules = rows.map(r => ({
+      jurisdiction: String(r.jurisdiction || "tax"),
+      ratePct: Number(r.rate) || 0,
+      classification: r.classification ? String(r.classification) : null,
+      goodsOnly: /GOODS|RETAIL|PRODUCT/i.test(String(r.classification || "")),
+    }))
+    const productRate = rules.reduce((s, r) => s + r.ratePct, 0) / 100
+    const otherRate = rules.filter(r => !r.goodsOnly).reduce((s, r) => s + r.ratePct, 0) / 100
+    return { configured: rules.length > 0, productRate, otherRate, rules }
+  })) ?? { configured: false, productRate: 0, otherRate: 0, rules: [] }
+}
+
+// ============================================================================
 // READ — catalog with categories
 // ============================================================================
 
 export async function getPosCatalog(): Promise<{ items: PosCatalogItem[]; categories: PosCategory[] }> {
   return (await withPg(async (client) => {
     const tenant = DEFAULT_TENANT()
+
+    // Stock shown at the register is the SALE warehouse's stock (the
+    // tenant's MAIN — where completePosSale decrements), derived per
+    // (sku, warehouse) from erp_stock_levels. Every movement resolves to
+    // MAIN today, so these numbers match the old global derivation; when
+    // other warehouses hold stock, the register still reads its own.
+    const { rows: whRows } = await client.query(
+      `SELECT id FROM public.erp_warehouses WHERE tenant_id = $1 AND is_active
+        ORDER BY (code = 'MAIN') DESC, created_at LIMIT 1`,
+      [tenant],
+    ).catch(() => ({ rows: [] as { id: string }[] }))
+    const saleWarehouseId = whRows[0]?.id ?? null
 
     // Products with their category (from commerce_catalog_items + commerce_categories)
     const { rows: products } = await client.query(`
@@ -106,16 +175,22 @@ export async function getPosCatalog(): Promise<{ items: PosCatalogItem[]; catego
       LEFT JOIN public.commerce_prices cp
         ON cp.catalog_item_id = ci.id
         AND cp.price_list_id = (SELECT id FROM public.commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active = true LIMIT 1)
-      LEFT JOIN (SELECT sku_id, SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship') THEN -quantity ELSE quantity END) AS qty FROM public.erp_inventory_movements GROUP BY sku_id) stock
+      LEFT JOIN (SELECT sku_id, SUM(on_hand) AS qty FROM public.erp_stock_levels WHERE ($2::uuid IS NULL OR warehouse_id = $2) GROUP BY sku_id) stock
         ON stock.sku_id = ci.sku_id
       LEFT JOIN public.commerce_categories cc ON cc.id::text = ci.metadata->>'category_id'
       WHERE ci.tenant_id = $1 AND ci.active = true AND ci.pos_enabled = true
       ORDER BY ci.name
-    `, [tenant])
+    `, [tenant, saleWarehouseId])
 
+    // Services come from crm_services — the priced service catalog the
+    // booking system sells (default_price). The old source was the CMS
+    // `services` table (marketing categories like "GROOMING" / "BATH &
+    // SPA" with NO price column at all), so every service rang up at
+    // $0.00 and completed as a zero-dollar sale.
     const { rows: services } = await client.query(`
-      SELECT id, title AS name FROM public.services WHERE visible = true ORDER BY title
-    `)
+      SELECT id, name, code, default_price FROM public.crm_services
+      WHERE tenant_id = $1 AND is_active = true ORDER BY name
+    `, [tenant])
 
     const { rows: plans } = await client.query(`
       SELECT id, code, name, billing_interval, price FROM public.commerce_subscription_plans WHERE tenant_id = $1 AND active = true ORDER BY name
@@ -137,8 +212,8 @@ export async function getPosCatalog(): Promise<{ items: PosCatalogItem[]; catego
     }
     for (const s of services) {
       items.push({
-        id: s.id, sku: `SVC-${s.id.slice(0, 8)}`, name: s.name,
-        itemType: "service", price: 0, compareAtPrice: null,
+        id: s.id, sku: s.code ? `SVC-${s.code}` : `SVC-${s.id.slice(0, 8)}`, name: s.name,
+        itemType: "service", price: Number(s.default_price) || 0, compareAtPrice: null,
         stock: null, posEnabled: true, categoryName: "Services",
       })
       categoryMap.set("Services", (categoryMap.get("Services") || 0) + 1)
@@ -225,12 +300,47 @@ export async function getActiveRegisterSession(registerId: string): Promise<PosR
 // WRITE — open / close register
 // ============================================================================
 
-export async function openRegister(registerId: string, openingCash: number, openedBy?: string): Promise<PosRegisterSession | null> {
+export type OpenRegisterResult =
+  | PosRegisterSession
+  | { error: string; code: "pin_not_set" | "invalid_pin" }
+
+export async function openRegister(
+  registerId: string,
+  openingCash: number,
+  opts?: { staffId?: string; userId?: string; pin?: string },
+): Promise<OpenRegisterResult | null> {
+  // Register ACCESS gate (Sunny, 2026-10-13): opening a session requires
+  // the cashier's OWN PIN — access only, never an approval. Verified
+  // BEFORE the existing-session short-circuit so a walk-up can't ride
+  // someone else's open drawer. The session's opened_by carries the
+  // VERIFIED cashier identity — the staff profile's auth user id (the
+  // column FKs to the users table; every historical session left it
+  // NULL because nothing ever wrote a resolvable identity there) —
+  // never a client-supplied string.
+  let openedBy: string | null = null
+  if (opts?.staffId) {
+    const verdict = await verifyStaffPin(opts.staffId, opts.pin || "")
+    if (verdict === "no_pin") {
+      return {
+        error: "PIN not set — set your register PIN in your staff profile before opening a register.",
+        code: "pin_not_set",
+      }
+    }
+    if (verdict !== "ok") {
+      return { error: "Incorrect PIN — the register was not opened.", code: "invalid_pin" }
+    }
+    openedBy = opts.userId ?? null
+  }
   return (await withPg(async (client) => {
+    // One open session per register: a second open (double-click, second
+    // terminal) returns the existing session instead of stacking sessions
+    // whose sales then split across two drawers.
+    const existing = await getActiveRegisterSession(registerId)
+    if (existing) return existing
     const { rows } = await client.query(`
       INSERT INTO public.commerce_register_sessions (tenant_id, register_id, opened_by, status, opening_cash, expected_cash)
       VALUES ($1, $2, $3, 'open', $4, $4) RETURNING id, register_id, status, opening_cash, expected_cash, opened_at
-    `, [DEFAULT_TENANT(), registerId, openedBy || null, openingCash])
+    `, [DEFAULT_TENANT(), registerId, openedBy, openingCash])
     const r = rows[0]
     return {
       id: r.id, registerId: r.register_id, status: r.status,
@@ -244,13 +354,13 @@ export async function openRegister(registerId: string, openingCash: number, open
 
 export async function closeRegister(sessionId: string, countedCash: number, closedBy?: string): Promise<boolean> {
   return (await withPg(async (client) => {
-    const { rows: sess } = await client.query(`SELECT expected_cash FROM public.commerce_register_sessions WHERE id = $1`, [sessionId])
-    if (sess.length === 0) return false
+    const { rows: sess } = await client.query(`SELECT expected_cash, status FROM public.commerce_register_sessions WHERE id = $1`, [sessionId])
+    if (sess.length === 0 || sess[0].status !== 'open') return false
     const expected = Number(sess[0].expected_cash) || 0
     const variance = countedCash - expected
     await client.query(`
       UPDATE public.commerce_register_sessions
-      SET status = 'closed', counted_cash = $2, variance = $3, closed_at = now(), closed_by = $4 WHERE id = $1
+      SET status = 'closed', counted_cash = $2, variance = $3, closed_at = now(), closed_by = $4 WHERE id = $1 AND status = 'open'
     `, [sessionId, countedCash, variance, closedBy || null])
     return true
   })) ?? false
@@ -324,7 +434,8 @@ export type PosSaleInput = {
     costAmount?: number
     itemType: "product" | "service" | "subscription"
   }[]
-  discountTotal?: number
+  discountTotal?: number  // TOTAL discount incl. line discounts (callers send the line-discount sum today)
+  couponCode?: string | null  // SA-83: validated + redeemed server-side inside the sale transaction
   taxTotal?: number
   payments: {
     paymentMethodId: string
@@ -362,18 +473,149 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
     await client.query("BEGIN")
     try {
       // ---- 2. CALCULATE TOTALS ----
+      // subtotal is GROSS (before discounts). The previous math accumulated
+      // subtotal net of line discounts AND subtracted discountTotal again —
+      // every line discount was taken twice, undercharging the customer and
+      // understating revenue (the journal still balanced, so it hid).
       let subtotal = 0
       let totalCost = 0
       let lineDiscountTotal = 0
       for (const line of input.lines) {
         const gross = line.unitPrice * line.quantity
         const disc = line.discountAmount || 0
-        subtotal += gross - disc
+        subtotal += gross
         lineDiscountTotal += disc
         totalCost += (line.costAmount || 0) * line.quantity
       }
-      const discountTotal = input.discountTotal || lineDiscountTotal
+      // input.discountTotal is the caller's TOTAL discount (incl. line
+      // discounts); anything above the line sum is an order-level discount.
+      const orderDiscount = input.discountTotal && input.discountTotal > lineDiscountTotal
+        ? input.discountTotal - lineDiscountTotal
+        : 0
+      let discountTotal = lineDiscountTotal + orderDiscount
       const taxTotal = input.taxTotal || 0
+
+      // ---- 2b. COUPON REDEMPTION (SA-83) ----
+      // Validated against the live coupon + promotion INSIDE the sale
+      // transaction (same rules as promotions.validateCoupon: status,
+      // validity window, usage limits, promotion window/minimum/maximum).
+      // A valid coupon's discount joins discountTotal, its redemption is
+      // counted (usage_count on coupon + promotion), and the ledger row
+      // lands in commerce_sale_discounts below. An invalid coupon aborts
+      // the sale — never a silent no-discount completion.
+      let couponDiscount = 0
+      let couponId: string | null = null
+      let couponPromotionId: string | null = null
+      if (input.couponCode && String(input.couponCode).trim()) {
+        const code = String(input.couponCode).trim()
+        const { rows: cRows } = await client.query(`
+          SELECT c.id, c.promotion_id, c.usage_limit, c.usage_count, c.status, c.valid_from, c.valid_to,
+                 p.promotion_type, p.value, p.minimum_subtotal, p.maximum_discount,
+                 p.active AS p_active, p.start_at, p.end_at,
+                 p.usage_limit AS p_usage_limit, p.usage_count AS p_usage_count
+            FROM public.commerce_coupons c
+            LEFT JOIN public.commerce_promotions p ON p.id = c.promotion_id
+           WHERE c.tenant_id = $1 AND UPPER(c.code) = UPPER($2)
+           LIMIT 1
+        `, [tenant, code])
+        if (cRows.length === 0) throw new Error(`Coupon ${code} not found — sale not completed`)
+        const c = cRows[0]
+        const now = Date.now()
+        const fail = (why: string) => { throw new Error(`Coupon ${code}: ${why} — sale not completed`) }
+        if (c.status !== "active") fail("coupon is no longer active")
+        if (c.valid_from && new Date(c.valid_from).getTime() > now) fail("coupon is not yet valid")
+        if (c.valid_to && new Date(c.valid_to).getTime() < now) fail("coupon has expired")
+        if (c.usage_limit != null && Number(c.usage_count || 0) >= Number(c.usage_limit)) fail("coupon usage limit reached")
+        if (!c.promotion_id) fail("coupon has no promotion attached, so no discount can be computed")
+        if (!c.p_active) fail("promotion is no longer active")
+        if (c.start_at && new Date(c.start_at).getTime() > now) fail("promotion has not started yet")
+        if (c.end_at && new Date(c.end_at).getTime() < now) fail("promotion has ended")
+        if (c.p_usage_limit != null && Number(c.p_usage_count || 0) >= Number(c.p_usage_limit)) fail("promotion usage limit reached")
+        // Scope (Sunny 2026-10-13): when the promotion carries targets,
+        // the discount basis is the ELIGIBLE lines only (products named
+        // directly + products under targeted taxonomy nodes) and the
+        // minimum is checked against that basis. Cart-wide promotions
+        // (no targets) keep the whole-subtotal basis. Math is the shared
+        // computePromotionDiscount — the same function the SA-83
+        // pre-check runs, so the quoted and charged discounts agree.
+        const promoTargets = await loadPromotionTargets(client, tenant, c.promotion_id)
+        const cartLines = input.lines.map((l) => ({ catalogItemId: l.catalogItemId ?? null, quantity: l.quantity, unitPrice: l.unitPrice }))
+        const eligibleLines = await resolveEligibleLines(client, tenant, promoTargets, cartLines)
+        const eligibleSubtotal = eligibleLines.reduce((s, l) => s + l.unitPrice * l.quantity, 0)
+        if (c.minimum_subtotal != null && Number(c.minimum_subtotal) > 0 && eligibleSubtotal < Number(c.minimum_subtotal)) {
+          fail(`requires a $${Number(c.minimum_subtotal).toFixed(2)} minimum subtotal`)
+        }
+        const ptype = String(c.promotion_type || "").toLowerCase()
+        if (ptype === "bogo") {
+          fail("buy-one-get-one coupons are not redeemable at the register")
+        }
+        couponDiscount = computePromotionDiscount(
+          {
+            promotionType: String(c.promotion_type || ""),
+            value: c.value != null ? Number(c.value) : null,
+            maximumDiscount: c.maximum_discount != null ? Number(c.maximum_discount) : null,
+          },
+          eligibleSubtotal,
+          eligibleLines,
+        )
+        if (!(couponDiscount > 0)) fail("no discount could be computed for this coupon")
+        couponId = c.id
+        couponPromotionId = c.promotion_id
+        discountTotal += couponDiscount
+        await client.query(`UPDATE public.commerce_coupons SET usage_count = usage_count + 1 WHERE id = $1`, [couponId])
+        if (couponPromotionId) {
+          await client.query(`UPDATE public.commerce_promotions SET usage_count = usage_count + 1 WHERE id = $1`, [couponPromotionId])
+        }
+      }
+
+      // ---- 2c. AUTOMATIC PROMOTIONS ----
+      // No code claimed: the single best active automatic promotion
+      // applies on its own — same scope resolution, minimum, and cap
+      // rules as a coded redemption. Usage is counted on the promotion
+      // and the ledger row lands in commerce_sale_discounts below.
+      let autoPromotionId: string | null = null
+      let autoPromotionName: string | null = null
+      if (!couponId) {
+        const { rows: autoRows } = await client.query(`
+          SELECT id, name, promotion_type, value, maximum_discount, minimum_subtotal
+            FROM public.commerce_promotions
+           WHERE tenant_id = $1 AND active = true AND is_automatic = true
+             AND (start_at IS NULL OR start_at <= now())
+             AND (end_at IS NULL OR end_at >= now())
+             AND (usage_limit IS NULL OR usage_count < usage_limit)
+           ORDER BY created_at ASC
+        `, [tenant])
+        if (autoRows.length > 0) {
+          const cartLines = input.lines.map((l) => ({ catalogItemId: l.catalogItemId ?? null, quantity: l.quantity, unitPrice: l.unitPrice }))
+          let best = 0
+          for (const ar of autoRows) {
+            const targets = await loadPromotionTargets(client, tenant, ar.id)
+            const eligible = await resolveEligibleLines(client, tenant, targets, cartLines)
+            const basis = eligible.reduce((s, l) => s + l.unitPrice * l.quantity, 0)
+            if (ar.minimum_subtotal != null && Number(ar.minimum_subtotal) > 0 && basis < Number(ar.minimum_subtotal)) continue
+            const d = computePromotionDiscount(
+              {
+                promotionType: String(ar.promotion_type || ""),
+                value: ar.value != null ? Number(ar.value) : null,
+                maximumDiscount: ar.maximum_discount != null ? Number(ar.maximum_discount) : null,
+              },
+              basis,
+              eligible,
+            )
+            if (d > best) {
+              best = d
+              autoPromotionId = String(ar.id)
+              autoPromotionName = ar.name ? String(ar.name) : null
+            }
+          }
+          if (autoPromotionId && best > 0) {
+            couponDiscount = best
+            discountTotal += couponDiscount
+            await client.query(`UPDATE public.commerce_promotions SET usage_count = usage_count + 1 WHERE id = $1`, [autoPromotionId])
+          }
+        }
+      }
+
       const total = subtotal - discountTotal + taxTotal
       const paidTotal = input.payments.reduce((sum, p) => sum + p.amount, 0)
       const changeDue = Math.max(0, paidTotal - total)
@@ -441,15 +683,87 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
       }
 
       // ---- 5. INSERT commerce_sale_taxes + commerce_sale_discounts ----
+      // Per-jurisdiction rows from the tenant's OWN acct_tax_rules (the same
+      // rules the register reads to price tax — settings are per-tenant,
+      // never a global constant). The old body wrote ONE row with
+      // jurisdiction 'local' and rate 0, which made the tax ledger useless:
+      // no rate, no jurisdiction split, nothing to file a return from.
+      // Amounts are allocated across rules by each rule's taxable base
+      // (goods-only classifications ride the product lines; everything else
+      // rides the whole net base) and forced to sum EXACTLY to taxTotal —
+      // the rounding delta lands on the largest row. No configured rules →
+      // one row carrying the sale's effective rate (still truthful).
       if (taxTotal > 0) {
-        await client.query(`INSERT INTO public.commerce_sale_taxes (sale_id, jurisdiction, rate, taxable_amount, tax_amount) VALUES ($1, 'local', 0, $2, $3)`, [saleId, subtotal - discountTotal, taxTotal])
+        const round2 = (n: number) => Math.round(n * 100) / 100
+        const netBase = Math.max(0, subtotal - discountTotal)
+        const productBase = round2(input.lines
+          .filter(l => l.itemType === "product")
+          .reduce((s, l) => s + (l.unitPrice * l.quantity - (l.discountAmount || 0)), 0))
+        const { rows: taxRules } = await client.query(`
+          SELECT jurisdiction, rate::float8 AS rate, classification
+          FROM public.acct_tax_rules
+          WHERE tenant_id = $1 AND is_active = true AND auto_calc = true AND rate > 0
+          ORDER BY rate DESC
+        `, [tenant]).catch(() => ({ rows: [] as { jurisdiction: string; rate: number; classification: string | null }[] }))
+        type TaxRow = { jurisdiction: string; rate: number; base: number; amount: number }
+        let taxRows: TaxRow[] = []
+        if (taxRules.length > 0) {
+          taxRows = taxRules.map(r => {
+            const cls = String(r.classification || "")
+            const goodsOnly = /GOODS|RETAIL|PRODUCT/i.test(cls)
+            const base = goodsOnly ? productBase : netBase
+            // acct_tax_rules.rate is stored as a PERCENT (7.000 = 7%).
+            // The row records the rule's own rate value; the amount math
+            // uses the fraction.
+            const ratePct = Number(r.rate) || 0
+            return { jurisdiction: String(r.jurisdiction || "tax"), rate: ratePct, base, amount: round2(base * ratePct / 100) }
+          }).filter(r => r.base > 0)
+          const allocated = round2(taxRows.reduce((s, r) => s + r.amount, 0))
+          if (taxRows.length > 0 && allocated > 0) {
+            // Scale to the sale's actual tax (the register's taxTotal is the
+            // amount collected) and pin the rounding delta on the largest row.
+            const scale = taxTotal / allocated
+            taxRows = taxRows.map(r => ({ ...r, amount: round2(r.amount * scale) }))
+            const drift = round2(taxTotal - taxRows.reduce((s, r) => s + r.amount, 0))
+            if (drift !== 0) {
+              let largest = 0
+              taxRows.forEach((r, i) => { if (r.amount > taxRows[largest].amount) largest = i })
+              taxRows[largest].amount = round2(taxRows[largest].amount + drift)
+            }
+          }
+        }
+        if (taxRows.length === 0) {
+          // Effective rate as a percent, same convention as acct_tax_rules.
+          taxRows = [{ jurisdiction: "local", rate: netBase > 0 ? Math.round((taxTotal / netBase) * 100 * 10000) / 10000 : 0, base: netBase, amount: taxTotal }]
+        }
+        for (const tr of taxRows) {
+          if (tr.amount <= 0) continue
+          await client.query(
+            `INSERT INTO public.commerce_sale_taxes (sale_id, jurisdiction, rate, taxable_amount, tax_amount) VALUES ($1, $2, $3, $4, $5)`,
+            [saleId, tr.jurisdiction, tr.rate, tr.base, tr.amount],
+          )
+        }
       }
-      if (discountTotal > 0) {
-        await client.query(`INSERT INTO public.commerce_sale_discounts (sale_id, description, amount) VALUES ($1, 'POS discount', $2)`, [saleId, discountTotal])
+      if (discountTotal - couponDiscount > 0) {
+        await client.query(`INSERT INTO public.commerce_sale_discounts (sale_id, description, amount) VALUES ($1, 'POS discount', $2)`, [saleId, discountTotal - couponDiscount])
+      }
+      if (couponDiscount > 0 && couponId) {
+        await client.query(
+          `INSERT INTO public.commerce_sale_discounts (sale_id, promotion_id, coupon_id, description, amount) VALUES ($1, $2, $3, $4, $5)`,
+          [saleId, couponPromotionId, couponId, `Coupon ${String(input.couponCode).trim().toUpperCase()}`, couponDiscount],
+        )
+      }
+      if (couponDiscount > 0 && !couponId && autoPromotionId) {
+        await client.query(
+          `INSERT INTO public.commerce_sale_discounts (sale_id, promotion_id, description, amount) VALUES ($1, $2, $3, $4)`,
+          [saleId, autoPromotionId, `Automatic promotion ${autoPromotionName || ""}`.trim(), couponDiscount],
+        )
       }
 
       // ---- 6. INSERT commerce_payments (with gift card + check handling) ----
       let hasCashOrCheck = false
+      let cashTendered = 0
+      let nonCashTendered = 0
       for (const pmt of input.payments) {
         const payNumber = `PAY-${Date.now().toString().slice(-10)}-${Math.random().toString(36).slice(2, 5)}`
 
@@ -458,6 +772,8 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         const methodType = pmRows[0]?.method_type || ""
         const methodCode = pmRows[0]?.code || ""
         if (methodType === "cash" || methodType === "check") hasCashOrCheck = true
+        if (methodType === "cash") cashTendered += Number(pmt.amount) || 0
+        else nonCashTendered += Number(pmt.amount) || 0
 
         await client.query(`
           INSERT INTO public.commerce_payments
@@ -473,27 +789,70 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         ])
 
         // ---- GIFT CARD LEDGER ----
-        // Deduct balance + log the transaction with balance_before/after
+        // Deduct balance + log the transaction with balance_before/after.
+        // The card must exist, be redeemable (active / partially_redeemed),
+        // and cover the tender — the previous code silently clamped an
+        // over-tender to a zero balance and ignored dead cards entirely,
+        // recording a payment no instrument backed. Any failure aborts
+        // the whole sale (transaction rollback).
         if (methodCode === "STORE_CREDIT" || pmt.giftCardNumber) {
-          if (pmt.giftCardNumber) {
-            const { rows: gcRows } = await client.query(`SELECT id, balance FROM public.commerce_gift_cards WHERE card_number = $1 AND tenant_id = $2 FOR UPDATE`, [pmt.giftCardNumber, tenant])
-            if (gcRows.length > 0) {
-              const gcId = gcRows[0].id
-              const balanceBefore = Number(gcRows[0].balance) || 0
-              const balanceAfter = Math.max(0, balanceBefore - pmt.amount)
-              await client.query(`UPDATE public.commerce_gift_cards SET balance = $2, last_used_at = now() WHERE id = $1`, [gcId, balanceAfter])
-              await client.query(`
-                INSERT INTO public.commerce_gift_card_transactions
-                  (gift_card_id, sale_id, transaction_type, amount, balance_before, balance_after, created_by)
-                VALUES ($1, $2, 'redemption', $3, $4, $5, $6)
-              `, [gcId, saleId, pmt.amount, balanceBefore, balanceAfter, input.createdBy || null])
-            }
+          if (!pmt.giftCardNumber) {
+            throw new Error("Store credit / gift card tender requires a card number — sale not completed")
           }
+          const { rows: gcRows } = await client.query(`SELECT id, balance, status FROM public.commerce_gift_cards WHERE card_number = $1 AND tenant_id = $2 FOR UPDATE`, [pmt.giftCardNumber, tenant])
+          if (gcRows.length === 0) {
+            throw new Error(`Gift card ${pmt.giftCardNumber} not found — sale not completed`)
+          }
+          const gcId = gcRows[0].id
+          const gcStatus = String(gcRows[0].status || "")
+          if (gcStatus !== "active" && gcStatus !== "partially_redeemed") {
+            throw new Error(`Gift card ${pmt.giftCardNumber} is ${gcStatus} and cannot be redeemed — sale not completed`)
+          }
+          const balanceBefore = Number(gcRows[0].balance) || 0
+          if (pmt.amount > balanceBefore) {
+            throw new Error(`Gift card ${pmt.giftCardNumber} balance $${balanceBefore.toFixed(2)} is less than the $${Number(pmt.amount).toFixed(2)} tendered — sale not completed`)
+          }
+          const balanceAfter = Math.round((balanceBefore - pmt.amount) * 100) / 100
+          await client.query(
+            `UPDATE public.commerce_gift_cards
+                SET balance = $2, last_used_at = now(),
+                    status = CASE WHEN $2 = 0 THEN 'redeemed' ELSE 'partially_redeemed' END
+              WHERE id = $1`,
+            [gcId, balanceAfter],
+          )
+          await client.query(`
+            INSERT INTO public.commerce_gift_card_transactions
+              (gift_card_id, sale_id, transaction_type, amount, balance_before, balance_after, created_by)
+            VALUES ($1, $2, 'redemption', $3, $4, $5, $6)
+          `, [gcId, saleId, pmt.amount, balanceBefore, balanceAfter, input.createdBy || null])
         }
       }
 
-      // ---- 7. INSERT commerce_receipts (store receipt as base64 to avoid
-      //      JSON/Unicode issues with raw ESC/POS escape codes) ----
+      // ---- 6b. DRAWER EXPECTED CASH ----
+      // Cash sales move the drawer's expected cash; until now only manual
+      // cash in/out movements did, so every close counted the day's cash
+      // sales as a giant positive variance. Net cash kept = the cash
+      // tendered up to what the sale still needed after other tenders
+      // (change given back out is excluded, as is any tip overage —
+      // counted at close like everywhere else).
+      if (input.registerSessionId && cashTendered > 0) {
+        const netCashKept = Math.min(cashTendered, Math.max(0, total - nonCashTendered))
+        if (netCashKept > 0) {
+          await client.query(
+            `UPDATE public.commerce_register_sessions SET expected_cash = expected_cash + $2 WHERE id = $1 AND status = 'open'`,
+            [input.registerSessionId, netCashKept],
+          )
+        }
+      }
+
+      // ---- 7. INSERT commerce_receipts ----
+      // document_uri must RESOLVE: it points at the receipt route, which
+      // renders this sale's receipt PDF from the stored sale/lines/payments
+      // (and serves the email path). The old value `pos-receipt:<number>`
+      // was a stub that resolved nowhere — any surface following the URI
+      // (receipt history, reprint, customer copy) hit a dead string.
+      // The ESC/POS raw text itself is returned to the client directly for
+      // the thermal printer (never stored — binary escape codes).
       const receiptRaw = generateEscPosReceipt({
         saleNumber, receiptNumber,
         lines: input.lines.map(l => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice })),
@@ -501,17 +860,10 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         payments: input.payments.map(p => ({ amount: p.amount })),
         hasCashOrCheck,
       })
-      const receiptBase64 = Buffer.from(receiptRaw, "utf8").toString("base64")
-      // Store as plain text URI (NOT jsonb) — the raw ESC/POS contains
-      // binary escape codes that break JSON validation.
       await client.query(`
         INSERT INTO public.commerce_receipts (tenant_id, sale_id, receipt_number, receipt_type, delivery_method, document_uri)
         VALUES ($1, $2, $3, 'sale', 'print', $4)
-      `, [tenant, saleId, receiptNumber, `pos-receipt:${receiptNumber}`])
-
-      // NOTE: The receipt raw text is returned to the client directly (not
-      // stored in jsonb metadata) to avoid "unsupported Unicode escape
-      // sequence" errors from the ESC/POS binary control codes.
+      `, [tenant, saleId, receiptNumber, `/api/admin/pos/receipt?saleId=${saleId}`])
 
       // ---- 8. DEPOSIT (if applicable) ----
       // commerce_deposits has NO source_type/source_id/reference columns —
@@ -565,7 +917,7 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
             JSON.stringify({ saleId, saleNumber, source: "pos_sale" }), depCreatedBy])
       }
 
-      // ---- 8b. INVENTORY DECREMENT ----
+      // ---- 8b. INVENTORY DECREMENT + OVERSELL FLAGS ----
       // The register reads stock from erp_inventory_movements. The schema's
       // CHECK constraint requires quantity > 0 — direction is encoded in
       // movement_type, so sales are written as POSITIVE qty with
@@ -573,6 +925,12 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
       // types ('sale','damage','scrap','ship') via a CASE expression.
       // Service/subscription lines have no inventory — skipped.
       // NEVER fail the sale for inventory: log and continue.
+      //
+      // Zero-stock policy (Sunny, 2026-10-13): the register WARNS but
+      // never blocks. A line that sells past the proper stock at the
+      // sale warehouse still completes — and leaves one durable
+      // pos_stock_alerts row, which the admin's daily reporting reads.
+      const oversoldLines: PosSaleResult["oversoldLines"] = []
       try {
         const { rows: whRows } = await client.query(`
           INSERT INTO public.erp_warehouses (tenant_id, code, name, warehouse_type, is_active)
@@ -581,7 +939,7 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
           RETURNING id
         `, [tenant])
         const warehouseId = whRows[0].id
-        for (const line of input.lines) {
+        for (const [lineIdx, line] of input.lines.entries()) {
           if (line.itemType !== "product") continue
           try {
             let skuId: string | null = line.skuId || null
@@ -597,6 +955,16 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
               continue
             }
             const qty = Math.max(1, Math.round(Number(line.quantity) || 1))
+            // Proper stock at the sale warehouse BEFORE this line lands
+            // (own-transaction reads see earlier lines of this sale, so
+            // duplicate lines of one SKU deplete sequentially).
+            const { rows: availRows } = await client.query(
+              `SELECT COALESCE(SUM(on_hand), 0)::float8 AS qty
+                 FROM public.erp_stock_levels
+                WHERE tenant_id = $1 AND sku_id = $2 AND warehouse_id = $3`,
+              [tenant, skuId, warehouseId],
+            )
+            const available = Number(availRows[0]?.qty ?? 0) || 0
             // performed_by is a uuid column — only pass createdBy when it
             // actually looks like a uuid, otherwise the INSERT fails.
             const performedBy = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.createdBy || "")
@@ -613,6 +981,39 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
               `POS sale ${saleNumber} — ${line.description} x${qty}`,
               performedBy,
             ])
+            // Keep the per-location projection cell current (best-effort).
+            await client.query(
+              `SELECT public.erp_rebuild_stock_balances($1::uuid, $2::uuid, $3::uuid)`,
+              [tenant, skuId, warehouseId],
+            ).catch(() => null)
+            if (qty > available) {
+              const quantityShort = qty - available
+              const { rows: skuRows } = await client.query(
+                `SELECT sku FROM public.erp_product_skus WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
+                [skuId, tenant],
+              ).catch(() => ({ rows: [] as { sku: string }[] }))
+              const { rows: slRows } = await client.query(
+                `SELECT id FROM public.commerce_sale_lines WHERE sale_id = $1 AND line_no = $2 LIMIT 1`,
+                [saleId, lineIdx + 1],
+              ).catch(() => ({ rows: [] as { id: string }[] }))
+              await client.query(`
+                INSERT INTO public.pos_stock_alerts
+                  (tenant_id, sale_id, sale_line_id, sku_id, warehouse_id,
+                   product_name, sku_code, quantity_sold, quantity_available, quantity_short)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+              `, [
+                tenant, saleId, slRows[0]?.id ?? null, skuId, warehouseId,
+                line.description, skuRows[0]?.sku ?? null,
+                qty, available, quantityShort,
+              ])
+              oversoldLines.push({
+                productName: line.description,
+                skuCode: skuRows[0]?.sku ?? null,
+                quantitySold: qty,
+                quantityAvailable: available,
+                quantityShort,
+              })
+            }
           } catch (invErr) {
             console.warn(`[pos] sale ${saleNumber}: inventory decrement failed for "${line.description}":`, invErr instanceof Error ? invErr.message : invErr)
           }
@@ -661,6 +1062,7 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
       const result: PosSaleResult = {
         saleId, saleNumber, receiptNumber,
         total, paidTotal, changeDue, receiptRaw, journalEntryId,
+        oversoldLines,
       }
       const { receiptRaw: _rr, ...cacheableResult } = result
       await client.query(`
@@ -693,7 +1095,7 @@ async function postJournalEntry(
     taxTotal: number
     total: number
     totalCost: number
-    payments: { paymentMethodId: string; amount: number }[]
+    payments: { paymentMethodId: string; amount: number; giftCardNumber?: string }[]
     depositAmount?: number
   },
 ): Promise<string | null> {
@@ -761,7 +1163,10 @@ async function postJournalEntry(
   for (const pmt of totals.payments) {
     const { rows: pmRows } = await client.query(`SELECT method_type FROM public.commerce_payment_methods WHERE id = $1`, [pmt.paymentMethodId])
     const mt = pmRows[0]?.method_type || "cash"
-    const glCode = mt === "cash" ? "1000" : mt === "card" ? "1010" : mt === "check" ? "1000" : "1010"
+    // A gift-card tender does not bring cash in — it relieves the 2310
+    // gift card liability. Booking it to checking (the old fall-through)
+    // overstated the bank and left 2310 standing after redemption.
+    const glCode = pmt.giftCardNumber ? "2310" : mt === "cash" ? "1000" : mt === "card" ? "1010" : mt === "check" ? "1000" : "1010"
     const acctId = glByCode.get(glCode) || glByCode.get("1000")
     if (acctId) {
       // Debit the payment amount, but if it's cash and there's change,
@@ -802,7 +1207,8 @@ async function postJournalEntry(
     totalDebit += totals.discountTotal
   }
 
-  // Credit: Revenue (subtotal - discounts)
+  // Credit: Revenue at GROSS subtotal — discounts are debited separately
+  // to 4900 above, so net revenue = gross − discounts.
   const revenue = totals.subtotal
   if (revenue > 0 && glByCode.get("4000")) {
     lines.push({ accountId: glByCode.get("4000")!, debit: 0, credit: revenue, memo: "Product sales revenue" })
@@ -939,7 +1345,7 @@ export type RefundInput = {
   refundMethod: string  // 'cash' | 'card' | 'check' | 'gift_card' | 'store_credit'
   amount: number
   reason: string
-  lines?: { saleLineId: string; quantity: number; restock: boolean }[]
+  lines?: { saleLineId: string; quantity: number; restock: boolean; amount?: number }[]
   createdBy?: string
 }
 
@@ -949,11 +1355,28 @@ export async function processRefund(input: RefundInput): Promise<{ refundId: str
 
     // Load the original sale
     const { rows: saleRows } = await client.query(`
-      SELECT id, sale_number, subtotal, discount_total, tax_total, total, customer_id
+      SELECT id, sale_number, subtotal, discount_total, tax_total, total, customer_id, register_session_id
       FROM public.commerce_sales WHERE id = $1 AND tenant_id = $2
     `, [input.originalSaleId, tenant])
     if (saleRows.length === 0) return { error: "Original sale not found" }
     const original = saleRows[0]
+
+    // Full-refund restock: when the caller refunds the ENTIRE sale without
+    // naming lines (the register's refund control), every original line
+    // comes back into stock — build the refund lines from the sale itself
+    // so the return is recorded line-by-line like an explicit return.
+    let refundLines = input.lines
+    if (!refundLines?.length && Number(original.total) > 0 && Math.abs(input.amount - Number(original.total)) < 0.005) {
+      const { rows: origLines } = await client.query(`
+        SELECT id, quantity, line_total FROM public.commerce_sale_lines WHERE sale_id = $1 ORDER BY line_no
+      `, [input.originalSaleId])
+      if (origLines.length > 0) {
+        refundLines = origLines.map((l: any) => ({
+          saleLineId: l.id, quantity: Number(l.quantity) || 1, restock: true,
+          amount: Number(l.line_total) || 0,
+        }))
+      }
+    }
 
     // Check we haven't already refunded more than the original
     const { rows: existingRefunds } = await client.query(`
@@ -978,16 +1401,21 @@ export async function processRefund(input: RefundInput): Promise<{ refundId: str
       const refundId = refundRows[0].id
 
       // 2. Insert refund lines (with restock flag)
-      if (input.lines) {
-        for (const rl of input.lines) {
+      if (refundLines) {
+        for (const rl of refundLines) {
           await client.query(`
             INSERT INTO public.commerce_refund_lines (refund_id, sale_line_id, quantity, amount, restock, disposition)
             VALUES ($1, $2, $3, $4, $5, 'returned')
-          `, [refundId, rl.saleLineId, rl.quantity, input.amount / input.lines.length, rl.restock])
+          `, [refundId, rl.saleLineId, rl.quantity, rl.amount ?? input.amount / refundLines.length, rl.restock])
         }
       }
 
-      // 3. Create a NEW commerce_sales row with NEGATIVE total (the reversal)
+      // 3. Create a NEW commerce_sales row with NEGATIVE total (the reversal).
+      // Subtotal/tax scale with the refunded share — a partial refund used
+      // to reverse the FULL subtotal and tax against a partial total,
+      // corrupting every report that sums the reversal rows.
+      const refundRatio = Number(original.total) > 0 ? input.amount / Number(original.total) : 0
+      const round2 = (n: number) => Math.round(n * 100) / 100
       const reversalSaleNumber = `POS-REV-${Date.now().toString().slice(-10)}`
       const { rows: reversalRows } = await client.query(`
         INSERT INTO public.commerce_sales
@@ -995,19 +1423,22 @@ export async function processRefund(input: RefundInput): Promise<{ refundId: str
            subtotal, discount_total, tax_total, total, paid_total, change_due,
            sale_at, completed_at, created_by, metadata)
         VALUES ($1, $2, $3, 'pos_refund', 'completed', 'USD',
-                $4, 0, $5, $6, $6, 0, now(), now(), $7, $8)
+                $4, $5, $6, $7, $7, 0, now(), now(), $8, $9)
         RETURNING id
       `, [
         tenant, reversalSaleNumber, original.customer_id,
-        -Number(original.subtotal), -Number(original.tax_total), -input.amount,
+        -round2(Number(original.subtotal) * refundRatio),
+        -round2(Number(original.discount_total) * refundRatio),
+        -round2(Number(original.tax_total) * refundRatio),
+        -input.amount,
         input.createdBy || null,
         JSON.stringify({ refundOf: input.originalSaleId, refundId, reason: input.reason }),
       ])
       const reversalSaleId = reversalRows[0].id
 
       // 4. Restock inventory (if any line has restock=true)
-      if (input.lines) {
-        for (const rl of input.lines) {
+      if (refundLines) {
+        for (const rl of refundLines) {
           if (rl.restock) {
             // Get the sku_id from the original sale line
             const { rows: slRows } = await client.query(`SELECT sku_id, description FROM public.commerce_sale_lines WHERE id = $1`, [rl.saleLineId])
@@ -1031,6 +1462,15 @@ export async function processRefund(input: RefundInput): Promise<{ refundId: str
         amount: input.amount,
         refundMethod: input.refundMethod,
       })
+
+      // 6. Cash refunds leave the drawer: drop the session's expected
+      // cash by the refunded amount (only while that session is open).
+      if (input.refundMethod === "cash" && original.register_session_id) {
+        await client.query(
+          `UPDATE public.commerce_register_sessions SET expected_cash = expected_cash - $2 WHERE id = $1 AND status = 'open'`,
+          [original.register_session_id, input.amount],
+        )
+      }
 
       await client.query("COMMIT")
       return { refundId, refundNumber, reversalJournalEntryId }
@@ -1106,19 +1546,26 @@ export async function getPosTodaySummary(): Promise<{
   cardSales: number
 } | null> {
   return (await withPg(async (client) => {
+    // Sales aggregates and tender aggregates are computed separately:
+    // joining payments directly multiplied every sale-level SUM (and the
+    // count) by the number of payments on the sale — split tenders
+    // inflated the day's sales count, gross, and net.
     const { rows } = await client.query(`
+      WITH s AS (
+        SELECT * FROM public.commerce_sales
+        WHERE tenant_id = $1 AND source = 'pos' AND sale_at::date = CURRENT_DATE AND status = 'completed'
+      )
       SELECT
-        count(*)::int AS sales_count,
-        COALESCE(SUM(subtotal), 0)::numeric AS gross_sales,
-        COALESCE(SUM(discount_total), 0)::numeric AS discounts,
-        COALESCE(SUM(tax_total), 0)::numeric AS tax,
-        COALESCE(SUM(total), 0)::numeric AS net_sales,
+        (SELECT count(*)::int FROM s) AS sales_count,
+        (SELECT COALESCE(SUM(subtotal), 0)::numeric FROM s) AS gross_sales,
+        (SELECT COALESCE(SUM(discount_total), 0)::numeric FROM s) AS discounts,
+        (SELECT COALESCE(SUM(tax_total), 0)::numeric FROM s) AS tax,
+        (SELECT COALESCE(SUM(total), 0)::numeric FROM s) AS net_sales,
         COALESCE(SUM(CASE WHEN pm.method_type = 'cash' THEN p.amount ELSE 0 END), 0)::numeric AS cash_sales,
         COALESCE(SUM(CASE WHEN pm.method_type = 'card' THEN p.amount ELSE 0 END), 0)::numeric AS card_sales
-      FROM public.commerce_sales s
-      LEFT JOIN public.commerce_payments p ON p.sale_id = s.id
-      LEFT JOIN public.commerce_payment_methods pm ON pm.id = p.payment_method_id
-      WHERE s.tenant_id = $1 AND s.source = 'pos' AND s.sale_at::date = CURRENT_DATE AND s.status = 'completed'
+      FROM public.commerce_payments p
+      JOIN public.commerce_payment_methods pm ON pm.id = p.payment_method_id
+      WHERE p.sale_id IN (SELECT id FROM s)
     `, [DEFAULT_TENANT()])
     const r = rows[0] || {}
     return {
@@ -1129,6 +1576,109 @@ export async function getPosTodaySummary(): Promise<{
       netSales: Number(r.net_sales) || 0,
       cashSales: Number(r.cash_sales) || 0,
       cardSales: Number(r.card_sales) || 0,
+    }
+  })) ?? null
+}
+
+// ============================================================================
+// READ — register log: today's transaction list + a session (shift) report.
+// Backs the register's Today's Sales / Shift view: every row is a real
+// commerce_sales / commerce_cash_movements record, tenders named from the
+// sale's own payments.
+// ============================================================================
+
+export type PosTodaySale = {
+  id: string
+  saleNumber: string
+  source: string
+  status: string
+  total: number
+  paidTotal: number
+  changeDue: number
+  saleAt: string
+  registerSessionId: string | null
+  tenders: string
+  receiptNumber: string | null
+}
+
+export async function getPosTodaySales(limit = 100): Promise<PosTodaySale[]> {
+  return (await withPg(async (client) => {
+    const { rows } = await client.query(`
+      SELECT s.id, s.sale_number, s.source, s.status, s.total, s.paid_total, s.change_due,
+             s.sale_at, s.register_session_id,
+             COALESCE(string_agg(DISTINCT pm.name, ' + '), '') AS tenders,
+             (SELECT receipt_number FROM public.commerce_receipts r WHERE r.sale_id = s.id LIMIT 1) AS receipt_number
+      FROM public.commerce_sales s
+      LEFT JOIN public.commerce_payments p ON p.sale_id = s.id
+      LEFT JOIN public.commerce_payment_methods pm ON pm.id = p.payment_method_id
+      WHERE s.tenant_id = $1 AND s.sale_at::date = CURRENT_DATE
+      GROUP BY s.id
+      ORDER BY s.sale_at DESC
+      LIMIT $2
+    `, [DEFAULT_TENANT(), limit])
+    return rows.map((r: any) => ({
+      id: r.id, saleNumber: r.sale_number, source: r.source, status: r.status,
+      total: Number(r.total) || 0, paidTotal: Number(r.paid_total) || 0,
+      changeDue: Number(r.change_due) || 0, saleAt: r.sale_at,
+      registerSessionId: r.register_session_id || null,
+      tenders: r.tenders || "", receiptNumber: r.receipt_number || null,
+    }))
+  })) ?? []
+}
+
+export type PosSessionReport = {
+  session: PosRegisterSession & { registerId: string }
+  movements: { id: string; movementType: string; amount: number; reason: string | null; createdAt: string }[]
+  salesCount: number
+  salesTotal: number
+  cashSales: number
+  refundsTotal: number
+}
+
+export async function getRegisterSessionReport(sessionId: string): Promise<PosSessionReport | null> {
+  return (await withPg(async (client) => {
+    const tenant = DEFAULT_TENANT()
+    const { rows: sess } = await client.query(`
+      SELECT id, register_id, status, opening_cash, expected_cash, counted_cash, variance, opened_at, closed_at, opened_by
+      FROM public.commerce_register_sessions WHERE id = $1 AND tenant_id = $2
+    `, [sessionId, tenant])
+    if (sess.length === 0) return null
+    const s = sess[0]
+    const { rows: movements } = await client.query(`
+      SELECT id, movement_type, amount, reason, created_at
+      FROM public.commerce_cash_movements WHERE register_session_id = $1 ORDER BY created_at
+    `, [sessionId])
+    const { rows: agg } = await client.query(`
+      SELECT
+        (SELECT count(*)::int FROM public.commerce_sales WHERE register_session_id = $1 AND source = 'pos' AND status = 'completed') AS sales_count,
+        (SELECT COALESCE(SUM(total), 0)::numeric FROM public.commerce_sales WHERE register_session_id = $1 AND source = 'pos' AND status = 'completed') AS sales_total,
+        COALESCE(SUM(CASE WHEN pm.method_type = 'cash' THEN p.amount ELSE 0 END), 0)::numeric AS cash_sales,
+        (SELECT COALESCE(SUM(amount), 0)::numeric FROM public.commerce_refunds rf
+           JOIN public.commerce_sales os ON os.id = rf.sale_id
+          WHERE os.register_session_id = $1 AND rf.status = 'completed') AS refunds_total
+      FROM public.commerce_payments p
+      JOIN public.commerce_payment_methods pm ON pm.id = p.payment_method_id
+      JOIN public.commerce_sales sl ON sl.id = p.sale_id
+      WHERE sl.register_session_id = $1 AND sl.source = 'pos'
+    `, [sessionId])
+    const a = agg[0] || {}
+    return {
+      session: {
+        id: s.id, registerId: s.register_id, status: s.status,
+        openingCash: Number(s.opening_cash) || 0,
+        expectedCash: Number(s.expected_cash) || 0,
+        countedCash: s.counted_cash != null ? Number(s.counted_cash) : null,
+        variance: s.variance != null ? Number(s.variance) : null,
+        openedAt: s.opened_at, closedAt: s.closed_at, openedBy: s.opened_by,
+      },
+      movements: movements.map((m: any) => ({
+        id: m.id, movementType: m.movement_type, amount: Number(m.amount) || 0,
+        reason: m.reason || null, createdAt: m.created_at,
+      })),
+      salesCount: Number(a.sales_count) || 0,
+      salesTotal: Number(a.sales_total) || 0,
+      cashSales: Number(a.cash_sales) || 0,
+      refundsTotal: Number(a.refunds_total) || 0,
     }
   })) ?? null
 }

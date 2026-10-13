@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server"
 import { repo } from "@/lib/repo"
+import { pgQuery } from "@/lib/pg"
 import { sendAbandonedBooking } from "@/lib/email"
 import { SITE_URL } from "@/lib/site-url"
+import { bookingDepositCents } from "@/lib/crm/booking-fees"
+import { TENANT_ID } from "@/lib/crm/enterprise"
 
 // ---------------------------------------------------------------------------
 // GET /api/automations/abandoned-bookings
 //
-// ABANDONED-BOOKING RECOVERY: for every PAYMENT_PENDING booking older than 4
+// ABANDONED-BOOKING RECOVERY: for every PENDING_PAYMENT booking older than 4
 // hours that has NOT already received a recovery email, send exactly ONE
 // branded "Finish your booking" email (src/lib/email/templates) with a
 // resume link. The wizard's ?resume=<id> support reopens the SAME booking
@@ -51,7 +54,10 @@ export async function GET(req: NextRequest) {
     const now = Date.now()
     const candidates = (bookings as any[])
       .filter((b) => {
-        if (b?.status !== "PAYMENT_PENDING") return false
+        // The live booking status string is "PENDING_PAYMENT" — this
+        // filter previously read "PAYMENT_PENDING" (transposed), so
+        // the recovery email matched nothing and never sent.
+        if (String(b?.status || "").toUpperCase() !== "PENDING_PAYMENT") return false
         if (String(b?.paymentStatus || "") === "PAID") return false
         const email = String(b?.email || "").trim()
         if (!email) return false
@@ -66,9 +72,32 @@ export async function GET(req: NextRequest) {
       .slice(0, 50)
 
     let sent = 0
+    let optedOut = 0
     const failures: string[] = []
 
     for (const b of candidates) {
+      // The soft-track gate (Sunny ruling): occasional, gentle touches
+      // — and a customer who opted out receives NOTHING, full stop.
+      // This email concerns the customer's own started booking (a
+      // service email), so it reads the CRM record's transactional
+      // flag: explicitly false = opted out = skip. (The abandoned-
+      // booking lead itself is captured by captureAbandonedBookingLead
+      // when the booking flips to ABANDONED; preferences live on that
+      // record and are honored here and by every campaign send path.)
+      const crm = await pgQuery<{ transactional_email_opt_in: boolean | null }>(
+        `SELECT transactional_email_opt_in FROM public.crm_customers
+          WHERE tenant_id = $1 AND lower(email) = $2
+          ORDER BY created_at ASC LIMIT 1`,
+        [TENANT_ID(), String(b.email || "").trim().toLowerCase()],
+      ).catch(() => [] as { transactional_email_opt_in: boolean | null }[])
+      if (crm.length > 0 && crm[0].transactional_email_opt_in === false) { optedOut++; continue }
+
+      // Name the deposit the TENANT'S rule actually charges — the
+      // template never invents an amount.
+      const totalCents = Number(b.totalCents ?? b.total ?? 0) || 0
+      const depCents = await bookingDepositCents(TENANT_ID(), totalCents).catch(() => 0)
+      const depositLabel = depCents > 0 ? `$${(depCents / 100).toFixed(2)} deposit` : null
+
       const resumeUrl = `${SITE_URL}/book/appointment?resume=${b.id}`
       const result = await sendAbandonedBooking({
         email: String(b.email),
@@ -79,6 +108,7 @@ export async function GET(req: NextRequest) {
         time: String(b.time || ""),
         resumeUrl,
         bookingId: String(b.id),
+        depositLabel,
       })
       if (result.ok) sent++
       else failures.push(`${b.id}: ${result.error || "send failed"}`)
@@ -87,6 +117,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       checked: candidates.length,
       sent,
+      optedOut,
       skipped: (bookings as any[]).length ? undefined : 0,
       ...(failures.length ? { failures } : {}),
     })

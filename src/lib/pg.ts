@@ -102,6 +102,29 @@ export async function getPg(): Promise<PoolClient> {
   return getPool().connect();
 }
 
+/**
+ * getPg() with connect retries. A single pool connect can hit a transient
+ * SSL/pooler failure ("error establishing an SSL connection") even while
+ * the pool itself is healthy — pgQuery's runWithRetry covers one-off
+ * queries, but callers that check out a client for a multi-statement
+ * transaction (e.g. the payroll-run engine) need the same resilience at
+ * acquisition time. Additive: existing getPg() behavior is unchanged.
+ */
+export async function getPgWithRetry(attempts = 4): Promise<PoolClient> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      return await getPool().connect();
+    } catch (e) {
+      lastErr = e;
+      if (attempt < attempts - 1) {
+        await new Promise((r) => setTimeout(r, 300 * (attempt + 1) ** 2));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 // Run a parameterized query and return rows; never throws (logs + returns []).
 const TRANSIENT = /too many clients|connection|terminated|timeout|ECONNRESET|ECONNREFUSED|EAI_AGAIN|remaining connection slots|08006|08001|08003|08004|08007/i;
 

@@ -1558,12 +1558,31 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
             <div className="space-y-1">
               <AdminSearch
                 query={searchTerm}
-                onNavigate={(type, id) => {
-                  // Jump to the relevant section; detail drill-down is the page's job
+                onNavigate={(type, id, hit) => {
+                  // Land on the RECORD where the target view supports a
+                  // deep link: customers (and pets/messages/documents via
+                  // their owning customer) open the profile through the
+                  // CustomersView ?customer_id= deep link; appointments
+                  // open their detail through ?appointment_id=. Other
+                  // types land on their section page.
+                  const ownerId = (hit as any)?.primary_customer_id || (hit as any)?.customer_id || null;
+                  if (type === 'customers') {
+                    window.location.assign(`/admin/customers?customer_id=${id}`);
+                    onClose();
+                    return;
+                  }
+                  if ((type === 'pets' || type === 'messages' || type === 'documents') && ownerId) {
+                    window.location.assign(`/admin/customers?customer_id=${ownerId}`);
+                    onClose();
+                    return;
+                  }
+                  if (type === 'appointments') {
+                    window.location.assign(`/admin/appointments?appointment_id=${id}`);
+                    onClose();
+                    return;
+                  }
                   const sectionMap: Record<string, string> = {
-                    customers: 'customers',
                     pets: 'customers',
-                    appointments: 'appointments',
                     invoices: 'invoices',
                     payments: 'payments',
                     messages: 'messages',

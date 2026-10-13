@@ -2,14 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { resolveTenantId } from "@/lib/admin-api";
 import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions";
+import { employeeUserId } from "@/lib/employee/staff";
+import { sendEmail } from "@/lib/email";
+import { pickupReadyHtml } from "@/lib/email/templates/appointments";
 
 // GET /api/employee/appointments — appointments assigned to the logged-in groomer.
 // Resolves the groomer via crm_staff.user_id matched to the session user.
-// For now, accepts ?staff_id directly (the groomer portal passes it from session).
+// The session is the identity authority (employeeUserId); ?staff_id /
+// ?user_id are accepted for the portal's own client, which sends the
+// session user's id.
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const staffId = searchParams.get("staff_id");
-  const userId = searchParams.get("user_id");
+  const userId = await employeeUserId(searchParams.get("user_id"));
 
   if (!staffId && !userId) {
     return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
@@ -34,6 +39,7 @@ export async function GET(req: NextRequest) {
 
       const r = await client.query(
         `SELECT a.id::text, a.appointment_number, a.starts_at, a.ends_at, a.status,
+                a.pickup_notification_sent_at,
                 a.deposit_amount, a.subtotal, a.total, a.amount_paid, a.customer_notes,
                 c.id::text AS customer_id, c.first_name, c.last_name, c.phone, c.email,
                 (SELECT string_agg(p.name, ', ') FROM public.crm_appointment_pets ap
@@ -41,7 +47,11 @@ export async function GET(req: NextRequest) {
                   WHERE ap.appointment_id = a.id) AS pet_names,
                 (SELECT string_agg(sv.name, ', ') FROM public.crm_appointment_services aps
                    JOIN public.crm_services sv ON sv.id = aps.service_id AND sv.tenant_id = a.tenant_id
-                  WHERE aps.appointment_id = a.id) AS service_names
+                  WHERE aps.appointment_id = a.id) AS service_names,
+                (SELECT COALESCE(string_agg(DISTINCT substring(h.reason FROM 'Groomer portal sub-step: (.+)$'), ', '), '')
+                   FROM public.crm_appointment_status_history h
+                  WHERE h.appointment_id = a.id AND h.tenant_id = a.tenant_id
+                    AND h.reason LIKE 'Groomer portal sub-step:%') AS sub_steps_done
          FROM public.crm_appointments a
          LEFT JOIN public.crm_customers c ON c.id = a.customer_id
          WHERE a.tenant_id = $1 AND a.assigned_groomer_id = $2::uuid
@@ -52,7 +62,12 @@ export async function GET(req: NextRequest) {
       );
 
       return NextResponse.json({
-        appointments: r.rows,
+        appointments: r.rows.map((row: any) => ({
+          ...row,
+          sub_steps_done: row.sub_steps_done
+            ? String(row.sub_steps_done).split(", ").filter(Boolean)
+            : [],
+        })),
         total: r.rows.length,
         staff_id: resolvedStaffId,
       });
@@ -70,9 +85,24 @@ export async function GET(req: NextRequest) {
 // the signed-in groomer, with the transition recorded in
 // crm_appointment_status_history.
 const TRANSITIONS: Record<string, { to: string; tsCol: string | null; from: string[] }> = {
-  check_in: { to: "checked_in", tsCol: "checked_in_at", from: ["scheduled", "confirmed", "precheck", "rescheduled"] },
+  check_in: { to: "checked_in", tsCol: "checked_in_at", from: ["scheduled", "confirmed", "precheck", "rescheduled", "assigned", "waiting_checkin", "deposit_paid"] },
   in_service: { to: "in_service", tsCol: "started_at", from: ["checked_in"] },
-  complete: { to: "completed", tsCol: "completed_at", from: ["in_service", "checked_in"] },
+  hold: { to: "hold", tsCol: null, from: ["checked_in", "in_service"] },
+  resume: { to: "in_service", tsCol: null, from: ["hold"] },
+  complete: { to: "completed", tsCol: "completed_at", from: ["in_service", "checked_in", "hold"] },
+};
+
+// Grooming sub-steps (B.7.3) — the designed in-service checklist (Wash
+// Complete, Trimming In Progress, Nails Manicure Completed, Groomer Notes
+// Completed). The DB status enum has no home for them (B.1 ruling): a
+// sub-step is recorded as a status-history row naming the step while the
+// appointment stays in_service — the same history-reason pattern the admin
+// actions route uses. Never a parallel status store.
+const SUB_STEPS: Record<string, string> = {
+  wash_complete: "Wash Complete",
+  trimming_in_progress: "Trimming In Progress",
+  nails_complete: "Nails Manicure Completed",
+  notes_complete: "Groomer Notes Completed",
 };
 
 export async function PATCH(req: NextRequest) {
@@ -80,11 +110,15 @@ export async function PATCH(req: NextRequest) {
   const appointmentId = body?.appointment_id ? String(body.appointment_id) : "";
   const action = body?.action ? String(body.action) : "";
   const staffId = body?.staff_id ? String(body.staff_id) : null;
-  const userId = body?.user_id ? String(body.user_id) : null;
+  const userId = await employeeUserId(body?.user_id ? String(body.user_id) : null);
 
   const transition = TRANSITIONS[action];
-  if (!appointmentId || !transition) {
-    return NextResponse.json({ error: "appointment_id and a valid action (check_in | in_service | complete) are required" }, { status: 400 });
+  const subStepLabel = action === "sub_step" ? SUB_STEPS[String(body?.step || "")] : undefined;
+  if (action === "sub_step" && !subStepLabel) {
+    return NextResponse.json({ error: `step must be one of ${Object.keys(SUB_STEPS).join(", ")}` }, { status: 400 });
+  }
+  if (!appointmentId || (!transition && action !== "release" && action !== "sub_step")) {
+    return NextResponse.json({ error: "appointment_id and a valid action (check_in | in_service | hold | resume | complete | release | sub_step) are required" }, { status: 400 });
   }
   if (!staffId && !userId) {
     return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
@@ -95,21 +129,19 @@ export async function PATCH(req: NextRequest) {
       const tenant = resolveTenantId(req);
 
       let resolvedStaffId: string | null = staffId;
-      let staffUserId: string | null = userId;
       if (!resolvedStaffId && userId) {
         const s = await client.query(
-          `SELECT id::text, user_id::text FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
+          `SELECT id::text FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
           [tenant, userId]
         );
         resolvedStaffId = s.rows[0]?.id || null;
-        staffUserId = s.rows[0]?.user_id || userId;
       }
       if (!resolvedStaffId) {
         return NextResponse.json({ error: "Groomer not found" }, { status: 404 });
       }
 
       const cur = await client.query(
-        `SELECT status FROM public.crm_appointments
+        `SELECT status, pickup_notification_sent_at, customer_id::text AS customer_id FROM public.crm_appointments
           WHERE id = $1::uuid AND tenant_id = $2 AND assigned_groomer_id = $3::uuid`,
         [appointmentId, tenant, resolvedStaffId]
       );
@@ -117,6 +149,120 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ error: "Appointment not found or not assigned to you" }, { status: 404 });
       }
       const fromStatus = cur.rows[0].status as string;
+
+      // RELEASE TO FRONT DESK (SA-131) — the groom is complete and the pet
+      // is waiting at the desk. Not a status change: it stamps the pickup
+      // notification column (the flow's own "customer notified" marker) and
+      // records the handoff in the status history. Requires completed;
+      // a second release is a conflict, not a silent re-stamp.
+      if (action === "release") {
+        if (fromStatus !== "completed") {
+          return NextResponse.json(
+            { error: `Cannot release an appointment in status "${fromStatus}" — complete the groom first` },
+            { status: 409 }
+          );
+        }
+        if (cur.rows[0].pickup_notification_sent_at) {
+          return NextResponse.json(
+            { error: "This appointment was already released to the front desk" },
+            { status: 409 }
+          );
+        }
+        await client.query(
+          `UPDATE public.crm_appointments
+              SET pickup_notification_sent_at = now(), updated_at = now()
+            WHERE id = $1::uuid AND tenant_id = $2`,
+          [appointmentId, tenant]
+        );
+        await client.query(
+          `INSERT INTO public.crm_appointment_status_history
+             (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
+           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now(), $6)`,
+          [tenant, appointmentId, fromStatus, fromStatus, resolvedStaffId, "Groomer portal: released to front desk"]
+        );
+
+        // The pickup notification the stamp names: the customer actually
+        // gets told — a pickup-ready + thank-you email through the real
+        // Resend pipeline (sendEmail also lands the in-app copy). A failed
+        // send never un-releases the appointment; it is reported honestly
+        // in the response, and the stamp records the handoff either way.
+        let emailed = false;
+        let emailError: string | null = null;
+        const cust = await client.query(
+          `SELECT c.email, c.first_name,
+                  (SELECT string_agg(p.name, ', ') FROM public.crm_appointment_pets ap
+                     JOIN public.crm_pets p ON p.id = ap.pet_id AND p.tenant_id = a.tenant_id
+                    WHERE ap.appointment_id = a.id) AS pet_names,
+                  (SELECT string_agg(sv.name, ', ') FROM public.crm_appointment_services aps
+                     JOIN public.crm_services sv ON sv.id = aps.service_id AND sv.tenant_id = a.tenant_id
+                    WHERE aps.appointment_id = a.id) AS service_names,
+                  a.appointment_number, s.display_name AS groomer_name
+             FROM public.crm_appointments a
+             LEFT JOIN public.crm_customers c ON c.id = a.customer_id
+             LEFT JOIN public.crm_staff s ON s.id = a.assigned_groomer_id
+            WHERE a.id = $1::uuid AND a.tenant_id = $2`,
+          [appointmentId, tenant],
+        );
+        const crow = cust.rows[0] || {};
+        if (crow.email) {
+          try {
+            const petName = crow.pet_names ? String(crow.pet_names).split(", ")[0] : undefined;
+            const res = await sendEmail({
+              to: String(crow.email),
+              customerId: cur.rows[0].customer_id || undefined,
+              template: "appointment_pickup_ready",
+              tenantId: tenant,
+              relatedBookingId: appointmentId,
+              subject: `${petName || "Your pet"} is ready for pickup — thank you!`,
+              html: pickupReadyHtml({
+                firstName: crow.first_name || "there",
+                dogName: petName,
+                service: crow.service_names || "grooming",
+                date: new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
+                bookingRef: crow.appointment_number || undefined,
+                groomerName: crow.groomer_name || undefined,
+              }),
+            });
+            emailed = !!res?.ok;
+            if (!emailed) emailError = res?.error || "Email send failed";
+          } catch (e: any) {
+            emailError = e?.message || "Email send failed";
+          }
+        } else {
+          emailError = "No customer email on this appointment";
+        }
+        return NextResponse.json({ ok: true, appointment_id: appointmentId, status: fromStatus, released: true, emailed, emailError });
+      }
+
+      // GROOMING SUB-STEP (B.7.3) — record one checklist step in the status
+      // history. Only meaningful mid-service: the appointment must be
+      // in_service (or checked_in for an early wash). Re-recording the
+      // same step is a conflict, not a duplicate row.
+      if (action === "sub_step") {
+        if (fromStatus !== "in_service" && fromStatus !== "checked_in") {
+          return NextResponse.json(
+            { error: `Cannot record a grooming step for an appointment in status "${fromStatus}" — check the pet in and start service first` },
+            { status: 409 }
+          );
+        }
+        const reason = `Groomer portal sub-step: ${subStepLabel}`;
+        const dup = await client.query(
+          `SELECT 1 FROM public.crm_appointment_status_history
+            WHERE tenant_id = $1 AND appointment_id = $2::uuid AND reason = $3 LIMIT 1`,
+          [tenant, appointmentId, reason],
+        );
+        if (dup.rows.length > 0) {
+          return NextResponse.json({ error: `"${subStepLabel}" is already recorded for this appointment` }, { status: 409 });
+        }
+        await client.query(
+          `INSERT INTO public.crm_appointment_status_history
+             (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
+           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now(), $6)`,
+          [tenant, appointmentId, fromStatus, fromStatus, resolvedStaffId, reason]
+        );
+        return NextResponse.json({ ok: true, appointment_id: appointmentId, status: fromStatus, sub_step: subStepLabel });
+      }
+
       if (!transition.from.includes(fromStatus)) {
         return NextResponse.json(
           { error: `Cannot ${action} an appointment in status "${fromStatus}"` },
@@ -134,7 +280,7 @@ export async function PATCH(req: NextRequest) {
         `INSERT INTO public.crm_appointment_status_history
            (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
          VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now(), $6)`,
-        [tenant, appointmentId, fromStatus, transition.to, staffUserId || resolvedStaffId, `Groomer portal: ${action}`]
+        [tenant, appointmentId, fromStatus, transition.to, resolvedStaffId, `Groomer portal: ${action}`]
       );
 
       // Commission accrual — completing the appointment earns commission

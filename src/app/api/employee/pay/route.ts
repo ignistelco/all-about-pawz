@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { resolveTenantId } from "@/lib/admin-api";
+import { employeeUserId } from "@/lib/employee/staff";
 
 // GET /api/employee/pay — the signed-in employee's own pay view.
 // Resolves the staff record via crm_staff.user_id (same pattern as
@@ -15,7 +16,7 @@ import { resolveTenantId } from "@/lib/admin-api";
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const staffId = searchParams.get("staff_id");
-  const userId = searchParams.get("user_id");
+  const userId = await employeeUserId(searchParams.get("user_id"));
 
   if (!staffId && !userId) {
     return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });

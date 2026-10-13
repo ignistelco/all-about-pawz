@@ -14,7 +14,30 @@ export type ModuleCode =
   | "refunds_disputes" | "gift_cards_credits" | "inventory" | "products_services" | "purchasing"
   | "orders" | "sellers" | "trust_safety" | "shipping"
   | "marketing" | "analytics" | "cms" | "lms"
+  // "accounting" gates the banking / journal / estimates / taxes API routes
+  // (27 call sites) — it was missing from the union, so every one of those
+  // routes failed type-check; the call sites' intent is unambiguous.
+  | "accounting"
   | "reports" | "staff_groomer_management" | "administration" | "policies" | "docs"
+  // "support" gates the Support Desk (ticket queue for every user type) —
+  // added by migration 20261024_support_module_code.sql.
+  | "support"
+  // "ai_ops" gates AI Ops (Master Tree B.11: models, prompts, evals,
+  // incidents, cost) — added by migration 20261031_ai_ops_module_code.sql.
+  | "ai_ops"
+
+/** Runtime list of every grantable module code — must stay in lockstep with
+ * the ModuleCode union above AND the platform_module_permissions
+ * module_code CHECK (widened to this full set by migration
+ * 20261024_platform_module_permission_codes.sql). */
+export const MODULE_CODES: ModuleCode[] = [
+  "accounting", "administration", "ai_ops", "analytics", "appointments", "cms",
+  "communications", "customers", "deposits", "docs", "gift_cards_credits",
+  "inventory", "invoices", "lms", "marketing", "orders", "payments",
+  "policies", "products_services", "purchasing", "refunds_disputes",
+  "reports", "sellers", "shipping", "staff_groomer_management", "support",
+  "trust_safety",
+]
 export type AccessLevel = "read" | "write" | "full"
 
 const RANK: Record<string, number> = { none: 0, read: 1, write: 2, full: 3 }

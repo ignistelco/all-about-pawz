@@ -2,14 +2,28 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { platformAudit } from "@/lib/crm/enterprise";
+import {
+  acctStatusToLegacy,
+  ensureAcctCustomer,
+  resolveEntityId,
+  resolveRevenueAccountId,
+  type SqlFn,
+} from "@/lib/accounting/invoice-store";
 import pg from "pg";
 
 // ---------------------------------------------------------------------------
-// GET /api/admin/invoices — Active Invoices, live from the owner's tables.
-//   invoices (number/status/subtotal/total/amount_paid/depositPaid/balanceDue)
-//   ← customers ("firstName"/"lastName"/email/phone) via "customerId"
-//   ← bookings (ownerName/dogName/service/date/time) via "bookingId"
-//   + invoice_items (description/quantity/unitPrice/totalPrice)
+// GET /api/admin/invoices — Active Invoices, live from the SINGLE invoice
+// record: public.acct_ar_invoices (the enterprise AR table; the duplicate
+// storefront invoices table was consolidated into it and dropped,
+// 2026-10-13). Columns are aliased to the legacy response shape and the
+// acct_document_status enum is translated to UI labels at this boundary
+// (see @/lib/accounting/invoice-store):
+//   acct_ar_invoices (invoice_number/status/subtotal/total/amount_paid/
+//     deposit_paid; balance = total − amount_paid − amount_credited
+//     − deposit_paid)
+//   ← customers ("firstName"/"lastName"/email/phone) via source_customer_id
+//   ← bookings (ownerName/dogName/service/date/time) via booking_id
+//   + acct_ar_invoice_lines (description/quantity/unit_price/line_subtotal)
 //
 // POST /api/admin/invoices — draft a new invoice. Two client modes:
 //   1. From booking:  { fromBookingId, extraItems?, depositOverride? }
@@ -50,15 +64,20 @@ type RawItem = { description: string; quantity: number; unitPrice: number };
 function toUiInvoice(r: any, items: any[]) {
   const total = num(r.total);
   const amountPaid = num(r.amount_paid);
+  const amountCredited = num(r.amount_credited);
   const depositPaid = num(r.depositPaid);
-  const balanceDue = Math.max(0, Math.round((total - amountPaid - depositPaid) * 100) / 100);
-  const firstName = r.first_name ?? "";
-  const lastName = r.last_name ?? "";
+  const balanceDue = Math.max(0, Math.round((total - amountPaid - amountCredited - depositPaid) * 100) / 100);
+  // invoices."customerId" is a MIXED id space: rows created from bookings
+  // carry salon `customers` ids, rows created from CRM flows carry
+  // crm_customers ids. Resolve the display identity from whichever table
+  // actually holds the id — salon first, then CRM — never neither.
+  const firstName = r.first_name ?? r.crm_first_name ?? "";
+  const lastName = r.last_name ?? r.crm_last_name ?? "";
   const customerName = `${firstName} ${lastName}`.trim() || r.booking_owner || "—";
   return {
     id: String(r.id),
     number: r.number || `INV-${String(r.id).slice(0, 8).toUpperCase()}`,
-    status: String(r.status || "OPEN").toUpperCase(),
+    status: acctStatusToLegacy(r.status || "posted"),
     currency: r.currency || "USD",
     subtotal: num(r.subtotal),
     total,
@@ -67,7 +86,7 @@ function toUiInvoice(r: any, items: any[]) {
     amountPaid,
     customerId: r.customerId ?? null,
     bookingId: r.bookingId ?? null,
-    customerEmail: r.email ?? null,
+    customerEmail: r.email ?? r.crm_email ?? null,
     customerName,
     petName: r.dog_name ?? null,
     bookingService: r.booking_service ?? null,
@@ -100,19 +119,35 @@ export async function GET(req: NextRequest) {
   try {
     await client.connect();
     const invRes = await client.query(
-      `SELECT i.*, c."firstName" AS first_name, c."lastName" AS last_name,
+      `SELECT i.id::text AS id, i.invoice_number AS number, i.status::text AS status,
+              i.currency, i.subtotal::text AS subtotal, i.total::text AS total,
+              i.amount_paid, i.amount_credited, i.deposit_paid AS "depositPaid",
+              i.source_customer_id AS "customerId",
+              COALESCE(i.booking_id, i.appointment_id::text) AS "bookingId",
+              i.sent_at AS "sentAt", i.paid_at AS "paidAt",
+              i.created_at AS "createdAt", i.updated_at AS "updatedAt",
+              i.due_date AS "dueDate", i.notes,
+              c."firstName" AS first_name, c."lastName" AS last_name,
               c.email, c.phone,
+              cc.first_name AS crm_first_name, cc.last_name AS crm_last_name,
+              cc.email AS crm_email,
               b."ownerName" AS booking_owner, b."dogName" AS dog_name,
               b.service AS booking_service, b.date AS booking_date, b.time AS booking_time
-       FROM public.invoices i
-       LEFT JOIN public.customers c ON i."customerId" = c.id
-       LEFT JOIN public.bookings b ON i."bookingId" = b.id
+       FROM public.acct_ar_invoices i
+       LEFT JOIN public.customers c ON i.source_customer_id = c.id
+       LEFT JOIN public.crm_customers cc ON cc.id::text = i.source_customer_id
+       LEFT JOIN public.bookings b ON b.id = COALESCE(i.booking_id, i.appointment_id::text)
        WHERE i.tenant_id = $1
-       ORDER BY i."createdAt" DESC`,
+       ORDER BY i.created_at DESC`,
       [resolveTenantId(req)],
     );
     const itemsRes = await client.query(
-      `SELECT * FROM public.invoice_items WHERE tenant_id = $1 ORDER BY "createdAt" ASC`,
+      `SELECT l.id::text AS id, l.invoice_id::text AS "invoiceId",
+              l.description, l.quantity,
+              l.unit_price::text AS "unitPrice", l.line_subtotal::text AS "totalPrice"
+       FROM public.acct_ar_invoice_lines l
+       JOIN public.acct_ar_invoices i ON i.id = l.invoice_id
+       WHERE i.tenant_id = $1 ORDER BY l.line_no ASC`,
       [resolveTenantId(req)],
     );
     const itemsByInvoice = new Map<string, any[]>();
@@ -299,30 +334,63 @@ export async function POST(req: NextRequest) {
     }
     const balanceDue = Math.max(0, Math.round((total - depositPaid) * 100) / 100);
 
-    // ---- Next INV-#### number ----
+    // ---- Next INV-#### number (sequence over the enterprise table) ----
     const seq = await client.query(
-      `SELECT COALESCE(MAX(NULLIF(regexp_replace(number, '\\D', '', 'g'), '')::bigint), 0) + 1 AS next
-       FROM public.invoices WHERE tenant_id = $1 AND number LIKE 'INV-%'`,
+      `SELECT COALESCE(MAX(NULLIF(regexp_replace(invoice_number, '\\D', '', 'g'), '')::bigint), 0) + 1 AS next
+       FROM public.acct_ar_invoices WHERE tenant_id = $1 AND invoice_number LIKE 'INV-%'`,
       [tenant],
     );
     const number = `INV-${String(seq.rows[0].next).padStart(4, "0")}`;
 
+    // ---- Enterprise AR placement: entity + AR customer + revenue acct --
+    const q: SqlFn = async (text, params) => (await client.query(text, params as any)).rows;
+    const entityId = await resolveEntityId(q, tenant);
+    if (!entityId) {
+      await client.query("ROLLBACK").catch(() => {});
+      return NextResponse.json({ error: "No accounting entity configured for this tenant" }, { status: 500 });
+    }
+    const acctCustomerId = await ensureAcctCustomer(q, tenant, {
+      sourceId: String(customerId),
+      legalName: c.customerName || booking?.ownerName || null,
+      email: customerEmail,
+    });
+    const revenueAccountId = await resolveRevenueAccountId(q, tenant);
+    if (!revenueAccountId) {
+      await client.query("ROLLBACK").catch(() => {});
+      return NextResponse.json({ error: "No revenue account configured for this tenant" }, { status: 500 });
+    }
+
+    // due_date is required on the enterprise table: an invoice created
+    // without an explicit due date falls back to its issue date — the
+    // same basis the legacy store's aging used (dueDate ?? createdAt).
     const inv = await client.query(
-      `INSERT INTO public.invoices
-         (tenant_id, "customerId", "bookingId", number, status, subtotal, total,
-          amount_paid, "depositPaid", "balanceDue", currency, "dueDate", notes)
-       VALUES ($1, $2, $3, $4, 'OPEN', $5, $6, 0, $7, $8, 'USD', $9::date, $10)
-       RETURNING *`,
-      [tenant, customerId, c.mode === "booking" ? booking.id : null, number,
-        money(subtotal), money(total), money(depositPaid), money(balanceDue), c.dueDate, c.notes],
+      `INSERT INTO public.acct_ar_invoices
+         (tenant_id, entity_id, customer_id, source_customer_id, booking_id,
+          invoice_number, status, invoice_date, due_date,
+          subtotal, tax_total, discount_total, total,
+          amount_paid, amount_credited, deposit_paid, currency, notes)
+       VALUES ($1, $2, $3, $4, $5, 'posted', CURRENT_DATE, COALESCE($6::date, CURRENT_DATE),
+               $7, 0, 0, $8, 0, 0, $9, 'USD', $10)
+       RETURNING id::text AS id, invoice_number AS number, status::text AS status,
+                 currency, subtotal::text AS subtotal, total::text AS total,
+                 amount_paid, amount_credited, deposit_paid AS "depositPaid",
+                 source_customer_id AS "customerId", booking_id AS "bookingId",
+                 sent_at AS "sentAt", paid_at AS "paidAt",
+                 created_at AS "createdAt", updated_at AS "updatedAt",
+                 due_date AS "dueDate", notes`,
+      [tenant, entityId, acctCustomerId, customerId, c.mode === "booking" ? booking.id : null,
+        c.dueDate, money(subtotal), money(total), money(depositPaid), c.notes],
     );
     const invoiceRow = inv.rows[0];
 
+    let lineNo = 0;
     for (const it of lineItems) {
+      lineNo += 1;
       await client.query(
-        `INSERT INTO public.invoice_items (tenant_id, "invoiceId", description, quantity, "unitPrice", "totalPrice")
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [tenant, invoiceRow.id, it.description, it.quantity, money(it.unitPrice), money(it.quantity * it.unitPrice)],
+        `INSERT INTO public.acct_ar_invoice_lines
+           (invoice_id, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_amount, revenue_account_id)
+         VALUES ($1::uuid, $2, $3, $4, $5, 0, $6, 0, $7)`,
+        [invoiceRow.id, lineNo, it.description, it.quantity, money(it.unitPrice), money(it.quantity * it.unitPrice), revenueAccountId],
       );
     }
 
@@ -357,7 +425,9 @@ export async function POST(req: NextRequest) {
     await client.query("COMMIT");
 
     const itemsRes = await client.query(
-      `SELECT * FROM public.invoice_items WHERE "invoiceId"::text = $1::text ORDER BY "createdAt" ASC`,
+      `SELECT id::text AS id, description, quantity,
+              unit_price::text AS "unitPrice", line_subtotal::text AS "totalPrice"
+       FROM public.acct_ar_invoice_lines WHERE invoice_id = $1::uuid ORDER BY line_no ASC`,
       [String(invoiceRow.id)],
     );
     return NextResponse.json({ invoice: toUiInvoice(invoiceRow, itemsRes.rows) }, { status: 201 });

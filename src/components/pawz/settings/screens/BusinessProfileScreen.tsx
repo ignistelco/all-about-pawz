@@ -10,7 +10,7 @@ interface ScreenProps {
   selectedLocation?: string;
   onSelectLocation?: (loc: string) => void;
   systemSettings?: SystemSettings;
-  saveSettingsToDb?: (updates: Partial<SystemSettings>) => void;
+  saveSettingsToDb?: (updates: Partial<SystemSettings>) => Promise<boolean>;
 }
 
 export const BusinessProfileScreen: React.FC<ScreenProps> = ({
@@ -39,10 +39,17 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
     setForm(prev => ({ ...prev, [key]: value }));
   };
 
-  const handleSave = () => {
-    saveSettingsToDb?.(form);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 3000);
+  const [saveError, setSaveError] = useState(false);
+  // "Saved!" shows only when the settings API confirmed the write.
+  const handleSave = async () => {
+    setSaveError(false);
+    const ok = saveSettingsToDb ? await saveSettingsToDb(form as Partial<SystemSettings>) : true;
+    if (ok) {
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } else {
+      setSaveError(true);
+    }
   };
 
   if (loading) {
@@ -91,6 +98,12 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
         </button>
       </div>
 
+      {saveError && (
+        <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+          Save was not confirmed by the server — your changes are not persisted yet.
+        </div>
+      )}
+
       {/* Form fields */}
       <div className="bg-card border border-border rounded-xl shadow-card p-6">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -128,6 +141,7 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
               onChange={(e) => update('payment_tax_rate_percent', parseFloat(e.target.value))}
               className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
             />
+            <p className="text-[11px] text-muted-foreground mt-1.5">Your headline sales-tax rate — the register and online bookings price from it. Saving rebalances your tax rules; jurisdiction detail lives in Settings → Taxes.</p>
           </div>
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">Commission Default (%)</label>

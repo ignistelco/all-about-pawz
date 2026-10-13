@@ -1,0 +1,112 @@
+import { NextRequest, NextResponse } from "next/server"
+import { sessionForPortal } from "@/lib/portal-session-scope"
+import { getCustomerByEmail } from "@/lib/enterprise/customer"
+import { withPg } from "@/lib/crm/enterprise"
+import { resolveTenantId } from "@/lib/admin-api"
+import { appendTicketMessage, getOrCreateCustomerTicket } from "@/lib/support/tickets"
+import { notifyTicketReceived } from "@/lib/support/notify"
+
+export const runtime = "nodejs"
+export const dynamic = "force-dynamic"
+
+// ============================================================================
+// /api/customer/messages — SA-154 View Messages: the customer's two-way
+// thread with the salon, backed by crm_messages — the same store the
+// admin customer profile's Communications tab reads, so a message sent
+// here is the message staff see.
+//
+//   GET  → the thread for the session's CRM customer (both directions,
+//          oldest first), mapped to { id, from: 'salon'|'customer', text,
+//          at, channel }.
+//   POST → { message } inserts an inbound row (direction 'inbound',
+//          channel 'chat', status 'received').
+//
+// Ownership: the customer is resolved from the SESSION email — never from
+// a client-sent id.
+// ============================================================================
+
+function noStore(body: Record<string, unknown>, status = 200): NextResponse {
+  const res = NextResponse.json(body, { status })
+  res.headers.set("Cache-Control", "no-store, max-age=0")
+  return res
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const { user } = await sessionForPortal("customer")
+    if (!user) return noStore({ error: "not_signed_in", code: "NO_SESSION" }, 401)
+    const crm = await getCustomerByEmail(String(user.email || ""))
+    if (!crm) return noStore({ messages: [] })
+
+    const out = await withPg(async (client) => {
+      const tenant = resolveTenantId(req)
+      const r = await client.query(
+        `SELECT id::text AS id, direction, channel, body, subject,
+                COALESCE(sent_at, created_at)::text AS at
+           FROM public.crm_messages
+          WHERE tenant_id = $1 AND customer_id = $2::uuid
+          ORDER BY COALESCE(sent_at, created_at) ASC
+          LIMIT 200`,
+        [tenant, crm.id],
+      )
+      return noStore({
+        messages: r.rows.map((m: any) => ({
+          id: m.id,
+          from: m.direction === "inbound" ? "customer" : "salon",
+          text: m.body || m.subject || "",
+          at: m.at,
+          channel: m.channel,
+        })),
+      })
+    })
+    return out ?? noStore({ error: "Database unavailable" }, 500)
+  } catch (e: any) {
+    console.error("[GET /api/customer/messages]", e)
+    return noStore({ error: e.message || "Failed to load messages" }, 500)
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const { user } = await sessionForPortal("customer")
+    if (!user) return noStore({ error: "not_signed_in", code: "NO_SESSION" }, 401)
+    const crm = await getCustomerByEmail(String(user.email || ""))
+    if (!crm) return noStore({ error: "no customer record" }, 404)
+
+    const body = await req.json().catch(() => ({}))
+    const text = String(body.message || "").trim()
+    if (!text) return noStore({ error: "Message is empty" }, 400)
+    if (text.length > 4000) return noStore({ error: "Message is too long (4000 characters max)" }, 400)
+
+    const out = await withPg(async (client) => {
+      const tenant = resolveTenantId(req)
+      // Support chain: the thread lives ON a ticket. Reuse the customer's
+      // open ticket or open one (subject = this message's first line); the
+      // row carries the ticket's conversation_id so the Support Desk works
+      // the same conversation staff see here. Read shape is unchanged.
+      const name = [crm.firstName, crm.lastName].filter(Boolean).join(" ") || null
+      const { ticket, created } = await getOrCreateCustomerTicket(
+        client, tenant,
+        { id: crm.id, name, email: crm.email || String(user.email || "") || null },
+        text,
+      )
+      const msg = await appendTicketMessage(client, tenant, ticket, {
+        customerId: crm.id,
+        channel: "chat",
+        direction: "inbound",
+        status: "received",
+        fromAddress: String(user.email || ""),
+        body: text,
+        metadata: { source: "customer_support" },
+      })
+      // A brand-new ticket fires the received-confirmation email (best
+      // effort — the message itself has already landed).
+      if (created) void notifyTicketReceived(ticket).catch(() => {})
+      return noStore({ ok: true, ticketRef: ticket.ticketRef, message: { id: msg.id, from: "customer", text, at: msg.at, channel: "chat" } }, 201)
+    })
+    return out ?? noStore({ error: "Database unavailable" }, 500)
+  } catch (e: any) {
+    console.error("[POST /api/customer/messages]", e)
+    return noStore({ error: e.message || "Failed to send message" }, 500)
+  }
+}

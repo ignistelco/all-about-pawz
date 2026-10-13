@@ -3,6 +3,8 @@ import { repo, type CmsResource } from "@/lib/repo"
 import { sendBookingConfirmation, sendConsultationRequest } from "@/lib/email"
 import { captureServerEvent, logAnalyticsEvent } from "@/lib/analytics-server"
 import { requireAdminApi } from "@/lib/admin/gate"
+import { pgQuery } from "@/lib/pg"
+import { TENANT_ID } from "@/lib/crm/enterprise"
 
 const RESOURCES = new Set<CmsResource>([
   "services", "products", "gallery", "packages", "addons", "faqs",
@@ -43,6 +45,40 @@ function isResource(k: string): k is CmsResource {
   return RESOURCES.has(k as CmsResource)
 }
 
+// Resources the PUBLIC website reads anonymously over GET. This is the
+// complete list, traced caller by caller (2026-10-13) — everything else
+// under /api/cms requires an admin session to READ, not just to write:
+//
+//   - services, serviceItems → public site islands (services accordion,
+//     featured services grid) via useCms()
+//   - testimonials           → home page island via useCms()
+//   - faqs                   → FAQ accordion via useCms()
+//   - policies               → policy boxes via useCms()
+//   - gallery                → gallery grid via useCms()
+//   - addons                 → pricing page add-ons grid via useCms()
+//
+// The special GET branches below follow the same rule: "settings" is read
+// anonymously by the site chrome on every public page (and by the signed-in
+// customer support page, which is not an admin session), and "banners" /
+// "navigation" are read by the public promo banner and footer links.
+// "status", "stats", and "newsletter" are admin-only: stats embeds full
+// recent booking and contact-message rows, and the newsletter list is
+// subscriber email addresses.
+//
+// Every other resource carries people, pet, order, or money data —
+// customers, dogs, bookings, consultations, messages, orders, order_items,
+// invoices, invoice_items, staff, activity_log, email_messages,
+// communications, dog_grooming_profiles, appointment_grooming_requests —
+// or simply has no anonymous reader anywhere in the codebase (products,
+// packages, the grooming-style taxonomies, catalog facets, availability,
+// service_pricing, product_reviews, …; the admin and the booking flow read
+// those server-side through the repo or through gated /api/admin routes).
+// Public FORMS still write to bookings / consultations / dogs / messages /
+// product_reviews via POST — a public write never implied a public read.
+const PUBLIC_READ_RESOURCES = new Set<string>([
+  "services", "serviceItems", "testimonials", "faqs", "policies", "gallery", "addons",
+])
+
 // Enforce the admin gate on writes for any resource that is NOT in the
 // public allowlist. Returns a NextResponse (401/500) when access is denied,
 // or null when the caller is allowed to proceed.
@@ -51,18 +87,71 @@ async function enforceWriteGate(resource: CmsResource): Promise<NextResponse | n
   return await requireAdminApi()
 }
 
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ slug: string[] }> }) {
+export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: string[] }> }) {
   const { slug } = await ctx.params
   const [resource, id] = slug
 
   if (resource === "status") {
+    const gate = await requireAdminApi()
+    if (gate) return gate
     const { getBackend } = await import("@/lib/repo")
     return NextResponse.json({ backend: await getBackend(), supabaseConfigured: !!(process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL), resendReady: !!process.env.RESEND_API_KEY })
   }
-  if (resource === "stats") return NextResponse.json(await repo.stats())
+  if (resource === "stats") {
+    const gate = await requireAdminApi()
+    if (gate) return gate
+    return NextResponse.json(await repo.stats())
+  }
   if (resource === "settings") return NextResponse.json(await repo.getSettings())
-  if (resource === "newsletter") return NextResponse.json(await repo.listNewsletter())
+  if (resource === "newsletter") {
+    const gate = await requireAdminApi()
+    if (gate) return gate
+    return NextResponse.json(await repo.listNewsletter())
+  }
+  // CMS publish path: banners and navigation links are managed in the
+  // admin CMS (cms_banners / cms_navigation) and READ here — until this
+  // reader existed, publishing a banner in the admin changed nothing on
+  // the public site.
+  if (resource === "banners") {
+    try {
+      const rows = await pgQuery(
+        `SELECT id, name, banner_type, headline, subheadline, cta_label, cta_url,
+                image_url, placement, dismissible
+           FROM public.cms_banners
+          WHERE tenant_id = $1 AND is_active = true
+            AND (starts_at IS NULL OR starts_at <= now())
+            AND (ends_at IS NULL OR ends_at >= now())
+          ORDER BY sort_order ASC, created_at ASC`,
+        [TENANT_ID()],
+      )
+      return NextResponse.json(rows)
+    } catch {
+      return NextResponse.json([])
+    }
+  }
+  if (resource === "navigation") {
+    const menu = req.nextUrl.searchParams.get("menu") || "footer"
+    try {
+      const rows = await pgQuery(
+        `SELECT id, label, url, icon, sort_order
+           FROM public.cms_navigation
+          WHERE tenant_id = $1 AND menu_key = $2 AND is_active = true
+          ORDER BY sort_order ASC, created_at ASC`,
+        [TENANT_ID(), menu],
+      )
+      return NextResponse.json(rows)
+    } catch {
+      return NextResponse.json([])
+    }
+  }
   if (!isResource(resource)) return NextResponse.json({ error: `Unknown resource: ${resource}` }, { status: 404 })
+  // Read gate: only the proved-public content resources above are readable
+  // without a session. Every other resource — list AND single-record —
+  // requires the same admin session the write gate already demands.
+  if (!PUBLIC_READ_RESOURCES.has(resource)) {
+    const gate = await requireAdminApi()
+    if (gate) return gate
+  }
   if (id) {
     const rec = await repo.get(resource, id)
     if (!rec) return NextResponse.json({ error: "Not found" }, { status: 404 })
@@ -99,6 +188,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ slug: stri
   // an admin session.
   const writeGate = await enforceWriteGate(resource)
   if (writeGate) return writeGate
+
+  // Online self-booking gate (org quick action "Toggle Online
+  // Self-Booking" writes online_booking_enabled into the settings store).
+  // Staff bookings go through the admin CRM routes and are unaffected.
+  if (resource === "bookings") {
+    const settings = await repo.getSettings().catch(() => ({}) as Record<string, string>)
+    if (settings.online_booking_enabled === "false") {
+      return NextResponse.json({ error: "Online booking is currently turned off — please call us to book." }, { status: 403 })
+    }
+  }
 
   const body = await req.json()
   const rec = await repo.create(resource, body)

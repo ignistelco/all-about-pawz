@@ -233,12 +233,12 @@ export default function OrdersPage() {
   };
 
   const doBatchSlips = () => {
-    const ids = visibleOrders.slice(0, 20).map(o => o.id);
+    const ids = visibleOrders.slice(0, 50).map(o => o.id);
     if (!ids.length) return;
-    commerce.mutate({ action: 'com_batch_slips', payload: { order_ids: ids } }, {
-      onSuccess: () => setMsg(`Batch slips queued for ${ids.length} orders.`),
-      onError: (e) => setMsg(e.message),
-    });
+    // SA-43: one batch print document with every visible order's slip,
+    // printed on this device's printer via the print dialog.
+    window.open(`/api/admin/orders/packing-slips?ids=${ids.map(encodeURIComponent).join(',')}`, '_blank');
+    setMsg(`Opened batch print view: ${ids.length} packing slip${ids.length === 1 ? '' : 's'}.`);
   };
 
   const visibleOrders = useMemo(() => orders.filter(o => matchesFilter(o, filter)), [orders, filter]);

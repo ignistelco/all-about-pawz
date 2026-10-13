@@ -36,7 +36,6 @@ const HOURS = [
   '6:00 PM',
 ];
 
-const GROOMERS = ['Sarah M.', 'Mike R.', 'Jessica L.'];
 
 export const HourlyTimelineView: React.FC<HourlyTimelineViewProps> = ({
   appointments,
@@ -44,7 +43,30 @@ export const HourlyTimelineView: React.FC<HourlyTimelineViewProps> = ({
   onAddAppointment,
   onActionClick,
 }) => {
-  const [selectedDate, setSelectedDate] = useState('2025-05-16');
+  // Real day state — defaults to TODAY (was pinned to the fake dataset's
+  // '2025-05-16', and appointments were matched against a locale date
+  // string, so the timeline could never show a real appointment).
+  const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const todayIso = isoDay(new Date());
+  const [selectedDate, setSelectedDate] = useState(todayIso);
+  const shiftDay = (days: number) => {
+    const d = new Date(`${selectedDate}T12:00:00`);
+    d.setDate(d.getDate() + days);
+    setSelectedDate(isoDay(d));
+  };
+  const apptDay = (a: AppointmentItem): string | null => {
+    if (!a.startsAt) return null;
+    const d = new Date(a.startsAt);
+    return Number.isNaN(d.getTime()) ? null : isoDay(d);
+  };
+  // Groomer columns come from the REAL appointments in the set, plus an
+  // Unassigned column when unassigned appointments exist (the old
+  // hardcoded 'Sarah M. / Mike R. / Jessica L.' columns matched nobody).
+  const groomerColumns = React.useMemo(() => {
+    const names = Array.from(new Set(appointments.map((a) => a.staffName).filter((x): x is string => !!x))).sort();
+    if (appointments.some((a) => !a.staffName)) names.push('Unassigned');
+    return names.length > 0 ? names : ['Unassigned'];
+  }, [appointments]);
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
 
   const parseTimeToMinutes = (timeStr?: string): number => {
@@ -111,9 +133,9 @@ export const HourlyTimelineView: React.FC<HourlyTimelineViewProps> = ({
     }
   };
 
-  // Filter appointments for the selected date
+  // Filter appointments for the selected date — by their real start day.
   const dateAppointments = appointments.filter(
-    (a) => !a.date || a.date === selectedDate
+    (a) => apptDay(a) === selectedDate
   );
 
   // Compute collision-free positioning for each groomer column
@@ -129,17 +151,17 @@ export const HourlyTimelineView: React.FC<HourlyTimelineViewProps> = ({
           <div className="flex items-center bg-card border border-border rounded-xl shadow-2xs">
             <button
               type="button"
-              onClick={() => setSelectedDate('2025-05-15')}
+              onClick={() => shiftDay(-1)}
               className="p-1.5 hover:bg-muted/40 text-muted-foreground border-r border-border cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <span className="px-3 py-1 text-[13px] font-semibold text-foreground">
-              {selectedDate === '2025-05-16' ? 'Today (Fri, May 16, 2025)' : selectedDate === '2025-05-17' ? 'Tomorrow (Sat, May 17, 2025)' : selectedDate}
+              {new Date(`${selectedDate}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}{selectedDate === todayIso ? ' (Today)' : ''}
             </span>
             <button
               type="button"
-              onClick={() => setSelectedDate('2025-05-17')}
+              onClick={() => shiftDay(1)}
               className="p-1.5 hover:bg-muted/40 text-muted-foreground cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
@@ -149,9 +171,9 @@ export const HourlyTimelineView: React.FC<HourlyTimelineViewProps> = ({
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setSelectedDate('2025-05-16')}
+              onClick={() => setSelectedDate(todayIso)}
               className={`px-2.5 py-1 rounded-lg text-[13px] font-semibold transition cursor-pointer ${
-                selectedDate === '2025-05-16'
+                selectedDate === todayIso
                   ? 'bg-primary text-white shadow-2xs'
                   : 'bg-card border border-border text-muted-foreground hover:bg-muted/40'
               }`}
@@ -160,9 +182,9 @@ export const HourlyTimelineView: React.FC<HourlyTimelineViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setSelectedDate('2025-05-17')}
+              onClick={() => { const d = new Date(); d.setDate(d.getDate() + 1); setSelectedDate(isoDay(d)); }}
               className={`px-2.5 py-1 rounded-lg text-[13px] font-semibold transition cursor-pointer ${
-                selectedDate === '2025-05-17'
+                selectedDate === isoDay(new Date(Date.now() + 86400000))
                   ? 'bg-primary text-white shadow-2xs'
                   : 'bg-card border border-border text-muted-foreground hover:bg-muted/40'
               }`}
@@ -191,11 +213,11 @@ export const HourlyTimelineView: React.FC<HourlyTimelineViewProps> = ({
       <div className="flex-1 overflow-y-auto overflow-x-auto relative custom-scrollbar">
         <div className="min-w-[760px]">
           {/* Column Header Row */}
-          <div className="grid grid-cols-[80px_repeat(3,1fr)] sticky top-0 z-20 bg-muted/40/95 backdrop-blur-xs border-b border-border text-[13px] font-semibold text-foreground">
+          <div className="grid sticky top-0 z-20 bg-muted/40/95 backdrop-blur-xs border-b border-border text-[13px] font-semibold text-foreground" style={{ gridTemplateColumns: `80px repeat(${groomerColumns.length}, 1fr)` }}>
             <div className="py-2.5 px-3 border-r border-border text-center text-muted-foreground/70">
               Time
             </div>
-            {GROOMERS.map((groomer) => (
+            {groomerColumns.map((groomer) => (
               <div
                 key={groomer}
                 className="py-2.5 px-4 border-r border-border last: flex items-center justify-between"
@@ -207,14 +229,14 @@ export const HourlyTimelineView: React.FC<HourlyTimelineViewProps> = ({
                   <span>{groomer}</span>
                 </div>
                 <span className="text-[11px] font-semibold text-muted-foreground/70">
-                  {dateAppointments.filter((a) => a.staffName?.includes(groomer)).length} booked
+                  {dateAppointments.filter((a) => (groomer === 'Unassigned' ? !a.staffName : a.staffName === groomer)).length} booked
                 </span>
               </div>
             ))}
           </div>
 
           {/* Timeline Body Canvas */}
-          <div className="relative grid grid-cols-[80px_repeat(3,1fr)]" style={{ height: `${totalDayMinutes * pixelsPerMinute}px` }}>
+          <div className="relative grid" style={{ height: `${totalDayMinutes * pixelsPerMinute}px`, gridTemplateColumns: `80px repeat(${groomerColumns.length}, 1fr)` }}>
             {/* Hour Guidelines and Labels */}
             <div className="border-r border-border bg-muted/40/50">
               {HOURS.map((hour, idx) => (
@@ -229,9 +251,9 @@ export const HourlyTimelineView: React.FC<HourlyTimelineViewProps> = ({
             </div>
 
             {/* Groomer Columns with zero-collision slot partitioning */}
-            {GROOMERS.map((groomer, colIndex) => {
+            {groomerColumns.map((groomer) => {
               const groomerAppts = dateAppointments.filter(
-                (a) => a.staffName?.includes(groomer) || (!a.staffName && colIndex === 0)
+                (a) => (groomer === 'Unassigned' ? !a.staffName : a.staffName === groomer)
               );
 
               // Sort by start time
@@ -380,7 +402,7 @@ export const HourlyTimelineView: React.FC<HourlyTimelineViewProps> = ({
                             {appt.time}
                           </span>
                           <span className="font-semibold text-success">
-                            ${appt.price?.toFixed(0) || '75'}
+                            {appt.price != null ? `$${appt.price.toFixed(0)}` : '—'}
                           </span>
                         </div>
                       </div>

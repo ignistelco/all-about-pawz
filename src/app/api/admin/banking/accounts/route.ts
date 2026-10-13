@@ -1,7 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { withPg } from "@/lib/crm/enterprise";
+import { getPgWithRetry } from "@/lib/pg";
+
+// Pool-backed runner with the exact withPg contract (fn(client) → result,
+// null on failure). withPg's session-pooler Client cannot establish SSL
+// from this runtime (the EMAXCONNSESSION/SSL failure class lib/pg was
+// built to fix); the transaction pooler in lib/pg works everywhere and a
+// checked-out PoolClient has the same .query() surface as a Client, so no
+// call site below changes.
+async function withPg<T>(fn: (client: any) => Promise<T>): Promise<T | null> {
+  let client: any;
+  try { client = await getPgWithRetry(); } catch { return null; }
+  try { return await fn(client); }
+  catch (e) { console.error("[withPg->pool] Query execution failed:", e instanceof Error ? e.message : String(e)); return null; }
+  finally { client.release(); }
+}
 
 export const dynamic = "force-dynamic";
 
@@ -41,22 +55,49 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const name = String(body.name || "").trim();
   if (!name) return NextResponse.json({ error: "name required" }, { status: 400 });
-  const row = await withPg(async (c) => {
+  const out = await withPg(async (c) => {
+    // acct_bank_accounts.entity_id and gl_account_id are NOT NULL with no
+    // defaults — the previous INSERT omitted both and could only ever fail
+    // against the live schema (verified 2026-10-13: 23502 on entity_id).
+    // Resolve them from real rows: the tenant's own legal entity (falling
+    // back to the platform entity) and the tenant's 1010 Checking Account
+    // GL account (falling back to the platform chart's 1010).
+    const PLATFORM_TENANT = "00000000-0000-0000-0000-000000000001";
+    const ent = await c.query(
+      `SELECT id FROM public.acct_entities
+        WHERE is_active = true AND (tenant_id = $1 OR tenant_id = $2)
+        ORDER BY (tenant_id = $1) DESC, created_at ASC LIMIT 1`,
+      [tenant, PLATFORM_TENANT]
+    );
+    const entityId = ent.rows[0]?.id || null;
+    const gl = await c.query(
+      `SELECT id FROM public.acct_chart_of_accounts
+        WHERE code = '1010' AND (tenant_id = $1 OR tenant_id = $2)
+        ORDER BY (tenant_id = $1) DESC LIMIT 1`,
+      [tenant, PLATFORM_TENANT]
+    );
+    const glAccountId = gl.rows[0]?.id || null;
+    if (!entityId || !glAccountId) {
+      return { error: "No legal entity or checking GL account (1010) is configured for this tenant — set them up in Books before adding a bank account." };
+    }
     const { rows } = await c.query(
       `INSERT INTO public.acct_bank_accounts
-         (tenant_id, name, institution_name, account_type, masked_account_number, currency, is_active, metadata)
-       VALUES ($1,$2,$3,$4,$5,$6,true,$7)
+         (tenant_id, entity_id, name, institution_name, account_type, masked_account_number, currency, is_active, gl_account_id, provider, metadata)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8,'manually',$9)
        RETURNING id, name, institution_name, account_type, masked_account_number, currency, is_active`,
       [
-        tenant, name,
+        tenant, entityId, name,
         body.institution_name || body.institution || null,
         body.account_type || "checking",
         body.masked_account_number || body.last_four || null,
         body.currency || "USD",
+        glAccountId,
         JSON.stringify({ notes: body.notes || null }),
       ]
     );
-    return rows[0];
+    return { account: rows[0] };
   });
-  return NextResponse.json({ account: row }, { status: 201 });
+  if (!out) return NextResponse.json({ error: "Failed to add bank account" }, { status: 500 });
+  if ((out as any).error) return NextResponse.json({ error: (out as any).error }, { status: 422 });
+  return NextResponse.json({ account: (out as any).account }, { status: 201 });
 }

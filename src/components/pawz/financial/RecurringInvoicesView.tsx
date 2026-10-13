@@ -53,12 +53,13 @@ export const RecurringInvoicesView: React.FC = () => {
     try {
       const [tRes, cRes] = await Promise.all([
         fetch('/api/admin/accounting/recurring-invoices?limit=200&order=next_run_on', { cache: 'no-store' }),
-        fetch('/api/admin/customers?limit=500', { cache: 'no-store' }),
+        fetch('/api/admin/crm/customers?limit=500', { cache: 'no-store' }),
       ]);
       const tJson = await tRes.json().catch(() => ({}));
       const cJson = await cRes.json().catch(() => ({}));
       setTemplates(Array.isArray(tJson.data) ? tJson.data : []);
-      const cData = Array.isArray(cJson.data) ? cJson.data : Array.isArray(cJson.customers) ? cJson.customers : [];
+      const cRaw = Array.isArray(cJson.data) ? cJson.data : Array.isArray(cJson.customers) ? cJson.customers : [];
+      const cData = cRaw.map((c: any) => ({ id: String(c.id), name: [c.first_name, c.last_name].filter(Boolean).join(' ').trim() || c.name || null, email: c.email || null }));
       setCustomers(cData);
     } finally {
       setLoading(false);

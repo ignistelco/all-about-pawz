@@ -21,9 +21,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireAdminApi } from "@/lib/admin/gate";
+import { MODULE_CODES } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
 import { getEmailProviderSettings } from "@/lib/email/provider-settings";
+import { sendEmail } from "@/lib/email";
 import { petBirthdayHtml, rebookingReminderHtml, unsignedDocReminderHtml, vaccineReminderHtml, winbackOfferHtml, type VaccineDueItem } from "@/lib/email/templates/reminders";
 import { appointmentReminderHtml } from "@/lib/email/templates/appointments";
 import { deliverInvoiceReminder, deliverReminderEmail, emptyTally, selectOverdueInvoices, tallyMessage } from "@/lib/quick-actions/reminderDelivery";
@@ -31,6 +33,22 @@ import { BACKUP_UPSELL_MESSAGE, BackupNotEntitledError, runTenantBackup } from "
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// Canonical site/org settings live in cms_global_content at locale 'en-US'
+// — that is the store /api/admin/settings reads and writes, the settings
+// screens render, and repo.getSettings() serves to the public site. Any
+// quick action that edits a setting MUST write there (an earlier version
+// of several handlers below wrote look-alike keys at locale 'en', which no
+// reader ever saw).
+async function saveSiteSetting(tenant: string, key: string, label: string, value: string): Promise<void> {
+  await pgExec(
+    `INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at)
+     VALUES (gen_random_uuid(), $1, $2, $3, $4, 'general', 'en-US', now(), now())
+     ON CONFLICT (tenant_id, content_key, locale)
+     DO UPDATE SET value_text = EXCLUDED.value_text, label = EXCLUDED.label, updated_at = now()`,
+    [tenant, key, label, value],
+  );
+}
 
 export async function POST(req: NextRequest) {
   const gate = await requireAdminApi();
@@ -83,59 +101,102 @@ export async function POST(req: NextRequest) {
         if (!locId) {
           return NextResponse.json({ ok: false, error: `Location "${name}" could not be created — the location was not saved` }, { status: 500 });
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_locations", recordId: locId, afterData: { name, code, timezone }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, locationId: locId, name, code });
+        // Mirror into tenant_locations — the store Settings → Locations
+        // manages and /api/locations serves to the public site. A location
+        // added here must be visible there, not only in the CRM list.
+        const tenant = resolveTenantId(req);
+        const tlRows = await pgQuery<{ id: string }>(
+          `INSERT INTO public.tenant_locations (tenant_id, name, address, timezone, is_primary, is_active)
+           VALUES ($1, $2, $3::jsonb, $4, false, true)
+           RETURNING id`,
+          [tenant, name, JSON.stringify({ line1: addressLine1 || "", line2: "", city: city || "", state: state || "", postal_code: postalCode || "", phone: phone || "", email: email || "" }), timezone],
+        );
+        const tenantLocationId = tlRows[0]?.id ?? null;
+        await auditAction({ action, domain: "crm", tableName: "crm_locations", recordId: locId, afterData: { name, code, timezone, tenantLocationId }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, locationId: locId, tenantLocationId, name, code });
       }
 
       case "toggle_online_booking":
       case "toggle_booking": {
         // org_toggle_booking / org_toggle_online_booking → toggle_booking
         // (toggle_online_booking is the legacy alias — same handler)
-        const locationId = String(payload.location_id || "");
+        // Online self-booking is a tenant-wide website gate, enforced by
+        // the public booking endpoint, which reads the canonical settings
+        // store. (This used to UPDATE crm_operating_hours — a table with
+        // zero rows and no reader — so the toggle changed nothing.)
         // Payload forms send select values as strings — Boolean("false")
         // is true, so compare explicitly or "disable" would enable.
         const enabled = payload.enabled === undefined ? true : payload.enabled === true || payload.enabled === "true";
-        const updated = await pgExec(
-          `UPDATE public.crm_operating_hours
-              SET accepts_online_booking = $1, updated_at = now()
-            WHERE location_id = $2::uuid AND tenant_id = $3`,
-          [enabled, locationId, resolveTenantId(req)],
-        );
-        await auditAction({ action, domain: "crm", tableName: "crm_operating_hours", recordId: locationId, afterData: { enabled, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, locationId, enabled, updated });
+        const tenant = resolveTenantId(req);
+        await saveSiteSetting(tenant, "online_booking_enabled", "Online Booking Enabled", String(enabled));
+        await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { enabled }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, enabled, message: enabled ? "Online self-booking is ON — the public booking form accepts bookings." : "Online self-booking is OFF — the public booking form now tells customers to call." });
       }
 
       case "edit_hours": {
         // org_edit_hours → edit_hours
-        // Update operating hours for a specific location + day_of_week (0=Sun..6=Sat)
+        // Upsert operating hours for a specific location + day_of_week
+        // (0=Sun..6=Sat). crm_operating_hours starts empty, so this must
+        // INSERT when no row exists — a bare UPDATE silently matched zero
+        // rows and still reported success. The booking availability check
+        // (src/lib/booking/availability.ts) reads these rows.
         const locationId = String(payload.location_id || "");
         const dayOfWeek = Number(payload.day_of_week);
+        if (!locationId || !Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) {
+          return NextResponse.json({ ok: false, error: "location_id and day_of_week (0=Sunday … 6=Saturday) are required" }, { status: 400 });
+        }
         const opensAt = payload.opens_at ? String(payload.opens_at) : null;
         const closesAt = payload.closes_at ? String(payload.closes_at) : null;
-        const isClosed = payload.is_closed !== undefined ? Boolean(payload.is_closed) : null;
-        const acceptsBooking = payload.accepts_online_booking !== undefined ? Boolean(payload.accepts_online_booking) : null;
-        const updated = await pgExec(
-          `UPDATE public.crm_operating_hours
-              SET opens_at = COALESCE($1, opens_at),
-                  closes_at = COALESCE($2, closes_at),
-                  is_closed = COALESCE($3, is_closed),
-                  accepts_online_booking = COALESCE($4, accepts_online_booking),
-                  updated_at = now()
-            WHERE location_id = $5::uuid AND day_of_week = $6 AND tenant_id = $7`,
-          [opensAt, closesAt, isClosed, acceptsBooking, locationId, dayOfWeek, resolveTenantId(req)],
+        const isClosed = payload.is_closed !== undefined ? payload.is_closed === true || payload.is_closed === "true" : null;
+        const acceptsBooking = payload.accepts_online_booking !== undefined ? payload.accepts_online_booking === true || payload.accepts_online_booking === "true" : null;
+        const tenant = resolveTenantId(req);
+        const existing = await pgQuery<{ id: string }>(
+          `SELECT id FROM public.crm_operating_hours WHERE tenant_id = $1 AND location_id = $2::uuid AND day_of_week = $3`,
+          [tenant, locationId, dayOfWeek],
         );
-        await auditAction({ action, domain: "crm", tableName: "crm_operating_hours", recordId: locationId, afterData: { locationId, dayOfWeek, opensAt, closesAt, isClosed }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, locationId, dayOfWeek, updated });
+        let created = false;
+        if (existing[0]?.id) {
+          await pgExec(
+            `UPDATE public.crm_operating_hours
+                SET opens_at = COALESCE($1, opens_at),
+                    closes_at = COALESCE($2, closes_at),
+                    is_closed = COALESCE($3, is_closed),
+                    accepts_online_booking = COALESCE($4, accepts_online_booking),
+                    updated_at = now()
+              WHERE id = $5::uuid AND tenant_id = $6`,
+            [opensAt, closesAt, isClosed, acceptsBooking, existing[0].id, tenant],
+          );
+        } else {
+          await pgExec(
+            `INSERT INTO public.crm_operating_hours
+               (id, tenant_id, location_id, day_of_week, opens_at, closes_at, is_closed, accepts_online_booking, created_at, updated_at)
+             VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5, COALESCE($6, false), COALESCE($7, true), now(), now())`,
+            [tenant, locationId, dayOfWeek, opensAt, closesAt, isClosed, acceptsBooking],
+          );
+          created = true;
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_operating_hours", recordId: locationId, afterData: { locationId, dayOfWeek, opensAt, closesAt, isClosed, created }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, locationId, dayOfWeek, created, updated: created ? 0 : 1 });
       }
 
       case "switch_location": {
         // org_switch_location → switch_location
-        // crm_locations has no is_default column — the UI tracks the user's
-        // active location in client state. We log the switch request and
-        // surface the location id; no DB write needed.
+        // There is no location-scoped filtering in the admin yet (no
+        // is_default column, no active-location store) — the tenant
+        // switcher in the header is the context switch that exists. This
+        // action validates the target location is real and records the
+        // switch in the audit log; it does not pretend the admin's data
+        // is re-scoped to the location.
         const locationId = String(payload.location_id || "");
-        await auditAction({ action, domain: "crm", tableName: "crm_locations", recordId: locationId, afterData: { switchedTo: locationId }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, locationId, message: "Active location switched (client-side state)" });
+        const locRows = await pgQuery<{ id: string; name: string }>(
+          `SELECT id, name FROM public.crm_locations WHERE id = $1::uuid AND tenant_id = $2`,
+          [locationId, resolveTenantId(req)],
+        );
+        if (!locRows[0]) {
+          return NextResponse.json({ ok: false, error: "Location not found — the switch was not recorded" }, { status: 404 });
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_locations", recordId: locationId, afterData: { switchedTo: locationId, locationName: locRows[0].name }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, locationId, locationName: locRows[0].name, message: `Switch to "${locRows[0].name}" recorded in the audit log. Admin data is not location-scoped yet — use the header tenant switcher to change workspace context.` });
       }
 
       case "add_blackout": {
@@ -160,8 +221,60 @@ export async function POST(req: NextRequest) {
         if (!blackoutId) {
           return NextResponse.json({ ok: false, error: "Blackout could not be created — the blackout was not saved" }, { status: 500 });
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_holiday_blackouts", recordId: blackoutId, afterData: { name, blackoutDate, endDate, blackoutType }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, blackoutId, name, blackoutDate });
+        // Mirror each date into blocked_times — the store the booking
+        // availability check actually reads (a row with no start/end time
+        // blocks the whole day). Without this the blackout was a record
+        // nothing enforced.
+        const tenant = resolveTenantId(req);
+        let blockedDays = 0;
+        if (blocksBooking && /^\d{4}-\d{2}-\d{2}$/.test(blackoutDate)) {
+          const start = new Date(`${blackoutDate}T00:00:00Z`);
+          const end = new Date(`${endDate}T00:00:00Z`);
+          const days = Math.min(62, Math.max(1, Math.round((end.getTime() - start.getTime()) / 86400000) + 1));
+          for (let i = 0; i < days; i++) {
+            const d = new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10);
+            await pgExec(
+              `INSERT INTO public.blocked_times (id, date, "startTime", "endTime", reason, "staffId", tenant_id, "createdAt")
+               VALUES (gen_random_uuid()::text, $1, NULL, NULL, $2, NULL, $3, now())`,
+              [d, name, tenant],
+            );
+            blockedDays++;
+          }
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_holiday_blackouts", recordId: blackoutId, afterData: { name, blackoutDate, endDate, blackoutType, blockedDays }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, blackoutId, name, blackoutDate, blockedDays });
+      }
+
+      case "delete_blackout": {
+        // org_delete_blackout → delete_blackout
+        // Removes a holiday blackout AND the blocked_times rows
+        // org_add_blackout mirrored from it (matched on tenant + date +
+        // reason), or the dates would stay blocked after the blackout
+        // itself is gone.
+        const blackoutId = String(payload.blackout_id || "");
+        if (!blackoutId) return NextResponse.json({ ok: false, error: "blackout_id required" }, { status: 400 });
+        const tenant = resolveTenantId(req);
+        const rows = await pgQuery<{ name: string; blackout_date: string; end_date: string }>(
+          `SELECT name, blackout_date::text AS blackout_date, end_date::text AS end_date
+             FROM public.crm_holiday_blackouts WHERE id = $1::uuid AND tenant_id = $2`,
+          [blackoutId, tenant],
+        );
+        if (!rows[0]) return NextResponse.json({ ok: false, error: "Blackout not found" }, { status: 404 });
+        const { name, blackout_date: blackoutDate, end_date: endDate } = rows[0];
+        const deleted = await pgExec(
+          `DELETE FROM public.crm_holiday_blackouts WHERE id = $1::uuid AND tenant_id = $2`,
+          [blackoutId, tenant],
+        );
+        let unblockedDays = 0;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(blackoutDate)) {
+          unblockedDays = await pgExec(
+            `DELETE FROM public.blocked_times
+              WHERE tenant_id = $1 AND reason = $2 AND date >= $3 AND date <= $4`,
+            [tenant, name, blackoutDate, endDate || blackoutDate],
+          );
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_holiday_blackouts", recordId: blackoutId, afterData: { name, blackoutDate, endDate, deleted, unblockedDays }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, blackoutId, deleted, unblockedDays });
       }
 
       // ───────────────────────────────────────────────────────────────────
@@ -176,21 +289,54 @@ export async function POST(req: NextRequest) {
         // performed separately by the Supabase admin API (we can't do it
         // here without a separate auth-admin endpoint). We log the request
         // so the operator knows the staff profile exists.
-        const firstName = String(payload.first_name || "");
-        const lastName = String(payload.last_name || "");
-        const email = String(payload.email || "");
+        const firstName = String(payload.first_name || "").trim();
+        const lastName = String(payload.last_name || "").trim();
+        if (!firstName || !lastName) {
+          return NextResponse.json({ ok: false, error: "First and last name are required" }, { status: 400 });
+        }
+        const email = String(payload.email || "").trim();
         const role = String(payload.role || "staff");
         const isGroomer = Boolean(payload.is_groomer ?? false);
         const phone = payload.phone ? String(payload.phone) : null;
         const displayName = String(payload.display_name || `${firstName} ${lastName}`.trim());
         const hireDate = payload.hire_date ? String(payload.hire_date) : null;
+        const tenant = resolveTenantId(req);
+        // SA-125 negative/edge cases: crm_staff has no unique constraint on
+        // email, so duplicates must be caught here — an active profile with
+        // the same email is a duplicate (409); an INACTIVE one is a rehire,
+        // which reactivates that record instead of minting a second row.
+        if (email) {
+          const existing = await pgQuery<{ id: string; is_active: boolean; display_name: string }>(
+            `SELECT id, is_active, display_name FROM public.crm_staff
+              WHERE tenant_id = $1 AND lower(email) = lower($2)
+              ORDER BY is_active DESC, created_at ASC
+              LIMIT 1`,
+            [tenant, email],
+          );
+          if (existing[0]) {
+            if (existing[0].is_active) {
+              return NextResponse.json({ ok: false, error: `${existing[0].display_name} (${email}) is already on the team` }, { status: 409 });
+            }
+            await pgExec(
+              `UPDATE public.crm_staff
+                  SET is_active = true, termination_date = NULL,
+                      first_name = $2, last_name = $3, display_name = $4,
+                      role = $5, is_groomer = $6, phone = COALESCE($7, phone),
+                      updated_at = now()
+                WHERE id = $1::uuid AND tenant_id = $8`,
+              [existing[0].id, firstName, lastName, displayName, role, isGroomer, phone, tenant],
+            );
+            await auditAction({ action: "add_member_rehire", domain: "crm", tableName: "crm_staff", recordId: existing[0].id, afterData: { firstName, lastName, email, role, isGroomer, rehired: true }, actorUserId: actorId, ipAddress: ip });
+            return NextResponse.json({ ok: true, staffId: existing[0].id, email, role, rehired: true, message: `${displayName} was previously on the team — their existing profile has been reactivated` });
+          }
+        }
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.crm_staff
              (id, tenant_id, display_name, first_name, last_name, email, phone, role,
               is_groomer, is_active, hire_date, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, true, $9, now(), now())
            RETURNING id`,
-          [resolveTenantId(req), displayName, firstName, lastName, email, phone, role, isGroomer, hireDate],
+          [tenant, displayName, firstName, lastName, email || null, phone, role, isGroomer, hireDate],
         );
         const staffId = rows[0]?.id ?? null;
         if (!staffId) {
@@ -205,18 +351,60 @@ export async function POST(req: NextRequest) {
         const staffId = String(payload.staff_id || "");
         const locationId = payload.location_id ? String(payload.location_id) : null;
         const shiftDate = String(payload.shift_date || "");
-        const startsAt = String(payload.starts_at || payload.start_time || "");
-        const endsAt = String(payload.ends_at || payload.end_time || "");
+        // Bare times ("09:00") must be anchored to the shift date — as a
+        // bare timestamptz cast Postgres would date them TODAY, putting
+        // the shift on the wrong day.
+        const anchorTime = (v: string) => (/^\d{1,2}:\d{2}(:\d{2})?$/.test(v) && shiftDate ? `${shiftDate}T${v.length === 5 ? `${v}:00` : v}` : v);
+        const startsAt = anchorTime(String(payload.starts_at || payload.start_time || ""));
+        const endsAt = anchorTime(String(payload.ends_at || payload.end_time || ""));
         const breakMinutes = payload.break_minutes !== undefined ? Number(payload.break_minutes) : 0;
         const role = payload.role ? String(payload.role) : null;
-        const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.crm_staff_shifts
-             (id, tenant_id, staff_id, location_id, shift_date, starts_at, ends_at,
-              break_minutes, role, status, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, 'scheduled', now(), now())
-           RETURNING id`,
-          [resolveTenantId(req), staffId, locationId, shiftDate, startsAt, endsAt, breakMinutes, role],
+        const tenant = resolveTenantId(req);
+        if (!staffId || !shiftDate || !startsAt || !endsAt) {
+          return NextResponse.json({ ok: false, error: "staff_id, shift_date, starts_at and ends_at are required" }, { status: 400 });
+        }
+        if (!(new Date(endsAt).getTime() > new Date(startsAt).getTime())) {
+          return NextResponse.json({ ok: false, error: "Shift end time must be after the start time" }, { status: 400 });
+        }
+        const staffRow = await pgQuery<{ id: string; display_name: string }>(
+          `SELECT id, display_name FROM public.crm_staff WHERE id = $1::uuid AND tenant_id = $2 LIMIT 1`,
+          [staffId, tenant],
         );
+        if (!staffRow[0]) {
+          return NextResponse.json({ ok: false, error: "Staff member not found for this tenant" }, { status: 404 });
+        }
+        // SA-127 negative case: the crm_staff_shifts_no_overlap exclusion
+        // constraint already makes double-booking impossible — pre-check so
+        // the operator gets a plain-language conflict instead of the raw
+        // 23P01 surfacing as a 500.
+        const clash = await pgQuery<{ id: string }>(
+          `SELECT id FROM public.crm_staff_shifts
+            WHERE tenant_id = $1 AND staff_id = $2::uuid
+              AND status IN ('scheduled', 'published', 'confirmed', 'in_progress')
+              AND tstzrange(starts_at, ends_at) && tstzrange($3::timestamptz, $4::timestamptz)
+            LIMIT 1`,
+          [tenant, staffId, startsAt, endsAt],
+        );
+        if (clash[0]) {
+          return NextResponse.json({ ok: false, error: `${staffRow[0].display_name} already has a shift that overlaps ${shiftDate} ${startsAt} – ${endsAt}` }, { status: 409 });
+        }
+        let rows: { id: string }[];
+        try {
+          rows = await pgQuery<{ id: string }>(
+            `INSERT INTO public.crm_staff_shifts
+               (id, tenant_id, staff_id, location_id, shift_date, starts_at, ends_at,
+                break_minutes, role, status, created_at, updated_at)
+             VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, 'scheduled', now(), now())
+             RETURNING id`,
+            [tenant, staffId, locationId, shiftDate, startsAt, endsAt, breakMinutes, role],
+          );
+        } catch (e) {
+          // Race with the pre-check: the exclusion constraint fired anyway.
+          if ((e as { code?: string })?.code === "23P01") {
+            return NextResponse.json({ ok: false, error: `${staffRow[0].display_name} already has a shift that overlaps that time` }, { status: 409 });
+          }
+          throw e;
+        }
         const shiftId = rows[0]?.id ?? null;
         if (!shiftId) {
           return NextResponse.json({ ok: false, error: "Shift could not be assigned — the shift was not saved" }, { status: 500 });
@@ -227,44 +415,83 @@ export async function POST(req: NextRequest) {
 
       case "build_schedule": {
         // staff_build_schedule → build_schedule
-        // Auto-generate shifts for every active groomer for a date range,
-        // based on the location's operating hours (default 9am-5pm if no
-        // operating-hours rows exist). Idempotent: skips days that already
-        // have a shift for the same groomer.
+        // Auto-generate shifts for every active groomer for a date range.
+        // Shift times come from the location's operating hours
+        // (crm_operating_hours, the rows Settings → Booking Rules writes):
+        // a day the shop is closed gets no shift, and open/close times set
+        // the shift window. Days with no hours row fall back to the payload
+        // defaults (9am-5pm). Idempotent: skips days that already have a
+        // shift for the same groomer.
         const locationId = payload.location_id ? String(payload.location_id) : null;
         const startDate = String(payload.start_date || "");
         const endDate = String(payload.end_date || "");
+        const tenant = resolveTenantId(req);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || endDate < startDate) {
+          return NextResponse.json({ ok: false, error: "start_date and end_date (YYYY-MM-DD, end on or after start) are required" }, { status: 400 });
+        }
+        const rangeDays = Math.round((new Date(`${endDate}T12:00:00Z`).getTime() - new Date(`${startDate}T12:00:00Z`).getTime()) / 86_400_000) + 1;
+        if (rangeDays > 62) {
+          return NextResponse.json({ ok: false, error: "Schedule builds are limited to 62 days at a time" }, { status: 400 });
+        }
+        // Days in range the chosen operating-hours rows mark closed
+        // (informational — the INSERT below skips them the same way).
+        const closedRows = await pgQuery<{ n: string }>(
+          `SELECT count(*)::text AS n
+             FROM generate_series($2::date, $3::date, '1 day'::interval) d
+             JOIN LATERAL (
+                    SELECT is_closed FROM public.crm_operating_hours
+                     WHERE tenant_id = $1
+                       AND day_of_week = EXTRACT(DOW FROM d)::int
+                     ORDER BY CASE WHEN location_id IS NOT DISTINCT FROM $4::uuid THEN 0
+                                   WHEN location_id IS NULL THEN 1 ELSE 2 END,
+                              location_id
+                     LIMIT 1
+                  ) h ON h.is_closed = true`,
+          [tenant, startDate, endDate, locationId],
+        );
+        const closedDaysSkipped = Number(closedRows[0]?.n ?? 0);
         const staffRows = await pgQuery<{ id: string; display_name: string }>(
           `SELECT id, display_name FROM public.crm_staff
             WHERE tenant_id = $1 AND is_active = true AND is_groomer = true
             LIMIT 50`,
-          [resolveTenantId(req)],
+          [tenant],
         );
         let created = 0;
         for (const s of staffRows) {
           // Default 9 AM – 5 PM Central; override from payload.default_starts_at if provided
           const ds = String(payload.default_starts_at || "09:00");
           const de = String(payload.default_ends_at || "17:00");
-          // Combine date d with time-of-day by adding the interval to midnight
+          // Combine date d with the day's open/close time (operating hours
+          // win over the defaults; a closed day produces no row at all).
           const inserted = await pgExec(
             `INSERT INTO public.crm_staff_shifts
                (id, tenant_id, staff_id, location_id, shift_date, starts_at, ends_at,
                 break_minutes, role, status, created_at, updated_at)
              SELECT gen_random_uuid(), $1, $2, $3::uuid, d::date,
-                    (d::date + ($4 || ':00')::time)::timestamp,
-                    (d::date + ($5 || ':00')::time)::timestamp,
+                    (d::date + COALESCE(h.opens_at, ($4 || ':00')::time))::timestamp,
+                    (d::date + COALESCE(h.closes_at, ($5 || ':00')::time))::timestamp,
                     30, 'groomer', 'scheduled', now(), now()
                FROM generate_series($6::date, $7::date, '1 day'::interval) d
-              WHERE NOT EXISTS (
+               LEFT JOIN LATERAL (
+                      SELECT opens_at, closes_at, is_closed FROM public.crm_operating_hours
+                       WHERE tenant_id = $1
+                         AND day_of_week = EXTRACT(DOW FROM d)::int
+                       ORDER BY CASE WHEN location_id IS NOT DISTINCT FROM $3::uuid THEN 0
+                                     WHEN location_id IS NULL THEN 1 ELSE 2 END,
+                                location_id
+                       LIMIT 1
+                    ) h ON true
+              WHERE COALESCE(h.is_closed, false) = false
+                AND NOT EXISTS (
                       SELECT 1 FROM public.crm_staff_shifts
                        WHERE tenant_id = $1 AND staff_id = $2 AND shift_date = d
                      )`,
-            [resolveTenantId(req), s.id, locationId, ds, de, startDate, endDate],
+            [tenant, s.id, locationId, ds, de, startDate, endDate],
           );
           created += inserted;
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_staff_shifts", recordId: null, afterData: { locationId, startDate, endDate, staffCount: staffRows.length, shiftsCreated: created }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, staffCount: staffRows.length, shiftsCreated: created, dateRange: { from: startDate, to: endDate } });
+        await auditAction({ action, domain: "crm", tableName: "crm_staff_shifts", recordId: null, afterData: { locationId, startDate, endDate, staffCount: staffRows.length, shiftsCreated: created, closedDaysSkipped }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, staffCount: staffRows.length, shiftsCreated: created, closedDaysSkipped, dateRange: { from: startDate, to: endDate } });
       }
 
       case "clock_in": {
@@ -414,40 +641,71 @@ export async function POST(req: NextRequest) {
         // ALSO accept "magic_link" (frontend registry ID `cust-magic-link`
         // prefix-strips `cust_` → `magic_link`).
         // Generates a one-time token, stores its SHA-256 hash in
-        // portal_magic_links (we never store the raw token), and queues
-        // an email via crm_messages. The actual email delivery is handled
-        // by the Resend integration reading from crm_messages.
-        const email = String(payload.email || "");
+        // portal_magic_links (we never store the raw token), and DELIVERS
+        // the email through sendEmail (Resend). The crm_messages row
+        // records the honest delivery outcome — nothing drains a 'queued'
+        // queue, so rows are never left pretending to be sent.
+        // NOTE: the /magic consume endpoint does not exist yet — that's a
+        // separate customer-auth build. The link record + delivery are
+        // real; the response says so plainly.
+        const email = String(payload.email || "").trim();
         const customerId = payload.customer_id ? String(payload.customer_id) : null;
         const purpose = String(payload.purpose || "magic_link");
         const ttlHours = Number(payload.ttl_hours || 24);
+        if (!email || !email.includes("@")) {
+          return NextResponse.json({ ok: false, error: "A customer email is required — the magic link was not created" }, { status: 400 });
+        }
         const crypto = await import("crypto");
         const rawToken = crypto.randomBytes(32).toString("hex");
         const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
         const expiresAt = new Date(Date.now() + ttlHours * 3600 * 1000).toISOString();
+        const tenantId = resolveTenantId(req);
+        // portal_magic_links_open_idx allows only ONE unused link per
+        // (customer, purpose) — supersede any prior unused link first,
+        // or every repeat send dies on the unique index (23505).
+        await pgExec(
+          `UPDATE public.portal_magic_links
+              SET used_at = now()
+            WHERE tenant_id = $1 AND customer_id = $2::uuid
+              AND purpose = $3 AND used_at IS NULL`,
+          [tenantId, customerId, purpose],
+        );
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.portal_magic_links
              (id, tenant_id, customer_id, purpose, token_hash, expires_at, requested_by, created_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5, $6::uuid, now())
            RETURNING id`,
-          [resolveTenantId(req), customerId, purpose, tokenHash, expiresAt, actorId],
+          [tenantId, customerId, purpose, tokenHash, expiresAt, actorId],
         );
         const linkId = rows[0]?.id ?? null;
         if (!linkId) {
-          return NextResponse.json({ ok: false, error: "Magic link could not be created — no link was generated and no email was queued" }, { status: 500 });
+          return NextResponse.json({ ok: false, error: "Magic link could not be created — no link was generated and no email was sent" }, { status: 500 });
         }
-        // Queue the email — the Resend cron picks up status='queued' rows
+        const linkUrl = `https://www.aapawz.com/magic?token=${rawToken}`;
+        const sent = await sendEmail({
+          to: email,
+          template: "magic_link",
+          subject: "Your sign-in link for All About Pawz",
+          html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#1a1a1a">` +
+            `<p>Hi, here's your one-time sign-in link for All About Pawz. It expires in ${ttlHours} hour${ttlHours === 1 ? "" : "s"}.</p>` +
+            `<p><a href="${linkUrl}" style="display:inline-block;background:#ea580c;color:#ffffff;padding:10px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Sign in to All About Pawz</a></p>` +
+            `<p style="color:#666;font-size:12px">If you didn't request this link, you can ignore this email.<br>All About Pawz · 699 Waring Rd, Memphis, TN 38122 · 901-722-1114</p></div>`,
+          tenantId,
+        });
         await pgExec(
           `INSERT INTO public.crm_messages
              (id, tenant_id, customer_id, channel, direction, status, to_address,
               subject, body, provider, sent_at, created_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, 'email', 'outbound', 'queued', $3,
+           VALUES (gen_random_uuid(), $1, $2::uuid, 'email', 'outbound', $3, $4,
                    'Your magic link to AllAboutPawz',
-                   $4, 'resend', now(), now())`,
-          [resolveTenantId(req), customerId, email, `Click here to sign in: https://www.aapawz.com/magic?token=${rawToken}`],
+                   $5, 'resend', now(), now())`,
+          [tenantId, customerId, sent.ok ? "sent" : "failed", email, `Sign-in link sent by email (expires ${expiresAt}).`],
         );
-        await auditAction({ action, domain: "crm", tableName: "portal_magic_links", recordId: linkId, afterData: { email, purpose, expiresAt }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, linkId, email, expiresAt, message: "Magic link generated — email queued for delivery" });
+        await auditAction({ action, domain: "crm", tableName: "portal_magic_links", recordId: linkId, afterData: { email, purpose, expiresAt, emailed: sent.ok }, actorUserId: actorId, ipAddress: ip });
+        if (!sent.ok) {
+          return NextResponse.json({ ok: false, error: `Magic link created but the email could not be sent: ${sent.error || "unknown error"}`, linkId, email, expiresAt, emailed: false }, { status: 502 });
+        }
+        return NextResponse.json({ ok: true, linkId, email, expiresAt, emailed: true, message: "Magic link generated and emailed to the customer" });
       }
 
       // ───────────────────────────────────────────────────────────────────
@@ -721,12 +979,10 @@ export async function POST(req: NextRequest) {
         // sys_run_payment_reminders → run_payment_reminders
         // REAL delivery via Resend (invoice_reminder template), reusing
         // the exact selection + sender as accts_send_reminders in the
-        // finance route: overdue invoices from public.invoices — the
-        // table the Invoices UI reads. This handler used to read the
-        // legacy acct_ar_invoices table instead; verified live
-        // 2026-10-13, that table holds 2 rows under the master tenant
-        // and NONE of them resolve to a customer email, while
-        // public.invoices holds the real overdue set. The 7-day outbox
+        // finance route: overdue invoices from public.acct_ar_invoices —
+        // the single invoice record every invoice surface reads since
+        // the 2026-10-13 consolidation (the selection lives in
+        // reminderDelivery.selectOverdueInvoices). The 7-day outbox
         // dedupe is shared with the finance batch, so running both
         // never double-sends. (Previously: note-only.)
         const tenant = resolveTenantId(req);
@@ -902,6 +1158,35 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      case "run_missing_contact_info": {
+        // sys_run_missing_contact_info → Data Management (Master Tree
+        // 1.22): the real list of active customers missing an email or a
+        // phone — the two channels every reminder automation depends on.
+        // Read-only; empty strings count as missing (several write paths
+        // store '' instead of NULL).
+        const rows = await pgQuery<{ id: string; first_name: string | null; last_name: string | null; email: string | null; phone: string | null; mobile_phone: string | null }>(
+          `SELECT id::text AS id, first_name, last_name, email, phone, mobile_phone
+             FROM public.crm_customers
+            WHERE tenant_id = $1 AND is_active = true
+              AND ((email IS NULL OR email = '') OR ((phone IS NULL OR phone = '') AND (mobile_phone IS NULL OR mobile_phone = '')))
+            ORDER BY last_name, first_name
+            LIMIT 200`,
+          [resolveTenantId(req)],
+        );
+        const customers = rows.map((r) => ({
+          id: r.id,
+          name: [r.first_name, r.last_name].filter(Boolean).join(" ") || "Customer",
+          email: r.email || null,
+          phone: r.phone || r.mobile_phone || null,
+          missing: [
+            ...(!r.email ? ["email"] : []),
+            ...(!(r.phone || r.mobile_phone) ? ["phone"] : []),
+          ],
+        }));
+        await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { count: customers.length }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, count: customers.length, customers, message: `${customers.length} active customer(s) missing contact info` });
+      }
+
       case "run_duplicate_detection":
       case "run_duplicate": {
         // sys_run_duplicate_detection → run_duplicate_detection (legacy alias run_duplicate)
@@ -1011,39 +1296,48 @@ export async function POST(req: NextRequest) {
         const state = payload.state ? String(payload.state) : null;
         const postalCode = payload.postal_code ? String(payload.postal_code) : null;
         // If no location_id, update the first (default) location
-        const targetId = locationId || (await pgQuery<{ id: string }>(`SELECT id FROM public.crm_locations WHERE tenant_id = $1 ORDER BY created_at LIMIT 1`, [resolveTenantId(req)]))[0]?.id;
+        const tenant = resolveTenantId(req);
+        const targetId = locationId || (await pgQuery<{ id: string }>(`SELECT id FROM public.crm_locations WHERE tenant_id = $1 ORDER BY created_at LIMIT 1`, [tenant]))[0]?.id;
         if (!targetId) return NextResponse.json({ ok: false, error: "No location found" }, { status: 404 });
         const updated = await pgExec(
           `UPDATE public.crm_locations SET name = COALESCE($1, name), phone = COALESCE($2, phone),
               email = COALESCE($3, email), address_line1 = COALESCE($4, address_line1),
               city = COALESCE($5, city), state = COALESCE($6, state), postal_code = COALESCE($7, postal_code),
               updated_at = now() WHERE id = $8::uuid AND tenant_id = $9`,
-          [name, phone, email, addressLine1, city, state, postalCode, targetId, resolveTenantId(req)],
+          [name, phone, email, addressLine1, city, state, postalCode, targetId, tenant],
         );
-        await auditAction({ action, domain: "crm", tableName: "crm_locations", recordId: targetId, afterData: { name, phone, email, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, locationId: targetId, updated });
+        // The business profile the owner sees lives in the canonical
+        // settings store (BusinessProfileScreen → org_* keys). Write the
+        // same values there or the settings screen never reflects this
+        // action.
+        let settingsSaved = 0;
+        if (name) { await saveSiteSetting(tenant, "org_business_name", "Business Name", name); settingsSaved++; }
+        if (phone) { await saveSiteSetting(tenant, "org_phone", "Phone", phone); settingsSaved++; }
+        if (email) { await saveSiteSetting(tenant, "org_email", "Email", email); settingsSaved++; }
+        if (addressLine1 || city || state || postalCode) {
+          const composed = [addressLine1, city, state && postalCode ? `${state} ${postalCode}` : state || postalCode].filter(Boolean).join(", ");
+          if (composed) { await saveSiteSetting(tenant, "org_address", "Address", composed); settingsSaved++; }
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_locations", recordId: targetId, afterData: { name, phone, email, updated, settingsSaved }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, locationId: targetId, updated, settingsSaved });
       }
 
       case "edit_branding": {
-        // Store branding settings (logo_url, brand_color, tagline) as
-        // cms_global_content key-value pairs.
-        const logoUrl = payload.logo_url ? String(payload.logo_url) : null;
-        const brandColor = payload.brand_color ? String(payload.brand_color) : null;
-        const tagline = payload.tagline ? String(payload.tagline) : null;
+        // Branding lives in the canonical settings store under the org_*
+        // keys the Brand Identity screen renders (org_logo_url,
+        // org_primary_color, org_tagline) at locale 'en-US'. (This used to
+        // write branding_* keys at locale 'en' — no reader ever saw them.)
+        const tenant = resolveTenantId(req);
+        const pairs: Array<[string, string, string | null]> = [
+          ["org_logo_url", "Logo URL", payload.logo_url ? String(payload.logo_url) : null],
+          ["org_primary_color", "Primary Color", payload.brand_color ? String(payload.brand_color) : null],
+          ["org_tagline", "Tagline", payload.tagline ? String(payload.tagline) : null],
+        ];
         let updated = 0;
-        const pairs: Array<[string, string | null]> = [["branding_logo_url", logoUrl], ["branding_color", brandColor], ["branding_tagline", tagline]];
-        for (const [key, val] of pairs) {
-          if (val !== null) {
-            const rows = await pgQuery<{ id: string }>(
-              `INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at)
-               VALUES (gen_random_uuid(), $1, $2, $3, $4, 'general', 'en', now(), now())
-               ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now() RETURNING id`,
-              [resolveTenantId(req), key, key.replace(/_/g, ' '), val],
-            );
-            if (rows[0]?.id) updated++;
-          }
+        for (const [key, label, val] of pairs) {
+          if (val !== null) { await saveSiteSetting(tenant, key, label, val); updated++; }
         }
-        await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { logoUrl, brandColor, tagline, updated }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, updated, message: `${updated} branding settings saved` });
       }
 
@@ -1054,20 +1348,44 @@ export async function POST(req: NextRequest) {
         const moduleCode = String(payload.module_code || "");
         const accessLevel = String(payload.access_level || "read");
         const action2 = String(payload.grant_or_revoke || "grant");
+        const tenant = resolveTenantId(req);
+        if (!staffId) {
+          return NextResponse.json({ ok: false, error: "staff_id is required" }, { status: 400 });
+        }
+        if (!(MODULE_CODES as string[]).includes(moduleCode)) {
+          return NextResponse.json({ ok: false, error: `module_code must be one of: ${MODULE_CODES.join(", ")}` }, { status: 400 });
+        }
+        if (!["none", "read", "write", "full"].includes(accessLevel)) {
+          return NextResponse.json({ ok: false, error: "access_level must be one of none/read/write/full" }, { status: 400 });
+        }
         if (action2 === "revoke") {
           const deleted = await pgExec(
             `DELETE FROM public.platform_module_permissions WHERE staff_id = $1::uuid AND module_code = $2 AND tenant_id = $3`,
-            [staffId, moduleCode, resolveTenantId(req)],
+            [staffId, moduleCode, tenant],
           );
           await auditAction({ action: "edit_role_revoke", domain: "crm", tableName: "platform_module_permissions", recordId: staffId, afterData: { moduleCode, accessLevel, deleted }, actorUserId: actorId, ipAddress: ip });
           return NextResponse.json({ ok: true, staffId, moduleCode, action: "revoked", deleted });
         }
+        // granted_by is FK'd to crm_staff(tenant_id, id) — the actor id from
+        // the session is an auth.users id, NOT a staff id, and passing it
+        // raw violated the FK on every grant (proven live: 23503). Resolve
+        // the actor's own staff record in this tenant, the same way
+        // /api/admin/permissions does; when the actor has no staff record,
+        // granted_by stays NULL (the audit row still names the actor).
+        let grantedBy: string | null = null;
+        if (actorId) {
+          const granter = await pgQuery<{ id: string }>(
+            `SELECT id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
+            [tenant, actorId],
+          );
+          grantedBy = granter[0]?.id ?? null;
+        }
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.platform_module_permissions (id, tenant_id, staff_id, module_code, access_level, granted_by, granted_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now())
-           ON CONFLICT (tenant_id, staff_id, module_code) DO UPDATE SET access_level = EXCLUDED.access_level, granted_by = EXCLUDED.granted_by, granted_at = now()
+           ON CONFLICT (staff_id, module_code) DO UPDATE SET access_level = EXCLUDED.access_level, granted_by = EXCLUDED.granted_by, granted_at = now()
            RETURNING id`,
-          [resolveTenantId(req), staffId, moduleCode, accessLevel, actorId],
+          [tenant, staffId, moduleCode, accessLevel, grantedBy],
         );
         const permId = rows[0]?.id ?? null;
         if (!permId) {
@@ -1103,39 +1421,37 @@ export async function POST(req: NextRequest) {
       }
 
       case "edit_deposit_settings": {
-        // Store deposit policy settings as cms_global_content.
-        const defaultAmount = payload.default_deposit_amount !== undefined ? String(payload.default_deposit_amount) : null;
-        const required = payload.deposit_required !== undefined ? String(payload.deposit_required) : null;
+        // Canonical keys are the booking_* settings the Booking Operations
+        // screen renders (booking_deposit_flat_amount / booking_require_deposit
+        // / booking_deposit_percent) at locale 'en-US'.
+        const tenant = resolveTenantId(req);
         let updated = 0;
-        if (defaultAmount) {
-          const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'deposit_default_amount', 'Default Deposit Amount', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), defaultAmount]);
-          if (saved) updated++;
-        }
-        if (required) {
-          const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'deposit_required', 'Deposit Required', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), required]);
-          if (saved) updated++;
-        }
-        await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { defaultAmount, required, updated }, actorUserId: actorId, ipAddress: ip });
+        if (payload.default_deposit_amount !== undefined) { await saveSiteSetting(tenant, "booking_deposit_flat_amount", "Flat Deposit Amount", String(payload.default_deposit_amount)); updated++; }
+        if (payload.deposit_required !== undefined) { await saveSiteSetting(tenant, "booking_require_deposit", "Require Upfront Deposit", String(payload.deposit_required)); updated++; }
+        if (payload.deposit_percent !== undefined) { await saveSiteSetting(tenant, "booking_deposit_percent", "Deposit Percentage", String(payload.deposit_percent)); updated++; }
+        await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, updated, message: `${updated} deposit settings saved` });
       }
 
       case "edit_cancellation_policy": {
-        const windowHours = payload.cancellation_window_hours !== undefined ? String(payload.cancellation_window_hours) : null;
-        const fee = payload.cancellation_fee !== undefined ? String(payload.cancellation_fee) : null;
+        // Canonical keys: booking_cancellation_cutoff_hours /
+        // booking_cancellation_fee at locale 'en-US'.
+        const tenant = resolveTenantId(req);
         let updated = 0;
-        if (windowHours) { const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'cancellation_window_hours', 'Cancellation Window (Hours)', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), windowHours]); if (saved) updated++; }
-        if (fee) { const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'cancellation_fee', 'Cancellation Fee', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), fee]); if (saved) updated++; }
-        await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { windowHours, fee, updated }, actorUserId: actorId, ipAddress: ip });
+        if (payload.cancellation_window_hours !== undefined) { await saveSiteSetting(tenant, "booking_cancellation_cutoff_hours", "Cancellation Cutoff (hours)", String(payload.cancellation_window_hours)); updated++; }
+        if (payload.cancellation_fee !== undefined) { await saveSiteSetting(tenant, "booking_cancellation_fee", "Cancellation Fee", String(payload.cancellation_fee)); updated++; }
+        await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, updated, message: `${updated} cancellation policy settings saved` });
       }
 
       case "edit_no_show_penalty": {
-        const fee = payload.no_show_fee !== undefined ? String(payload.no_show_fee) : null;
-        const gracePeriod = payload.no_show_grace_period !== undefined ? String(payload.no_show_grace_period) : null;
+        // Canonical keys: booking_no_show_fee / booking_no_show_grace_period
+        // at locale 'en-US'.
+        const tenant = resolveTenantId(req);
         let updated = 0;
-        if (fee) { const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'no_show_fee', 'No-Show Fee', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), fee]); if (saved) updated++; }
-        if (gracePeriod) { const saved = await pgExec(`INSERT INTO public.cms_global_content (id, tenant_id, content_key, label, value_text, content_group, locale, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'no_show_grace_period', 'No-Show Grace Period (min)', $2, 'general', 'en', now(), now()) ON CONFLICT (tenant_id, content_key, locale) DO UPDATE SET value_text = EXCLUDED.value_text, updated_at = now()`, [resolveTenantId(req), gracePeriod]); if (saved) updated++; }
-        await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { fee, gracePeriod, updated }, actorUserId: actorId, ipAddress: ip });
+        if (payload.no_show_fee !== undefined) { await saveSiteSetting(tenant, "booking_no_show_fee", "No-Show Penalty", String(payload.no_show_fee)); updated++; }
+        if (payload.no_show_grace_period !== undefined) { await saveSiteSetting(tenant, "booking_no_show_grace_period", "No-Show Grace Period (min)", String(payload.no_show_grace_period)); updated++; }
+        await auditAction({ action, domain: "crm", tableName: "cms_global_content", recordId: null, afterData: { updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, updated, message: `${updated} no-show penalty settings saved` });
       }
 
@@ -1191,6 +1507,72 @@ export async function POST(req: NextRequest) {
         const links = rows.map(r => ({ id: r.id, label: r.label, url: r.url, icon: r.icon, sortOrder: r.sort_order, isActive: r.is_active }));
         await auditAction({ action, domain: "crm", tableName: "platform_quick_links", recordId: null, afterData: { count: links.length }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, quickLinks: links, total: links.length });
+      }
+
+      case "add_quick_link": {
+        // Management path for SA-107's table — the same write the
+        // /api/admin/settings/quick-links REST route performs.
+        const label = String(payload.label || "").trim();
+        const url = String(payload.url || "").trim();
+        if (!label || !url) return NextResponse.json({ ok: false, error: "label and url are required" }, { status: 400 });
+        const tenant = resolveTenantId(req);
+        const rows = await pgQuery<{ id: string }>(
+          `INSERT INTO public.platform_quick_links
+             (id, tenant_id, label, url, icon, sort_order, opens_new_tab, is_active, created_by, created_at, updated_at)
+           VALUES (gen_random_uuid(), $1, $2, $3, $4,
+                   (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM public.platform_quick_links WHERE tenant_id = $1),
+                   $5, true, $6::uuid, now(), now())
+           RETURNING id`,
+          [tenant, label, url, payload.icon ? String(payload.icon) : null, payload.opens_new_tab !== undefined ? payload.opens_new_tab === true || payload.opens_new_tab === "true" : true, actorId],
+        );
+        const linkId = rows[0]?.id ?? null;
+        if (!linkId) return NextResponse.json({ ok: false, error: "Quick link could not be created — it was not saved" }, { status: 500 });
+        await auditAction({ action, domain: "crm", tableName: "platform_quick_links", recordId: linkId, afterData: { label, url }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, linkId, label, url });
+      }
+
+      case "edit_quick_link": {
+        const linkId = String(payload.link_id || "");
+        if (!linkId) return NextResponse.json({ ok: false, error: "link_id required" }, { status: 400 });
+        const tenant = resolveTenantId(req);
+        const updated = await pgExec(
+          `UPDATE public.platform_quick_links
+              SET label = COALESCE($1, label),
+                  url = COALESCE($2, url),
+                  icon = COALESCE($3, icon),
+                  sort_order = COALESCE($4, sort_order),
+                  is_active = COALESCE($5, is_active),
+                  updated_at = now()
+            WHERE id = $6::uuid AND tenant_id = $7`,
+          [
+            payload.label !== undefined ? String(payload.label) : null,
+            payload.url !== undefined ? String(payload.url) : null,
+            payload.icon !== undefined ? String(payload.icon) : null,
+            payload.sort_order !== undefined ? Number(payload.sort_order) : null,
+            payload.is_active !== undefined ? payload.is_active === true || payload.is_active === "true" : null,
+            linkId,
+            tenant,
+          ],
+        );
+        if (!updated) return NextResponse.json({ ok: false, error: "Quick link not found" }, { status: 404 });
+        await auditAction({ action, domain: "crm", tableName: "platform_quick_links", recordId: linkId, afterData: { updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, linkId, updated });
+      }
+
+      case "delete_quick_link": {
+        // Retire (is_active = false) — the view serves active links
+        // only, and a retired link can be reactivated via edit.
+        const linkId = String(payload.link_id || "");
+        if (!linkId) return NextResponse.json({ ok: false, error: "link_id required" }, { status: 400 });
+        const tenant = resolveTenantId(req);
+        const updated = await pgExec(
+          `UPDATE public.platform_quick_links SET is_active = false, updated_at = now()
+            WHERE id = $1::uuid AND tenant_id = $2`,
+          [linkId, tenant],
+        );
+        if (!updated) return NextResponse.json({ ok: false, error: "Quick link not found" }, { status: 404 });
+        await auditAction({ action, domain: "crm", tableName: "platform_quick_links", recordId: linkId, afterData: { retired: updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, linkId, retired: updated });
       }
 
       default:

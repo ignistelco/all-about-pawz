@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Clock, Loader2, Wallet } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
+import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 
 // ============================================================================
 // My Pay — the signed-in employee's pay profile (from their crm_staff
@@ -154,6 +155,9 @@ export default function EmployeePayPage() {
               {openClock && <div className="text-xs text-muted-foreground">Your commission accrues as your appointments are completed.</div>}
             </div>
           )}
+          <div className="border-t border-border pt-3 mt-3">
+            <ClockWidget userId={userId} compact />
+          </div>
         </div>
       </div>
 

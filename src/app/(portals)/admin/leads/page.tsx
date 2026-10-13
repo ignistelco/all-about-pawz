@@ -11,12 +11,38 @@ type Lead = {
   lead_source: string;
   lead_type: string | null;
   status: string;
+  booking_outcome: string | null;
+  lost_reason: string | null;
+  first_contact_at: string | null;
+  last_activity_at: string | null;
+  conversion_date: string | null;
   notes: string | null;
   next_follow_up_at: string | null;
   created_at: string;
 };
 
-const STATUSES = ['all', 'new', 'contacted', 'qualified', 'converted', 'closed'] as const;
+// Real crm_leads.status CHECK vocabulary (there is no 'closed' status).
+const STATUSES = ['all', 'new', 'contacted', 'qualified', 'booking_pending', 'booked', 'converted', 'lost', 'no_response'] as const;
+
+// B.1.16 booking outcomes (crm_leads.booking_outcome CHECK).
+const BOOKING_OUTCOMES = [
+  { value: 'booked', label: 'Booked' },
+  { value: 'pending', label: 'Pending' },
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'lost', label: 'Lost' },
+  { value: 'no_response', label: 'No Response' },
+] as const;
+
+// B.1.17 lost reasons (crm_leads.lost_reason CHECK — keys of the seeded
+// crm_lost_reasons config vocabulary).
+const LOST_REASONS = [
+  { value: 'price', label: 'Price' },
+  { value: 'schedule', label: 'Schedule' },
+  { value: 'location', label: 'Location' },
+  { value: 'no_availability', label: 'No Availability' },
+  { value: 'found_another_groomer', label: 'Found Another Groomer' },
+  { value: 'other', label: 'Other' },
+] as const;
 
 const SOURCE_LABELS: Record<string, string> = {
   partner_grooming: 'Grooming Partner',
@@ -31,10 +57,13 @@ function StatusBadge({ status }: { status: string }) {
     contacted: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
     qualified: 'bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300',
     converted: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
-    closed: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+    booked: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
+    booking_pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
+    lost: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
+    no_response: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
   };
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${styles[status] || styles.closed}`}>
+    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${styles[status] || styles.no_response}`}>
       {status.replace('_', ' ')}
     </span>
   );
@@ -82,11 +111,16 @@ export default function LeadsPage() {
     if (!selected) return;
     setSaving(true);
     try {
-      await fetch('/api/admin/leads', {
+      const res = await fetch('/api/admin/leads', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: selected.id, ...patch }),
       });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        alert(j.error || 'That change could not be saved — nothing was updated.');
+        return;
+      }
       setSelected(null);
       load();
     } finally {
@@ -149,15 +183,16 @@ export default function LeadsPage() {
               <th className="px-4 py-3">Contact</th>
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Outcome</th>
               <th className="px-4 py-3">Follow-up</th>
               <th className="px-4 py-3">Created</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={5} className="px-4 py-8 text-center text-zinc-400">Loading…</td></tr>
+              <tr><td colSpan={6} className="px-4 py-8 text-center text-zinc-400">Loading…</td></tr>
             ) : leads.length === 0 ? (
-              <tr><td colSpan={5} className="px-4 py-8 text-center text-zinc-400">No leads yet. Partner applications will appear here automatically.</td></tr>
+              <tr><td colSpan={6} className="px-4 py-8 text-center text-zinc-400">No leads yet. Partner applications will appear here automatically.</td></tr>
             ) : (
               leads.map((l) => (
                 <tr
@@ -171,6 +206,11 @@ export default function LeadsPage() {
                   </td>
                   <td className="px-4 py-3 text-xs">{SOURCE_LABELS[l.lead_source] || l.lead_source}</td>
                   <td className="px-4 py-3"><StatusBadge status={l.status} /></td>
+                  <td className="px-4 py-3 text-xs text-zinc-500">
+                    {l.booking_outcome ? (
+                      <span className="capitalize">{l.booking_outcome.replace('_', ' ')}{l.booking_outcome === 'lost' && l.lost_reason ? ` · ${LOST_REASONS.find((r) => r.value === l.lost_reason)?.label || l.lost_reason}` : ''}</span>
+                    ) : '—'}
+                  </td>
                   <td className="px-4 py-3 text-xs text-zinc-500">
                     {l.next_follow_up_at ? (
                       <span className="inline-flex items-center gap-1">
@@ -222,6 +262,64 @@ export default function LeadsPage() {
                 onChange={(e) => e.target.value && save({ next_follow_up_at: e.target.value })}
                 className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-800"
               />
+            </div>
+
+            {/* B.1.16 booking outcome + B.1.17 lost reason — stored on the lead row */}
+            <div className="mt-4">
+              <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Booking Outcome</label>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {BOOKING_OUTCOMES.map((o) => (
+                  <button
+                    key={o.value}
+                    onClick={() => save({ booking_outcome: o.value, ...(o.value === 'lost' ? {} : { lost_reason: null }) } as Partial<Lead>)}
+                    disabled={saving}
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                      selected.booking_outcome === o.value
+                        ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
+                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                    }`}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+              {selected.booking_outcome === 'lost' && (
+                <div className="mt-3">
+                  <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Lost Reason</label>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    {LOST_REASONS.map((r) => (
+                      <button
+                        key={r.value}
+                        onClick={() => save({ booking_outcome: 'lost', lost_reason: r.value } as Partial<Lead>)}
+                        disabled={saving}
+                        className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                          selected.lost_reason === r.value
+                            ? 'bg-red-600 text-white'
+                            : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* B.1.15 lead fields on record (read-only facts from the lead row) */}
+            <div className="mt-4 grid grid-cols-3 gap-3 text-xs text-zinc-500">
+              <div>
+                <div className="font-semibold uppercase tracking-wide">First Contact</div>
+                <div className="mt-0.5 text-sm text-zinc-700 dark:text-zinc-300">{selected.first_contact_at ? new Date(selected.first_contact_at).toLocaleDateString() : '—'}</div>
+              </div>
+              <div>
+                <div className="font-semibold uppercase tracking-wide">Last Activity</div>
+                <div className="mt-0.5 text-sm text-zinc-700 dark:text-zinc-300">{selected.last_activity_at ? new Date(selected.last_activity_at).toLocaleDateString() : '—'}</div>
+              </div>
+              <div>
+                <div className="font-semibold uppercase tracking-wide">Conversion Date</div>
+                <div className="mt-0.5 text-sm text-zinc-700 dark:text-zinc-300">{selected.conversion_date ? new Date(selected.conversion_date).toLocaleDateString() : '—'}</div>
+              </div>
             </div>
 
             <button

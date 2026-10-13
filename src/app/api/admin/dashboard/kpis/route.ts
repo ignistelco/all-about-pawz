@@ -1,14 +1,42 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // GET /api/admin/dashboard/kpis
-// Dashboard KPI cards: today's appointments, today's revenue, new customers (30d), low inventory.
-// Each query is wrapped so a missing table returns 0 instead of 500ing.
+// Dashboard KPI cards: today's appointments, today's revenue, MTD revenue,
+// new customers (30d), low inventory, no-show rate (30d), rebook rate (30d).
+//
+// Every figure is a real aggregate over the live tables:
+//   revenue        → commerce_payments (status succeeded/captured)
+//   appointments   → crm_appointments.starts_at
+//   new customers  → crm_customers.created_at (active only)
+//   low inventory  → catalog items whose SKU carries stock (≥1 movement in
+//                    erp_inventory_movements) with net on-hand ≤ 5. Items
+//                    with no movement history are unstocked (dropship), not
+//                    "low" — they are excluded by definition.
+//   no-show rate   → crm_appointments, same definition as the analytics
+//                    actions report: no_show / (no_show+completed+
+//                    cancelled+confirmed) over the last 30 days
+//   rebook rate    → same definition as the analytics actions report:
+//                    customers whose 2nd appointment starts within 30 days
+//                    of the 1st, over customers with ≥1 completed/confirmed
+//                    appointment in the last 30 days
+// Rates are null when their denominator is 0 — the UI renders "No data yet"
+// instead of a fabricated 0%. Query failures are logged, never swallowed
+// silently (the previous version's silent catches hid two dead columns:
+// acct_ar_receipts.created_at and commerce_orders.total do not exist, so
+// revenue read $0.00 forever).
 export async function GET(req: NextRequest) {
+  // Module gate — this route previously had none while its sibling
+  // dashboard routes gate (widgets: analytics/read, reports/*:
+  // reports/*). B.9's contract is analytics:read.
+  const gate = await requireModuleApi("analytics", "read");
+  if (gate) return gate;
+
   return withPg(async (client) => {
     const tenant = resolveTenantId(req);
     const safeCount = (rows: any[]) => (rows[0]?.count ? Number(rows[0].count) : 0);
@@ -19,6 +47,10 @@ export async function GET(req: NextRequest) {
     let mtdRevenue = 0;
     let newCustomers30d = 0;
     let lowInventoryCount = 0;
+    let noShowRate30d: number | null = null;
+    let noShowCounts = { noShow: 0, completed: 0, cancelled: 0, confirmed: 0, total: 0 };
+    let rebookRate30d: number | null = null;
+    let rebookCounts = { totalCustomers: 0, rebookCustomers: 0 };
 
     try {
       todayAppointments = safeCount(
@@ -27,65 +59,110 @@ export async function GET(req: NextRequest) {
           [tenant],
         ).then(r => r.rows),
       );
-    } catch { /* missing table — return 0 */ }
+    } catch (e) { console.error("[kpis] todayAppointments failed:", e); }
 
     try {
       todayRevenue = safeNum(
         await client.query(
-          `SELECT COALESCE(SUM(amount), 0)::text AS rev FROM public.acct_ar_receipts WHERE created_at::date = CURRENT_DATE AND tenant_id = $1`,
+          `SELECT COALESCE(SUM(amount), 0)::text AS rev FROM public.commerce_payments WHERE tenant_id = $1 AND status IN ('succeeded','captured') AND created_at::date = CURRENT_DATE`,
           [tenant],
         ).then(r => r.rows),
         "rev",
       );
-    } catch {
-      try {
-        todayRevenue = safeNum(
-          await client.query(
-            `SELECT COALESCE(SUM(total), 0)::text AS rev FROM public.commerce_orders WHERE created_at::date = CURRENT_DATE AND tenant_id = $1`,
-            [tenant],
-          ).then(r => r.rows),
-          "rev",
-        );
-      } catch { /* missing table — return 0 */ }
-    }
+    } catch (e) { console.error("[kpis] todayRevenue failed:", e); }
 
     try {
       mtdRevenue = safeNum(
         await client.query(
-          `SELECT COALESCE(SUM(total), 0)::text AS rev FROM public.commerce_orders WHERE created_at >= date_trunc('month', CURRENT_DATE) AND tenant_id = $1`,
+          `SELECT COALESCE(SUM(amount), 0)::text AS rev FROM public.commerce_payments WHERE tenant_id = $1 AND status IN ('succeeded','captured') AND created_at >= date_trunc('month', CURRENT_DATE)`,
           [tenant],
         ).then(r => r.rows),
         "rev",
       );
-    } catch {
-      try {
-        mtdRevenue = safeNum(
-          await client.query(
-            `SELECT COALESCE(SUM(amount), 0)::text AS rev FROM public.acct_ar_receipts WHERE created_at >= date_trunc('month', CURRENT_DATE) AND tenant_id = $1`,
-            [tenant],
-          ).then(r => r.rows),
-          "rev",
-        );
-      } catch { /* missing table — return 0 */ }
-    }
+    } catch (e) { console.error("[kpis] mtdRevenue failed:", e); }
 
     try {
       newCustomers30d = safeCount(
         await client.query(
-          `SELECT COUNT(*)::text AS count FROM public.crm_customers WHERE created_at >= NOW() - INTERVAL '30 days' AND tenant_id = $1`,
+          `SELECT COUNT(*)::text AS count FROM public.crm_customers WHERE created_at >= NOW() - INTERVAL '30 days' AND tenant_id = $1 AND is_active = true`,
           [tenant],
         ).then(r => r.rows),
       );
-    } catch { /* missing table — return 0 */ }
+    } catch (e) { console.error("[kpis] newCustomers30d failed:", e); }
 
     try {
       lowInventoryCount = safeCount(
         await client.query(
-          `SELECT COUNT(*)::text AS count FROM public.erp_inventory_balances WHERE quantity < reorder_point AND tenant_id = $1`,
+          `SELECT COUNT(*)::text AS count
+             FROM public.commerce_catalog_items ci
+            WHERE ci.tenant_id = $1 AND ci.active IS TRUE
+              AND EXISTS (
+                SELECT 1 FROM public.erp_inventory_movements im
+                 WHERE im.sku_id = ci.sku_id AND im.tenant_id = ci.tenant_id
+              )
+              AND COALESCE((
+                SELECT SUM(CASE WHEN im2.movement_type IN ('sale','damage','scrap','ship') THEN -im2.quantity ELSE im2.quantity END)
+                  FROM public.erp_inventory_movements im2
+                 WHERE im2.sku_id = ci.sku_id AND im2.tenant_id = ci.tenant_id
+              ), 0) <= 5`,
           [tenant],
         ).then(r => r.rows),
       );
-    } catch { /* missing table — return 0 */ }
+    } catch (e) { console.error("[kpis] lowInventoryCount failed:", e); }
+
+    try {
+      const rows = await client.query(
+        `SELECT status, COUNT(*)::text AS count
+           FROM public.crm_appointments
+          WHERE tenant_id = $1
+            AND status IN ('no_show','completed','cancelled','confirmed')
+            AND starts_at::date BETWEEN CURRENT_DATE - 30 AND CURRENT_DATE
+          GROUP BY status`,
+        [tenant],
+      ).then(r => r.rows);
+      const get = (s: string) => Number(rows.find((r: any) => r.status === s)?.count || 0);
+      noShowCounts = {
+        noShow: get("no_show"), completed: get("completed"),
+        cancelled: get("cancelled"), confirmed: get("confirmed"),
+        total: get("no_show") + get("completed") + get("cancelled") + get("confirmed"),
+      };
+      noShowRate30d = noShowCounts.total > 0
+        ? Number(((noShowCounts.noShow / noShowCounts.total) * 100).toFixed(2))
+        : null;
+    } catch (e) { console.error("[kpis] noShowRate30d failed:", e); }
+
+    try {
+      const totals = await client.query(
+        `SELECT COUNT(DISTINCT customer_id)::text AS count
+           FROM public.crm_appointments
+          WHERE tenant_id = $1 AND status IN ('completed','confirmed')
+            AND starts_at::date BETWEEN CURRENT_DATE - 30 AND CURRENT_DATE
+            AND customer_id IS NOT NULL`,
+        [tenant],
+      ).then(r => r.rows);
+      const rebookers = await client.query(
+        `SELECT COUNT(DISTINCT a1.customer_id)::text AS count
+           FROM public.crm_appointments a1
+           JOIN public.crm_appointments a2
+             ON a1.customer_id = a2.customer_id
+            AND a1.tenant_id = a2.tenant_id
+            AND a1.starts_at < a2.starts_at
+            AND a2.starts_at <= a1.starts_at + INTERVAL '30 days'
+          WHERE a1.tenant_id = $1
+            AND a1.status IN ('completed','confirmed')
+            AND a2.status IN ('completed','confirmed')
+            AND a1.starts_at::date BETWEEN CURRENT_DATE - 30 AND CURRENT_DATE
+            AND a1.customer_id IS NOT NULL`,
+        [tenant],
+      ).then(r => r.rows);
+      rebookCounts = {
+        totalCustomers: safeCount(totals),
+        rebookCustomers: safeCount(rebookers),
+      };
+      rebookRate30d = rebookCounts.totalCustomers > 0
+        ? Number(((rebookCounts.rebookCustomers / rebookCounts.totalCustomers) * 100).toFixed(2))
+        : null;
+    } catch (e) { console.error("[kpis] rebookRate30d failed:", e); }
 
     return NextResponse.json({
       data: {
@@ -94,6 +171,10 @@ export async function GET(req: NextRequest) {
         mtdRevenue,
         newCustomers30d,
         lowInventoryCount,
+        noShowRate30d,
+        noShowCounts,
+        rebookRate30d,
+        rebookCounts,
       },
     });
   });

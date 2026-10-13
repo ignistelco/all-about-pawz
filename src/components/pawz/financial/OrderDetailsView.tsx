@@ -264,7 +264,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
 
   const handleSend = () => {
     if (!message.trim() || !order) return;
-    resendAlert.mutate({ action: 'com_resend_alert', payload: { order_id: order.id, message } } as any, {
+    resendAlert.mutate({ order_id: order.id, message }, {
       onSuccess: () => { setSentNotice(true); setTimeout(() => { setMessage(''); setSentNotice(false); }, 2500); },
       onError: (e) => setMsg(e.message),
     });
@@ -310,7 +310,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
   try { shipAddr = typeof order.shipping_address === 'string' ? JSON.parse(order.shipping_address) : order.shipping_address; } catch { /* keep null */ }
 
   const handleResendAlert = () => {
-    resendAlert.mutate({ action: 'com_resend_alert', payload: { order_id: order.id } } as any, {
+    resendAlert.mutate({ order_id: order.id }, {
       onSuccess: () => setMsg('Alert resent.'),
       onError: (e) => setMsg(e.message),
     });
@@ -612,7 +612,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
                 <p>Carrier: <span className="font-semibold">{labelResult.provider} {labelResult.service || ''}</span></p>
                 <p>Tracking: <span className="font-mono">{labelResult.trackingNumber}</span></p>
                 {typeof labelResult.rateCents === 'number' && <p>Cost: ${(labelResult.rateCents / 100).toFixed(2)}</p>}
-                {labelResult.labelUrl && <a href={labelResult.labelUrl} target="_blank" rel="noopener noreferrer" className="underline font-semibold">Open label PDF</a>}
+                {labelResult.labelUrl && <a href={`/api/admin/orders/${order.id}/label-print?tracking=${encodeURIComponent(labelResult.trackingNumber)}`} target="_blank" rel="noopener noreferrer" className="underline font-semibold">Print carrier label</a>}
               </div>
             )}
             {/* Purchased labels on record — the carrier-issued label file is
@@ -631,7 +631,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
                       <p>Tracking: <span className="font-mono">{l.tracking_number}</span></p>
                       {l.postage_amount != null && <p>Cost: ${Number(l.postage_amount).toFixed(2)}</p>}
                       {l.label_uri ? (
-                        <a href={l.label_uri} target="_blank" rel="noopener noreferrer" className="underline font-semibold">Open / print carrier label</a>
+                        <a href={`/api/admin/orders/${order.id}/label-print?tracking=${encodeURIComponent(l.tracking_number || '')}`} target="_blank" rel="noopener noreferrer" className="underline font-semibold">Print carrier label</a>
                       ) : (
                         <p className="text-muted-foreground">No label file on record for this tracking number — the carrier-issued label isn&rsquo;t stored, so there is nothing to print here.</p>
                       )}

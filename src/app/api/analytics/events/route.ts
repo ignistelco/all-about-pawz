@@ -66,6 +66,61 @@ export async function POST(req: NextRequest) {
       return n
     })
 
+    // Bookings-funnel bridge (B.9.2) — crm_funnel_events had readers on
+    // the dashboard + analytics reports but NO writer anywhere; the
+    // wizard's real beacon events are its honest source. Mapping (the
+    // wizard's steps ARE the intake — Name/Contact/Dog/Coat/Grooming/…):
+    //   page_view     → website_visit
+    //   booking_step  → intake_started (first step event of the session)
+    //                   intake_completed (the Review step — every intake
+    //                   section done; once per session)
+    //   begin_booking → booking_started
+    // book_appointment is deliberately NOT bridged: booking_completed is
+    // written authoritatively server-side by applyBookingPayment when a
+    // booking actually confirms (and by POST /api/bookings for direct
+    // confirmed creates) — the beacon would double-count the same moment.
+    // Fail-soft: recordFunnelEvent never throws, and this block must
+    // never affect the beacon response.
+    try {
+      const { recordFunnelEvent } = await import("@/lib/crm/funnel")
+      for (const r of rows) {
+        const d = (r.event_data && typeof r.event_data === "object")
+          ? (r.event_data as Record<string, unknown>)
+          : {}
+        const common = {
+          sessionId: r.session_id || null,
+          landingPage: r.page_path || null,
+          source: "storefront_beacon",
+        }
+        if (r.event_name === "page_view") {
+          await recordFunnelEvent({ ...common, eventType: "website_visit" })
+        } else if (r.event_name === "begin_booking") {
+          await recordFunnelEvent({
+            ...common,
+            eventType: "booking_started",
+            metadata: { booking_flow: d.booking_flow ?? null },
+          })
+        } else if (r.event_name === "booking_step") {
+          await recordFunnelEvent({
+            ...common,
+            eventType: "intake_started",
+            oncePerSession: true,
+            metadata: { booking_flow: d.booking_flow ?? null },
+          })
+          if (String(d.step_name || "") === "Review") {
+            await recordFunnelEvent({
+              ...common,
+              eventType: "intake_completed",
+              oncePerSession: true,
+              metadata: { booking_flow: d.booking_flow ?? null },
+            })
+          }
+        }
+      }
+    } catch (e) {
+      console.error("[analytics/events funnel bridge]", e)
+    }
+
     return NextResponse.json({ ok: true, inserted: inserted ?? 0 })
   } catch (e) {
     // Never surface analytics failures to the visitor.

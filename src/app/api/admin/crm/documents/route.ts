@@ -71,6 +71,9 @@ function presentRow(row: any, signed: Map<string, string>) {
     status: row.status ?? "pending",
     storagePath: raw ? (/^https?:\/\//.test(raw) ? raw : (signed.get(raw) ?? null)) : null,
     mimeType: row.mime_type ?? null,
+    petId: row.pet_id ? String(row.pet_id) : null,
+    petName: row.pet_name ?? null,
+    typeName: row.document_type_name ?? null,
     uploadedAt: toIso(row.uploaded_at),
     expiresAt: row.expires_at ? String(row.expires_at).slice(0, 10) : null,
   };
@@ -88,7 +91,7 @@ export async function GET(req: NextRequest) {
     const where = ["d.tenant_id = $1"]; const params: any[] = [tenant]; let pi = 2;
     if (customerId) { where.push(`d.customer_id = $${pi}::uuid`); params.push(customerId); pi++; }
     if (petId) { where.push(`d.pet_id = $${pi}::uuid`); params.push(petId); pi++; }
-    const r = await client.query(`SELECT * FROM public.crm_documents d WHERE ${where.join(" AND ")} ORDER BY d.uploaded_at DESC NULLS LAST, d.created_at DESC LIMIT $${pi}`, [...params, limit]);
+    const r = await client.query(`SELECT d.*, p.name AS pet_name, dt.name AS document_type_name FROM public.crm_documents d LEFT JOIN public.crm_pets p ON p.id = d.pet_id AND p.tenant_id = d.tenant_id LEFT JOIN public.crm_document_types dt ON dt.id = d.document_type_id AND dt.tenant_id = d.tenant_id WHERE ${where.join(" AND ")} ORDER BY d.uploaded_at DESC NULLS LAST, d.created_at DESC LIMIT $${pi}`, [...params, limit]);
     const paths = r.rows.map((row: any) => row.storage_path).filter((p: any) => p && !/^https?:\/\//.test(p));
     const signed = await signPaths(paths);
     return NextResponse.json({ documents: r.rows.map((row: any) => presentRow(row, signed)), total: r.rows.length });

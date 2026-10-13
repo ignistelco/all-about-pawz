@@ -1,29 +1,73 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Plus, Cpu } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
+import { Plus, Cpu, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 
 type AiModel = {
   id: string;
   name: string;
-  provider: string;
-  purpose: string | null;
+  provider: string | null;
+  model_ref: string | null;
+  version: string | null;
   status: 'active' | 'deprecated' | 'experimental';
-  avgLatencyMs: number | null;
-  costPer1kTokens: number | null;
+  config: { purpose?: string } | null;
+  invocations: number;
+  avg_latency_ms: number | null;
+  cost_per_1k: number | null;
 };
+
+const inputCls = 'w-full border border-border rounded-lg px-3 py-2 text-[13px] bg-background';
 
 export default function AiModelsPage() {
   const [models, setModels] = useState<AiModel[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ name: '', provider: '', model_ref: '', version: '', purpose: '' });
+  const [expanded, setExpanded] = useState<string | null>(null);
 
-  useEffect(() => {
-    // TODO(fetch): fetch from the `ai_models` table once it exists.
-    // Table `ai_models` does not exist yet — render the empty state until then.
-    setModels([]);
-    setLoading(false);
-  }, []);
+  const load = () =>
+    fetch('/api/admin/ai-ops/models')
+      .then(async (r) => {
+        if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || `HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((d) => setModels(d.models || []))
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+
+  useEffect(() => { load(); }, []);
+
+  const register = async () => {
+    if (!form.name.trim()) { setError('Model name is required.'); return; }
+    setSaving(true); setError(null);
+    try {
+      const res = await fetch('/api/admin/ai-ops/models', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+      setForm({ name: '', provider: '', model_ref: '', version: '', purpose: '' });
+      setShowForm(false);
+      await load();
+    } catch (e: any) { setError(e.message); } finally { setSaving(false); }
+  };
+
+  const setStatus = async (m: AiModel, status: AiModel['status']) => {
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/ai-ops/models/${m.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+      await load();
+    } catch (e: any) { setError(e.message); }
+  };
 
   const statusVariant = (s: AiModel['status']) =>
     s === 'active' ? 'default' : s === 'deprecated' ? 'destructive' : 'secondary';
@@ -36,13 +80,30 @@ export default function AiModelsPage() {
             <Cpu className="size-6" /> AI Models
           </h1>
           <p className="text-[13px] text-muted-foreground mt-1">
-            Registered models, providers, latency, and token costs.
+            Registered models, providers, latency, and token costs. Latency and cost are computed from logged invocations.
           </p>
         </div>
-        <button className="px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
-          <Plus className="size-4" /> Register Model
+        <button onClick={() => setShowForm(v => !v)} className="px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
+          {showForm ? <X className="size-4" /> : <Plus className="size-4" />} Register Model
         </button>
       </div>
+
+      {error && <p className="text-[13px] text-destructive">{error}</p>}
+
+      {showForm && (
+        <div className="bg-card border border-border rounded-xl p-5 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input className={inputCls} placeholder="Name (e.g. Pawzsly Assistant)" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+            <input className={inputCls} placeholder="Provider (e.g. OpenAI)" value={form.provider} onChange={e => setForm({ ...form, provider: e.target.value })} />
+            <input className={inputCls} placeholder="Model ref (e.g. gpt-4o)" value={form.model_ref} onChange={e => setForm({ ...form, model_ref: e.target.value })} />
+            <input className={inputCls} placeholder="Version (optional)" value={form.version} onChange={e => setForm({ ...form, version: e.target.value })} />
+            <input className={inputCls} placeholder="Purpose (optional)" value={form.purpose} onChange={e => setForm({ ...form, purpose: e.target.value })} />
+          </div>
+          <button onClick={register} disabled={saving} className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-[13px] font-semibold cursor-pointer disabled:opacity-50">
+            {saving ? 'Saving…' : 'Register model'}
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="text-muted-foreground text-[13px]">Loading…</div>
@@ -70,17 +131,29 @@ export default function AiModelsPage() {
             </thead>
             <tbody>
               {models.map(m => (
-                <tr key={m.id} className="border-t border-border hover:bg-muted/50">
-                  <td className="p-3 font-medium">{m.name}</td>
-                  <td className="p-3 text-muted-foreground">{m.provider}</td>
-                  <td className="p-3 text-muted-foreground">{m.purpose ?? '—'}</td>
-                  <td className="p-3"><Badge variant={statusVariant(m.status)}>{m.status}</Badge></td>
-                  <td className="p-3 text-muted-foreground">{m.avgLatencyMs != null ? `${m.avgLatencyMs} ms` : '—'}</td>
-                  <td className="p-3 text-muted-foreground">{m.costPer1kTokens != null ? `$${m.costPer1kTokens.toFixed(4)}` : '—'}</td>
-                  <td className="p-3 text-right">
-                    <button className="text-primary hover:underline text-[11px] cursor-pointer">View</button>
-                  </td>
-                </tr>
+                <Fragment key={m.id}>
+                  <tr className="border-t border-border hover:bg-muted/50">
+                    <td className="p-3 font-medium">{m.name}{m.model_ref ? <span className="block text-[11px] text-muted-foreground font-mono">{m.model_ref}{m.version ? ` · ${m.version}` : ''}</span> : null}</td>
+                    <td className="p-3 text-muted-foreground">{m.provider ?? '—'}</td>
+                    <td className="p-3 text-muted-foreground">{m.config?.purpose ?? '—'}</td>
+                    <td className="p-3"><Badge variant={statusVariant(m.status)}>{m.status}</Badge></td>
+                    <td className="p-3 text-muted-foreground">{m.avg_latency_ms != null ? `${Math.round(m.avg_latency_ms)} ms` : '—'}</td>
+                    <td className="p-3 text-muted-foreground">{m.cost_per_1k != null ? `$${Number(m.cost_per_1k).toFixed(4)}` : '—'}</td>
+                    <td className="p-3 text-right space-x-3">
+                      <button onClick={() => setExpanded(expanded === m.id ? null : m.id)} className="text-primary hover:underline text-[11px] cursor-pointer">View</button>
+                      {m.status !== 'active' && <button onClick={() => setStatus(m, 'active')} className="text-primary hover:underline text-[11px] cursor-pointer">Activate</button>}
+                      {m.status !== 'deprecated' && <button onClick={() => setStatus(m, 'deprecated')} className="text-primary hover:underline text-[11px] cursor-pointer">Deprecate</button>}
+                    </td>
+                  </tr>
+                  {expanded === m.id && (
+                    <tr className="border-t border-border bg-muted/30">
+                      <td colSpan={7} className="p-3 text-[12px] text-muted-foreground">
+                        {m.invocations} invocation{m.invocations === 1 ? '' : 's'} logged for this model.
+                        Latency and cost above are computed from those invocations; they stay blank until the model has logged calls.
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>

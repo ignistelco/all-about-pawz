@@ -23,6 +23,7 @@ import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
 import { sendAppointmentCanceled, sendAppointmentRescheduled, sendAppointmentReminder } from "@/lib/email";
 import { accrueCommissionsForAppointment, runnerFromPool } from "@/lib/crm/commissions";
+import { applyBookingFee, type BookingFeeResult } from "@/lib/crm/booking-fees";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -117,7 +118,15 @@ export async function POST(req: NextRequest) {
     // the transition in crm_appointment_status_history.
     // ───────────────────────────────────────────────────────────────────
 
-    // Map of action → new status (must match the CHECK enum exactly)
+    // Map of action → new status (must match the CHECK enum exactly).
+    // B.1.4.5 Status Flow: the earlier chain states (precheck →
+    // deposit_paid → scheduled → assigned → waiting_checkin → confirmed)
+    // are real CHECK values too, so they are settable transitions with
+    // history, not just the seven palette verbs. Callers may pass
+    // payload.reason to name a grooming sub-step in the history row
+    // (e.g. "Wash Complete" — the DB has no wash_complete status; the
+    // nearest real state is in_service and the step name lives in the
+    // history reason, never in a parallel status store).
     const STATUS_MAP: Record<string, string> = {
       check_in: "checked_in",
       in_service: "in_service",
@@ -126,6 +135,11 @@ export async function POST(req: NextRequest) {
       no_show: "no_show",
       cancel: "cancelled",
       confirm: "confirmed",
+      precheck: "precheck",
+      deposit_paid: "deposit_paid",
+      scheduled: "scheduled",
+      assigned: "assigned",
+      waiting_checkin: "waiting_checkin",
     };
 
     if (STATUS_MAP[shortAction]) {
@@ -135,8 +149,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: false, error: "appointment_id is required" }, { status: 400 });
       }
       // Fetch the current status for the history record
-      const currentRows = await pgQuery<{ status: string; customer_id: string | null }>(
-        `SELECT status, customer_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
+      const currentRows = await pgQuery<{ status: string; customer_id: string | null; starts_at: string | null; appointment_number: string | null; source_appointment_id: string | null }>(
+        `SELECT status, customer_id, starts_at::text AS starts_at, appointment_number, source_appointment_id FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
         [appointmentId, tenant],
       );
       if (currentRows.length === 0) {
@@ -261,7 +275,42 @@ export async function POST(req: NextRequest) {
           console.error("[appointments/actions] commission accrual failed:", e?.message);
         }
       }
-      return NextResponse.json({ ok: true, appointmentId, fromStatus, toStatus: newStatus });
+      // Booking Rules enforcement — a no-show, or a cancellation inside
+      // the tenant's cutoff window, charges the tenant's configured fee
+      // to the customer's account as an open invoice (a held deposit is
+      // applied first). Best-effort like perks/commissions: the status
+      // change already committed and never rolls back on a fee failure,
+      // but the outcome rides in the response so the UI can show it.
+      let bookingFee: BookingFeeResult | null = null;
+      if (shortAction === "no_show" || shortAction === "cancel") {
+        try {
+          bookingFee = await applyBookingFee({
+            tenantId: tenant,
+            appointmentId,
+            customerId,
+            appointmentNumber: currentRows[0].appointment_number,
+            startsAt: currentRows[0].starts_at,
+            sourceAppointmentId: currentRows[0].source_appointment_id,
+            kind: shortAction === "no_show" ? "no_show" : "late_cancellation",
+          });
+          if (bookingFee.applied && customerId) {
+            await logCustomerNote({
+              customerId,
+              body: `${bookingFee.kind === "no_show" ? "No-show" : "Late cancellation"} fee $${bookingFee.fee.toFixed(2)} charged on invoice ${bookingFee.invoiceNumber}${bookingFee.depositApplied ? ` (held deposit $${bookingFee.depositApplied.toFixed(2)} applied)` : ""}`,
+              noteType: "appointment",
+            });
+          }
+        } catch (e: any) {
+          console.error("[appointments/actions] booking fee failed:", e?.message);
+          bookingFee = {
+            applied: false,
+            kind: shortAction === "no_show" ? "no_show" : "late_cancellation",
+            fee: 0,
+            reason: `fee failed: ${e?.message || "unknown"}`,
+          };
+        }
+      }
+      return NextResponse.json({ ok: true, appointmentId, fromStatus, toStatus: newStatus, ...(bookingFee ? { bookingFee } : {}) });
     }
 
     // ───────────────────────────────────────────────────────────────────
@@ -470,6 +519,177 @@ export async function POST(req: NextRequest) {
         }
         await auditAction({ action, domain: "crm", tableName: "crm_waitlist", recordId: waitlistId, afterData: { customerId, petId, serviceId, preferredDate }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, waitlistId, customerId, message: "Added to waitlist" });
+      }
+
+      case "take_payment": {
+        // Record a counter payment against this appointment — the same
+        // money record the finance take_payment action writes
+        // (commerce_payments, manual tender), plus the appointment's real
+        // amount_paid / outstanding_amount math. This records a payment
+        // taken at the counter; live card charging lives in the POS
+        // register (the four-tender build), never here.
+        const appointmentId = String(payload.appointment_id || "");
+        const amountCents = Number(payload.amount_cents || 0);
+        const tipCents = Number(payload.tip_cents || 0);
+        const tender = String(payload.payment_method || "cash");
+        if (!appointmentId || amountCents <= 0) {
+          return NextResponse.json({ ok: false, error: "appointment_id and a positive amount are required" }, { status: 400 });
+        }
+        const apptRows = await pgQuery<{ customer_id: string; total: string; amount_paid: string; appointment_number: string | null }>(
+          `SELECT customer_id::text, total::text, amount_paid::text, appointment_number
+             FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
+          [appointmentId, tenant],
+        );
+        if (apptRows.length === 0) {
+          return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
+        }
+        const appt = apptRows[0];
+        // commerce_payments.payment_method_id is NOT NULL — same fallback
+        // chain as finance take_payment: caller's method, else the tenant's
+        // manual_cash method, else any active method.
+        let methodId = payload.payment_method_id ? String(payload.payment_method_id) : null;
+        if (!methodId) {
+          const fallback = await pgQuery<{ id: string }>(
+            `SELECT id FROM public.commerce_payment_methods
+              WHERE tenant_id = $1 AND active = true
+              ORDER BY (code = 'manual_cash') DESC,
+                       (method_type = 'cash') DESC,
+                       id
+              LIMIT 1`,
+            [tenant],
+          );
+          methodId = fallback[0]?.id ?? null;
+        }
+        if (!methodId) {
+          return NextResponse.json({ ok: false, error: "No payment method available — configure one in /admin/financial-settings" }, { status: 400 });
+        }
+        const amount = amountCents / 100;
+        const payNum = `PAY-${Date.now().toString(36).toUpperCase()}`;
+        const tenderLabel: Record<string, string> = {
+          card: "Card (recorded manually)",
+          contactless: "Apple / Google Pay (recorded manually)",
+          cash: "Cash",
+          giftcard: "Gift Card (recorded manually)",
+          check: "Check",
+        };
+        const reference = `Appointment ${appt.appointment_number || appointmentId.slice(0, 8)} · ${tenderLabel[tender] || tender}${tipCents > 0 ? ` · tip $${(tipCents / 100).toFixed(2)}` : ""}`;
+        const inserted = await pgExec(
+          `INSERT INTO public.commerce_payments
+             (id, tenant_id, payment_number, customer_id, payment_method_id, amount, currency, status, external_reference, created_at)
+           VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, 'USD', 'succeeded', $6, now())`,
+          [tenant, payNum, appt.customer_id, methodId, amount, reference],
+        );
+        if (!inserted) {
+          return NextResponse.json({ ok: false, error: `Payment ${payNum} could not be recorded — the payment was not saved` }, { status: 500 });
+        }
+        const newPaid = Number(appt.amount_paid || 0) + amount;
+        const newOutstanding = Math.max(0, Number(appt.total || 0) - newPaid);
+        await pgExec(
+          `UPDATE public.crm_appointments
+              SET amount_paid = $1, outstanding_amount = $2, updated_at = now()
+            WHERE id = $3::uuid AND tenant_id = $4`,
+          [newPaid, newOutstanding, appointmentId, tenant],
+        );
+        await auditAction({ action, domain: "commerce", tableName: "commerce_payments", recordId: payNum, afterData: { amount, appointmentId, customerId: appt.customer_id, tender, tipCents }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, paymentNumber: payNum, amount, amountPaid: newPaid, outstanding: newOutstanding, appointmentId });
+      }
+
+      // ── B.1.4.5 milestones that are NOT statuses ─────────────────────
+      // Service Type Confirmed / Payment Method Confirmed are BOOLEAN
+      // columns on crm_appointments; Pick Up Notification Sent /
+      // Processed Payment Sent / Checkout + Thank You Note are TIMESTAMP
+      // columns. Each records the real column + a status-history row at
+      // the current status so the timeline shows the step.
+      case "confirm_service_type":
+      case "confirm_payment_method":
+      case "pickup_notification":
+      case "payment_processed":
+      case "thank_you": {
+        const appointmentId = String(payload.appointment_id || "");
+        if (!appointmentId) {
+          return NextResponse.json({ ok: false, error: "appointment_id is required" }, { status: 400 });
+        }
+        const MILESTONE_SQL: Record<string, { set: string; label: string }> = {
+          confirm_service_type: { set: "service_type_confirmed = true", label: "Service Type Confirmed" },
+          confirm_payment_method: { set: "payment_method_confirmed = true", label: "Payment Method Confirmed" },
+          pickup_notification: { set: "pickup_notification_sent_at = now()", label: "Pick Up Notification Sent" },
+          payment_processed: { set: "processed_payment_sent_at = now()", label: "Processed Payment Sent" },
+          thank_you: { set: "thank_you_sent_at = now()", label: "Checkout + Thank You Note" },
+        };
+        const m = MILESTONE_SQL[shortAction];
+        const cur = await pgQuery<{ status: string }>(
+          `SELECT status FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
+          [appointmentId, tenant],
+        );
+        if (cur.length === 0) {
+          return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
+        }
+        const updated = await pgExec(
+          `UPDATE public.crm_appointments SET ${m.set}, updated_at = now() WHERE id = $1::uuid AND tenant_id = $2`,
+          [appointmentId, tenant],
+        );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "The milestone could not be recorded — nothing was saved" }, { status: 500 });
+        }
+        await pgExec(
+          `INSERT INTO public.crm_appointment_status_history
+             (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
+           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $3, $4::uuid, now(), $5)`,
+          [tenant, appointmentId, cur[0].status, actorId, m.label],
+        );
+        await auditAction({ action, domain: "crm", tableName: "crm_appointments", recordId: appointmentId, afterData: { milestone: shortAction, label: m.label }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, appointmentId, milestone: shortAction, label: m.label });
+      }
+
+      // ── Real service lines (add-on / primary-service change) ─────────
+      // Prices are snapshotted from crm_services.default_price — never
+      // from the client. add_service appends a line and raises the
+      // appointment total; set_service replaces all lines with the one
+      // chosen service and resets subtotal/total to its price.
+      case "add_service":
+      case "set_service": {
+        const appointmentId = String(payload.appointment_id || "");
+        const serviceId = String(payload.service_id || "");
+        if (!appointmentId || !serviceId) {
+          return NextResponse.json({ ok: false, error: "appointment_id and service_id are required" }, { status: 400 });
+        }
+        const svcRows = await pgQuery<{ name: string; price: string }>(
+          `SELECT name, default_price::text AS price FROM public.crm_services WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
+          [tenant, serviceId],
+        );
+        if (svcRows.length === 0) {
+          return NextResponse.json({ ok: false, error: "Service not found for this tenant" }, { status: 404 });
+        }
+        const price = Number(svcRows[0].price) || 0;
+        const apptRows = await pgQuery<{ total: string; amount_paid: string }>(
+          `SELECT total::text, amount_paid::text FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
+          [appointmentId, tenant],
+        );
+        if (apptRows.length === 0) {
+          return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
+        }
+        if (shortAction === "set_service") {
+          await pgExec(`DELETE FROM public.crm_appointment_services WHERE tenant_id = $1 AND appointment_id = $2::uuid`, [tenant, appointmentId]);
+        }
+        const inserted = await pgExec(
+          `INSERT INTO public.crm_appointment_services
+             (tenant_id, appointment_id, service_id, quantity, unit_price, total, status)
+           VALUES ($1, $2::uuid, $3::uuid, 1, $4, $4, 'scheduled')`,
+          [tenant, appointmentId, serviceId, price],
+        );
+        if (!inserted) {
+          return NextResponse.json({ ok: false, error: "The service line could not be saved — nothing changed" }, { status: 500 });
+        }
+        const paid = Number(apptRows[0].amount_paid || 0);
+        const newTotal = shortAction === "set_service" ? price : Math.round((Number(apptRows[0].total || 0) + price) * 100) / 100;
+        await pgExec(
+          `UPDATE public.crm_appointments
+              SET subtotal = $1, total = $1, outstanding_amount = $2, updated_at = now()
+            WHERE id = $3::uuid AND tenant_id = $4`,
+          [newTotal, Math.max(0, newTotal - paid), appointmentId, tenant],
+        );
+        await auditAction({ action, domain: "crm", tableName: "crm_appointment_services", recordId: appointmentId, afterData: { serviceId, serviceName: svcRows[0].name, price, newTotal, mode: shortAction }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, appointmentId, serviceId, serviceName: svcRows[0].name, price, total: newTotal });
       }
 
       default:

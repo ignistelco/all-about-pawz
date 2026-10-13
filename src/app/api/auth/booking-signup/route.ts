@@ -96,6 +96,18 @@ export async function POST(req: NextRequest) {
         const { enrollCustomer } = await import("@/lib/auth/enroll-customer")
         await enrollCustomer({ email, source: "booking" })
       } catch { /* non-fatal */ }
+      // Bookings funnel (B.9.2) — a genuinely NEW salon record is the
+      // funnel's account_created event (re-requests for an existing
+      // email never reach this branch). Best-effort.
+      try {
+        const { recordFunnelEvent } = await import("@/lib/crm/funnel")
+        await recordFunnelEvent({
+          eventType: "account_created",
+          customerEmail: email,
+          source: "booking_signup",
+          metadata: { customerId: customer?.id ?? null },
+        })
+      } catch { /* non-fatal */ }
     } else if (firstName && !String(customer.firstName || "").trim()) {
       await repo.update("customers", customer.id, { firstName }).catch(() => {})
     }

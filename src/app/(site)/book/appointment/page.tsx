@@ -5,7 +5,7 @@ import { SITE_URL } from "@/lib/site-url"
 export const metadata = {
   title: "Book a Grooming Appointment | All About Pawz",
   description:
-    "Reserve your pup's grooming visit — five quick steps, about a minute. Tell us about your pet, pick your services, choose a time, and book. Pay in full or hold your slot with a $25 deposit.",
+    "Reserve your pup's grooming visit — five quick steps, about a minute. Tell us about your pet, pick your services, choose a time, and book. Pay in full or hold your slot with a deposit.",
   alternates: { canonical: `${SITE_URL}/book/appointment` },
 }
 
@@ -33,7 +33,7 @@ export default function AppointmentWizardPage() {
           </h1>
           <p className="mt-2 text-[14px] leading-relaxed text-neutral-500">
             Five quick steps, about a minute — sign in, tell us about your pup, pick your services,
-            choose a time, and book. Pay in full or hold your slot with a $25 deposit.
+            choose a time, and book. Pay in full or hold your slot with a deposit.
           </p>
 
           {/* THE BOOKING FLOW — five steps, one page, sign-in first. */}
