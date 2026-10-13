@@ -34,6 +34,22 @@ async function postRefundGl(
   }
 }
 
+// commerce_payments.payment_number and payment_method_id are NOT NULL —
+// refund ledger rows need both. The method falls back to the tenant's
+// manual-cash method, then any active method (the same chain the finance
+// take_payment action uses).
+async function refundLedgerFields(client: any, tenant: string): Promise<{ paymentNumber: string; methodId: string } | null> {
+  const r = await client.query(
+    `SELECT id::text AS id FROM public.commerce_payment_methods
+      WHERE tenant_id = $1 AND active = true
+      ORDER BY (code = 'manual_cash') DESC, (method_type = 'cash') DESC, id
+      LIMIT 1`,
+    [tenant],
+  );
+  if (!r.rows[0]?.id) return null;
+  return { paymentNumber: `PAY-${Date.now().toString(36).toUpperCase()}`, methodId: String(r.rows[0].id) };
+}
+
 // ============================================================================
 // /api/admin/refunds
 //   GET  — list all commerce_refunds + commerce_disputes (joined with orders)
@@ -174,11 +190,13 @@ export async function POST(req: NextRequest) {
         const tenant = resolveTenantId(req);
         try {
           await client.query("SAVEPOINT refund_sp");
+          const ledger = await refundLedgerFields(client, tenant);
+          if (!ledger) throw new Error("No payment method available for the refund ledger row");
           const payIns = await client.query(
             `INSERT INTO public.commerce_payments
-               (tenant_id, customer_id, amount, status, currency, processor_transaction_id, external_reference, created_at)
-             VALUES ($1::uuid, $2, $3::numeric, 'refunded', 'USD', $4, $5, now()) RETURNING id::text`,
-            [tenant, body.customerId || null, amount.toFixed(2), refund.id, `refund_${reason}`],
+               (tenant_id, payment_number, payment_method_id, customer_id, amount, status, currency, processor_transaction_id, external_reference, created_at)
+             VALUES ($1::uuid, $2, $3::uuid, $4, $5::numeric, 'refunded', 'USD', $6, $7, now()) RETURNING id::text`,
+            [tenant, ledger.paymentNumber, ledger.methodId, body.customerId || null, amount.toFixed(2), refund.id, `refund_${reason}`],
           );
           paymentRowId = payIns.rows[0]?.id ?? null;
           await client.query(
@@ -215,11 +233,16 @@ export async function POST(req: NextRequest) {
     const tenant = resolveTenantId(req);
     await client.query("BEGIN");
     try {
+      const ledger = await refundLedgerFields(client, tenant);
+      if (!ledger) {
+        await client.query("ROLLBACK").catch(() => {});
+        return NextResponse.json({ error: "No payment method available — configure one in /admin/financial-settings" }, { status: 400 });
+      }
       const ins = await client.query(
         `INSERT INTO public.commerce_payments
-           (tenant_id, customer_id, amount, status, currency, external_reference, created_at)
-         VALUES ($1::uuid, $2, $3::numeric, 'refunded', 'USD', $4, now()) RETURNING id::text`,
-        [tenant, body.customerId || null, amount.toFixed(2), `manual_refund_${reason}`],
+           (tenant_id, payment_number, payment_method_id, customer_id, amount, status, currency, external_reference, created_at)
+         VALUES ($1::uuid, $2, $3::uuid, $4, $5::numeric, 'refunded', 'USD', $6, now()) RETURNING id::text`,
+        [tenant, ledger.paymentNumber, ledger.methodId, body.customerId || null, amount.toFixed(2), `manual_refund_${reason}`],
       );
       const paymentId = ins.rows[0].id;
       await client.query(

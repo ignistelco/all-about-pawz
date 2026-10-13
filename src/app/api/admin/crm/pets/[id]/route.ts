@@ -4,7 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, platformAudit } from "@/lib/crm/enterprise";
 
 // PATCH /api/admin/crm/pets/[id] — update a pet record.
-// Body: { name?, breed?, sex?, color?, weight?, handlingNotes?, isPrimary? }
+// Body: { name?, breed?, sex?, color?, weight?, dateOfBirth?, handlingNotes?, isPrimary? }
 // When isPrimary=true, demotes other primary pets for the same customer.
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const gate = await requireModuleApi("customers", "write"); if (gate) return gate;
@@ -22,6 +22,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       if (body.sex !== undefined) { sets.push(`sex = $${pi++}`); vals.push(body.sex); }
       if (body.color !== undefined) { sets.push(`color = $${pi++}`); vals.push(body.color); }
       if (body.weight !== undefined) { sets.push(`weight = $${pi++}`); vals.push(body.weight); }
+      if (body.dateOfBirth !== undefined) { sets.push(`date_of_birth = $${pi++}`); vals.push(body.dateOfBirth || null); }
       if (body.handlingNotes !== undefined) { sets.push(`handling_notes = $${pi++}`); vals.push(body.handlingNotes); }
       if (body.behavioralNotes !== undefined) { sets.push(`behavioral_notes = $${pi++}`); vals.push(body.behavioralNotes); }
       if (body.medicalNotes !== undefined) { sets.push(`medical_notes = $${pi++}`); vals.push(body.medicalNotes); }

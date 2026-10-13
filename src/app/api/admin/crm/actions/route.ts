@@ -125,12 +125,25 @@ export async function POST(req: NextRequest) {
         // `cust_` → `merge`). Treat as merge_customer (the more common case).
         // Reassign all pets, appointments, notes, messages from source to target,
         // then deactivate the source.
-        const sourceId = String(payload.source_id || "");
-        const targetId = String(payload.target_id || "");
+        // Payload aliases: the command palette sends source_id/target_id;
+        // the customer-profile merge modal historically sent
+        // source_customer_id/target_customer_id and the typed payload uses
+        // duplicate_customer_id/surviving_customer_id — all three shapes
+        // land here (the modal previously matched NONE of them, so the
+        // merge ran with empty ids and died on a uuid cast).
+        const sourceId = String(payload.source_id || payload.source_customer_id || payload.duplicate_customer_id || "");
+        const targetId = String(payload.target_id || payload.target_customer_id || payload.surviving_customer_id || "");
+        if (!sourceId || !targetId) {
+          return NextResponse.json({ ok: false, error: "source_id and target_id are required to merge customers" }, { status: 400 });
+        }
+        if (sourceId === targetId) {
+          return NextResponse.json({ ok: false, error: "Cannot merge a customer into itself" }, { status: 400 });
+        }
         await pgExec(`UPDATE public.crm_pets SET primary_customer_id = $1 WHERE primary_customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
         await pgExec(`UPDATE public.crm_appointments SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
         await pgExec(`UPDATE public.crm_notes SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
         await pgExec(`UPDATE public.crm_messages SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
+        await pgExec(`UPDATE public.crm_documents SET customer_id = $1 WHERE customer_id = $2 AND tenant_id = $3`, [targetId, sourceId, resolveTenantId(req)]);
         const updated = await pgExec(
           `UPDATE public.crm_customers SET is_active = false, merged_into_customer_id = $1::uuid, updated_at = now()
             WHERE id = $2::uuid AND tenant_id = $3`,
@@ -231,6 +244,21 @@ export async function POST(req: NextRequest) {
         const petId = rows[0]?.id ?? null;
         if (!petId) {
           return NextResponse.json({ ok: false, error: `Pet "${name}" could not be created — the pet was not saved` }, { status: 500 });
+        }
+        // Link the pet to its household (crm_customer_pets) — the pet row
+        // alone doesn't surface the pet on the customer's household.
+        // Primary when the customer has no linked pet yet.
+        if (customerId && isUuid(customerId)) {
+          await pgExec(
+            `INSERT INTO public.crm_customer_pets
+               (id, tenant_id, customer_id, pet_id, relationship, is_primary, created_at)
+             VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, 'owner',
+                     NOT EXISTS (SELECT 1 FROM public.crm_customer_pets
+                                  WHERE tenant_id = $1 AND customer_id = $2::uuid),
+                     now())
+             ON CONFLICT DO NOTHING`,
+            [resolveTenantId(req), customerId, petId],
+          );
         }
         await auditAction({ action, domain: "crm", tableName: "crm_pets", recordId: petId, afterData: { name, species, breed, customerId }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, petId, name, species, breed, customerId });
