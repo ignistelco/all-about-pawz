@@ -18,6 +18,16 @@ import { sessionForPortal } from "@/lib/portal-session-scope";
 //                  per-course modules and the person's module/lesson progress
 //   catalog      — every PUBLISHED course (lms.courses.is_published), with an
 //                  `enrolled` flag for the ones already on the person's list
+//                  and an `enrollable` flag (see POST)
+//
+// POST { courseId } is the enroll write path — the publish bridge's other
+// half. A course lands in the portal when the admin side publishes it
+// (is_published) WITH its classes (published modules), and a customer can
+// enroll when the course also has a PUBLISHED curriculum version
+// (lms.course_versions.status = 'published') — the enrollment pins that
+// version, exactly as lms.enrollments requires (course_version_id NOT NULL).
+// A published course with no published version is a catalog listing only:
+// enroll answers an honest 422 instead of writing a hollow enrollment.
 //
 // Honest by construction: a person with no enrollments gets an empty list
 // (the page shows the catalog + a not-enrolled state), never sample data.
@@ -81,7 +91,10 @@ export async function GET() {
         ).catch(() => []),
         pgQuery<Record<string, any>>(
           `SELECT id, title, code, slug, description, course_type, difficulty_level,
-                  total_estimated_hours, cover_image_url, category
+                  total_estimated_hours, cover_image_url, category,
+                  EXISTS (SELECT 1 FROM lms.course_versions v
+                           WHERE v.course_id = lms.courses.id
+                             AND v.status = 'published') AS enrollable
              FROM lms.courses WHERE is_published
             ORDER BY sort_order, title`,
         ).catch(() => []),
@@ -179,6 +192,7 @@ export async function GET() {
       coverImageUrl: c.cover_image_url ? String(c.cover_image_url) : null,
       category: c.category ? String(c.category) : null,
       enrolled: enrolledCourseIds.has(String(c.id)),
+      enrollable: Boolean(c.enrollable),
     }));
 
     return noStore({
@@ -190,6 +204,99 @@ export async function GET() {
     console.error("[GET /api/customer/learn]", err);
     return NextResponse.json(
       { error: err?.message || "Failed to load your learning" },
+      { status: 500 },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// POST /api/customer/learn { courseId } — enroll the signed-in customer.
+//
+// Writes ONE real lms.enrollments row (status 'active', progress 0) under
+// the course's own tenant, pinned to the course's current published version.
+// Re-enrolling in a course the person already holds (any non-dropped status)
+// is idempotent: the existing enrollment comes back, no duplicate is minted.
+// ---------------------------------------------------------------------------
+export async function POST(req: Request) {
+  try {
+    const { user } = await sessionForPortal("customer");
+    if (!user) return noStore({ error: "not_signed_in", code: "NO_SESSION" }, 401);
+
+    const body = await req.json().catch(() => null);
+    const courseId = String(body?.courseId || "");
+    if (!courseId) {
+      return noStore({ error: "course_required", message: "Choose a course to enroll in." }, 400);
+    }
+
+    const courseRows = await pgQuery<Record<string, any>>(
+      `SELECT id, tenant_id, title, is_published, delivery_modes
+         FROM lms.courses WHERE id = $1::uuid`,
+      [courseId],
+    );
+    const course = courseRows[0];
+    if (!course || !course.is_published) {
+      return noStore(
+        {
+          error: "course_not_published",
+          message: "That course isn't published yet, so it can't be enrolled in.",
+        },
+        404,
+      );
+    }
+
+    // The version the enrollment pins: the current published version,
+    // else the highest-numbered published one.
+    const versionRows = await pgQuery<{ id: string }>(
+      `SELECT id FROM lms.course_versions
+        WHERE course_id = $1::uuid AND status = 'published'
+        ORDER BY is_current DESC, version_number DESC
+        LIMIT 1`,
+      [courseId],
+    );
+    const version = versionRows[0];
+    if (!version) {
+      return noStore(
+        {
+          error: "curriculum_not_published",
+          message:
+            "This program is listed, but its curriculum hasn't been published yet — enrollment opens as soon as the school publishes it.",
+        },
+        422,
+      );
+    }
+
+    const existingRows = await pgQuery<{ id: string }>(
+      `SELECT id FROM lms.enrollments
+        WHERE learner_user_id = $1 AND course_id = $2::uuid
+          AND status NOT IN ('dropped', 'withdrawn', 'cancelled')
+        ORDER BY enrolled_at DESC LIMIT 1`,
+      [user.authUserId, courseId],
+    );
+    if (existingRows[0]) {
+      return noStore({ ok: true, enrollmentId: String(existingRows[0].id), alreadyEnrolled: true });
+    }
+
+    const modes = Array.isArray(course.delivery_modes) ? course.delivery_modes : [];
+    const deliveryMode = modes.length ? String(modes[0]) : "self_paced";
+
+    const inserted = await pgQuery<{ id: string }>(
+      `INSERT INTO lms.enrollments
+         (id, tenant_id, learner_user_id, course_id, course_version_id,
+          delivery_mode, status, enrolled_at, progress_percentage,
+          is_minor, pinned_version_locked, metadata, created_at, updated_at)
+       VALUES
+         (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid,
+          $5, 'active', now(), 0,
+          false, false, '{"source":"customer_portal"}'::jsonb, now(), now())
+       RETURNING id`,
+      [String(course.tenant_id), user.authUserId, courseId, String(version.id), deliveryMode],
+    );
+
+    return noStore({ ok: true, enrollmentId: String(inserted[0].id), alreadyEnrolled: false });
+  } catch (err: any) {
+    console.error("[POST /api/customer/learn]", err);
+    return NextResponse.json(
+      { error: err?.message || "Failed to enroll" },
       { status: 500 },
     );
   }

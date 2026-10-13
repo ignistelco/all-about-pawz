@@ -13,8 +13,12 @@
 //
 // Data: GET /api/customer/learn reads the real `lms` schema — the person's
 // enrollments + progress + each course's modules, and the published course
-// catalog. A customer with no enrollments gets an honest not-enrolled state
-// over the real catalog; nothing here is sample data.
+// catalog (the admin↔portal publish bridge: a course published in admin
+// lands here WITH its published modules). POST /api/customer/learn enrolls:
+// a real lms.enrollments row, written when the course has a published
+// curriculum version — otherwise the card says so honestly. A customer with
+// no enrollments gets an honest not-enrolled state over the real catalog;
+// nothing here is sample data.
 // ============================================================================
 
 import { useCallback, useEffect, useState } from 'react';
@@ -79,6 +83,9 @@ interface Enrollment {
 
 interface CatalogCourse extends CourseInfo {
   enrolled: boolean;
+  /** True when the course also has a published curriculum version — the
+   *  only state in which the enroll write path can mint a real enrollment. */
+  enrollable: boolean;
 }
 
 interface LearnPayload {
@@ -128,6 +135,8 @@ export default function LearnPage() {
   const [unauthorized, setUnauthorized] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [openCourseId, setOpenCourseId] = useState<string | null>(null);
+  const [enrollingId, setEnrollingId] = useState<string | null>(null);
+  const [enrollError, setEnrollError] = useState<{ courseId: string; message: string } | null>(null);
 
   // Loading is DERIVED — never set synchronously inside an effect body
   // (the portal's React 19 convention).
@@ -161,6 +170,35 @@ export default function LearnPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Enroll — POST writes a real lms.enrollments row server-side; on success
+  // the payload is refetched, so the course moves up into My Courses with
+  // its classes and a 0% progress state.
+  const enroll = async (course: CatalogCourse) => {
+    setEnrollingId(course.id);
+    setEnrollError(null);
+    try {
+      const res = await fetch('/api/customer/learn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ courseId: course.id }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEnrollError({
+          courseId: course.id,
+          message: d?.message || d?.error || 'Could not enroll — please try again.',
+        });
+        return;
+      }
+      setOpenCourseId(course.id);
+      load();
+    } catch {
+      setEnrollError({ courseId: course.id, message: 'Network problem — please try again.' });
+    } finally {
+      setEnrollingId(null);
+    }
+  };
 
   // ---------------------------------------------------------------------------
   // 401 — session expired mid-visit (the layout gate normally handles this)
@@ -256,21 +294,20 @@ export default function LearnPage() {
                   You&apos;re not enrolled in a course yet
                 </h3>
                 <p className="mx-auto mt-1.5 max-w-md text-[13.5px] leading-relaxed text-muted-foreground">
-                  When the school enrolls you, your course, its modules, and
-                  your progress will appear here. Browse the published programs
-                  below — enrollment is arranged by the school, and this same
-                  account becomes your learner account.
+                  Browse the published programs below — you can enroll right
+                  here in any program whose curriculum is published, and your
+                  course, its modules, and your progress will appear in this
+                  space.
                 </p>
-                <Button
-                  asChild
-                  variant="outline"
-                  className="mt-5 h-10 rounded-lg px-5 text-[12px] font-bold uppercase tracking-[0.12em]"
-                >
-                  <Link href="/customer/help">
+                <p className="mt-4 text-[12.5px] text-muted-foreground">
+                  <Link
+                    href="/customer/help"
+                    className="inline-flex items-center gap-1.5 font-semibold text-primary underline-offset-2 hover:underline"
+                  >
                     <LifeBuoy className="size-3.5" />
-                    Ask about enrolling
+                    Questions about a program? Ask support
                   </Link>
-                </Button>
+                </p>
               </div>
             ) : (
               enrollments.map((e) => {
@@ -447,9 +484,10 @@ export default function LearnPage() {
                 )}
               </h2>
               <p className="mt-1 text-[12.5px] text-muted-foreground">
-                Published programs from the school. To enroll, contact us —
-                your customer account is your learner account, so there&apos;s
-                no second sign-in to create.
+                Published programs from the school. Enroll right here — your
+                customer account is your learner account, so there&apos;s no
+                second sign-in to create. A program whose curriculum is still
+                being prepared says so on its card.
               </p>
             </div>
 
@@ -503,6 +541,35 @@ export default function LearnPage() {
                         {c.description}
                       </p>
                     )}
+                    <div className="mt-auto pt-4">
+                      {c.enrolled ? (
+                        <p className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary">
+                          <CheckCircle2 className="size-4" />
+                          In your courses above
+                        </p>
+                      ) : c.enrollable ? (
+                        <>
+                          <Button
+                            onClick={() => enroll(c)}
+                            disabled={enrollingId === c.id}
+                            className="h-9 rounded-lg px-4 text-[12px] font-bold uppercase tracking-[0.08em]"
+                          >
+                            {enrollingId === c.id ? 'Enrolling…' : 'Enroll now'}
+                          </Button>
+                          {enrollError?.courseId === c.id && (
+                            <p className="mt-2 text-[11.5px] font-medium text-destructive" role="alert">
+                              {enrollError.message}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="inline-flex items-center gap-1.5 text-[12px] leading-relaxed text-muted-foreground">
+                          <Clock className="size-3.5 shrink-0" />
+                          Curriculum in preparation — enrollment opens when
+                          the school publishes it.
+                        </p>
+                      )}
+                    </div>
                   </article>
                 ))}
               </div>
