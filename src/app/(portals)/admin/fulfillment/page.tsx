@@ -4,6 +4,14 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import {
+  useAdvanceFulfillment,
+  usePrintPackingSlip,
+  usePrintShippingLabel,
+  usePrintBatchSlips,
+  usePrintPostageLabels,
+  useResendFulfillmentAlert,
+} from '@/hooks/admin/useActions';
+import {
   Package, Truck, CheckCircle2, Clock, AlertCircle, Printer,
   Mail, ExternalLink, Zap, MapPin, ShoppingBag,
 } from 'lucide-react';
@@ -41,6 +49,68 @@ export default function FulfillmentPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeStage, setActiveStage] = useState<string>('unfulfilled');
+  const [msg, setMsg] = useState('');
+
+  // Quick action hooks — tree §5 fulfillment actions
+  const advanceStage = useAdvanceFulfillment();
+  const printSlip = usePrintPackingSlip();
+  const printLabel = usePrintShippingLabel();
+  const printBatch = usePrintBatchSlips();
+  const printPostage = usePrintPostageLabels();
+  const resendAlert = useResendFulfillmentAlert();
+
+  const doAdvance = (orderId: string) => {
+    const next = prompt('Advance to stage (ready/packed/shipped/delivered):', 'ready');
+    if (!next) return;
+    advanceStage.mutate({ order_id: orderId, stage: next } as any, {
+      onSuccess: () => { setMsg('Stage advanced.'); refresh(); },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doSlip = (orderId: string) => {
+    printSlip.mutate({ order_id: orderId }, {
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doLabel = (orderId: string) => {
+    printLabel.mutate({ order_id: orderId }, {
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doResendAlert = (orderId: string) => {
+    resendAlert.mutate({ order_id: orderId }, {
+      onSuccess: () => setMsg('Alert resent.'),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doBatchSlips = () => {
+    const ids = activeOrders.map(o => o.id);
+    if (!ids.length) return;
+    printBatch.mutate({ order_ids: ids }, {
+      onSuccess: () => setMsg(`Batch slips queued for ${ids.length} orders.`),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doPostage = () => {
+    const ids = activeOrders.map(o => o.id);
+    if (!ids.length) return;
+    printPostage.mutate({ order_ids: ids }, {
+      onSuccess: () => setMsg(`Postage labels queued for ${ids.length} orders.`),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const refresh = () => {
+    fetch('/api/admin/orders')
+      .then((r) => r.ok ? r.json() : { orders: [] })
+      .then((d) => setOrders(d.orders || []))
+      .catch(() => {});
+  };
 
   useEffect(() => {
     fetch('/api/admin/orders')
@@ -70,26 +140,6 @@ export default function FulfillmentPage() {
   const navigate = (s: DawgNavSection) => router.push(`/admin/${s === 'dashboard' ? 'dashboard' : s}`);
   const viewOrder = (id: string) => { window.location.assign(`/admin/order-details?id=${id}`); };
 
-  const sendAlert = async (orderId: string) => {
-    // Branded order status email — server renders the template
-    try {
-      const order = orders.find(o => o.id === orderId);
-      if (!order?.email) return;
-      await fetch('/api/send-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: order.email,
-          template: 'order_alert',
-          orderNumber: orderId.slice(0, 8).toUpperCase(),
-          statusNote: "Your order is being processed. We'll notify you the moment it ships.",
-          firstName: String(order.customerName || '').split(/\s+/)[0] || undefined,
-          customerId: (order as { customerId?: string }).customerId || undefined,
-        }),
-      });
-    } catch {}
-  };
-
   if (loading) return <div className="p-6 text-muted-foreground">Loading fulfillment queue…</div>;
 
   const activeOrders = stageOrders(activeStage);
@@ -98,12 +148,21 @@ export default function FulfillmentPage() {
     <div className="flex flex-col w-full bg-background text-foreground min-h-full">
       {/* Header */}
       <div className="border-b border-border bg-card px-4 sm:px-6 pt-4 pb-0">
-        <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
-          <Package className="size-6" /> Fulfillment Queue
-        </h1>
-        <p className="text-[13px] text-muted-foreground mt-1 mb-3">
-          Track every order from unfulfilled to dispatched. Select a stage to see orders in that queue.
-        </p>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
+              <Package className="size-6" /> Fulfillment Queue
+            </h1>
+            <p className="text-[13px] text-muted-foreground mt-1 mb-3">
+              Track every order from unfulfilled to dispatched. Select a stage to see orders in that queue.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={doBatchSlips} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Batch Slips</button>
+            <button onClick={doPostage} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Postage Labels</button>
+          </div>
+        </div>
+        {msg && <p className="text-[13px] text-muted-foreground mb-2">{msg}</p>}
         {/* Stage tabs */}
         <div className="flex items-center gap-1 overflow-x-auto custom-scrollbar -mb-px">
           {STAGES.map((stage) => {
@@ -197,29 +256,28 @@ export default function FulfillmentPage() {
                           <ExternalLink className="size-3" />
                         </button>
                         <button
-                          onClick={() => sendAlert(order.id)}
+                          onClick={() => doAdvance(order.id)}
+                          className="p-1.5 border border-border rounded hover:bg-muted cursor-pointer"
+                          title="Advance fulfillment stage"
+                        >
+                          <CheckCircle2 className="size-3" />
+                        </button>
+                        <button
+                          onClick={() => doResendAlert(order.id)}
                           className="p-1.5 border border-border rounded hover:bg-muted cursor-pointer"
                           title="Resend alert"
                         >
                           <Mail className="size-3" />
                         </button>
                         <button
-                          onClick={() => {
-                            // Packing slip — generate printable HTML
-                            const w = window.open('', '_blank', 'width=400,height=600');
-                            if (!w) return;
-                            const items = order.items.map(it => `<tr><td>${it.quantity}x</td><td>${it.name}</td></tr>`).join('');
-                            w.document.write(`<html><head><title>Packing Slip</title><style>body{font-family:monospace;font-size:12px;padding:20px}table{width:100%}td,th{padding:4px;border-bottom:1px solid #ccc}</style></head><body><h1>All About Pawz</h1><p>Order: #${order.id.slice(0,8).toUpperCase()}</p><p>Customer: ${order.customerName || order.email}</p><hr><table><tr><th>Qty</th><th>Item</th></tr>${items}</table></body></html>`);
-                            w.document.close();
-                            w.print();
-                          }}
+                          onClick={() => doSlip(order.id)}
                           className="p-1.5 border border-border rounded hover:bg-muted cursor-pointer"
                           title="Packing slip"
                         >
                           <Printer className="size-3" />
                         </button>
                         <button
-                          onClick={() => { window.location.href = `/admin/shipping?orderId=${order.id}`; }}
+                          onClick={() => doLabel(order.id)}
                           className="p-1.5 border border-border rounded hover:bg-muted cursor-pointer"
                           title="Shipping label"
                         >

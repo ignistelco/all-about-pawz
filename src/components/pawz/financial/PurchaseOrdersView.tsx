@@ -15,6 +15,12 @@ import {
   Check
 } from 'lucide-react';
 import { DawgNavSection } from '@/lib/types';
+import {
+  useCreatePurchaseOrder,
+  useReceivePurchaseOrder,
+  useEditVendor,
+  useCommerceAction,
+} from '@/hooks/admin/useActions';
 
 interface PurchaseOrdersViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
@@ -26,6 +32,49 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
   const [scannedQty, setScannedQty] = useState(10);
   const [verifiedCount, setVerifiedCount] = useState(60);
   const totalExpected = 80;
+  const [msg, setMsg] = useState('');
+
+  // Quick action hooks — tree §6 purchasing actions
+  const createPo = useCreatePurchaseOrder();
+  const receivePo = useReceivePurchaseOrder();
+  const editVendor = useEditVendor();
+  const commerce = useCommerceAction();
+
+  const doCreatePo = () => {
+    const vendorId = prompt('Vendor ID:');
+    if (!vendorId) return;
+    const total = Number(prompt('Expected total (USD):', '0') || '0');
+    createPo.mutate({ vendor_id: vendorId, expected_total: total, line_items: [] } as any, {
+      onSuccess: (res: any) => setMsg(`PO created: ${res?.poNumber || res?.data?.poNumber || 'done'}`),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doReceivePo = (poId: string) => {
+    receivePo.mutate({ po_id: poId, received_items: [] }, {
+      onSuccess: () => setMsg(`PO ${poId} received.`),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doViewVendor = () => {
+    const vendorId = prompt('Vendor ID to view:');
+    if (!vendorId) return;
+    commerce.mutate({ action: 'com_view_vendor', payload: { vendor_id: vendorId } }, {
+      onSuccess: (res: any) => {
+        const d = res?.data || res;
+        setMsg(d?.name ? `Vendor: ${d.name}` : 'Vendor loaded.');
+      },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doExportLedger = () => {
+    commerce.mutate({ action: 'com_export_ledger', payload: {} }, {
+      onSuccess: () => setMsg('Ledger export started.'),
+      onError: (e) => setMsg(e.message),
+    });
+  };
 
   const pos = [
     {
@@ -120,21 +169,21 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
 
         <div className="flex flex-wrap items-center gap-2">
           <button 
-            onClick={() => alert('Viewing vendor directory...')}
+            onClick={doViewVendor}
             className="h-9 px-3 border border-border bg-card hover:bg-accent/50 text-foreground font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <Store className="w-3.5 h-3.5" />
             <span>Vendors</span>
           </button>
           <button 
-            onClick={() => alert('Exporting purchase ledger...')}
+            onClick={doExportLedger}
             className="h-9 px-3 border border-border bg-card hover:bg-accent/50 text-foreground font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export Ledger</span>
           </button>
           <button 
-            onClick={() => alert('Opening Create Purchase Order modal...')}
+            onClick={doCreatePo}
             className="h-9 px-4 bg-black hover:bg-muted text-white font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1.5 border border-border cursor-pointer transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -142,6 +191,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
           </button>
         </div>
       </div>
+
+      {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
 
       {/* KPI Tiles */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -293,7 +344,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
                   </td>
                   <td className="py-3 px-3 text-right">
                     <button 
-                      onClick={() => alert(`Receiving stock for ${po.id}`)}
+                      onClick={() => doReceivePo(po.id)}
                       className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 text-[10px] font-semibold uppercase transition-colors cursor-pointer"
                     >
                       Receive

@@ -2,6 +2,14 @@
 /* eslint-disable */
 import { useEffect, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
+import {
+  useCreateOrder,
+  usePrintPackingSlip,
+  usePrintShippingLabel,
+  useResendFulfillmentAlert,
+  useExportOrdersCsv,
+  useCommerceAction,
+} from '@/hooks/admin/useActions';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -20,6 +28,15 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ fulfillment_status: '', tracking_number: '', carrier: '' });
+  const [msg, setMsg] = useState('');
+
+  // Quick action hooks — tree §4 order actions
+  const createOrder = useCreateOrder();
+  const printSlip = usePrintPackingSlip();
+  const printLabel = usePrintShippingLabel();
+  const resendAlert = useResendFulfillmentAlert();
+  const exportCsv = useExportOrdersCsv();
+  const commerce = useCommerceAction();
 
   useEffect(() => { loadOrders(); }, []);
 
@@ -41,6 +58,50 @@ export default function OrdersPage() {
     loadOrders();
   }
 
+  const doCreateOrder = () => {
+    const email = prompt('Customer email:');
+    if (!email) return;
+    createOrder.mutate({ customer_email: email, line_items: [] } as any, {
+      onSuccess: () => { setMsg('Order created.'); loadOrders(); },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doExportCsv = () => {
+    exportCsv.mutate({ action: 'com_export_csv', payload: {} } as any, {
+      onSuccess: () => setMsg('Export started.'),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doSlip = (id: string) => {
+    printSlip.mutate({ order_id: id }, {
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doLabel = (id: string) => {
+    printLabel.mutate({ order_id: id }, {
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doResendAlert = (id: string) => {
+    resendAlert.mutate({ order_id: id }, {
+      onSuccess: () => setMsg('Alert resent.'),
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doBatchSlips = () => {
+    const ids = orders.slice(0, 20).map(o => o.id);
+    if (!ids.length) return;
+    commerce.mutate({ action: 'com_batch_slips', payload: { order_ids: ids } }, {
+      onSuccess: () => setMsg(`Batch slips queued for ${ids.length} orders.`),
+      onError: (e) => setMsg(e.message),
+    });
+  }
+
   if (loading) return <div className="p-6">Loading orders...</div>;
 
   return (
@@ -49,6 +110,14 @@ export default function OrdersPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Orders</h1>
         <p className="text-sm text-muted-foreground mt-1">{orders.length} orders from commerce_orders</p>
       </div>
+
+      {/* Quick actions — tree §4 order actions */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={doCreateOrder} className="rounded bg-black px-3 py-1.5 text-xs font-semibold text-white hover:bg-muted">+ Create Order</button>
+        <button onClick={doBatchSlips} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Batch Slips</button>
+        <button onClick={doExportCsv} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Export CSV</button>
+      </div>
+      {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
 
       <div className="border border-border rounded-lg overflow-hidden">
         <table className="w-full text-sm">
@@ -108,7 +177,12 @@ export default function OrdersPage() {
                       <button onClick={() => setEditingId(null)} className="text-muted-foreground text-xs">Cancel</button>
                     </div>
                   ) : (
-                    <button onClick={() => { setEditingId(o.id); setEditForm({ fulfillment_status: o.fulfillment_status || 'pending', tracking_number: o.tracking_number || '', carrier: o.carrier || '' }); }} className="text-blue-600 hover:underline text-xs">Edit</button>
+                    <div className="flex flex-wrap gap-2">
+                      <button onClick={() => { setEditingId(o.id); setEditForm({ fulfillment_status: o.fulfillment_status || 'pending', tracking_number: o.tracking_number || '', carrier: o.carrier || '' }); }} className="text-blue-600 hover:underline text-xs">Edit</button>
+                      <button onClick={() => doSlip(o.id)} className="text-xs underline" title="Packing slip">Slip</button>
+                      <button onClick={() => doLabel(o.id)} className="text-xs underline" title="Shipping label">Label</button>
+                      <button onClick={() => doResendAlert(o.id)} className="text-xs underline" title="Resend alert">Alert</button>
+                    </div>
                   )}
                 </td>
               </tr>

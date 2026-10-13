@@ -1,8 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Search, Store, Truck, Plus } from 'lucide-react';
+import { Search, Store, Truck, Plus, Barcode, PackagePlus, ArrowRightLeft, AlertTriangle, Download, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import {
+  useRestockInventory,
+  useAddInventory,
+  useExportInventoryCsv,
+  useExportInventoryLedger,
+  useCommerceAction,
+} from '@/hooks/admin/useActions';
 
 type Row = {
   product_id: string; sku: string; name: string; brand: string | null; unit_price: number | string;
@@ -19,6 +26,76 @@ export function InventoryTabs() {
   const [page, setPage] = useState(0);
   const [data, setData] = useState<Data | null>(null);
   const [msg, setMsg] = useState('');
+
+  // Quick action hooks — tree §4 inventory actions
+  const restock = useRestockInventory();
+  const addInventory = useAddInventory();
+  const exportCsv = useExportInventoryCsv();
+  const exportLedger = useExportInventoryLedger();
+  const commerce = useCommerceAction();
+
+  const doRestock = () => {
+    const productId = prompt('Product ID or SKU to restock:');
+    if (!productId) return;
+    const qty = Number(prompt('Quantity to add:', '10') || '0');
+    if (!qty) return;
+    restock.mutate({ product_id: productId, quantity: qty } as any, {
+      onSuccess: () => { setMsg('Restocked.'); load(); },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doBarcodeLookup = () => {
+    const code = prompt('Scan or enter barcode:');
+    if (!code) return;
+    commerce.mutate({ action: 'com_barcode_lookup', payload: { barcode: code } }, {
+      onSuccess: (res: any) => {
+        const d = res?.data || res;
+        setMsg(d?.name ? `Found: ${d.name} (SKU ${d.sku || '—'})` : 'No product found for that barcode.');
+      },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doReceiveShipment = () => {
+    const poId = prompt('Purchase order ID to receive:');
+    if (!poId) return;
+    commerce.mutate({ action: 'com_receive_po', payload: { po_id: poId, received_items: [] } }, {
+      onSuccess: () => { setMsg('Shipment received.'); load(); },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doTransfer = () => {
+    const productId = prompt('Product ID to transfer:');
+    if (!productId) return;
+    const fromWh = prompt('From warehouse ID:');
+    const toWh = prompt('To warehouse ID:');
+    const qty = Number(prompt('Quantity:', '1') || '0');
+    if (!fromWh || !toWh || !qty) return;
+    commerce.mutate({ action: 'com_transfer_stock', payload: { product_id: productId, from_warehouse_id: fromWh, to_warehouse_id: toWh, quantity: qty } }, {
+      onSuccess: () => { setMsg('Transfer recorded.'); load(); },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doLowStockReport = () => {
+    commerce.mutate({ action: 'com_low_stock_report', payload: {} }, {
+      onSuccess: (res: any) => {
+        const rows = res?.data || res?.rows || [];
+        setMsg(Array.isArray(rows) ? `${rows.length} low-stock items found.` : 'Report generated.');
+      },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doExport = (kind: 'csv' | 'ledger') => {
+    const hook = kind === 'csv' ? exportCsv : exportLedger;
+    hook.mutate({} as any, {
+      onSuccess: () => setMsg('Export started — check downloads.'),
+      onError: (e) => setMsg(e.message),
+    });
+  };
 
   const load = useCallback(async () => {
     const r = await fetch(`/api/admin/inventory?tab=${tab}&q=${encodeURIComponent(q)}&page=${page}`);
@@ -63,6 +140,31 @@ export function InventoryTabs() {
           ? 'Products on our shelves. Counts come off as POS and in-store pickups sell.'
           : 'Supplier-shipped products. We hold no stock — the supplier ships when an order is paid.'}
       </p>
+
+      {/* Quick actions — tree §4 inventory */}
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+        <button onClick={doRestock} className="inline-flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">
+          <PackagePlus className="size-3.5" /> Restock
+        </button>
+        <button onClick={doBarcodeLookup} className="inline-flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">
+          <Barcode className="size-3.5" /> Barcode Lookup
+        </button>
+        <button onClick={doReceiveShipment} className="inline-flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">
+          <Truck className="size-3.5" /> Receive Shipment
+        </button>
+        <button onClick={doTransfer} className="inline-flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">
+          <ArrowRightLeft className="size-3.5" /> Transfer
+        </button>
+        <button onClick={doLowStockReport} className="inline-flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">
+          <AlertTriangle className="size-3.5" /> Low Stock Report
+        </button>
+        <button onClick={() => doExport('csv')} className="inline-flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">
+          <Download className="size-3.5" /> Export CSV
+        </button>
+        <button onClick={() => doExport('ledger')} className="inline-flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">
+          <FileText className="size-3.5" /> Export Ledger
+        </button>
+      </div>
       {msg && <p className="px-4 pt-2 text-sm text-destructive">{msg}</p>}
 
       <div className="overflow-x-auto p-4">
