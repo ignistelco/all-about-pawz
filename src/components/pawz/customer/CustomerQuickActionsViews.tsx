@@ -55,27 +55,77 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
   onSuccess,
 }) => {
   const crmId = useResolvedCrmId(customer);
-  const [paymentTarget, setPaymentTarget] = useState<'appointment' | 'invoice' | 'custom'>('appointment');
-  const [selectedInvoice, setSelectedInvoice] = useState('INV-2025-089');
-  const [customAmount, setCustomAmount] = useState('50.00');
+  const [paymentTarget, setPaymentTarget] = useState<'appointment' | 'invoice' | 'custom'>('invoice');
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState('');
+  const [customAmount, setCustomAmount] = useState('');
+  const [appointmentAmount, setAppointmentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<ManualTender>('Cash');
-  const [amountPaid, setAmountPaid] = useState('108.25');
+  const [amountPaid, setAmountPaid] = useState('');
+  const [amountTouched, setAmountTouched] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // Dynamic calculations based on selection
-  let subtotal = 100.0;
-  let taxRate = 0.0825;
+  // The customer's REAL open invoices from the canonical `invoices` table
+  // (via GET /api/admin/invoices, filtered to this customer's CRM id —
+  // invoice rows created from CRM flows carry the crm_customers id in
+  // "customerId"). An invoice is open when it still has a balance due and
+  // is not PAID / VOID / CANCELLED.
+  interface OpenInvoice { id: string; number: string; balanceDue: number; total: number; createdAt: string | null }
+  const [openInvoices, setOpenInvoices] = useState<OpenInvoice[]>([]);
+  const [invoicesLoaded, setInvoicesLoaded] = useState(false);
+  useEffect(() => {
+    if (!crmId) return;
+    let cancelled = false;
+    fetch('/api/admin/invoices', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled || !j) return;
+        const rows: any[] = Array.isArray(j.invoices) ? j.invoices : [];
+        const open = rows
+          .filter((inv) => String(inv.customerId || '') === crmId
+            && Number(inv.balanceDue || 0) > 0.005
+            && !['PAID', 'VOID', 'CANCELLED'].includes(String(inv.status || '').toUpperCase()))
+          .map((inv) => ({
+            id: String(inv.id),
+            number: String(inv.number || inv.id),
+            balanceDue: Number(inv.balanceDue || 0),
+            total: Number(inv.total || 0),
+            createdAt: inv.createdAt || null,
+          }));
+        setOpenInvoices(open);
+        setInvoicesLoaded(true);
+        if (open.length > 0) {
+          setSelectedInvoiceId((prev) => prev || open[0].id);
+        } else {
+          // Honest default: with nothing owed on invoice, the form opens
+          // on Custom Amount instead of a fabricated invoice.
+          setPaymentTarget((prev) => (prev === 'invoice' ? 'custom' : prev));
+        }
+      })
+      .catch(() => { if (!cancelled) setInvoicesLoaded(true); });
+    return () => { cancelled = true; };
+  }, [crmId]);
 
-  if (paymentTarget === 'invoice') {
-    subtotal = 95.0;
-  } else if (paymentTarget === 'custom') {
-    subtotal = parseFloat(customAmount) || 0;
-  }
+  const selectedInvoice = openInvoices.find((i) => i.id === selectedInvoiceId) || null;
+  const totalOutstanding = openInvoices.reduce((s, i) => s + i.balanceDue, 0);
 
-  const tax = Number((subtotal * taxRate).toFixed(2));
-  const total = Number((subtotal + tax).toFixed(2));
+  // Amount owed for the chosen target — always real: the selected
+  // invoice's balance due, or an amount the user enters. No starter
+  // amounts and no invented tax: invoice totals are already final.
+  const amountOwed = paymentTarget === 'invoice'
+    ? (selectedInvoice ? selectedInvoice.balanceDue : 0)
+    : paymentTarget === 'appointment'
+      ? (parseFloat(appointmentAmount) || 0)
+      : (parseFloat(customAmount) || 0);
+
+  // Default the Amount Paid field to the real amount owed whenever the
+  // target/selection changes — until the user types their own amount.
+  useEffect(() => {
+    if (!amountTouched) setAmountPaid(amountOwed > 0 ? amountOwed.toFixed(2) : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [amountOwed, invoicesLoaded]);
+
   const numericPaid = parseFloat(amountPaid) || 0;
-  const balanceDue = Math.max(0, total - numericPaid);
+  const balanceDue = Math.max(0, Math.round((amountOwed - numericPaid) * 100) / 100);
 
   // The customer's real card on file, if the profile carries one. Display
   // only — it is never charged from this form (see MANUAL_TENDERS note).
@@ -118,7 +168,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
           action: 'fin_take_payment',
           customer_id: crmId,
           amount: numericPaid,
-          reference: `Manual tender: ${paymentMethod}${paymentTarget === 'invoice' ? ` — ${selectedInvoice}` : ''}`,
+          reference: `Manual tender: ${paymentMethod}${paymentTarget === 'invoice' && selectedInvoice ? ` — ${selectedInvoice.number}` : ''}`,
         }),
       });
       const j = await res.json().catch(() => ({}));
@@ -195,36 +245,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                 Payment For
               </label>
               <div className="space-y-2.5">
-                {/* Option 1: Appointment */}
-                <label
-                  className={`relative flex items-start p-3.5 rounded-lg border transition-colors cursor-pointer ${
-                    paymentTarget === 'appointment'
-                      ? 'border-primary/20 bg-primary/5/20'
-                      : 'border-border hover:border-border hover:bg-muted/40/30'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="payment_target"
-                    value="appointment"
-                    checked={paymentTarget === 'appointment'}
-                    onChange={() => {
-                      setPaymentTarget('appointment');
-                      setAmountPaid('108.25');
-                    }}
-                    className="mt-1 h-4 w-4 text-primary border-border focus:ring-primary"
-                  />
-                  <div className="ml-3 flex-1 flex justify-between items-start">
-                    <div>
-                      <div className="text-sm font-semibold text-foreground">Appointment</div>
-                      <div className="text-[13px] text-muted-foreground mt-0.5">Buddy • Full Groom</div>
-                      <div className="text-[13px] text-muted-foreground/70 mt-0.5">May 16, 2025 at 10:30 AM</div>
-                    </div>
-                    <span className="text-sm font-semibold text-foreground">$85.00</span>
-                  </div>
-                </label>
-
-                {/* Option 2: Invoice */}
+                {/* Option 1: Invoice — the customer's real open invoices */}
                 <label
                   className={`relative flex items-start p-3.5 rounded-lg border transition-colors cursor-pointer ${
                     paymentTarget === 'invoice'
@@ -237,24 +258,83 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                     name="payment_target"
                     value="invoice"
                     checked={paymentTarget === 'invoice'}
-                    onChange={() => {
-                      setPaymentTarget('invoice');
-                      setAmountPaid('102.84');
-                    }}
+                    onChange={() => { setPaymentTarget('invoice'); setAmountTouched(false); }}
                     className="mt-1 h-4 w-4 text-primary border-border focus:ring-primary"
                   />
                   <div className="ml-3 flex-1">
-                    <div className="text-sm font-medium text-foreground">Invoice</div>
-                    <div className="text-[13px] text-muted-foreground/70 mt-0.5">Select an invoice</div>
-                    {paymentTarget === 'invoice' && (
-                      <select
-                        value={selectedInvoice}
-                        onChange={(e) => setSelectedInvoice(e.target.value)}
-                        className="mt-2 text-[13px] w-full rounded-md border-border py-1.5 px-2 bg-card"
-                      >
-                        <option value="INV-2025-089">INV-2025-089 (May 2, 2025) - $95.00</option>
-                        <option value="INV-2025-064">INV-2025-064 (Apr 12, 2025) - $70.00</option>
-                      </select>
+                    <div className="flex justify-between items-start">
+                      <div className="text-sm font-semibold text-foreground">Invoice</div>
+                      {invoicesLoaded && openInvoices.length > 0 && (
+                        <span className="text-sm font-semibold text-foreground">${totalOutstanding.toFixed(2)} owed</span>
+                      )}
+                    </div>
+                    {!invoicesLoaded && (
+                      <div className="text-[13px] text-muted-foreground/70 mt-0.5">Loading open invoices…</div>
+                    )}
+                    {invoicesLoaded && openInvoices.length === 0 && (
+                      <div className="text-[13px] text-muted-foreground/70 mt-0.5">
+                        This customer has no open invoices — nothing is owed on invoice.
+                      </div>
+                    )}
+                    {invoicesLoaded && openInvoices.length > 0 && (
+                      <>
+                        <div className="text-[13px] text-muted-foreground mt-0.5">
+                          {openInvoices.length} open invoice{openInvoices.length === 1 ? '' : 's'} — select one to pay
+                        </div>
+                        {paymentTarget === 'invoice' && (
+                          <select
+                            value={selectedInvoiceId}
+                            onChange={(e) => { setSelectedInvoiceId(e.target.value); setAmountTouched(false); }}
+                            className="mt-2 text-[13px] w-full rounded-md border-border py-1.5 px-2 bg-card"
+                          >
+                            {openInvoices.map((inv) => (
+                              <option key={inv.id} value={inv.id}>
+                                {inv.number}
+                                {inv.createdAt ? ` (${new Date(inv.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })})` : ''}
+                                {` - $${inv.balanceDue.toFixed(2)} due`}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </label>
+
+                {/* Option 2: Appointment — amount owed is entered here;
+                    appointment balances are not itemized on this form. */}
+                <label
+                  className={`relative flex items-start p-3.5 rounded-lg border transition-colors cursor-pointer ${
+                    paymentTarget === 'appointment'
+                      ? 'border-primary/20 bg-primary/5/20'
+                      : 'border-border hover:border-border hover:bg-muted/40/30'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="payment_target"
+                    value="appointment"
+                    checked={paymentTarget === 'appointment'}
+                    onChange={() => { setPaymentTarget('appointment'); setAmountTouched(false); }}
+                    className="mt-1 h-4 w-4 text-primary border-border focus:ring-primary"
+                  />
+                  <div className="ml-3 flex-1">
+                    <div className="text-sm font-medium text-foreground">Appointment</div>
+                    <div className="text-[13px] text-muted-foreground/70 mt-0.5">
+                      Record a payment toward an appointment — enter the amount owed.
+                    </div>
+                    {paymentTarget === 'appointment' && (
+                      <div className="mt-2 flex items-center max-w-xs">
+                        <span className="text-[13px] text-muted-foreground mr-2">$</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={appointmentAmount}
+                          onChange={(e) => setAppointmentAmount(e.target.value)}
+                          className="w-full text-[13px] rounded-md border-border py-1.5 px-2 text-foreground"
+                          placeholder="0.00"
+                        />
+                      </div>
                     )}
                   </div>
                 </label>
@@ -272,10 +352,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                     name="payment_target"
                     value="custom"
                     checked={paymentTarget === 'custom'}
-                    onChange={() => {
-                      setPaymentTarget('custom');
-                      setAmountPaid('54.13');
-                    }}
+                    onChange={() => { setPaymentTarget('custom'); setAmountTouched(false); }}
                     className="mt-1 h-4 w-4 text-primary border-border focus:ring-primary"
                   />
                   <div className="ml-3 flex-1">
@@ -288,12 +365,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                           type="number"
                           step="0.01"
                           value={customAmount}
-                          onChange={(e) => {
-                            setCustomAmount(e.target.value);
-                            const amt = parseFloat(e.target.value) || 0;
-                            const t = amt * 1.0825;
-                            setAmountPaid(t.toFixed(2));
-                          }}
+                          onChange={(e) => setCustomAmount(e.target.value)}
                           className="w-full text-[13px] rounded-md border-border py-1.5 px-2 text-foreground"
                           placeholder="0.00"
                         />
@@ -365,39 +437,36 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
               Order Summary
             </h3>
 
-            {/* Line Items */}
+            {/* What is owed — real figures only: an invoice's balance due
+                is already its final total; entered amounts are taken as
+                the amount owed. No tax is invented on top. */}
             <div className="space-y-2.5 text-[13px] pb-4 border-b border-border">
               <div className="flex justify-between text-muted-foreground">
-                <span>{paymentTarget === 'appointment' ? 'Full Groom' : paymentTarget === 'invoice' ? 'Grooming Services (Invoice)' : 'Custom Service'}</span>
-                <span className="font-medium text-foreground">${paymentTarget === 'appointment' ? '85.00' : subtotal.toFixed(2)}</span>
+                <span>
+                  {paymentTarget === 'invoice'
+                    ? (selectedInvoice ? `Invoice ${selectedInvoice.number}` : 'Invoice')
+                    : paymentTarget === 'appointment' ? 'Appointment payment' : 'Custom amount'}
+                </span>
+                <span className="font-medium text-foreground">${amountOwed.toFixed(2)}</span>
               </div>
-              {paymentTarget === 'appointment' && (
-                <div>
-                  <div className="text-muted-foreground/70 text-[11px]">Add-ons</div>
-                  <div className="flex justify-between text-muted-foreground pl-2 mt-0.5">
-                    <span>Blueberry Facial</span>
-                    <span className="font-medium text-foreground">$15.00</span>
-                  </div>
+              {paymentTarget === 'invoice' && selectedInvoice && (
+                <div className="flex justify-between text-muted-foreground/70 text-[11px]">
+                  <span>Invoice total</span>
+                  <span>${selectedInvoice.total.toFixed(2)}</span>
+                </div>
+              )}
+              {paymentTarget === 'invoice' && openInvoices.length > 1 && (
+                <div className="flex justify-between text-muted-foreground/70 text-[11px]">
+                  <span>Total outstanding (all open invoices)</span>
+                  <span>${totalOutstanding.toFixed(2)}</span>
                 </div>
               )}
             </div>
 
-            {/* Subtotal & Tax Calculation */}
-            <div className="space-y-2 text-[13px] py-3 border-b border-border">
-              <div className="flex justify-between text-muted-foreground">
-                <span>Subtotal</span>
-                <span className="font-medium text-foreground">${subtotal.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between text-muted-foreground">
-                <span>Tax (8.25%)</span>
-                <span className="font-medium text-foreground">${tax.toFixed(2)}</span>
-              </div>
-            </div>
-
-            {/* Total */}
+            {/* Total owed */}
             <div className="flex justify-between items-center py-4 border-b border-border">
-              <span className="text-sm font-semibold text-foreground">Total</span>
-              <span className="text-base font-semibold text-foreground">${total.toFixed(2)}</span>
+              <span className="text-sm font-semibold text-foreground">Amount Owed</span>
+              <span className="text-base font-semibold text-foreground">${amountOwed.toFixed(2)}</span>
             </div>
 
             {/* Amount Paid Input Field */}
@@ -413,7 +482,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                   type="text"
                   id="amount-paid"
                   value={amountPaid}
-                  onChange={(e) => setAmountPaid(e.target.value)}
+                  onChange={(e) => { setAmountPaid(e.target.value); setAmountTouched(true); }}
                   className="block w-full rounded-md border-border pl-7 pr-3 py-1.5 text-[13px] text-right font-medium text-foreground focus:border-primary focus:ring-primary"
                 />
               </div>
