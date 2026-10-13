@@ -16,9 +16,10 @@
 
 import { useState, useRef, useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { Sparkle, X } from "@phosphor-icons/react";
+import { Sparkle } from "@phosphor-icons/react";
 import { useCart } from "@/lib/wizard/cart-store";
 import { usePetProfile } from "@/lib/pet-store";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
 const RED = "#E53935";
 const STORE_KEY = "pawzsly:v1";
@@ -158,6 +159,37 @@ export default function PawzslyChat() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  // Proactive recommendations: when the drawer opens on a fresh conversation,
+  // show product picks immediately instead of waiting for the first question.
+  // Restored conversations (messages > 1) are left alone.
+  const recsFetched = useRef(false);
+  useEffect(() => {
+    if (!open || !hydrated || recsFetched.current) return;
+    if (messages.length > 1) {
+      recsFetched.current = true;
+      return;
+    }
+    recsFetched.current = true;
+    fetch("/api/pawzly/recommendations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ activePet }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.products?.length) {
+          const rec: Message = {
+            role: "pawzly",
+            content: data.greeting || "Here are some picks to get you started:",
+            products: data.products,
+          };
+          setMessages((m) => [...m, rec]);
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, hydrated]);
+
   const sendText = async (text: string) => {
     const msg = text.trim();
     if (!msg || loading) return;
@@ -218,27 +250,23 @@ export default function PawzslyChat() {
         </button>
       )}
 
-      {/* Open: drawer slides in from right edge, full height */}
-      {open && (
-        <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-[400px] bg-white shadow-2xl flex flex-col border-l border-neutral-200 overflow-hidden transform transition-transform duration-300 ease-out">
+      {/* Open: true drawer — slides out on the canvas like the hamburger
+          menu (Sheet), not a full-length modal. */}
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent
+          side="right"
+          className="w-full gap-0 border-l border-neutral-200 bg-white p-0 sm:max-w-[400px]"
+        >
           {/* Header */}
-          <div className="flex items-start justify-between gap-3 border-b border-neutral-200 p-5">
+          <div className="flex items-start justify-between gap-3 border-b border-neutral-200 p-5 pr-12">
             <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-[13px] font-bold" style={{ color: RED }}>
+              <SheetTitle className="flex items-center gap-1.5 text-[13px] font-bold" style={{ color: RED }}>
                 <Sparkle size={15} weight="fill" aria-hidden /> Pawzsly AI
-              </p>
+              </SheetTitle>
               <p className="mt-1 text-[12.5px] text-neutral-500">
                 Pet care help, powered by AI
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-label="Close Pawzsly panel"
-              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-neutral-100"
-            >
-              <X size={18} />
-            </button>
           </div>
 
           {/* Messages */}
@@ -340,8 +368,8 @@ export default function PawzslyChat() {
               Pawzsly helps with care questions — not a vet. Urgent issue? Call your vet.
             </p>
           </div>
-        </div>
-      )}
+        </SheetContent>
+      </Sheet>
     </>
   );
 }

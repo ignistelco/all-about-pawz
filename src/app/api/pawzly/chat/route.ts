@@ -62,22 +62,41 @@ async function gateway(messages: { role: string; content: string }[], maxTokens 
 async function petContext(user: { email?: string; authUserId?: string }): Promise<string> {
   try {
     const email = String(user.email || "").toLowerCase()
+    const seen = new Map<string, string>()
+    const addPet = (name: string, bits: (string | null)[]) => {
+      const key = String(name || "").trim().toLowerCase()
+      if (!key || seen.has(key)) return
+      seen.set(key, `${String(name).trim()} (${bits.filter(Boolean).join(", ") || "dog"})`)
+    }
+    // 1) Registered pets (dogs table, via customer record)
     const customers = (await repo.list("customers").catch(() => [])) as any[]
     const customer = customers.find((c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId)
-    if (!customer) return ""
-    const dogs = (await repo.list("dogs").catch(() => [])) as any[]
-    const mine = dogs.filter((d) => d.customerId === customer.id).slice(0, 4)
-    if (!mine.length) return ""
-    return mine
-      .map((d) => {
-        const bits = [d.breedName || d.breed, d.weightLbs ? `${d.weightLbs} lb` : null, d.birthDate ? `born ${String(d.birthDate).slice(0, 10)}` : null]
-        return `${d.name} (${bits.filter(Boolean).join(", ") || "dog"})`
-      })
-      .join("; ")
+    if (customer) {
+      const dogs = (await repo.list("dogs").catch(() => [])) as any[]
+      for (const d of dogs.filter((d) => d.customerId === customer.id).slice(0, 4)) {
+        addPet(d.name, [d.breedName || d.breed, d.weightLbs ? `${d.weightLbs} lb` : null, d.birthDate ? `born ${String(d.birthDate).slice(0, 10)}` : null])
+      }
+    }
+    // 2) Pets from grooming bookings (pet name/breed live on the booking row —
+    //    a customer can book with a pet that's never registered in dogs)
+    if (email) {
+      const bookings = (await repo.list("bookings").catch(() => [])) as any[]
+      for (const b of bookings) {
+        if (String(b.email || "").toLowerCase() !== email) continue
+        if (!b.dogName) continue
+        addPet(b.dogName, [b.breed, b.weightLbs ? `${b.weightLbs} lb` : null, b.size ? `size ${b.size}` : null])
+        if (seen.size >= 4) break
+      }
+    }
+    return [...seen.values()].join("; ")
   } catch {
     return ""
   }
 }
+
+// Shared with the recommendations route — pets the signed-in user owns,
+// from registrations AND bookings.
+export { petContext }
 
 async function productQuery(message: string, reply: string, pets: string) {
   const out = await gateway(
