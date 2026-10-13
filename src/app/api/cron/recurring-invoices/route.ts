@@ -36,10 +36,10 @@ const FREQUENCY_INTERVALS: Record<string, string> = {
 export async function GET(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
   if (cronSecret) {
-    const Bearer <redacted> (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    const bearerToken = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     const headerSecret = req.headers.get("x-cron-secret") || "";
     const querySecret = new URL(req.url).searchParams.get("secret") || "";
-    const authorized = Bearer <redacted> cronSecret || headerSecret === cronSecret || querySecret === cronSecret;
+    const authorized = bearerToken === cronSecret || headerSecret === cronSecret || querySecret === cronSecret;
     if (!authorized) {
       const adminGate = await requireAdminApi();
       if (adminGate) return adminGate;
