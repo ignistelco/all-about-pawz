@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { escapeHtmlClient, openPrintDocument } from '@/lib/printing/client';
 import { 
   FileText, 
   DollarSign, 
@@ -37,6 +38,51 @@ export const InvoicesAgingLedgerScreen: React.FC<ScreenProps> = ({
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3500);
+  };
+
+  // PRINT DELINQUENT ROLLUP — computed from LIVE invoices
+  // (GET /api/admin/invoices): every open balance past its due date,
+  // bucketed by days past due, printed as a letter document on this
+  // device's printer. (The on-screen matrix below is seeded display
+  // data; the printed rollup never is.)
+  const printDelinquentRollup = async () => {
+    try {
+      const res = await fetch('/api/admin/invoices');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const d = await res.json();
+      const open = (Array.isArray(d.invoices) ? d.invoices : []).filter((i: any) => Number(i.balanceDue) > 0);
+      const now = Date.now();
+      const rows = open.map((i: any) => {
+        const basis = i.dueDate || i.createdAt;
+        const days = basis ? Math.floor((now - new Date(basis).getTime()) / 86400000) : 0;
+        return { number: i.number || i.id, customer: i.customerName || i.customerEmail || '—', due: basis ? new Date(basis).toLocaleDateString() : '—', days, balance: Number(i.balanceDue) || 0 };
+      }).filter((r: any) => r.days > 0).sort((a: any, b: any) => b.days - a.days);
+      if (rows.length === 0) { showToast('NO DELINQUENT INVOICES — NOTHING TO PRINT'); return; }
+      const money = (n: number) => `$${n.toFixed(2)}`;
+      const buckets: { label: string; test: (d: number) => boolean }[] = [
+        { label: '1–30 days past due', test: (x) => x <= 30 },
+        { label: '31–60 days past due', test: (x) => x >= 31 && x <= 60 },
+        { label: '61–90 days past due', test: (x) => x >= 61 && x <= 90 },
+        { label: 'Over 90 days past due', test: (x) => x > 90 },
+      ];
+      const summary = buckets.map((b) => {
+        const inBucket = rows.filter((r: any) => b.test(r.days));
+        return { label: b.label, count: inBucket.length, total: inBucket.reduce((s: number, r: any) => s + r.balance, 0) };
+      });
+      const total = rows.reduce((s: number, r: any) => s + r.balance, 0);
+      const body = `
+        <h1>Delinquent Invoice Rollup</h1>
+        <p class="muted">Open invoices past due as of ${new Date().toLocaleString()} · ${rows.length} invoice(s) · ${money(total)} delinquent</p>
+        <h2>By age</h2>
+        <table><thead><tr><th>Bucket</th><th class="r">Invoices</th><th class="r">Balance</th></tr></thead>
+        <tbody>${summary.map((s) => `<tr><td>${s.label}</td><td class="r">${s.count}</td><td class="r">${money(s.total)}</td></tr>`).join('')}</tbody></table>
+        <h2>Delinquent invoices</h2>
+        <table><thead><tr><th>Invoice</th><th>Customer</th><th>Due</th><th class="r">Days past due</th><th class="r">Balance due</th></tr></thead>
+        <tbody>${rows.map((r: any) => `<tr><td>${escapeHtmlClient(String(r.number))}</td><td>${escapeHtmlClient(String(r.customer))}</td><td>${r.due}</td><td class="r">${r.days}</td><td class="r">${money(r.balance)}</td></tr>`).join('')}</tbody></table>`;
+      await openPrintDocument({ title: 'Delinquent Invoice Rollup', docType: 'document', bodyHtml: body });
+    } catch {
+      showToast('DELINQUENT ROLLUP FAILED TO LOAD — NOTHING PRINTED');
+    }
   };
 
   const agingBuckets = {
@@ -118,7 +164,7 @@ export const InvoicesAgingLedgerScreen: React.FC<ScreenProps> = ({
             EXPORT EXCEL AGING MATRIX
           </button>
           <button 
-            onClick={() => showToast('PREPARING PRINT BULK AGING...')}
+            onClick={printDelinquentRollup}
             className="h-8 px-3 bg-primary text-primary-foreground border border-border tabular-nums text-[10px] uppercase hover:bg-muted transition-none flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />

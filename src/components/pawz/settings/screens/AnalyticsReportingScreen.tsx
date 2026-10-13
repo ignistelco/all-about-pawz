@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { escapeHtmlClient, openPrintDocument } from '@/lib/printing/client';
 import { 
   BarChart3, 
   TrendingUp, 
@@ -631,9 +632,9 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
   const bookingsCreated = evCount('booking_created');
   const staffTodayTotal = staff ? staff.reduce((n, s) => n + (s.todayAppointments || 0), 0) : null;
 
-  const exportCsv = () => {
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows: string[][] = [
+  // The rollup rows are assembled once and shared by the CSV export
+  // and the printed executive rollup, so both always agree.
+  const rollupRows = (): string[][] => [
       ['Section', 'Metric', 'Value'],
       ['Revenue', 'Total revenue (MTD)', rev ? money(rev.mtdRevenue) ?? '' : 'No data yet'],
       ['Revenue', 'Payments settled (MTD)', rev ? String(rev.mtdPayments) : 'No data yet'],
@@ -646,6 +647,10 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
       ['Staff', 'Name', 'Role', 'Appointments today', 'Commission rate', 'Commission accrued (pending)'],
       ...(staff ?? []).map((s) => ['Staff', s.name, s.role, String(s.todayAppointments || 0), s.commissionRate != null ? `${s.commissionRate}%` : '', money(s.commissionAccrued) ?? '']),
     ];
+
+  const exportCsv = () => {
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = rollupRows();
     const blob = new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -654,6 +659,25 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
     a.click();
     URL.revokeObjectURL(url);
     showToast(`EXPORTED AUDIT LEDGER CSV — ${rows.length - 1} ROWS`);
+  };
+
+  // PRINT EXECUTIVE ROLLUP — the same rows as the CSV export, rendered
+  // as a letter document and printed on THIS device's printer via the
+  // print dialog (replaces a bare window.print() of the settings
+  // screen itself).
+  const printRollup = async () => {
+    const rows = rollupRows().slice(1); // drop the header row
+    const metrics = rows.filter((r) => r[0] !== 'Staff'); // staff renders as its own table below
+    const staffRows = (staff ?? []).map((s) => [s.name, s.role, String(s.todayAppointments || 0), s.commissionRate != null ? `${s.commissionRate}%` : '—', money(s.commissionAccrued) ?? '—']);
+    const body = `
+      <h1>Executive Rollup</h1>
+      <p class="muted">MTD: ${monthLabel} · Window: last ${range} days · Generated ${new Date().toLocaleString()}</p>
+      <table><thead><tr><th>Section</th><th>Metric</th><th>Value</th></tr></thead>
+      <tbody>${metrics.map((r) => `<tr><td>${escapeHtmlClient(r[0])}</td><td>${escapeHtmlClient(r[1])}</td><td>${escapeHtmlClient(r[2])}</td></tr>`).join('')}</tbody></table>
+      ${staffRows.length > 0 ? `<h2>Staff — appointments today</h2>
+      <table><thead><tr><th>Name</th><th>Role</th><th class="r">Appointments today</th><th class="r">Commission rate</th><th class="r">Commission accrued (pending)</th></tr></thead>
+      <tbody>${staffRows.map((r) => `<tr><td>${escapeHtmlClient(r[0])}</td><td>${escapeHtmlClient(r[1])}</td><td class="r">${r[2]}</td><td class="r">${r[3]}</td><td class="r">${escapeHtmlClient(r[4])}</td></tr>`).join('')}</tbody></table>` : ''}`;
+    await openPrintDocument({ title: 'Executive Rollup', docType: 'document', bodyHtml: body });
   };
 
   const monthLabel = new Date()
@@ -720,7 +744,7 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
             <span className="tabular-nums text-[9px]">▼</span>
           </button>
           <button 
-            onClick={() => window.print()}
+            onClick={printRollup}
             className="h-8 px-3 bg-primary text-primary-foreground border border-border tabular-nums text-[10px] uppercase hover:bg-muted transition-none flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
