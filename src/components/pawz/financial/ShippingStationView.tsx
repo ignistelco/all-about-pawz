@@ -5,6 +5,7 @@ import { Printer, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { DawgNavSection } from '@/lib/types';
 import { useShippingRates } from '@/hooks/admin/useActions';
 import ShippingLabelModal from '@/components/pawz/ShippingLabelModal';
+import { parseShipTo } from '@/lib/orders/lifecycle';
 
 interface ShippingStationViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
@@ -84,13 +85,26 @@ export const ShippingStationView: React.FC<ShippingStationViewProps> = ({ onNavi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedOrderId, weight]);
 
+  // Ship-to summary — parsed with the SAME helper the label purchase uses,
+  // so the plain "street · City, ST ZIP" strings most orders carry display
+  // in full (the old JSON-only parse silently blanked them). This panel is
+  // order data beside the buy action — the printable label itself is the
+  // carrier-issued file from the purchase flow, never drawn here.
   const shipTo = (() => {
+    const parsed = parseShipTo(selectedOrder?.shipping_address ?? null, selectedOrder?.customer_name || 'Customer');
+    if (parsed) {
+      return { name: parsed.name, street: parsed.street1, city: parsed.city, state: parsed.state, zip: parsed.zip };
+    }
+    // Display-only fallback: a stored JSON address without a ZIP can't buy
+    // a label (parseShipTo refuses it), but its city/state can still be
+    // shown here as data — the ZIP stays blank and the panel says so.
     try {
       const a = JSON.parse(selectedOrder?.shipping_address || '{}');
-      return { name: a.name || selectedOrder?.customer_name || '—', street: a.street1 || a.address1 || '', city: a.city || '', state: a.state || '', zip: a.zip || a.postal_code || '' };
-    } catch {
-      return { name: selectedOrder?.customer_name || '—', street: '', city: '', state: '', zip: '' };
-    }
+      if (a && typeof a === 'object') {
+        return { name: a.name || selectedOrder?.customer_name || '—', street: a.street1 || a.address1 || '', city: a.city || '', state: a.state || '', zip: '' };
+      }
+    } catch { /* not JSON — fall through to blanks */ }
+    return { name: selectedOrder?.customer_name || '—', street: '', city: '', state: '', zip: '' };
   })();
 
   const currentRate = rates[selectedRate] || null;

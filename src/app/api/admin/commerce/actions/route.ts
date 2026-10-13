@@ -1188,16 +1188,28 @@ export async function POST(req: NextRequest) {
         }
         const o = coRows[0];
         if (o.tracking_number) {
-          // Already has a real label — return it for printing.
+          // Already has a real label — return it for printing. The printable
+          // artifact is the carrier-issued label file stored at purchase
+          // time (label_uri); include it so callers print the PROVIDER's
+          // label, never a re-drawn one. Null when no file was stored.
           let shippingAddress: Record<string, unknown> | null = null;
           try {
             if (o.shipping_address) shippingAddress = JSON.parse(o.shipping_address);
           } catch { shippingAddress = { raw: o.shipping_address }; }
+          const labelRows = await pgQuery<{ label_uri: string | null }>(
+            `SELECT label_uri
+               FROM public.commerce_shipping_labels
+              WHERE tenant_id = $1 AND tracking_number = $2
+              ORDER BY created_at DESC
+              LIMIT 1`,
+            [tenant, o.tracking_number],
+          );
           await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { carrier: o.carrier, trackingNumber: o.tracking_number }, actorUserId: actorId, ipAddress: ip });
           return NextResponse.json({
             ok: true,
             postageLabel: {
               orderId: o.id, carrier: o.carrier, trackingNumber: o.tracking_number,
+              labelUrl: labelRows[0]?.label_uri || null,
               fulfillmentMethod: o.fulfillment_method, fulfillmentStatus: o.fulfillment_status,
               customerEmail: o.customer_email, total: Number(o.total_amount),
               shippingAddress,

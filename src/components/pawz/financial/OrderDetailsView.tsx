@@ -615,6 +615,31 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
                 {labelResult.labelUrl && <a href={labelResult.labelUrl} target="_blank" rel="noopener noreferrer" className="underline font-semibold">Open label PDF</a>}
               </div>
             )}
+            {/* Purchased labels on record — the carrier-issued label file is
+                the ONLY printable label; we never draw our own. Labels whose
+                provider file was never stored show the tracking as data with
+                an honest note instead of a fabricated label. */}
+            {(() => {
+              const stored = (order.labels || []).filter((l: any) => !labelResult || l.tracking_number !== labelResult.trackingNumber);
+              if (stored.length === 0) return null;
+              return (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-semibold uppercase text-muted-foreground">Labels on record</p>
+                  {stored.map((l: any) => (
+                    <div key={l.id} className="border border-border bg-muted/30 p-2 text-[12px] space-y-1">
+                      <p>Carrier: <span className="font-semibold">{l.carrier || '—'}</span></p>
+                      <p>Tracking: <span className="font-mono">{l.tracking_number}</span></p>
+                      {l.postage_amount != null && <p>Cost: ${Number(l.postage_amount).toFixed(2)}</p>}
+                      {l.label_uri ? (
+                        <a href={l.label_uri} target="_blank" rel="noopener noreferrer" className="underline font-semibold">Open / print carrier label</a>
+                      ) : (
+                        <p className="text-muted-foreground">No label file on record for this tracking number — the carrier-issued label isn&rsquo;t stored, so there is nothing to print here.</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
             <button
               onClick={buyLabel}
               disabled={busy !== null}

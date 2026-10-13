@@ -44,7 +44,16 @@ export default function LabelsPage() {
             <tbody>
               {data.labels.map((l: any, i: number) => (
                 <tr key={field(l, "id") + i} className="border-b last:border-0 hover:bg-muted/30">
-                  <td className="px-4 py-3 font-medium">#{field(l, "id").slice(0, 8)}</td>
+                  <td className="px-4 py-3 font-medium">
+                    <div>#{field(l, "id").slice(0, 8)}</div>
+                    {l.label_url ? (
+                      <a href={l.label_url} target="_blank" rel="noopener noreferrer" className="text-xs font-normal underline">
+                        View / print carrier label
+                      </a>
+                    ) : (
+                      <div className="text-xs font-normal text-muted-foreground">No label file stored</div>
+                    )}
+                  </td>
                   <td className="px-4 py-3">#{field(l, "order_id", "orderId").slice(0, 8)}</td>
                   <td className="px-4 py-3">{field(l, "carrier", "carrier_name")}</td>
                   <td className="px-4 py-3 font-mono text-xs">{field(l, "tracking_number", "trackingNumber")}</td>
