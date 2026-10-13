@@ -31,7 +31,7 @@ export function EmployeeDoorPage({
   return (
     <AuthShell
       badge="Salon Team"
-      title="Groomer Portal"
+      title="Employee Portal"
       subtitle="Station access — assigned appointments, shifts & style records."
     >
       {initialError ? null : <GoogleButton portal="groomer" />}
