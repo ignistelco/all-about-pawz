@@ -21,6 +21,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireAdminApi } from "@/lib/admin/gate";
+import { MODULE_CODES } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
 import { getEmailProviderSettings } from "@/lib/email/provider-settings";
@@ -288,21 +289,54 @@ export async function POST(req: NextRequest) {
         // performed separately by the Supabase admin API (we can't do it
         // here without a separate auth-admin endpoint). We log the request
         // so the operator knows the staff profile exists.
-        const firstName = String(payload.first_name || "");
-        const lastName = String(payload.last_name || "");
-        const email = String(payload.email || "");
+        const firstName = String(payload.first_name || "").trim();
+        const lastName = String(payload.last_name || "").trim();
+        if (!firstName || !lastName) {
+          return NextResponse.json({ ok: false, error: "First and last name are required" }, { status: 400 });
+        }
+        const email = String(payload.email || "").trim();
         const role = String(payload.role || "staff");
         const isGroomer = Boolean(payload.is_groomer ?? false);
         const phone = payload.phone ? String(payload.phone) : null;
         const displayName = String(payload.display_name || `${firstName} ${lastName}`.trim());
         const hireDate = payload.hire_date ? String(payload.hire_date) : null;
+        const tenant = resolveTenantId(req);
+        // SA-125 negative/edge cases: crm_staff has no unique constraint on
+        // email, so duplicates must be caught here — an active profile with
+        // the same email is a duplicate (409); an INACTIVE one is a rehire,
+        // which reactivates that record instead of minting a second row.
+        if (email) {
+          const existing = await pgQuery<{ id: string; is_active: boolean; display_name: string }>(
+            `SELECT id, is_active, display_name FROM public.crm_staff
+              WHERE tenant_id = $1 AND lower(email) = lower($2)
+              ORDER BY is_active DESC, created_at ASC
+              LIMIT 1`,
+            [tenant, email],
+          );
+          if (existing[0]) {
+            if (existing[0].is_active) {
+              return NextResponse.json({ ok: false, error: `${existing[0].display_name} (${email}) is already on the team` }, { status: 409 });
+            }
+            await pgExec(
+              `UPDATE public.crm_staff
+                  SET is_active = true, termination_date = NULL,
+                      first_name = $2, last_name = $3, display_name = $4,
+                      role = $5, is_groomer = $6, phone = COALESCE($7, phone),
+                      updated_at = now()
+                WHERE id = $1::uuid AND tenant_id = $8`,
+              [existing[0].id, firstName, lastName, displayName, role, isGroomer, phone, tenant],
+            );
+            await auditAction({ action: "add_member_rehire", domain: "crm", tableName: "crm_staff", recordId: existing[0].id, afterData: { firstName, lastName, email, role, isGroomer, rehired: true }, actorUserId: actorId, ipAddress: ip });
+            return NextResponse.json({ ok: true, staffId: existing[0].id, email, role, rehired: true, message: `${displayName} was previously on the team — their existing profile has been reactivated` });
+          }
+        }
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.crm_staff
              (id, tenant_id, display_name, first_name, last_name, email, phone, role,
               is_groomer, is_active, hire_date, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, true, $9, now(), now())
            RETURNING id`,
-          [resolveTenantId(req), displayName, firstName, lastName, email, phone, role, isGroomer, hireDate],
+          [tenant, displayName, firstName, lastName, email || null, phone, role, isGroomer, hireDate],
         );
         const staffId = rows[0]?.id ?? null;
         if (!staffId) {
@@ -325,14 +359,52 @@ export async function POST(req: NextRequest) {
         const endsAt = anchorTime(String(payload.ends_at || payload.end_time || ""));
         const breakMinutes = payload.break_minutes !== undefined ? Number(payload.break_minutes) : 0;
         const role = payload.role ? String(payload.role) : null;
-        const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.crm_staff_shifts
-             (id, tenant_id, staff_id, location_id, shift_date, starts_at, ends_at,
-              break_minutes, role, status, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, 'scheduled', now(), now())
-           RETURNING id`,
-          [resolveTenantId(req), staffId, locationId, shiftDate, startsAt, endsAt, breakMinutes, role],
+        const tenant = resolveTenantId(req);
+        if (!staffId || !shiftDate || !startsAt || !endsAt) {
+          return NextResponse.json({ ok: false, error: "staff_id, shift_date, starts_at and ends_at are required" }, { status: 400 });
+        }
+        if (!(new Date(endsAt).getTime() > new Date(startsAt).getTime())) {
+          return NextResponse.json({ ok: false, error: "Shift end time must be after the start time" }, { status: 400 });
+        }
+        const staffRow = await pgQuery<{ id: string; display_name: string }>(
+          `SELECT id, display_name FROM public.crm_staff WHERE id = $1::uuid AND tenant_id = $2 LIMIT 1`,
+          [staffId, tenant],
         );
+        if (!staffRow[0]) {
+          return NextResponse.json({ ok: false, error: "Staff member not found for this tenant" }, { status: 404 });
+        }
+        // SA-127 negative case: the crm_staff_shifts_no_overlap exclusion
+        // constraint already makes double-booking impossible — pre-check so
+        // the operator gets a plain-language conflict instead of the raw
+        // 23P01 surfacing as a 500.
+        const clash = await pgQuery<{ id: string }>(
+          `SELECT id FROM public.crm_staff_shifts
+            WHERE tenant_id = $1 AND staff_id = $2::uuid
+              AND status IN ('scheduled', 'published', 'confirmed', 'in_progress')
+              AND tstzrange(starts_at, ends_at) && tstzrange($3::timestamptz, $4::timestamptz)
+            LIMIT 1`,
+          [tenant, staffId, startsAt, endsAt],
+        );
+        if (clash[0]) {
+          return NextResponse.json({ ok: false, error: `${staffRow[0].display_name} already has a shift that overlaps ${shiftDate} ${startsAt} – ${endsAt}` }, { status: 409 });
+        }
+        let rows: { id: string }[];
+        try {
+          rows = await pgQuery<{ id: string }>(
+            `INSERT INTO public.crm_staff_shifts
+               (id, tenant_id, staff_id, location_id, shift_date, starts_at, ends_at,
+                break_minutes, role, status, created_at, updated_at)
+             VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, 'scheduled', now(), now())
+             RETURNING id`,
+            [tenant, staffId, locationId, shiftDate, startsAt, endsAt, breakMinutes, role],
+          );
+        } catch (e) {
+          // Race with the pre-check: the exclusion constraint fired anyway.
+          if ((e as { code?: string })?.code === "23P01") {
+            return NextResponse.json({ ok: false, error: `${staffRow[0].display_name} already has a shift that overlaps that time` }, { status: 409 });
+          }
+          throw e;
+        }
         const shiftId = rows[0]?.id ?? null;
         if (!shiftId) {
           return NextResponse.json({ ok: false, error: "Shift could not be assigned — the shift was not saved" }, { status: 500 });
@@ -343,44 +415,83 @@ export async function POST(req: NextRequest) {
 
       case "build_schedule": {
         // staff_build_schedule → build_schedule
-        // Auto-generate shifts for every active groomer for a date range,
-        // based on the location's operating hours (default 9am-5pm if no
-        // operating-hours rows exist). Idempotent: skips days that already
-        // have a shift for the same groomer.
+        // Auto-generate shifts for every active groomer for a date range.
+        // Shift times come from the location's operating hours
+        // (crm_operating_hours, the rows Settings → Booking Rules writes):
+        // a day the shop is closed gets no shift, and open/close times set
+        // the shift window. Days with no hours row fall back to the payload
+        // defaults (9am-5pm). Idempotent: skips days that already have a
+        // shift for the same groomer.
         const locationId = payload.location_id ? String(payload.location_id) : null;
         const startDate = String(payload.start_date || "");
         const endDate = String(payload.end_date || "");
+        const tenant = resolveTenantId(req);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || endDate < startDate) {
+          return NextResponse.json({ ok: false, error: "start_date and end_date (YYYY-MM-DD, end on or after start) are required" }, { status: 400 });
+        }
+        const rangeDays = Math.round((new Date(`${endDate}T12:00:00Z`).getTime() - new Date(`${startDate}T12:00:00Z`).getTime()) / 86_400_000) + 1;
+        if (rangeDays > 62) {
+          return NextResponse.json({ ok: false, error: "Schedule builds are limited to 62 days at a time" }, { status: 400 });
+        }
+        // Days in range the chosen operating-hours rows mark closed
+        // (informational — the INSERT below skips them the same way).
+        const closedRows = await pgQuery<{ n: string }>(
+          `SELECT count(*)::text AS n
+             FROM generate_series($2::date, $3::date, '1 day'::interval) d
+             JOIN LATERAL (
+                    SELECT is_closed FROM public.crm_operating_hours
+                     WHERE tenant_id = $1
+                       AND day_of_week = EXTRACT(DOW FROM d)::int
+                     ORDER BY CASE WHEN location_id IS NOT DISTINCT FROM $4::uuid THEN 0
+                                   WHEN location_id IS NULL THEN 1 ELSE 2 END,
+                              location_id
+                     LIMIT 1
+                  ) h ON h.is_closed = true`,
+          [tenant, startDate, endDate, locationId],
+        );
+        const closedDaysSkipped = Number(closedRows[0]?.n ?? 0);
         const staffRows = await pgQuery<{ id: string; display_name: string }>(
           `SELECT id, display_name FROM public.crm_staff
             WHERE tenant_id = $1 AND is_active = true AND is_groomer = true
             LIMIT 50`,
-          [resolveTenantId(req)],
+          [tenant],
         );
         let created = 0;
         for (const s of staffRows) {
           // Default 9 AM – 5 PM Central; override from payload.default_starts_at if provided
           const ds = String(payload.default_starts_at || "09:00");
           const de = String(payload.default_ends_at || "17:00");
-          // Combine date d with time-of-day by adding the interval to midnight
+          // Combine date d with the day's open/close time (operating hours
+          // win over the defaults; a closed day produces no row at all).
           const inserted = await pgExec(
             `INSERT INTO public.crm_staff_shifts
                (id, tenant_id, staff_id, location_id, shift_date, starts_at, ends_at,
                 break_minutes, role, status, created_at, updated_at)
              SELECT gen_random_uuid(), $1, $2, $3::uuid, d::date,
-                    (d::date + ($4 || ':00')::time)::timestamp,
-                    (d::date + ($5 || ':00')::time)::timestamp,
+                    (d::date + COALESCE(h.opens_at, ($4 || ':00')::time))::timestamp,
+                    (d::date + COALESCE(h.closes_at, ($5 || ':00')::time))::timestamp,
                     30, 'groomer', 'scheduled', now(), now()
                FROM generate_series($6::date, $7::date, '1 day'::interval) d
-              WHERE NOT EXISTS (
+               LEFT JOIN LATERAL (
+                      SELECT opens_at, closes_at, is_closed FROM public.crm_operating_hours
+                       WHERE tenant_id = $1
+                         AND day_of_week = EXTRACT(DOW FROM d)::int
+                       ORDER BY CASE WHEN location_id IS NOT DISTINCT FROM $3::uuid THEN 0
+                                     WHEN location_id IS NULL THEN 1 ELSE 2 END,
+                                location_id
+                       LIMIT 1
+                    ) h ON true
+              WHERE COALESCE(h.is_closed, false) = false
+                AND NOT EXISTS (
                       SELECT 1 FROM public.crm_staff_shifts
                        WHERE tenant_id = $1 AND staff_id = $2 AND shift_date = d
                      )`,
-            [resolveTenantId(req), s.id, locationId, ds, de, startDate, endDate],
+            [tenant, s.id, locationId, ds, de, startDate, endDate],
           );
           created += inserted;
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_staff_shifts", recordId: null, afterData: { locationId, startDate, endDate, staffCount: staffRows.length, shiftsCreated: created }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, staffCount: staffRows.length, shiftsCreated: created, dateRange: { from: startDate, to: endDate } });
+        await auditAction({ action, domain: "crm", tableName: "crm_staff_shifts", recordId: null, afterData: { locationId, startDate, endDate, staffCount: staffRows.length, shiftsCreated: created, closedDaysSkipped }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, staffCount: staffRows.length, shiftsCreated: created, closedDaysSkipped, dateRange: { from: startDate, to: endDate } });
       }
 
       case "clock_in": {
@@ -1239,20 +1350,44 @@ export async function POST(req: NextRequest) {
         const moduleCode = String(payload.module_code || "");
         const accessLevel = String(payload.access_level || "read");
         const action2 = String(payload.grant_or_revoke || "grant");
+        const tenant = resolveTenantId(req);
+        if (!staffId) {
+          return NextResponse.json({ ok: false, error: "staff_id is required" }, { status: 400 });
+        }
+        if (!(MODULE_CODES as string[]).includes(moduleCode)) {
+          return NextResponse.json({ ok: false, error: `module_code must be one of: ${MODULE_CODES.join(", ")}` }, { status: 400 });
+        }
+        if (!["none", "read", "write", "full"].includes(accessLevel)) {
+          return NextResponse.json({ ok: false, error: "access_level must be one of none/read/write/full" }, { status: 400 });
+        }
         if (action2 === "revoke") {
           const deleted = await pgExec(
             `DELETE FROM public.platform_module_permissions WHERE staff_id = $1::uuid AND module_code = $2 AND tenant_id = $3`,
-            [staffId, moduleCode, resolveTenantId(req)],
+            [staffId, moduleCode, tenant],
           );
           await auditAction({ action: "edit_role_revoke", domain: "crm", tableName: "platform_module_permissions", recordId: staffId, afterData: { moduleCode, accessLevel, deleted }, actorUserId: actorId, ipAddress: ip });
           return NextResponse.json({ ok: true, staffId, moduleCode, action: "revoked", deleted });
+        }
+        // granted_by is FK'd to crm_staff(tenant_id, id) — the actor id from
+        // the session is an auth.users id, NOT a staff id, and passing it
+        // raw violated the FK on every grant (proven live: 23503). Resolve
+        // the actor's own staff record in this tenant, the same way
+        // /api/admin/permissions does; when the actor has no staff record,
+        // granted_by stays NULL (the audit row still names the actor).
+        let grantedBy: string | null = null;
+        if (actorId) {
+          const granter = await pgQuery<{ id: string }>(
+            `SELECT id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
+            [tenant, actorId],
+          );
+          grantedBy = granter[0]?.id ?? null;
         }
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.platform_module_permissions (id, tenant_id, staff_id, module_code, access_level, granted_by, granted_at)
            VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now())
            ON CONFLICT (staff_id, module_code) DO UPDATE SET access_level = EXCLUDED.access_level, granted_by = EXCLUDED.granted_by, granted_at = now()
            RETURNING id`,
-          [resolveTenantId(req), staffId, moduleCode, accessLevel, actorId],
+          [tenant, staffId, moduleCode, accessLevel, grantedBy],
         );
         const permId = rows[0]?.id ?? null;
         if (!permId) {
