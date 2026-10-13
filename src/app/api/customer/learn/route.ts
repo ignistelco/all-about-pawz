@@ -56,7 +56,7 @@ export async function GET() {
 
     const userId = user.authUserId;
 
-    const [profileRows, enrollmentRows, moduleProgressRows, lessonCounts, catalogRows] =
+    const [profileRows, enrollmentRows, moduleProgressRows, lessonCounts, catalogRows, streakRows, readingRows] =
       await Promise.all([
         pgQuery<Record<string, any>>(
           `SELECT preferred_name, pronouns, bio, avatar_url, timezone,
@@ -102,6 +102,22 @@ export async function GET() {
                              AND v.status = 'published') AS enrollable
              FROM lms.courses WHERE is_published
             ORDER BY sort_order, title`,
+        ).catch(() => []),
+        pgQuery<Record<string, any>>(
+          `SELECT enrollment_id, current_streak_days, longest_streak_days,
+                  last_active_date, streak_type
+             FROM lms.streak_tracking WHERE learner_user_id = $1
+            ORDER BY updated_at DESC`,
+          [userId],
+        ).catch(() => []),
+        pgQuery<Record<string, any>>(
+          `SELECT id, content_item_id, course_id, lesson_id, resource_id,
+                  reading_status, progress_percentage, current_page, total_pages,
+                  current_section, time_spent_seconds, last_read_at, completed_at
+             FROM lms.reading_progress WHERE user_id = $1
+            ORDER BY last_read_at DESC NULLS LAST, updated_at DESC
+            LIMIT 25`,
+          [userId],
         ).catch(() => []),
       ]);
 
@@ -204,6 +220,34 @@ export async function GET() {
 
     const profileRow = profileRows[0] ?? null;
 
+    // Cluster 3 portal homes: the learner's own streak rows
+    // (lms.streak_tracking) and reading progress (lms.reading_progress),
+    // read live for the signed-in learner; empty means none recorded yet.
+    const streaks = streakRows.map((r) => ({
+      enrollmentId: r.enrollment_id ? String(r.enrollment_id) : null,
+      currentStreakDays: num(r.current_streak_days),
+      longestStreakDays: num(r.longest_streak_days),
+      lastActiveDate: iso(r.last_active_date),
+      streakType: r.streak_type ? String(r.streak_type) : null,
+    }));
+    const readingProgress = readingRows.map((r) => ({
+      id: String(r.id),
+      contentItemId: r.content_item_id ? String(r.content_item_id) : null,
+      courseId: r.course_id ? String(r.course_id) : null,
+      lessonId: r.lesson_id ? String(r.lesson_id) : null,
+      resourceId: r.resource_id ? String(r.resource_id) : null,
+      readingStatus: r.reading_status ? String(r.reading_status) : null,
+      progressPercentage:
+        r.progress_percentage == null ? null : num(r.progress_percentage),
+      currentPage: r.current_page == null ? null : num(r.current_page),
+      totalPages: r.total_pages == null ? null : num(r.total_pages),
+      currentSection: r.current_section ? String(r.current_section) : null,
+      timeSpentSeconds:
+        r.time_spent_seconds == null ? null : num(r.time_spent_seconds),
+      lastReadAt: iso(r.last_read_at),
+      completedAt: iso(r.completed_at),
+    }));
+
     return noStore({
       learnerName: profileRow?.preferred_name ?? null,
       profile: profileRow
@@ -226,6 +270,8 @@ export async function GET() {
         : null,
       enrollments,
       catalog,
+      streaks,
+      readingProgress,
     });
   } catch (err: any) {
     console.error("[GET /api/customer/learn]", err);
