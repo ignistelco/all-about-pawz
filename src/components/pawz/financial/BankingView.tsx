@@ -3,13 +3,18 @@
 import React, { useEffect, useState } from 'react';
 
 // ============================================================================
-// BankingView — 3.10 Banking (MANUAL — no Plaid/bank-feed integration).
+// BankingView — 3.10 Banking.
 //
 //   Bank Accounts  → manual account tracking (acct_bank_accounts, real rows)
 //   Transactions   → manual transaction entry (acct_bank_transactions)
 //   Reconciliation → match bank txns against journal entries (match_status)
-//   Payouts        → Stripe payouts (honest empty state until wired)
-//   Connect Bank   → honest placeholder where a real bank feed would go
+//   Payouts        → inbound deposits/payouts recorded as bank transactions
+//                    (fin_bank_payouts, SA-86 — read-only, real rows)
+//   Connect Bank   → SA-84: Stripe Connect ONLY. The button starts Stripe's
+//                    hosted Express onboarding; bank details are entered on
+//                    Stripe's pages and never typed into or stored in this
+//                    app. Manual accounts below are for reconciliation
+//                    tracking — they are not "connections".
 // ============================================================================
 
 type Account = {
@@ -97,6 +102,43 @@ export const BankingView: React.FC = () => {
     if (res.ok) load();
   };
 
+  // SA-84 — Connect Account via Stripe Connect (the only connection model).
+  const [connecting, setConnecting] = useState(false);
+  const connectBank = async () => {
+    setConnecting(true); setError(null);
+    try {
+      const res = await fetch('/api/admin/stripe-connections/connect', { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.url) throw new Error(d.error || 'Could not start Stripe onboarding');
+      window.location.href = d.url;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not start Stripe onboarding');
+      setConnecting(false);
+    }
+  };
+
+  // SA-86 — View Payouts: real inbound deposits/payouts from bank transactions.
+  const [payouts, setPayouts] = useState<any[] | null>(null);
+  const [payoutTotal, setPayoutTotal] = useState(0);
+  const [stripeConn, setStripeConn] = useState<any>(null);
+  useEffect(() => {
+    if (tab !== 'payouts' || payouts !== null) return;
+    (async () => {
+      try {
+        const res = await fetch('/api/admin/finance/actions', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'fin_bank_payouts', payload: {} }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (res.ok && d.bankPayouts) {
+          setPayouts(d.bankPayouts.payouts || []);
+          setPayoutTotal(d.bankPayouts.totals?.totalPayouts || 0);
+          setStripeConn(d.bankPayouts.stripeConnection || null);
+        } else { setPayouts([]); setError(d.error || 'Failed to load payouts'); }
+      } catch { setPayouts([]); }
+    })();
+  }, [tab, payouts]);
+
   if (loading) return <div className="p-6 text-muted-foreground">Loading banking…</div>;
 
   return (
@@ -131,15 +173,19 @@ export const BankingView: React.FC = () => {
             </button>
           </div>
 
-          {/* Honest "connect your bank" placeholder — NOT a fake Plaid integration */}
+          {/* SA-84 — Connect via Stripe Connect ONLY. Bank details are
+              entered on Stripe's hosted onboarding pages; nothing is typed
+              into or stored in this app. Accounts below are tracked
+              manually for reconciliation — they are not connections. */}
           <div className="border border-dashed border-border rounded-lg p-4 flex items-center justify-between bg-muted/20">
             <div>
-              <p className="text-[13px] font-semibold">Connect your bank</p>
-              <p className="text-[12px] text-muted-foreground">Automatic transaction import isn't connected yet. Accounts below are tracked manually.</p>
+              <p className="text-[13px] font-semibold">Connect your bank via Stripe</p>
+              <p className="text-[12px] text-muted-foreground">Payouts and payroll funding run on your Stripe Connect account. Stripe collects your bank details on its secure pages — never here. Accounts below are tracked manually for reconciliation.</p>
             </div>
-            <button disabled title="Bank feed integration not yet available"
-              className="px-3 py-1.5 border border-border rounded-lg text-[12px] font-medium opacity-40 cursor-not-allowed">
-              Connect Bank
+            <button onClick={connectBank} disabled={connecting}
+              title="Start Stripe Connect onboarding — bank details are entered on Stripe only"
+              className="px-3 py-1.5 bg-ink text-white rounded-lg text-[12px] font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50 shrink-0 ml-4">
+              {connecting ? 'Opening Stripe…' : 'Connect Bank'}
             </button>
           </div>
 
@@ -343,11 +389,45 @@ export const BankingView: React.FC = () => {
       )}
 
       {tab === 'payouts' && (
-        <div className="p-6">
-          <div className="border border-border rounded-lg p-12 text-center text-muted-foreground text-[13px] space-y-2">
-            <p className="font-semibold text-foreground">No payouts yet</p>
-            <p>Stripe payouts will appear here once payout sync is wired. Connect Stripe under Financial → Stripe Connections.</p>
-          </div>
+        <div className="p-6 space-y-4">
+          <p className="text-[13px] text-muted-foreground max-w-3xl">
+            Inbound deposits and payouts recorded as bank transactions (read-only).
+            {stripeConn && !stripeConn.connected && ' No Stripe account is connected yet — connect one under Financial → Stripe Connections or with Connect Bank on the Bank Accounts tab.'}
+            {stripeConn?.connected && !stripeConn.onboardingComplete && ' Your Stripe account is connected but onboarding is incomplete, so Stripe payouts are not enabled yet.'}
+            {stripeConn?.connected && stripeConn.onboardingComplete && ' Stripe payouts are enabled on your connected account; payouts recorded as bank transactions are listed below.'}
+          </p>
+          {payouts === null ? (
+            <div className="border border-border rounded-lg p-12 text-center text-muted-foreground text-[13px]">Loading payouts…</div>
+          ) : payouts.length === 0 ? (
+            <div className="border border-border rounded-lg p-12 text-center text-muted-foreground text-[13px] space-y-2">
+              <p className="font-semibold text-foreground">No payouts recorded</p>
+              <p>No inbound deposits or payouts have been recorded as bank transactions yet.</p>
+            </div>
+          ) : (
+            <>
+              <p className="text-[13px] text-muted-foreground">{payouts.length} payout{payouts.length === 1 ? '' : 's'} · total {money(payoutTotal)}</p>
+              <div className="border border-border rounded-lg overflow-x-auto">
+                <table className="w-full text-left text-[13px]">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/30 text-[11px] uppercase">
+                      <th className="p-3">Date</th><th className="p-3">Description</th><th className="p-3">Payee</th>
+                      <th className="p-3 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {payouts.map((p: any) => (
+                      <tr key={p.transactionId} className="hover:bg-muted/30">
+                        <td className="p-3 text-muted-foreground">{p.date ? new Date(p.date).toLocaleDateString() : '—'}</td>
+                        <td className="p-3">{p.description || '—'}</td>
+                        <td className="p-3">{p.payee || '—'}</td>
+                        <td className="p-3 text-right font-semibold tabular-nums text-success">{money(p.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

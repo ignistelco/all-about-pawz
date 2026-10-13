@@ -318,13 +318,10 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'statement_balance', label: 'Statement Balance (USD)', type: 'number', required: true, placeholder: '5000.00' },
   ] },
   { id: 'order-export-ledger', domain: 'accounting', subCategory: 'Banking', label: 'Export Ledger', icon: 'Download', actionType: 'mutation', mutationKey: 'finance:actions' },
-  { id: 'accts-bank-connect', domain: 'accounting', subCategory: 'Banking', label: 'Connect Bank Account', icon: 'Building', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
-    { name: 'name', label: 'Account Name', type: 'text', required: true, placeholder: 'Main Checking' },
-    { name: 'institution_name', label: 'Institution', type: 'text', placeholder: 'Chase' },
-    { name: 'account_type', label: 'Account Type', type: 'select', options: ['checking', 'savings', 'credit'], defaultValue: 'checking' },
-    { name: 'masked_account_number', label: 'Masked Account #', type: 'text', placeholder: '****1234' },
-    { name: 'provider', label: 'Provider', type: 'select', options: ['plaid', 'stripe', 'manually'], defaultValue: 'manually' },
-  ] },
+  // SA-84: Stripe Connect ONLY — bank details are entered on Stripe's hosted
+  // onboarding pages, never typed into this app. No payload: executing the
+  // action returns a Stripe onboarding URL, which the dispatcher opens.
+  { id: 'accts-bank-connect', domain: 'accounting', subCategory: 'Banking', label: 'Connect Bank Account (Stripe)', icon: 'Building', actionType: 'mutation', mutationKey: 'finance:actions' },
   { id: 'accts-bank-payouts', domain: 'accounting', subCategory: 'Banking', label: 'View Bank Payouts', icon: 'ArrowDownToLine', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'start_date', label: 'Start Date', type: 'date' },
     { name: 'end_date', label: 'End Date', type: 'date' },

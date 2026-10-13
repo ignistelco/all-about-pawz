@@ -14,6 +14,10 @@ export type ModuleCode =
   | "refunds_disputes" | "gift_cards_credits" | "inventory" | "products_services" | "purchasing"
   | "orders" | "sellers" | "trust_safety" | "shipping"
   | "marketing" | "analytics" | "cms" | "lms"
+  // "accounting" gates the banking / journal / estimates / taxes API routes
+  // (27 call sites) — it was missing from the union, so every one of those
+  // routes failed type-check; the call sites' intent is unambiguous.
+  | "accounting"
   | "reports" | "staff_groomer_management" | "administration" | "policies" | "docs"
 export type AccessLevel = "read" | "write" | "full"
 

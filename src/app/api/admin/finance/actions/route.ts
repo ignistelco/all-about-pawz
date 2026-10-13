@@ -29,9 +29,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { pgExec, pgQuery } from "@/lib/pg";
+import { pgExec, pgQuery, getPgWithRetry } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, issueStoreCredit, logCustomerNote } from "@/lib/quick-actions/audit";
 import { postBalancedJournalEntry } from "@/lib/accounting/journal";
+import { getStripe } from "@/lib/stripe";
+import { getTenantStripeAccount, insertTenantStripeAccount } from "@/lib/stripe-connect";
+import { createPayrollRun } from "@/lib/payroll/runPayroll";
 import { sendEmail } from "@/lib/email";
 import { giftCardReminderHtml, giftCardDeliveryHtml } from "@/lib/email/templates/gift-cards";
 import { getEmailProviderSettings } from "@/lib/email/provider-settings";
@@ -731,34 +734,75 @@ export async function POST(req: NextRequest) {
       }
 
       case "run_payroll": {
-        const periodStart = payload.period_start ? String(payload.period_start) : null;
-        const periodEnd = payload.period_end ? String(payload.period_end) : null;
+        // SA-87 — REAL payroll run via the shared engine (@/lib/payroll/
+        // runPayroll), the same computation as POST /api/admin/payroll/runs:
+        // gross from approved timesheets × the crm_staff pay profile plus
+        // accrued commissions (flipped to 'paid'), tax_withheld stays 0
+        // (no withholding engine), and a draft run posts NO journal entry —
+        // nothing has been disbursed and the chart has no wage-expense /
+        // payroll-payable account. The old handler inserted an empty $0
+        // shell run and called it payroll; that was fiction.
+        const periodStart = payload.period_start ? String(payload.period_start) : "";
+        const periodEnd = payload.period_end ? String(payload.period_end) : "";
         const payDate = payload.pay_date ? String(payload.pay_date) : periodEnd;
-        const runNumber = `PR-${Date.now().toString(36).toUpperCase()}`;
-        const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.payroll_runs
-             (id, tenant_id, number, pay_period_start, pay_period_end, pay_date, status, gross_wages,
-              tax_withheld, net_paid, employer_taxes, created_at)
-           VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'draft', 0, 0, 0, 0, now())
-           RETURNING id`,
-          [resolveTenantId(req), runNumber, periodStart, periodEnd, payDate],
-        );
-        const runId = rows[0]?.id ?? null;
-        if (!runId) {
-          return NextResponse.json({ ok: false, error: `Payroll run ${runNumber} could not be created — the run was not saved` }, { status: 500 });
+        if (!periodStart || !periodEnd) {
+          return NextResponse.json({ ok: false, error: "period_start and period_end are required (YYYY-MM-DD)" }, { status: 400 });
         }
-        await auditAction({ action, domain: "acct", tableName: "payroll_runs", recordId: runId, afterData: { runNumber, periodStart, periodEnd, payDate, status: "draft" }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, runId, runNumber, status: "draft" });
+        const startMs = Date.parse(`${periodStart}T00:00:00Z`);
+        const endMs = Date.parse(`${periodEnd}T00:00:00Z`);
+        if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+          return NextResponse.json({ ok: false, error: "period_start and period_end must be valid dates (YYYY-MM-DD), end on or after start" }, { status: 400 });
+        }
+        const client = await getPgWithRetry();
+        try {
+          const result = await createPayrollRun(client, resolveTenantId(req), { payPeriodStart: periodStart, payPeriodEnd: periodEnd, payDate });
+          await auditAction({ action, domain: "acct", tableName: "payroll_runs", recordId: result.runId, afterData: { runNumber: result.runNumber, periodStart, periodEnd, payDate, status: result.status, summary: result.summary }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({ ok: true, runId: result.runId, runNumber: result.runNumber, status: result.status, summary: result.summary, missingRates: result.missingRates, lines: result.lines });
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          return NextResponse.json({ ok: false, error: `Payroll run could not be created — ${msg}` }, { status: 500 });
+        } finally {
+          client.release();
+        }
       }
 
       case "edit_timesheet": {
+        // SA-89 — edit/approve a real payroll_timesheets row, with audit.
+        // Approving stamps approved_at/approved_by. A timesheet already
+        // consumed by a payroll run ('processed') is locked — editing it
+        // would rewrite history the run was computed from.
         const timesheetId = String(payload.timesheet_id || "");
-        const hoursRegular = payload.hours_regular !== undefined ? Number(payload.hours_regular) : null;
-        const hoursOvertime = payload.hours_overtime !== undefined ? Number(payload.hours_overtime) : null;
-        const hoursPto = payload.hours_pto !== undefined ? Number(payload.hours_pto) : null;
-        const hoursSick = payload.hours_sick !== undefined ? Number(payload.hours_sick) : null;
-        const notes = payload.notes ? String(payload.notes) : null;
+        if (!timesheetId) {
+          return NextResponse.json({ ok: false, error: "timesheet_id is required" }, { status: 400 });
+        }
+        const parseHours = (v: unknown): number | null => {
+          if (v === undefined) return null;
+          const n = Number(v);
+          return Number.isFinite(n) && n >= 0 ? n : Number.NaN;
+        };
+        const hoursRegular = parseHours(payload.hours_regular);
+        const hoursOvertime = parseHours(payload.hours_overtime);
+        const hoursPto = parseHours(payload.hours_pto);
+        const hoursSick = parseHours(payload.hours_sick);
+        if ([hoursRegular, hoursOvertime, hoursPto, hoursSick].some((n) => n !== null && Number.isNaN(n))) {
+          return NextResponse.json({ ok: false, error: "Hours must be non-negative numbers" }, { status: 400 });
+        }
+        const notes = payload.notes !== undefined ? String(payload.notes) : null;
         const status = payload.status ? String(payload.status) : null;
+        const ALLOWED_TS_STATUSES = ["draft", "pending", "submitted", "approved"];
+        if (status && !ALLOWED_TS_STATUSES.includes(status)) {
+          return NextResponse.json({ ok: false, error: `status must be one of: ${ALLOWED_TS_STATUSES.join(", ")} (processed timesheets are locked)` }, { status: 400 });
+        }
+        const existing = await pgQuery<{ status: string }>(
+          `SELECT status FROM public.payroll_timesheets WHERE id = $1::uuid AND tenant_id = $2`,
+          [timesheetId, resolveTenantId(req)],
+        );
+        if (existing.length === 0) {
+          return NextResponse.json({ ok: false, error: `Timesheet ${timesheetId} not found` }, { status: 404 });
+        }
+        if (existing[0].status === "processed") {
+          return NextResponse.json({ ok: false, error: "Timesheet has already been processed into a payroll run and can no longer be edited" }, { status: 409 });
+        }
         const updated = await pgExec(
           `UPDATE public.payroll_timesheets
               SET hours_regular = COALESCE($1, hours_regular),
@@ -766,33 +810,83 @@ export async function POST(req: NextRequest) {
                   hours_pto = COALESCE($3, hours_pto),
                   hours_sick = COALESCE($4, hours_sick),
                   notes = COALESCE($5, notes),
-                  status = COALESCE($6, status)
+                  status = COALESCE($6, status),
+                  approved_at = CASE WHEN $6 = 'approved' THEN now() ELSE approved_at END,
+                  approved_by = CASE WHEN $6 = 'approved' THEN COALESCE($9, approved_by) ELSE approved_by END
             WHERE id = $7::uuid AND tenant_id = $8`,
-          [hoursRegular, hoursOvertime, hoursPto, hoursSick, notes, status, timesheetId, resolveTenantId(req)],
+          [hoursRegular, hoursOvertime, hoursPto, hoursSick, notes, status, timesheetId, resolveTenantId(req), actorId],
         );
-        await auditAction({ action, domain: "acct", tableName: "payroll_timesheets", recordId: timesheetId, afterData: payload, actorUserId: actorId, ipAddress: ip });
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: `Timesheet ${timesheetId} could not be updated — no matching timesheet was updated` }, { status: 500 });
+        }
+        await auditAction({ action, domain: "acct", tableName: "payroll_timesheets", recordId: timesheetId, beforeData: { status: existing[0].status }, afterData: payload, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, timesheetId, updated });
       }
 
       case "reconcile": {
+        // SA-85 — record a reconciliation against REAL ledger figures.
+        // gl_balance is the sum of the account's bank transactions through
+        // as_of_date; outstanding deposits/payments are the still-unmatched
+        // amounts; difference = statement − ledger. The row is only marked
+        // 'reconciled' when the difference is exactly zero — otherwise it
+        // stays 'open' with the difference visible. (The old handler copied
+        // the statement balance into gl_balance and declared every reconcile
+        // balanced; that was fiction.) Per-transaction matching lives in
+        // POST /api/admin/banking/reconcile (BankingView).
+        const tenant = resolveTenantId(req);
         const bankAccountId = payload.bank_account_id ? String(payload.bank_account_id) : null;
         const periodId = payload.period_id ? String(payload.period_id) : null;
         const asOfDate = payload.as_of_date ? String(payload.as_of_date) : null;
-        const statementBalance = Number(payload.statement_balance || 0);
+        if (!bankAccountId) {
+          return NextResponse.json({ ok: false, error: "bank_account_id is required" }, { status: 400 });
+        }
+        if (!asOfDate) {
+          return NextResponse.json({ ok: false, error: "as_of_date is required" }, { status: 400 });
+        }
+        if (payload.statement_balance === undefined || !Number.isFinite(Number(payload.statement_balance))) {
+          return NextResponse.json({ ok: false, error: "statement_balance must be a number" }, { status: 400 });
+        }
+        const statementBalance = Number(payload.statement_balance);
+        const acctRows = await pgQuery<{ id: string }>(
+          `SELECT id FROM public.acct_bank_accounts WHERE id = $1::uuid AND tenant_id = $2`,
+          [bankAccountId, tenant],
+        );
+        if (acctRows.length === 0) {
+          return NextResponse.json({ ok: false, error: `Bank account ${bankAccountId} not found` }, { status: 404 });
+        }
+        const sums = await pgQuery<{ ledger: string; out_dep: string; out_pay: string }>(
+          `SELECT COALESCE(SUM(amount), 0)::text AS ledger,
+                  COALESCE(SUM(amount) FILTER (WHERE COALESCE(match_status, 'unmatched') <> 'reconciled' AND amount > 0), 0)::text AS out_dep,
+                  COALESCE(-SUM(amount) FILTER (WHERE COALESCE(match_status, 'unmatched') <> 'reconciled' AND amount < 0), 0)::text AS out_pay
+             FROM public.acct_bank_transactions
+            WHERE tenant_id = $1 AND bank_account_id = $2::uuid AND transaction_date <= $3::date`,
+          [tenant, bankAccountId, asOfDate],
+        );
+        const glBalance = Math.round(Number(sums[0]?.ledger || 0) * 100) / 100;
+        const outstandingDeposits = Math.round(Number(sums[0]?.out_dep || 0) * 100) / 100;
+        const outstandingPayments = Math.round(Number(sums[0]?.out_pay || 0) * 100) / 100;
+        // acct_reconciliations.difference is a GENERATED column:
+        //   (statement_balance − gl_balance) + outstanding_deposits
+        //     − outstanding_payments + adjustments
+        // It must NOT be inserted (the original handler's INSERT named it
+        // and could only ever fail), and the status decision must use the
+        // same formula the database will generate.
+        const difference = Math.round(((statementBalance - glBalance) + outstandingDeposits - outstandingPayments) * 100) / 100;
+        const status = difference === 0 ? "reconciled" : "open";
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.acct_reconciliations
              (id, tenant_id, bank_account_id, period_id, as_of_date, statement_balance, gl_balance,
-              outstanding_deposits, outstanding_payments, adjustments, difference, status, completed_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, $5, 0, 0, 0, 0, 'reconciled', now())
+              outstanding_deposits, outstanding_payments, adjustments, status, completed_at)
+           VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, 0, $9::acct_reconciliation_status, CASE WHEN $9 = 'reconciled' THEN now() ELSE NULL END)
            RETURNING id`,
-          [resolveTenantId(req), bankAccountId, periodId, asOfDate, statementBalance],
+          [tenant, bankAccountId, periodId, asOfDate, statementBalance, glBalance, outstandingDeposits, outstandingPayments, status],
         );
         const recId = rows[0]?.id ?? null;
         if (!recId) {
           return NextResponse.json({ ok: false, error: "Reconciliation could not be recorded — the reconciliation was not saved" }, { status: 500 });
         }
-        await auditAction({ action, domain: "acct", tableName: "acct_reconciliations", recordId: recId, afterData: { bankAccountId, asOfDate, statementBalance, status: "reconciled" }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, reconciliationId: recId, status: "reconciled" });
+        await auditAction({ action, domain: "acct", tableName: "acct_reconciliations", recordId: recId, afterData: { bankAccountId, asOfDate, statementBalance, glBalance, outstandingDeposits, outstandingPayments, difference, status }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, reconciliationId: recId, status, glBalance, outstandingDeposits, outstandingPayments, difference });
       }
 
       case "remind": {
@@ -1863,48 +1957,53 @@ export async function POST(req: NextRequest) {
       // ───────────────────────────────────────────────────────────────────
 
       case "bank_connect": {
-        // accts_bank_connect → bank_connect
-        // Connect a bank account. Requires entity_id (NOT NULL — the
-        // issuing salon entity) and gl_account_id (NOT NULL — the GL
-        // cash account to post transactions against). We look up both
-        // from the tenant's defaults when the caller doesn't supply them.
-        const name = String(payload.name || "Bank Account");
-        const institutionName = payload.institution_name ? String(payload.institution_name) : null;
-        const accountType = String(payload.account_type || "checking");
-        const maskedAccountNumber = payload.masked_account_number ? String(payload.masked_account_number) : null;
-        const provider = payload.provider ? String(payload.provider) : null;
-        const providerConnectionId = payload.provider_connection_id ? String(payload.provider_connection_id) : null;
-        const providerAccountId = payload.provider_account_id ? String(payload.provider_account_id) : null;
-        // Look up entity_id + gl_account_id from defaults
-        const [entityRows, glRows] = await Promise.all([
-          pgQuery<{ id: string }>(`SELECT id FROM public.acct_entities WHERE tenant_id = $1 AND is_active = true ORDER BY created_at LIMIT 1`, [resolveTenantId(req)]),
-          pgQuery<{ id: string }>(`SELECT id FROM public.acct_chart_of_accounts WHERE tenant_id = $1 AND code = '1010' AND is_active = true LIMIT 1`, [resolveTenantId(req)]),
-        ]);
-        const entityId = payload.entity_id ? String(payload.entity_id) : (entityRows[0]?.id ?? null);
-        const glAccountId = payload.gl_account_id ? String(payload.gl_account_id) : (glRows[0]?.id ?? null);
-        if (!entityId) {
-          return NextResponse.json({ ok: false, error: "No active business entity found for this tenant" }, { status: 400 });
+        // SA-84 — Connect Account. The platform model is STRIPE CONNECT
+        // ONLY: a tenant links its bank through Stripe's hosted Express
+        // onboarding, and the connection lives in tenant_stripe_accounts.
+        // No bank account/routing numbers are collected or stored here —
+        // Stripe holds them. (The old handler inserted a manual
+        // acct_bank_accounts row from typed-in fields and reported it
+        // "connected"; that was a fake connection.) This case performs the
+        // exact flow of POST /api/admin/stripe-connections/connect and
+        // returns the onboarding URL for the caller to open. When Stripe
+        // is not configured the honest answer is 503 — never a fake success.
+        // Manual acct_bank_accounts rows (BankingView) remain what they are:
+        // hand-tracked accounts for reconciliation, NOT connections.
+        const stripe = getStripe();
+        if (!stripe) {
+          return NextResponse.json({ ok: false, error: "Stripe is not configured (STRIPE_SECRET_KEY missing) — bank connection is unavailable until Stripe is configured" }, { status: 503 });
         }
-        if (!glAccountId) {
-          return NextResponse.json({ ok: false, error: "No GL cash account (code '1010') found" }, { status: 400 });
+        const tenant = resolveTenantId(req);
+        try {
+          let row = await getTenantStripeAccount(tenant);
+          if (!row) {
+            const account = await stripe.accounts.create({
+              type: "express",
+              country: "US",
+              capabilities: {
+                card_payments: { requested: true },
+                transfers: { requested: true },
+              },
+            });
+            row = await insertTenantStripeAccount(tenant, account.id);
+            if (!row) {
+              return NextResponse.json({ ok: false, error: "Stripe account was created but could not be saved — please try again" }, { status: 500 });
+            }
+          }
+          const base = (req.nextUrl.origin || process.env.NEXT_PUBLIC_SITE_URL || "https://www.aapawz.com").replace(/\/$/, "");
+          const link = await stripe.accountLinks.create({
+            account: row.stripe_account_id,
+            refresh_url: `${base}/admin/stripe-connections?refresh=1`,
+            return_url: `${base}/admin/stripe-connections?return=1`,
+            type: "account_onboarding",
+          });
+          await auditAction({ action, domain: "acct", tableName: "tenant_stripe_accounts", recordId: null, afterData: { stripe_account_id: row.stripe_account_id, onboarding_complete: row.onboarding_complete }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({ ok: true, url: link.url, stripeAccountId: row.stripe_account_id, onboardingComplete: row.onboarding_complete, message: "Continue on Stripe to link your bank account — bank details are entered on Stripe only" });
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          console.error("[finance/actions] bank_connect failed:", msg);
+          return NextResponse.json({ ok: false, error: msg || "Could not start Stripe onboarding" }, { status: 502 });
         }
-        const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.acct_bank_accounts
-             (id, tenant_id, entity_id, name, institution_name, account_type,
-              masked_account_number, currency, gl_account_id, provider,
-              provider_connection_id, provider_account_id, last_sync_at,
-              is_active, metadata)
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5, $6, 'USD',
-                   $7::uuid, $8, $9, $10, now(), true, '{}'::jsonb)
-           RETURNING id`,
-          [resolveTenantId(req), entityId, name, institutionName, accountType, maskedAccountNumber, glAccountId, provider, providerConnectionId, providerAccountId],
-        );
-        const bankAccountId = rows[0]?.id ?? null;
-        if (!bankAccountId) {
-          return NextResponse.json({ ok: false, error: "Bank account could not be connected — the account was not saved" }, { status: 500 });
-        }
-        await auditAction({ action, domain: "acct", tableName: "acct_bank_accounts", recordId: bankAccountId, afterData: { name, institutionName, accountType, provider }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, bankAccountId, name, accountType, provider, message: "Bank account connected" });
       }
 
       case "bank_payouts": {
@@ -1932,7 +2031,21 @@ export async function POST(req: NextRequest) {
           date: r.transaction_date, amount: Number(r.amount),
           description: r.description, payee: r.payee,
         }));
+        // SA-86 — read-only. Say exactly what these rows are: inbound
+        // deposits/payouts recorded as bank transactions in Banking.
+        // Live Stripe payout objects are not synced into this app; the
+        // tenant's Stripe connection state is reported alongside so the
+        // caller can tell a connected tenant with no recorded payouts
+        // from one that never connected.
+        const connRows = await pgQuery<{ stripe_account_id: string; payouts_enabled: boolean; onboarding_complete: boolean }>(
+          `SELECT stripe_account_id, payouts_enabled, onboarding_complete FROM public.tenant_stripe_accounts WHERE tenant_id = $1`,
+          [resolveTenantId(req)],
+        );
         const result = {
+          source: "acct_bank_transactions",
+          stripeConnection: connRows[0]
+            ? { connected: true, payoutsEnabled: !!connRows[0].payouts_enabled, onboardingComplete: !!connRows[0].onboarding_complete }
+            : { connected: false, payoutsEnabled: false, onboardingComplete: false },
           dateRange: { from: startDate || null, to: endDate || null },
           payouts,
           totals: {
@@ -2513,12 +2626,19 @@ export async function POST(req: NextRequest) {
       }
 
       case "view_tax_forms": {
-        const rows = await pgQuery<{ id: string; form_type: string; year: string; quarter: string; status: string; filed_at: string | null }>(
-          `SELECT id, form_type, year::text, quarter::text, status, filed_at::text
-             FROM public.payroll_tax_forms WHERE tenant_id = $1 ORDER BY year DESC, quarter DESC LIMIT 50`,
-          [resolveTenantId(req)],
+        // SA-90 — read-only list of the tenant's REAL payroll_tax_forms
+        // rows (B.3.12). Includes each form's payload so the view can offer
+        // a genuine download of the recorded form data. No rows → an honest
+        // empty list; forms are never invented here.
+        const yearFilter = payload.year !== undefined && payload.year !== null && String(payload.year) !== "" ? Number(payload.year) : null;
+        const rows = await pgQuery<{ id: string; form_type: string; year: string; quarter: string; status: string; filed_at: string | null; payload: unknown; created_at: string }>(
+          `SELECT id, form_type, year::text, quarter::text, status, filed_at::text, payload, created_at::text
+             FROM public.payroll_tax_forms
+            WHERE tenant_id = $1 AND ($2::int IS NULL OR year = $2::int)
+            ORDER BY year DESC, quarter DESC LIMIT 50`,
+          [resolveTenantId(req), yearFilter],
         );
-        const forms = rows.map(r => ({ id: r.id, formType: r.form_type, year: r.year, quarter: r.quarter, status: r.status, filedAt: r.filed_at }));
+        const forms = rows.map(r => ({ id: r.id, formType: r.form_type, year: r.year, quarter: r.quarter, status: r.status, filedAt: r.filed_at, payload: r.payload ?? null, createdAt: r.created_at }));
         await auditAction({ action, domain: "acct", tableName: "payroll_tax_forms", recordId: null, afterData: { count: forms.length }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, taxForms: forms, total: forms.length });
       }

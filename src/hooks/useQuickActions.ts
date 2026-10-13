@@ -46,6 +46,12 @@ export function useQuickActions() {
       // Friendly toast: "Issue gift card" instead of "accts_issue_gift_card"
       const label = variables.action.replace(/^[a-z]+_/, '').replace(/_/g, ' ');
       toast.success(`Action executed: ${label}`);
+      // SA-84 (bank_connect): the handler returns a Stripe Connect
+      // onboarding URL — opening it IS the action. Scoped to this one
+      // action so no other result shape is affected.
+      if (variables.action === 'accts_bank_connect' && data && typeof (data as any).url === 'string') {
+        window.location.href = (data as any).url;
+      }
       // Invalidate the root keys mapped to this domain. invalidateQueries
       // with a partial key prefix matches any query whose key starts with
       // the given root — so ["customers"] invalidates ["customers", 200, ""].

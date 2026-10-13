@@ -14,14 +14,17 @@
 //   PAYROLL (owner-facing): run_payroll, add_employee
 //
 // Tables: acct_ar_invoices, acct_ar_receipts, acct_ar_deposits (fallback:
-// deposits), acct_ar_refunds, commerce_gift_cards, acct_payroll_runs,
-// acct_payroll_employees.
+// deposits), acct_ar_refunds, commerce_gift_cards. Payroll writes the REAL
+// payroll tables (payroll_runs / payroll_run_items via the shared engine,
+// crm_staff for employees) — acct_payroll_* is a legacy roster nothing reads.
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminGet, adminCreate, adminUpdate, resolveTenantId} from "@/lib/admin-api";
-import { getPg } from "@/lib/pg";
+import { getPg, getPgWithRetry } from "@/lib/pg";
 import { postBalancedJournalEntry, clientQuery, type JournalLineInput } from "@/lib/accounting/journal";
+import { createPayrollRun } from "@/lib/payroll/runPayroll";
+import { PAY_TYPES } from "@/lib/crm/commissions";
 import { sendEmail } from "@/lib/email";
 import { invoiceEmailHtml } from "@/lib/email/templates/invoices";
 import { getEmailProviderSettings } from "@/lib/email/provider-settings";
@@ -661,22 +664,96 @@ export async function POST(req: NextRequest) {
 
       // ── PAYROLL (owner-facing) ────────────────────────────────────
       case "payroll_run": {
-        return adminCreate(T.payrollRuns, {
-          period_start: p.period_start || null,
-          period_end: p.period_end || null,
-          status: "draft",
-          run_at: new Date().toISOString(),
-          note: p.note || null,
-        }, { tenantId: resolveTenantId(req) });
+        // SA-87 — REAL run via the shared engine (@/lib/payroll/runPayroll),
+        // identical to POST /api/admin/payroll/runs and fin_run_payroll.
+        // The old handler wrote to acct_payroll_runs with columns that
+        // table does not have (period_start / run_at), so it could only
+        // fail; and a $0 shell run is not payroll. Draft run → no JE (see
+        // the engine header for the design reason). tax_withheld stays 0.
+        const periodStart = String(p.period_start || p.pay_period_start || "");
+        const periodEnd = String(p.period_end || p.pay_period_end || "");
+        const payDate = String(p.pay_date || periodEnd);
+        if (!periodStart || !periodEnd) {
+          return NextResponse.json({ error: "period_start and period_end are required (YYYY-MM-DD)" }, { status: 400 });
+        }
+        const startMs = Date.parse(`${periodStart}T00:00:00Z`);
+        const endMs = Date.parse(`${periodEnd}T00:00:00Z`);
+        if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+          return NextResponse.json({ error: "period_start and period_end must be valid dates (YYYY-MM-DD), end on or after start" }, { status: 400 });
+        }
+        const client = await getPgWithRetry();
+        try {
+          const result = await createPayrollRun(client, resolveTenantId(req), { payPeriodStart: periodStart, payPeriodEnd: periodEnd, payDate });
+          return NextResponse.json({
+            ok: true,
+            data: { id: result.runId, number: result.runNumber, status: result.status, pay_period_start: periodStart, pay_period_end: periodEnd, pay_date: payDate, gross_wages: result.summary.totalGrossWages, tax_withheld: 0, net_paid: result.summary.totalNetPaid },
+            summary: result.summary,
+            missingRates: result.missingRates,
+            lines: result.lines,
+          }, { status: 201 });
+        } finally {
+          client.release();
+        }
       }
       case "payroll_add_employee": {
-        return adminCreate(T.payrollEmployees, {
-          staff_id: p.staff_id || null,
-          employee_name: p.employee_name || null,
-          pay_rate_cents: Number(p.pay_rate_cents ?? 0),
-          pay_type: p.pay_type || "hourly",
-          status: "active",
-        }, { tenantId: resolveTenantId(req) });
+        // SA-88 — add an employee to payroll. The payroll roster IS
+        // crm_staff (PayrollView reads it, payroll runs pay from its pay
+        // profile, commissions accrue against it). The old handler wrote
+        // to acct_payroll_employees with a pay_rate_cents column that
+        // table does not have, into a roster nothing reads. This creates
+        // the real crm_staff record with the pay-profile fields from the
+        // commissions build: pay_type, hourly_rate, salary_amount +
+        // salary_period, commission_rate (percent).
+        const firstName = String(p.first_name || "").trim();
+        const lastName = String(p.last_name || "").trim();
+        const fullName = String(p.employee_name || p.name || "").trim();
+        const displayName = fullName || `${firstName} ${lastName}`.trim();
+        if (!displayName) {
+          return NextResponse.json({ error: "employee_name (or first_name + last_name) is required" }, { status: 400 });
+        }
+        const payType = String(p.pay_type || "hourly").trim().toLowerCase();
+        if (!(PAY_TYPES as readonly string[]).includes(payType)) {
+          return NextResponse.json({ error: `pay_type must be one of: ${PAY_TYPES.join(", ")}` }, { status: 400 });
+        }
+        // Rate inputs: explicit dollars win; pay_rate_cents is the legacy
+        // cents spelling of the hourly rate and is converted, never stored raw.
+        const hourlyRate = p.hourly_rate != null ? Number(p.hourly_rate)
+          : p.pay_rate_cents != null ? Number(p.pay_rate_cents) / 100 : null;
+        const salaryAmount = p.salary_amount != null ? Number(p.salary_amount) : null;
+        const commissionRate = p.commission_rate != null ? Number(p.commission_rate) : null;
+        for (const [label, v] of [["hourly_rate", hourlyRate], ["salary_amount", salaryAmount], ["commission_rate", commissionRate]] as const) {
+          if (v != null && (!Number.isFinite(v) || v < 0)) {
+            return NextResponse.json({ error: `${label} must be a non-negative number` }, { status: 400 });
+          }
+        }
+        if (commissionRate != null && commissionRate > 100) {
+          return NextResponse.json({ error: "commission_rate must be a percent between 0 and 100" }, { status: 400 });
+        }
+        const salaryPeriod = p.salary_period ? String(p.salary_period).trim().toLowerCase() : null;
+        if (salaryPeriod != null && !["annual", "monthly", "biweekly", "weekly"].includes(salaryPeriod)) {
+          return NextResponse.json({ error: "salary_period must be 'annual', 'monthly', 'biweekly' or 'weekly'" }, { status: 400 });
+        }
+        const tenantId = resolveTenantId(req);
+        const client = await getPgWithRetry();
+        try {
+          const r = await client.query(
+            `INSERT INTO public.crm_staff
+               (id, tenant_id, display_name, first_name, last_name, email, phone, role,
+                is_groomer, is_active, hire_date, pay_type, hourly_rate, salary_amount,
+                commission_rate, salary_period)
+             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, true, $9::date, $10, $11, $12, $13, $14)
+             RETURNING id::text AS id, display_name, pay_type,
+                       hourly_rate::numeric AS hourly_rate, salary_amount::numeric AS salary_amount,
+                       commission_rate::numeric AS commission_rate, salary_period`,
+            [tenantId, displayName, firstName || displayName.split(" ")[0], lastName || displayName.split(" ").slice(1).join(" ") || null,
+             p.email ? String(p.email).trim() : null, p.phone ? String(p.phone).trim() : null,
+             p.role ? String(p.role).trim() : "Staff", !!p.is_groomer,
+             p.hire_date ? String(p.hire_date) : null, payType, hourlyRate, salaryAmount, commissionRate, salaryPeriod],
+          );
+          return NextResponse.json({ ok: true, data: r.rows[0] }, { status: 201 });
+        } finally {
+          client.release();
+        }
       }
 
       default:
