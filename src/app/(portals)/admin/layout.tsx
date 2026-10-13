@@ -118,7 +118,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       return;
     }
     if (user.role === 'groomer') {
-      router.replace('/groomer/dashboard');
+      router.replace('/employee/dashboard');
       return;
     }
     if (user.role === 'customer') {

@@ -469,7 +469,7 @@ export const Header: React.FC<HeaderProps> = ({
                 )}
                 {currentUser?.role === 'groomer' && (
                   <DropdownMenuItem
-                    onClick={() => window.location.href = '/groomer'}
+                    onClick={() => window.location.href = '/employee'}
                     className="cursor-pointer text-[13px]"
                   >
                     <Scissors className="size-4" />

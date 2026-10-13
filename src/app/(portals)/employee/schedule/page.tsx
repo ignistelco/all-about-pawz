@@ -7,9 +7,9 @@ import { cn } from '@/lib/utils';
 
 // ============================================================================
 // Groomer schedule — the signed-in groomer's real assigned appointments from
-// crm_appointments (GET /api/groomer/appointments), grouped into Today and
+// crm_appointments (GET /api/employee/appointments), grouped into Today and
 // Upcoming, with the groomer lifecycle actions (check-in → start → complete)
-// wired to PATCH /api/groomer/appointments. No mock data.
+// wired to PATCH /api/employee/appointments. No mock data.
 // ============================================================================
 
 interface GroomerAppointment {
@@ -76,7 +76,7 @@ export default function GroomerSchedulePage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/groomer/appointments?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' });
+      const res = await fetch(`/api/employee/appointments?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || 'Failed to load appointments');
       setAppointments(Array.isArray(j.appointments) ? j.appointments : []);
@@ -99,7 +99,7 @@ export default function GroomerSchedulePage() {
     setBusyId(appt.id);
     setActionError(null);
     try {
-      const res = await fetch('/api/groomer/appointments', {
+      const res = await fetch('/api/employee/appointments', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ appointment_id: appt.id, action: next.action, user_id: userId }),

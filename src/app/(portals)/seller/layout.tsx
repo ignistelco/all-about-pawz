@@ -78,7 +78,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
       return;
     }
     if (user.role === 'groomer') {
-      router.replace('/groomer/dashboard');
+      router.replace('/employee/dashboard');
       return;
     }
     router.replace('/access-customer');

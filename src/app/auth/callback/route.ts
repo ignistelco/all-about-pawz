@@ -46,8 +46,8 @@ export async function GET(request: Request) {
         })
       }
 
-      if (activeRoles.includes('admin')) return NextResponse.redirect(`${origin}/portal/admin`)
-      if (activeRoles.includes('groomer')) return NextResponse.redirect(`${origin}/portal/groomer`)
+      if (activeRoles.includes('admin')) return NextResponse.redirect(`${origin}/admin/dashboard`)
+      if (activeRoles.includes('groomer')) return NextResponse.redirect(`${origin}/employee/dashboard`)
       if (activeRoles.includes('learner')) return NextResponse.redirect(`${origin}/learn/classroom`)
       return NextResponse.redirect(`${origin}/learn/classroom`)
     }

@@ -10,7 +10,7 @@ import { createServerClient } from "@supabase/ssr"
 
 const ROLE_ROUTES: Record<string, string> = {
   "/portal/admin": "admin",
-  "/portal/groomer": "groomer",
+  "/portal/employee": "groomer",
   "/portal/grooming": "grooming_customer",
   "/portal/shop": "shop_customer",
   "/portal/learner": "learner",
@@ -73,7 +73,7 @@ export async function proxy(request: NextRequest) {
       const { data: { user } } = await supabase.auth.getUser()
 
       if (!user) {
-        return NextResponse.redirect(new URL("/login", request.url))
+        return NextResponse.redirect(new URL("/access-customer", request.url))
       }
 
       const requiredRole = ROLE_ROUTES[matchedPrefix]

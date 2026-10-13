@@ -23,7 +23,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
 const RED = "#E53935";
 const STORE_KEY = "pawzsly:v1";
-const HIDDEN_PREFIXES = ["/admin", "/groomer", "/seller", "/access-", "/learn", "/auth", "/products/"];
+const HIDDEN_PREFIXES = ["/admin", "/employee", "/seller", "/access-", "/learn", "/auth", "/products/"];
 
 interface Product {
   id: string;

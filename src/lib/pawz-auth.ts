@@ -25,7 +25,7 @@ export interface PortalDefinition {
 
 export const PORTALS: Record<PortalId, PortalDefinition> = {
   customer: { id: "customer", door: "/access-customer", destination: "/customer/dashboard", google: true },
-  groomer: { id: "groomer", door: "/access-groomer", destination: "/groomer/dashboard", google: true },
+  groomer: { id: "groomer", door: "/access-groomer", destination: "/employee/dashboard", google: true },
   seller: { id: "seller", door: "/access-seller", destination: "/seller/dashboard", google: false },
   admin: { id: "admin", door: "/admin-login", destination: "/admin/dashboard", google: true },
   lms: { id: "lms", door: "/learn/sign-in", destination: "/learn/dashboard", google: true },
@@ -451,7 +451,7 @@ export function autoDestination(user: ResolvedPortalUser): string {
   // Seller employees get their OWN portal now (not the admin dashboard).
   if (SELLER_ROLES.includes(String(user.membershipRole || ""))) return "/seller/dashboard";
   if (user.scope === "admin") return "/admin/dashboard";
-  if (user.scope === "employee") return "/groomer/dashboard";
+  if (user.scope === "employee") return "/employee/dashboard";
   return "/customer/dashboard";
 }
 

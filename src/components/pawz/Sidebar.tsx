@@ -226,10 +226,10 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
   },
 
   groomer: {
-    subtitle: 'Groomer Station',
+    subtitle: 'Employee Portal',
     groups: [
       {
-        category: 'GROOMER STATION',
+        category: 'EMPLOYEE PORTAL',
         categoryDefaultSection: 'dashboard',
         items: [
           { id: 'dashboard', label: 'Station Dashboard', icon: LayoutGrid },

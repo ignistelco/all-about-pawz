@@ -10,13 +10,14 @@ import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
 import { cn } from '@/lib/utils';
 
 // ============================================================================
-// Groomer portal layout — its OWN sidebar identity (GROOMER STATION).
-// The variant="groomer" Sidebar renders only the groomer's nav groups
+// Employee portal layout — its OWN sidebar identity (EMPLOYEE PORTAL).
+// One landing place for every employee (groomers included). The
+// variant="groomer" Sidebar renders only the employee nav groups
 // (station dashboard, assigned appointments, shifts, handling notes, style
 // records) — no CRM / ORDERS / ACCOUNTING business nav bleeding in.
 // ============================================================================
 
-export default function GroomerLayout({ children }: { children: React.ReactNode }) {
+export default function EmployeeLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [hasHydrated, setHasHydrated] = useState(false);
   const { currentUser, setUser, activeSection, setActiveSection, mobileOpen, setMobileOpen, isSidebarCollapsed, toggleSidebar, selectedLocation, setSelectedLocation, locations, activeModal, setActiveModal } = useAppStore();
@@ -64,7 +65,7 @@ export default function GroomerLayout({ children }: { children: React.ReactNode 
 
   const navigate = (section: any) => {
     setActiveSection(section);
-    router.push(`/groomer/${section === 'dashboard' ? 'dashboard' : section}`);
+    router.push(`/employee/${section === 'dashboard' ? 'dashboard' : section}`);
   };
 
   return (

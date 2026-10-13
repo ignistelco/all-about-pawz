@@ -198,7 +198,7 @@ function ForgotPasswordLink({ defaultEmail, portal }: { defaultEmail: string; po
     admin: '/admin/dashboard',
     customer: '/customer/dashboard',
     seller: '/seller/dashboard',
-    groomer: '/groomer/dashboard',
+    groomer: '/employee/dashboard',
     lms: '/learn/classroom',
   };
 

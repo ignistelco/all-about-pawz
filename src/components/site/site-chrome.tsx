@@ -236,7 +236,7 @@ function workConsoleFor(u: SessionUser): string | null {
   const mr = String(u.membershipRole || "").toLowerCase()
   if (["seller", "seller", "reception"].includes(mr)) return "/seller/dashboard"
   if (u.scope === "admin") return "/admin/dashboard"
-  if (u.scope === "employee") return "/groomer/dashboard"
+  if (u.scope === "employee") return "/employee/dashboard"
   return null
 }
 

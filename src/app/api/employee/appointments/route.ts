@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { resolveTenantId } from "@/lib/admin-api";
 
-// GET /api/groomer/appointments — appointments assigned to the logged-in groomer.
+// GET /api/employee/appointments — appointments assigned to the logged-in groomer.
 // Resolves the groomer via crm_staff.user_id matched to the session user.
 // For now, accepts ?staff_id directly (the groomer portal passes it from session).
 export async function GET(req: NextRequest) {
@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
     });
     return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
   } catch (e: any) {
-    console.error("[groomer/appointments]", e.message);
+    console.error("[employee/appointments]", e.message);
     return NextResponse.json({ error: e.message || "Failed to fetch appointments" }, { status: 500 });
   }
 }

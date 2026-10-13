@@ -5,7 +5,7 @@
 //   • the PUBLIC MARKETING SITE — (site) route group: /, /about, /services,
 //     /shop, /book, /policies … — where non-essential cookies may be used and
 //     the cookie statement + analytics stack belong;
-//   • THE PORTALS — admin OS, groomer station, customer portal and their
+//   • THE PORTALS — admin OS, employee portal, customer portal and their
 //     entry/auth screens — authenticated tools that run on strictly-necessary
 //     cookies ONLY. No cookie statement, no consent banner, no marketing
 //     analytics: nothing that requires consent ever loads there, so no
@@ -20,7 +20,7 @@
 const PORTAL_PREFIXES = [
   "/admin", // admin OS (+ legacy /admin routes)
   "/admin-login",
-  "/groomer", // groomer station
+  "/employee", // employee portal
   "/customer", // customer portal
   "/seller", // seller portal
   "/learn", // LMS / learning center portal (+ /learn/sign-in door)
