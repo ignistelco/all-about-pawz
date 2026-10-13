@@ -7,7 +7,6 @@ import {
   useAdvanceFulfillment,
   usePrintPackingSlip,
   usePrintBatchSlips,
-  usePrintPostageLabels,
   useResendFulfillmentAlert,
 } from '@/hooks/admin/useActions';
 import {
@@ -50,13 +49,16 @@ export default function FulfillmentPage() {
   const [loading, setLoading] = useState(true);
   const [activeStage, setActiveStage] = useState<string>('unfulfilled');
   const [msg, setMsg] = useState('');
-  const [labelOrder, setLabelOrder] = useState<{ id: string; label: string } | null>(null);
+  const [labelOrderId, setLabelOrderId] = useState<string | null>(null);
+  // Postage queue: walk the stage's orders through the single-order label
+  // modal one at a time (postage is real money — no bulk buy). Closing the
+  // modal advances; `purchased` counts labels actually bought along the way.
+  const [labelQueue, setLabelQueue] = useState<{ ids: string[]; index: number; purchased: number } | null>(null);
 
   // Quick action hooks — tree §5 fulfillment actions
   const advanceStage = useAdvanceFulfillment();
   const printSlip = usePrintPackingSlip();
   const printBatch = usePrintBatchSlips();
-  const printPostage = usePrintPostageLabels();
   const resendAlert = useResendFulfillmentAlert();
 
   const doAdvance = (orderId: string) => {
@@ -75,8 +77,38 @@ export default function FulfillmentPage() {
   };
 
   const doLabel = (orderId: string) => {
-    const o = orders.find((x) => x.id === orderId);
-    setLabelOrder({ id: orderId, label: o ? `#${o.id.slice(0, 8)}` : orderId.slice(0, 8) });
+    // Single-order label: cancels any postage queue walk in progress.
+    setLabelQueue(null);
+    setLabelOrderId(orderId);
+  };
+
+  const closeLabel = () => {
+    if (labelQueue) {
+      const { ids, index, purchased } = labelQueue;
+      if (index + 1 < ids.length) {
+        setLabelQueue({ ids, index: index + 1, purchased });
+        setLabelOrderId(ids[index + 1]);
+        return;
+      }
+      setMsg(`Postage queue complete — ${purchased} of ${ids.length} orders got a new label.`);
+      setLabelQueue(null);
+    }
+    setLabelOrderId(null);
+  };
+
+  const handleLabelPurchased = () => {
+    refresh();
+    if (labelQueue) {
+      setLabelQueue((q) => (q ? { ...q, purchased: q.purchased + 1 } : q));
+    }
+  };
+
+  const endLabelQueue = () => {
+    if (labelQueue) {
+      setMsg(`Postage queue ended — ${labelQueue.purchased} label(s) purchased across ${labelQueue.ids.length} orders.`);
+    }
+    setLabelQueue(null);
+    setLabelOrderId(null);
   };
 
   const doResendAlert = (orderId: string) => {
@@ -96,12 +128,14 @@ export default function FulfillmentPage() {
   };
 
   const doPostage = () => {
+    // Walk the active stage's orders through the single-order label modal.
+    // Each order still gets its own carrier + weight confirmation — the old
+    // batch call sent { order_ids } to a strictly single-order action and
+    // could only ever 400.
     const ids = activeOrders.map(o => o.id);
     if (!ids.length) return;
-    printPostage.mutate({ order_ids: ids }, {
-      onSuccess: () => setMsg(`Postage labels queued for ${ids.length} orders.`),
-      onError: (e) => setMsg(e.message),
-    });
+    setLabelQueue({ ids, index: 0, purchased: 0 });
+    setLabelOrderId(ids[0]);
   };
 
   const refresh = () => {
@@ -142,6 +176,7 @@ export default function FulfillmentPage() {
   if (loading) return <div className="p-6 text-muted-foreground">Loading fulfillment queue…</div>;
 
   const activeOrders = stageOrders(activeStage);
+  const queueCurrentOrder = labelQueue ? orders.find((x) => x.id === labelQueue.ids[labelQueue.index]) : undefined;
 
   return (
     <div className="flex flex-col w-full bg-background text-foreground min-h-full">
@@ -162,6 +197,16 @@ export default function FulfillmentPage() {
           </div>
         </div>
         {msg && <p className="text-[13px] text-muted-foreground mb-2">{msg}</p>}
+        {labelQueue && (
+          <div className="flex items-center gap-3 mb-2">
+            <p className="text-[13px] font-medium text-foreground">
+              Postage queue: order {labelQueue.index + 1} of {labelQueue.ids.length}
+              {queueCurrentOrder?.trackingNumber ? ' — this order already has a label' : ''}
+              {' '}— close the label window to move to the next order.
+            </p>
+            <button onClick={endLabelQueue} className="rounded border border-border px-2 py-1 text-[11px] font-semibold hover:bg-muted">End queue</button>
+          </div>
+        )}
         {/* Stage tabs */}
         <div className="flex items-center gap-1 overflow-x-auto custom-scrollbar -mb-px">
           {STAGES.map((stage) => {
@@ -292,12 +337,17 @@ export default function FulfillmentPage() {
         )}
       </div>
 
-      {labelOrder && (
+      {labelOrderId && (
         <ShippingLabelModal
-          orderId={labelOrder.id}
-          orderLabel={labelOrder.label}
-          onClose={() => setLabelOrder(null)}
-          onLabelPurchased={refresh}
+          key={labelOrderId}
+          orderId={labelOrderId}
+          orderLabel={`#${labelOrderId.slice(0, 8)}`}
+          onClose={closeLabel}
+          onLabelPurchased={handleLabelPurchased}
+          existingTracking={(() => {
+            const o = orders.find((x) => x.id === labelOrderId);
+            return o?.trackingNumber ? { carrier: o.carrier, trackingNumber: o.trackingNumber } : null;
+          })()}
         />
       )}
     </div>

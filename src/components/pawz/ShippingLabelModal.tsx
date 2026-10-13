@@ -27,11 +27,15 @@ export default function ShippingLabelModal({
   orderLabel,
   onClose,
   onLabelPurchased,
+  existingTracking,
 }: {
   orderId: string;
   orderLabel: string;
   onClose: () => void;
   onLabelPurchased?: () => void;
+  // Set when the order already carries a label (from data the calling page
+  // already loaded) so staff see it before deciding to buy another.
+  existingTracking?: { carrier?: string | null; trackingNumber: string } | null;
 }) {
   const [config, setConfig] = useState<ShippingConfig | null>(null);
   const [provider, setProvider] = useState<Provider>("shippo");
@@ -90,6 +94,14 @@ export default function ShippingLabelModal({
       <div className="bg-card border border-border rounded-lg p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
         <h3 className="text-lg font-semibold mb-1">Buy Shipping Label</h3>
         <p className="text-sm text-muted-foreground mb-4">Order {orderLabel}</p>
+
+        {existingTracking && (
+          <p className="text-xs text-amber-600 dark:text-amber-400 mb-3">
+            This order already has a label — {existingTracking.carrier || "carrier"}:{" "}
+            <span className="font-mono">{existingTracking.trackingNumber}</span>. Buying again purchases a
+            second label and replaces the tracking on the order.
+          </p>
+        )}
 
         {/* Carrier switcher — Shippo vs direct USPS */}
         <label className="text-xs font-semibold uppercase tracking-wider">Carrier</label>
