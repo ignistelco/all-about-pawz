@@ -38,6 +38,7 @@ import {
   ViewSwitcher,
 } from './_shared/PageHeader';
 import { TablePagination, useTablePagination } from './_shared/TablePagination';
+import { sortByDateTime, type SortDirection } from './_shared/sortByDateTime';
 import { cn } from '@/lib/utils';
 import { 
   Calendar as CalendarIcon, 
@@ -358,7 +359,10 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const [groomerFilter, setGroomerFilter] = useState('All Groomers');
   const [serviceFilter, setServiceFilter] = useState('All Services');
   const [statusFilter, setStatusFilter] = useState('All Statuses');
-  const [sortBy] = useState('Date & Time');
+  // Sort control for the LIST tables. The designed element names one
+  // field — 'Date & Time' — so direction is the control's only variable.
+  // Default 'asc' reproduces the API's starts_at ASC order exactly.
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
 
   // Active row dropdown state
   const [activeActionMenuId, setActiveActionMenuId] = useState<string | null>(null);
@@ -766,16 +770,24 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const effectiveViewMode: ViewMode = activeTab === 'Waitlist' ? 'list' : viewMode;
   const displayCount = activeTab === 'Waitlist' ? waitlistRows.length : filteredAppointments.length;
 
+  // Sort (list tables only): 'Date & Time' over the filtered set —
+  // appointments by starts_at, the Waitlist queue by its preferred
+  // (requested) date & time, undated rows last in both directions.
+  // Calendar / kanban / timeline / grid keep consuming the unsorted
+  // filtered set exactly as before.
+  const sortedAppointments = sortByDateTime(filteredAppointments, (a) => a.startsAt || a.date, sortDirection);
+  const sortedWaitlistRows = sortByDateTime(waitlistRows, (r) => r.requested_start_at, sortDirection);
+
   // Real client-side pagination for the LIST tables (calendar / kanban /
   // timeline / grid keep the full filtered set — they are not tables).
-  // Paging composes AFTER the tab + search + dropdown filters above;
-  // any of them changing resets to page 1. The Waitlist tab pages its
-  // own queue through the same footer.
-  const apptPager = useTablePagination(filteredAppointments, {
-    resetDeps: [activeTab, searchQuery, groomerFilter, serviceFilter, statusFilter, locationFilter],
+  // Paging composes AFTER the tab + search + dropdown filters and the
+  // sort above; any of them changing resets to page 1. The Waitlist tab
+  // pages its own queue through the same footer.
+  const apptPager = useTablePagination(sortedAppointments, {
+    resetDeps: [activeTab, searchQuery, groomerFilter, serviceFilter, statusFilter, locationFilter, sortDirection],
   });
-  const waitlistPager = useTablePagination(waitlistRows, {
-    resetDeps: [activeTab],
+  const waitlistPager = useTablePagination(sortedWaitlistRows, {
+    resetDeps: [activeTab, sortDirection],
   });
   const listPager = activeTab === 'Waitlist' ? waitlistPager : apptPager;
 
@@ -1240,7 +1252,15 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
             {effectiveViewMode === 'list' && (
               <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
                 <span>Sort:</span>
-                <span className="font-semibold text-foreground">{sortBy}</span>
+                <select
+                  aria-label="Sort by date and time"
+                  value={sortDirection}
+                  onChange={(e) => setSortDirection(e.target.value as SortDirection)}
+                  className="font-semibold text-foreground text-[11px] bg-transparent cursor-pointer focus:outline-none"
+                >
+                  <option value="asc">Date &amp; Time — Earliest first</option>
+                  <option value="desc">Date &amp; Time — Newest first</option>
+                </select>
               </div>
             )}
           </div>
