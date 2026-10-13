@@ -29,10 +29,10 @@ import {
 //                                          from a booking)
 //   • POST /api/admin/invoices/[id]/payments → record walk-in payment
 //
-// Backed by the live Supabase `invoices` + `invoice_items` + `commerce_payments`
-// tables (all tenant-scoped). The payment is written to the same ledger the
-// Stripe webhook writes to; the invoice's amount_paid/balanceDue/status are
-// updated in the same transaction.
+// Backed by the live Supabase `acct_ar_invoices` + `acct_ar_invoice_lines` +
+// `commerce_payments` tables (all tenant-scoped). The payment is written to
+// the same ledger the Stripe webhook writes to; the invoice's amount_paid /
+// derived balance / status are updated in the same transaction.
 // ============================================================================
 
 // Shape returned by GET /api/admin/invoices (existing backend, hybrid route).

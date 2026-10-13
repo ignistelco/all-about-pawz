@@ -17,9 +17,11 @@ export const dynamic = "force-dynamic";
 //       The REAL invoice number is attached only when the sale carries a
 //       stored acct_invoice_id → acct_ar_invoices.invoice_number link.
 //       Otherwise the row's reference is the payment's own payment_number.
-//     - public.invoices — the shop billing table (customerId has been
-//       written with both shop ids and CRM ids by different paths, so the
-//       full identity set is matched). Rows carry their REAL `number`.
+//     - public.acct_ar_invoices — the single invoice record
+//       (source_customer_id has been written with both shop ids and CRM
+//       ids by different paths, so the full identity set is matched,
+//       including via the AR customer's external_customer_id). Rows
+//       carry their REAL invoice_number.
 //     - public.acct_ar_receipts — salon CRM checkout receipts, keyed by
 //       crm_customers.id.
 //   Identity resolution mirrors /api/customer/receipts and the sibling

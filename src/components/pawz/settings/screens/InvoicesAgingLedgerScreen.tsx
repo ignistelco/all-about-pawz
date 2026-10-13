@@ -21,7 +21,7 @@ interface ScreenProps {
 // ---------------------------------------------------------------------------
 // ONE aging computation, three outputs (screen matrix, print rollup, CSV
 // export) — they can never drift because they all read this assembly.
-// Source: GET /api/admin/invoices (live public.invoices). An invoice counts
+// Source: GET /api/admin/invoices (live public.acct_ar_invoices). An invoice counts
 // when its open balance is > 0 AND it is past its due date (dueDate, falling
 // back to createdAt), bucketed by days past due: 1–30 / 31–60 / 61–90 / 90+.
 // ---------------------------------------------------------------------------

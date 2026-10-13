@@ -6,8 +6,8 @@ import { FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 // ============================================================================
-// My Invoices — the customer's canonical invoices (public.invoices via
-// /api/customer/invoices): what's owed, what's paid, when it's due.
+// My Invoices — the customer's canonical invoices (public.acct_ar_invoices
+// via /api/customer/invoices): what's owed, what's paid, when it's due.
 // Read-only by design: online invoice payment isn't a wired path yet, so
 // the page says where payments are made and links Receipts for the ones
 // already recorded — no dead pay button.

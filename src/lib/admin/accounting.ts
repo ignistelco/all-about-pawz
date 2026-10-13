@@ -1,7 +1,7 @@
 // ============================================================================
 // Admin Accounting types — mirrors the /api/admin/{invoices,payments,deposits,
 // payroll} response shapes (camelCase).
-// Source tables: invoices, invoice_items, commerce_payments, acct_journal_entries,
+// Source tables: acct_ar_invoices, acct_ar_invoice_lines, commerce_payments, acct_journal_entries,
 //   acct_chart_of_accounts, acct_payroll_runs, deposits.
 // ============================================================================
 
