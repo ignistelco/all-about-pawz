@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
     const { rows } = await c.query(
       `SELECT a.id, a.name, a.institution_name, a.account_type,
               a.masked_account_number, a.currency, a.is_active,
-              a.last_sync_at, a.provider, a.created_at,
+              a.last_sync_at, a.provider, a.updated_at AS created_at,
               COALESCE(SUM(t.amount), 0) AS ledger_balance,
               COUNT(t.id)::int AS txn_count
          FROM public.acct_bank_accounts a

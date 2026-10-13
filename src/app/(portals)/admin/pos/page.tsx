@@ -296,7 +296,7 @@ export default function PosPage() {
 
   // Audit 3.8: Refund/Return — wired to the existing `refund` API action.
   const processSaleRefund = async () => {
-    if (!lastSale?.id || refundBusy) return;
+    if (!lastSale?.saleId || refundBusy) return;
     const amountStr = prompt(`Refund amount (sale total $${Number(lastSale.total).toFixed(2)}):`, String(Number(lastSale.total).toFixed(2)));
     if (amountStr === null) return;
     const reason = prompt('Refund reason:', 'Customer return') || 'Customer return';
@@ -306,7 +306,7 @@ export default function PosPage() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'refund',
-          originalSaleId: lastSale.id,
+          originalSaleId: lastSale.saleId,
           amount: Number(amountStr),
           refundMethod: 'cash',
           reason,

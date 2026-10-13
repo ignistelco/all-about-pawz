@@ -713,6 +713,7 @@ export type CatalogProductInput = {
   // flags
   featured?: boolean
   badge?: string
+  ecommerceEnabled?: boolean
   categoryId?: number | null
   category?: string
   // detail fields
@@ -773,15 +774,16 @@ export async function createCatalogProduct(input: CatalogProductInput): Promise<
       const sku = sk[0].sku
 
       // 3. commerce_catalog_items (the ecommerce bridge)
+      const ecommerceEnabled = input.ecommerceEnabled !== false
       const { rows: ci } = await client.query(`
         INSERT INTO public.commerce_catalog_items
           (tenant_id, sku_id, item_type, sku, name, description, short_description,
            brand, taxable, active, ecommerce_enabled, purchasable, sellable, metadata)
-        VALUES ($1, $2, 'product', $3, $4, $5, $6, $7, true, true, true, true, true, $8)
+        VALUES ($1, $2, 'product', $3, $4, $5, $6, $7, true, true, $8, true, true, $9)
         RETURNING id
       `, [
         tenant, skuId, sku, input.name, input.description || null,
-        input.shortDescription || null, input.brand || null,
+        input.shortDescription || null, input.brand || null, ecommerceEnabled,
         JSON.stringify({ slug, product_id: productId, sort_order: input.sortOrder ?? 99 }),
       ])
       const catalogItemId = ci[0].id

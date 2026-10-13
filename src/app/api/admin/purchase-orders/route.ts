@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
         `SELECT po.id, po.po_number, po.status, po.order_date, po.expected_date,
                 po.subtotal, po.tax_total, po.shipping_total, po.total,
                 po.currency, po.notes, po.created_at,
-                v.name AS vendor_name, v.code AS vendor_code
+                v.name AS vendor_name, v.vendor_number AS vendor_code
            FROM public.erp_purchase_orders po
            LEFT JOIN public.erp_vendors v ON v.id = po.vendor_id AND v.tenant_id = po.tenant_id
           WHERE ${conds.join(" AND ")}

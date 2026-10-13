@@ -119,6 +119,7 @@ export async function POST(req: NextRequest) {
         : [],
     openingStock: Number(body.inventory_count ?? body.stock ?? body.openingStock) || 0,
     featured: body.featured === true,
+    ecommerceEnabled: body.ecommerce_enabled !== false,
     badge: body.badge || null,
     categoryId: body.category_id ?? body.categoryId ?? null,
     category: body.category || null,
