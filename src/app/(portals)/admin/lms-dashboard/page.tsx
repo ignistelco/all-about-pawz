@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { GraduationCap, BookOpen, FolderOpen, Users, PawPrint, TrendingUp, ClipboardCheck, Award, HeartHandshake, Bell, ShieldCheck, ArrowRightLeft, Bot, LayoutGrid, Search, ChevronRight, FileText } from 'lucide-react';
 import type { DawgNavSection } from '@/lib/types';
+import { LearnerTrackingSurface, QuizReportingSurface, LearnerFeedbackSurface } from '@/components/pawz/LmsReportingSurfaces';
 
 // ============================================================================
 // LMS Admin Portal — tabbed layout matching the Settings page design.
@@ -23,9 +24,9 @@ type LmsTabId =
   | 'cohorts' | 'enrollments' | 'pacing'
   | 'ai-sessions' | 'consent' | 'escalation'
   | 'progress' | 'clock-hours'
-  | 'grading-queue' | 'quizzes' | 'rubrics' | 'submissions'
+  | 'grading-queue' | 'quizzes' | 'quiz-reporting' | 'rubrics' | 'submissions'
   | 'skills' | 'credentials' | 'badges'
-  | 'referrals' | 'safety' | 'outcomes'
+  | 'referrals' | 'safety' | 'outcomes' | 'learner-feedback'
   | 'announcements' | 'notifications'
   | 'audit-ledger' | 'funder-reports'
   | 'bridge' | 'ai-config';
@@ -82,6 +83,7 @@ const TAB_CATEGORIES: TabCategory[] = [
     tabs: [
       { id: 'grading-queue', label: 'Grading Queue', icon: ClipboardCheck },
       { id: 'quizzes', label: 'Quiz Bank', icon: BookOpen },
+      { id: 'quiz-reporting', label: 'Quiz Reporting', icon: TrendingUp },
       { id: 'rubrics', label: 'Rubrics', icon: ClipboardCheck },
       { id: 'submissions', label: 'Artifact Submissions', icon: FolderOpen },
       { id: 'skills', label: 'Skills Registry', icon: Award },
@@ -95,6 +97,7 @@ const TAB_CATEGORIES: TabCategory[] = [
       { id: 'referrals', label: 'Support Referrals', icon: HeartHandshake },
       { id: 'safety', label: 'Safety Incidents', icon: ShieldCheck },
       { id: 'outcomes', label: 'Workforce Outcomes', icon: TrendingUp },
+      { id: 'learner-feedback', label: 'Learner Feedback', icon: HeartHandshake },
       { id: 'announcements', label: 'Announcements', icon: Bell },
       { id: 'notifications', label: 'Notification Log', icon: Bell },
     ],
@@ -121,12 +124,23 @@ export default function LMSDashboardPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<LmsTabId>('overview');
   const [search, setSearch] = useState('');
-  const [stats, setStats] = useState({ courses: 0, pathways: 6, enrollments: 0, sessions: 0 });
+  const [stats, setStats] = useState<{ courses: number; pathways: number; enrollments: number; sessions: number | string }>({ courses: 0, pathways: 0, enrollments: 0, sessions: '—' });
 
   useEffect(() => {
     fetch('/api/courses')
       .then(r => r.ok ? r.json() : null)
       .then(d => { if (d?.courses) setStats(prev => ({ ...prev, courses: d.courses.length })); })
+      .catch(() => {});
+    // Real academy counts from the lms schema via the existing admin LMS API.
+    // If the read is not exposed yet, the count stays at its honest initial
+    // state rather than a hardcoded figure.
+    fetch('/api/admin/lms/pathways?limit=1')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d && !d._empty && typeof d.total === 'number') setStats(prev => ({ ...prev, pathways: d.total })); })
+      .catch(() => {});
+    fetch('/api/admin/lms/enrollments?limit=1')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d && !d._empty && typeof d.total === 'number') setStats(prev => ({ ...prev, enrollments: d.total })); })
       .catch(() => {});
   }, []);
 
@@ -256,7 +270,7 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
     case 'escalation':
       return <EscalationTab />;
     case 'progress':
-      return <ProgressTab />;
+      return <LearnerTrackingSurface />;
     case 'clock-hours':
       return <ClockHoursTab />;
 
@@ -265,6 +279,8 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
       return <GradingQueueTab />;
     case 'quizzes':
       return <QuizzesTab />;
+    case 'quiz-reporting':
+      return <QuizReportingSurface />;
     case 'rubrics':
       return <RubricsTab />;
     case 'submissions':
@@ -283,6 +299,8 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
       return <SafetyTab />;
     case 'outcomes':
       return <OutcomesTab />;
+    case 'learner-feedback':
+      return <LearnerFeedbackSurface />;
     case 'announcements':
       return <AnnouncementsTab />;
     case 'notifications':
@@ -312,10 +330,10 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
 // --- Overview ---
 function OverviewTab({ stats }: { stats: any }) {
   const cards = [
-    { label: 'Pathways', value: stats.pathways, sub: '6 Leashed programs' },
+    { label: 'Pathways', value: stats.pathways, sub: 'Career pathways in lms.pathways' },
     { label: 'Courses', value: stats.courses, sub: 'Authored curriculum' },
-    { label: 'Enrollments', value: stats.enrollments, sub: 'Active learners' },
-    { label: 'AI Sessions', value: stats.sessions, sub: 'Teaching sessions' },
+    { label: 'Enrollments', value: stats.enrollments, sub: 'Enrollments in lms.enrollments' },
+    { label: 'AI Sessions', value: stats.sessions, sub: 'Teaching sessions · count API pending' },
   ];
   return (
     <div className="space-y-6">
@@ -331,11 +349,11 @@ function OverviewTab({ stats }: { stats: any }) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="border border-border rounded-xl p-5">
           <h3 className="text-[14px] font-semibold mb-2">Curriculum Status</h3>
-          <p className="text-[13px] text-muted-foreground">6 pathways published. Last update: September 2026. All courses authored from the Leashed Program Delivery Guide v1.0.</p>
+          <p className="text-[13px] text-muted-foreground">Pathways, courses, and lessons are authored under Curriculum. Published courses land in the customer portal's Learn face with their classes.</p>
         </div>
         <div className="border border-border rounded-xl p-5">
           <h3 className="text-[14px] font-semibold mb-2">Compliance Status</h3>
-          <p className="text-[13px] text-muted-foreground">Clock-hour ledger: 0 entries. No pending audits. State board report: not yet generated.</p>
+          <p className="text-[13px] text-muted-foreground">Clock-hour records live in the Clock-Hour Ledger. The audit trail and funder/state-board reporting live under Compliance &amp; Bridge.</p>
         </div>
       </div>
     </div>
@@ -378,7 +396,7 @@ function DomainTabShell({ title, description, columns, tables }: { title: string
 
 // --- 2. Curriculum ---
 function PathwaysTab() {
-  return <DomainTabShell title="Pathways" description="Manage the 6 Leashed career pathways (IPDG, PDT, ACA, PPS, CAT, PPC)." columns={['Code', 'Name', 'Courses', 'Status']} tables={['lms.pathways', 'lms.pathway_courses']} />;
+  return <DomainTabShell title="Pathways" description="Manage career pathways and the courses assigned to them." columns={['Code', 'Name', 'Courses', 'Status']} tables={['lms.pathways', 'lms.pathway_courses']} />;
 }
 function CoursesTab() {
   return <DomainTabShell title="Courses" description="Manage courses within each pathway." columns={['Title', 'Pathway', 'Lessons', 'Published']} tables={['lms.courses', 'lms.pathway_courses']} />;
@@ -413,9 +431,6 @@ function ConsentTab() {
 }
 function EscalationTab() {
   return <DomainTabShell title="Human Escalation Queue" description="Learners the AI flagged for human intervention." columns={['Learner', 'Reason', 'Severity', 'Status']} tables={['lms.ai_escalation_queue', 'lms.ai_safety_incidents']} />;
-}
-function ProgressTab() {
-  return <DomainTabShell title="Learner Progress" description="Track lesson/module completion across all learners." columns={['Learner', 'Course', 'Progress', 'Last Active']} tables={['lms.progress_snapshots', 'lms.reading_progress']} />;
 }
 function ClockHoursTab() {
   return <DomainTabShell title="Clock-Hour Ledger" description="Audit-grade immutable clock-hour records for state board compliance." columns={['Learner', 'Date', 'Hours', 'Verified By']} tables={['lms.clock_hour_ledger', 'lms.clock_hour_audit_view']} />;
