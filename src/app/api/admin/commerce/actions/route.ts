@@ -659,10 +659,15 @@ export async function POST(req: NextRequest) {
             `SELECT shipping_address::text FROM public.commerce_orders WHERE id::text = $1 AND tenant_id = $2`,
             [orderId, tenant]
           );
-          try {
-            const a = JSON.parse(rows[0]?.shipping_address || "{}");
-            zip = a.zip || a.postal_code || null;
-          } catch { /* fall through */ }
+          // Extract the ZIP with the shared parser — stored addresses are
+          // usually the plain shop-checkout string ("1486 Charles St ·
+          // Memphis, TN 38141"), sometimes JSON. The old inline JSON.parse
+          // only understood the JSON shape, so plain-string orders fell
+          // through to the honest-but-wrong 400 despite having a ZIP.
+          // parseShipTo returns null when no ZIP is recoverable → the 400
+          // below stays honest for those.
+          const to = parseShipTo(rows[0]?.shipping_address ?? null, "Customer");
+          zip = to?.zip || null;
         }
         if (!zip) return NextResponse.json({ ok: false, error: "no_destination_zip", message: "No destination ZIP — cannot rate." }, { status: 400 });
         try {
