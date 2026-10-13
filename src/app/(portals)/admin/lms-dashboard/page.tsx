@@ -7,6 +7,7 @@ import { GraduationCap, BookOpen, FolderOpen, Users, PawPrint, TrendingUp, Clipb
 import type { DawgNavSection } from '@/lib/types';
 import { LearnerTrackingSurface, QuizReportingSurface, LearnerFeedbackSurface } from '@/components/pawz/LmsReportingSurfaces';
 import { PathwaysSurface, CourseAuthoringSurface, LessonsContentSurface, PublishingSurface, MediaLibrarySurface, DeliveryModesSurface } from '@/components/pawz/LmsCurriculumSurfaces';
+import { CohortsSurface, EnrollmentsAdminSurface, PacingSurface, LearnerRecordsSurface } from '@/components/pawz/LmsEnrollmentSurfaces';
 
 // ============================================================================
 // LMS Admin Portal — tabbed layout matching the Settings page design.
@@ -22,7 +23,7 @@ type LmsTabId =
   | 'overview'
   | 'pathways' | 'courses' | 'lessons' | 'versioning'
   | 'media-library' | 'scorm' | 'delivery'
-  | 'cohorts' | 'enrollments' | 'pacing'
+  | 'cohorts' | 'enrollments' | 'pacing' | 'learner-records'
   | 'ai-sessions' | 'consent' | 'escalation'
   | 'progress' | 'clock-hours'
   | 'grading-queue' | 'quizzes' | 'quiz-reporting' | 'rubrics' | 'submissions'
@@ -68,6 +69,7 @@ const TAB_CATEGORIES: TabCategory[] = [
       { id: 'cohorts', label: 'Cohorts', icon: Users },
       { id: 'enrollments', label: 'Enrollments', icon: Users },
       { id: 'pacing', label: 'Pacing Schedules', icon: TrendingUp },
+      { id: 'learner-records', label: 'Learner Records', icon: FileText },
     ],
   },
   {
@@ -260,11 +262,13 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
     case 'delivery':
       return <DeliveryModesSurface />;
     case 'cohorts':
-      return <CohortsTab />;
+      return <CohortsSurface />;
     case 'enrollments':
-      return <EnrollmentsTab />;
+      return <EnrollmentsAdminSurface />;
     case 'pacing':
-      return <PacingTab />;
+      return <PacingSurface />;
+    case 'learner-records':
+      return <LearnerRecordsSurface />;
 
     // 5. AI & 6. Progress
     case 'ai-sessions':
@@ -402,15 +406,11 @@ function DomainTabShell({ title, description, columns, tables }: { title: string
 // Real per-table surfaces live in @/components/pawz/LmsCurriculumSurfaces
 // (Cluster 1: pathways, course authoring, lessons/content, publishing,
 // media library, delivery modes) and are mounted by the router above.
-function CohortsTab() {
-  return <DomainTabShell title="Cohorts" description="Create and manage learner cohorts." columns={['Cohort', 'Course', 'Members', 'Start Date']} tables={['lms.cohorts', 'lms.cohort_members', 'lms.cohort_enrollments']} />;
-}
-function EnrollmentsTab() {
-  return <DomainTabShell title="Enrollments" description="Manage learner enrollments across pathways and courses." columns={['Learner', 'Course', 'Mode', 'Status']} tables={['lms.cohort_enrollments', 'lms.program_tracks']} />;
-}
-function PacingTab() {
-  return <DomainTabShell title="Pacing Schedules" description="Set pacing schedules for cohorts." columns={['Cohort', 'Module', 'Start', 'End']} tables={['lms.pacing_schedules', 'lms.cohort_calendar']} />;
-}
+// Real per-table surfaces for Cohorts / Enrollments / Pacing / Learner
+// Records live in @/components/pawz/LmsEnrollmentSurfaces (Cluster 2:
+// cohorts + cohort panels, program tracks, mass enrollment batches,
+// pacing schedules, emergency contacts, guardian consents, minor records)
+// and are mounted by the router above.
 
 // --- 5. AI & 6. Progress ---
 function AISessionsTab() {
