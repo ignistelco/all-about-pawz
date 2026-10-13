@@ -72,10 +72,11 @@ export const BACKUP_TABLES = [
   "commerce_gift_cards",
   "commerce_shipping_labels",
   "commerce_catalog_items",
-  // Invoicing (shop + legacy AR)
-  "invoices",
-  "invoice_items",
+  // Invoicing (single invoice record — enterprise AR; the duplicate
+  // storefront invoices/invoice_items tables were consolidated into
+  // these and dropped 2026-10-13)
   "acct_ar_invoices",
+  "acct_ar_invoice_lines",
   "acct_ar_receipts",
   // Communications
   "communications",
