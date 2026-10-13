@@ -1,44 +1,175 @@
 'use client';
 
-import React, { useState } from 'react';
-import { 
-  ArrowLeft, 
-  Printer, 
-  Truck, 
-  Mail, 
-  CreditCard, 
-  CheckCircle2, 
-  Clock, 
-  ShieldCheck, 
+import React, { useState, useEffect } from 'react';
+import {
+  ArrowLeft,
+  Printer,
+  Truck,
+  Mail,
+  CreditCard,
+  CheckCircle2,
+  Clock,
+  ShieldCheck,
   Send,
   AlertCircle
 } from 'lucide-react';
 import { DawgNavSection } from '@/lib/types';
+import { usePrintPackingSlip, usePrintShippingLabel, useResendFulfillmentAlert } from '@/hooks/admin/useActions';
 
 interface OrderDetailsViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
+  orderId?: string;
 }
 
-export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSection }) => {
+type OrderItem = {
+  id: string;
+  product_name?: string; name?: string;
+  sku?: string; sku_id?: string;
+  quantity: number;
+  unit_price?: number; price?: number;
+  total?: number;
+};
+
+type Order = {
+  id: string;
+  order_number?: string;
+  status?: string;
+  fulfillment_status?: string;
+  total_amount?: string | number;
+  subtotal?: string | number;
+  shipping_cost?: string | number;
+  tax_amount?: string | number;
+  customer_email?: string;
+  customer_name?: string;
+  shipping_address?: string;
+  carrier?: string;
+  tracking_number?: string | null;
+  created_at?: string;
+  payment_method?: string;
+  items?: OrderItem[];
+};
+
+const money = (v: any) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? `$${n.toFixed(2)}` : '—';
+};
+
+const fmtDate = (iso: any) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? '—' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+
+export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSection, orderId: propOrderId }) => {
+  const [orderId, setOrderId] = useState<string | null>(propOrderId || null);
+  const [order, setOrder] = useState<Order | null>(null);
+  const [items, setItems] = useState<OrderItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [sentNotice, setSentNotice] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const printSlip = usePrintPackingSlip();
+  const printLabel = usePrintShippingLabel();
+  const resendAlert = useResendFulfillmentAlert();
+
+  // Read ?id= from URL if no prop
+  useEffect(() => {
+    if (propOrderId) { setOrderId(propOrderId); return; }
+    try {
+      const id = new URLSearchParams(window.location.search).get('id');
+      if (id) setOrderId(id);
+      else { setLoading(false); setError('No order selected. Open an order from the Orders page.'); }
+    } catch { setLoading(false); }
+  }, [propOrderId]);
+
+  useEffect(() => {
+    if (!orderId) return;
+    (async () => {
+      setLoading(true); setError(null);
+      try {
+        const res = await fetch(`/api/admin/orders/${orderId}`);
+        const j = await res.json();
+        if (!res.ok) throw new Error(j.error || 'Order not found');
+        const o: Order = j.data || j.order || j;
+        setOrder(o);
+        // Load line items
+        const ir = await fetch(`/api/admin/orders/${orderId}/items`).then(r => r.json().catch(() => null));
+        const list = ir?.data || ir?.items || o.items || [];
+        setItems(Array.isArray(list) ? list : []);
+      } catch (e: any) {
+        setError(e.message);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [orderId]);
 
   const handleSend = () => {
-    if (!message.trim()) return;
-    setSentNotice(true);
-    setTimeout(() => {
-      setMessage('');
-      setSentNotice(false);
-    }, 2500);
+    if (!message.trim() || !order) return;
+    resendAlert.mutate({ action: 'com_resend_alert', payload: { order_id: order.id, message } } as any, {
+      onSuccess: () => { setSentNotice(true); setTimeout(() => { setMessage(''); setSentNotice(false); }, 2500); },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  const doSlip = () => {
+    if (!order) return;
+    printSlip.mutate({ order_id: order.id } as any, { onError: (e) => setMsg(e.message) });
+  };
+
+  const doLabel = () => {
+    if (!order) return;
+    printLabel.mutate({ order_id: order.id } as any, {
+      onSuccess: (r: any) => {
+        const l = r?.label || r?.data?.label;
+        if (l?.labelUrl) window.open(l.labelUrl, '_blank');
+        else setMsg(l?.message || r?.message || 'Label requested');
+      },
+      onError: (e) => setMsg(e.message),
+    });
+  };
+
+  if (loading) return <div className="p-8 text-muted-foreground">Loading order…</div>;
+  if (error || !order) {
+    return (
+      <div className="p-8 space-y-4">
+        <p className="text-destructive text-[14px]">{error || 'Order not found.'}</p>
+        <button onClick={() => onNavigateSection?.('orders')} className="px-3 py-1.5 border border-border text-[13px] uppercase font-semibold flex items-center gap-1">
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to Orders
+        </button>
+      </div>
+    );
+  }
+
+  const orderNum = order.order_number || `#${String(order.id).slice(0, 8).toUpperCase()}`;
+  const status = (order.status || order.fulfillment_status || 'pending').toUpperCase();
+  const total = Number(order.total_amount) || 0;
+  const subtotal = Number(order.subtotal) || total;
+  const shipping = Number(order.shipping_cost) || 0;
+  const tax = Number(order.tax_amount) || 0;
+
+  let shipAddr: any = null;
+  try { shipAddr = typeof order.shipping_address === 'string' ? JSON.parse(order.shipping_address) : order.shipping_address; } catch { /* keep null */ }
+
+  const handleResendAlert = () => {
+    resendAlert.mutate({ action: 'com_resend_alert', payload: { order_id: order.id } } as any, {
+      onSuccess: () => setMsg('Alert resent.'),
+      onError: (e) => setMsg(e.message),
+    });
   };
 
   return (
     <div className="p-6 space-y-6 max-w-[1600px] mx-auto text-foreground bg-card min-h-full">
+      {msg && (
+        <div className="border border-border bg-muted/30 px-4 py-2 text-[13px]">{msg}</div>
+      )}
       {/* Top Breadcrumb & Actions Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between border border-border p-4 bg-card gap-4">
         <div>
           <div className="flex items-center gap-2 text-[10px] tabular-nums uppercase tracking-wider text-muted-foreground">
-            <button 
+            <button
               onClick={() => onNavigateSection?.('orders')}
               className="hover:underline flex items-center gap-1 text-foreground font-semibold cursor-pointer"
             >
@@ -46,40 +177,42 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
               <span>ORDERS</span>
             </button>
             <span>{'//'}</span>
-            <span className="text-foreground font-semibold">#ORD-2025-1048</span>
+            <span className="text-foreground font-semibold">{orderNum}</span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 mt-1.5">
-            <h1 className="text-xl font-semibold uppercase text-foreground">Order #ORD-2025-1048</h1>
-            <span className="px-2 py-0.5 border border-border bg-primary text-primary-foreground text-[11px] font-medium uppercase text-muted-foreground">
-              PAID
+            <h1 className="text-xl font-semibold uppercase text-foreground">Order {orderNum}</h1>
+            <span className="px-2 py-0.5 border border-border bg-primary text-primary-foreground text-[11px] font-medium uppercase">
+              {status}
             </span>
-            <span className="px-2 py-0.5 border border-border bg-card text-foreground text-[11px] font-medium uppercase text-muted-foreground">
-              READY TO SHIP - USPS
-            </span>
+            {order.carrier && (
+              <span className="px-2 py-0.5 border border-border bg-card text-foreground text-[11px] font-medium uppercase">
+                {order.carrier}
+              </span>
+            )}
           </div>
           <p className="text-[11px] tabular-nums text-muted-foreground mt-1">
-            PLACED: MAY 12, 2025 · 10:14 AM EDT · CHANNEL: PET PARENT PORTAL
+            PLACED: {fmtDate(order.created_at)}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button 
-            onClick={() => window.print()}
+          <button
+            onClick={doSlip}
             className="px-3 py-1.5 border border-border bg-card hover:bg-accent/50 font-semibold text-[13px] uppercase flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>Packing Slip</span>
           </button>
-          <button 
-            onClick={() => onNavigateSection?.('shipping')}
+          <button
+            onClick={doLabel}
             className="px-3 py-1.5 border border-border bg-primary text-primary-foreground hover:bg-primary/90 font-semibold text-[13px] uppercase flex items-center gap-1.5 cursor-pointer"
           >
             <Truck className="w-3.5 h-3.5" />
             <span>Shipping Label</span>
           </button>
-          <button 
-            onClick={() => alert('Dispatching customer SMS & email update...')}
+          <button
+            onClick={handleResendAlert}
             className="px-3 py-1.5 border border-border bg-card hover:bg-accent/50 font-semibold text-[13px] uppercase flex items-center gap-1.5 cursor-pointer"
           >
             <Mail className="w-3.5 h-3.5" />
@@ -92,14 +225,18 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column (8 cols) */}
         <div className="lg:col-span-8 space-y-6">
-          {/* Allocated Line Items */}
+          {/* Line Items */}
           <div className="border border-border bg-card">
             <div className="p-3.5 border-b border-border flex items-center justify-between bg-muted/30">
-              <h2 className="font-semibold uppercase text-[13px] text-foreground">Allocated Line Items (3 Items · 4 Units)</h2>
-              <span className="text-[10px] tabular-nums text-foreground font-semibold">BIN ALLOCATED 100%</span>
+              <h2 className="font-semibold uppercase text-[13px] text-foreground">
+                Line Items ({items.length} Items)
+              </h2>
             </div>
 
             <div className="overflow-x-auto">
+              {items.length === 0 ? (
+                <p className="p-6 text-[13px] text-muted-foreground">No line items found for this order.</p>
+              ) : (
               <table className="w-full text-left text-[13px] border-collapse tabular-nums">
                 <thead>
                   <tr className="bg-card border-b border-border text-[11px] uppercase font-semibold text-muted-foreground">
@@ -107,161 +244,76 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
                     <th className="p-3 border-r border-border">Product Details</th>
                     <th className="p-3 border-r border-border text-center">Qty</th>
                     <th className="p-3 border-r border-border text-right">Unit</th>
-                    <th className="p-3 border-r border-border text-right">Total</th>
-                    <th className="p-3 text-right">Fulfillment Bin</th>
+                    <th className="p-3 text-right">Total</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-[13px]">
-                  <tr className="hover:bg-accent/50">
-                    <td className="p-3 text-center border-r border-border text-muted-foreground/70">01</td>
-                    <td className="p-3 border-r border-border">
-                      <p className="font-semibold font-sans text-foreground">Organic Blueberry Facial Foam Wash (8 oz)</p>
-                      <p className="text-[10px] text-muted-foreground">SKU: AAP-SHP-001 · Pawz Botanicals</p>
-                    </td>
-                    <td className="p-3 text-center border-r border-border font-semibold">2</td>
-                    <td className="p-3 text-right border-r border-border">$24.00</td>
-                    <td className="p-3 text-right border-r border-border font-semibold">$48.00</td>
-                    <td className="p-3 text-right">
-                      <span className="px-1.5 py-0.5 border border-border bg-muted/40 text-[10px] font-semibold">
-                        BIN B-04
-                      </span>
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-accent/50">
-                    <td className="p-3 text-center border-r border-border text-muted-foreground/70">02</td>
-                    <td className="p-3 border-r border-border">
-                      <p className="font-semibold font-sans text-foreground">Professional Undercoat De-shedding Rake</p>
-                      <p className="text-[10px] text-muted-foreground">SKU: AAP-TLS-014 · GroomPro Elite</p>
-                    </td>
-                    <td className="p-3 text-center border-r border-border font-semibold">1</td>
-                    <td className="p-3 text-right border-r border-border">$32.50</td>
-                    <td className="p-3 text-right border-r border-border font-semibold">$32.50</td>
-                    <td className="p-3 text-right">
-                      <span className="px-1.5 py-0.5 border border-border bg-muted/40 text-[10px] font-semibold">
-                        BIN T-12
-                      </span>
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-accent/50">
-                    <td className="p-3 text-center border-r border-border text-muted-foreground/70">03</td>
-                    <td className="p-3 border-r border-border">
-                      <p className="font-semibold font-sans text-foreground">Natural Calming Hemp Treats (30 count)</p>
-                      <p className="text-[10px] text-muted-foreground">SKU: AAP-TRT-008 · BarkBites</p>
-                    </td>
-                    <td className="p-3 text-center border-r border-border font-semibold">1</td>
-                    <td className="p-3 text-right border-r border-border">$18.00</td>
-                    <td className="p-3 text-right border-r border-border font-semibold">$18.00</td>
-                    <td className="p-3 text-right">
-                      <span className="px-1.5 py-0.5 border border-border bg-muted/40 text-[10px] font-semibold">
-                        BIN F-02
-                      </span>
-                    </td>
-                  </tr>
+                  {items.map((it, i) => {
+                    const qty = Number(it.quantity) || 0;
+                    const unit = Number(it.unit_price ?? it.price) || 0;
+                    const lineTotal = Number(it.total) || qty * unit;
+                    return (
+                      <tr key={it.id || i} className="hover:bg-accent/50">
+                        <td className="p-3 text-center border-r border-border text-muted-foreground/70">{String(i + 1).padStart(2, '0')}</td>
+                        <td className="p-3 border-r border-border">
+                          <p className="font-semibold font-sans text-foreground">{it.product_name || it.name || 'Item'}</p>
+                          <p className="text-[10px] text-muted-foreground">SKU: {it.sku || (it.sku_id ? String(it.sku_id).slice(0, 8) : '—')}</p>
+                        </td>
+                        <td className="p-3 text-center border-r border-border font-semibold">{qty}</td>
+                        <td className="p-3 text-right border-r border-border">{money(unit)}</td>
+                        <td className="p-3 text-right font-semibold">{money(lineTotal)}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
+              )}
             </div>
 
-            {/* Financial Ledger Settlement */}
+            {/* Financial Summary */}
             <div className="border-t border-border grid grid-cols-1 md:grid-cols-2 bg-card">
-              <div className="p-4 border-b md: md:border-r border-border space-y-2">
-                <p className="font-semibold text-[10px] uppercase tracking-wider text-muted-foreground tabular-nums">Payment Ledger Settlement</p>
+              <div className="p-4 border-b md:border-b-0 md:border-r border-border space-y-2">
+                <p className="font-semibold text-[10px] uppercase tracking-wider text-muted-foreground tabular-nums">Payment</p>
                 <div className="flex items-center gap-2 text-[12px]">
                   <CreditCard className="w-4 h-4 text-foreground" />
-                  <span className="font-semibold text-foreground">Visa ending 4242</span>
-                  <span className="px-1 py-0.2 border border-border text-[10px] uppercase font-semibold">AUTH #TXN-908122</span>
+                  <span className="font-semibold text-foreground">{order.payment_method || '—'}</span>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  Processed via Stripe Elements. Net settled to salon checking account.
-                </p>
               </div>
 
               <div className="p-4 space-y-1.5 text-[12px]">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Line Items Subtotal:</span>
-                  <span className="font-semibold text-foreground">$98.50</span>
+                  <span className="text-muted-foreground">Subtotal:</span>
+                  <span className="font-semibold text-foreground">{money(subtotal)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Shipping (USPS Ground):</span>
-                  <span className="font-semibold text-foreground">$8.50</span>
+                  <span className="text-muted-foreground">Shipping:</span>
+                  <span className="font-semibold text-foreground">{money(shipping)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Sales Tax (TX 8.25%):</span>
-                  <span className="font-semibold text-foreground">$8.13</span>
+                  <span className="text-muted-foreground">Tax:</span>
+                  <span className="font-semibold text-foreground">{money(tax)}</span>
                 </div>
                 <div className="border-t border-border pt-2 flex justify-between font-semibold text-sm text-foreground">
-                  <span>TOTAL CAPTURED:</span>
-                  <span>$115.13</span>
+                  <span>TOTAL:</span>
+                  <span>{money(total)}</span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Fulfillment Progress & Audit Trail */}
-          <div className="border border-border bg-card p-4 space-y-4">
-            <h3 className="font-semibold uppercase text-[13px] text-foreground">Fulfillment Progress &amp; Audit Trail</h3>
-            
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[12px]">
-              <div className="border border-border p-2 bg-primary text-primary-foreground">
-                <p className="text-[10px] font-semibold uppercase text-muted-foreground/50">01. Placed</p>
-                <p className="font-semibold mt-0.5">10:14 AM</p>
-              </div>
-              <div className="border border-border p-2 bg-primary text-primary-foreground">
-                <p className="text-[10px] font-semibold uppercase text-muted-foreground/50">02. Paid</p>
-                <p className="font-semibold mt-0.5">10:15 AM</p>
-              </div>
-              <div className="border border-border p-2 bg-muted/40 text-foreground">
-                <p className="text-[10px] font-semibold uppercase text-foreground">03. Packed</p>
-                <p className="font-semibold mt-0.5">11:30 AM</p>
-              </div>
-              <div className="border border-dashed border-border p-2 bg-card text-muted-foreground">
-                <p className="text-[10px] font-semibold uppercase">04. Pickup</p>
-                <p className="font-semibold mt-0.5">16:30 Cutoff</p>
-              </div>
-            </div>
-
-            <div className="border-t border-border pt-3 space-y-2 text-[13px] tabular-nums">
-              <div className="flex items-center justify-between text-foreground">
-                <span>• Thermal Label 4x6 Spooled to Rollo-USB4</span>
-                <span className="text-[10px] text-muted-foreground">11:30:12 AM</span>
-              </div>
-              <div className="flex items-center justify-between text-foreground">
-                <span>• Barcode Verified Picked from Bins B-04, T-12, F-02</span>
-                <span className="text-[10px] text-muted-foreground">11:28:44 AM</span>
-              </div>
-              <div className="flex items-center justify-between text-foreground">
-                <span>• Card Captured $115.13 via Stripe</span>
-                <span className="text-[10px] text-muted-foreground">10:15:02 AM</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Quick Dispatch Note */}
+          {/* Dispatch Note */}
           <div className="border border-border bg-card p-4 space-y-3">
             <h3 className="font-semibold uppercase text-[13px] text-foreground">Dispatch Customer Note</h3>
-            <div className="flex gap-2">
-              <button 
-                onClick={() => setMessage('Hi Sarah! Your All About Pawz order #ORD-2025-1048 is packed and scheduled for USPS departure today.')}
-                className="px-2 py-1 border border-border bg-muted/30 text-[10px] font-semibold uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
-              >
-                Preset: Ready
-              </button>
-              <button 
-                onClick={() => setMessage('Hi Sarah, tracking #9400111899562837012492 is active for your package delivery!')}
-                className="px-2 py-1 border border-border bg-muted/30 text-[10px] font-semibold uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
-              >
-                Preset: Tracking
-              </button>
-            </div>
-            <textarea 
+            <textarea
               rows={2}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="Type message to Sarah Johnson..."
+              placeholder={`Type message to ${order.customer_name || order.customer_email || 'customer'}...`}
               className="w-full p-2 text-[13px] border border-border focus:outline-none resize-none tabular-nums"
             />
             <div className="flex items-center justify-between">
-              <span className="text-[10px] text-muted-foreground tabular-nums">SMS to (214) 555-0198 + Email copy</span>
-              <button 
+              <span className="text-[10px] text-muted-foreground tabular-nums">{order.customer_email || ''}</span>
+              <button
                 onClick={handleSend}
                 className="px-3 py-1.5 bg-primary text-primary-foreground text-[13px] font-semibold uppercase flex items-center gap-1 cursor-pointer"
               >
@@ -277,45 +329,35 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
 
         {/* Right Column (4 cols) */}
         <div className="lg:col-span-4 space-y-6">
-          {/* Customer Profile */}
+          {/* Customer */}
           <div className="border border-border bg-card p-4 space-y-3">
             <div className="flex items-center justify-between border-b border-border pb-2">
-              <h3 className="font-semibold uppercase text-[13px] text-foreground">Customer Profile</h3>
-              <span className="px-1.5 py-0.2 border border-border bg-primary text-primary-foreground text-[10px] font-semibold">VIP 2</span>
+              <h3 className="font-semibold uppercase text-[13px] text-foreground">Customer</h3>
             </div>
             <div>
-              <p className="text-base font-semibold text-foreground uppercase">Sarah Johnson</p>
-              <p className="text-[10px] tabular-nums text-muted-foreground">Account: #AAP-CUS-0894</p>
-            </div>
-            <div className="p-2 border border-border bg-muted/30 text-[13px] tabular-nums space-y-1">
-              <p className="font-semibold text-foreground">Registered Pets:</p>
-              <p>• Buddy (Golden Retriever)</p>
-              <p>• Luna (French Bulldog)</p>
-            </div>
-            <div className="text-[13px] tabular-nums space-y-1 text-foreground">
-              <p>Tel: +1 (214) 555-0198</p>
-              <p>Email: sarah.j@pawzmail.com</p>
-              <p>Lifetime Value: $1,245.50 (18 Orders)</p>
+              <p className="text-base font-semibold text-foreground uppercase">{order.customer_name || '—'}</p>
+              <p className="text-[10px] tabular-nums text-muted-foreground">{order.customer_email || ''}</p>
             </div>
           </div>
 
-          {/* Shipping & Parcel Details */}
+          {/* Shipping */}
           <div className="border border-border bg-card p-4 space-y-3">
             <div className="flex items-center justify-between border-b border-border pb-2">
-              <h3 className="font-semibold uppercase text-[13px] text-foreground">Shipping Specs</h3>
-              <span className="text-[10px] tabular-nums text-foreground font-semibold">USPS 4X6</span>
+              <h3 className="font-semibold uppercase text-[13px] text-foreground">Shipping</h3>
             </div>
-            <div className="p-2 border border-border bg-muted/30 text-[13px] tabular-nums">
-              <p className="font-semibold text-foreground uppercase">Sarah Johnson</p>
-              <p>1234 Maple Drive</p>
-              <p>Frisco, TX 75034-4921</p>
-            </div>
+            {shipAddr ? (
+              <div className="p-2 border border-border bg-muted/30 text-[13px] tabular-nums">
+                <p className="font-semibold text-foreground uppercase">{shipAddr.name || order.customer_name || ''}</p>
+                <p>{shipAddr.street1 || ''}</p>
+                <p>{[shipAddr.city, shipAddr.state, shipAddr.zip].filter(Boolean).join(', ')}</p>
+              </div>
+            ) : (
+              <p className="text-[13px] text-muted-foreground">No shipping address on file.</p>
+            )}
             <div className="text-[13px] tabular-nums space-y-1">
-              <p className="text-muted-foreground uppercase text-[10px]">Service:</p>
-              <p className="font-semibold text-foreground">USPS Ground Advantage (Commercial)</p>
-              <p className="text-muted-foreground uppercase text-[10px] mt-2">Tracking #:</p>
+              <p className="text-muted-foreground uppercase text-[10px]">Tracking #:</p>
               <p className="font-semibold text-foreground bg-muted/40 p-1 border border-border select-all">
-                9400 1118 9956 2837 0124 92
+                {order.tracking_number || 'Not shipped yet'}
               </p>
             </div>
           </div>

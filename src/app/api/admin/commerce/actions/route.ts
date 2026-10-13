@@ -31,6 +31,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { TENANT_ID } from "@/lib/crm/enterprise";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import type { ShippoLabel } from "@/lib/shippo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -326,20 +327,98 @@ export async function POST(req: NextRequest) {
       case "shipping_label":
       case "label": {
         // fulfill_shipping_label → shipping_label (legacy alias label)
-        // commerce_inventory_events schema: id, tenant_id, sku_id, warehouse_id,
-        // location_id, movement_id, event_type (text NOT NULL), quantity,
-        // source_type, source_id (uuid), payload (jsonb NOT NULL), created_at
+        // Purchases a REAL carrier label via Shippo. Honest "not configured"
+        // state when no API key — never fakes a label.
         const orderId = payload.order_id ? String(payload.order_id) : null;
         const skuId = payload.sku_id ? String(payload.sku_id) : null;
+        if (!orderId) return NextResponse.json({ error: "order_id required" }, { status: 400 });
+
+        // Load the order for the ship-to address
+        const orderRows = await pgQuery<{
+          id: string; shipping_address: string | null; customer_email: string | null;
+          customer_name: string | null;
+        }>(
+          `SELECT id, shipping_address::text, customer_email, customer_name
+             FROM public.commerce_orders WHERE id = $1::uuid AND tenant_id = $2`,
+          [orderId, TENANT_ID()],
+        );
+        if (orderRows.length === 0) {
+          return NextResponse.json({ error: "Order not found" }, { status: 404 });
+        }
+        const order = orderRows[0];
+
+        // Parse the shipping address (stored as JSON string or text)
+        let to: { name: string; street1: string; city: string; state: string; zip: string } | null = null;
+        try {
+          const a = typeof order.shipping_address === "string" ? JSON.parse(order.shipping_address) : order.shipping_address;
+          if (a && (a.zip || a.postal_code)) {
+            to = {
+              name: a.name || order.customer_name || order.customer_email || "Customer",
+              street1: a.street1 || a.address1 || a.street || "",
+              city: a.city || "", state: a.state || "",
+              zip: a.zip || a.postal_code || "",
+            };
+          }
+        } catch { /* fall through to honest error below */ }
+
+        if (!to || !to.zip) {
+          return NextResponse.json({
+            ok: false,
+            error: "no_shipping_address",
+            message: "Order has no usable shipping address — cannot purchase a label.",
+          }, { status: 400 });
+        }
+
+        const weightLb = Number(payload.weight_lb) || 2;
+        const carrier = payload.carrier ? String(payload.carrier) : undefined;
+
+        let label: ShippoLabel;
+        try {
+          const { shippoBuyLabel } = await import("@/lib/shippo");
+          label = await shippoBuyLabel({
+            to: { ...to, email: order.customer_email || undefined },
+            weightLb, carrier,
+          });
+        } catch (e: any) {
+          const msg = String(e?.message || "");
+          if (msg === "shippo_not_configured") {
+            return NextResponse.json({
+              ok: false,
+              error: "shippo_not_configured",
+              message: "Shipping is not configured — set SHIPPO_API_KEY (or SHIPPO_TEST_API) to purchase labels.",
+            }, { status: 503 });
+          }
+          return NextResponse.json({ ok: false, error: msg || "label purchase failed" }, { status: 502 });
+        }
+
+        // Record the purchase on the order
+        await pgExec(
+          `UPDATE public.commerce_orders
+              SET tracking_number = $1, carrier = $2,
+                  shipping_label_generated_at = now(), updated_at = now()
+            WHERE id = $3::uuid AND tenant_id = $4`,
+          [label.trackingNumber, label.provider, orderId, TENANT_ID()],
+        );
         await pgExec(
           `INSERT INTO public.commerce_inventory_events
              (id, tenant_id, sku_id, event_type, source_type, payload, created_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, 'shipping_label_requested',
+           VALUES (gen_random_uuid(), $1, $2::uuid, 'shipping_label_purchased',
                    'order', $3::jsonb, now())`,
-          [TENANT_ID(), skuId, JSON.stringify({ orderId, requestedAt: new Date().toISOString() })],
+          [TENANT_ID(), skuId, JSON.stringify({ orderId, trackingNumber: label.trackingNumber, provider: label.provider, rateCents: label.rateCents, testMode: label.testMode })],
         );
-        await auditAction({ action, domain: "commerce", tableName: "commerce_inventory_events", recordId: null, afterData: { orderId, skuId }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, orderId, message: "Shipping label request logged — use /api/admin/shipping to purchase label" });
+        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { trackingNumber: label.trackingNumber, provider: label.provider }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({
+          ok: true, orderId,
+          label: {
+            labelUrl: label.labelUrl,
+            trackingNumber: label.trackingNumber,
+            trackingUrl: label.trackingUrl,
+            provider: label.provider,
+            service: label.service,
+            rateCents: label.rateCents,
+            testMode: label.testMode,
+          },
+        });
       }
 
       case "resend_alert":
@@ -463,9 +542,50 @@ export async function POST(req: NextRequest) {
       }
 
       // ───────────────────────────────────────────────────────────────────
-      // RETURNS — review, track, view. Uses erp_return_authorizations
+      // RETURNS — list, review, track, view. Uses erp_return_authorizations
       // (the RMA table) + erp_return_lines for itemized breakdowns.
       // ───────────────────────────────────────────────────────────────────
+
+      case "list_returns": {
+        // List all return authorizations for the tenant, newest first.
+        const limit = Math.min(parseInt(String(payload.limit || "100")) || 100, 500);
+        const statusFilter = payload.status ? String(payload.status) : null;
+        const where = ["r.tenant_id = $1"];
+        const params: any[] = [TENANT_ID()];
+        let pi = 2;
+        if (statusFilter) { where.push(`r.status::text = $${pi}`); params.push(statusFilter); pi++; }
+        const rows = await pgQuery<{
+          id: string; rma_number: string; status: string; order_id: string;
+          crm_customer_id: string | null; reason_code: string | null;
+          requested_at: string; approved_at: string | null; received_at: string | null;
+          completed_at: string | null; notes: string | null;
+          customer_name: string | null; order_number: string | null;
+        }>(
+          `SELECT r.id, r.rma_number, r.status::text, r.order_id, r.crm_customer_id,
+                  r.reason_code, r.requested_at::text, r.approved_at::text,
+                  r.received_at::text, r.completed_at::text, r.notes,
+                  (c.first_name || ' ' || c.last_name) AS customer_name,
+                  o.order_number AS order_number
+             FROM public.erp_return_authorizations r
+             LEFT JOIN public.crm_customers c ON c.id = r.crm_customer_id AND c.tenant_id = r.tenant_id
+             LEFT JOIN public.commerce_orders o ON o.id = r.order_id AND o.tenant_id = r.tenant_id
+            WHERE ${where.join(" AND ")}
+            ORDER BY r.requested_at DESC NULLS LAST LIMIT $${pi}`,
+          [...params, limit],
+        );
+        return NextResponse.json({
+          ok: true,
+          data: rows.map(r => ({
+            id: r.id, rmaNumber: r.rma_number, status: r.status,
+            orderId: r.order_id, orderNumber: r.order_number,
+            customerId: r.crm_customer_id, customerName: r.customer_name,
+            reasonCode: r.reason_code, requestedAt: r.requested_at,
+            approvedAt: r.approved_at, receivedAt: r.received_at,
+            completedAt: r.completed_at, notes: r.notes,
+          })),
+          total: rows.length,
+        });
+      }
 
       case "review_return": {
         // order_review_return → review_return

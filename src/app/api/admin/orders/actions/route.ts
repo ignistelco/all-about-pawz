@@ -18,6 +18,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminGet, adminCreate, adminUpdate, adminList, adminQuery } from "@/lib/admin-api";
+import type { ShippoLabel } from "@/lib/shippo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -158,22 +159,70 @@ export async function POST(req: NextRequest) {
       }
       case "shipping_label":
       case "print_postage_label": {
+        // Purchase a REAL carrier label via Shippo. Honest "not configured"
+        // state when no API key — never fakes a label.
         const orderId = String(p.order_id || "");
         if (!orderId) return NextResponse.json({ error: "order_id required" }, { status: 400 });
         const o = await adminGet(T.orders, orderId);
         const oj = await o.json().catch(() => null);
-        if (!oj?.data) return NextResponse.json({ error: "Order not found" }, { status: 404 });
-        // Record label generation on the order; actual carrier label comes from Shippo
-        await adminUpdate(T.orders, orderId, { shipping_label_generated_at: new Date().toISOString() });
+        const od = oj?.data;
+        if (!od) return NextResponse.json({ error: "Order not found" }, { status: 404 });
+
+        let to: { name: string; street1: string; city: string; state: string; zip: string } | null = null;
+        try {
+          const a = typeof od.shipping_address === "string" ? JSON.parse(od.shipping_address) : od.shipping_address;
+          if (a && (a.zip || a.postal_code)) {
+            to = {
+              name: a.name || od.customer_name || od.customer_email || "Customer",
+              street1: a.street1 || a.address1 || a.street || "",
+              city: a.city || "", state: a.state || "",
+              zip: a.zip || a.postal_code || "",
+            };
+          }
+        } catch { /* fall through */ }
+        if (!to || !to.zip) {
+          return NextResponse.json({
+            error: "no_shipping_address",
+            message: "Order has no usable shipping address — cannot purchase a label.",
+          }, { status: 400 });
+        }
+
+        let label: ShippoLabel;
+        try {
+          const { shippoBuyLabel } = await import("@/lib/shippo");
+          label = await shippoBuyLabel({
+            to: { ...to, email: od.customer_email || undefined },
+            weightLb: Number(p.weight_lb) || 2,
+            carrier: p.carrier ? String(p.carrier) : undefined,
+          });
+        } catch (e: any) {
+          const msg = String(e?.message || "");
+          if (msg === "shippo_not_configured") {
+            return NextResponse.json({
+              error: "shippo_not_configured",
+              message: "Shipping is not configured — set SHIPPO_API_KEY (or SHIPPO_TEST_API) to purchase labels.",
+            }, { status: 503 });
+          }
+          return NextResponse.json({ error: msg || "label purchase failed" }, { status: 502 });
+        }
+
+        await adminUpdate(T.orders, orderId, {
+          tracking_number: label.trackingNumber,
+          carrier: label.provider,
+          shipping_label_generated_at: new Date().toISOString(),
+        });
         return NextResponse.json({
           data: {
-            order: oj.data,
-            label_request: {
-              to_address: oj.data.shipping_address || null,
-              parcel: p.parcel || null,
-              carrier: p.carrier || "usps",
+            order: od,
+            label: {
+              labelUrl: label.labelUrl,
+              trackingNumber: label.trackingNumber,
+              trackingUrl: label.trackingUrl,
+              provider: label.provider,
+              service: label.service,
+              rateCents: label.rateCents,
+              testMode: label.testMode,
             },
-            message: "Label data prepared — call /api/shipping/usps for the live carrier label",
           },
         });
       }
