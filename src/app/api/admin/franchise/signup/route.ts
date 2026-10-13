@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/admin/gate";
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise";
 import { sendEmail } from "@/lib/email";
+import { esc, simpleEmail } from "@/lib/email/design";
 
 /* POST /api/admin/franchise/signup — full franchise onboarding in one call.
  *
@@ -197,18 +198,19 @@ export async function POST(req: NextRequest) {
           to: ownerEmail,
           template: "franchise-invite",
           subject: `Welcome to All About Pawz — ${businessName} franchise onboarding`,
-          html: [
-            `<p>Hi ${ownerName},</p>`,
-            `<p>Your <strong>${businessName}</strong> franchise shop is set up on the All About Pawz platform.</p>`,
-            `<p>Your shop admin portal uses the same tools as our corporate stores — CRM, appointments, accounting, and inventory — scoped to your business.</p>`,
-            `<p>Next steps:</p>`,
-            `<ol>`,
-            `<li>Sign in to your shop admin portal and complete your business profile.</li>`,
-            `<li>Add your locations, staff, and services.</li>`,
-            `<li>Connect your storefront website${body?.wordpress_url ? ` (${body.wordpress_url})` : ""} to your shop.</li>`,
-            `</ol>`,
-            `<p>— The All About Pawz team</p>`,
-          ].join("\n"),
+          html: simpleEmail({
+            preheader: `Your ${businessName} franchise shop is set up.`,
+            eyebrowText: "Franchise onboarding",
+            heading: `Welcome, ${ownerName}!`,
+            paragraphs: [
+              `Your <strong>${esc(businessName)}</strong> franchise shop is set up on the All About Pawz platform.`,
+              "Your shop admin portal uses the same tools as our corporate stores — CRM, appointments, accounting, and inventory — scoped to your business.",
+              "<strong>Next steps:</strong>",
+              `1. Sign in to your shop admin portal and complete your business profile.<br/>2. Add your locations, staff, and services.<br/>3. Connect your storefront website${body?.wordpress_url ? ` (${esc(body.wordpress_url)})` : ""} to your shop.`,
+            ],
+            cta: { href: "https://www.aapawz.com/admin", label: "Open your admin portal" },
+            note: "— The All About Pawz team",
+          }),
         });
         emailSent = !!r.ok;
       } catch {

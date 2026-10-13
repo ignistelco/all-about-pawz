@@ -6,6 +6,7 @@
 
 import { pgQueryStrict } from "@/lib/pg"
 import { ADMIN_TENANT_ID } from "@/lib/admin-api"
+import { esc, simpleEmail } from "@/lib/email/design"
 
 export type PartnerKind = "grooming" | "vet" | "pharmacy" | "seller"
 
@@ -57,14 +58,16 @@ export async function partnerApplicationFollowup(opts: {
       to: opts.email,
       template: "partner_application_received",
       subject: `We received your ${label} application — All About Pawz`,
-      html: `
-        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-          <h1 style="color: #1a1a1a;">Thanks, ${escapeHtml(opts.contactName)}!</h1>
-          <p>We've received your <strong>${label}</strong> application for <strong>${escapeHtml(opts.businessName)}</strong>.</p>
-          <p>Our partnerships team reviews every application personally. You'll hear from us within 2–3 business days.</p>
-          <p style="color: #666; font-size: 13px;">— The All About Pawz partnerships team</p>
-        </div>
-      `,
+      html: simpleEmail({
+        preheader: `Thanks ${opts.contactName} — your ${label} application is in review.`,
+        eyebrowText: "Application received",
+        heading: `Thanks, ${opts.contactName}!`,
+        paragraphs: [
+          `We've received your <strong>${esc(label)}</strong> application for <strong>${esc(opts.businessName)}</strong>.`,
+          "Our partnerships team reviews every application personally. You'll hear from us within 2–3 business days.",
+        ],
+        note: "— The All About Pawz partnerships team",
+      }),
     }).catch(() => {})
 
     // Admin notification
@@ -73,29 +76,24 @@ export async function partnerApplicationFollowup(opts: {
       to: adminTo,
       template: "partner_application_admin",
       subject: `New ${label} application: ${opts.businessName}`,
-      html: `
-        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-          <h1 style="color: #1a1a1a;">New ${label} application</h1>
-          <table style="border-collapse: collapse; width: 100%;">
-            <tr><td style="padding: 6px 0; color: #666;">Business</td><td style="padding: 6px 0;"><strong>${escapeHtml(opts.businessName)}</strong></td></tr>
-            <tr><td style="padding: 6px 0; color: #666;">Contact</td><td style="padding: 6px 0;">${escapeHtml(opts.contactName)}</td></tr>
-            <tr><td style="padding: 6px 0; color: #666;">Email</td><td style="padding: 6px 0;">${escapeHtml(opts.email)}</td></tr>
-            <tr><td style="padding: 6px 0; color: #666;">Phone</td><td style="padding: 6px 0;">${escapeHtml(opts.phone || "—")}</td></tr>
-            <tr><td style="padding: 6px 0; color: #666;">Type</td><td style="padding: 6px 0;">${escapeHtml(opts.partnerType)}</td></tr>
-            <tr><td style="padding: 6px 0; color: #666;">Application ID</td><td style="padding: 6px 0; font-family: monospace;">${escapeHtml(opts.applicationId)}</td></tr>
-          </table>
-        </div>
-      `,
+      html: simpleEmail({
+        preheader: `New ${label} application from ${opts.businessName}.`,
+        eyebrowText: "New application",
+        heading: `New ${label} application`,
+        paragraphs: [`A new partner application just came in. Review it in the admin panel.`],
+        rows: [
+          { label: "Business", value: opts.businessName },
+          { label: "Contact", value: opts.contactName },
+          { label: "Email", value: opts.email },
+          { label: "Phone", value: opts.phone || "—" },
+          { label: "Type", value: opts.partnerType },
+          { label: "Application ID", value: opts.applicationId },
+        ],
+        cta: { href: "https://www.aapawz.com/admin/leads", label: "Review in CRM" },
+        reason: "You're receiving this because you're an All About Pawz admin.",
+      }),
     }).catch(() => {})
   } catch (e) {
     console.error("[partner-followup] email failed:", (e as Error).message)
   }
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
 }

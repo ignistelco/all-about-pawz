@@ -55,17 +55,21 @@ export async function POST(req: NextRequest) {
 
 async function sendConfirmation(email: string) {
   const { sendEmail } = await import("@/lib/email")
+  const { simpleEmail } = await import("@/lib/email/design")
   await sendEmail({
     to: email,
     template: "newsletter_confirmation",
     subject: "You're on the list — All About Pawz",
-    html: `
-      <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-        <h1 style="color: #1a1a1a;">Welcome to the pack!</h1>
-        <p>You're now subscribed to All About Pawz updates — new products, grooming tips, and exclusive offers for your furry family.</p>
-        <p>We'll never spam you. Unsubscribe anytime.</p>
-        <p style="color: #666; font-size: 13px;">— The All About Pawz team</p>
-      </div>
-    `,
+    html: simpleEmail({
+      preheader: "You're subscribed to All About Pawz updates.",
+      eyebrowText: "Welcome to the pack",
+      heading: "You're on the list!",
+      paragraphs: [
+        "You're now subscribed to All About Pawz updates — new products, grooming tips, and exclusive offers for your furry family.",
+        "We'll never spam you. Unsubscribe anytime.",
+      ],
+      cta: { href: "https://www.aapawz.com/shop", label: "Start shopping" },
+      marketing: true,
+    }),
   })
 }
