@@ -149,6 +149,16 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
         ],
       },
       {
+        // The Support Desk — its own first-class section (Sunny,
+        // 2026-10-13): one queue for every user type's tickets, DMCA
+        // included. Gated by the 'support' module (portal-nav).
+        category: 'SUPPORT',
+        categoryDefaultSection: 'messages',
+        items: [
+          { id: 'messages', label: 'Support Desk', icon: LifeBuoy },
+        ],
+      },
+      {
         category: 'ORDERS',
         categoryDefaultSection: 'orders',
         items: [
@@ -240,6 +250,7 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
           { id: 'hr', label: 'HR & Profile', icon: ClipboardCheck },
           { id: 'grooming-records', label: 'Handling Notes', icon: FileText },
           { id: 'pets', label: 'Style Records', icon: Scissors },
+          { id: 'messages', label: 'Support', icon: LifeBuoy },
         ],
       },
     ],

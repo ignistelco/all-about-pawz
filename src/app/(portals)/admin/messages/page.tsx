@@ -1,0 +1,583 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  LifeBuoy, RefreshCw, Search, Send, StickyNote, BellRing, ChevronLeft, ChevronRight,
+  Inbox, UserX, User, Hourglass, Scale, CheckCheck, Filter,
+} from 'lucide-react';
+
+// ============================================================================
+// Support Desk — the platform-wide ticket queue (Sunny, 2026-10-13).
+// One desk for every user type: customers, employees, sellers, vets,
+// pharmacies, franchisees, external DMCA filers, and system/webhook
+// tickets (chargebacks). Tickets are the spine; the conversation lives
+// on the ticket. Queue = server-side faceted filtering/sorting/
+// pagination over real support_tickets rows; filters live in the URL.
+// No fake live chat, no presence, no invented SLAs — honest states only.
+// ============================================================================
+
+type Ticket = {
+  id: string; ticketRef: string; tenantName: string | null;
+  requesterType: string; requesterName: string | null; requesterEmail: string | null;
+  requesterCustomerId: string | null; subject: string; category: string;
+  status: string; priority: string; assignedStaffId: string | null;
+  assigneeName: string | null; messageCount: number; lastMessagePreview: string | null;
+  firstPublicReplyAt: string | null; mergedIntoId: string | null;
+  metadata: Record<string, unknown>;
+  lastMessageAt: string | null; createdAt: string; resolvedAt: string | null; closedAt: string | null;
+};
+
+type QueueResp = {
+  tickets: Ticket[]; total: number; page: number; pageSize: number;
+  counts: Record<string, number>;
+  assignees: { id: string; display_name: string; role: string }[];
+};
+
+type Detail = {
+  ticket: Ticket;
+  messages: { id: string; from: string; channel: string; text: string; internal: boolean; at: string }[];
+  events: { id: string; type: string; actorLabel: string | null; detail: Record<string, unknown>; at: string }[];
+  dmca: Record<string, any> | null;
+};
+
+const STATUS_STYLE: Record<string, string> = {
+  open: 'bg-sky-100 text-sky-800',
+  pending: 'bg-amber-100 text-amber-800',
+  resolved: 'bg-emerald-100 text-emerald-800',
+  closed: 'bg-stone-200 text-stone-600',
+};
+const PRIORITY_STYLE: Record<string, string> = {
+  urgent: 'bg-red-100 text-red-700',
+  high: 'bg-orange-100 text-orange-700',
+  normal: 'bg-stone-100 text-stone-600',
+  low: 'bg-stone-50 text-stone-400',
+};
+const TYPE_LABEL: Record<string, string> = {
+  customer: 'Customer', employee: 'Employee', seller: 'Seller', vet: 'Vet',
+  pharmacy: 'Pharmacy', franchise: 'Franchise', external: 'External',
+};
+const CATEGORY_LABEL: Record<string, string> = {
+  general: 'General', billing: 'Billing', technical: 'Technical',
+  seller_support: 'Seller Support', payments: 'Payments', dmca: 'DMCA',
+};
+const DMCA_WORKFLOW = ['needs_info', 'under_review', 'actioned_takedown', 'rejected_no_action', 'uploader_notified', 'counter_notice_window', 'restored', 'closed_no_restore', 'closed'];
+
+const fmt = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+const fmtFull = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+
+export default function SupportDeskPage() {
+  const router = useRouter();
+  const sp = useSearchParams();
+  const get = (k: string) => sp.get(k) || '';
+  const filters = {
+    status: get('status'), type: get('type'), category: get('category'),
+    priority: get('priority'), assignee: get('assignee'), q: get('q'),
+    sort: get('sort') || 'recent', scope: get('scope'),
+    page: Math.max(1, parseInt(get('page') || '1', 10) || 1),
+  };
+  const setParam = useCallback((patch: Record<string, string>, resetPage = true) => {
+    const next = new URLSearchParams(sp.toString());
+    for (const [k, v] of Object.entries(patch)) {
+      if (v) next.set(k, v); else next.delete(k);
+    }
+    if (resetPage) next.delete('page');
+    router.replace(`?${next.toString()}`, { scroll: false });
+  }, [router, sp]);
+
+  const [data, setData] = useState<QueueResp | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [composer, setComposer] = useState('');
+  const [composerKind, setComposerKind] = useState<'reply' | 'note'>('reply');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [searchDraft, setSearchDraft] = useState(filters.q);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const qs = useMemo(() => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(filters)) if (v) p.set(k, String(v));
+    p.set('pageSize', '20');
+    return p.toString();
+  }, [filters.status, filters.type, filters.category, filters.priority, filters.assignee, filters.q, filters.sort, filters.scope, filters.page]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadQueue = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    try {
+      const res = await fetch(`/api/admin/support/tickets?${qs}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load the queue');
+      setData(json);
+      setError(null);
+    } catch (e: any) {
+      setError(e.message || 'Failed to load the queue');
+    } finally {
+      if (!quiet) setLoading(false);
+    }
+  }, [qs]);
+
+  useEffect(() => { loadQueue(); }, [loadQueue]);
+  useEffect(() => {
+    // Queue freshness by poll/invalidation (no realtime firehose on the list).
+    pollRef.current = setInterval(() => loadQueue(true), 30000);
+    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+  }, [loadQueue]);
+
+  const loadDetail = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${id}`);
+      const json = await res.json();
+      if (res.ok) setDetail(json);
+    } catch { /* keep the last good detail */ }
+  }, []);
+
+  useEffect(() => {
+    if (!detailId) { setDetail(null); return; }
+    loadDetail(detailId);
+    const t = setInterval(() => loadDetail(detailId), 15000);
+    return () => clearInterval(t);
+  }, [detailId, loadDetail]);
+
+  const flash = (msg: string) => { setNotice(msg); setTimeout(() => setNotice(null), 5000); };
+
+  const post = async (url: string, body: unknown, method = 'POST') => {
+    const res = await fetch(url, {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || 'Request failed');
+    return json;
+  };
+
+  const sendComposer = async () => {
+    if (!detailId || !composer.trim()) return;
+    setBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}`, { body: composer, kind: composerKind });
+      setComposer('');
+      if (composerKind === 'reply') {
+        flash(`Reply sent.${r.bell ? ' Customer bell notified.' : ''}${r.emailed ? ' Email copy delivered.' : ''}${r.sms?.sent ? ' Text delivered.' : r.sms?.reason === 'twilio_not_configured' ? ' (SMS leg: Twilio not configured — reply is in the thread.)' : ''}`);
+      } else flash('Internal note added — staff only.');
+      await loadDetail(detailId);
+      loadQueue(true);
+    } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
+
+  const patchTicket = async (patch: Record<string, unknown>) => {
+    if (!detailId) return;
+    setBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}`, patch, 'PATCH');
+      if (r.emailed) flash('Status updated — thank-you email sent to the requester.');
+      await loadDetail(detailId);
+      loadQueue(true);
+    } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
+
+  const remind = async () => {
+    if (!detailId) return;
+    setBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/remind`, {});
+      flash(r.emailed ? 'Reminder emailed to the requester.' : 'Reminder recorded on the ticket (no email address on file, or delivery failed).');
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
+
+  const applyBulk = async (patch: Record<string, unknown>) => {
+    if (selected.size === 0) return;
+    setBusy(true);
+    try {
+      const r = await post('/api/admin/support/tickets/bulk', { ids: [...selected], ...patch });
+      flash(`Updated ${r.updated} ticket${r.updated === 1 ? '' : 's'}.`);
+      setSelected(new Set());
+      loadQueue(true);
+    } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
+
+  const counts = data?.counts || {};
+  const openCount = (counts.open || 0) + (counts.pending || 0);
+  const views: { key: string; label: string; icon: any; patch: Record<string, string>; count?: number }[] = [
+    { key: 'all', label: 'All tickets', icon: Inbox, patch: { status: '', type: '', category: '', assignee: '' } },
+    { key: 'open', label: 'Open', icon: LifeBuoy, patch: { status: 'open' }, count: counts.open },
+    { key: 'unassigned', label: 'Unassigned', icon: UserX, patch: { assignee: 'unassigned', status: '' } },
+    { key: 'mine', label: 'Mine', icon: User, patch: { assignee: 'me', status: '' } },
+    { key: 'pending', label: 'Awaiting requester', icon: Hourglass, patch: { status: 'pending' }, count: counts.pending },
+    { key: 'customers', label: 'Customers', icon: Inbox, patch: { type: 'customer', status: '' } },
+    { key: 'employees', label: 'Employees', icon: Inbox, patch: { type: 'employee', status: '' } },
+    { key: 'sellers', label: 'Sellers', icon: Inbox, patch: { type: 'seller', status: '' } },
+    { key: 'dmca', label: 'Legal / DMCA', icon: Scale, patch: { category: 'dmca', status: '' } },
+    { key: 'resolved', label: 'Resolved', icon: CheckCheck, patch: { status: 'resolved' }, count: counts.resolved },
+  ];
+  const activeView = views.find((v) =>
+    Object.entries(v.patch).every(([k, val]) => (filters as any)[k] === val))?.key;
+
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+
+  return (
+    <div className="flex h-full min-h-0">
+      {/* Saved views rail */}
+      <aside className="hidden w-52 shrink-0 border-r border-stone-200 bg-white p-3 lg:block">
+        <div className="mb-2 flex items-center gap-2 px-1">
+          <LifeBuoy className="h-4 w-4 text-orange-600" />
+          <h1 className="text-sm font-semibold text-stone-800">Support Desk</h1>
+        </div>
+        <p className="px-1 pb-3 text-xs text-stone-500">
+          {openCount} open across every user type.
+        </p>
+        <nav className="space-y-0.5">
+          {views.map((v) => (
+            <button
+              key={v.key}
+              onClick={() => setParam({ ...v.patch })}
+              className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[13px] ${activeView === v.key ? 'bg-orange-50 font-medium text-orange-800' : 'text-stone-600 hover:bg-stone-50'}`}
+            >
+              <span>{v.label}</span>
+              {typeof v.count === 'number' && <span className="text-xs text-stone-400">{v.count}</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
+          <label className="text-[11px] font-medium uppercase tracking-wide text-stone-400">Scope</label>
+          <select
+            value={filters.scope}
+            onChange={(e) => setParam({ scope: e.target.value })}
+            className="mt-1 w-full rounded-md border border-stone-200 px-2 py-1.5 text-[13px]"
+          >
+            <option value="">This tenant</option>
+            <option value="all">All tenants (master)</option>
+          </select>
+          <p className="mt-1 text-[11px] leading-snug text-stone-400">
+            Franchise tickets stay scoped to their tenant; the master desk can widen.
+          </p>
+        </div>
+      </aside>
+
+      {/* Queue + detail */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Filter bar */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 bg-white px-4 py-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+            <input
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') setParam({ q: searchDraft }); }}
+              onBlur={() => { if (searchDraft !== filters.q) setParam({ q: searchDraft }); }}
+              placeholder="Search ref, subject, name, email…"
+              className="w-64 rounded-md border border-stone-200 py-1.5 pl-8 pr-2 text-[13px]"
+            />
+          </div>
+          <Filter className="h-4 w-4 text-stone-400" />
+          <select value={filters.status} onChange={(e) => setParam({ status: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+            <option value="">Any status</option>
+            <option value="open">Open</option><option value="pending">Pending</option>
+            <option value="resolved">Resolved</option><option value="closed">Closed</option>
+          </select>
+          <select value={filters.type} onChange={(e) => setParam({ type: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+            <option value="">All user types</option>
+            {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <select value={filters.category} onChange={(e) => setParam({ category: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+            <option value="">All departments</option>
+            {Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <select value={filters.priority} onChange={(e) => setParam({ priority: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+            <option value="">Any priority</option>
+            <option value="urgent">Urgent</option><option value="high">High</option>
+            <option value="normal">Normal</option><option value="low">Low</option>
+          </select>
+          <select value={filters.assignee} onChange={(e) => setParam({ assignee: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+            <option value="">Anyone</option>
+            <option value="me">Mine</option>
+            <option value="unassigned">Unassigned</option>
+            {(data?.assignees || []).map((a) => <option key={a.id} value={a.id}>{a.display_name}</option>)}
+          </select>
+          <select value={filters.sort} onChange={(e) => setParam({ sort: e.target.value })} className="rounded-md border border-stone-200 px-2 py-1.5 text-[13px]">
+            <option value="recent">Recent activity</option>
+            <option value="oldest">Oldest activity</option>
+            <option value="priority">Priority first</option>
+            <option value="created_desc">Newest first</option>
+            <option value="created_asc">Oldest first</option>
+          </select>
+          <button onClick={() => loadQueue()} className="ml-auto inline-flex items-center gap-1 rounded-md border border-stone-200 px-2 py-1.5 text-[13px] text-stone-600 hover:bg-stone-50">
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh
+          </button>
+        </div>
+
+        {notice && <div className="border-b border-emerald-100 bg-emerald-50 px-4 py-2 text-[13px] text-emerald-800">{notice}</div>}
+        {error && <div className="border-b border-red-100 bg-red-50 px-4 py-2 text-[13px] text-red-700">{error}</div>}
+
+        {/* Bulk action bar */}
+        {selected.size > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-orange-100 bg-orange-50 px-4 py-2 text-[13px]">
+            <span className="font-medium text-orange-900">{selected.size} selected</span>
+            <select id="bulk-assignee" className="rounded-md border border-stone-200 px-2 py-1" defaultValue="">
+              <option value="">Assign to…</option>
+              <option value="__none">Unassigned</option>
+              {(data?.assignees || []).map((a) => <option key={a.id} value={a.id}>{a.display_name}</option>)}
+            </select>
+            <button
+              disabled={busy}
+              onClick={() => {
+                const el = document.getElementById('bulk-assignee') as HTMLSelectElement;
+                if (!el.value) return;
+                applyBulk({ assignedStaffId: el.value === '__none' ? null : el.value });
+              }}
+              className="rounded-md bg-orange-600 px-2.5 py-1 text-white hover:bg-orange-700 disabled:opacity-50"
+            >Assign</button>
+            <select id="bulk-status" className="rounded-md border border-stone-200 px-2 py-1" defaultValue="">
+              <option value="">Set status…</option>
+              <option value="open">Open</option><option value="pending">Pending</option>
+              <option value="resolved">Resolved</option><option value="closed">Closed</option>
+            </select>
+            <button
+              disabled={busy}
+              onClick={() => {
+                const el = document.getElementById('bulk-status') as HTMLSelectElement;
+                if (!el.value) return;
+                applyBulk({ status: el.value });
+              }}
+              className="rounded-md bg-orange-600 px-2.5 py-1 text-white hover:bg-orange-700 disabled:opacity-50"
+            >Apply</button>
+            <button onClick={() => setSelected(new Set())} className="text-stone-500 underline">Clear</button>
+          </div>
+        )}
+
+        {/* Queue table */}
+        <div className="min-h-0 flex-1 overflow-auto">
+          <table className="w-full text-left text-[13px]">
+            <thead className="sticky top-0 bg-stone-50 text-[11px] uppercase tracking-wide text-stone-500">
+              <tr>
+                <th className="px-3 py-2"><input type="checkbox" checked={!!data && data.tickets.length > 0 && data.tickets.every((t) => selected.has(t.id))} onChange={(e) => setSelected(e.target.checked && data ? new Set(data.tickets.map((t) => t.id)) : new Set())} /></th>
+                <th className="px-2 py-2">Ticket</th>
+                <th className="px-2 py-2">Subject</th>
+                <th className="px-2 py-2">Requester</th>
+                <th className="px-2 py-2">Dept</th>
+                <th className="px-2 py-2">Priority</th>
+                <th className="px-2 py-2">Status</th>
+                <th className="px-2 py-2">Assignee</th>
+                <th className="px-2 py-2">Last activity</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading && <tr><td colSpan={9} className="px-4 py-10 text-center text-stone-400">Loading the queue…</td></tr>}
+              {!loading && data && data.tickets.length === 0 && (
+                <tr><td colSpan={9} className="px-4 py-12 text-center">
+                  <LifeBuoy className="mx-auto mb-2 h-6 w-6 text-stone-300" />
+                  <p className="font-medium text-stone-600">No tickets here</p>
+                  <p className="mx-auto mt-1 max-w-md text-stone-400">
+                    The queue fills as customers write in from Support, employees and sellers file from their portals,
+                    the public DMCA form is used, texts arrive, or a payment webhook files a dispute.
+                  </p>
+                </td></tr>
+              )}
+              {!loading && data?.tickets.map((t) => (
+                <tr
+                  key={t.id}
+                  onClick={() => setDetailId(t.id)}
+                  className={`cursor-pointer border-t border-stone-100 hover:bg-orange-50/40 ${detailId === t.id ? 'bg-orange-50' : 'bg-white'}`}
+                >
+                  <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" checked={selected.has(t.id)} onChange={(e) => {
+                      const next = new Set(selected);
+                      if (e.target.checked) next.add(t.id); else next.delete(t.id);
+                      setSelected(next);
+                    }} />
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-2 font-mono text-xs text-stone-500">
+                    {t.ticketRef}
+                    {t.status === 'open' && !t.firstPublicReplyAt && <span className="ml-1.5 rounded bg-sky-600 px-1 py-0.5 font-sans text-[10px] font-semibold text-white">NEW</span>}
+                  </td>
+                  <td className="max-w-[300px] px-2 py-2">
+                    <div className="truncate font-medium text-stone-800">{t.subject}</div>
+                    <div className="truncate text-xs text-stone-400">{t.lastMessagePreview || '—'}</div>
+                  </td>
+                  <td className="px-2 py-2">
+                    <div className="text-stone-700">{t.requesterName || t.requesterEmail || '—'}</div>
+                    <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] text-stone-500">{TYPE_LABEL[t.requesterType] || t.requesterType}</span>
+                    {filters.scope === 'all' && t.tenantName && <span className="ml-1 rounded bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-600">{t.tenantName}</span>}
+                    {typeof (t.metadata as any)?.source === 'string' && <span className="ml-1 rounded bg-stone-50 px-1.5 py-0.5 text-[11px] text-stone-400">via {(t.metadata as any).source}</span>}
+                  </td>
+                  <td className="px-2 py-2 text-stone-600">{CATEGORY_LABEL[t.category] || t.category}</td>
+                  <td className="px-2 py-2"><span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${PRIORITY_STYLE[t.priority] || ''}`}>{t.priority}</span></td>
+                  <td className="px-2 py-2"><span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_STYLE[t.status] || ''}`}>{t.status}</span></td>
+                  <td className="px-2 py-2 text-stone-600">{t.assigneeName || <span className="text-stone-400">Unassigned</span>}</td>
+                  <td className="whitespace-nowrap px-2 py-2 text-stone-500">{fmt(t.lastMessageAt || t.createdAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination */}
+        {data && data.total > 0 && (
+          <div className="flex items-center justify-between border-t border-stone-200 bg-white px-4 py-2 text-[13px] text-stone-500">
+            <span>{data.total} ticket{data.total === 1 ? '' : 's'} · page {data.page} of {pages}</span>
+            <div className="flex gap-1">
+              <button disabled={filters.page <= 1} onClick={() => setParam({ page: String(filters.page - 1) }, false)} className="rounded border border-stone-200 px-2 py-1 disabled:opacity-40"><ChevronLeft className="h-4 w-4" /></button>
+              <button disabled={filters.page >= pages} onClick={() => setParam({ page: String(filters.page + 1) }, false)} className="rounded border border-stone-200 px-2 py-1 disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button>
+            </div>
+          </div>
+        )}
+
+        {/* Detail */}
+        {detailId && (
+          <div className="max-h-[55%] min-h-[280px] overflow-auto border-t-2 border-stone-200 bg-white">
+            {!detail ? (
+              <p className="p-4 text-[13px] text-stone-400">Loading ticket…</p>
+            ) : (
+              <div className="grid gap-0 lg:grid-cols-[1fr_300px]">
+                <div className="p-4">
+                  <div className="mb-1 flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs text-stone-400">{detail.ticket.ticketRef}</span>
+                    <h2 className="text-[15px] font-semibold text-stone-800">{detail.ticket.subject}</h2>
+                    <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_STYLE[detail.ticket.status] || ''}`}>{detail.ticket.status}</span>
+                    <button onClick={() => setDetailId(null)} className="ml-auto text-[13px] text-stone-400 underline">Close</button>
+                  </div>
+                  <p className="mb-3 text-xs text-stone-400">
+                    Opened {fmtFull(detail.ticket.createdAt)}
+                    {detail.ticket.firstPublicReplyAt ? ` · first reply ${fmtFull(detail.ticket.firstPublicReplyAt)}` : ' · no reply yet'}
+                    {detail.ticket.resolvedAt ? ` · resolved ${fmtFull(detail.ticket.resolvedAt)}` : ''}
+                    {detail.ticket.closedAt ? ` · closed ${fmtFull(detail.ticket.closedAt)}` : ''}
+                    {detail.ticket.mergedIntoId ? ' · merged into another ticket' : ''}
+                  </p>
+
+                  <div className="space-y-3">
+                    {detail.messages.map((m) => (
+                      <div key={m.id} className={`max-w-[85%] rounded-lg px-3 py-2 text-[13px] ${m.internal ? 'border border-amber-200 bg-amber-50' : m.from === 'requester' ? 'bg-stone-100' : 'ml-auto bg-orange-50'}`}>
+                        <div className="mb-0.5 flex items-center gap-2 text-[11px] text-stone-400">
+                          <span>{m.internal ? 'Internal note' : m.from === 'requester' ? (detail.ticket.requesterName || 'Requester') : 'Support'}</span>
+                          <span>·</span><span>{m.channel}</span><span>·</span><span>{fmtFull(m.at)}</span>
+                        </div>
+                        <p className="whitespace-pre-wrap text-stone-700">{m.text}</p>
+                      </div>
+                    ))}
+                    {detail.messages.length === 0 && <p className="text-[13px] text-stone-400">No messages on this ticket yet.</p>}
+                  </div>
+
+                  {/* Composer */}
+                  <div className="mt-4 border-t border-stone-100 pt-3">
+                    <div className="mb-2 flex gap-1">
+                      <button onClick={() => setComposerKind('reply')} className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[13px] ${composerKind === 'reply' ? 'bg-orange-600 text-white' : 'bg-stone-100 text-stone-600'}`}><Send className="h-3.5 w-3.5" /> Reply</button>
+                      <button onClick={() => setComposerKind('note')} className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[13px] ${composerKind === 'note' ? 'bg-amber-500 text-white' : 'bg-stone-100 text-stone-600'}`}><StickyNote className="h-3.5 w-3.5" /> Internal note</button>
+                      <button onClick={remind} disabled={busy || detail.ticket.status === 'resolved' || detail.ticket.status === 'closed'} className="ml-auto inline-flex items-center gap-1 rounded-md bg-stone-100 px-2 py-1 text-[13px] text-stone-600 disabled:opacity-40"><BellRing className="h-3.5 w-3.5" /> Send reminder</button>
+                    </div>
+                    <textarea
+                      value={composer}
+                      onChange={(e) => setComposer(e.target.value)}
+                      rows={3}
+                      placeholder={composerKind === 'reply' ? 'Reply to the requester — lands in their portal thread and by email…' : 'Internal note — staff only, never sent to the requester…'}
+                      className={`w-full rounded-md border px-3 py-2 text-[13px] ${composerKind === 'note' ? 'border-amber-200 bg-amber-50/50' : 'border-stone-200'}`}
+                    />
+                    <div className="mt-2 flex justify-end">
+                      <button onClick={sendComposer} disabled={busy || !composer.trim()} className="rounded-md bg-orange-600 px-3 py-1.5 text-[13px] text-white hover:bg-orange-700 disabled:opacity-50">
+                        {composerKind === 'reply' ? 'Send reply' : 'Add note'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* History */}
+                  {detail.events.length > 0 && (
+                    <div className="mt-4 border-t border-stone-100 pt-3">
+                      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-stone-400">History</h3>
+                      <ul className="space-y-1 text-xs text-stone-500">
+                        {detail.events.map((e) => (
+                          <li key={e.id}>
+                            <span className="text-stone-400">{fmtFull(e.at)}</span> — <span className="font-medium text-stone-600">{e.type.replace(/_/g, ' ')}</span>
+                            {e.actorLabel ? ` by ${e.actorLabel}` : ''}
+                            {e.type === 'status_changed' && e.detail ? ` (${String((e.detail as any).from)} → ${String((e.detail as any).to)})` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+
+                {/* Meta rail */}
+                <div className="space-y-3 border-l border-stone-100 p-4 text-[13px]">
+                  <div>
+                    <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">Requester</h3>
+                    <p className="font-medium text-stone-700">{detail.ticket.requesterName || '—'}</p>
+                    <p className="text-stone-500">{detail.ticket.requesterEmail || 'No email on file'}</p>
+                    <p className="mt-0.5"><span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] text-stone-500">{TYPE_LABEL[detail.ticket.requesterType] || detail.ticket.requesterType}</span></p>
+                    {detail.ticket.requesterType === 'customer' && detail.ticket.requesterCustomerId && (
+                      <a href="/admin/customers" className="mt-1 inline-block text-orange-700 underline">Open in Customers</a>
+                    )}
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">Status</label>
+                    <select value={detail.ticket.status} disabled={busy} onChange={(e) => patchTicket({ status: e.target.value })} className="mt-1 w-full rounded-md border border-stone-200 px-2 py-1.5">
+                      <option value="open">Open</option><option value="pending">Pending</option>
+                      <option value="resolved">Resolved</option><option value="closed">Closed</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">Priority</label>
+                    <select value={detail.ticket.priority} disabled={busy} onChange={(e) => patchTicket({ priority: e.target.value })} className="mt-1 w-full rounded-md border border-stone-200 px-2 py-1.5">
+                      <option value="low">Low</option><option value="normal">Normal</option>
+                      <option value="high">High</option><option value="urgent">Urgent</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">Department</label>
+                    <select value={detail.ticket.category} disabled={busy} onChange={(e) => patchTicket({ category: e.target.value })} className="mt-1 w-full rounded-md border border-stone-200 px-2 py-1.5">
+                      {Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">Assignee</label>
+                    <select value={detail.ticket.assignedStaffId || ''} disabled={busy} onChange={(e) => patchTicket({ assignedStaffId: e.target.value || null })} className="mt-1 w-full rounded-md border border-stone-200 px-2 py-1.5">
+                      <option value="">Unassigned</option>
+                      {(data?.assignees || []).map((a) => <option key={a.id} value={a.id}>{a.display_name}</option>)}
+                    </select>
+                  </div>
+
+                  {detail.dmca && (
+                    <div className="rounded-md border border-violet-200 bg-violet-50/60 p-3">
+                      <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-violet-700"><Scale className="h-3.5 w-3.5" /> DMCA case file</h3>
+                      <dl className="space-y-1 text-xs text-stone-600">
+                        <div><dt className="inline font-medium">Elements complete:</dt> <dd className="inline">{detail.dmca.elements_complete ? 'yes' : `NO — missing: ${(Array.isArray(detail.dmca.missing_elements) ? detail.dmca.missing_elements : []).join(', ') || '—'}`}</dd></div>
+                        <div><dt className="inline font-medium">Work:</dt> <dd className="inline">{detail.dmca.copyrighted_work_description || '—'}</dd></div>
+                        <div><dt className="inline font-medium">Infringing:</dt> <dd className="inline">{(Array.isArray(detail.dmca.infringing_urls) ? detail.dmca.infringing_urls : []).join(', ') || '—'}</dd></div>
+                        <div><dt className="inline font-medium">Signed:</dt> <dd className="inline">{detail.dmca.signature_text || '—'}{detail.dmca.signed_at ? ` (${fmtFull(detail.dmca.signed_at)})` : ''}</dd></div>
+                        <div><dt className="inline font-medium">Attestations:</dt> <dd className="inline">good-faith {detail.dmca.good_faith_attested ? '✓' : '✗'} · perjury {detail.dmca.perjury_attested ? '✓' : '✗'}</dd></div>
+                        {detail.dmca.counter_notice_due_at && <div><dt className="inline font-medium">Counter-notice by:</dt> <dd className="inline">{fmtFull(detail.dmca.counter_notice_due_at)}</dd></div>}
+                      </dl>
+                      <label className="mt-2 block text-[11px] font-semibold uppercase tracking-wide text-violet-700">Workflow</label>
+                      <select
+                        value={detail.dmca.workflow_status}
+                        disabled={busy}
+                        onChange={async (e) => {
+                          setBusy(true);
+                          try {
+                            const r = await post(`/api/admin/support/tickets/${detailId}/dmca`, { workflowStatus: e.target.value });
+                            setDetail((d) => (d ? { ...d, dmca: r.dmca } : d));
+                            flash('DMCA workflow updated.');
+                          } catch (err: any) { flash(err.message); } finally { setBusy(false); }
+                        }}
+                        className="mt-1 w-full rounded-md border border-violet-200 bg-white px-2 py-1.5 text-[13px]"
+                      >
+                        {DMCA_WORKFLOW.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
+                      </select>
+                      <p className="mt-2 text-[11px] leading-snug text-stone-500">
+                        Enforcement (unpublishing a listing, seller strikes) runs through Trust &amp; Safety —
+                        if this becomes a seller violation, open the governance case there; this ticket stays the case file.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
