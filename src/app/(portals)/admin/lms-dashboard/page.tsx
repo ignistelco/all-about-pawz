@@ -10,6 +10,7 @@ import { PathwaysSurface, CourseAuthoringSurface, LessonsContentSurface, Publish
 import { CohortsSurface, EnrollmentsAdminSurface, PacingSurface, LearnerRecordsSurface } from '@/components/pawz/LmsEnrollmentSurfaces';
 import { LiveCommunitySurface } from '@/components/pawz/LmsDeliverySurfaces';
 import { GradingQueueSurface, QuizAuthoringSurface, RubricsSurface, SubmissionsSurface } from '@/components/pawz/LmsAssessmentSurfaces';
+import { SkillsRegistrySurface, CredentialsSurface, BadgesGamificationSurface } from '@/components/pawz/LmsSkillsSurfaces';
 
 // ============================================================================
 // LMS Admin Portal — tabbed layout matching the Settings page design.
@@ -299,11 +300,11 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
     case 'submissions':
       return <SubmissionsSurface />;
     case 'skills':
-      return <SkillsTab />;
+      return <SkillsRegistrySurface />;
     case 'credentials':
-      return <CredentialsTab />;
+      return <CredentialsSurface />;
     case 'badges':
-      return <BadgesTab />;
+      return <BadgesGamificationSurface />;
 
     // 9. Support & 10. Comms
     case 'referrals':
@@ -445,15 +446,18 @@ function ClockHoursTab() {
 // artifact submissions + attachments + storage) and are mounted by the
 // router above. Quiz definitions/questions/settings and attempt reporting
 // stand in Quiz Reporting (LmsReportingSurfaces) — not rebuilt here.
-function SkillsTab() {
-  return <DomainTabShell title="Skills Registry" description="Manage skill domains and individual skills." columns={['Skill', 'Domain', 'Level', 'Signoffs']} tables={['lms.skills', 'lms.skill_domains', 'lms.skill_signoffs', 'lms.skill_progress']} />;
-}
-function CredentialsTab() {
-  return <DomainTabShell title="Credentials & Diplomas" description="Issue and verify credentials." columns={['Credential', 'Learner', 'Issued', 'Verification']} tables={['lms.credentials', 'lms.salon_conversions']} />;
-}
-function BadgesTab() {
-  return <DomainTabShell title="Badges" description="Manage digital badges (Mozilla Open Badges compatible)." columns={['Badge', 'Earned By', 'Criteria', 'Status']} tables={['lms.badges', 'lms.point_transactions']} />;
-}
+// Real per-table surfaces for the Skills Registry, Credentials &
+// Diplomas, and Badges tabs live in @/components/pawz/LmsSkillsSurfaces
+// (Cluster 5: skill domains, skills, skill progress, skill sign-offs +
+// sign-off events, credential definitions + definition skills +
+// requirements, issued credentials, credential verifications, credential
+// sync log, salon conversions, badge definitions, learner badges,
+// learner points, point transactions, leaderboards + snapshots,
+// gamification settings) and are mounted by the router above.
+// NOTE: lms.salon_conversions is also named in the Platform Bridge
+// placeholder below — that naming belongs to Cluster 9 and stays until
+// that cluster mounts its surface; the table's Cluster 5 home is the
+// Credentials surface.
 
 // --- 9. Support & 10. Comms ---
 function ReferralsTab() {

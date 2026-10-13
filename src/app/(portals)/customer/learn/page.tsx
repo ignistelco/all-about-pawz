@@ -55,6 +55,7 @@ import {
   QuizzesPortalPanel,
   ReviewsPortalPanel,
 } from '@/components/pawz/LmsAssessmentSurfaces';
+import { AchievementsPortalPanel } from '@/components/pawz/LmsSkillsSurfaces';
 
 interface CourseInfo {
   id: string;
@@ -514,6 +515,9 @@ export default function LearnPage() {
           <AssignmentsPortalPanel />
 
           <ReviewsPortalPanel />
+
+          {/* ------- Achievements: badges, points, leaderboards (Cluster 5 portal) ------- */}
+          <AchievementsPortalPanel />
 
           {/* ------------------------- Catalog ------------------------- */}
           <section aria-label="Course catalog" className="space-y-4">
