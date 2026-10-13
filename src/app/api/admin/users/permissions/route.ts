@@ -54,6 +54,7 @@ const MODULES: { code: string; label: string; group: string; scopes: string[] }[
   { code: "staff_groomer_management", label: "Staff Management", group: "SYSTEM", scopes: ["internal", "franchise"] },
   { code: "administration", label: "Administration", group: "SYSTEM", scopes: ["internal"] },
   { code: "policies", label: "Policies", group: "SYSTEM", scopes: ["internal"] },
+  { code: "docs", label: "Document Center", group: "SYSTEM", scopes: ["internal"] },
   { code: "telemedicine", label: "Telemedicine", group: "VET", scopes: ["internal"] },
   { code: "prescriptions", label: "Prescriptions", group: "VET", scopes: ["internal"] },
   { code: "pharmacy_queue", label: "Pharmacy Queue", group: "PHARMACY", scopes: ["internal"] },

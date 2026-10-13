@@ -56,6 +56,7 @@ export type DawgNavSection =
   | "fees"
   | "trust-safety"
   | "policies"
+  | "docs"
   | "ai-ops"
   | "audit"
   | "profile";

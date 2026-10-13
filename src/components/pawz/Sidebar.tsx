@@ -211,6 +211,7 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
         items: [
           { id: 'ai-ops', label: 'AI Ops', icon: Terminal },
           { id: 'audit', label: 'Audit Log', icon: FileSearch },
+          { id: 'docs', label: 'Document Center', icon: BookOpen },
         ],
       },
     ],

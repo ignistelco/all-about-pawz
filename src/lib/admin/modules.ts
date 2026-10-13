@@ -14,7 +14,7 @@ export type ModuleCode =
   | "refunds_disputes" | "gift_cards_credits" | "inventory" | "products_services" | "purchasing"
   | "orders" | "sellers" | "trust_safety" | "shipping"
   | "marketing" | "analytics" | "cms" | "lms"
-  | "reports" | "staff_groomer_management" | "administration" | "policies"
+  | "reports" | "staff_groomer_management" | "administration" | "policies" | "docs"
 export type AccessLevel = "read" | "write" | "full"
 
 const RANK: Record<string, number> = { none: 0, read: 1, write: 2, full: 3 }

@@ -63,6 +63,7 @@ export const SECTION_MODULE: Record<string, string> = {
   'trust-safety': 'trust_safety',
   settings: 'administration',
   policies: 'policies',
+  docs: 'docs',
 };
 
 /** Module keys that gate each pillar (mirrors the permission editor's groups). */

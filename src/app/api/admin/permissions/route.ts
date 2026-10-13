@@ -32,6 +32,7 @@ const MODULES = [
   { code: 'cms', label: 'Content / CMS', module: 'SYSTEM' },
   { code: 'lms', label: 'Learning Center', module: 'SYSTEM' },
   { code: 'policies', label: 'Policies', module: 'SYSTEM' },
+  { code: 'docs', label: 'Document Center', module: 'SYSTEM' },
   { code: 'staff_groomer_management', label: 'Staff & Groomer Management', module: 'SYSTEM' },
   { code: 'administration', label: 'Administration', module: 'SYSTEM' },
 ];
