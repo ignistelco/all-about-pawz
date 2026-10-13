@@ -32,6 +32,7 @@ const SECTION_BY_PATH: [string, DawgNavSection][] = [
   ['/customer/invoices', 'invoices'],
   ['/customer/receipts', 'invoices'],
   ['/customer/messages', 'messages'],
+  ['/customer/support', 'messages'],
 ];
 
 export default function CustomerLayout({ children }: { children: React.ReactNode }) {

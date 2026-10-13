@@ -363,7 +363,7 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
     ],
   },
   {
-    items: [{ label: 'Need Help?', icon: LifeBuoy, href: '/customer/help' }],
+    items: [{ label: 'Support', icon: LifeBuoy, href: '/customer/support' }],
   },
 ];
 
