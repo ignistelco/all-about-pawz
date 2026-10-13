@@ -1,7 +1,14 @@
 'use client';
 
 // ============================================================================
-// Customer Portal — My Pets.
+// Customer Portal — My Pets & Records (ONE combined surface).
+//
+// Pets and their health records live together here (owner ruling
+// 2026-10-13: "pets and my record should be combined"). Each pet card is
+// the pet's profile AND its record: vaccination photos + notes, and the
+// completed-grooms record (service, notes, price) served by
+// /api/customer/pets/records. The old standalone Health Records page
+// (/customer/health/records) redirects INTO this surface — no second home.
 //
 // The customer's own pet registry, wired to /api/customer/pets (Task 35-a):
 // the SAME dogs records the booking flow offers as chips and the groomers
@@ -98,6 +105,27 @@ const petWeight = (p: Pet): number | null => {
   const n = parseFloat(String(p.weightLbs ?? ''));
   return Number.isFinite(n) && n > 0 ? n : null;
 };
+
+/** One completed groom from /api/customer/pets/records (the Records data). */
+interface GroomRecord {
+  id: string;
+  date: string | null;
+  time: string | null;
+  service: string | null;
+  notes: string;
+  totalCents: number;
+}
+
+const prettyShortDate = (iso: string | null): string | null => {
+  if (!iso) return null;
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+/** "$1,234.56" from cents — amounts always render from the API's data. */
+const formatCents = (cents: number): string =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
 
 export default function CustomerPetsPage() {
   const [pets, setPets] = useState<Pet[] | null>(null);
@@ -254,6 +282,32 @@ export default function CustomerPetsPage() {
   }, []);
 
   // ---------------------------------------------------------------------------
+  // Health records — the Records half of this combined surface, from
+  // /api/customer/pets/records: completed grooms WITH groomer notes and the
+  // amount paid (the appointments-derived history above stays as the
+  // fallback if this read ever fails).
+  // ---------------------------------------------------------------------------
+  const [groomsByDog, setGroomsByDog] = useState<Record<string, GroomRecord[]> | null>(null);
+
+  useEffect(() => {
+    fetch('/api/customer/pets/records')
+      .then(async (r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        const map: Record<string, GroomRecord[]> = {};
+        for (const rec of Array.isArray(d.records) ? d.records : []) {
+          if (rec?.dog?.id) map[rec.dog.id] = Array.isArray(rec.grooms) ? rec.grooms : [];
+        }
+        setGroomsByDog(map);
+      })
+      .catch(() => { /* supplementary — the history fallback covers the card */ });
+  }, []);
+
+  // ---- Vaccination photo viewer + remove-with-confirm (from Records) -----
+  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
+  const [deletingVax, setDeletingVax] = useState<{ pet: Pet; url: string } | null>(null);
+
+  // ---------------------------------------------------------------------------
   // Vaccination records — upload photos, remove a photo, save notes. Writes go
   // to the same dogs columns the admin CRM reads (one registry, no copies).
   // ---------------------------------------------------------------------------
@@ -359,11 +413,12 @@ export default function CustomerPetsPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 style={displayFont} className="text-[28px] leading-tight text-ink">
-            My Pets
+            My Pets &amp; Records
           </h1>
           <p className="mt-1 text-[13.5px] text-ink-soft">
-            The salon&apos;s records for your family — groomers see these before
-            every visit.
+            Your pets and their health records in one place — profiles,
+            vaccination records, and completed grooms, exactly as the salon
+            keeps them.
           </p>
         </div>
         {petList.length > 0 && (
@@ -425,6 +480,8 @@ export default function CustomerPetsPage() {
             const birthday = prettyBirthday(pet.birthDate);
             const sizeChip = SIZE_LABEL[String(pet.size ?? '')] ?? null;
             const history = historyByDog[pet.id] ?? [];
+            const recGrooms = groomsByDog?.[pet.id] ?? null;
+            const groomCount = recGrooms ? recGrooms.length : history.length;
             const vaxPhotos = pet.vaccinationPhotoUrls ?? [];
             const notesValue = notesDraft[pet.id] ?? pet.vaccinationNotes ?? '';
             const notesUnchanged = (notesDraft[pet.id] ?? '') === (pet.vaccinationNotes ?? '');
@@ -516,17 +573,22 @@ export default function CustomerPetsPage() {
                       <ul className="mt-3 grid grid-cols-3 gap-2">
                         {vaxPhotos.map((u) => (
                           <li key={u} className="relative">
-                            <a href={u} target="_blank" rel="noreferrer" aria-label={`Open ${pet.name}'s vaccination record image`}>
+                            <button
+                              type="button"
+                              onClick={() => setViewerUrl(u)}
+                              aria-label={`View ${pet.name}'s vaccination record photo`}
+                              className="block w-full transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-deep rounded-md"
+                            >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={u}
                                 alt={`${pet.name} vaccination record`}
-                                className="h-20 w-full rounded-md border border-ink/10 object-cover transition-opacity hover:opacity-90"
+                                className="h-20 w-full rounded-md border border-ink/10 object-cover"
                               />
-                            </a>
+                            </button>
                             <button
                               type="button"
-                              onClick={() => removeVax(pet, u)}
+                              onClick={() => setDeletingVax({ pet, url: u })}
                               disabled={uploadingFor === pet.id}
                               aria-label="Remove this vaccination record"
                               className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-ink/70 text-white transition-colors hover:bg-red-600"
@@ -604,14 +666,47 @@ export default function CustomerPetsPage() {
                     <h3 className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-ink-soft">
                       <CalendarDays className="size-3.5 text-gold-deep" aria-hidden="true" />
                       Grooming history
-                      {history.length > 0 && (
+                      {groomCount > 0 && (
                         <span className="rounded-full bg-cream px-1.5 py-0.5 text-[9.5px] font-semibold text-ink-soft">
-                          {history.length}
+                          {groomCount}
                         </span>
                       )}
                     </h3>
 
-                    {history.length > 0 ? (
+                    {recGrooms ? (
+                      recGrooms.length > 0 ? (
+                        <ul className="mt-3 max-h-44 space-y-3 overflow-y-auto custom-scrollbar pr-1">
+                          {recGrooms.map((g) => (
+                            <li key={g.id} className="text-[12px]">
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="min-w-0 flex-1 truncate font-semibold text-ink">
+                                  {g.service || 'Groom'}
+                                </span>
+                                {g.totalCents > 0 && (
+                                  <span className="shrink-0 font-semibold tabular-nums text-ink">
+                                    {formatCents(g.totalCents)}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-ink-soft">
+                                {prettyShortDate(g.date) || '—'}
+                                {g.time ? ` · ${g.time}` : ''}
+                              </p>
+                              {g.notes && (
+                                <p className="mt-0.5 italic leading-relaxed text-ink-soft">
+                                  {g.notes}
+                                </p>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
+                          No visits yet — {pet.name}&apos;s completed grooms will appear
+                          here.
+                        </p>
+                      )
+                    ) : history.length > 0 ? (
                       <ul className="mt-3 max-h-44 space-y-2.5 overflow-y-auto custom-scrollbar pr-1">
                         {history.map((b) => (
                           <li key={b.id} className="flex items-baseline justify-between gap-3 text-[12px]">
@@ -806,6 +901,72 @@ export default function CustomerPetsPage() {
               className="h-10 rounded-lg bg-red-600 text-[12px] font-bold text-white hover:bg-red-700"
             >
               {removing && <Loader2 className="size-3.5 animate-spin" />}
+              Yes, remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* ------------------- Vaccination photo viewer ------------------- */}
+      <Dialog open={viewerUrl != null} onOpenChange={(o) => { if (!o) setViewerUrl(null); }}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle style={displayFont} className="text-[20px] text-ink">
+              Vaccination record —{' '}
+              {petList.find((p) => (p.vaccinationPhotoUrls ?? []).includes(viewerUrl ?? ''))?.name ??
+                'your pet'}
+            </DialogTitle>
+            <DialogDescription className="text-[12.5px] leading-relaxed">
+              The photo on file with the salon — verified at check-in.
+            </DialogDescription>
+          </DialogHeader>
+          {viewerUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={viewerUrl}
+              alt="Vaccination record photo"
+              className="max-h-[70vh] w-full rounded-lg border border-ink/10 bg-cream object-contain"
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ------------------- Remove vaccination photo confirm ------------------- */}
+      <AlertDialog
+        open={deletingVax != null}
+        onOpenChange={(o) => { if (!o && uploadingFor !== deletingVax?.pet.id) setDeletingVax(null); }}
+      >
+        <AlertDialogContent className="sm:max-w-sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle style={displayFont} className="text-[19px] text-ink">
+              Remove this record photo?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-[13px] leading-relaxed">
+              This removes the photo from {deletingVax?.pet.name}&apos;s vaccination
+              records — the salon will no longer see it at check-in. This
+              can&apos;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2">
+            <AlertDialogCancel
+              disabled={uploadingFor === deletingVax?.pet.id}
+              className="h-10 rounded-lg border-ink/20 text-[12px] font-semibold text-ink"
+            >
+              Keep photo
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async (e) => {
+                e.preventDefault();
+                if (!deletingVax) return;
+                await removeVax(deletingVax.pet, deletingVax.url);
+                setDeletingVax(null);
+              }}
+              disabled={uploadingFor === deletingVax?.pet.id}
+              className="h-10 rounded-lg bg-red-600 text-[12px] font-bold text-white hover:bg-red-700"
+            >
+              {uploadingFor === deletingVax?.pet.id && (
+                <Loader2 className="size-3.5 animate-spin" />
+              )}
               Yes, remove
             </AlertDialogAction>
           </AlertDialogFooter>
