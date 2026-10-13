@@ -1,9 +1,515 @@
 'use client';
 
-// Learn Courses — the customer account is also the learner account, so
-// there is no separate Learning role. Enrollment opens when the LMS ships.
-import { EnrollingSoon } from '@/components/learn/enrolling-soon';
+// ============================================================================
+// Customer Portal — Learn (the classroom, imported into the portal).
+//
+// This is the /classroom face living inside the customer portal, per the
+// owner's ruling: the LMS is two-fold — the admin authors, the student
+// learns HERE, on the same account (no separate Learning sign-in). The face
+// is rebuilt on the PORTALS design system (.pawz-theme): white canvas and
+// cards, gray text and borders, teal primary (#007C7D), Hanken Grotesk —
+// none of the standalone classroom's own skin (cream/gold/Playfair, its
+// separate stylesheet) comes with it.
+//
+// Data: GET /api/customer/learn reads the real `lms` schema — the person's
+// enrollments + progress + each course's modules, and the published course
+// catalog. A customer with no enrollments gets an honest not-enrolled state
+// over the real catalog; nothing here is sample data.
+// ============================================================================
 
-export default function LearnCoursesPage() {
-  return <EnrollingSoon inPortal />;
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  BookOpen,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  GraduationCap,
+  Layers,
+  LifeBuoy,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+
+interface CourseInfo {
+  id: string;
+  title: string;
+  code: string | null;
+  slug: string;
+  description: string | null;
+  courseType: string;
+  difficultyLevel: string;
+  totalEstimatedHours: number | null;
+  coverImageUrl: string | null;
+  category: string | null;
+}
+
+interface ModuleInfo {
+  id: string;
+  title: string;
+  slug: string;
+  sortOrder: number;
+  isRequired: boolean;
+  estimatedMinutes: number | null;
+  lessonsCount: number;
+  progress: {
+    status: string;
+    progressPercentage: number;
+    lessonsCompleted: number;
+    lessonsTotal: number;
+  } | null;
+}
+
+interface Enrollment {
+  id: string;
+  status: string;
+  deliveryMode: string;
+  enrolledAt: string | null;
+  completedAt: string | null;
+  lastActivityAt: string | null;
+  progressPercentage: number;
+  lessonsCompleted: number;
+  lessonsTotal: number;
+  course: CourseInfo;
+  modules: ModuleInfo[];
+}
+
+interface CatalogCourse extends CourseInfo {
+  enrolled: boolean;
+}
+
+interface LearnPayload {
+  learnerName: string | null;
+  enrollments: Enrollment[];
+  catalog: CatalogCourse[];
+}
+
+const TYPE_LABEL: Record<string, string> = {
+  program: 'Program',
+  course: 'Course',
+  certification_prep: 'Certification prep',
+};
+
+const typeLabel = (t: string): string =>
+  TYPE_LABEL[t] ?? (t ? t.replaceAll('_', ' ') : 'Course');
+
+const prettyDate = (iso: string | null): string | null => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+const statusChip = (status: string): { label: string; className: string } => {
+  switch (status.toLowerCase()) {
+    case 'active':
+      return { label: 'Active', className: 'bg-primary/10 text-primary' };
+    case 'completed':
+      return { label: 'Completed', className: 'bg-success/10 text-success' };
+    case 'paused':
+    case 'suspended':
+      return { label: 'Paused', className: 'bg-muted text-muted-foreground' };
+    case 'dropped':
+    case 'withdrawn':
+      return { label: 'Withdrawn', className: 'bg-muted text-muted-foreground' };
+    default:
+      return {
+        label: status ? status.replaceAll('_', ' ') : 'Enrolled',
+        className: 'bg-muted text-muted-foreground',
+      };
+  }
+};
+
+export default function LearnPage() {
+  const [data, setData] = useState<LearnPayload | null>(null);
+  const [unauthorized, setUnauthorized] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [openCourseId, setOpenCourseId] = useState<string | null>(null);
+
+  // Loading is DERIVED — never set synchronously inside an effect body
+  // (the portal's React 19 convention).
+  const loading = data === null && !unauthorized && !pageError;
+
+  const load = useCallback(() => {
+    fetch('/api/customer/learn')
+      .then(async (r) => {
+        if (r.status === 401) {
+          setUnauthorized(true);
+          return null;
+        }
+        if (!r.ok) {
+          setPageError('Could not load your courses right now.');
+          return null;
+        }
+        return r.json();
+      })
+      .then((d) => {
+        if (!d) return;
+        setData({
+          learnerName: d.learnerName ?? null,
+          enrollments: Array.isArray(d.enrollments) ? d.enrollments : [],
+          catalog: Array.isArray(d.catalog) ? d.catalog : [],
+        });
+        setPageError(null);
+      })
+      .catch(() => setPageError('Could not load your courses right now.'));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // ---------------------------------------------------------------------------
+  // 401 — session expired mid-visit (the layout gate normally handles this)
+  // ---------------------------------------------------------------------------
+  if (unauthorized) {
+    return (
+      <div className="mx-auto w-full max-w-2xl p-6 md:p-8">
+        <div className="rounded-xl border bg-card p-8 text-center shadow-sm">
+          <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-muted">
+            <GraduationCap className="size-7 text-primary" />
+          </div>
+          <h1 className="mt-4 text-[24px] font-semibold text-foreground">
+            Sign in to open your classroom
+          </h1>
+          <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted-foreground">
+            Your session has expired. Sign in again to see your courses and
+            progress.
+          </p>
+          <Button
+            asChild
+            className="mt-5 h-10 rounded-lg px-5 text-[12px] font-bold uppercase tracking-[0.12em]"
+          >
+            <Link href="/access-customer">Sign in</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const enrollments = data?.enrollments ?? [];
+  const catalog = data?.catalog ?? [];
+
+  return (
+    <div className="mx-auto w-full max-w-5xl space-y-6 p-6 md:p-8">
+      {/* Page header */}
+      <div>
+        <p className="text-[10.5px] font-bold uppercase tracking-[0.22em] text-primary">
+          Learning Center
+        </p>
+        <h1 className="mt-1.5 text-[28px] font-semibold leading-tight text-foreground">
+          My Learning
+        </h1>
+        <p className="mt-1 text-[13.5px] text-muted-foreground">
+          {data?.learnerName ? `Welcome back, ${data.learnerName}. ` : ''}
+          Your classroom lives on this account — your courses, curriculum, and
+          progress, no separate sign-in.
+        </p>
+      </div>
+
+      {loading ? (
+        <div className="space-y-4" aria-busy="true">
+          <Skeleton className="h-44 rounded-xl" />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Skeleton className="h-36 rounded-xl" />
+            <Skeleton className="h-36 rounded-xl" />
+          </div>
+        </div>
+      ) : pageError ? (
+        <div className="rounded-xl border bg-card p-6 text-center shadow-sm">
+          <AlertTriangle className="mx-auto size-7 text-warning" />
+          <p className="mt-3 text-[14px] font-medium text-foreground">{pageError}</p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setPageError(null);
+              load();
+            }}
+            className="mt-4 h-10 rounded-lg text-[12px] font-semibold"
+          >
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <>
+          {/* ------------------------- My courses ------------------------- */}
+          <section aria-label="My courses" className="space-y-4">
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
+              <GraduationCap className="size-4.5 text-primary" aria-hidden="true" />
+              My courses
+              {enrollments.length > 0 && (
+                <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                  {enrollments.length}
+                </span>
+              )}
+            </h2>
+
+            {enrollments.length === 0 ? (
+              <div className="rounded-xl border bg-card p-8 text-center shadow-sm">
+                <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-muted">
+                  <BookOpen className="size-7 text-primary" />
+                </div>
+                <h3 className="mt-4 text-[18px] font-semibold text-foreground">
+                  You&apos;re not enrolled in a course yet
+                </h3>
+                <p className="mx-auto mt-1.5 max-w-md text-[13.5px] leading-relaxed text-muted-foreground">
+                  When the school enrolls you, your course, its modules, and
+                  your progress will appear here. Browse the published programs
+                  below — enrollment is arranged by the school, and this same
+                  account becomes your learner account.
+                </p>
+                <Button
+                  asChild
+                  variant="outline"
+                  className="mt-5 h-10 rounded-lg px-5 text-[12px] font-bold uppercase tracking-[0.12em]"
+                >
+                  <Link href="/customer/help">
+                    <LifeBuoy className="size-3.5" />
+                    Ask about enrolling
+                  </Link>
+                </Button>
+              </div>
+            ) : (
+              enrollments.map((e) => {
+                const chip = statusChip(e.status);
+                const pct = Math.max(0, Math.min(100, Math.round(e.progressPercentage)));
+                const open = openCourseId === e.course.id;
+                const enrolled = prettyDate(e.enrolledAt);
+                const lastActive = prettyDate(e.lastActivityAt);
+                return (
+                  <article
+                    key={e.id}
+                    className="overflow-hidden rounded-xl border bg-card shadow-sm"
+                  >
+                    <div className="p-5">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="text-[17px] font-semibold leading-snug text-foreground">
+                            {e.course.title}
+                          </h3>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {e.course.code && (
+                              <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                {e.course.code}
+                              </span>
+                            )}
+                            <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              {typeLabel(e.course.courseType)}
+                            </span>
+                            {e.course.difficultyLevel && (
+                              <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                {e.course.difficultyLevel}
+                              </span>
+                            )}
+                            <span
+                              className={cn(
+                                'rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide',
+                                chip.className,
+                              )}
+                            >
+                              {chip.label}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[20px] font-semibold tabular-nums text-foreground">
+                            {pct}%
+                          </p>
+                          <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                            complete
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Progress — teal on gray, the portal treatment */}
+                      <div
+                        className="mt-4 h-2 overflow-hidden rounded-full bg-muted"
+                        role="progressbar"
+                        aria-valuenow={pct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`${e.course.title} progress`}
+                      >
+                        <div
+                          className="h-full rounded-full bg-primary transition-[width]"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
+                        {e.lessonsTotal > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <CheckCircle2 className="size-3.5 text-primary" />
+                            {e.lessonsCompleted} of {e.lessonsTotal} lessons done
+                          </span>
+                        )}
+                        {enrolled && (
+                          <span className="inline-flex items-center gap-1">
+                            <CalendarDays className="size-3.5" />
+                            Enrolled {enrolled}
+                          </span>
+                        )}
+                        {lastActive && (
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="size-3.5" />
+                            Last activity {lastActive}
+                          </span>
+                        )}
+                        {e.course.totalEstimatedHours != null && (
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="size-3.5" />
+                            {e.course.totalEstimatedHours} hours
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setOpenCourseId(open ? null : e.course.id)}
+                        aria-expanded={open}
+                        className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-primary transition-colors hover:text-foreground"
+                      >
+                        <Layers className="size-3.5" />
+                        {open ? 'Hide curriculum' : 'View curriculum'}
+                        <ChevronDown
+                          className={cn('size-3.5 transition-transform', open && 'rotate-180')}
+                        />
+                      </button>
+                    </div>
+
+                    {open && (
+                      <div className="border-t bg-muted/40 px-5 py-4">
+                        {e.modules.length > 0 ? (
+                          <ol className="space-y-2.5">
+                            {e.modules.map((m, i) => (
+                              <li
+                                key={m.id}
+                                className="flex items-baseline justify-between gap-3 rounded-lg border bg-card px-3.5 py-2.5"
+                              >
+                                <span className="flex min-w-0 items-baseline gap-2.5">
+                                  <span className="shrink-0 text-[11px] font-bold tabular-nums text-muted-foreground">
+                                    {String(i + 1).padStart(2, '0')}
+                                  </span>
+                                  <span className="min-w-0">
+                                    <span className="block truncate text-[13px] font-semibold text-foreground">
+                                      {m.title}
+                                    </span>
+                                    <span className="mt-0.5 block text-[11.5px] text-muted-foreground">
+                                      {m.lessonsCount > 0
+                                        ? `${m.lessonsCount} ${m.lessonsCount === 1 ? 'lesson' : 'lessons'}`
+                                        : 'Lessons coming'}
+                                      {m.estimatedMinutes != null &&
+                                        ` · ${m.estimatedMinutes} min`}
+                                      {m.isRequired && ' · Required'}
+                                    </span>
+                                  </span>
+                                </span>
+                                {m.progress ? (
+                                  <span className="shrink-0 text-[11px] font-semibold tabular-nums text-primary">
+                                    {Math.round(m.progress.progressPercentage)}%
+                                  </span>
+                                ) : (
+                                  <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+                                    Not started
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ol>
+                        ) : (
+                          <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+                            This course&apos;s curriculum is being prepared —
+                            its modules will appear here as the school
+                            publishes them.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })
+            )}
+          </section>
+
+          {/* ------------------------- Catalog ------------------------- */}
+          <section aria-label="Course catalog" className="space-y-4">
+            <div>
+              <h2 className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
+                <BookOpen className="size-4.5 text-primary" aria-hidden="true" />
+                Course catalog
+                {catalog.length > 0 && (
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                    {catalog.length} published
+                  </span>
+                )}
+              </h2>
+              <p className="mt-1 text-[12.5px] text-muted-foreground">
+                Published programs from the school. To enroll, contact us —
+                your customer account is your learner account, so there&apos;s
+                no second sign-in to create.
+              </p>
+            </div>
+
+            {catalog.length === 0 ? (
+              <div className="rounded-xl border bg-card p-6 shadow-sm">
+                <p className="text-[13px] leading-relaxed text-muted-foreground">
+                  No courses are published yet. When the school publishes a
+                  program, it will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {catalog.map((c) => (
+                  <article
+                    key={c.id}
+                    className="flex flex-col rounded-xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <h3 className="text-[15.5px] font-semibold leading-snug text-foreground">
+                        {c.title}
+                      </h3>
+                      {c.enrolled && (
+                        <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-primary">
+                          Enrolled
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {c.code && (
+                        <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          {c.code}
+                        </span>
+                      )}
+                      <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        {typeLabel(c.courseType)}
+                      </span>
+                      {c.difficultyLevel && (
+                        <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          {c.difficultyLevel}
+                        </span>
+                      )}
+                      {c.totalEstimatedHours != null && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          <Clock className="size-3" />
+                          {c.totalEstimatedHours} hrs
+                        </span>
+                      )}
+                    </div>
+                    {c.description && (
+                      <p className="mt-3 line-clamp-3 text-[13px] leading-relaxed text-muted-foreground">
+                        {c.description}
+                      </p>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
 }
