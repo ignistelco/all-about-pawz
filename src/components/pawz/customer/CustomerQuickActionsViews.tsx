@@ -15,6 +15,12 @@ interface CustomerQuickActionsProps {
 /* =========================================================================
  * 1. TAKE PAYMENT QUICK ACTION
  * ========================================================================= */
+// Manual tenders this form can record — the same set the header terminal
+// modal offers. No processor is wired to saved cards, so a card on file is
+// only ever displayed here, never offered as a way to pay.
+const MANUAL_TENDERS = ['Cash', 'Check', 'Card (run outside terminal)', 'Store Credit', 'Gift Card'] as const;
+type ManualTender = (typeof MANUAL_TENDERS)[number];
+
 export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = ({
   customer,
   onCancel,
@@ -23,7 +29,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
   const [paymentTarget, setPaymentTarget] = useState<'appointment' | 'invoice' | 'custom'>('appointment');
   const [selectedInvoice, setSelectedInvoice] = useState('INV-2025-089');
   const [customAmount, setCustomAmount] = useState('50.00');
-  const [paymentMethod, setPaymentMethod] = useState<'visa_4242' | 'mc_5555' | 'new_card'>('visa_4242');
+  const [paymentMethod, setPaymentMethod] = useState<ManualTender>('Cash');
   const [amountPaid, setAmountPaid] = useState('108.25');
   const [isProcessing, setIsProcessing] = useState(false);
 
@@ -41,6 +47,23 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
   const total = Number((subtotal + tax).toFixed(2));
   const numericPaid = parseFloat(amountPaid) || 0;
   const balanceDue = Math.max(0, total - numericPaid);
+
+  // The customer's real card on file, if the profile carries one. Display
+  // only — it is never charged from this form (see MANUAL_TENDERS note).
+  const savedCard = customer.paymentMethods?.find((m) => m.isDefault) || customer.paymentMethods?.[0];
+  const cardOnFile = savedCard
+    ? {
+        brand: savedCard.brand,
+        last4: savedCard.last4,
+        expires: `${String(savedCard.expMonth).padStart(2, '0')}/${String(savedCard.expYear).slice(-2)}`,
+      }
+    : customer.defaultPaymentMethod
+      ? {
+          brand: customer.defaultPaymentMethod.cardBrand,
+          last4: customer.defaultPaymentMethod.last4,
+          expires: customer.defaultPaymentMethod.expires,
+        }
+      : null;
 
   const handleProcessPayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,7 +84,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
           action: 'fin_take_payment',
           customer_id: customer.id,
           amount: numericPaid,
-          reference: paymentTarget === 'invoice' ? selectedInvoice : undefined,
+          reference: `Manual tender: ${paymentMethod}${paymentTarget === 'invoice' ? ` — ${selectedInvoice}` : ''}`,
         }),
       });
       const j = await res.json().catch(() => ({}));
@@ -72,7 +95,7 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
       onSuccess(`Payment of $${numericPaid.toFixed(2)} recorded for ${customer.name} (ref ${j.paymentNumber}).`, {
         type: 'payment',
         amount: numericPaid,
-        method: 'Recorded payment',
+        method: paymentMethod,
       });
     } catch {
       alert('Payment could not be recorded — network error.');
@@ -253,74 +276,51 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                 Payment Method
               </label>
               <div className="space-y-2.5">
-                {/* Method 1: Visa 4242 */}
-                <label
-                  className={`relative flex items-center justify-between p-3.5 rounded-lg border transition-colors cursor-pointer ${
-                    paymentMethod === 'visa_4242'
-                      ? 'border-primary/20 bg-primary/5/20'
-                      : 'border-border hover:border-border'
-                  }`}
-                >
-                  <div className="flex items-center space-x-3">
-                    <input
-                      type="radio"
-                      name="payment_method"
-                      value="visa_4242"
-                      checked={paymentMethod === 'visa_4242'}
-                      onChange={() => setPaymentMethod('visa_4242')}
-                      className="h-4 w-4 text-primary border-border focus:ring-primary"
-                    />
-                    {/* Visa Icon Badge */}
-                    <div className="w-10 h-6 bg-[#1A1F71] rounded flex items-center justify-center text-white text-[10px] font-extrabold italic tracking-tight shrink-0 shadow-sm">
-                      VISA
+                {/* Manual tenders — the choices this form actually records.
+                    A saved card is never offered as a way to pay here:
+                    no processor is wired to charge cards on file. */}
+                {MANUAL_TENDERS.map((tender) => (
+                  <label
+                    key={tender}
+                    className={`relative flex items-center justify-between p-3.5 rounded-lg border transition-colors cursor-pointer ${
+                      paymentMethod === tender
+                        ? 'border-primary/20 bg-primary/5/20'
+                        : 'border-border hover:border-border'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-3">
+                      <input
+                        type="radio"
+                        name="payment_method"
+                        value={tender}
+                        checked={paymentMethod === tender}
+                        onChange={() => setPaymentMethod(tender)}
+                        className="h-4 w-4 text-primary border-border focus:ring-primary"
+                      />
+                      <div>
+                        <div className="text-[13px] font-semibold text-foreground">{tender}</div>
+                        {tender === 'Card (run outside terminal)' && (
+                          <div className="text-[11px] text-muted-foreground/70">
+                            Card payment taken outside the terminal — recorded as a manual tender
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div>
-                      <div className="text-[13px] font-semibold text-foreground">Visa •••• 4242</div>
-                      <div className="text-[11px] text-muted-foreground/70">Expires 04/27</div>
+                  </label>
+                ))}
+
+                {/* The customer's real card on file, when the profile has
+                    one — display only, it cannot be charged from here. */}
+                {cardOnFile && (
+                  <div className="p-3.5 rounded-lg border border-border bg-muted/40/50">
+                    <div className="text-[13px] font-semibold text-foreground">
+                      Card on file: {cardOnFile.brand} •••• {cardOnFile.last4}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground/70 mt-0.5">
+                      Expires {cardOnFile.expires}. Charging a saved card is not available here — choose above how this payment was actually taken.
                     </div>
                   </div>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-success/10 text-success border border-success/20">
-                    Default
-                  </span>
-                </label>
-
-                {/* Method 2: Mastercard 5555 */}
-                <label
-                  className={`relative flex items-center justify-between p-3.5 rounded-lg border transition-colors cursor-pointer ${
-                    paymentMethod === 'mc_5555'
-                      ? 'border-primary/20 bg-primary/5/20'
-                      : 'border-border hover:border-border'
-                  }`}
-                >
-                  <div className="flex items-center space-x-3">
-                    <input
-                      type="radio"
-                      name="payment_method"
-                      value="mc_5555"
-                      checked={paymentMethod === 'mc_5555'}
-                      onChange={() => setPaymentMethod('mc_5555')}
-                      className="h-4 w-4 text-primary border-border focus:ring-primary"
-                    />
-                    {/* Mastercard Icon Badge */}
-                    <div className="w-10 h-6 bg-card rounded flex items-center justify-center relative overflow-hidden shrink-0 shadow-sm">
-                      <div className="w-3.5 h-3.5 bg-destructive/100 rounded-full opacity-90 -mr-1.5"></div>
-                      <div className="w-3.5 h-3.5 bg-warning rounded-full opacity-90"></div>
-                    </div>
-                    <div>
-                      <div className="text-[13px] font-semibold text-foreground">Mastercard •••• 5555</div>
-                      <div className="text-[11px] text-muted-foreground/70">Expires 09/26</div>
-                    </div>
-                  </div>
-                </label>
-
-                {/* Add New Payment Method Trigger */}
-                <button
-                  type="button"
-                  onClick={() => alert('Add New Payment Method: Enter card details')}
-                  className="inline-flex items-center text-[13px] font-semibold text-primary hover:text-primary pt-1 transition-colors cursor-pointer"
-                >
-                  <span className="mr-1 text-sm leading-none">+</span> Add New Payment Method
-                </button>
+                )}
               </div>
             </div>
           </div>
