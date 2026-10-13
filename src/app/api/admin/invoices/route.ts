@@ -52,8 +52,12 @@ function toUiInvoice(r: any, items: any[]) {
   const amountPaid = num(r.amount_paid);
   const depositPaid = num(r.depositPaid);
   const balanceDue = Math.max(0, Math.round((total - amountPaid - depositPaid) * 100) / 100);
-  const firstName = r.first_name ?? "";
-  const lastName = r.last_name ?? "";
+  // invoices."customerId" is a MIXED id space: rows created from bookings
+  // carry salon `customers` ids, rows created from CRM flows carry
+  // crm_customers ids. Resolve the display identity from whichever table
+  // actually holds the id — salon first, then CRM — never neither.
+  const firstName = r.first_name ?? r.crm_first_name ?? "";
+  const lastName = r.last_name ?? r.crm_last_name ?? "";
   const customerName = `${firstName} ${lastName}`.trim() || r.booking_owner || "—";
   return {
     id: String(r.id),
@@ -67,7 +71,7 @@ function toUiInvoice(r: any, items: any[]) {
     amountPaid,
     customerId: r.customerId ?? null,
     bookingId: r.bookingId ?? null,
-    customerEmail: r.email ?? null,
+    customerEmail: r.email ?? r.crm_email ?? null,
     customerName,
     petName: r.dog_name ?? null,
     bookingService: r.booking_service ?? null,
@@ -102,10 +106,13 @@ export async function GET(req: NextRequest) {
     const invRes = await client.query(
       `SELECT i.*, c."firstName" AS first_name, c."lastName" AS last_name,
               c.email, c.phone,
+              cc.first_name AS crm_first_name, cc.last_name AS crm_last_name,
+              cc.email AS crm_email,
               b."ownerName" AS booking_owner, b."dogName" AS dog_name,
               b.service AS booking_service, b.date AS booking_date, b.time AS booking_time
        FROM public.invoices i
        LEFT JOIN public.customers c ON i."customerId" = c.id
+       LEFT JOIN public.crm_customers cc ON cc.id::text = i."customerId"
        LEFT JOIN public.bookings b ON i."bookingId" = b.id
        WHERE i.tenant_id = $1
        ORDER BY i."createdAt" DESC`,

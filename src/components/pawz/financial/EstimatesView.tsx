@@ -55,12 +55,13 @@ export const EstimatesView: React.FC = () => {
     try {
       const [eRes, cRes] = await Promise.all([
         fetch('/api/admin/accounting/estimates?limit=200&order=issue_date.desc', { cache: 'no-store' }),
-        fetch('/api/admin/customers?limit=500', { cache: 'no-store' }),
+        fetch('/api/admin/crm/customers?limit=500', { cache: 'no-store' }),
       ]);
       const eJson = await eRes.json().catch(() => ({}));
       const cJson = await cRes.json().catch(() => ({}));
       setEstimates(Array.isArray(eJson.data) ? eJson.data : []);
-      const cData = Array.isArray(cJson.data) ? cJson.data : Array.isArray(cJson.customers) ? cJson.customers : [];
+      const cRaw = Array.isArray(cJson.data) ? cJson.data : Array.isArray(cJson.customers) ? cJson.customers : [];
+      const cData = cRaw.map((c: any) => ({ id: String(c.id), name: [c.first_name, c.last_name].filter(Boolean).join(' ').trim() || c.name || null, email: c.email || null }));
       setCustomers(cData);
     } finally {
       setLoading(false);
@@ -134,10 +135,18 @@ export const EstimatesView: React.FC = () => {
 
   const setStatus = async (e: Estimate, status: string) => {
     try {
+      // Status transitions stamp the lifecycle columns the schema carries
+      // (sent_at / accepted_at / declined_at) so the record shows WHEN
+      // each state was reached, not just the current state.
+      const stamps: Record<string, string> = {
+        sent: 'sent_at', accepted: 'accepted_at', declined: 'declined_at',
+      };
+      const body: Record<string, unknown> = { status };
+      if (stamps[status]) body[stamps[status]] = new Date().toISOString();
       const res = await fetch(`/api/admin/accounting/estimates/${e.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error('Status update failed');
       await load();

@@ -72,6 +72,20 @@ export async function POST(req: NextRequest) {
         if (fn) customerName = fn;
         customerIdForNotif = inv.customerId;
       }
+      // invoices."customerId" is a mixed id space — booking-created
+      // invoices carry salon `customers` ids, not CRM ids. Fall back to
+      // the salon record so those invoices can be sent too.
+      if (!customerEmail) {
+        const sRows = await pgQuery<{ email: string | null; first_name: string | null }>(
+          `SELECT email, "firstName" AS first_name FROM public.customers WHERE id = $1`,
+          [inv.customerId]
+        ).catch(() => [] as { email: string | null; first_name: string | null }[]);
+        if (sRows.length > 0 && sRows[0].email) {
+          customerEmail = sRows[0].email;
+          if (sRows[0].first_name) customerName = sRows[0].first_name;
+          customerIdForNotif = undefined;
+        }
+      }
     }
     if (!customerEmail) {
       return NextResponse.json({ ok: false, error: "Customer has no email address" }, { status: 422 });

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { platformAudit, writeCommercePayment } from "@/lib/crm/enterprise";
+import { pgQuery } from "@/lib/pg";
+import { postBalancedJournalEntry } from "@/lib/accounting/journal";
 import pg from "pg";
 
 // ---------------------------------------------------------------------------
@@ -166,9 +168,35 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     await client.query("COMMIT");
 
+    // GL posting (best-effort, after commit — a GL failure never un-takes
+    // a payment the ledger already recorded): debit cash/checking, credit
+    // AR, for THIS payment's amount. Partial payments each post their own
+    // entry; fin_mark_paid posts only the remainder it collects, so the
+    // two paths compose without double-counting.
+    let journalEntryId: string | null = null;
+    try {
+      const q = async (text: string, params?: unknown[]) => {
+        const r = await pgQuery(text, params);
+        return { rows: r as Record<string, unknown>[] };
+      };
+      journalEntryId = await postBalancedJournalEntry(q, tenant, {
+        source: "invoice_paid",
+        sourceId: id,
+        reference: paymentNumber,
+        memo: `Payment recorded on invoice ${inv.number} — $${money(amount)} via ${method}`,
+        lines: [
+          { accountCode: method === "cash" || method === "check" ? "1000" : "1010", debit: amount, credit: 0, memo: `Payment (${method})` },
+          { accountCode: "1200", debit: 0, credit: amount, memo: "Accounts receivable" },
+        ],
+      });
+    } catch (e) {
+      console.error("[POST /api/admin/invoices/:id/payments] GL post failed (non-blocking):", e);
+    }
+
     return NextResponse.json({
       ok: true,
       paymentNumber,
+      journalEntryId,
       invoice: {
         dbId: String(invoiceRow.id),
         id: invoiceRow.number,
