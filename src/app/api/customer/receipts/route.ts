@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE_NAME, verifySessionToken, sessionFromPayload } from "@/lib/pawz-auth";
 import { repo } from "@/lib/repo";
+import { pgQuery } from "@/lib/pg";
 
 // GET /api/customer/receipts
 //
@@ -38,15 +39,25 @@ export async function GET() {
         .filter((c) => (c.email || "").toLowerCase() === email)
         .map((c) => c.id),
     );
-    if (myIds.size === 0) return NextResponse.json({ receipts: [] });
+    if (myIds.size === 0) return NextResponse.json({ receipts: [], deposits: [] });
 
-    const [payments, sales, receiptRows, arReceipts, methods] = await Promise.all([
+    const [payments, sales, receiptRows, arReceipts, methods, bookingRows] = await Promise.all([
       repo.list("commerce_payments").catch(() => []),
       repo.list("commerce_sales").catch(() => []),
       repo.list("commerce_receipts").catch(() => []),
       repo.list("acct_ar_receipts").catch(() => []),
       repo.list("commerce_payment_methods").catch(() => []),
+      repo.list("bookings").catch(() => []),
     ]) as any[][];
+
+    const depositRows = await pgQuery<any>(
+      `SELECT id::text AS id, deposit_number, amount::text AS amount, status, deposit_type,
+              created_at::text AS created_at, notes, customer_id::text AS customer_id
+         FROM public.commerce_deposits
+        WHERE customer_id = ANY($1::uuid[])
+        ORDER BY created_at DESC`,
+      [[...myIds]],
+    ).catch(() => [] as any[]);
 
     const saleById = new Map(sales.map((s) => [s.id, s]));
     const methodById = new Map(methods.map((m) => [m.id, m]));
@@ -99,7 +110,34 @@ export async function GET() {
     }
 
     receipts.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
-    return NextResponse.json({ receipts });
+
+    // 3. Deposits held in my name — a held deposit is the customer's
+    // money sitting with the salon; its owner must be able to SEE it
+    // (amount, what it's held for, its state). Service/dog ride in the
+    // deposit's notes JSON; the appointment date joins via the booking.
+    const bookingById = new Map((bookingRows as any[]).map((b) => [String(b.id), b]));
+    const deposits = (depositRows as any[])
+      .filter((d) => d.customer_id && myIds.has(d.customer_id))
+      .map((d) => {
+        let notes: any = null;
+        try { notes = d.notes ? JSON.parse(d.notes) : null; } catch { notes = null; }
+        const booking = notes?.bookingId ? bookingById.get(String(notes.bookingId)) : null;
+        return {
+          id: d.id,
+          depositNumber: d.deposit_number || null,
+          amount: Number(d.amount) || 0,
+          status: d.status,
+          type: d.deposit_type,
+          collectedAt: d.created_at || null,
+          service: notes?.service || booking?.service || null,
+          dogName: notes?.dogName || booking?.dogName || null,
+          appointmentDate: booking?.date || null,
+          appointmentTime: booking?.time || null,
+        };
+      })
+      .sort((a, b) => String(b.collectedAt || "").localeCompare(String(a.collectedAt || "")));
+
+    return NextResponse.json({ receipts, deposits });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "Failed to load receipts." }, { status: 500 });
   }
