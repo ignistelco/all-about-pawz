@@ -112,9 +112,9 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Uint8Array>
 
   // Business name
   centerText("All About Pawz", 14, true)
-  centerText("4746 Barkshire Drive", 8)
-  centerText("Memphis, TN 38128", 8)
-  centerText("901-555-0198", 8)
+  centerText("699 Waring Rd", 8)
+  centerText("Memphis, TN", 8)
+  centerText("901-722-1114", 8)
   centerText("www.aapawz.com", 8)
   y -= 6
 

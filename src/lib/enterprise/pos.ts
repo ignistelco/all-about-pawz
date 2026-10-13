@@ -883,8 +883,8 @@ function generateEscPosReceipt(data: {
   let raw = ""
   raw += INIT
   raw += CENTER + BOLD_ON + "All About Pawz\n" + BOLD_OFF
-  raw += "4746 Barkshire Drive\nMemphis, TN 38128\n"
-  raw += "901-555-0198\n"
+  raw += "699 Waring Rd\nMemphis, TN\n"
+  raw += "901-722-1114\n"
   raw += LEFT + `${"-".repeat(42)}\n`
   raw += `Receipt: ${data.receiptNumber}\n`
   raw += `Sale:   ${data.saleNumber}\n`

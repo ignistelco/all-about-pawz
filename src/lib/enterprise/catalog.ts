@@ -995,12 +995,31 @@ export async function adjustInventory(
   return withPg(async (client) => {
     const tenant = DEFAULT_TENANT()
     const warehouseId = await ensureMainWarehouse(client, tenant)
-    await client.query(`
+    // erp_inventory_movements.quantity has CHECK (quantity > 0): direction
+    // is encoded in movement_type, NEVER in the sign of quantity. The stock
+    // reads (here, getStockOnHand, POS) subtract the outbound types
+    // ('sale','damage','scrap','ship') and add everything else. Writing a
+    // negative delta raw was rejected by the CHECK — every negative stock
+    // adjustment failed. So a negative delta becomes a POSITIVE quantity
+    // under a removal type: the caller's own type when it already removes,
+    // else 'sale' (the same write shape decrementInventoryForCartItems
+    // uses), with the requested type preserved in the reason text.
+    const REMOVAL_TYPES = ["sale", "damage", "scrap", "ship"]
+    let effectiveType = movementType
+    let effectiveReason = reason || `Manual ${movementType}`
+    const qty = Math.abs(delta)
+    if (delta < 0 && !REMOVAL_TYPES.includes(movementType)) {
+      effectiveType = "sale"
+      effectiveReason = `${effectiveReason} (negative ${movementType} recorded as a sale-type removal: quantity is always positive, direction lives in movement_type)`
+    }
+    if (qty > 0) {
+      await client.query(`
       INSERT INTO public.erp_inventory_movements
         (tenant_id, movement_type, sku_id, warehouse_id, quantity, unit_cost,
          source_type, reason, occurred_at)
       VALUES ($1, $2, $3, $4, $5, 0, 'admin', $6, now())
-    `, [tenant, movementType, skuId, warehouseId, delta, reason || `Manual ${movementType}`])
+    `, [tenant, effectiveType, skuId, warehouseId, qty, effectiveReason])
+    }
     // return new stock-on-hand
     const { rows } = await client.query(`SELECT COALESCE(SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship') THEN -quantity ELSE quantity END), 0) AS qty FROM public.erp_inventory_movements WHERE sku_id = $1`, [skuId])
     return Number(rows[0].qty) || 0
