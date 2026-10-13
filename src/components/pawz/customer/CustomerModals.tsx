@@ -164,12 +164,20 @@ export const ManageVaccinesModal: React.FC<{
   onClose: () => void;
   onSave: (records: { name: string; expiry: string; status: string }[]) => void;
 }> = ({ pet, isOpen, onClose, onSave }) => {
-  const [vaccines, setVaccines] = useState([
-    { name: 'Rabies (3-Year)', expiry: 'May 2, 2026', status: 'Valid', clinic: 'Frisco Paws Vet' },
-    { name: 'DHPP / Distemper', expiry: 'May 2, 2026', status: 'Valid', clinic: 'Frisco Paws Vet' },
-    { name: 'Bordetella (Kennel Cough)', expiry: 'Nov 2, 2025', status: 'Valid', clinic: 'Frisco Paws Vet' },
-    { name: 'Canine Influenza (H3N2/H3N8)', expiry: 'Aug 14, 2025', status: 'Valid', clinic: 'Frisco Paws Vet' },
-  ]);
+  // Seed from the pet's real vaccine record when one exists; otherwise the
+  // list starts empty and the groomer adds records with the form below.
+  const [vaccines, setVaccines] = useState<{ name: string; expiry: string; status: string; clinic: string }[]>(() => {
+    const v = pet.vaccines;
+    if (!v) return [];
+    const rows: { name: string; expiry: string; status: string; clinic: string }[] = [];
+    const toRow = (name: string, rec?: { status: string; expires: string }) => {
+      if (rec) rows.push({ name, expiry: rec.expires, status: rec.status === 'Up to date' ? 'Valid' : rec.status, clinic: '' });
+    };
+    toRow('Rabies', v.rabies);
+    toRow('DHPP / Distemper', v.dhpp);
+    toRow('Bordetella (Kennel Cough)', v.bordetella);
+    return rows;
+  });
   const [newVacName, setNewVacName] = useState('');
   const [newVacExpiry, setNewVacExpiry] = useState('');
 
@@ -738,7 +746,7 @@ export const InvoiceModal: React.FC<{
           <div className="flex justify-between items-start border-b border-border pb-3">
             <div>
               <div className="font-semibold text-foreground text-base">All About Pawz Grooming</div>
-              <div className="text-muted-foreground/70 text-[11px]">1234 Maple Drive, Frisco, TX</div>
+              <div className="text-muted-foreground/70 text-[11px]">699 Waring Rd, Memphis, TN</div>
             </div>
             <div className="text-right">
               <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-success/10 text-success border border-success/20">

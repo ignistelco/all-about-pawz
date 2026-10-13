@@ -301,7 +301,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           currentUser={currentUser}
           selectedLocation={activeTenantName}
           onSelectLocation={switchTenant}
-          locationsList={switchableTenants.length > 0 ? switchableTenants.map((t) => t.name) : locations.map((l) => l.name)}
+          locationsList={switchableTenants.map((t) => t.name)}
           allowedModules={allowedModules}
           isOwner={isOwner}
           tenantName={activeTenantName}

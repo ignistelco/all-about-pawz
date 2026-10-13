@@ -1075,7 +1075,7 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
                   <td className="p-3 border-r border-border">
                     <div className="flex flex-col">
                       <span className="font-semibold text-foreground uppercase">Sarah Miller</span>
-                      <span className="text-[10px] text-muted-foreground">Lead Groomer // Frisco HQ</span>
+                      <span className="text-[10px] text-muted-foreground">Lead Groomer // Main Location</span>
                     </div>
                   </td>
                   <td className="p-3 border-r border-border text-right font-semibold">48 GROOMS</td>
@@ -1092,7 +1092,7 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
                   <td className="p-3 border-r border-border">
                     <div className="flex flex-col">
                       <span className="font-semibold text-foreground uppercase">Mike Ross</span>
-                      <span className="text-[10px] text-muted-foreground">Canine Stylist {"//"} Frisco HQ</span>
+                      <span className="text-[10px] text-muted-foreground">Canine Stylist {"//"} Main Location</span>
                     </div>
                   </td>
                   <td className="p-3 border-r border-border text-right font-semibold">42 GROOMS</td>
@@ -1109,7 +1109,7 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
                   <td className="p-3 border-r border-border">
                     <div className="flex flex-col">
                       <span className="font-semibold text-foreground uppercase">Jessica Lee</span>
-                      <span className="text-[10px] text-muted-foreground">Senior Stylist {"//"} Plano West</span>
+                      <span className="text-[10px] text-muted-foreground">Senior Stylist {"//"} Main Location</span>
                     </div>
                   </td>
                   <td className="p-3 border-r border-border text-right font-semibold">38 GROOMS</td>

@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import Image from 'next/image';
 import { Customer, CustomerFullProfile } from '@/lib/types';
 import { CustomerDetailsView } from './CustomerDetailsView';
-import { SARAH_JOHNSON_PROFILE } from '@/lib/dawg-mock-data';
 import { QuickActionsModal, UnifiedQuickActionType } from './QuickActionsModal';
 import { QuickActionTakePaymentView, QuickActionNewAppointmentView, QuickActionAddPetView, QuickActionSendMessageView, QuickActionUpdateDocumentsView, QuickActionAddNoteView } from './customer/CustomerQuickActionsViews';
 import { Users, Search, Plus, Phone, Mail, MapPin, Dog, Calendar, DollarSign, ChevronDown, X, CreditCard, MessageSquare, FileText, FileCheck, CalendarPlus, Scissors, ArrowRight, Filter, Check, MoreHorizontal, Pencil, AlertTriangle, Clock, PawPrint, ChevronRight, SlidersHorizontal, Bookmark, Zap, CheckCircle2, ShieldCheck, Activity, AlertCircle, RotateCw, User, MoreVertical } from 'lucide-react';
@@ -84,635 +83,87 @@ function lifecycleMeta(stage?: string) {
   return LIFECYCLE_STAGES.find((s) => s.value === stage) || LIFECYCLE_STAGES[0];
 }
 
-const EXTENDED_MOCK_CUSTOMERS: ExtendedCustomerRecord[] = [
-  // 1. Sarah Johnson (Active / Selected Profile)
-  {
-    id: 'cust-1',
-    name: 'Sarah Johnson',
-    initials: 'SJ',
-    email: 'sarah.johnson@email.com',
-    phone: '',
-    address: '1234 Maple Drive, Frisco, TX 75034',
-    pets: ['Bella (Golden Retriever)', 'Charlie (Mini Poodle)'],
-    petCount: 2,
-    petPhotos: [
-      'https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=200&q=80',
-      'https://images.unsplash.com/photo-1576201836106-db1758fd1c97?auto=format&fit=crop&w=200&q=80',
-    ],
-    avatarUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
-    preferredGroomer: 'Sarah M.',
-    lastVisit: 'May 2, 2025',
-    lastService: 'Full Groom',
-    nextAppointment: 'May 16, 2025',
-    nextApptTime: '10:30 AM',
-    totalSpent: 1095.50,
-    lifetimeValue: 1245.50,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'Regular',
-    preferredContact: 'Email, Text',
-    program: 'Morning',
-    referredBy: 'Google Search',
-    notes: 'Loyal customer. Prefers mornings.',
-    customerSince: 'Apr 12, 2023',
-    loyaltyPoints: 245,
-    cardBrand: 'VISA',
-    cardLast4: '4242',
-    cardExpiry: '04/27',
-    assignedStaff: 'Sarah M.',
-  },
-  // 2. Mike Ross
-  {
-    id: 'cust-2',
-    name: 'Mike Ross',
-    initials: 'MR',
-    email: 'mike.ross@email.com',
-    phone: '(469) 555-0167',
-    address: '884 Preston Rd, Frisco, TX 75034',
-    pets: ['Rocky (German Shepherd)'],
-    petCount: 1,
-    petPhotos: [
-      'https://images.unsplash.com/photo-1589941013453-ec89f33b5e95?auto=format&fit=crop&w=200&q=80'
-    ],
-    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-    preferredGroomer: 'Marcus V.',
-    lastVisit: 'Apr 19, 2025',
-    lastService: 'Bath & Brush',
-    nextAppointment: 'May 17, 2025',
-    nextApptTime: '10:00 AM',
-    totalSpent: 665.00,
-    lifetimeValue: 665.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'VIP',
-    preferredContact: 'SMS',
-    program: 'Weekend',
-    referredBy: 'Instagram',
-    notes: 'Rocky requires double de-shedding shampoo.',
-    customerSince: 'Nov 04, 2023',
-    loyaltyPoints: 180,
-    cardBrand: 'MC',
-    cardLast4: '8812',
-    cardExpiry: '11/26',
-    assignedStaff: 'Marcus V.',
-  },
-  // 3. Emily Davis
-  {
-    id: 'cust-3',
-    name: 'Emily Davis',
-    initials: 'ED',
-    email: 'emily.davis@email.com',
-    phone: '(972) 555-0144',
-    address: '402 Legacy Dr, Frisco, TX 75034',
-    pets: ['Daisy (Bichon)', 'Coco (Shih Tzu)'],
-    petCount: 2,
-    petPhotos: [
-      'https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&w=200&q=80',
-      'https://images.unsplash.com/photo-1537151625747-768eb6cf92b2?auto=format&fit=crop&w=200&q=80'
-    ],
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-    preferredGroomer: 'Sarah M.',
-    lastVisit: 'Apr 18, 2025',
-    lastService: 'Bath & Brush',
-    nextAppointment: 'May 20, 2025',
-    nextApptTime: '12:30 PM',
-    totalSpent: 2315.75,
-    lifetimeValue: 2340.75,
-    balance: 25.00,
-    statusText: 'Active',
-    customerType: 'Multi-Pet VIP',
-    preferredContact: 'Phone, Text',
-    program: 'Bi-Weekly',
-    referredBy: 'Friend Referral',
-    notes: 'Gentle hand scissoring for Daisy.',
-    customerSince: 'Jun 22, 2022',
-    loyaltyPoints: 520,
-    cardBrand: 'VISA',
-    cardLast4: '1098',
-    cardExpiry: '09/28',
-    assignedStaff: 'Sarah M.',
-  },
-  // 4. David Wilson
-  {
-    id: 'cust-4',
-    name: 'David Wilson',
-    initials: 'DW',
-    email: 'david.wilson@email.com',
-    phone: '(214) 555-0112',
-    address: '512 Main St, Frisco, TX 75034',
-    pets: ['Zeus (Husky)'],
-    petCount: 1,
-    petPhotos: [
-      'https://images.unsplash.com/photo-1537151608828-ea2b11777ee8?auto=format&fit=crop&w=200&q=80'
-    ],
-    avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&q=80',
-    preferredGroomer: 'Alex D.',
-    lastVisit: 'Apr 15, 2025',
-    lastService: 'Full Groom',
-    nextAppointment: 'May 18, 2025',
-    nextApptTime: '2:30 PM',
-    totalSpent: 590.00,
-    lifetimeValue: 590.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'Regular',
-    preferredContact: 'Email',
-    program: 'Monthly',
-    referredBy: 'Google Maps',
-    notes: 'Sensitive around paws.',
-    customerSince: 'Jan 10, 2024',
-    loyaltyPoints: 110,
-    cardBrand: 'AMEX',
-    cardLast4: '3004',
-    cardExpiry: '01/27',
-    assignedStaff: 'Alex D.',
-  },
-  // 5. Jennifer Lee
-  {
-    id: 'cust-5',
-    name: 'Jennifer Lee',
-    initials: 'JL',
-    email: 'jennifer.lee@email.com',
-    phone: '(469) 555-0130',
-    address: '920 Eldorado Pkwy, Frisco, TX 75034',
-    pets: ['Milo (Frenchie)'],
-    petCount: 1,
-    petPhotos: [
-      'https://images.unsplash.com/photo-1583337130417-3346a1be7dee?auto=format&fit=crop&w=200&q=80'
-    ],
-    avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=200&q=80',
-    preferredGroomer: 'Sarah M.',
-    lastVisit: 'Apr 10, 2025',
-    lastService: 'Deluxe Spa',
-    nextAppointment: 'May 21, 2025',
-    nextApptTime: '4:00 PM',
-    totalSpent: 1105.00,
-    lifetimeValue: 1105.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'Regular',
-    preferredContact: 'Text',
-    program: 'Express Spa',
-    referredBy: 'TikTok',
-    notes: 'Ear cleansing drops requested.',
-    customerSince: 'Aug 18, 2023',
-    loyaltyPoints: 220,
-    cardBrand: 'VISA',
-    cardLast4: '7721',
-    cardExpiry: '03/26',
-    assignedStaff: 'Sarah M.',
-  },
 
-  // ---------------- NEW CUSTOMERS (New Tab) ----------------
-  {
-    id: 'cust-new-1',
-    name: 'Olivia Martinez',
-    initials: 'OM',
-    email: 'olivia.martinez@email.com',
-    phone: '(214) 555-0112',
-    address: '102 Main St, Frisco, TX',
-    pets: ['Bentley (Golden Doodle)'],
-    petCount: 1,
-    lastVisit: '— First Visit Pending',
-    nextAppointment: 'May 24, 2025',
-    nextApptTime: '11:00 AM',
-    totalSpent: 0.00,
-    lifetimeValue: 0.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'New Customer',
-    customerSince: 'May 01, 2025',
-  },
-  {
-    id: 'cust-new-2',
-    name: 'Brandon Taylor',
-    initials: 'BT',
-    email: 'brandon.taylor@email.com',
-    phone: '(214) 555-0130',
-    address: '404 Oak Ln, Frisco, TX',
-    pets: ['Ziggy (Shih Tzu)'],
-    petCount: 1,
-    lastVisit: '— First Visit Pending',
-    nextAppointment: 'May 25, 2025',
-    nextApptTime: '1:30 PM',
-    totalSpent: 0.00,
-    lifetimeValue: 0.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'New Customer',
-    customerSince: 'May 02, 2025',
-  },
-  {
-    id: 'cust-new-3',
-    name: 'Amanda White',
-    initials: 'AW',
-    email: 'amanda.white@email.com',
-    phone: '(469) 555-0126',
-    address: '770 Cedar Ave, Frisco, TX',
-    pets: ['Penny (Poodle)', 'Ollie (Cavapoo)'],
-    petCount: 2,
-    lastVisit: '— First Visit Pending',
-    nextAppointment: 'May 26, 2025',
-    nextApptTime: '9:00 AM',
-    totalSpent: 0.00,
-    lifetimeValue: 0.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'New Customer',
-    customerSince: 'May 03, 2025',
-  },
-  {
-    id: 'cust-new-4',
-    name: 'Kevin Carter',
-    initials: 'KC',
-    email: 'kevin.carter@email.com',
-    phone: '(972) 555-0158',
-    address: '891 Elm St, Frisco, TX',
-    pets: ['Rocco (Bulldog)'],
-    petCount: 1,
-    lastVisit: '— First Visit Pending',
-    nextAppointment: 'May 27, 2025',
-    nextApptTime: '2:00 PM',
-    totalSpent: 0.00,
-    lifetimeValue: 0.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'New Customer',
-    customerSince: 'May 04, 2025',
-  },
-  {
-    id: 'cust-new-5',
-    name: 'Rachel Green',
-    initials: 'RG',
-    email: 'rachel.green@email.com',
-    phone: '(972) 555-0169',
-    address: '522 Pine Blvd, Frisco, TX',
-    pets: ['Sunny (Maltese)'],
-    petCount: 1,
-    lastVisit: '— First Visit Pending',
-    nextAppointment: 'May 30, 2025',
-    nextApptTime: '10:30 AM',
-    totalSpent: 0.00,
-    lifetimeValue: 0.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'New Customer',
-    customerSince: 'May 05, 2025',
-  },
+// Build a CustomerFullProfile strictly from a real directory record.
+// Sub-collections the detail view loads itself (appointments, communications)
+// start empty; nothing is seeded from demo data.
+const EMPTY_CUSTOMER_PROFILE: CustomerFullProfile = {
+  id: '',
+  name: '',
+  email: '',
+  phone: '',
+  address: '',
+  status: '',
+  totalSpent: 0,
+  lifetimeValue: 0,
+  outstandingBalance: 0,
+  loyaltyPoints: 0,
+  customerSince: '\u2014',
+  pets: [],
+  paymentHistory: [],
+  recentActivity: [],
+  communication: [],
+  upcomingAppointments: [],
+};
 
-  // ---------------- RETURNING CUSTOMERS (Returning Tab) ----------------
-  {
-    id: 'cust-ret-1',
-    name: 'Laura Bennett',
-    initials: 'LB',
-    email: 'laura.bennett@example.com',
-    phone: '(214) 555-0132',
-    pets: ['Oliver (Cockapoo)', 'Archie (Terrier)'],
-    petCount: 2,
-    lastVisit: 'Apr 22, 2025',
-    lastService: 'Full Groom',
-    nextAppointment: 'May 15, 2025',
-    nextApptTime: '11:00 AM',
-    totalSpent: 1780.00,
-    lifetimeValue: 1780.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'Regular',
-  },
-  {
-    id: 'cust-ret-2',
-    name: 'Ryan Thompson',
-    initials: 'RT',
-    email: 'ryan.thompson@email.com',
-    phone: '(972) 555-0180',
-    pets: ['Dexter (Beagle)'],
-    petCount: 1,
-    lastVisit: 'Apr 16, 2025',
-    lastService: 'Bath & Brush',
-    nextAppointment: 'May 16, 2025',
-    nextApptTime: '2:30 PM',
-    totalSpent: 975.00,
-    lifetimeValue: 975.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'Regular',
-  },
-  {
-    id: 'cust-ret-3',
-    name: 'Nicole Anderson',
-    initials: 'NA',
-    email: 'nicole.anderson@example.com',
-    phone: '(469) 555-0141',
-    pets: ['Thor (Rottweiler)', 'Loki (Husky)'],
-    petCount: 2,
-    lastVisit: 'Apr 12, 2025',
-    lastService: 'Deluxe Spa',
-    nextAppointment: 'May 19, 2025',
-    nextApptTime: '9:00 AM',
-    totalSpent: 2115.25,
-    lifetimeValue: 2115.25,
-    balance: 15.00,
-    statusText: 'Active',
-    customerType: 'VIP',
-  },
-  {
-    id: 'cust-ret-4',
-    name: 'Zachary Martin',
-    initials: 'ZM',
-    email: 'zachary.martin@example.com',
-    phone: '(214) 555-0192',
-    pets: ['Sammy (Golden Retriever)'],
-    petCount: 1,
-    lastVisit: 'Apr 8, 2025',
-    lastService: 'Full Groom',
-    nextAppointment: 'May 21, 2025',
-    nextApptTime: '12:00 PM',
-    totalSpent: 650.00,
-    lifetimeValue: 650.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'Regular',
-  },
-  {
-    id: 'cust-ret-5',
-    name: 'Jessica Parker',
-    initials: 'JP',
-    email: 'jessica.parker@email.com',
-    phone: '(972) 555-0120',
-    pets: ['Hazel (Dachshund)'],
-    petCount: 1,
-    lastVisit: 'Apr 5, 2025',
-    lastService: 'Bath & Brush',
-    nextAppointment: 'May 22, 2025',
-    nextApptTime: '3:30 PM',
-    totalSpent: 430.00,
-    lifetimeValue: 430.00,
-    balance: 0.00,
-    statusText: 'Active',
-    customerType: 'Regular',
-  },
+const buildProfileFromRecord = (cust: ExtendedCustomerRecord): CustomerFullProfile => {
+  const customerPets = (cust.petDetails && cust.petDetails.length > 0)
+    ? cust.petDetails.map((d: any, i: number) => ({
+        id: d.id || `pet-${i}`,
+        name: d.name || 'Pet',
+        breed: d.breed || d.breedName || 'Unknown breed',
+        gender: (d.sex || '') as 'Male' | 'Female',
+        age: d.age || '',
+        birthDate: d.birthDate || undefined,
+        weight: d.weight ? String(d.weight) : (d.weightLbs ? `${d.weightLbs} lbs` : ''),
+        imageUrl: d.photoUrl || (cust.petPhotos && cust.petPhotos[i]) || undefined,
+        isPrimary: i === 0,
+        vaccinationsStatus: d.vaccinationsStatus || undefined,
+        medicalAlert: d.specialHandling || undefined,
+        lastGroomDate: cust.lastVisit || undefined,
+        nextApptDate: cust.nextAppointment && cust.nextAppointment !== '\u2014' ? cust.nextAppointment : undefined,
+        nextApptType: cust.lastService || undefined,
+      }))
+    : (cust.pets || []).map((p, i) => ({
+        id: `pet-${i}`,
+        name: p.replace(/\s*\([^)]*\)/, ''),
+        breed: p.includes('(') ? p.replace(/.*\(([^)]+)\).*/, '$1') : 'Unknown breed',
+        gender: '' as 'Male' | 'Female',
+        age: '',
+        birthDate: undefined,
+        weight: '',
+        imageUrl: cust.petPhotos && cust.petPhotos[i] ? cust.petPhotos[i] : undefined,
+        isPrimary: i === 0,
+        vaccinationsStatus: undefined,
+        medicalAlert: undefined,
+        lastGroomDate: cust.lastVisit || undefined,
+        nextApptDate: cust.nextAppointment && cust.nextAppointment !== '\u2014' ? cust.nextAppointment : undefined,
+        nextApptType: cust.lastService || undefined,
+      }));
 
-  // ---------------- INACTIVE CUSTOMERS (Inactive Tab) ----------------
-  {
-    id: 'cust-inact-1',
-    name: 'Matthew Harris',
-    initials: 'MH',
-    email: 'mharris@email.com',
-    phone: '(214) 555-0193',
-    pets: ['Winston (Bulldog)'],
-    petCount: 1,
-    lastVisit: 'Nov 18, 2024',
-    lastService: 'Full Groom',
-    inactiveDuration: '6+ months ago',
-    nextAppointment: '—',
-    totalSpent: 420.00,
-    lifetimeValue: 420.00,
-    balance: 0.00,
-    statusText: 'Inactive',
-  },
-  {
-    id: 'cust-inact-2',
-    name: 'Samantha Brown',
-    initials: 'SB',
-    email: 'samantha.brown@email.com',
-    phone: '(972) 555-0118',
-    pets: ['Mocha (Labradoodle)'],
-    petCount: 1,
-    lastVisit: 'Oct 5, 2024',
-    lastService: 'Bath & Brush',
-    inactiveDuration: '7+ months ago',
-    nextAppointment: '—',
-    totalSpent: 310.00,
-    lifetimeValue: 310.00,
-    balance: 0.00,
-    statusText: 'Inactive',
-  },
-  {
-    id: 'cust-inact-3',
-    name: 'Daniel Garcia',
-    initials: 'DG',
-    email: 'daniel.garcia@email.com',
-    phone: '(469) 555-0187',
-    pets: ['Duke (German Shepherd)', 'Baron (Shepherd)'],
-    petCount: 2,
-    lastVisit: 'Sep 28, 2024',
-    lastService: 'Full Groom',
-    inactiveDuration: '8+ months ago',
-    nextAppointment: '—',
-    totalSpent: 715.00,
-    lifetimeValue: 715.00,
-    balance: 0.00,
-    statusText: 'Inactive',
-  },
-  {
-    id: 'cust-inact-4',
-    name: 'Melissa Clark',
-    initials: 'MC',
-    email: 'melissa.clark@email.com',
-    phone: '(972) 555-0103',
-    pets: ['Gigi (Bichon)'],
-    petCount: 1,
-    lastVisit: 'Aug 21, 2024',
-    lastService: 'Deluxe Spa',
-    inactiveDuration: '9+ months ago',
-    nextAppointment: '—',
-    totalSpent: 1050.00,
-    lifetimeValue: 1050.00,
-    balance: 5.00,
-    statusText: 'Inactive',
-  },
-  {
-    id: 'cust-inact-5',
-    name: 'Brian Lee',
-    initials: 'BL',
-    email: 'brian.lee@email.com',
-    phone: '(214) 555-0144',
-    pets: ['Scout (Terrier)'],
-    petCount: 1,
-    lastVisit: 'Jul 15, 2024',
-    lastService: 'Bath & Brush',
-    inactiveDuration: '10+ months ago',
-    nextAppointment: '—',
-    totalSpent: 265.00,
-    lifetimeValue: 265.00,
-    balance: 0.00,
-    statusText: 'Inactive',
-  },
-
-  // ---------------- NEEDS FOLLOW-UP (Needs Follow-up Tab) ----------------
-  {
-    id: 'cust-fol-1',
-    name: 'Angela Johnson',
-    initials: 'AJ',
-    email: 'angela.johnson@email.com',
-    phone: '(214) 555-0132',
-    pets: ['Jax (Pitbull Mix)'],
-    petCount: 1,
-    lastVisit: 'Mar 14, 2025',
-    lastService: 'Full Groom',
-    nextAppointment: '—',
-    followupReason: 'No recent appt',
-    followupUrgency: 'amber',
-    balance: 0.00,
-    statusText: 'Active',
-  },
-  {
-    id: 'cust-fol-2',
-    name: 'Thomas Miller',
-    initials: 'TM',
-    email: 'thomas.miller@email.com',
-    phone: '(972) 555-0147',
-    pets: ['Barnaby (Basset Hound)'],
-    petCount: 1,
-    lastVisit: 'Mar 2, 2025',
-    lastService: 'Bath & Brush',
-    nextAppointment: '—',
-    followupReason: 'Overdue by 45+ days',
-    followupUrgency: 'rose',
-    balance: 0.00,
-    statusText: 'Active',
-  },
-  {
-    id: 'cust-fol-3',
-    name: 'Brittany Lopez',
-    initials: 'BL',
-    email: 'brittany.lopez@email.com',
-    phone: '(469) 555-0181',
-    pets: ['Chico (Chihuahua)', 'Peanut (Yorkie)'],
-    petCount: 2,
-    lastVisit: 'Feb 21, 2025',
-    lastService: 'Full Groom',
-    nextAppointment: '—',
-    followupReason: 'No recent appt',
-    followupUrgency: 'amber',
-    balance: 15.00,
-    statusText: 'Active',
-  },
-  {
-    id: 'cust-fol-4',
-    name: 'Kevin Young',
-    initials: 'KY',
-    email: 'kevin.young@email.com',
-    phone: '(214) 555-0159',
-    pets: ['Chester (Golden Retriever)'],
-    petCount: 1,
-    lastVisit: 'Feb 10, 2025',
-    lastService: 'Deluxe Spa',
-    nextAppointment: '—',
-    followupReason: 'Overdue by 30+ days',
-    followupUrgency: 'amber',
-    balance: 0.00,
-    statusText: 'Active',
-  },
-  {
-    id: 'cust-fol-5',
-    name: 'Monica Patel',
-    initials: 'MP',
-    email: 'monica.patel@email.com',
-    phone: '(972) 555-0173',
-    pets: ['Simba (Pomeranian)'],
-    petCount: 1,
-    lastVisit: 'Jan 28, 2025',
-    lastService: 'Bath & Brush',
-    nextAppointment: '—',
-    followupReason: 'No recent appt',
-    followupUrgency: 'amber',
-    balance: 0.00,
-    statusText: 'Active',
-  },
-
-  // ---------------- UPCOMING (Upcoming Tab) ----------------
-  {
-    id: 'cust-up-1',
-    name: 'Ashley Rivera',
-    initials: 'AR',
-    email: 'ashley.rivera@gmail.com',
-    phone: '(214) 555-0193',
-    pets: ['Brodie (Aussie)'],
-    petCount: 1,
-    lastVisit: 'Apr 02, 2025',
-    lastService: 'Full Groom',
-    nextAppointment: 'May 14, 2025',
-    nextApptTime: '9:00 AM',
-    assignedStaff: 'Jessica',
-    totalSpent: 350.00,
-    lifetimeValue: 350.00,
-    balance: 0.00,
-    statusText: 'Active',
-  },
-  {
-    id: 'cust-up-2',
-    name: 'Daniel Kim',
-    initials: 'DK',
-    email: 'daniel.kim@gmail.com',
-    phone: '(972) 555-0187',
-    pets: ['Kona (Corgi)'],
-    petCount: 1,
-    lastVisit: 'Apr 14, 2025',
-    lastService: 'Bath & Brush',
-    nextAppointment: 'May 14, 2025',
-    nextApptTime: '11:30 AM',
-    assignedStaff: 'Michael',
-    totalSpent: 420.00,
-    lifetimeValue: 420.00,
-    balance: 0.00,
-    statusText: 'Active',
-  },
-  {
-    id: 'cust-up-3',
-    name: 'Lauren Mitchell',
-    initials: 'LM',
-    email: 'lauren.mitchell@gmail.com',
-    phone: '(972) 555-0161',
-    pets: ['Bailey (Labrador)', 'Finn (Doodle)'],
-    petCount: 2,
-    lastVisit: 'Apr 11, 2025',
-    lastService: 'Deluxe Spa',
-    nextAppointment: 'May 14, 2025',
-    nextApptTime: '2:00 PM',
-    assignedStaff: 'Jessica',
-    totalSpent: 890.00,
-    lifetimeValue: 910.00,
-    balance: 20.00,
-    statusText: 'Active',
-  },
-  {
-    id: 'cust-up-4',
-    name: 'Chris Evans',
-    initials: 'CE',
-    email: 'chris.evans@gmail.com',
-    phone: '(469) 555-0177',
-    pets: ['Dodger (Boxer Mix)'],
-    petCount: 1,
-    lastVisit: 'Apr 05, 2025',
-    lastService: 'Full Groom',
-    nextAppointment: 'May 15, 2025',
-    nextApptTime: '10:00 AM',
-    assignedStaff: 'Sarah',
-    totalSpent: 620.00,
-    lifetimeValue: 620.00,
-    balance: 0.00,
-    statusText: 'Active',
-  },
-  {
-    id: 'cust-up-5',
-    name: 'Megan Scott',
-    initials: 'MS',
-    email: 'megan.scott@gmail.com',
-    phone: '(972) 555-0183',
-    pets: ['Gus (Frenchie)'],
-    petCount: 1,
-    lastVisit: 'Apr 08, 2025',
-    lastService: 'Bath & Brush',
-    nextAppointment: 'May 16, 2025',
-    nextApptTime: '1:00 PM',
-    assignedStaff: 'Michael',
-    totalSpent: 510.00,
-    lifetimeValue: 510.00,
-    balance: 0.00,
-    statusText: 'Active',
-  },
-];
+  return {
+    id: cust.id,
+    crmCustomerId: cust.crmCustomerId,
+    name: cust.name,
+    status: (cust.statusText === 'Active' ? 'Active Customer' : 'Inactive Customer'),
+    phone: cust.phone,
+    email: cust.email,
+    address: cust.address || '',
+    lifetimeValue: cust.lifetimeValue || cust.totalSpent || 0,
+    totalSpent: cust.totalSpent || 0,
+    outstandingBalance: cust.balance || 0.0,
+    loyaltyPoints: cust.loyaltyPoints || 0,
+    customerSince: cust.customerSince || '\u2014',
+    defaultPaymentMethod: cust.cardLast4
+      ? { cardBrand: cust.cardBrand || 'Card', last4: cust.cardLast4, expires: cust.cardExpiry || '' }
+      : undefined,
+    pets: customerPets,
+    upcomingAppointments: [],
+    paymentHistory: [],
+    recentActivity: [],
+    communication: [],
+  };
+};
 
 export const CustomersView: React.FC<CustomersViewProps> = ({
   customers,
@@ -724,7 +175,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
 }) => {
   // Navigation State: Directory landing vs. Full profile view
   const [viewMode, setViewMode] = useState<'directory' | 'detail'>('directory');
-  const [selectedProfile, setSelectedProfile] = useState<CustomerFullProfile>(SARAH_JOHNSON_PROFILE);
+  const [selectedProfile, setSelectedProfile] = useState<CustomerFullProfile>(EMPTY_CUSTOMER_PROFILE);
   
   // Quick View Rail (Right side drawer) - Closed by default on entry
   const [selectedCustomerForRail, setSelectedCustomerForRail] = useState<ExtendedCustomerRecord | null>(null);
@@ -1013,13 +464,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     return () => clearTimeout(timer);
   }, [search]);
 
-  // Merge live Supabase customers with rich design presets (avoiding duplicate emails)
-  const allList: ExtendedCustomerRecord[] = React.useMemo(() => {
-    if (liveDbCustomers.length === 0) return EXTENDED_MOCK_CUSTOMERS;
-    const liveEmails = new Set(liveDbCustomers.map(c => c.email.toLowerCase()));
-    const nonDuplicatedMock = EXTENDED_MOCK_CUSTOMERS.filter(m => !liveEmails.has(m.email.toLowerCase()));
-    return [...liveDbCustomers, ...nonDuplicatedMock];
-  }, [liveDbCustomers]);
+  // Live Supabase customers only — no demo records are merged into the directory.
+  const allList: ExtendedCustomerRecord[] = liveDbCustomers;
 
   // Dynamic calculated metrics across all customers
   const metrics = React.useMemo(() => {
@@ -1190,108 +636,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
 
   // Open Full Profile View
   const handleOpenFullProfile = (cust: ExtendedCustomerRecord) => {
-    if (cust.id === 'cust-1' && !cust.isLiveDb) {
-      setSelectedProfile(SARAH_JOHNSON_PROFILE);
-    } else {
-      const customerPets = (cust.petDetails && cust.petDetails.length > 0)
-        ? cust.petDetails.map((d: any, i: number) => ({
-            id: d.id || `pet-${i}`,
-            name: d.name || 'Pet',
-            breed: d.breed || d.breedName || 'Yorkshire Terrier',
-            gender: (d.sex || 'Female') as 'Male' | 'Female',
-            age: d.age || '2 yrs',
-            birthDate: d.birthDate || 'Mar 14, 2024',
-            weight: d.weight || d.weightLbs || '7 lbs',
-            imageUrl: d.photoUrl || (cust.petPhotos && cust.petPhotos[i]) || 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&w=400&q=80',
-            isPrimary: i === 0,
-            vaccinationsStatus: 'Up to date',
-            medicalAlert: d.specialHandling || 'No Known Allergies',
-            lastGroomDate: cust.lastVisit || 'Sep 10, 2026',
-            nextApptDate: cust.nextAppointment && cust.nextAppointment !== '—' ? cust.nextAppointment : 'Sep 18, 2026',
-            nextApptType: cust.lastService || 'Bath & Brush',
-          }))
-        : cust.pets.map((p, i) => ({
-            id: `pet-${i}`,
-            name: p.replace(/\s*\([^)]*\)/, ''),
-            breed: p.includes('(') ? p.replace(/.*\(([^)]+)\).*/, '$1') : (i === 0 ? 'Golden Retriever' : 'Poodle'),
-            gender: (i === 0 ? 'Male' : 'Female') as 'Male' | 'Female',
-            age: `${i + 2} yrs`,
-            birthDate: 'Mar 14, 2024',
-            weight: i === 0 ? '55 lbs' : '22 lbs',
-            imageUrl: cust.petPhotos && cust.petPhotos[i] ? cust.petPhotos[i] : 'https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=400&q=80',
-            isPrimary: i === 0,
-            vaccinationsStatus: 'Up to date',
-            medicalAlert: i === 0 ? 'No Known Allergies' : 'Sensitive Skin',
-            lastGroomDate: cust.lastVisit || 'Aug 20, 2026',
-            nextApptDate: cust.nextAppointment && cust.nextAppointment !== '—' ? cust.nextAppointment : 'Sep 18, 2026',
-            nextApptType: cust.lastService || 'Full Groom',
-          }));
-
-      setSelectedProfile({
-        id: cust.id,
-        crmCustomerId: cust.crmCustomerId,
-        name: cust.name,
-        status: (cust.statusText === 'Active' ? 'Active Customer' : 'Inactive Customer'),
-        phone: cust.phone,
-        email: cust.email,
-        address: cust.address || '',
-        lifetimeValue: cust.lifetimeValue || cust.totalSpent || 95,
-        totalSpent: cust.totalSpent || 95,
-        outstandingBalance: cust.balance || 0.0,
-        loyaltyPoints: cust.loyaltyPoints || Math.floor((cust.totalSpent || 95) / 5),
-        customerSince: cust.customerSince || 'Sep 2026',
-        defaultPaymentMethod: {
-          cardBrand: cust.cardBrand || 'VISA',
-          last4: cust.cardLast4 || '4242',
-          expires: cust.cardExpiry || '12/28',
-        },
-        pets: customerPets,
-        upcomingAppointments: [
-          {
-            id: 'appt-supa-1',
-            date: cust.nextAppointment || 'Sep 18, 2026',
-            time: cust.nextApptTime || '1:30 PM',
-            service: cust.lastService || 'Bath & Brush',
-            petName: customerPets[0]?.name || 'RANDY',
-            groomer: cust.preferredGroomer || 'Sarah Mitchell',
-            price: 95.0,
-            status: 'Confirmed',
-          }
-        ],
-        paymentHistory: [
-          {
-            id: 'pay-supa-1',
-            invoiceNumber: 'INV-2026-001',
-            date: 'Sep 10, 2026',
-            amount: 95.0,
-            method: 'Visa •••• 4242',
-            status: 'Paid',
-            service: 'Bath & Brush',
-            petName: customerPets[0]?.name || 'RANDY',
-          }
-        ],
-        recentActivity: [
-          {
-            id: 'act-1',
-            type: 'appointment',
-            title: 'Appointment Booked',
-            description: `Scheduled Bath & Brush for ${customerPets[0]?.name || 'Pet'}`,
-            timestamp: 'Recent',
-          }
-        ],
-        communication: [
-          {
-            id: 'comm-1',
-            type: 'sms',
-            sender: 'Sarah Mitchell',
-            recipient: cust.name,
-            timestamp: 'Today 10:15 AM',
-            content: `Hi ${cust.name.split(' ')[0]}, looking forward to seeing ${customerPets[0]?.name || 'your pup'} for grooming!`,
-            direction: 'outbound',
-          }
-        ],
-      });
-    }
+    setSelectedProfile(buildProfileFromRecord(cust));
     setViewMode('detail');
   };
 
@@ -1320,7 +665,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
       if (selectedCustomerForRail) {
         handleOpenFullProfile(selectedCustomerForRail);
       } else {
-        handleOpenFullProfile(EXTENDED_MOCK_CUSTOMERS[0]);
+        showToast('Select a customer first.');
       }
     } else if (action === 'call-customer') {
       const targetPhone = selectedCustomerForRail?.phone || '';
@@ -1349,30 +694,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   // Dedicated Active Quick Action Sub-Views
   if (activeQuickActionSubView) {
     const activeCustProfile = selectedCustomerForRail
-      ? {
-          id: selectedCustomerForRail.id,
-          name: selectedCustomerForRail.name,
-          email: selectedCustomerForRail.email,
-          phone: selectedCustomerForRail.phone,
-          status: 'Active Customer',
-          address: selectedCustomerForRail.address || '1234 Maple Drive, Frisco, TX 75034',
-          lifetimeValue: selectedCustomerForRail.lifetimeValue || 1245.50,
-          totalSpent: selectedCustomerForRail.totalSpent || 1095.50,
-          outstandingBalance: selectedCustomerForRail.balance || 0.0,
-          loyaltyPoints: selectedCustomerForRail.loyaltyPoints || 245,
-          customerSince: selectedCustomerForRail.customerSince || 'Apr 12, 2023',
-          defaultPaymentMethod: {
-            cardBrand: selectedCustomerForRail.cardBrand || 'VISA',
-            last4: selectedCustomerForRail.cardLast4 || '4242',
-            expires: selectedCustomerForRail.cardExpiry || '04/27',
-          },
-          pets: SARAH_JOHNSON_PROFILE.pets,
-          upcomingAppointments: SARAH_JOHNSON_PROFILE.upcomingAppointments,
-          paymentHistory: SARAH_JOHNSON_PROFILE.paymentHistory,
-          recentActivity: SARAH_JOHNSON_PROFILE.recentActivity,
-          communication: SARAH_JOHNSON_PROFILE.communication,
-        }
-      : SARAH_JOHNSON_PROFILE;
+      ? buildProfileFromRecord(selectedCustomerForRail)
+      : EMPTY_CUSTOMER_PROFILE;
 
     return (
       <div className="flex-1 flex flex-col min-h-screen bg-muted/40">
@@ -1482,7 +805,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     );
   }
 
-  const activeCustomer = selectedCustomerForRail || EXTENDED_MOCK_CUSTOMERS[0];
+  const activeCustomer = selectedCustomerForRail;
 
   return (
     <div className="flex h-full min-h-[calc(100vh-56px)] overflow-hidden bg-background text-foreground antialiased font-sans text-[13px]">
@@ -1499,12 +822,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
         isOpen={isQuickActionsModalOpen}
         onClose={() => setIsQuickActionsModalOpen(false)}
         onSelectAction={handleUnifiedQuickAction}
-        customer={activeCustomer ? {
-          ...SARAH_JOHNSON_PROFILE,
-          name: activeCustomer.name,
-          email: activeCustomer.email,
-          phone: activeCustomer.phone,
-        } : null}
+        customer={activeCustomer ? buildProfileFromRecord(activeCustomer) : null}
       />
 
       {/* ================= CENTER CUSTOMER MANAGEMENT DIRECTORY ================= */}
@@ -1734,8 +1052,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   onChange={(v) => setLocationFilter(v)}
                 >
                   <option>All Locations</option>
-                  <option>Frisco Main</option>
-                  <option>Plano North</option>
+                  <option>All About Pawz – Main Location</option>
                 </FilterSelect>
 
                 {/* Customer Types Filter */}
@@ -2094,6 +1411,13 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                       </tr>
                     );
                   })}
+                  {filtered.length === 0 && (
+                    <tr>
+                      <td colSpan={16} className="p-8 text-center text-muted-foreground">
+                        No customers found. New customers will appear here.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -2140,7 +1464,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
-                  Customer Since {activeCustomer.customerSince || 'Apr 12, 2023'}
+                  Customer Since {activeCustomer.customerSince || '\u2014'}
                 </p>
               </div>
 
@@ -2182,7 +1506,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 </div>
               ) : (
                 <div className="w-12 h-12 border border-border bg-primary text-primary-foreground font-semibold text-sm flex items-center justify-center shrink-0">
-                  {activeCustomer.initials || 'SJ'}
+                  {activeCustomer.initials || activeCustomer.name.split(' ').map((w) => w[0]).filter(Boolean).slice(0, 2).join('')}
                 </div>
               )}
 
@@ -2198,9 +1522,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 <div className="flex items-start gap-1.5 text-foreground">
                   <MapPin className="w-3.5 h-3.5 text-foreground shrink-0 mt-0.5" />
                   <div>
-                    {activeCustomer.address || '1234 Maple Drive'}
-                    <br />
-                    <span className="text-[11px] text-muted-foreground">Frisco, TX 75034</span>
+                    {activeCustomer.address || 'No address on file'}
                   </div>
                 </div>
               </div>
@@ -2248,7 +1570,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <div>
                 <span className="text-[9px] uppercase font-semibold text-muted-foreground block">Total Spent</span>
                 <span className="text-[13px] font-semibold text-foreground tabular-nums mt-0.5 block">
-                  ${activeCustomer.totalSpent ? activeCustomer.totalSpent.toFixed(2) : (activeCustomer.lifetimeValue ? activeCustomer.lifetimeValue.toFixed(2) : '1,095.50')}
+                  ${activeCustomer.totalSpent ? activeCustomer.totalSpent.toFixed(2) : (activeCustomer.lifetimeValue ? activeCustomer.lifetimeValue.toFixed(2) : '0.00')}
                 </span>
               </div>
               <div>
@@ -2262,7 +1584,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <div>
                 <span className="text-[9px] uppercase font-semibold text-muted-foreground block">Loyalty</span>
                 <span className="text-[13px] font-semibold text-foreground tabular-nums mt-0.5 block">
-                  {activeCustomer.loyaltyPoints || 245} pts
+                  {activeCustomer.loyaltyPoints || 0} pts
                 </span>
               </div>
             </div>

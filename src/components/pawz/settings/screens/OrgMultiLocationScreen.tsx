@@ -134,7 +134,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
                   type="text"
                   value={newAddress}
                   onChange={(e) => setNewAddress(e.target.value)}
-                  placeholder="456 West St, Plano, TX 75075"
+                  placeholder="699 Waring Rd, Memphis, TN"
                   className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>

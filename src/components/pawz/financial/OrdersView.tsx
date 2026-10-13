@@ -46,160 +46,35 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       .catch(() => {});
   }, []);
 
-  // ---- LIVE DATA (fallback to mock when no real orders exist) ----
-  // Real shop orders live in the Supabase `orders` table (written by the
-  // Stripe shop checkout + booking deposit flow). The fetch happens once on
-  // mount; when it returns rows we surface them and stop showing the mock
-  // array. When the env is unconfigured or the call fails, the existing mock
-  // rows render so the page is never blank.
-  const MOCK_ORDERS = [
-    {
-      id: 'ORD-2025-1048',
-      time: '1h 40m ago',
-      dateText: 'Today, 10:14 AM',
-      customer: 'Sarah Johnson',
-      pets: 'Buddy (Golden) & Luna',
-      items: '2x Blueberry Facial Wash (250ml), 1x De-shedding Rake Pro',
-      bins: 'BIN B-04 · BIN T-12',
-      total: 85.00,
-      payment: 'PAID (STRIPE)',
-      method: 'USPS Ground Adv.',
-      methodType: 'shipping',
-      weight: '2.4 lbs',
-      urgency: 'RUSH WAVE',
-      due: 'DUE 15:30',
-      status: 'UNFULFILLED',
-    },
-    {
-      id: 'ORD-2025-1047',
-      time: '2h 00m ago',
-      dateText: 'Today, 09:42 AM',
-      customer: 'Marcus Johnson',
-      pets: 'Rocky (Rottweiler Mix)',
-      items: '1x Hypo Shampoo (1 Gal), 1x Ear Cleaner 16oz',
-      bins: 'BAY 4 (BULK) · BIN S-08',
-      total: 124.50,
-      payment: 'PAID (ONLINE)',
-      method: 'Curbside Vehicle (Bay 1)',
-      methodType: 'pickup',
-      weight: '9.8 lbs',
-      urgency: 'ARRIVED',
-      due: 'ARRIVED 4M AGO',
-      status: 'READY',
-    },
-    {
-      id: 'ORD-2025-1046',
-      time: '2h 10m ago',
-      dateText: 'Today, 09:30 AM',
-      customer: 'Emily Davis',
-      pets: 'Charlie (Toy Poodle)',
-      items: '1x Paw Balm Stick, 1x Silk Coat Spray',
-      bins: 'SHELF P-03',
-      total: 32.00,
-      payment: 'PAID (ONLINE)',
-      method: 'In-Salon Counter',
-      methodType: 'pickup',
-      weight: '0.8 lbs',
-      urgency: 'HOLDING',
-      due: 'READY ON SHELF',
-      status: 'LOCAL_PICKUP',
-    },
-    {
-      id: 'ORD-2025-1045',
-      time: '3h ago',
-      dateText: 'Today, 08:30 AM',
-      customer: 'David Wilson',
-      pets: 'Max (German Shepherd)',
-      items: '1x Pro Shears 8", 1x Undercoat Comb',
-      bins: 'DISPATCH CENTER',
-      total: 168.00,
-      payment: 'PAID (VISA)',
-      method: 'USPS Priority Mail',
-      methodType: 'shipping',
-      weight: '1.4 lbs',
-      urgency: 'IN TRANSIT',
-      due: 'DELIVERY TODAY',
-      status: 'SHIPPED',
-    },
-    {
-      id: 'ORD-2025-1044',
-      time: '2h 15m ago',
-      dateText: 'Today, 09:39 AM',
-      customer: 'Jessica Ramirez',
-      pets: 'Oliver (DSH Feline)',
-      items: '3x Wild Organic Salmon Oil 16oz, 1x Foam Wash',
-      bins: 'BIN S-01 · BIN S-08',
-      total: 54.20,
-      payment: 'PAID (APPLE PAY)',
-      method: 'USPS Priority Mail',
-      methodType: 'shipping',
-      weight: '3.8 lbs',
-      urgency: 'STANDARD',
-      due: 'DUE 18:00',
-      status: 'UNFULFILLED',
-    },
-    {
-      id: 'ORD-2025-1043',
-      time: '3h 30m ago',
-      dateText: 'Today, 08:18 AM',
-      customer: 'Anthony Thorne',
-      pets: 'Titan (Great Dane)',
-      items: '1x XXL Orthopedic Bolster Bed',
-      bins: 'BULK BAY 4',
-      total: 210.00,
-      payment: 'PARTIAL (50% DUE)',
-      method: 'Curbside Vehicle (Bay 3)',
-      methodType: 'pickup',
-      weight: '14.5 lbs',
-      urgency: 'ARRIVED',
-      due: 'BAL $105 DUE',
-      status: 'READY',
-    },
-    {
-      id: 'ORD-2025-1042',
-      time: '3h 10m ago',
-      dateText: 'Today, 08:44 AM',
-      customer: 'Claire Sterling',
-      pets: 'Bella & Milo (Frenchies)',
-      items: '2x Velvet Step-in Harness (Exchange M→S)',
-      bins: 'AISLE 02-B',
-      total: 0.00,
-      payment: 'EXCHANGED (BAL 0)',
-      method: 'USPS Ground Adv.',
-      methodType: 'shipping',
-      weight: '1.1 lbs',
-      urgency: 'WARRANTY',
-      due: 'RMA VERIFIED',
-      status: 'UNFULFILLED',
-    },
-    {
-      id: 'ORD-2025-1032',
-      time: '4h ago',
-      dateText: 'May 08, 09:15 AM',
-      customer: 'Sarah Johnson',
-      pets: 'Buddy (Golden)',
-      items: '2x Blueberry Facial Wash, 1x Silk Coat Spray',
-      bins: 'PORCH VERIFIED',
-      total: 64.00,
-      payment: 'PAID (STRIPE)',
-      method: 'USPS Priority (POD Photo)',
-      methodType: 'shipping',
-      weight: '1.5 lbs',
-      urgency: 'VERIFIED',
-      due: 'DELIVERED',
-      status: 'DELIVERED',
-    },
-  ] as const;
-
-  type MockOrder = typeof MOCK_ORDERS[number];
-  const [realOrders, setRealOrders] = useState<MockOrder[]>([]);
+  // ---- LIVE DATA ----
+  // Real orders come from GET /api/admin/orders (the `orders` table written by
+  // the Stripe shop checkout + booking deposit flow). When the fetch returns
+  // no rows the table shows an honest empty state — no demo orders.
+  type OrderRow = {
+    id: string;
+    time: string;
+    dateText: string;
+    customer: string;
+    pets: string;
+    items: string;
+    bins: string;
+    total: number;
+    payment: string;
+    method: string;
+    methodType: 'pickup' | 'shipping';
+    weight: string;
+    urgency: string;
+    due: string;
+    status: 'UNFULFILLED' | 'READY' | 'LOCAL_PICKUP' | 'SHIPPED' | 'DELIVERED';
+  };
+  const [realOrders, setRealOrders] = useState<OrderRow[]>([]);
   const [realOrdersLoading, setRealOrdersLoading] = useState(true);
 
   useEffect(() => {
     fetch('/api/admin/orders')
       .then((r) => (r.ok ? r.json() : { orders: [] }))
       .then((d) => {
-        const rows: MockOrder[] = (d.orders || []).map((o: any) => {
+        const rows: OrderRow[] = (d.orders || []).map((o: any) => {
           // Map the live order row to the display shape the table already expects.
           const createdIso = o.createdAt || null;
           let dateText = '—';
@@ -220,7 +95,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           const total = Number(o.subtotal || o.itemsTotal || 0) || 0;
           // Status mapping: live `orders.status` is e.g. PAYMENT_PENDING / PAID / CANCELLED.
           // Display uses: UNFULFILLED | READY | LOCAL_PICKUP | SHIPPED | DELIVERED.
-          let status: MockOrder['status'] = 'UNFULFILLED';
+          let status: OrderRow['status'] = 'UNFULFILLED';
           const fs = String(o.fulfillmentStatus || '').toUpperCase();
           if (fs === 'DELIVERED') status = 'DELIVERED';
           else if (fs === 'SHIPPED' || fs.includes('SHIP')) status = 'SHIPPED';
@@ -242,7 +117,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             urgency: String(o.status || '').toUpperCase(),
             due: '—',
             status,
-          } as unknown as MockOrder;
+          } as unknown as OrderRow;
         });
         setRealOrders(rows);
       })
@@ -250,7 +125,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       .finally(() => setRealOrdersLoading(false));
   }, []);
 
-  const orders: MockOrder[] = realOrders.length > 0 ? realOrders : (MOCK_ORDERS as unknown as MockOrder[]);
+  const orders: OrderRow[] = realOrders;
   const handleToggleSelect = (id: string) => {
     setSelectedOrders(prev => 
       prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
@@ -623,6 +498,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   </tr>
                 );
               })}
+              {!realOrdersLoading && filteredOrders.length === 0 && (
+                <tr>
+                  <td colSpan={10} className="p-8 text-center text-muted-foreground">
+                    No orders yet. New shop and salon orders will appear here.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
