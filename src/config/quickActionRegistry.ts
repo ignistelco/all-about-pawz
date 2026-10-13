@@ -450,7 +450,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
   ] },
   { id: 'set-edit-role', domain: 'settings', subCategory: 'Admin Users', label: 'Edit Role / Permissions', icon: 'Shield', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [
     { name: 'staff_id', label: 'Staff ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
-    { name: 'module_code', label: 'Module', type: 'select', options: ['customers', 'appointments', 'communications', 'payments', 'invoices', 'deposits', 'refunds_disputes', 'gift_cards_credits', 'inventory', 'products_services', 'purchasing', 'reports', 'staff_groomer_management', 'administration'], required: true },
+    { name: 'module_code', label: 'Module', type: 'select', options: ['accounting', 'administration', 'analytics', 'appointments', 'cms', 'communications', 'customers', 'deposits', 'docs', 'gift_cards_credits', 'inventory', 'invoices', 'lms', 'marketing', 'orders', 'payments', 'policies', 'products_services', 'purchasing', 'refunds_disputes', 'reports', 'sellers', 'shipping', 'staff_groomer_management', 'trust_safety'], required: true },
     { name: 'access_level', label: 'Access Level', type: 'select', options: ['none', 'read', 'write', 'full'], defaultValue: 'read' },
     { name: 'grant_or_revoke', label: 'Action', type: 'select', options: ['grant', 'revoke'], defaultValue: 'grant' },
   ] },

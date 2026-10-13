@@ -19,6 +19,19 @@ export type ModuleCode =
   // routes failed type-check; the call sites' intent is unambiguous.
   | "accounting"
   | "reports" | "staff_groomer_management" | "administration" | "policies" | "docs"
+
+/** Runtime list of every grantable module code — must stay in lockstep with
+ * the ModuleCode union above AND the platform_module_permissions
+ * module_code CHECK (widened to this full set by migration
+ * 20261024_platform_module_permission_codes.sql). */
+export const MODULE_CODES: ModuleCode[] = [
+  "accounting", "administration", "analytics", "appointments", "cms",
+  "communications", "customers", "deposits", "docs", "gift_cards_credits",
+  "inventory", "invoices", "lms", "marketing", "orders", "payments",
+  "policies", "products_services", "purchasing", "refunds_disputes",
+  "reports", "sellers", "shipping", "staff_groomer_management",
+  "trust_safety",
+]
 export type AccessLevel = "read" | "write" | "full"
 
 const RANK: Record<string, number> = { none: 0, read: 1, write: 2, full: 3 }
