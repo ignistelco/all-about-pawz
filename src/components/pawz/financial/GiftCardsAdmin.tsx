@@ -88,7 +88,7 @@ export function GiftCardsAdmin() {
     if (!cents || cents <= 0) { setMsg('Enter a valid amount'); return; }
     setBusy(true);
     try {
-      await issueGiftCard.mutateAsync({ recipient_email: email, amount_cents: cents } as never);
+      await issueGiftCard.mutateAsync({ recipient_email: email, initial_balance: cents / 100 } as never);
       setMsg('Gift card issued.');
       await load();
     } catch (e: any) { setMsg(e?.message || 'Issue failed'); } finally { setBusy(false); }
@@ -318,7 +318,7 @@ export function GiftCardsAdmin() {
                           {busyKey('Add value') ? '…' : '+ Value'}
                         </button>
                         <button className={smallBtn} disabled={!!cardBusy}
-                          onClick={() => act('Balance', () => checkGiftCardBalance.mutateAsync({ card_code: c.card_number }).then((r: any) => { setMsg(`Balance: ${money(r?.data?.balance ?? c.balance)}`); }))}>
+                          onClick={() => act('Balance', () => checkGiftCardBalance.mutateAsync({ card_number: c.card_number } as never).then((r: any) => { setMsg(`Balance: ${money(r?.balance ?? c.balance)}`); }))}>
                           {busyKey('Balance') ? '…' : 'Balance'}
                         </button>
                         {(c.status === 'active' || c.status === 'partially_redeemed') && (
@@ -339,7 +339,7 @@ export function GiftCardsAdmin() {
                               {busyKey('Transfer') ? '…' : 'Transfer'}
                             </button>
                             <button className={smallBtn} disabled={!!cardBusy}
-                              onClick={() => window.confirm(`Convert ${c.card_number} remaining balance to store credit?`) && act('Convert', () => convertGiftCardToCredit.mutateAsync({ card_id: c.id }))}>
+                              onClick={() => window.confirm(`Convert ${c.card_number} remaining balance to store credit?`) && act('Convert', () => convertGiftCardToCredit.mutateAsync({ gift_card_id: c.id } as never))}>
                               {busyKey('Convert') ? '…' : 'To Credit'}
                             </button>
                             <button className={smallBtn} disabled={!!cardBusy}
