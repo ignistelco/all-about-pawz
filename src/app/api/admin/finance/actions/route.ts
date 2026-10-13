@@ -32,6 +32,16 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, issueStoreCredit, logCustomerNote } from "@/lib/quick-actions/audit";
 import { postBalancedJournalEntry } from "@/lib/accounting/journal";
+import { sendEmail } from "@/lib/email";
+import { giftCardReminderHtml } from "@/lib/email/templates/gift-cards";
+import { getEmailProviderSettings } from "@/lib/email/provider-settings";
+import {
+  deliverInvoiceReminder,
+  emptyTally,
+  loadInvoice,
+  selectOverdueInvoices,
+  tallyMessage,
+} from "@/lib/quick-actions/reminderDelivery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -391,12 +401,58 @@ export async function POST(req: NextRequest) {
       }
 
       case "send_reminder": {
+        // accts_send_reminder — REAL delivery via Resend (sendEmail +
+        // invoice_reminder template). With invoice_id: remind that invoice.
+        // Otherwise: every overdue invoice belonging to customer_id.
+        // (Previously this only wrote a crm_notes row and claimed success.)
+        const tenant = resolveTenantId(req);
         const customerId = payload.customer_id ? String(payload.customer_id) : null;
         const invoiceId = payload.invoice_id ? String(payload.invoice_id) : null;
-        const message = `Payment reminder sent${invoiceId ? ` for invoice ${invoiceId}` : ""}`;
-        await logCustomerNote({ customerId, body: message, noteType: "payment_reminder" });
-        await auditAction({ action, domain: "acct", tableName: "crm_notes", recordId: invoiceId, afterData: { customerId, invoiceId }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, message: "Reminder logged", customerId, invoiceId });
+        const dryRun = payload.dry_run === true;
+        const provider = await getEmailProviderSettings(tenant);
+        if (!provider.resendApiKey) {
+          return NextResponse.json({ ok: false, error: "Email not configured", detail: "Set a Resend API key at Admin → Settings → Email" }, { status: 503 });
+        }
+        const tally = emptyTally();
+        if (invoiceId) {
+          const inv = await loadInvoice(tenant, invoiceId);
+          if (!inv) return NextResponse.json({ ok: false, error: "Invoice not found" }, { status: 404 });
+          if (inv.status === "PAID" || inv.status === "VOID" || Number(inv.balanceDue || 0) <= 0) {
+            return NextResponse.json({ ok: true, ...tally, invoiceId, message: `Invoice ${inv.number} has no outstanding balance — no reminder sent` });
+          }
+          // Explicit single-invoice send: no dedupe window.
+          const outcome = await deliverInvoiceReminder(tenant, inv, tally, { skipDedupe: true, dryRun });
+          if (outcome === "sent" && !dryRun && inv.customerId) {
+            await logCustomerNote({ customerId: inv.customerId, body: `Payment reminder emailed for invoice ${inv.number} (balance $${Number(inv.balanceDue || 0).toFixed(2)}).`, noteType: "payment_reminder" });
+          }
+          await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: { customerId, invoiceId, dryRun, ...tally }, actorUserId: actorId, ipAddress: ip });
+          if (outcome === "failed") {
+            return NextResponse.json({ ok: false, ...tally, invoiceId, message: `Reminder failed: ${tally.failures[0] || "send failed"}` }, { status: 502 });
+          }
+          if (outcome === "skipped_no_email") {
+            return NextResponse.json({ ok: false, ...tally, invoiceId, message: "Customer has no email address on file — reminder not sent" }, { status: 422 });
+          }
+          return NextResponse.json({ ok: true, ...tally, invoiceId, message: dryRun ? `Dry run — would email a payment reminder for invoice ${inv.number}` : `Payment reminder emailed for invoice ${inv.number}` });
+        }
+        if (!customerId) {
+          return NextResponse.json({ ok: false, error: "customer_id or invoice_id required" }, { status: 400 });
+        }
+        const invs = await selectOverdueInvoices(tenant, customerId);
+        for (const inv of invs) {
+          const outcome = await deliverInvoiceReminder(tenant, inv, tally, { dryRun });
+          if (outcome === "sent" && !dryRun && inv.customerId) {
+            await logCustomerNote({ customerId: inv.customerId, body: `Payment reminder emailed for invoice ${inv.number} (balance $${Number(inv.balanceDue || 0).toFixed(2)}).`, noteType: "payment_reminder" });
+          }
+        }
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: customerId, afterData: { customerId, candidates: invs.length, dryRun, ...tally }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({
+          ok: true, ...tally, count: tally.sent, customerId, dryRun,
+          message: invs.length === 0
+            ? "No overdue invoices for this customer — nothing sent"
+            : dryRun
+              ? `Dry run — no emails sent. Would email ${tally.sent} payment reminder(s); ${tally.skipped_no_email} skipped (no email on file); ${tally.skipped_recent} skipped (already reminded this week)`
+              : tallyMessage(tally, tally.sent === 1 ? "payment reminder" : "payment reminders"),
+        });
       }
 
       case "collect_deposit": {
@@ -629,12 +685,53 @@ export async function POST(req: NextRequest) {
       }
 
       case "remind": {
-        // "remind" handles both single-customer and batch reminders (when customer_id is null)
+        // fin_remind — REAL delivery, same engine as send_reminder:
+        // invoice_id → that invoice; customer_id → that customer's overdue
+        // invoices; neither → the full overdue batch.
+        const tenant = resolveTenantId(req);
         const customerId = payload.customer_id ? String(payload.customer_id) : null;
-        const message = "Invoice reminder sent";
-        await logCustomerNote({ customerId, body: message, noteType: "payment_reminder" });
-        await auditAction({ action, domain: "acct", tableName: "crm_notes", recordId: customerId, afterData: { customerId }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, customerId, message });
+        const invoiceId = payload.invoice_id ? String(payload.invoice_id) : null;
+        const dryRun = payload.dry_run === true;
+        const provider = await getEmailProviderSettings(tenant);
+        if (!provider.resendApiKey) {
+          return NextResponse.json({ ok: false, error: "Email not configured", detail: "Set a Resend API key at Admin → Settings → Email" }, { status: 503 });
+        }
+        const tally = emptyTally();
+        if (invoiceId) {
+          const inv = await loadInvoice(tenant, invoiceId);
+          if (!inv) return NextResponse.json({ ok: false, error: "Invoice not found" }, { status: 404 });
+          if (inv.status === "PAID" || inv.status === "VOID" || Number(inv.balanceDue || 0) <= 0) {
+            return NextResponse.json({ ok: true, ...tally, invoiceId, message: `Invoice ${inv.number} has no outstanding balance — no reminder sent` });
+          }
+          const outcome = await deliverInvoiceReminder(tenant, inv, tally, { skipDedupe: true, dryRun });
+          if (outcome === "sent" && !dryRun && inv.customerId) {
+            await logCustomerNote({ customerId: inv.customerId, body: `Payment reminder emailed for invoice ${inv.number} (balance $${Number(inv.balanceDue || 0).toFixed(2)}).`, noteType: "payment_reminder" });
+          }
+          await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: { customerId, invoiceId, dryRun, ...tally }, actorUserId: actorId, ipAddress: ip });
+          if (outcome === "failed") {
+            return NextResponse.json({ ok: false, ...tally, invoiceId, message: `Reminder failed: ${tally.failures[0] || "send failed"}` }, { status: 502 });
+          }
+          if (outcome === "skipped_no_email") {
+            return NextResponse.json({ ok: false, ...tally, invoiceId, message: "Customer has no email address on file — reminder not sent" }, { status: 422 });
+          }
+          return NextResponse.json({ ok: true, ...tally, invoiceId, message: dryRun ? `Dry run — would email a payment reminder for invoice ${inv.number}` : `Payment reminder emailed for invoice ${inv.number}` });
+        }
+        const invs = await selectOverdueInvoices(tenant, customerId);
+        for (const inv of invs) {
+          const outcome = await deliverInvoiceReminder(tenant, inv, tally, { dryRun });
+          if (outcome === "sent" && !dryRun && inv.customerId) {
+            await logCustomerNote({ customerId: inv.customerId, body: `Payment reminder emailed for invoice ${inv.number} (balance $${Number(inv.balanceDue || 0).toFixed(2)}).`, noteType: "payment_reminder" });
+          }
+        }
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: customerId, afterData: { customerId, candidates: invs.length, dryRun, ...tally }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({
+          ok: true, ...tally, count: tally.sent, customerId, dryRun,
+          message: invs.length === 0
+            ? "No overdue invoices found — nothing sent"
+            : dryRun
+              ? `Dry run — no emails sent. Would email ${tally.sent} payment reminder(s); ${tally.skipped_no_email} skipped (no email on file); ${tally.skipped_recent} skipped (already reminded this week)`
+              : tallyMessage(tally, tally.sent === 1 ? "payment reminder" : "payment reminders"),
+        });
       }
 
       // ───────────────────────────────────────────────────────────────────
@@ -832,11 +929,38 @@ export async function POST(req: NextRequest) {
       }
 
       case "send_reminder_gc": {
-        // accts_send_reminder_gc → send_reminder_gc — send reminders for gift cards with remaining balance
+        // accts_send_reminder_gc — REAL delivery via Resend (gift_card_reminder
+        // template, same as POST /api/admin/gift-cards/remind). Recipient per
+        // card: recipient_email → holder customer's email → card customer's
+        // email → purchaser_email. reminder_sent_at advances ONLY on a real
+        // send, so unsent cards stay eligible. (Previously: note-only.)
+        const tenant = resolveTenantId(req);
         const since = payload.older_than_days ? Number(payload.older_than_days) : 30;
         const onlyCardId = payload.card_id ? String(payload.card_id) : null;
-        const cards = await pgQuery<{ id: string; card_number: string; customer_id: string | null; balance: number; expires_at: string | null }>(
-          `SELECT id, card_number, customer_id, balance, expires_at
+        const dryRun = payload.dry_run === true;
+        const provider = await getEmailProviderSettings(tenant);
+        if (!provider.resendApiKey) {
+          return NextResponse.json({ ok: false, error: "Email not configured", detail: "Set a Resend API key at Admin → Settings → Email" }, { status: 503 });
+        }
+        const tally = emptyTally();
+        // Cards with a balance that were reminded inside the window are
+        // reported honestly as skipped_recent rather than silently excluded.
+        const throttled = await pgQuery<{ n: string }>(
+          `SELECT count(*)::text AS n FROM public.commerce_gift_cards
+            WHERE tenant_id = $1 AND status = 'active' AND balance > 0
+              AND ($2::uuid IS NULL OR id = $2::uuid)
+              AND reminder_sent_at IS NOT NULL
+              AND reminder_sent_at >= now() - ($3 || ' days')::interval`,
+          [tenant, onlyCardId, since],
+        );
+        tally.skipped_recent = Number(throttled[0]?.n || 0);
+        const cards = await pgQuery<{
+          id: string; card_number: string; customer_id: string | null; holder_customer_id: string | null;
+          balance: string; expires_at: string | null;
+          recipient_email: string | null; recipient_name: string | null; purchaser_email: string | null;
+        }>(
+          `SELECT id, card_number, customer_id::text, holder_customer_id::text, balance::text, expires_at::text,
+                  recipient_email, recipient_name, purchaser_email
              FROM public.commerce_gift_cards
             WHERE tenant_id = $1
               AND status = 'active'
@@ -844,48 +968,115 @@ export async function POST(req: NextRequest) {
               AND ($2::uuid IS NULL OR id = $2::uuid)
               AND (reminder_sent_at IS NULL OR reminder_sent_at < now() - ($3 || ' days')::interval)
             LIMIT 100`,
-          [resolveTenantId(req), onlyCardId, since],
+          [tenant, onlyCardId, since],
         );
         for (const c of cards) {
-          if (c.customer_id) {
-            await logCustomerNote({
-              customerId: c.customer_id,
-              body: `Gift card reminder sent for card ${c.card_number} (balance $${c.balance}).`,
-              noteType: "gift_card_reminder",
-            });
+          // Resolve the cardholder's email from real fields, in order.
+          let toEmail: string | null = c.recipient_email;
+          let toName: string | undefined = c.recipient_name || undefined;
+          let customerIdForNotif: string | undefined;
+          const crmEmailFor = async (cid: string | null) => {
+            if (!cid) return null;
+            const rows = await pgQuery<{ email: string | null; first_name: string | null }>(
+              `SELECT email, first_name FROM public.crm_customers WHERE id = $1::uuid`,
+              [cid],
+            );
+            return rows[0] ?? null;
+          };
+          if (!toEmail) {
+            const holder = await crmEmailFor(c.holder_customer_id);
+            if (holder?.email) {
+              toEmail = holder.email;
+              if (!toName && holder.first_name) toName = holder.first_name;
+              customerIdForNotif = c.holder_customer_id || undefined;
+            }
           }
+          if (!toEmail) {
+            const cust = await crmEmailFor(c.customer_id);
+            if (cust?.email) {
+              toEmail = cust.email;
+              if (!toName && cust.first_name) toName = cust.first_name;
+              customerIdForNotif = c.customer_id || undefined;
+            }
+          }
+          if (!toEmail && c.purchaser_email) toEmail = c.purchaser_email;
+          if (!toEmail) {
+            tally.skipped_no_email++;
+            continue;
+          }
+          const balance = `$${Number(c.balance || 0).toFixed(2)}`;
+          if (dryRun) {
+            tally.sent++;
+            continue;
+          }
+          const result = await sendEmail({
+            to: toEmail,
+            template: "gift_card_reminder",
+            subject: `Don't forget your ${balance} All About Pawz gift card`,
+            html: giftCardReminderHtml({ recipientName: toName, cardNumber: c.card_number, balance, expiresAt: c.expires_at }),
+            customerId: customerIdForNotif,
+            tenantId: tenant,
+          });
+          if (!result.ok) {
+            tally.failed++;
+            if (result.error) tally.failures.push(result.error);
+            continue;
+          }
+          tally.sent++;
           await pgExec(
             `UPDATE public.commerce_gift_cards SET reminder_sent_at = now() WHERE id = $1::uuid`,
             [c.id],
           );
+          const noteCustomer = c.customer_id || c.holder_customer_id;
+          if (noteCustomer) {
+            await logCustomerNote({
+              customerId: noteCustomer,
+              body: `Gift card reminder emailed for card ${c.card_number} (balance ${balance}).`,
+              noteType: "gift_card_reminder",
+            });
+          }
         }
-        await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: null, afterData: { count: cards.length, olderThanDays: since }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, count: cards.length, message: `Sent gift card reminders to ${cards.length} cardholders` });
+        await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: null, afterData: { candidates: cards.length, olderThanDays: since, dryRun, ...tally }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({
+          ok: true, ...tally, count: tally.sent, dryRun,
+          message: dryRun
+            ? `Dry run — no emails sent. Would email ${tally.sent} gift card reminder(s); ${tally.skipped_no_email} skipped (no email on file); ${tally.skipped_recent} skipped (reminded within ${since} days)`
+            : tallyMessage(tally, tally.sent === 1 ? "gift card reminder" : "gift card reminders"),
+        });
       }
 
       case "send_reminders": {
-        // accts_send_reminders → send_reminders — batch send payment reminders for unpaid invoices
-        const invoices = await pgQuery<{ id: string; number: string; customerId: string | null; total: number }>(
-          `SELECT id, number, "customerId"::text, total
-             FROM public.invoices
-            WHERE tenant_id = $1
-              AND status IN ('OPEN', 'PENDING', 'OVERDUE')
-              AND "balanceDue" > 0
-              AND "dueDate" < CURRENT_DATE
-            LIMIT 100`,
-          [resolveTenantId(req)],
-        );
+        // accts_send_reminders — batch REAL delivery: one invoice_reminder
+        // email per overdue invoice (unpaid, balance owed, due date passed),
+        // deduped against the email outbox for 7 days. Honest tallies —
+        // `count` is the number actually emailed, nothing else.
+        const tenant = resolveTenantId(req);
+        const dryRun = payload.dry_run === true;
+        const provider = await getEmailProviderSettings(tenant);
+        if (!provider.resendApiKey) {
+          return NextResponse.json({ ok: false, error: "Email not configured", detail: "Set a Resend API key at Admin → Settings → Email" }, { status: 503 });
+        }
+        const tally = emptyTally();
+        const invoices = await selectOverdueInvoices(tenant, null);
         for (const inv of invoices) {
-          if (inv.customerId) {
+          const outcome = await deliverInvoiceReminder(tenant, inv, tally, { dryRun });
+          if (outcome === "sent" && !dryRun && inv.customerId) {
             await logCustomerNote({
               customerId: inv.customerId,
-              body: `Payment reminder sent for invoice ${inv.number} (balance $${inv.total}).`,
+              body: `Payment reminder emailed for invoice ${inv.number} (balance $${Number(inv.balanceDue || 0).toFixed(2)}).`,
               noteType: "payment_reminder",
             });
           }
         }
-        await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: null, afterData: { count: invoices.length }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, count: invoices.length, message: `Sent payment reminders for ${invoices.length} overdue invoices` });
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: null, afterData: { candidates: invoices.length, dryRun, ...tally }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({
+          ok: true, ...tally, count: tally.sent, dryRun,
+          message: invoices.length === 0
+            ? "No overdue invoices — nothing sent"
+            : dryRun
+              ? `Dry run — no emails sent. Would email ${tally.sent} payment reminder(s); ${tally.skipped_no_email} skipped (no email on file); ${tally.skipped_recent} skipped (already reminded this week)`
+              : tallyMessage(tally, tally.sent === 1 ? "payment reminder" : "payment reminders"),
+        });
       }
 
       case "void_cancel": {
