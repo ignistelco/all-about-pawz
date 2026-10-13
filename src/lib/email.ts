@@ -302,6 +302,9 @@ export async function sendBookingRequest(b: {
   /** Full intake — dog facts captured during booking. */
   breed?: string | null; weightLbs?: string | number | null; birthDate?: string | null
   promoCode?: string | null; pointsRedeemed?: number | null
+  /** The deposit as the tenant's booking rule charges it ("$25.00
+   *  deposit") — the request email names the real amount, or none. */
+  depositLabel?: string | null
 }) {
   const customerEmail = b.email
   const age = ageLabel(b.birthDate || undefined)
@@ -318,6 +321,7 @@ export async function sendBookingRequest(b: {
     size: b.size || undefined,
     itemLines: b.itemLines,
     total: b.total,
+    depositLabel: b.depositLabel ?? null,
   }
 
   if (customerEmail) {
@@ -371,8 +375,9 @@ export async function sendBookingConfirmation(b: {
   breed?: string | null; weightLbs?: string | number | null; birthDate?: string | null
   itemLines?: string[]; promoCode?: string | null; pointsRedeemed?: number | null; total?: string
   /** Payment facts when the confirmation follows a payment (deposit or
-   *  paid-in-full) — rendered as a “Your payment” card. */
-  payment?: { items: string[]; total: string; paid: string; balance: string }
+   *  paid-in-full) — rendered as a “Your payment” card. `deposit` is the
+   *  deposit amount actually collected, when this payment was the deposit. */
+  payment?: { items: string[]; total: string; paid: string; balance: string; deposit?: string }
 }) {
   const customerEmail = b.email
   const age = ageLabel(b.birthDate || undefined)
@@ -714,6 +719,9 @@ export async function sendAbandonedBooking(b: {
   customerId?: string; email: string; ownerName?: string; dogName?: string | null
   service?: string | null; date?: string | null; time?: string | null
   resumeUrl: string; bookingId?: string
+  /** The deposit as the tenant's booking rule charges it ("$25.00
+   *  deposit") — the recovery email names the real amount, or none. */
+  depositLabel?: string | null
 }) {
   const data: AbandonedData = {
     firstName: firstNameOf(b.ownerName) || "there",
@@ -722,6 +730,7 @@ export async function sendAbandonedBooking(b: {
     date: b.date || "",
     time: b.time || undefined,
     resumeUrl: b.resumeUrl,
+    depositLabel: b.depositLabel ?? null,
   }
   return sendEmail({
     customerId: b.customerId,

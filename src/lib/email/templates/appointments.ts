@@ -22,6 +22,10 @@ export interface AppointmentData {
     total: string
     paid: string
     balance: string
+    /** When the payment WAS the booking deposit, the deposit amount as
+     *  actually collected (from the deposit record — never a template
+     *  constant). Rendered as an explicit deposit acknowledgment. */
+    deposit?: string
   }
 }
 
@@ -51,6 +55,7 @@ function apptCard(title: string, d: AppointmentData, tone: "gold" | "brick" | "s
 
 export function bookingConfirmedHtml(d: AppointmentData): string {
   const balanceNum = parseFloat((d.payment?.balance || "0").replace(/[^0-9.]/g, ""))
+  const depositPaid = d.payment?.deposit && balanceNum > 0 ? d.payment.deposit : null
   const paymentCard = d.payment
     ? detailsCard("Your payment", [
         ...(d.payment.items.length > 0
@@ -58,6 +63,9 @@ export function bookingConfirmedHtml(d: AppointmentData): string {
           : []),
         { label: "Total (with tax)", value: esc(d.payment.total) },
         { label: "Paid now", value: esc(d.payment.paid) },
+        ...(depositPaid
+          ? [{ label: "Deposit paid", value: `${esc(depositPaid)} — applied toward this appointment; it comes off your total` }]
+          : []),
         {
           label: balanceNum > 0 ? "Balance at the salon" : "Paid in full",
           value: balanceNum > 0 ? esc(d.payment.balance) : "Nothing owed at the visit",
@@ -71,7 +79,7 @@ export function bookingConfirmedHtml(d: AppointmentData): string {
       h1(`You're all set, ${esc(d.firstName)}!`),
       taglineFlourish(),
       p(
-        `${d.dogName ? `<strong style="color:#1a1a1a">${esc(d.dogName)}</strong> is booked in` : "Your appointment is booked in"} for <strong style="color:#1a1a1a">${esc(serviceLabel(d))}</strong>${d.payment ? "" : ". Your $25 deposit is applied toward the groom — the balance is settled in the salon on the day"}.`,
+        `${d.dogName ? `<strong style="color:#1a1a1a">${esc(d.dogName)}</strong> is booked in` : "Your appointment is booked in"} for <strong style="color:#1a1a1a">${esc(serviceLabel(d))}</strong>${d.payment ? (depositPaid ? `. Your ${esc(depositPaid)} deposit is applied toward the groom — the balance is settled in the salon on the day` : "") : ". Your deposit is applied toward the groom — the balance is settled in the salon on the day"}.`,
       ),
       apptCard("Your appointment", d),
       paymentCard,
@@ -175,9 +183,15 @@ export interface AbandonedData {
   date: string
   time?: string
   resumeUrl: string
+  /** The deposit as the TENANT'S booking rule actually charges it
+   *  (e.g. "$25.00 deposit"), supplied by the sender from the stored
+   *  rule. Null when the tenant charges no deposit — the copy then
+   *  speaks of the deposit step without inventing an amount. */
+  depositLabel?: string | null
 }
 
 export function abandonedBookingHtml(d: AbandonedData): string {
+  const dep = d.depositLabel ? esc(d.depositLabel) : "deposit"
   return frame({
     preheader: `Your booking is saved — only the deposit is left, and it takes about a minute.`,
     body: [
@@ -185,13 +199,13 @@ export function abandonedBookingHtml(d: AbandonedData): string {
       h1(`Still want that appointment${d.dogName ? ` for ${esc(d.dogName)}` : ""}?`),
       taglineFlourish(),
       p(
-        `You were almost done booking a <strong style="color:#1a1a1a">${esc(d.service)}</strong>${d.date ? ` for <strong style="color:#1a1a1a">${esc(whenLabel(d as AppointmentData))}</strong>` : ""} — everything you entered is still saved. Only the $25 deposit is left to lock in your slot.`,
+        `You were almost done booking a <strong style="color:#1a1a1a">${esc(d.service)}</strong>${d.date ? ` for <strong style="color:#1a1a1a">${esc(whenLabel(d as AppointmentData))}</strong>` : ""} — everything you entered is still saved. Only the ${dep} is left to lock in your slot.`,
       ),
       detailsCard("Saved and waiting", [
         ...(d.dogName ? [{ label: "Dog", value: esc(d.dogName) }] : []),
         { label: "Service", value: esc(d.service) },
         ...(d.date ? [{ label: "Requested time", value: esc(whenLabel(d as AppointmentData)) }] : []),
-        { label: "What's left", value: "Just the $25 deposit — credited toward the groom" },
+        { label: "What's left", value: `Just the ${dep} — credited toward the groom` },
       ]),
       button(d.resumeUrl, "Finish your booking"),
       p(`If the time no longer works, the same link picks up right where you left off — nothing gets re-typed. Questions? Just reply to this email or call the salon.`, { muted: true, small: true }),
@@ -246,6 +260,10 @@ export interface BookingRequestData {
   /** payment lines carried on the request (items + total) */
   itemLines?: string[]
   total?: string
+  /** The deposit as the TENANT'S booking rule actually charges it
+   *  (e.g. "$25.00 deposit"), supplied by the sender from the stored
+   *  rule. Null when the tenant charges no deposit. */
+  depositLabel?: string | null
 }
 
 export function bookingRequestHtml(d: BookingRequestData): string {
@@ -255,14 +273,19 @@ export function bookingRequestHtml(d: BookingRequestData): string {
     d.weight ? `${d.weight} lbs` : "",
     d.size ? d.size[0] + d.size.slice(1).toLowerCase() : "",
   ].filter(Boolean).join(" · ")
+  const dep = d.depositLabel ? esc(d.depositLabel) : null
   return frame({
-    preheader: `We got ${d.dogName ? d.dogName + "'s" : "your"} booking request — the $25 deposit finishes it.`,
+    preheader: dep
+      ? `We got ${d.dogName ? d.dogName + "'s" : "your"} booking request — the ${dep} finishes it.`
+      : `We got ${d.dogName ? d.dogName + "'s" : "your"} booking request.`,
     body: [
       eyebrow("Request received"),
       h1(`We got it, ${esc(d.firstName)}!`),
       taglineFlourish(),
       p(
-        `This confirms we received your booking request${d.dogName ? ` for <strong style="color:#1a1a1a">${esc(d.dogName)}</strong>` : ""}. Once your $25 deposit clears, we'll send a full confirmation with everything you need.`,
+        dep
+          ? `This confirms we received your booking request${d.dogName ? ` for <strong style="color:#1a1a1a">${esc(d.dogName)}</strong>` : ""}. Once your ${dep} clears, we'll send a full confirmation with everything you need.`
+          : `This confirms we received your booking request${d.dogName ? ` for <strong style="color:#1a1a1a">${esc(d.dogName)}</strong>` : ""}. We'll send a full confirmation with everything you need.`,
       ),
       detailsCard("Your request", [
         ...(dogLine ? [{ label: "Dog", value: esc(dogLine) }] : []),
