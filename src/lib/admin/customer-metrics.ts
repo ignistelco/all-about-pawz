@@ -1,9 +1,27 @@
 // ============================================================================
 // Admin customer metrics — pure computation over existing tables.
-// Tables: acct_ar_receipts, crm_appointments, acct_ar_invoices, crm_customer_pets,
-//   crm_pets, crm_pet_vaccinations, crm_documents, crm_appointment_services,
-//   crm_services, crm_staff.
+// Tables: crm_customers, crm_appointments, commerce_payments, commerce_sales,
+//   invoices (shop billing), acct_ar_invoices, crm_unsigned_documents,
+//   crm_documents, crm_pet_vaccinations, crm_customer_pets,
+//   crm_appointment_services, crm_services, crm_staff.
 // No new tables. Every query is defensive (missing table/column -> 0/null).
+//
+// MONEY SOURCE (rebuilt 2026-10-13, verified against live data):
+// acct_ar_receipts has 0 rows, so the old LTV was $0 for every customer
+// forever. Real money lives in:
+//   - commerce_payments (status='succeeded'), keyed by crm_customers.id
+//     directly on customer_id, or via the payment's commerce_sales row.
+//   - public.invoices (shop billing), keyed by the TEXT "customerId", which
+//     different write paths have filled with either the CRM id or the shop
+//     customer id (= crm_customers.source_customer_id).
+// Identity resolution mirrors /api/admin/crm/customers/[id]/payments: the
+// identity set for a CRM customer is { crm_customers.id,
+// crm_customers.source_customer_id }. Figures reconcile to direct SQL sums
+// over exactly those stored keys — no name/email stitching.
+// Outstanding balance = invoices."balanceDue" (TEXT, parsed defensively)
+// for open shop invoices + (total - amount_paid - amount_credited) for
+// open acct_ar_invoices (that table has NO balance_due column — the old
+// query errored and the catch silently zeroed every balance).
 // ============================================================================
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
 
@@ -19,6 +37,7 @@ export interface CustomerMetrics {
   rebookRate: number;
   outstandingBalance: number;
   customerSince: string | null;
+  lifecycleStage: string | null;
   totalAppointments: number;
   completedAppointments: number;
   noShowCount: number;
@@ -74,25 +93,126 @@ async function q<T = any>(sql: string, params: unknown[]): Promise<T[]> {
 
 const num = (v: unknown) => (v == null ? 0 : Number(v) || 0);
 
+const isUuid = (v: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v || "");
+
+// ---------------------------------------------------------------------------
+// Identity + money helpers (shared by metrics / behavioral / operational)
+// ---------------------------------------------------------------------------
+
+interface CustomerIdentity {
+  ids: string[];
+  createdAt: string | null;
+  customerSince: string | null;
+  lifecycleStage: string | null;
+  dateOfBirth: string | null;
+}
+
+/** Resolve a CRM customer's stored-key identity set (see header note). */
+async function resolveIdentity(customerId: string): Promise<CustomerIdentity> {
+  const t = TENANT_ID();
+  const fallback: CustomerIdentity = {
+    ids: [customerId],
+    createdAt: null,
+    customerSince: null,
+    lifecycleStage: null,
+    dateOfBirth: null,
+  };
+  if (!isUuid(customerId)) return fallback;
+  const [row] = await q<{
+    source_customer_id: string | null;
+    created_at: string | null;
+    customer_since: string | null;
+    lifecycle_stage: string | null;
+    dob: string | null;
+  }>(
+    `SELECT source_customer_id,
+            created_at::text AS created_at,
+            customer_since::text AS customer_since,
+            lifecycle_stage,
+            date_of_birth::text AS dob
+       FROM public.crm_customers WHERE tenant_id=$1 AND id=$2::uuid`,
+    [t, customerId],
+  );
+  if (!row) return fallback;
+  const ids = [customerId];
+  if (row.source_customer_id && !ids.includes(row.source_customer_id)) {
+    ids.push(row.source_customer_id);
+  }
+  return {
+    ids,
+    createdAt: row.created_at ?? null,
+    customerSince: row.customer_since ?? row.created_at ?? null,
+    lifecycleStage: row.lifecycle_stage ?? null,
+    dateOfBirth: row.dob ?? null,
+  };
+}
+
+/**
+ * Lifetime value over the identity set: succeeded commerce_payments
+ * (direct customer_id or via the sale's customer_id) + the paid portion
+ * of shop invoices (invoices.amount_paid). Refunded/pending/failed
+ * payments are not value received and never count.
+ */
+async function computeLifetimeValue(ids: string[]): Promise<number> {
+  const t = TENANT_ID();
+  const [pay, inv] = await Promise.all([
+    q<{ rev: string }>(
+      `SELECT COALESCE(SUM(p.amount),0)::text AS rev
+         FROM public.commerce_payments p
+         LEFT JOIN public.commerce_sales s ON s.id = p.sale_id
+        WHERE p.tenant_id=$1 AND p.status='succeeded'
+          AND (p.customer_id::text = ANY($2::text[]) OR s.customer_id::text = ANY($2::text[]))`,
+      [t, ids],
+    ),
+    q<{ paid: string }>(
+      `SELECT COALESCE(SUM(amount_paid),0)::text AS paid
+         FROM public.invoices
+        WHERE tenant_id=$1 AND "customerId" = ANY($2::text[])`,
+      [t, ids],
+    ),
+  ]);
+  return num(pay[0]?.rev) + num(inv[0]?.paid);
+}
+
+/**
+ * Outstanding balance over the identity set: open shop invoices'
+ * stored "balanceDue" + open acct_ar_invoices' (total - paid - credited).
+ */
+async function computeOutstandingBalance(ids: string[]): Promise<number> {
+  const t = TENANT_ID();
+  const [shop, ar] = await Promise.all([
+    q<{ bal: string }>(
+      `SELECT COALESCE(SUM(
+                CASE WHEN "balanceDue" ~ '^-?[0-9]+(\\.[0-9]+)?$'
+                     THEN ("balanceDue")::numeric ELSE 0 END),0)::text AS bal
+         FROM public.invoices
+        WHERE tenant_id=$1 AND "customerId" = ANY($2::text[])
+          AND upper(status) NOT IN ('PAID','VOID','VOIDED','CANCELLED','CANCELED')`,
+      [t, ids],
+    ),
+    q<{ bal: string }>(
+      `SELECT COALESCE(SUM(total - amount_paid - amount_credited),0)::text AS bal
+         FROM public.acct_ar_invoices
+        WHERE tenant_id=$1 AND customer_id::text = ANY($2::text[])
+          AND lower(status::text) NOT IN ('paid','void','voided','cancelled','canceled')`,
+      [t, ids],
+    ),
+  ]);
+  return num(shop[0]?.bal) + num(ar[0]?.bal);
+}
+
 // ---------------------------------------------------------------------------
 // 1.6 Customer Metrics
 // ---------------------------------------------------------------------------
 
 export async function getCustomerMetrics(customerId: string): Promise<CustomerMetrics> {
   const t = TENANT_ID();
-  const zero: CustomerMetrics = {
-    lifetimeValue: 0, totalVisits: 0, averageTicket: 0,
-    lastVisitAt: null, firstVisitAt: null, averageVisitFrequencyDays: null,
-    noShowRate: 0, cancellationRate: 0, rebookRate: 0,
-    outstandingBalance: 0, customerSince: null,
-    totalAppointments: 0, completedAppointments: 0, noShowCount: 0, cancelledCount: 0,
-  };
+  const identity = await resolveIdentity(customerId);
 
-  const [ltvRows, apptRows, invRows, custRows] = await Promise.all([
-    q<{ rev: string }>(
-      `SELECT COALESCE(SUM(amount),0)::text AS rev FROM public.acct_ar_receipts WHERE tenant_id=$1 AND customer_id=$2::uuid`,
-      [t, customerId],
-    ),
+  const [lifetimeValue, outstandingBalance, apptRows] = await Promise.all([
+    computeLifetimeValue(identity.ids),
+    computeOutstandingBalance(identity.ids),
     q<{ total: string; completed: string; no_show: string; cancelled: string; first_visit: string | null; last_visit: string | null }>(
       `SELECT COUNT(*)::text AS total,
               COUNT(*) FILTER (WHERE status='completed')::text AS completed,
@@ -103,18 +223,7 @@ export async function getCustomerMetrics(customerId: string): Promise<CustomerMe
          FROM public.crm_appointments WHERE tenant_id=$1 AND customer_id=$2::uuid`,
       [t, customerId],
     ),
-    q<{ bal: string }>(
-      `SELECT COALESCE(SUM(balance_due),0)::text AS bal FROM public.acct_ar_invoices
-        WHERE tenant_id=$1 AND customer_id=$2::uuid AND status NOT IN ('paid','void','cancelled')`,
-      [t, customerId],
-    ),
-    q<{ since: string | null }>(
-      `SELECT created_at::text AS since FROM public.crm_customers WHERE tenant_id=$1 AND id=$2::uuid`,
-      [t, customerId],
-    ),
   ]);
-
-  const lifetimeValue = num(ltvRows[0]?.rev);
   const a = apptRows[0];
   const total = num(a?.total);
   const completed = num(a?.completed);
@@ -156,8 +265,9 @@ export async function getCustomerMetrics(customerId: string): Promise<CustomerMe
     noShowRate: denom > 0 ? noShows / denom : 0,
     cancellationRate: denom > 0 ? cancelled / denom : 0,
     rebookRate,
-    outstandingBalance: num(invRows[0]?.bal),
-    customerSince: custRows[0]?.since ?? null,
+    outstandingBalance,
+    customerSince: identity.customerSince,
+    lifecycleStage: identity.lifecycleStage,
     totalAppointments: total,
     completedAppointments: completed,
     noShowCount: noShows,
@@ -173,29 +283,41 @@ export async function getBehavioralFlags(customerId: string, metrics?: CustomerM
   const m = metrics ?? (await getCustomerMetrics(customerId));
   const t = TENANT_ID();
 
-  // Shop-wide baselines for comparison (defensive: fall back to fixed thresholds).
-  const [base] = await q<{ avg_ticket: string; avg_visits: string }>(
-    `SELECT COALESCE(AVG(sub.ticket),0)::text AS avg_ticket, COALESCE(AVG(sub.visits),0)::text AS avg_visits
-       FROM (SELECT customer_id, COALESCE(SUM(amount),0) AS ticket, COUNT(*) AS visits
-               FROM public.acct_ar_receipts WHERE tenant_id=$1 GROUP BY customer_id) sub`,
+  // Shop-wide baselines from the REAL stores (commerce_payments for money,
+  // crm_appointments for visits). Fall back to fixed thresholds only when
+  // the live baseline is empty/degenerate.
+  const [payBase] = await q<{ avg_ticket: string }>(
+    `SELECT COALESCE(AVG(amount),0)::text AS avg_ticket
+       FROM public.commerce_payments
+      WHERE tenant_id=$1 AND status='succeeded' AND customer_id IS NOT NULL`,
     [t],
   );
-  const shopAvgTicket = num(base?.avg_ticket) || 75;
-  const shopAvgVisits = num(base?.avg_visits) || 3;
+  const [visitBase] = await q<{ avg_visits: string }>(
+    `SELECT COALESCE(AVG(sub.visits),0)::text AS avg_visits
+       FROM (SELECT customer_id, COUNT(*) AS visits
+               FROM public.crm_appointments
+              WHERE tenant_id=$1 AND status='completed'
+              GROUP BY customer_id) sub`,
+    [t],
+  );
+  const shopAvgTicket = num(payBase?.avg_ticket) || 75;
+  const shopAvgVisits = num(visitBase?.avg_visits) || 3;
 
-  // Online booking: any appointment with a booking-source marker.
-  const [online] = await q<{ n: string }>(
-    `SELECT COUNT(*)::text AS n FROM public.crm_appointments
-      WHERE tenant_id=$1 AND customer_id=$2::uuid
-        AND (metadata->>'source' IN ('online','website','self_booking') OR booked_online = true)`,
-    [t, customerId],
-  ).catch(() => [{ n: "0" }]);
-
-  const [total] = await q<{ n: string }>(
-    `SELECT COUNT(*)::text AS n FROM public.crm_appointments WHERE tenant_id=$1 AND customer_id=$2::uuid`,
+  // Online booking: crm_appointments has NO metadata column and NO
+  // booked_online column (both verified absent live — the old query
+  // errored and the flag could never be true). Booking source lives in
+  // source_channel ('website_booking_wizard', 'website_consultation', …).
+  const [online] = await q<{ n: string; total: string }>(
+    `SELECT COUNT(*) FILTER (
+              WHERE source_channel LIKE 'website%'
+                 OR source_channel IN ('online','self_booking','web')
+            )::text AS n,
+            COUNT(*)::text AS total
+       FROM public.crm_appointments
+      WHERE tenant_id=$1 AND customer_id=$2::uuid`,
     [t, customerId],
   );
-  const totalN = num(total?.n);
+  const totalN = num(online?.total);
 
   return {
     isFrequentVisitor: m.totalVisits > shopAvgVisits * 1.5 && m.totalVisits >= 4,
@@ -213,43 +335,52 @@ export async function getBehavioralFlags(customerId: string, metrics?: CustomerM
 
 export async function getOperationalFlags(customerId: string): Promise<OperationalFlags> {
   const t = TENANT_ID();
+  const identity = await resolveIdentity(customerId);
 
-  const [docs, vac, bal, upcoming, intake] = await Promise.all([
+  const [docs, vac, upcoming, intake] = await Promise.all([
+    // Missing documents: the platform's own unsigned-documents view
+    // (crm_unsigned_documents — documents still awaiting the customer,
+    // the same source the unsigned-doc reminder automation uses) plus
+    // any expired document on file. crm_documents.status has no
+    // 'missing'/'expired' values live (only 'pending', which the view
+    // already surfaces), so the old status filter could never fire.
     q<{ missing: string }>(
-      `SELECT COUNT(*)::text AS missing FROM public.crm_documents
-        WHERE tenant_id=$1 AND customer_id=$2::uuid AND status IN ('missing','expired')`,
+      `SELECT (
+         (SELECT COUNT(*) FROM public.crm_unsigned_documents
+           WHERE tenant_id=$1 AND customer_id=$2::uuid)
+         +
+         (SELECT COUNT(*) FROM public.crm_documents
+           WHERE tenant_id=$1 AND customer_id=$2::uuid
+             AND expires_at IS NOT NULL AND expires_at < CURRENT_DATE)
+       )::text AS missing`,
       [t, customerId],
-    ).catch(() => [{ missing: "0" }]),
+    ),
     q<{ n: string }>(
       `SELECT COUNT(*)::text AS n FROM public.crm_pet_vaccinations v
          JOIN public.crm_customer_pets cp ON cp.pet_id = v.pet_id AND cp.tenant_id = v.tenant_id
         WHERE v.tenant_id=$1 AND cp.customer_id=$2::uuid
           AND v.expires_on IS NOT NULL AND v.expires_on <= CURRENT_DATE + INTERVAL '30 days'`,
       [t, customerId],
-    ).catch(() => [{ n: "0" }]),
-    q<{ bal: string }>(
-      `SELECT COALESCE(SUM(balance_due),0)::text AS bal FROM public.acct_ar_invoices
-        WHERE tenant_id=$1 AND customer_id=$2::uuid AND status NOT IN ('paid','void','cancelled')`,
-      [t, customerId],
-    ).catch(() => [{ bal: "0" }]),
+    ),
     q<{ n: string }>(
       `SELECT COUNT(*)::text AS n FROM public.crm_appointments
         WHERE tenant_id=$1 AND customer_id=$2::uuid AND starts_at > NOW()
           AND status NOT IN ('cancelled','no_show','completed')`,
       [t, customerId],
-    ).catch(() => [{ n: "0" }]),
+    ),
     q<{ incomplete: string }>(
       `SELECT COUNT(*)::text AS incomplete FROM public.crm_customers
         WHERE tenant_id=$1 AND id=$2::uuid
-          AND (email IS NULL OR phone IS NULL OR first_name IS NULL)`,
+          AND (email IS NULL OR email='' OR phone IS NULL OR phone='' OR first_name IS NULL OR first_name='')`,
       [t, customerId],
-    ).catch(() => [{ incomplete: "0" }]),
+    ),
   ]);
+  const outstandingBalance = await computeOutstandingBalance(identity.ids);
 
   return {
     hasMissingDocuments: num(docs[0]?.missing) > 0,
     hasVaccineExpiring: num(vac[0]?.n) > 0,
-    hasOutstandingBalance: num(bal[0]?.bal) > 0,
+    hasOutstandingBalance: outstandingBalance > 0,
     hasNoUpcomingAppointment: num(upcoming[0]?.n) === 0,
     hasIntakeIncomplete: num(intake[0]?.incomplete) > 0,
   };
@@ -399,7 +530,7 @@ export async function getCustomerIntelligence(customerId: string): Promise<Custo
 // 1.6 Individual metric functions (thin wrappers over getCustomerMetrics)
 // ---------------------------------------------------------------------------
 
-/** SUM from acct_ar_receipts WHERE customer_id */
+/** Succeeded commerce_payments (identity set) + paid shop-invoice amounts */
 export async function getLifetimeValue(customerId: string): Promise<number> {
   return (await getCustomerMetrics(customerId)).lifetimeValue;
 }
@@ -429,7 +560,7 @@ export async function getRebookRate(customerId: string): Promise<number> {
   return (await getCustomerMetrics(customerId)).rebookRate;
 }
 
-/** SUM balance_due from acct_ar_invoices WHERE status NOT IN ('paid','void','cancelled') */
+/** Open shop invoices' "balanceDue" + open acct_ar_invoices' (total - paid - credited), identity set */
 export async function getOutstandingBalance(customerId: string): Promise<number> {
   return (await getCustomerMetrics(customerId)).outstandingBalance;
 }

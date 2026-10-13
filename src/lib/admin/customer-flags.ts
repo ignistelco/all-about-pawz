@@ -3,9 +3,14 @@
 // Pure computation over existing tables. Every query is defensive
 // (missing table/column -> false/empty, never throws).
 // Tables read: crm_customers, crm_appointments, crm_customer_pets,
-//   crm_pet_vaccinations, crm_documents, acct_ar_receipts, acct_ar_invoices.
+//   crm_pet_vaccinations, crm_documents, crm_unsigned_documents.
+// Money figures delegate to customer-metrics.ts (commerce_payments +
+// shop invoices over the stored-key identity set) — acct_ar_receipts has
+// 0 rows and acct_ar_invoices has no balance_due column, so the old
+// direct queries here silently zeroed every money flag.
 // ============================================================================
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+import { getLifetimeValue, getOutstandingBalance } from "./customer-metrics";
 
 async function q<T = any>(sql: string, params: unknown[]): Promise<T[]> {
   try {
@@ -36,27 +41,19 @@ export async function isFrequentVisitor(customerId: string): Promise<boolean> {
   return num(r?.n) > 6;
 }
 
-/** 1.9.2 High Lifetime Value: sum of receipts > $1000 */
+/** 1.9.2 High Lifetime Value: real LTV (customer-metrics) > $1000 */
 export async function isHighLifetimeValue(customerId: string): Promise<boolean> {
   if (!isUuid(customerId)) return false;
-  const t = TENANT_ID();
-  const [r] = await q<{ rev: string }>(
-    `SELECT COALESCE(SUM(amount),0)::text AS rev FROM public.acct_ar_receipts
-      WHERE tenant_id=$1 AND customer_id=$2::uuid`,
-    [t, customerId],
-  );
-  return num(r?.rev) > 1000;
+  return (await getLifetimeValue(customerId)) > 1000;
 }
 
 async function appointmentRates(customerId: string) {
   const t = TENANT_ID();
-  const [r] = await q<{ total: string; no_show: string; cancelled: string; completed: string; rev: string }>(
+  const [r] = await q<{ total: string; no_show: string; cancelled: string; completed: string }>(
     `SELECT COUNT(*)::text AS total,
             COUNT(*) FILTER (WHERE status='no_show')::text AS no_show,
             COUNT(*) FILTER (WHERE status='cancelled')::text AS cancelled,
-            COUNT(*) FILTER (WHERE status='completed')::text AS completed,
-            COALESCE((SELECT SUM(amount) FROM public.acct_ar_receipts rc
-                       WHERE rc.tenant_id=a.tenant_id AND rc.customer_id=a.customer_id),0)::text AS rev
+            COUNT(*) FILTER (WHERE status='completed')::text AS completed
        FROM public.crm_appointments a
       WHERE tenant_id=$1 AND customer_id=$2::uuid`,
     [t, customerId],
@@ -67,7 +64,7 @@ async function appointmentRates(customerId: string) {
     noShowRate: total > 0 ? num(r?.no_show) / total : 0,
     cancelRate: total > 0 ? num(r?.cancelled) / total : 0,
     completed: num(r?.completed),
-    lifetimeValue: num(r?.rev),
+    lifetimeValue: await getLifetimeValue(customerId),
   };
 }
 
@@ -97,9 +94,12 @@ export async function isPriceSensitive(customerId: string): Promise<boolean> {
 export async function isOnlineBookingOnly(customerId: string): Promise<boolean> {
   if (!isUuid(customerId)) return false;
   const t = TENANT_ID();
+  // Booking source lives in source_channel — crm_appointments has no
+  // metadata / booked_online columns (verified live).
   const [r] = await q<{ total: string; online: string }>(
     `SELECT COUNT(*)::text AS total,
-            COUNT(*) FILTER (WHERE metadata->>'source' = 'online' OR booked_online = true)::text AS online
+            COUNT(*) FILTER (WHERE source_channel LIKE 'website%'
+                                OR source_channel IN ('online','self_booking','web'))::text AS online
        FROM public.crm_appointments
       WHERE tenant_id=$1 AND customer_id=$2::uuid`,
     [t, customerId],
@@ -149,9 +149,16 @@ export interface OperationalFlagDetail {
 export async function hasMissingDocuments(customerId: string): Promise<OperationalFlagDetail> {
   if (!isUuid(customerId)) return { value: false, detail: "invalid customer id" };
   const t = TENANT_ID();
+  // crm_documents has `name` (no document_name/document_type columns) and
+  // no 'missing'/'expired' statuses live. Missing = still unsigned per the
+  // platform's crm_unsigned_documents view, or expired on file.
   const rows = await q<{ name: string }>(
-    `SELECT COALESCE(document_name, document_type, 'Document') AS name FROM public.crm_documents
-      WHERE tenant_id=$1 AND customer_id=$2::uuid AND status IN ('missing','expired')`,
+    `SELECT name FROM public.crm_unsigned_documents
+      WHERE tenant_id=$1 AND customer_id=$2::uuid
+     UNION ALL
+     SELECT name FROM public.crm_documents
+      WHERE tenant_id=$1 AND customer_id=$2::uuid
+        AND expires_at IS NOT NULL AND expires_at < CURRENT_DATE`,
     [t, customerId],
   );
   const names = rows.map((r) => r.name).filter(Boolean);
@@ -166,7 +173,7 @@ export async function hasVaccineExpiring(customerId: string): Promise<Operationa
   if (!isUuid(customerId)) return { value: false, detail: "invalid customer id" };
   const t = TENANT_ID();
   const rows = await q<{ pet: string; vaccine: string; exp: string }>(
-    `SELECT COALESCE(p.name,'Pet') AS pet, COALESCE(v.vaccine_name,'Vaccine') AS vaccine,
+    `SELECT COALESCE(p.name,'Pet') AS pet, 'Vaccine' AS vaccine,
             v.expires_on::text AS exp
        FROM public.crm_pet_vaccinations v
        JOIN public.crm_customer_pets cp ON cp.pet_id = v.pet_id AND cp.tenant_id = v.tenant_id
@@ -188,17 +195,10 @@ export async function hasVaccineExpiring(customerId: string): Promise<Operationa
 /** 1.10.3 Outstanding Balance: unpaid invoice balance > 0 */
 export async function hasOutstandingBalance(customerId: string): Promise<OperationalFlagDetail> {
   if (!isUuid(customerId)) return { value: false, detail: "invalid customer id" };
-  const t = TENANT_ID();
-  const [r] = await q<{ bal: string; n: string }>(
-    `SELECT COALESCE(SUM(balance_due),0)::text AS bal, COUNT(*)::text AS n
-       FROM public.acct_ar_invoices
-      WHERE tenant_id=$1 AND customer_id=$2::uuid AND status NOT IN ('paid','void','cancelled')`,
-    [t, customerId],
-  );
-  const bal = num(r?.bal);
+  const bal = await getOutstandingBalance(customerId);
   return {
     value: bal > 0,
-    detail: bal > 0 ? `$${bal.toFixed(2)} across ${num(r?.n)} open invoice(s)` : "no outstanding balance",
+    detail: bal > 0 ? `$${bal.toFixed(2)} outstanding` : "no outstanding balance",
   };
 }
 
