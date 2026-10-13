@@ -70,7 +70,14 @@ export default function ShippingLabelModal({
       const res = await fetch(`/api/admin/orders/${orderId}/label`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider, weight_lb: weightLb }),
+        body: JSON.stringify({
+          provider, weight_lb: weightLb,
+          // Deliberate re-buy: this modal was opened on an order that
+          // already carries a label (the warning banner above is showing),
+          // and the endpoint's double-buy guard requires the explicit
+          // replace flag. Orders without a label never send it.
+          ...(existingTracking ? { replace: true } : {}),
+        }),
       });
       const j = await res.json().catch(() => ({}));
       if (res.ok && j.ok) {

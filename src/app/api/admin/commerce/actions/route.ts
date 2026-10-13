@@ -31,7 +31,7 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
-import { loadOrder, logOrderEvent, parseShipTo } from "@/lib/orders/lifecycle";
+import { existingOrderLabel, loadOrder, logOrderEvent, parseShipTo } from "@/lib/orders/lifecycle";
 import type { ShippoLabel } from "@/lib/shippo";
 
 export const runtime = "nodejs";
@@ -82,6 +82,25 @@ async function purchaseShippingLabel(opts: {
   const order = await loadOrder(pgLifecycleClient, tenant, orderId);
   if (!order) {
     return { ok: false, status: 404, body: { error: "Order not found" } };
+  }
+
+  // Double-buy guard — the same rule the order-screen label endpoint
+  // enforces (POST /api/admin/orders/[id]/label): an order that already
+  // carries a tracking number is refused BEFORE any purchase, because a
+  // second buy would silently overwrite the label already paid for. The
+  // one deliberate exception is replace: true in the payload; the
+  // replacement is then noted in the fulfillment event below.
+  const replace = payload.replace === true;
+  const existingLabel = existingOrderLabel(order);
+  if (existingLabel && !replace) {
+    return {
+      ok: false, status: 409,
+      body: {
+        ok: false, error: "order_already_labeled",
+        message: `Order already has a ${existingLabel.carrier || "carrier"} label (tracking ${existingLabel.trackingNumber}). Buying another label would replace it — include replace: true in the payload to buy a replacement label deliberately.`,
+        carrier: existingLabel.carrier, trackingNumber: existingLabel.trackingNumber,
+      },
+    };
   }
 
   // Parse the ship-to with the shared parser — stored addresses are usually
@@ -231,6 +250,11 @@ async function purchaseShippingLabel(opts: {
     {
       carrier: label.provider, trackingNumber: label.trackingNumber,
       service: label.service, rateCents: label.rateCents, testMode: !!label.testMode,
+      // A deliberate replacement (replace: true) names the label it
+      // replaced, so the order's history shows both tracking numbers.
+      ...(existingLabel
+        ? { replaced: true, replacedCarrier: existingLabel.carrier, replacedTrackingNumber: existingLabel.trackingNumber }
+        : {}),
     });
   await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { trackingNumber: label.trackingNumber, provider: label.provider }, actorUserId: actorId, ipAddress: ip });
   return {
@@ -1187,8 +1211,11 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "Order not found" }, { status: 404 });
         }
         const o = coRows[0];
-        if (o.tracking_number) {
-          // Already has a real label — return it for printing. The printable
+        if (o.tracking_number && payload.replace !== true) {
+          // Already has a real label — return it for printing. With
+          // replace: true the caller deliberately re-buys instead, falling
+          // through to the shared purchase flow below — which re-checks
+          // this same guard and logs the replacement. The printable
           // artifact is the carrier-issued label file stored at purchase
           // time (label_uri); include it so callers print the PROVIDER's
           // label, never a re-drawn one. Null when no file was stored.

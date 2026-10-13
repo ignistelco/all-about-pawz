@@ -19,6 +19,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminGet, adminCreate, adminUpdate, adminList, adminQuery, resolveTenantId} from "@/lib/admin-api";
 import type { ShippoLabel } from "@/lib/shippo";
+import { existingOrderLabel } from "@/lib/orders/lifecycle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -169,6 +170,21 @@ export async function POST(req: NextRequest) {
         const oj = await o.json().catch(() => null);
         const od = oj?.data;
         if (!od) return NextResponse.json({ error: "Order not found" }, { status: 404 });
+
+        // Double-buy guard — the same rule the order-screen label endpoint
+        // enforces: an order that already carries a tracking number is
+        // refused BEFORE purchasing, because a second buy would silently
+        // overwrite the label already paid for. The one deliberate
+        // exception is replace: true in the payload.
+        const existingLabel = existingOrderLabel(od);
+        if (existingLabel && p.replace !== true) {
+          return NextResponse.json({
+            error: "order_already_labeled",
+            message: `Order already has a ${existingLabel.carrier || "carrier"} label (tracking ${existingLabel.trackingNumber}). Buying another label would replace it — include replace: true to buy a replacement label deliberately.`,
+            carrier: existingLabel.carrier,
+            trackingNumber: existingLabel.trackingNumber,
+          }, { status: 409 });
+        }
 
         let to: { name: string; street1: string; city: string; state: string; zip: string } | null = null;
         try {

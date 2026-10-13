@@ -10,6 +10,7 @@ import {
   validateAddress,
 } from "@/lib/shipping/usps-client"
 import { withPg } from "@/lib/crm/enterprise"
+import { existingOrderLabel } from "@/lib/orders/lifecycle"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -223,6 +224,21 @@ export async function POST(req: NextRequest) {
     if (action === "buy_label") {
       // Buy a real USPS shipping label. Requires the destination address +
       // package weight. Returns the label + tracking number.
+      // Double-buy guard — the same rule the order-screen label endpoint
+      // enforces: an order that already carries a tracking number is
+      // refused BEFORE purchasing, because a second buy would silently
+      // overwrite the label already paid for. The one deliberate exception
+      // is body.replace === true; the replacement is then noted in the
+      // fulfillment event below.
+      const existingLabel = existingOrderLabel(existing)
+      if (existingLabel && body.replace !== true) {
+        return NextResponse.json({
+          error: "order_already_labeled",
+          message: `This order already has a ${existingLabel.carrier || "carrier"} label (tracking ${existingLabel.trackingNumber}). Buying another label would replace it — pass replace: true to buy a replacement label deliberately.`,
+          carrier: existingLabel.carrier,
+          trackingNumber: existingLabel.trackingNumber,
+        }, { status: 409 })
+      }
       const { toName, toAddress1, toCity, toState, toZIP, toPhone, weight, mailClass } = body
       if (!toName || !toAddress1 || !toCity || !toState || !toZIP || !weight) {
         return NextResponse.json({ error: "toName, toAddress1, toCity, toState, toZIP, weight are required" }, { status: 400 })
@@ -262,6 +278,11 @@ export async function POST(req: NextRequest) {
       await logFulfillmentEvent(orderId, "label_purchased", oldStatus, "shipped", {
         carrier: "USPS", trackingNumber: label.trackingNumber, postage: label.postage,
         mailClass: label.mailClass, simulated: label.simulated,
+        // A deliberate replacement (replace: true) names the label it
+        // replaced, so the order's history shows both tracking numbers.
+        ...(existingLabel
+          ? { replaced: true, replacedCarrier: existingLabel.carrier, replacedTrackingNumber: existingLabel.trackingNumber }
+          : {}),
       }, tenant)
       await upsertShippingLabel("USPS", label.trackingNumber, label.labelUrl, label.postage, tenant)
       revalidatePath("/admin/orders"); revalidatePath("/customer/orders")

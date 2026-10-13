@@ -3,14 +3,20 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { getShippingSettings } from "@/lib/shipping/settings";
-import { loadOrder, logOrderEvent, parseShipTo } from "@/lib/orders/lifecycle";
+import { existingOrderLabel, loadOrder, logOrderEvent, parseShipTo } from "@/lib/orders/lifecycle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // ============================================================================
 // POST /api/admin/orders/[id]/label — buy a REAL carrier label from the
-// order screen. Body: { provider?: "shippo" | "usps", weight_lb? }
+// order screen. Body: { provider?: "shippo" | "usps", weight_lb?, replace? }
+//
+// Double-buy guard: an order that already carries a tracking number is
+// refused with 409 (existing carrier + tracking in the body) — a second
+// purchase would silently overwrite the label already paid for. The one
+// deliberate exception is replace: true (the fulfillment UI's warned
+// re-buy); the replacement is then noted in the fulfillment event log.
 //
 // The return address resolves per order (ship-from.ts: the seller's own
 // address for a seller order, the tenant's otherwise — never a platform
@@ -37,6 +43,22 @@ export async function POST(
   const order = await withPg(async (client) => loadOrder(client, tenant, id));
   if (!order) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  }
+
+  // Double-buy guard — fires BEFORE any purchase attempt. Disclosure in a
+  // UI is not enforcement: direct callers get the same refusal here.
+  const replace = body?.replace === true;
+  const existingLabel = existingOrderLabel(order);
+  if (existingLabel && !replace) {
+    return NextResponse.json(
+      {
+        error: "order_already_labeled",
+        message: `This order already has a ${existingLabel.carrier || "carrier"} label (tracking ${existingLabel.trackingNumber}). Buying another label would replace it — pass replace: true to buy a replacement label deliberately.`,
+        carrier: existingLabel.carrier,
+        trackingNumber: existingLabel.trackingNumber,
+      },
+      { status: 409 }
+    );
   }
 
   const fallbackName = order.customer_name || order.customer_email_resolved || "Customer";
@@ -156,6 +178,11 @@ export async function POST(
       {
         carrier: label.provider, trackingNumber: label.trackingNumber,
         service: label.service, rateCents: label.rateCents, testMode: !!label.testMode,
+        // A deliberate replacement (replace: true) names the label it
+        // replaced, so the order's history shows both tracking numbers.
+        ...(existingLabel
+          ? { replaced: true, replacedCarrier: existingLabel.carrier, replacedTrackingNumber: existingLabel.trackingNumber }
+          : {}),
       });
   });
 

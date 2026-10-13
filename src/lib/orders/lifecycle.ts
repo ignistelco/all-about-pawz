@@ -121,6 +121,21 @@ export async function loadOrder(client: PgClient, tenant: string, id: string): P
   }
 }
 
+/** The label an order already carries, if any. Label purchases persist the
+ * tracking number + carrier on commerce_orders (the order-screen label
+ * endpoint and the commerce purchase flow both write exactly these fields),
+ * so a non-empty tracking_number IS the "already labeled" state. Every buy
+ * path checks this BEFORE purchasing: a second buy would silently overwrite
+ * the tracking of a label the business already paid for. A deliberate
+ * replacement requires the caller's explicit replace flag. */
+export function existingOrderLabel(
+  order: any | null | undefined,
+): { carrier: string | null; trackingNumber: string } | null {
+  const trackingNumber = order?.tracking_number ? String(order.tracking_number).trim() : "";
+  if (!trackingNumber) return null;
+  return { carrier: order.carrier ? String(order.carrier) : null, trackingNumber };
+}
+
 export async function loadOrderItems(client: PgClient, orderId: string): Promise<any[]> {
   const { rows } = await client.query(
     `SELECT oi.id::text AS id, oi.name AS product_name, ci.sku AS sku,
