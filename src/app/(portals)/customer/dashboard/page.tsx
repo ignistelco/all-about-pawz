@@ -249,7 +249,9 @@ const titleCase = (s: string | null | undefined) => {
 };
 
 export default function CustomerDashboardPage() {
-  const { pets, currentUser } = useAppStore();
+  // Pets are NOT read from the store (that slice is gone) — this page
+  // fetches the real records from /api/customer/pets below.
+  const { currentUser } = useAppStore();
 
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [loading, setLoading] = useState(true);

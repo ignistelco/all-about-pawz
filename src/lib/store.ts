@@ -4,17 +4,9 @@ import type {
   AuthUser,
   AppointmentItem,
   Customer,
-  StaffScheduleItem,
   LocationItem,
   DawgNavSection,
 } from '@/lib/types';
-import {
-  KPI_METRICS,
-  STAFF_SCHEDULES,
-  BOOKING_FUNNEL,
-  ALERTS_LIST,
-  INITIAL_CUSTOMERS,
-} from '@/lib/dawg-mock-data';
 
 interface AppState {
   // Auth
@@ -44,16 +36,10 @@ interface AppState {
   setAppointments: (fn: (prev: AppointmentItem[]) => AppointmentItem[]) => void;
   customers: Customer[];
   setCustomers: (fn: (prev: Customer[]) => Customer[]) => void;
-  staffSchedules: StaffScheduleItem[];
 
   // Modal state
   activeModal: 'appointment' | 'customer' | 'pet' | 'intake' | 'payment' | 'invoice' | 'search' | null;
   setActiveModal: (modal: AppState['activeModal']) => void;
-
-  // Static data (read-only exports)
-  metrics: typeof KPI_METRICS;
-  bookingFunnel: typeof BOOKING_FUNNEL;
-  alerts: typeof ALERTS_LIST;
 }
 
 export const useAppStore = create<AppState>()(
@@ -91,25 +77,34 @@ export const useAppStore = create<AppState>()(
       // the admin Calendar both use fetchEnrichedAppointments from
       // lib/appointments-map); the legacy RICH_APPOINTMENTS_DATA demo
       // dataset is deliberately NOT loaded here anymore. This slice
-      // remains only as the quick-action modal's local echo target.
+      // remains only as the appointments page's status-update target;
+      // the quick-action modal writes through the real API (see the
+      // seam handlers in the admin layout).
       // Pets / groomingRecords slices are GONE entirely: /admin/pets
       // fetches /api/admin/crm/pets/profiles and /admin/grooming-records
       // fetches /api/admin/crm/grooming-records — real data only, no
       // INITIAL_PETS / GROOMING_RECORDS mock seeds anywhere.
       appointments: [],
       setAppointments: (fn) => set((s) => ({ appointments: fn(s.appointments) })),
-      customers: INITIAL_CUSTOMERS,
+      // Customers — NO seed data. CustomersView self-fetches the real
+      // directory (GET /api/admin/crm/customers/directory) and never
+      // paints this slice; it remains only because the customers page
+      // still passes it through as a prop. The INITIAL_CUSTOMERS mock
+      // seed is deliberately NOT loaded here anymore.
+      customers: [],
       setCustomers: (fn) => set((s) => ({ customers: fn(s.customers) })),
-      staffSchedules: STAFF_SCHEDULES,
 
       // Modal state
       activeModal: null,
       setActiveModal: (modal) => set({ activeModal: modal }),
 
-      // Static data
-      metrics: KPI_METRICS,
-      bookingFunnel: BOOKING_FUNNEL,
-      alerts: ALERTS_LIST,
+      // Staff schedules / KPI metrics / booking funnel / alerts slices
+      // are GONE entirely: they were seeded from dawg-mock-data and had
+      // no consumers left. The dashboard builds its metrics, funnel,
+      // alerts, and staff schedules from the real /api/admin/dashboard*
+      // endpoints into local state; the staff page reads
+      // /api/admin/staff (crm_staff + crm_staff_shifts). Nothing reads
+      // them from this store anymore.
     }),
     {
       name: 'pawz-portal-store',

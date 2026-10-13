@@ -28,8 +28,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     selectedLocation,
     setSelectedLocation,
     locations,
-    customers,
-    staffSchedules,
     activeModal,
     setActiveModal,
   } = useAppStore();
@@ -196,43 +194,25 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return <PortalShellSkeleton />;
   }
 
-  const generateId = (prefix: string) => `${prefix}-${Math.random().toString(36).substring(2, 9)}`;
+  // Appointment creation is a REAL write inside QuickActionModals
+  // itself (it resolves the customer/pet/service/groomer against the
+  // live lists, then POSTs to /api/admin/crm/appointments, which inserts
+  // the crm_appointments row plus its pet/service join rows). Every
+  // surface that paints appointments re-fetches that API — AppointmentsView
+  // and the admin Calendar both load via fetchEnrichedAppointments — so
+  // there is no local echo to update here; this seam only satisfies the
+  // modal's callback contract. (The old handler fabricated a local row
+  // with invented defaults — 'Coco', 'Sarah M.', '(214) 555-0000' — into
+  // a store slice no surface paints; that fabrication is gone.)
+  const handleAddAppointment = (_newAppt: Partial<AppointmentItem>) => {};
 
-  const handleAddAppointment = (newAppt: Partial<AppointmentItem>) => {
-    useAppStore.getState().setAppointments((prev) => [
-      {
-        id: generateId('appt'),
-        time: newAppt.time || '2:30 PM',
-        date: newAppt.date || '2026-09-18',
-        petName: newAppt.petName || 'Coco',
-        breed: newAppt.breed || 'Poodle',
-        customerName: newAppt.customerName || 'New Client',
-        phone: newAppt.phone || '(214) 555-0000',
-        serviceName: newAppt.serviceName || 'Full Groom',
-        staffName: newAppt.staffName || 'Sarah M.',
-        status: newAppt.status || 'Scheduled',
-        price: newAppt.price || 95,
-        ...newAppt,
-      } as AppointmentItem,
-      ...prev,
-    ]);
-  };
-
-  const handleAddCustomer = (newCust: Partial<Customer>) => {
-    useAppStore.getState().setCustomers((prev) => [
-      {
-        id: generateId('cust'),
-        name: newCust.name || 'New Customer',
-        email: newCust.email || '',
-        phone: newCust.phone || '',
-        address: newCust.address || '',
-        pets: newCust.pets || [],
-        status: newCust.status || 'Active',
-        ...newCust,
-      } as Customer,
-      ...prev,
-    ]);
-  };
+  // Customer creation is likewise a REAL write inside QuickActionModals
+  // itself (action 'crm_add_customer' to /api/admin/crm/actions inserts
+  // the crm_customers row). CustomersView self-fetches the directory
+  // endpoint and never paints the store's customers slice, so there is
+  // no local echo to update here; this seam only satisfies the modal's
+  // callback contract.
+  const handleAddCustomer = (_newCust: Partial<Customer>) => {};
 
   // Pet creation is a REAL write inside QuickActionModals itself (it
   // resolves the owner against the live customer list, then posts
