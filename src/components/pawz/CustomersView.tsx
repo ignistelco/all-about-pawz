@@ -63,6 +63,13 @@ export interface ExtendedCustomerRecord extends Omit<Customer, 'totalSpent' | 'l
   followupUrgency?: 'amber' | 'rose';
   assignedStaff?: string;
   lifecycleStage?: string;
+  isActive?: boolean;
+  createdAtTs?: number;
+  appointmentCount?: number;
+  followupDue?: boolean;
+  locationId?: string;
+  locationName?: string;
+  staffId?: string;
   crmCustomerId?: string;
   leadSourceId?: string;
   leadSourceName?: string;
@@ -166,6 +173,58 @@ const buildProfileFromRecord = (cust: ExtendedCustomerRecord): CustomerFullProfi
   };
 };
 
+// Map one row of /api/admin/crm/customers/directory (crm_customers is the
+// source of truth for this module — the old wiring read the shop
+// `customers` store and merged crm rows by email, then filled every gap
+// with invented defaults: 'Sarah Mitchell' as every groomer/staff,
+// 'VIP Member' as every type, 'Full Groom' as every service, a stock
+// photo as every avatar, loyalty = totalSpent/2). No defaults are
+// invented here: missing real data stays empty/'—'.
+const fmtDay = (iso?: string | null) =>
+  iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : undefined;
+const fmtTime = (iso?: string | null) =>
+  iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : undefined;
+
+const mapDirectoryCustomer = (r: any): ExtendedCustomerRecord => {
+  const pets: any[] = Array.isArray(r.pets) ? r.pets : [];
+  const address = [r.address_line1, r.city, r.state, r.postal_code].filter(Boolean).join(', ');
+  return {
+    id: r.id,
+    crmCustomerId: r.id,
+    name: r.name || r.email || 'Customer',
+    initials: (r.name || r.email || 'CU').split(/\s+/).map((w: string) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase(),
+    email: r.email || '',
+    phone: r.phone || r.mobile_phone || '—',
+    address: address || '',
+    pets: pets.map((pt: any) => pt.name),
+    petCount: pets.length,
+    petPhotos: [],
+    petDetails: pets,
+    lastVisit: fmtDay(r.last_visit_at) || 'No visits yet',
+    lastService: r.last_service || undefined,
+    nextAppointment: fmtDay(r.next_appt_at),
+    nextApptTime: fmtTime(r.next_appt_at),
+    totalSpent: Number(r.lifetime_value || 0),
+    lifetimeValue: Number(r.lifetime_value || 0),
+    balance: Number(r.balance || 0),
+    statusText: r.is_active === false ? 'Inactive' : 'Active',
+    isActive: r.is_active !== false,
+    customerType: r.customer_type || undefined,
+    customerSince: fmtDay(r.customer_since || r.created_at) || '—',
+    createdAtTs: r.created_at ? new Date(r.created_at).getTime() : undefined,
+    loyaltyPoints: 0,
+    assignedStaff: r.assigned_staff || undefined,
+    staffId: r.staff_id || undefined,
+    locationId: r.location_id || undefined,
+    locationName: r.location_name || undefined,
+    appointmentCount: Number(r.appointment_count || 0),
+    followupDue: !!r.followup_due,
+    lifecycleStage: r.lifecycle_stage || 'new_lead',
+    leadSourceId: r.lead_source_id || undefined,
+    isLiveDb: true,
+  };
+};
+
 export const CustomersView: React.FC<CustomersViewProps> = ({
   customers,
   onAddCustomer,
@@ -216,71 +275,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   });
 
   const fetchLiveCustomers = () => {
-    fetch('/api/customers')
+    fetch('/api/admin/crm/customers/directory')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!data?.customers || !Array.isArray(data.customers) || data.customers.length === 0) return;
-        const mapped: ExtendedCustomerRecord[] = data.customers.map((c: any) => {
-          const petNames = c.pets || [];
-          const petDetails = c.petDetails || [];
-          return {
-            id: c.id,
-            name: c.name || `${c.firstName || ''} ${c.lastName || ''}`.trim() || c.email || 'Customer',
-            initials: (c.name || `${c.firstName || ''} ${c.lastName || ''}`.trim() || 'CU').substring(0, 2).toUpperCase(),
-            email: c.email || '',
-            phone: c.phone || '—',
-            address: c.address ? `${c.address}${c.city ? `, ${c.city}` : ''}${c.state ? `, ${c.state}` : ''} ${c.postalCode || ''}` : 'Memphis, TN',
-            pets: petNames.length > 0 ? petNames : (petDetails.length > 0 ? petDetails.map((d: any) => d.name) : ['No pets registered yet']),
-            petCount: petDetails.length || petNames.length,
-            petPhotos: petDetails.map((d: any) => d.photoUrl).filter(Boolean),
-            petDetails: petDetails,
-            avatarUrl: c.avatarUrl || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80`,
-            preferredGroomer: c.preferredGroomer || 'Sarah Mitchell',
-            lastVisit: c.lastVisit || 'No visits yet',
-            lastService: c.lastService || 'Full Groom',
-            nextAppointment: c.nextAppointment || undefined,
-            nextApptTime: c.nextApptTime || undefined,
-            totalSpent: c.totalSpent || 0,
-            lifetimeValue: c.totalSpent || 0,
-            balance: 0,
-            statusText: c.customerStatus === 'ACTIVE' ? 'Active' : (c.customerStatus || 'Active'),
-            customerType: 'VIP Member',
-            preferredContact: 'Text / Email',
-            program: 'Regular Grooming',
-            referredBy: 'Client Referral',
-            notes: c.notes || '',
-            customerSince: c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '2026',
-            loyaltyPoints: Math.floor((c.totalSpent || 0) / 2),
-            assignedStaff: 'Sarah Mitchell',
-            isLiveDb: true,
-          };
-        });
-        // Merge lifecycle_stage from crm_customers (matched by email)
-        fetch('/api/admin/crm/customers?limit=500')
-          .then((res) => (res.ok ? res.json() : null))
-          .then((crmData) => {
-            const rows = crmData?.data || crmData?.customers || [];
-            if (!Array.isArray(rows) || rows.length === 0) {
-              setLiveDbCustomers(mapped);
-              return;
-            }
-            const byEmail = new Map<string, any>();
-            for (const r of rows) {
-              if (r.email) byEmail.set(String(r.email).toLowerCase(), r);
-            }
-            const merged = mapped.map((m) => {
-              const crm = m.email ? byEmail.get(String(m.email).toLowerCase()) : null;
-              if (crm) {
-                return { ...m, lifecycleStage: crm.lifecycle_stage || 'new_lead', crmCustomerId: crm.id, leadSourceId: crm.lead_source_id || undefined };
-              }
-              return { ...m, lifecycleStage: 'new_lead' };
-            });
-            setLiveDbCustomers(merged);
-          })
-          .catch(() => setLiveDbCustomers(mapped));
+        const rows = data?.data || [];
+        if (!Array.isArray(rows)) return;
+        setLiveDbCustomers(rows.map(mapDirectoryCustomer));
       })
       .catch((err) => {
-        console.log('Using local cached customer profiles:', err);
+        console.log('Customer directory unavailable:', err);
       });
   };
 
@@ -316,57 +319,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   };
 
   React.useEffect(() => {
-    let isMounted = true;
-    fetch('/api/customers')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!isMounted || !data?.customers || !Array.isArray(data.customers) || data.customers.length === 0) return;
-        const mapped: ExtendedCustomerRecord[] = data.customers.map((c: any) => {
-          const petNames = c.pets || [];
-          const petDetails = c.petDetails || [];
-          return {
-            id: c.id,
-            name: c.name || `${c.firstName || ''} ${c.lastName || ''}`.trim() || c.email || 'Customer',
-            initials: (c.name || `${c.firstName || ''} ${c.lastName || ''}`.trim() || 'CU').substring(0, 2).toUpperCase(),
-            email: c.email || '',
-            phone: c.phone || '—',
-            address: c.address ? `${c.address}${c.city ? `, ${c.city}` : ''}${c.state ? `, ${c.state}` : ''} ${c.postalCode || ''}` : 'Memphis, TN',
-            pets: petNames.length > 0 ? petNames : (petDetails.length > 0 ? petDetails.map((d: any) => d.name) : ['No pets registered yet']),
-            petCount: petDetails.length || petNames.length,
-            petPhotos: petDetails.map((d: any) => d.photoUrl).filter(Boolean),
-            petDetails: petDetails,
-            avatarUrl: c.avatarUrl || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80`,
-            preferredGroomer: c.preferredGroomer || 'Sarah Mitchell',
-            lastVisit: c.lastVisit || 'No visits yet',
-            lastService: c.lastService || 'Full Groom',
-            nextAppointment: c.nextAppointment || undefined,
-            nextApptTime: c.nextApptTime || undefined,
-            totalSpent: c.totalSpent || 0,
-            lifetimeValue: c.totalSpent || 0,
-            balance: 0,
-            statusText: c.customerStatus === 'ACTIVE' ? 'Active' : (c.customerStatus || 'Active'),
-            customerType: 'VIP Member',
-            preferredContact: 'Text / Email',
-            program: 'Regular Grooming',
-            referredBy: 'Client Referral',
-            notes: c.notes || '',
-            customerSince: c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '2026',
-            loyaltyPoints: Math.floor((c.totalSpent || 0) / 2),
-            assignedStaff: 'Sarah Mitchell',
-            isLiveDb: true,
-          };
-        });
-        if (isMounted) {
-          setLiveDbCustomers(mapped);
-        }
-      })
-      .catch((err) => {
-        console.log('Using local cached customer profiles:', err);
-      });
-
-    return () => {
-      isMounted = false;
-    };
+    fetchLiveCustomers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Directory filter states
@@ -387,6 +341,54 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   const [staffFilter, setStaffFilter] = useState('All Staff');
   const [leadSourceFilter, setLeadSourceFilter] = useState('All Lead Sources');
   const [leadSources, setLeadSources] = useState<{ id: string; name: string }[]>([]);
+  const [lifecycleFilter, setLifecycleFilter] = useState('All Lifecycle Stages');
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [savedViews, setSavedViews] = useState<{ id: string; name: string; filters: any }[]>([]);
+
+  React.useEffect(() => {
+    fetch('/api/admin/crm/saved-views?entity=customers')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setSavedViews(d?.data || []))
+      .catch(() => {});
+  }, []);
+
+  // Save View persists to crm_saved_views via the API — success is only
+  // reported when the insert returns a row (previously a fake toast).
+  const handleSaveView = async () => {
+    const name = window.prompt('Name this view:');
+    if (!name?.trim()) return;
+    try {
+      const res = await fetch('/api/admin/crm/saved-views', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          entity_type: 'customers',
+          filters: { activeTab, locationFilter, typeFilter, staffFilter, leadSourceFilter, lifecycleFilter, search },
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d?.data?.id) {
+        showToast(d?.error || 'View could not be saved — nothing was stored.');
+        return;
+      }
+      setSavedViews((prev) => [d.data, ...prev]);
+      showToast(`View "${name.trim()}" saved.`);
+    } catch {
+      showToast('View could not be saved — nothing was stored.');
+    }
+  };
+
+  const applySavedView = (v: { filters: any }) => {
+    const f = v.filters || {};
+    if (f.activeTab) setActiveTab(f.activeTab);
+    setLocationFilter(f.locationFilter || 'All Locations');
+    setTypeFilter(f.typeFilter || 'All Customer Types');
+    setStaffFilter(f.staffFilter || 'All Staff');
+    setLeadSourceFilter(f.leadSourceFilter || 'All Lead Sources');
+    setLifecycleFilter(f.lifecycleFilter || 'All Lifecycle Stages');
+    setSearch(f.search || '');
+  };
 
   // Lead sources for filter dropdown (1.14)
   React.useEffect(() => {
@@ -401,74 +403,41 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     [leadSources]
   );
 
-  // Real-time Supabase search querying
-  React.useEffect(() => {
-    if (!search.trim()) return;
-    const timer = setTimeout(() => {
-      fetch(`/api/customers?search=${encodeURIComponent(search.trim())}`)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (!data?.customers || !Array.isArray(data.customers) || data.customers.length === 0) return;
-          const mapped: ExtendedCustomerRecord[] = data.customers.map((c: any) => {
-            const petNames = c.pets || [];
-            const petDetails = c.petDetails || [];
-            return {
-              id: c.id,
-              name: c.name || `${c.firstName || ''} ${c.lastName || ''}`.trim() || c.email || 'Customer',
-              initials: (c.name || `${c.firstName || ''} ${c.lastName || ''}`.trim() || 'CU').substring(0, 2).toUpperCase(),
-              email: c.email || '',
-              phone: c.phone || '—',
-              address: c.address ? `${c.address}${c.city ? `, ${c.city}` : ''}${c.state ? `, ${c.state}` : ''} ${c.postalCode || ''}` : 'Memphis, TN',
-              pets: petNames.length > 0 ? petNames : (petDetails.length > 0 ? petDetails.map((d: any) => d.name) : ['No pets registered yet']),
-              petCount: petDetails.length || petNames.length,
-              petPhotos: petDetails.map((d: any) => d.photoUrl).filter(Boolean),
-              petDetails: petDetails,
-              avatarUrl: c.avatarUrl || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80`,
-              preferredGroomer: c.preferredGroomer || 'Sarah Mitchell',
-              lastVisit: c.lastVisit || 'No visits yet',
-              lastService: c.lastService || 'Full Groom',
-              nextAppointment: c.nextAppointment || undefined,
-              nextApptTime: c.nextApptTime || undefined,
-              totalSpent: c.totalSpent || 0,
-              lifetimeValue: c.totalSpent || 0,
-              balance: 0,
-              statusText: c.customerStatus === 'ACTIVE' ? 'Active' : (c.customerStatus || 'Active'),
-              customerType: 'VIP Member',
-              preferredContact: 'Text / Email',
-              program: 'Regular Grooming',
-              referredBy: 'Client Referral',
-              notes: c.notes || '',
-              customerSince: c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '2026',
-              loyaltyPoints: Math.floor((c.totalSpent || 0) / 2),
-              assignedStaff: 'Sarah Mitchell',
-              isLiveDb: true,
-            };
-          });
-          setLiveDbCustomers((prev) => {
-            const existingIds = new Set(prev.map((p) => p.id));
-            const newFound = mapped.filter((m) => !existingIds.has(m.id));
-            return [...newFound, ...prev];
-          });
-        })
-        .catch(console.error);
-    }, 250);
-
-    return () => clearTimeout(timer);
-  }, [search]);
-
   // Live Supabase customers only — no demo records are merged into the directory.
   const allList: ExtendedCustomerRecord[] = liveDbCustomers;
 
-  // Dynamic calculated metrics across all customers
+  const locationOptions = React.useMemo(
+    () => Array.from(new Set(allList.map((c) => c.locationName).filter(Boolean))) as string[],
+    [allList]
+  );
+  const typeOptions = React.useMemo(
+    () => Array.from(new Set(allList.map((c) => c.customerType).filter(Boolean))) as string[],
+    [allList]
+  );
+  const staffOptions = React.useMemo(
+    () => Array.from(new Set(allList.map((c) => c.assignedStaff).filter(Boolean))) as string[],
+    [allList]
+  );
+
+
+  // Overview metrics (B.1.2.1) — every count is computed from the real
+  // directory rows above and reconciles to crm_customers SQL:
+  //   total    = all rows            active  = is_active
+  //   new      = created_at in 30d   upcoming = has a future appointment
+  //   outstanding = SUM(outstanding_balance)   atRisk = lifecycle 'at_risk'
+  //   returning (tab) = >= 2 appointments on record
   const metrics = React.useMemo(() => {
+    const cutoff30d = Date.now() - 30 * 24 * 3600 * 1000;
     const total = allList.length;
-    const active = allList.filter((c) => c.statusText === 'Active' || c.isLiveDb).length;
-    const newCount = allList.filter((c) => c.id.startsWith('cust-new-') || c.customerSince?.includes('2026') || c.customerSince?.includes('2025')).length;
-    const returning = allList.filter((c) => (c.lifetimeValue || 0) >= 400 || c.id.startsWith('cust-ret-')).length;
-    const inactive = allList.filter((c) => c.statusText === 'Inactive' || c.id.startsWith('cust-inact-')).length;
-    const followup = allList.filter((c) => !!c.followupReason || c.id.startsWith('cust-fol-')).length;
-    const upcoming = allList.filter((c) => (c.nextAppointment && c.nextAppointment !== '—') || c.id.startsWith('cust-up-')).length;
-    return { total, active, newCount, returning, inactive, followup, upcoming };
+    const active = allList.filter((c) => c.isActive !== false).length;
+    const newCount = allList.filter((c) => (c.createdAtTs || 0) >= cutoff30d).length;
+    const returning = allList.filter((c) => (c.appointmentCount || 0) >= 2).length;
+    const inactive = allList.filter((c) => c.isActive === false).length;
+    const followup = allList.filter((c) => c.lifecycleStage === 'at_risk' || c.followupDue).length;
+    const atRisk = allList.filter((c) => c.lifecycleStage === 'at_risk').length;
+    const upcoming = allList.filter((c) => !!c.nextAppointment).length;
+    const outstandingTotal = allList.reduce((sum, c) => sum + (c.balance || 0), 0);
+    return { total, active, newCount, returning, inactive, followup, atRisk, upcoming, outstandingTotal };
   }, [allList]);
 
   // Handle saving new customer to Supabase and updating state
@@ -498,7 +467,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
       const custId = data?.customer?.id || `cust-db-${Date.now()}`;
 
       // If pet name was entered, persist to /api/dogs
-      let dogPhoto = 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&w=400&q=80';
+      let dogPhoto = '';
       if (newCustForm.petName.trim()) {
         const dogRes = await fetch('/api/dogs', {
           method: 'POST',
@@ -535,19 +504,16 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
           photoUrl: dogPhoto,
           specialHandling: newCustForm.petNotes,
         }] : [],
-        avatarUrl: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80`,
-        preferredGroomer: 'Sarah Mitchell',
-        lastVisit: 'First Visit Pending',
-        lastService: 'Full Groom',
+        lastVisit: 'No visits yet',
         totalSpent: 0,
         lifetimeValue: 0,
         balance: 0,
         statusText: 'Active',
-        customerType: 'New Client',
-        preferredContact: 'Text / Email',
-        customerSince: 'Today',
+        isActive: true,
+        createdAtTs: Date.now(),
+        appointmentCount: 0,
+        customerSince: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
         isLiveDb: true,
-        assignedStaff: 'Sarah Mitchell',
       };
 
       setLiveDbCustomers((prev) => [createdRecord, ...prev]);
@@ -577,49 +543,33 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     }
   };
 
+  // List views (B.1.2.2) + filters (B.1.2.3). Definitions are the same
+  // ones the metrics use, applied to real fields — the old logic keyed
+  // tabs off id prefixes ('cust-new-' etc.) that real UUIDs never have,
+  // and returned from the tab check before the location/type/staff/
+  // lead-source filters could ever run (they were dead controls).
   const filtered = allList.filter((c) => {
-    // 1. Search query filter
     if (search.trim()) {
       const q = search.toLowerCase();
-      const matchName = c.name?.toLowerCase().includes(q);
-      const matchEmail = c.email?.toLowerCase().includes(q);
-      const matchPhone = c.phone?.includes(q);
-      const matchAddress = c.address?.toLowerCase().includes(q);
-      const matchPet = c.pets?.some((p) => p.toLowerCase().includes(q));
-      if (!matchName && !matchEmail && !matchPhone && !matchAddress && !matchPet) return false;
+      const match = c.name?.toLowerCase().includes(q) || c.email?.toLowerCase().includes(q)
+        || c.phone?.includes(q) || c.address?.toLowerCase().includes(q)
+        || c.pets?.some((pt) => pt.toLowerCase().includes(q));
+      if (!match) return false;
     }
-
-    // 2. Tab filters
-    if (activeTab === 'all') {
-      return true;
-    }
-    if (activeTab === 'active') {
-      return (c.statusText === 'Active' || c.isLiveDb) && !c.id.startsWith('cust-fol-') && !c.id.startsWith('cust-up-');
-    }
-    if (activeTab === 'new') {
-      return c.id.startsWith('cust-new-') || c.lastVisit?.includes('First Visit') || c.customerSince?.includes('2026') || c.customerSince?.includes('2025');
-    }
-    if (activeTab === 'returning') {
-      return c.id.startsWith('cust-ret-') || (c.lifetimeValue || 0) >= 400;
-    }
-    if (activeTab === 'inactive') {
-      return c.statusText === 'Inactive' || c.id.startsWith('cust-inact-');
-    }
-    if (activeTab === 'followup') {
-      return c.id.startsWith('cust-fol-') || !!c.followupReason;
-    }
-    if (activeTab === 'upcoming') {
-      return c.id.startsWith('cust-up-') || (c.nextAppointment && c.nextAppointment !== '—');
-    }
-    if (activeTab === 'outstanding') {
-      return (c.balance || 0) > 0;
-    }
-
-    // 3. Lead source filter (1.14)
-    if (leadSourceFilter !== 'All Lead Sources') {
-      if (c.leadSourceId !== leadSourceFilter) return false;
-    }
-
+    const cutoff30d = Date.now() - 30 * 24 * 3600 * 1000;
+    if (activeTab === 'active' && c.isActive === false) return false;
+    if (activeTab === 'new' && (c.createdAtTs || 0) < cutoff30d) return false;
+    if (activeTab === 'returning' && (c.appointmentCount || 0) < 2) return false;
+    if (activeTab === 'inactive' && c.isActive !== false) return false;
+    if (activeTab === 'followup' && !(c.lifecycleStage === 'at_risk' || c.followupDue)) return false;
+    if (activeTab === 'upcoming' && !c.nextAppointment) return false;
+    if (activeTab === 'outstanding' && (c.balance || 0) <= 0) return false;
+    // Secondary filters — all real fields from the directory row.
+    if (locationFilter !== 'All Locations' && c.locationName !== locationFilter) return false;
+    if (typeFilter !== 'All Customer Types' && c.customerType !== typeFilter) return false;
+    if (staffFilter !== 'All Staff' && c.assignedStaff !== staffFilter) return false;
+    if (leadSourceFilter !== 'All Lead Sources' && c.leadSourceId !== leadSourceFilter) return false;
+    if (lifecycleFilter !== 'All Lifecycle Stages' && (c.lifecycleStage || 'new_lead') !== lifecycleFilter) return false;
     return true;
   });
 
@@ -911,7 +861,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
           statusItems={[
             { label: "Total:", value: `${metrics.total.toLocaleString()}` },
             { label: "Active:", value: `${metrics.active.toLocaleString()}`, tone: "success" },
-            { label: "At Risk:", value: `${metrics.followup.toLocaleString()}`, tone: "warning" },
+            { label: "At Risk:", value: `${metrics.atRisk.toLocaleString()}`, tone: "warning" },
           ]}
           title="Customers"
           badge={`${metrics.total.toLocaleString()} Total`}
@@ -1016,7 +966,6 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             >
               <div className="flex items-center justify-between text-muted-foreground mb-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wider">New Customers</span>
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-quick/10 text-quick text-[10px] font-semibold border border-quick/20">+42</span>
               </div>
               <div className="text-2xl font-display font-semibold tracking-tight tabular-nums text-foreground mt-2">{metrics.newCount.toLocaleString()}</div>
             </button>
@@ -1052,7 +1001,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <div className="flex items-center justify-between text-muted-foreground mb-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wider">Outstanding Bal.</span>
               </div>
-              <div className="text-2xl font-display font-semibold tracking-tight tabular-nums text-warning mt-2">$2,450.25</div>
+              <div className="text-2xl font-display font-semibold tracking-tight tabular-nums text-warning mt-2">${metrics.outstandingTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
             </button>
 
             {/* At Risk */}
@@ -1069,7 +1018,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               <div className="flex items-center justify-between text-muted-foreground mb-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wider">At Risk</span>
               </div>
-              <div className="text-2xl font-display font-semibold tracking-tight tabular-nums text-destructive mt-2">{metrics.followup.toLocaleString()}</div>
+              <div className="text-2xl font-display font-semibold tracking-tight tabular-nums text-destructive mt-2">{metrics.atRisk.toLocaleString()}</div>
             </button>
           </div>
 
@@ -1081,10 +1030,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 {([
                   { id: 'all', label: 'All Customers' },
                   { id: 'active', label: 'Active' },
-                  { id: 'new', label: 'New', count: 42 },
+                  { id: 'new', label: 'New', count: metrics.newCount },
                   { id: 'returning', label: 'Returning' },
                   { id: 'inactive', label: 'Inactive' },
-                  { id: 'followup', label: 'Needs Follow-up', count: 37 },
+                  { id: 'followup', label: 'Needs Follow-up', count: metrics.followup },
                   { id: 'upcoming', label: 'Upcoming' },
                 ] as Array<{ id: typeof activeTab; label: string; count?: number }>).map((tab) => {
                   const isActive = activeTab === tab.id;
@@ -1111,12 +1060,23 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               </div>
 
               <button
-                onClick={() => showToast('View configuration saved to preferences.')}
+                onClick={handleSaveView}
                 className="h-8 px-3 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 my-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Bookmark className="size-3.5" />
                 <span>Save View</span>
               </button>
+              {savedViews.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => applySavedView(v)}
+                  className="h-8 px-2.5 rounded-md bg-muted text-muted-foreground text-[11px] font-medium flex items-center my-1.5 hover:bg-accent cursor-pointer"
+                  title="Apply saved view"
+                >
+                  {v.name}
+                </button>
+              ))}
             </div>
 
             {/* Secondary Filters Row */}
@@ -1129,7 +1089,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   onChange={(v) => setLocationFilter(v)}
                 >
                   <option>All Locations</option>
-                  <option>All About Pawz – Main Location</option>
+                  {locationOptions.map((l) => (<option key={l} value={l}>{l}</option>))}
                 </FilterSelect>
 
                 {/* Customer Types Filter */}
@@ -1139,9 +1099,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   onChange={(v) => setTypeFilter(v)}
                 >
                   <option>All Customer Types</option>
-                  <option>Regular</option>
-                  <option>VIP</option>
-                  <option>New Customer</option>
+                  {typeOptions.map((t) => (<option key={t} value={t}>{t}</option>))}
                 </FilterSelect>
 
                 {/* Staff Filter */}
@@ -1151,9 +1109,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   onChange={(v) => setStaffFilter(v)}
                 >
                   <option>All Staff</option>
-                  <option>Sarah M.</option>
-                  <option>Jessica</option>
-                  <option>Michael</option>
+                  {staffOptions.map((st) => (<option key={st} value={st}>{st}</option>))}
                 </FilterSelect>
 
                 {/* Lead Source Filter (1.14) */}
@@ -1170,26 +1126,32 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
 
                 {/* More Filters */}
                 <button
-                  onClick={() => showToast('Filters refreshed.')}
+                  onClick={() => setShowMoreFilters((v) => !v)}
                   className="h-8 inline-flex items-center rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground text-[12px] font-medium px-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <SlidersHorizontal className="size-3.5 mr-1.5" />
                   <span>More Filters</span>
                 </button>
+
+                {showMoreFilters && (
+                  <FilterSelect
+                    aria-label="Filter by lifecycle stage"
+                    value={lifecycleFilter}
+                    onChange={(v) => setLifecycleFilter(v)}
+                  >
+                    <option>All Lifecycle Stages</option>
+                    {LIFECYCLE_STAGES.map((st) => (
+                      <option key={st.value} value={st.value}>{st.label}</option>
+                    ))}
+                  </FilterSelect>
+                )}
               </div>
             </div>
 
             {/* Table Header Subtitle */}
             <div className="px-4 py-2.5 bg-muted/40 flex items-center justify-between text-[12px] font-medium text-muted-foreground border-b border-border">
               <span>
-                {activeTab === 'active' && '1,102 Active Customers'}
-                {activeTab === 'new' && '42 New Customers This Month'}
-                {activeTab === 'returning' && '318 Returning Customers'}
-                {activeTab === 'inactive' && '163 Inactive Customers'}
-                {activeTab === 'followup' && '37 Customers Need Follow-up'}
-                {activeTab === 'upcoming' && '66 Upcoming Appointments'}
-                {activeTab === 'all' && `${filtered.length} Customers Available`}
-              </span>
+                {`${filtered.length} Customers`}</span>
               <span className="text-[11px] text-muted-foreground/80">
                 {activeTab === 'upcoming' ? 'Sorted by date ascending' : 'Sorted by recent activity'}
               </span>
@@ -1392,27 +1354,27 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                           <>
                             <td className="py-3 px-4">
                               <div className="font-semibold text-foreground">{cust.nextAppointment}</div>
-                              <div className="text-[10px] text-muted-foreground tabular-nums">{cust.nextApptTime || '9:00 AM'}</div>
+                              <div className="text-[10px] text-muted-foreground tabular-nums">{cust.nextApptTime || ''}</div>
                             </td>
                             <td className="py-3 px-4">
-                              <span className="font-medium text-foreground">{cust.lastService || 'Full Groom'}</span>
+                              <span className="font-medium text-foreground">{cust.lastService || '—'}</span>
                             </td>
                             <td className="py-3 px-4">
-                              <span className="text-foreground font-medium">{cust.assignedStaff || cust.preferredGroomer || 'Sarah'}</span>
+                              <span className="text-foreground font-medium">{cust.assignedStaff || cust.preferredGroomer || '—'}</span>
                             </td>
                           </>
                         ) : activeTab === 'followup' ? (
                           <>
                             <td className="py-3 px-4">
                               <div className="font-semibold text-foreground">{cust.lastVisit}</div>
-                              <div className="text-[10px] text-muted-foreground">{cust.lastService || 'Full Groom'}</div>
+                              <div className="text-[10px] text-muted-foreground">{cust.lastService || ''}</div>
                             </td>
                             <td className="py-3 px-4 text-muted-foreground/70">
                               {cust.nextAppointment && cust.nextAppointment !== '—' ? cust.nextAppointment : '—'}
                             </td>
                             <td className="py-3 px-4">
                               <div className="flex items-center gap-2">
-                                <span className="text-foreground text-[11px] font-medium">{cust.followupReason || 'No recent appt'}</span>
+                                <span className="text-foreground text-[11px] font-medium">{cust.followupReason || (cust.lifecycleStage === 'at_risk' ? 'At risk' : cust.followupDue ? 'Follow-up due' : '—')}</span>
                                 <span className={`inline-flex items-center px-1.5 py-0.5 border border-border text-[9px] font-semibold uppercase tracking-wider ${
                                   cust.followupUrgency === 'rose'
                                     ? 'bg-destructive/5 text-destructive'
@@ -1431,7 +1393,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                               ) : (
                                 <>
                                   <div className="font-semibold text-foreground">{cust.lastVisit}</div>
-                                  <div className="text-[10px] text-muted-foreground">{cust.lastService || 'Full Groom'}</div>
+                                  <div className="text-[10px] text-muted-foreground">{cust.lastService || ''}</div>
                                   {cust.inactiveDuration && (
                                     <div className="text-[10px] text-destructive font-semibold">{cust.inactiveDuration}</div>
                                   )}
@@ -1443,7 +1405,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                               {cust.nextAppointment && cust.nextAppointment !== '—' ? (
                                 <>
                                   <div className="font-semibold text-foreground">{cust.nextAppointment}</div>
-                                  <div className="text-[10px] text-muted-foreground tabular-nums">{cust.nextApptTime || '10:30 AM'}</div>
+                                  <div className="text-[10px] text-muted-foreground tabular-nums">{cust.nextApptTime || ''}</div>
                                 </>
                               ) : (
                                 <div>
@@ -1503,25 +1465,9 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             {/* Pagination / Table footer */}
             <div className="p-3 border-t border-border bg-background flex flex-col sm:flex-row items-center justify-between gap-3 text-[13px]">
               <div className="text-muted-foreground tabular-nums text-[11px]">
-                Showing 1 to {Math.min(filtered.length, 10)} of {filtered.length} entries
+                Showing all {filtered.length} entries
               </div>
-              <div className="flex items-center gap-1">
-                <button className="px-2.5 py-1 border border-border text-foreground hover:bg-black hover:text-white uppercase font-semibold text-[11px] transition-colors cursor-pointer">
-                  Prev
-                </button>
-                <button className="w-7 h-7 border border-border bg-primary text-primary-foreground font-semibold text-[13px] flex items-center justify-center cursor-pointer">
-                  1
-                </button>
-                <button className="w-7 h-7 border border-border text-foreground hover:bg-accent/50 font-semibold text-[13px] flex items-center justify-center cursor-pointer">
-                  2
-                </button>
-                <button className="w-7 h-7 border border-border text-foreground hover:bg-accent/50 font-semibold text-[13px] flex items-center justify-center cursor-pointer">
-                  3
-                </button>
-                <button className="px-2.5 py-1 border border-border text-foreground hover:bg-black hover:text-white uppercase font-semibold text-[11px] transition-colors cursor-pointer">
-                  Next
-                </button>
-              </div>
+              <div className="text-[11px] text-muted-foreground">All results loaded — no further pages</div>
             </div>
           </div>
         </div>
