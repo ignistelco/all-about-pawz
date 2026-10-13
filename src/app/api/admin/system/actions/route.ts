@@ -244,6 +244,38 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, blackoutId, name, blackoutDate, blockedDays });
       }
 
+      case "delete_blackout": {
+        // org_delete_blackout → delete_blackout
+        // Removes a holiday blackout AND the blocked_times rows
+        // org_add_blackout mirrored from it (matched on tenant + date +
+        // reason), or the dates would stay blocked after the blackout
+        // itself is gone.
+        const blackoutId = String(payload.blackout_id || "");
+        if (!blackoutId) return NextResponse.json({ ok: false, error: "blackout_id required" }, { status: 400 });
+        const tenant = resolveTenantId(req);
+        const rows = await pgQuery<{ name: string; blackout_date: string; end_date: string }>(
+          `SELECT name, blackout_date::text AS blackout_date, end_date::text AS end_date
+             FROM public.crm_holiday_blackouts WHERE id = $1::uuid AND tenant_id = $2`,
+          [blackoutId, tenant],
+        );
+        if (!rows[0]) return NextResponse.json({ ok: false, error: "Blackout not found" }, { status: 404 });
+        const { name, blackout_date: blackoutDate, end_date: endDate } = rows[0];
+        const deleted = await pgExec(
+          `DELETE FROM public.crm_holiday_blackouts WHERE id = $1::uuid AND tenant_id = $2`,
+          [blackoutId, tenant],
+        );
+        let unblockedDays = 0;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(blackoutDate)) {
+          unblockedDays = await pgExec(
+            `DELETE FROM public.blocked_times
+              WHERE tenant_id = $1 AND reason = $2 AND date >= $3 AND date <= $4`,
+            [tenant, name, blackoutDate, endDate || blackoutDate],
+          );
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_holiday_blackouts", recordId: blackoutId, afterData: { name, blackoutDate, endDate, deleted, unblockedDays }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, blackoutId, deleted, unblockedDays });
+      }
+
       // ───────────────────────────────────────────────────────────────────
       // USER / STAFF handlers
       // ───────────────────────────────────────────────────────────────────

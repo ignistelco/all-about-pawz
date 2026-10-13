@@ -9,6 +9,8 @@ export interface SystemSettings {
   org_tax_ein: string;
   org_timezone: string;
   org_logo_url: string;
+  org_sms_header: string;
+  org_receipt_footer: string;
   org_primary_color: string;
   org_secondary_color: string;
   org_corners: "SQUARE" | "ROUNDED" | "PILL";
@@ -21,7 +23,9 @@ export interface SystemSettings {
   booking_default_duration_minutes: number;
   booking_overbooking_threshold_percent: number;
   booking_cancellation_cutoff_hours: number;
+  booking_cancellation_fee: number;
   booking_no_show_fee: number;
+  booking_no_show_grace_period: number;
   booking_required_vaccines: string; // comma-separated or json string
   booking_require_deposit: boolean;
   booking_deposit_percent: number;
@@ -75,6 +79,8 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   org_tax_ein: "XX-XXXX789",
   org_timezone: "America/Chicago",
   org_logo_url: "",
+  org_sms_header: "",
+  org_receipt_footer: "",
   org_primary_color: "#000000",
   org_secondary_color: "#FFFFFF",
   org_corners: "SQUARE",
@@ -86,7 +92,9 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   booking_default_duration_minutes: 120,
   booking_overbooking_threshold_percent: 10,
   booking_cancellation_cutoff_hours: 24,
+  booking_cancellation_fee: 0,
   booking_no_show_fee: 25.0,
+  booking_no_show_grace_period: 15,
   booking_required_vaccines: "Rabies, DHPP, Bordetella",
   booking_require_deposit: false,
   booking_deposit_percent: 25.0,

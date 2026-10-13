@@ -211,16 +211,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     fetchSettings();
   }, []);
 
-  const saveSettingsToDb = async (updates: Partial<SystemSettings>) => {
+  // Returns true only when the API confirmed the write — screens gate
+  // their "Saved" indicators on this so a failed POST never paints as a
+  // successful save. (The local state merge stays optimistic for typing
+  // responsiveness; the return value is the persistence truth.)
+  const saveSettingsToDb = async (updates: Partial<SystemSettings>): Promise<boolean> => {
     setSystemSettings((prev) => ({ ...prev, ...updates }));
     try {
-      await fetch("/api/admin/settings", {
+      const res = await fetch("/api/admin/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updates),
       });
+      if (!res.ok) {
+        console.error("Failed to save settings to database:", res.status);
+        return false;
+      }
+      return true;
     } catch (err) {
       console.error("Failed to save settings to database:", err);
+      return false;
     }
   };
 

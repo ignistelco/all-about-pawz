@@ -10,7 +10,7 @@ interface ScreenProps {
   selectedLocation?: string;
   onSelectLocation?: (loc: string) => void;
   systemSettings?: SystemSettings;
-  saveSettingsToDb?: (updates: Partial<SystemSettings>) => void;
+  saveSettingsToDb?: (updates: Partial<SystemSettings>) => Promise<boolean>;
 }
 
 export const BookingOperationsRulesScreen: React.FC<ScreenProps> = ({
@@ -36,13 +36,26 @@ export const BookingOperationsRulesScreen: React.FC<ScreenProps> = ({
 
 // eslint-disable-next-line react-hooks/set-state-in-effect
   const update = (key: string, value: any) => setForm(prev => ({ ...prev, [key]: value }));
-  const handleSave = () => { saveSettingsToDb?.(form); setSaved(true); setTimeout(() => setSaved(false), 3000); };
+  const [saveError, setSaveError] = useState(false);
+  // "Saved!" shows only when the settings API confirmed the write.
+  const handleSave = async () => {
+    setSaveError(false);
+    const ok = saveSettingsToDb ? await saveSettingsToDb(form as Partial<SystemSettings>) : true;
+    if (ok) {
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } else {
+      setSaveError(true);
+    }
+  };
 
   if (loading) return <div className="p-8 text-center text-muted-foreground text-[13px]">Loading booking rules from database...</div>;
 
   const numberFields = [
     { key: 'booking_cancellation_cutoff_hours', label: 'Cancellation Cutoff (hours)', icon: Clock, placeholder: '24', desc: 'Minimum hours before appointment to cancel without penalty' },
+    { key: 'booking_cancellation_fee', label: 'Cancellation Fee ($)', icon: DollarSign, placeholder: '0.00', desc: 'Fee charged when a booking is cancelled inside the cutoff window', prefix: '$' },
     { key: 'booking_no_show_fee', label: 'No-Show Penalty ($)', icon: DollarSign, placeholder: '25.00', desc: 'Flat fee charged for no-shows', prefix: '$' },
+    { key: 'booking_no_show_grace_period', label: 'No-Show Grace Period (min)', icon: Clock, placeholder: '15', desc: 'Minutes after the appointment start before it counts as a no-show' },
     { key: 'booking_max_horizon_days', label: 'Max Booking Future Horizon (days)', icon: CalendarClock, placeholder: '90', desc: 'How far in advance customers can book' },
     { key: 'booking_turnaround_buffer_minutes', label: 'Station Turnaround Buffer (min)', icon: Clock, placeholder: '15', desc: 'Buffer between appointments at same station' },
     { key: 'booking_default_duration_minutes', label: 'Default Duration (min)', icon: Calendar, placeholder: '120', desc: 'Default appointment length for standard grooming' },
@@ -73,6 +86,12 @@ export const BookingOperationsRulesScreen: React.FC<ScreenProps> = ({
           {saved ? (<><CheckCircle2 className="size-4" /> Saved!</>) : (<><Save className="size-4" /> Save Changes</>)}
         </button>
       </div>
+
+      {saveError && (
+        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+          <AlertTriangle className="size-4 shrink-0" /> Save was not confirmed by the server — your changes are not persisted yet.
+        </div>
+      )}
 
       {/* Numeric booking rules */}
       <div className="bg-card border border-border rounded-xl shadow-card p-6">
