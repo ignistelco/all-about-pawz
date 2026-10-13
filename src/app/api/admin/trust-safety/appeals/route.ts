@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
+import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,8 @@ export async function GET(req: NextRequest) {
         conds.push(`a.status = $${params.length}`);
       }
       const { rows } = await c.query(
-        `SELECT a.id, a.tenant_id, a.seller_id, a.violation_id, a.status, a.appeal_text, a.created_at,
+        `SELECT a.id, a.tenant_id, a.seller_id, a.violation_id, a.status, a.appeal_text,
+                a.decision, a.decided_by, a.decided_at, a.created_at, a.updated_at,
                 s.display_name AS seller_name,
                 v.violation_type AS violation_type
            FROM public.seller_appeals a
@@ -51,12 +53,24 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "id and valid status (approved|denied|pending) required" }, { status: 400 });
   }
   const tenant = resolveTenantId(req);
+  const actorId = await getActorIdFromRequest(req).catch(() => null);
 
   try {
     const out = await withPg(async (c) => {
+      // Stamp the decision columns the table carries (decision / decided_by /
+      // decided_at) — previously a decision left no record of who decided or
+      // when. Reopening (status back to pending) clears the stamp.
       const { rows } = await c.query(
-        `UPDATE public.seller_appeals SET status = $1 WHERE id = $2::uuid AND tenant_id = $3 RETURNING id, status, violation_id`,
-        [status, id, tenant]
+        status === "pending"
+          ? `UPDATE public.seller_appeals
+                SET status = $1, decision = NULL, decided_by = NULL, decided_at = NULL, updated_at = now()
+              WHERE id = $2::uuid AND tenant_id = $3
+              RETURNING id, status, violation_id, decision, decided_at`
+          : `UPDATE public.seller_appeals
+                SET status = $1, decision = $1, decided_by = $4::uuid, decided_at = now(), updated_at = now()
+              WHERE id = $2::uuid AND tenant_id = $3
+              RETURNING id, status, violation_id, decision, decided_at`,
+        status === "pending" ? [status, id, tenant] : [status, id, tenant, actorId]
       );
       // If approved, also resolve the underlying violation
       if (rows[0] && status === "approved" && rows[0].violation_id) {
