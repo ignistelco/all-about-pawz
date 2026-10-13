@@ -676,7 +676,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                 <label className="block text-[11px] text-muted-foreground mb-1 uppercase">PAYMENT INTAKE CHANNEL //*</label>
                 <div className="grid grid-cols-3 gap-2 text-[11px] font-semibold">
                   <button className="border border-border bg-primary text-primary-foreground p-2 text-center cursor-pointer" type="button">CARD ON FILE</button>
-                  <button className="border border-border bg-card text-foreground p-2 text-center hover:bg-muted/40 cursor-pointer" type="button">TERMINAL</button>
+                  <button className="border border-border bg-card text-foreground p-2 text-center hover:bg-muted/40 cursor-pointer" type="button">AT COUNTER</button>
                   <button className="border border-border bg-card text-foreground p-2 text-center hover:bg-muted/40 cursor-pointer" type="button">MANUAL LINK</button>
                 </div>
               </div>

@@ -18,7 +18,7 @@ interface CustomerQuickActionsProps {
 // Manual tenders this form can record — the same set the header terminal
 // modal offers. No processor is wired to saved cards, so a card on file is
 // only ever displayed here, never offered as a way to pay.
-const MANUAL_TENDERS = ['Cash', 'Check', 'Card (run outside terminal)', 'Store Credit', 'Gift Card'] as const;
+const MANUAL_TENDERS = ['Cash', 'Check', 'Card (recorded manually)', 'Store Credit', 'Gift Card'] as const;
 type ManualTender = (typeof MANUAL_TENDERS)[number];
 
 export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = ({
@@ -299,9 +299,9 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
                       />
                       <div>
                         <div className="text-[13px] font-semibold text-foreground">{tender}</div>
-                        {tender === 'Card (run outside terminal)' && (
+                        {tender === 'Card (recorded manually)' && (
                           <div className="text-[11px] text-muted-foreground/70">
-                            Card payment taken outside the terminal — recorded as a manual tender
+                            Card payment completed another way — recorded here as a manual tender
                           </div>
                         )}
                       </div>

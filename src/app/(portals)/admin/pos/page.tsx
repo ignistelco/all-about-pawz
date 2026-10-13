@@ -1046,12 +1046,12 @@ function PaymentDrawer({
           {/* Payment method selector */}
           <div className="space-y-2">
             <p className="text-[11px] text-warning bg-warning/10 border border-warning/20 rounded px-2 py-1">
-              Card payments temporarily disabled — use cash, check, or gift card until Stripe Terminal is connected.
+              Card payments can&apos;t be charged at this register — use cash, check, or gift card.
             </p>
             {/* Audit 3.8: honest reader status */}
             <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
               <span className="size-1.5 rounded-full bg-destructive inline-block" />
-              Card reader: not connected
+              Card charging at the register: not enabled
             </p>
             {Object.entries(grouped).map(([type, methods]) => (
               <div key={type}>

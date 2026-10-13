@@ -299,7 +299,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
   const TAB_LABELS: Record<PayTab, string> = {
     all: 'All Payments', completed: 'Completed', pending: 'Pending / Processing',
     deposits: 'Pending / Deposits', cash: 'Cash', cashcheck: 'Cash & Check',
-    card: 'Card', online: 'Online / Terminal', failed: 'Failed', refunded: 'Refunded',
+    card: 'Card', online: 'Online', failed: 'Failed', refunded: 'Refunded',
   };
 
   return (
@@ -517,9 +517,9 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
         <div className="animate-fade-in p-6 space-y-6">
           <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center">
             <AlertTriangle className="mx-auto h-8 w-8 text-muted-foreground/50" />
-            <h3 className="mt-3 font-semibold">No card terminals connected</h3>
+            <h3 className="mt-3 font-semibold">Card charging isn&apos;t enabled at the register</h3>
             <p className="mt-1 text-sm text-muted-foreground max-w-md mx-auto">
-              Card tender is disabled until a Stripe Terminal reader is paired. Cash, check, and gift card
+              The register records payments — it doesn&apos;t charge cards. Cash, check, and gift card
               payments below are live records from the register.
             </p>
           </div>

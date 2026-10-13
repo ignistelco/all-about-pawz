@@ -643,7 +643,7 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
                 {activeModal === 'customer' && 'Register Customer Profile'}
                 {activeModal === 'pet' && 'Add New Pet Record'}
                 {activeModal === 'intake' && 'Client Intake & Health Waiver'}
-                {activeModal === 'payment' && 'Process Terminal Payment'}
+                {activeModal === 'payment' && 'Process Payment'}
                 {activeModal === 'invoice' && 'Generate Client Invoice'}
                 {activeModal === 'search' && 'Command Palette'}
               </h2>
@@ -1077,11 +1077,11 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
             ) : (
               <form onSubmit={handleProcessPayment} className="space-y-3.5">
                 <div className="p-3 bg-warning/10 border border-warning/30 space-y-1">
-                  <p className="font-semibold text-foreground uppercase text-[11px]">Card terminal isn&apos;t connected</p>
+                  <p className="font-semibold text-foreground uppercase text-[11px]">Cards aren&apos;t charged here</p>
                   <p className="text-[11px] text-muted-foreground">
-                    Stripe Terminal hasn&apos;t been set up for this register, so a card can&apos;t be charged here.
-                    Use this form to record a payment taken another way — cash, check, or a card run outside the
-                    terminal. It lands in the payments ledger as a manual tender.
+                    This register records payments — it doesn&apos;t charge cards. Use this form to record a
+                    payment taken at the counter: cash, check, or a card payment completed another way.
+                    It lands in the payments ledger as a manual tender.
                   </p>
                 </div>
                 <div>
@@ -1110,7 +1110,7 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
                     >
                       <option>Cash</option>
                       <option>Check</option>
-                      <option>Card (run outside terminal)</option>
+                      <option>Card (recorded manually)</option>
                       <option>Store Credit</option>
                       <option>Gift Card</option>
                     </select>

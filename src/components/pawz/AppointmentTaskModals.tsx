@@ -992,7 +992,7 @@ const TakePaymentModalContent: React.FC<{
               }`}
             >
               <CreditCard className="w-4 h-4" />
-              <span>Card / Terminal</span>
+              <span>Card</span>
             </button>
             <button
               type="button"

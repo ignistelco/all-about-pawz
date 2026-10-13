@@ -561,7 +561,7 @@ export const QuickActionsModal: React.FC<QuickActionsModalProps> = ({
                 </div>
                 <div>
                   <span className="text-[13px] font-semibold text-foreground block leading-snug truncate">Take Payment</span>
-                  <span className="text-[9.5px] text-muted-foreground/70 block leading-tight mt-0.5 truncate">Terminal or card on file</span>
+                  <span className="text-[9.5px] text-muted-foreground/70 block leading-tight mt-0.5 truncate">Record cash, check, or card</span>
                 </div>
               </button>
 

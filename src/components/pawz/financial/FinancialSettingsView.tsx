@@ -160,7 +160,7 @@ export const FinancialSettingsView: React.FC<FinancialSettingsViewProps> = ({ on
                 <div className="max-w-xl">
                   <div className="font-semibold text-foreground text-sm">Require Escrow Security Hold on Booking</div>
                   <div className="text-[12px] text-muted-foreground/70 mt-1">
-                    Enforces automatic credit/debit deposit hold when booking through salon client portal or POS terminal.
+                    Enforces automatic credit/debit deposit hold when booking through salon client portal or the POS register.
                   </div>
                 </div>
                 <label className="flex items-center gap-2 cursor-pointer select-none">
