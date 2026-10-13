@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
+import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 
 export const runtime = "nodejs";
@@ -30,6 +31,12 @@ export const dynamic = "force-dynamic";
 // acct_ar_receipts.created_at and commerce_orders.total do not exist, so
 // revenue read $0.00 forever).
 export async function GET(req: NextRequest) {
+  // Module gate — this route previously had none while its sibling
+  // dashboard routes gate (widgets: analytics/read, reports/*:
+  // reports/*). B.9's contract is analytics:read.
+  const gate = await requireModuleApi("analytics", "read");
+  if (gate) return gate;
+
   return withPg(async (client) => {
     const tenant = resolveTenantId(req);
     const safeCount = (rows: any[]) => (rows[0]?.count ? Number(rows[0].count) : 0);

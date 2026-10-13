@@ -155,6 +155,48 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    // Upcoming pet birthdays (B.9.4) — pets whose NEXT anniversary falls
+    // within 30 days. Interval arithmetic clamps Feb 29 → Feb 28 in
+    // non-leap years; a past anniversary rolls to next year. (The only
+    // previous computation lived in the orphaned legacy dashboard route
+    // and used a (month, day) tuple BETWEEN that matches nothing across
+    // the Dec → Jan boundary.)
+    const { rows: bdayRows } = await client.query(
+      `WITH p AS (
+         SELECT name, date_of_birth,
+                (date_of_birth + ((EXTRACT(YEAR FROM CURRENT_DATE) - EXTRACT(YEAR FROM date_of_birth))::int) * INTERVAL '1 year')::date AS this_year
+           FROM public.crm_pets
+          WHERE tenant_id = $1 AND date_of_birth IS NOT NULL
+       ), n AS (
+         SELECT name, date_of_birth, CASE WHEN this_year >= CURRENT_DATE THEN this_year ELSE (this_year + INTERVAL '1 year')::date END AS next_bday
+           FROM p
+       )
+       SELECT name, date_of_birth::text AS date_of_birth, next_bday::text AS next_birthday,
+              (next_bday - CURRENT_DATE)::int AS days_away
+         FROM n
+        WHERE next_bday <= CURRENT_DATE + 30
+        ORDER BY next_bday`,
+      [tenant]
+    );
+    const upcomingBirthdays = bdayRows.map((r: any) => ({
+      petName: r.name,
+      dateOfBirth: r.date_of_birth,
+      nextBirthday: r.next_birthday,
+      daysAway: Number(r.days_away),
+    }));
+    if (upcomingBirthdays.length > 0) {
+      const first = upcomingBirthdays[0];
+      alerts.push({
+        id: "upcoming-birthdays",
+        type: "birthdays",
+        severity: "info",
+        message: `${upcomingBirthdays.length} pet birthday${upcomingBirthdays.length === 1 ? "" : "s"} in the next 30 days`,
+        detail: `${first.petName} — ${new Date(`${first.nextBirthday}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}${upcomingBirthdays.length > 1 ? ` · +${upcomingBirthdays.length - 1} more` : ""}`,
+        count: upcomingBirthdays.length,
+        link: "/admin/customers",
+      });
+    }
+
     // Grooming records: there is NO public.grooming_records table (the old
     // query threw and silently returned []). A completed appointment IS
     // the grooming record — pet, breed, groomer, service, amount, and
@@ -204,6 +246,7 @@ export async function GET(req: NextRequest) {
       alerts,
       stockAlerts,
       groomingRecords,
+      upcomingBirthdays,
     };
   });
 
