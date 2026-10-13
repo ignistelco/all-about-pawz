@@ -172,7 +172,7 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
                   type="text"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Westside Spa"
+                  placeholder="e.g. Main Location"
                   className="w-full pl-9 pr-3 h-9 bg-background border border-input rounded-md text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>

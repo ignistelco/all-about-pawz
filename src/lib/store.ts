@@ -18,7 +18,6 @@ import {
   ALERTS_LIST,
   INITIAL_CUSTOMERS,
   INITIAL_PETS,
-  INITIAL_LOCATIONS,
 } from '@/lib/dawg-mock-data';
 import { RICH_APPOINTMENTS_DATA } from '@/lib/appointments-rich-data';
 
@@ -41,6 +40,7 @@ interface AppState {
   selectedLocation: string;
   setSelectedLocation: (loc: string) => void;
   locations: LocationItem[];
+  setLocations: (locs: LocationItem[]) => void;
   addLocation: (loc: Partial<LocationItem>) => void;
   deleteLocation: (id: string) => void;
 
@@ -81,10 +81,15 @@ export const useAppStore = create<AppState>()(
       isSidebarCollapsed: false,
       toggleSidebar: () => set((s) => ({ isSidebarCollapsed: !s.isSidebarCollapsed })),
 
-      // Location
-      selectedLocation: 'All About Pawz – Main Location',
+      // Location — REAL per-tenant locations only. The shell hydrates
+      // this list from the active tenant's tenant_locations via
+      // useTenantLocations (see src/lib/useTenantLocations.ts); there
+      // is deliberately NO seed data here — a tenant with one location
+      // shows one, a tenant with none shows none.
+      selectedLocation: '',
       setSelectedLocation: (loc) => set({ selectedLocation: loc }),
-      locations: INITIAL_LOCATIONS,
+      locations: [],
+      setLocations: (locs) => set({ locations: locs }),
       addLocation: (loc) => set((s) => ({ locations: [...s.locations, loc as LocationItem] })),
       deleteLocation: (id) => set((s) => ({ locations: s.locations.filter((l) => l.id !== id) })),
 

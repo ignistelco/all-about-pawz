@@ -396,16 +396,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   };
 
-  const fallbackLocations = [
-    'All About Pawz – Main Location',
-    'All About Pawz – Westside Spa',
-    'All About Pawz – Mobile Van #1',
-  ];
-
+  // Real locations only — fed from the store, which the portal layouts
+  // hydrate from the active tenant's tenant_locations. There is NO
+  // fallback list: a tenant with no locations shows none.
   const displayLocations =
     locationsList && locationsList.length > 0
       ? locationsList.map((l) => l.name)
-      : fallbackLocations;
+      : [];
 
   const config = VARIANT_CONFIG[variant];
   const navGroups = config.groups ?? [];

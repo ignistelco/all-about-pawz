@@ -7,6 +7,7 @@ import { Sidebar } from '@/components/pawz/Sidebar';
 import { Header } from '@/components/pawz/Header';
 import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkeleton';
 import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
+import { useTenantLocations } from '@/lib/useTenantLocations';
 import { cn } from '@/lib/utils';
 
 // ============================================================================
@@ -21,6 +22,9 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
   const router = useRouter();
   const [hasHydrated, setHasHydrated] = useState(false);
   const { currentUser, setUser, activeSection, setActiveSection, mobileOpen, setMobileOpen, isSidebarCollapsed, toggleSidebar, selectedLocation, setSelectedLocation, locations, activeModal, setActiveModal } = useAppStore();
+
+  // Shell locations = the active tenant's real tenant_locations.
+  useTenantLocations('public');
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect

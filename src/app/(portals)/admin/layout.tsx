@@ -9,6 +9,7 @@ import { QuickActionModals } from '@/components/pawz/Modals/QuickActionModals';
 import { ModuleNav } from '@/components/pawz/_shared/ModuleNav';
 import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkeleton';
 import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
+import { useTenantLocations } from '@/lib/useTenantLocations';
 import { allowedSectionIds } from '@/lib/admin/portal-nav';
 import { cn } from '@/lib/utils';
 
@@ -34,9 +35,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     groomingRecords,
     activeModal,
     setActiveModal,
-    addLocation,
-    deleteLocation,
   } = useAppStore();
+
+  // Shell locations = the ACTIVE tenant's real tenant_locations.
+  // Switching tenant reloads the page (see switchTenant below), which
+  // re-runs this and loads the newly active tenant's locations.
+  useTenantLocations('admin');
 
   // Tenant switcher — real tenants from the API, replacing the mock
   // zustand locations (INITIAL_LOCATIONS, Frisco TX) in the header dropdown.
@@ -250,18 +254,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       } as PetRecord,
       ...prev,
     ]);
-  };
-
-  const handleAddLocation = () => {
-    const name = prompt('Enter location name:');
-    if (name) {
-      addLocation({
-        id: generateId('loc'),
-        name: `All About Pawz – ${name}`,
-        address: '',
-        phone: '',
-      });
-    }
   };
 
   return (
