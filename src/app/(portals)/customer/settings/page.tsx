@@ -8,61 +8,106 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 
 // ============================================================================
-// Customer Settings — shell first, backfill later.
-//
-// Sections: Profile, Notifications, Security. Each section is a card with
-// its fields. Save buttons are wired to /api/customer/settings (TODO:
-// implement the API route — the shell is here so the IA is complete).
+// Customer Settings — wired to the real account endpoints:
+//   Profile        GET/PATCH /api/customer/account (name + phone; email
+//                  is the sign-in identity and is read-only here)
+//   Notifications  GET/PATCH /api/customer/preferences (the four real
+//                  opt-in columns on the customer record)
+//   Security       sign-out; password changes go through the sign-in
+//                  page's recovery flow.
+// "Saved" shows only when the server confirms; failures surface.
 // ============================================================================
+
+interface Comms {
+  transactionalEmail: boolean;
+  transactionalSms: boolean;
+  marketingEmail: boolean;
+  marketingSms: boolean;
+}
 
 export default function CustomerSettingsPage() {
   const [profile, setProfile] = useState({ name: '', email: '', phone: '' });
-  const [notifications, setNotifications] = useState({
-    orderUpdates: true,
-    appointmentReminders: true,
-    promotions: false,
-    sms: false,
+  const [notifications, setNotifications] = useState<Comms>({
+    transactionalEmail: true,
+    transactionalSms: false,
+    marketingEmail: false,
+    marketingSms: false,
   });
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [savingNotifs, setSavingNotifs] = useState(false);
+  const [notifsSaved, setNotifsSaved] = useState(false);
+  const [notifsError, setNotifsError] = useState<string | null>(null);
 
-  // Load current settings (graceful when API is down)
   useEffect(() => {
-    fetch('/api/customer/settings', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.profile) setProfile(d.profile);
-        if (d?.notifications) setNotifications(d.notifications);
-      })
-      .catch(() => {});
+    (async () => {
+      try {
+        const [acctRes, prefRes] = await Promise.all([
+          fetch('/api/customer/account', { cache: 'no-store' }),
+          fetch('/api/customer/preferences', { cache: 'no-store' }),
+        ]);
+        const acct = await acctRes.json().catch(() => ({}));
+        if (!acctRes.ok) throw new Error(acct.error || 'Could not load your account');
+        const a = acct.account;
+        setProfile({
+          name: [a.firstName, a.lastName].filter(Boolean).join(' ').trim(),
+          email: a.email || '',
+          phone: a.phone || '',
+        });
+        const prefs = await prefRes.json().catch(() => ({}));
+        if (prefRes.ok && prefs.comms) setNotifications(prefs.comms);
+      } catch (e) {
+        setLoadError(e instanceof Error ? e.message : 'Could not load your settings');
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, []);
 
   const saveProfile = async () => {
-    setSaving(true);
+    setSavingProfile(true);
+    setProfileSaved(false);
+    setProfileError(null);
     try {
-      await fetch('/api/customer/settings', {
+      const parts = profile.name.trim().split(/\s+/).filter(Boolean);
+      const firstName = parts[0] || '';
+      const lastName = parts.slice(1).join(' ');
+      const res = await fetch('/api/customer/account', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile }),
+        body: JSON.stringify({ firstName, lastName, phone: profile.phone }),
       });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
-    } catch {}
-    setSaving(false);
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not save your profile');
+      setProfileSaved(true);
+    } catch (e) {
+      setProfileError(e instanceof Error ? e.message : 'Could not save your profile');
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const saveNotifications = async () => {
-    setSaving(true);
+    setSavingNotifs(true);
+    setNotifsSaved(false);
+    setNotifsError(null);
     try {
-      await fetch('/api/customer/settings', {
+      const res = await fetch('/api/customer/preferences', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notifications }),
+        body: JSON.stringify({ comms: notifications }),
       });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
-    } catch {}
-    setSaving(false);
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not save your preferences');
+      setNotifsSaved(true);
+    } catch (e) {
+      setNotifsError(e instanceof Error ? e.message : 'Could not save your preferences');
+    } finally {
+      setSavingNotifs(false);
+    }
   };
 
   return (
@@ -73,6 +118,8 @@ export default function CustomerSettingsPage() {
           Manage your profile, notifications, and security.
         </p>
       </div>
+      {loading && <p className="text-sm text-muted-foreground">Loading your settings…</p>}
+      {loadError && <p className="text-sm text-destructive">{loadError}</p>}
 
       {/* Profile */}
       <section className="rounded-lg border bg-card p-6">
@@ -92,13 +139,10 @@ export default function CustomerSettingsPage() {
           </div>
           <div>
             <Label htmlFor="email">Email</Label>
-            <Input
-              id="email"
-              type="email"
-              value={profile.email}
-              onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-              placeholder="you@example.com"
-            />
+            <Input id="email" type="email" value={profile.email} disabled />
+            <p className="text-xs text-muted-foreground mt-1">
+              Your email is your sign-in. Contact us if you need it changed.
+            </p>
           </div>
           <div>
             <Label htmlFor="phone">Phone</Label>
@@ -107,13 +151,16 @@ export default function CustomerSettingsPage() {
               type="tel"
               value={profile.phone}
               onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-              placeholder="(555) 123-4567"
+              placeholder="(901) 555-0100"
             />
           </div>
-          <Button onClick={saveProfile} disabled={saving}>
-            <Save className="mr-2 size-4" />
-            {saved ? 'Saved!' : 'Save profile'}
-          </Button>
+          <div className="flex items-center gap-3">
+            <Button onClick={saveProfile} disabled={savingProfile || loading}>
+              <Save className="mr-2 size-4" />
+              {profileSaved ? 'Saved!' : 'Save profile'}
+            </Button>
+            {profileError && <span className="text-sm text-destructive">{profileError}</span>}
+          </div>
         </div>
       </section>
 
@@ -126,11 +173,11 @@ export default function CustomerSettingsPage() {
         <div className="space-y-4">
           {(
             [
-              ['orderUpdates', 'Order updates', 'Get notified when your order ships or is delivered.'],
-              ['appointmentReminders', 'Appointment reminders', 'Reminders before grooming and vet visits.'],
-              ['promotions', 'Promotions', 'Deals and new product announcements.'],
-              ['sms', 'SMS notifications', 'Text messages instead of email for urgent updates.'],
-            ] as const
+              ['transactionalEmail', 'Order & appointment emails', 'Confirmations, reminders, receipts, and shipping updates.'],
+              ['transactionalSms', 'Appointment reminders by text', 'The same reminders as a text message.'],
+              ['marketingEmail', 'Promotions by email', 'Deals and new product announcements.'],
+              ['marketingSms', 'Promotions by text', 'Occasional offers by SMS.'],
+            ] as [keyof Comms, string, string][]
           ).map(([key, label, desc]) => (
             <div key={key} className="flex items-center justify-between">
               <div>
@@ -143,10 +190,13 @@ export default function CustomerSettingsPage() {
               />
             </div>
           ))}
-          <Button onClick={saveNotifications} disabled={saving}>
-            <Save className="mr-2 size-4" />
-            {saved ? 'Saved!' : 'Save preferences'}
-          </Button>
+          <div className="flex items-center gap-3">
+            <Button onClick={saveNotifications} disabled={savingNotifs || loading}>
+              <Save className="mr-2 size-4" />
+              {notifsSaved ? 'Saved!' : 'Save preferences'}
+            </Button>
+            {notifsError && <span className="text-sm text-destructive">{notifsError}</span>}
+          </div>
         </div>
       </section>
 

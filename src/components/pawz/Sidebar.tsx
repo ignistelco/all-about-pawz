@@ -237,6 +237,7 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
           { id: 'appointments', label: 'Assigned Appointments', icon: Calendar },
           { id: 'schedule', label: 'My Shifts', icon: CalendarClock },
           { id: 'pay', label: 'My Pay', icon: Wallet },
+          { id: 'hr', label: 'HR & Profile', icon: ClipboardCheck },
           { id: 'grooming-records', label: 'Handling Notes', icon: FileText },
           { id: 'pets', label: 'Style Records', icon: Scissors },
         ],
@@ -357,6 +358,8 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
       { label: 'Payment Methods', icon: CreditCard, href: '/customer/profile/payment-methods' },
       { label: 'Address Book', icon: House, href: '/customer/profile/address-book' },
       { label: 'Communication Preferences', icon: Bell, href: '/customer/profile/communication-preferences' },
+      { label: 'Documents', icon: FileText, href: '/customer/documents' },
+      { label: 'Pet Gallery', icon: PawPrint, href: '/customer/pets/gallery' },
     ],
   },
   {
