@@ -15,7 +15,9 @@ import {
   usePrintCustomerHistory,
   useSendMagicLink,
   useCreateInvoiceAction,
+  useBookNextVisit,
 } from '@/hooks/admin/useActions';
+import { useCheckout } from '@/hooks/admin/useCheckout';
 
 interface CustomerDetailsViewProps {
   customerProfile: CustomerFullProfile;
@@ -67,6 +69,11 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [mergeTargetId, setMergeTargetId] = useState('');
   const [isMergeOpen, setIsMergeOpen] = useState(false);
   const [isMergeHouseholdOpen, setIsMergeHouseholdOpen] = useState(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [checkoutAmount, setCheckoutAmount] = useState('');
+  const [checkoutMethod, setCheckoutMethod] = useState('cash');
+  const checkout = useCheckout();
+  const { bookNextVisit } = useBookNextVisit();
 
   // Appointment Modals & Data State
   const [appointmentsList, setAppointmentsList] = useState([
@@ -1444,7 +1451,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </button>
 
                 <button
-                  onClick={() => setActiveTab('Appointments')}
+                  onClick={() => bookNextVisit(profile.id, profile.name)}
                   className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
                 >
                   <Calendar className="w-4 h-4 text-primary" />
@@ -1452,12 +1459,11 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </button>
 
                 <button
-                  disabled
-                  title="Coming soon — no checkout hook exists yet"
-                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-muted-foreground/60 rounded-lg flex items-center gap-2.5 border border-transparent cursor-not-allowed opacity-60"
+                  onClick={() => setIsCheckoutOpen(true)}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
                 >
-                  <DollarSign className="w-4 h-4" />
-                  <span>Checkout (Coming soon)</span>
+                  <DollarSign className="w-4 h-4 text-primary" />
+                  <span>Checkout</span>
                 </button>
               </div>
             </div>
@@ -3183,6 +3189,158 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold shadow-xs cursor-pointer disabled:opacity-50"
                 >
                   {mergeHousehold.isPending ? 'Merging…' : 'Merge'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {isCheckoutOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-card/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-card rounded-2xl border border-border shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="p-5 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2">
+                <DollarSign className="w-4 h-4 text-primary" />
+                <h3 className="font-semibold text-foreground text-sm">Checkout — {profile.name}</h3>
+              </div>
+              <button onClick={() => setIsCheckoutOpen(false)} className="text-muted-foreground/70 hover:text-muted-foreground p-1 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-[13px]">
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Amount ($)</label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={checkoutAmount}
+                  onChange={(e) => setCheckoutAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                />
+              </div>
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Payment Method</label>
+                <select
+                  value={checkoutMethod}
+                  onChange={(e) => setCheckoutMethod(e.target.value)}
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                >
+                  <option value="cash">Cash</option>
+                  <option value="card">Card</option>
+                  <option value="check">Check</option>
+                  <option value="gift_card">Gift Card</option>
+                  <option value="store_credit">Store Credit</option>
+                </select>
+              </div>
+              <div className="pt-4 border-t border-border flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsCheckoutOpen(false)}
+                  className="px-4 py-2 border rounded-xl text-muted-foreground hover:bg-muted/40 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    const amount = parseFloat(checkoutAmount);
+                    if (!amount || amount <= 0) {
+                      showToast('Enter a valid amount.');
+                      return;
+                    }
+                    checkout.mutate(
+                      { customer_id: profile.id, payment_method: checkoutMethod, amount },
+                      {
+                        onSuccess: (data) => {
+                          setIsCheckoutOpen(false);
+                          setCheckoutAmount('');
+                          showToast(data.message || 'Checkout complete.');
+                        },
+                        onError: (err) => showToast(`Checkout failed: ${(err as Error).message}`),
+                      },
+                    );
+                  }}
+                  disabled={checkout.isPending}
+                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {checkout.isPending ? 'Processing…' : 'Complete Checkout'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {isCheckoutOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-card/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-card rounded-2xl border border-border shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="p-5 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2">
+                <DollarSign className="w-4 h-4 text-primary" />
+                <h3 className="font-semibold text-foreground text-sm">Checkout — {profile.name}</h3>
+              </div>
+              <button onClick={() => setIsCheckoutOpen(false)} className="text-muted-foreground/70 hover:text-muted-foreground p-1 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-[13px]">
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Amount ($)</label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={checkoutAmount}
+                  onChange={(e) => setCheckoutAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                />
+              </div>
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Payment Method</label>
+                <select
+                  value={checkoutMethod}
+                  onChange={(e) => setCheckoutMethod(e.target.value)}
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                >
+                  <option value="cash">Cash</option>
+                  <option value="card">Card</option>
+                  <option value="check">Check</option>
+                  <option value="gift_card">Gift Card</option>
+                  <option value="store_credit">Store Credit</option>
+                </select>
+              </div>
+              <div className="pt-4 border-t border-border flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsCheckoutOpen(false)}
+                  className="px-4 py-2 border rounded-xl text-muted-foreground hover:bg-muted/40 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    const amount = parseFloat(checkoutAmount);
+                    if (!amount || amount <= 0) {
+                      showToast('Enter a valid amount.');
+                      return;
+                    }
+                    checkout.mutate(
+                      { customer_id: profile.id, payment_method: checkoutMethod, amount },
+                      {
+                        onSuccess: (data) => {
+                          setIsCheckoutOpen(false);
+                          setCheckoutAmount('');
+                          showToast(data.message || 'Checkout complete.');
+                        },
+                        onError: (err) => showToast(`Checkout failed: ${(err as Error).message}`),
+                      },
+                    );
+                  }}
+                  disabled={checkout.isPending}
+                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {checkout.isPending ? 'Processing…' : 'Complete Checkout'}
                 </button>
               </div>
             </div>

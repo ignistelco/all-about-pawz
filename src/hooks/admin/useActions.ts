@@ -539,20 +539,7 @@ export function useBookNextVisit() {
   };
 }
 
-// ---- Book Next Visit ----
-// Navigates to the appointments page with the customer pre-selected.
-// This is a navigation action (no API call) — the booking flow handles creation.
-export function useBookNextVisit() {
-  return {
-    bookNextVisit: (customerId: string, customerName?: string) => {
-      const params = new URLSearchParams();
-      params.set("customer_id", customerId);
-      if (customerName) params.set("customer_name", customerName);
-      params.set("action", "new");
-      window.location.href = `/admin/appointments?${params.toString()}`;
-    },
-  };
-}
+
 
 // ---- Booking & operations ----
 export const useAddHolidayBlackout = () => sysHook("sys_add_blackout");
