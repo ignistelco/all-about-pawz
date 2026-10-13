@@ -28,11 +28,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     selectedLocation,
     setSelectedLocation,
     locations,
-    appointments,
     customers,
-    pets,
     staffSchedules,
-    groomingRecords,
     activeModal,
     setActiveModal,
   } = useAppStore();
@@ -237,24 +234,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     ]);
   };
 
-  const handleAddPet = (newPet: Partial<PetRecord>) => {
-    useAppStore.getState().setPets((prev) => [
-      {
-        id: generateId('pet'),
-        name: newPet.name || 'New Pet',
-        breed: newPet.breed || 'Mixed',
-        age: newPet.age || '1 year',
-        weight: newPet.weight || '10 lbs',
-        ownerName: newPet.ownerName || 'Owner',
-        vaccinationStatus: newPet.vaccinationStatus || 'Up to date',
-        lastGroomDate: newPet.lastGroomDate || 'N/A',
-        specialNotes: newPet.specialNotes || '',
-        emoji: newPet.emoji || '🐕',
-        ...newPet,
-      } as PetRecord,
-      ...prev,
-    ]);
-  };
+  // Pet creation is a REAL write inside QuickActionModals itself (it
+  // resolves the owner against the live customer list, then posts
+  // action 'crm_add_pet' to /api/admin/crm/actions). The store no
+  // longer holds a pets slice — /admin/pets fetches
+  // /api/admin/crm/pets/profiles — so there is no local echo to update
+  // here; this seam only satisfies the modal's callback contract.
+  const handleAddPet = (_newPet: Partial<PetRecord>) => {};
 
   return (
     <div className="h-screen w-screen flex overflow-hidden bg-background text-foreground antialiased font-sans">

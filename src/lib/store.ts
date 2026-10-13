@@ -4,9 +4,7 @@ import type {
   AuthUser,
   AppointmentItem,
   Customer,
-  PetRecord,
   StaffScheduleItem,
-  GroomingRecord,
   LocationItem,
   DawgNavSection,
 } from '@/lib/types';
@@ -14,12 +12,9 @@ import {
   KPI_METRICS,
   STAFF_SCHEDULES,
   BOOKING_FUNNEL,
-  GROOMING_RECORDS,
   ALERTS_LIST,
   INITIAL_CUSTOMERS,
-  INITIAL_PETS,
 } from '@/lib/dawg-mock-data';
-import { RICH_APPOINTMENTS_DATA } from '@/lib/appointments-rich-data';
 
 interface AppState {
   // Auth
@@ -49,10 +44,7 @@ interface AppState {
   setAppointments: (fn: (prev: AppointmentItem[]) => AppointmentItem[]) => void;
   customers: Customer[];
   setCustomers: (fn: (prev: Customer[]) => Customer[]) => void;
-  pets: PetRecord[];
-  setPets: (fn: (prev: PetRecord[]) => PetRecord[]) => void;
   staffSchedules: StaffScheduleItem[];
-  groomingRecords: GroomingRecord[];
 
   // Modal state
   activeModal: 'appointment' | 'customer' | 'pet' | 'intake' | 'payment' | 'invoice' | 'search' | null;
@@ -94,14 +86,21 @@ export const useAppStore = create<AppState>()(
       deleteLocation: (id) => set((s) => ({ locations: s.locations.filter((l) => l.id !== id) })),
 
       // Data
-      appointments: RICH_APPOINTMENTS_DATA,
+      // Appointments — NO seed data. Every surface that paints
+      // appointments fetches the real rows itself (AppointmentsView and
+      // the admin Calendar both use fetchEnrichedAppointments from
+      // lib/appointments-map); the legacy RICH_APPOINTMENTS_DATA demo
+      // dataset is deliberately NOT loaded here anymore. This slice
+      // remains only as the quick-action modal's local echo target.
+      // Pets / groomingRecords slices are GONE entirely: /admin/pets
+      // fetches /api/admin/crm/pets/profiles and /admin/grooming-records
+      // fetches /api/admin/crm/grooming-records — real data only, no
+      // INITIAL_PETS / GROOMING_RECORDS mock seeds anywhere.
+      appointments: [],
       setAppointments: (fn) => set((s) => ({ appointments: fn(s.appointments) })),
       customers: INITIAL_CUSTOMERS,
       setCustomers: (fn) => set((s) => ({ customers: fn(s.customers) })),
-      pets: INITIAL_PETS,
-      setPets: (fn) => set((s) => ({ pets: fn(s.pets) })),
       staffSchedules: STAFF_SCHEDULES,
-      groomingRecords: GROOMING_RECORDS,
 
       // Modal state
       activeModal: null,
