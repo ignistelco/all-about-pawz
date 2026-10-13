@@ -442,7 +442,7 @@ export async function getServiceProfile(customerId: string): Promise<ServiceProf
     recommendedNextService: null, recommendedNextVisitAt: null,
   };
 
-  const [svc, groomer, last] = await Promise.all([
+  const [svc, groomer, last, spendAgg] = await Promise.all([
     q<{ name: string | null; n: string }>(
       `SELECT sv.name AS name, COUNT(*)::text AS n
          FROM public.crm_appointment_services aps
@@ -471,6 +471,15 @@ export async function getServiceProfile(customerId: string): Promise<ServiceProf
         ORDER BY a.starts_at DESC LIMIT 5`,
       [t, customerId],
     ).catch(() => []),
+    // Average spend is over ALL completed appointments — the previous
+    // version averaged only the 5 rows fetched for "last service" above,
+    // which silently misstates the average for anyone with 6+ visits.
+    q<{ avg_total: string | null }>(
+      `SELECT AVG(total)::text AS avg_total
+         FROM public.crm_appointments
+        WHERE tenant_id=$1 AND customer_id=$2::uuid AND status='completed'`,
+      [t, customerId],
+    ).catch(() => []),
   ]);
 
   const freqDays = await (async () => {
@@ -478,9 +487,7 @@ export async function getServiceProfile(customerId: string): Promise<ServiceProf
     return m.averageVisitFrequencyDays;
   })();
 
-  const avgSpend = last.length > 0
-    ? last.reduce((s, r) => s + num(r.total), 0) / last.length
-    : 0;
+  const avgSpend = spendAgg[0]?.avg_total != null ? num(spendAgg[0].avg_total) : 0;
 
   let recommendedNextVisitAt: string | null = null;
   if (last[0]?.at && freqDays) {
