@@ -318,6 +318,37 @@ export function preCheckInReceivedHtml(d: PreCheckInReceivedData): string {
   })
 }
 
+// ---- Pickup ready (groom complete — released to the front desk) ----------------
+// Sent when the groomer releases a completed appointment from the employee
+// portal (SA-131). Doubles as the visit thank-you note: it tells the
+// customer their pet is ready and points at the visit photos the groomer
+// marked customer-visible (they live in the portal Pet Gallery).
+
+export interface PickupReadyData extends AppointmentData {
+  groomerName?: string
+}
+
+export function pickupReadyHtml(d: PickupReadyData): string {
+  return frame({
+    preheader: `${d.dogName || "Your pup"}'s groom is done — ready for pickup at ${BRAND.name}.`,
+    body: [
+      eyebrow("Ready for pickup"),
+      h1(`${esc(d.dogName || "Your pup")} is all done, ${esc(d.firstName)}!`),
+      taglineFlourish(),
+      p(
+        `${d.dogName ? `<strong style="color:#1a1a1a">${esc(d.dogName)}</strong>'s` : "Your pet's"} <strong style="color:#1a1a1a">${esc(serviceLabel(d))}</strong> is complete${d.groomerName ? ` with ${esc(d.groomerName)}` : ""} — fresh, tidy, and waiting for you at the front desk.`,
+      ),
+      apptCard("Today's visit", d, "sage"),
+      p(
+        `Your groomer marked this visit's photos for you — see them any time in your portal's Pet Gallery. Thank you for trusting us with ${d.dogName ? esc(d.dogName) : "your pup"} today.`,
+      ),
+      button(BRAND.portalUrl, "View visit photos"),
+      p(`Running late? Call the salon at ${BRAND.phone} and we'll keep ${d.dogName ? esc(d.dogName) : "your pup"} comfortable until you arrive.`, { muted: true, small: true }),
+    ].join(""),
+    reason: `You're receiving this because your pet's grooming appointment was just completed at All About Pawz.`,
+  })
+}
+
 // ---- Sample data (Template Studio previews & test sends) ------------------------
 
 export const SAMPLE_APPOINTMENT: AppointmentData = {

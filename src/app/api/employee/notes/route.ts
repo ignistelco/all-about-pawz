@@ -40,14 +40,16 @@ export async function GET(req: NextRequest) {
       const staffId = await resolveStaffId(client, tenant, userId, staffParam);
       if (!staffId) return NextResponse.json({ notes: [] });
       const r = await client.query(
-        `SELECT n.id::text AS id, n.body, n.note_type, n.created_at::text AS created_at,
+        `SELECT n.id::text AS id, n.body, n.note_type, n.is_pinned, n.created_at::text AS created_at,
                 n.appointment_id::text AS appointment_id,
                 a.appointment_number, a.starts_at::text AS appointment_starts_at,
+                c.first_name, c.last_name,
                 (SELECT string_agg(p.name, ', ') FROM public.crm_appointment_pets ap
                    JOIN public.crm_pets p ON p.id = ap.pet_id AND p.tenant_id = a.tenant_id
                   WHERE ap.appointment_id = a.id) AS pet_names
            FROM public.crm_notes n
            JOIN public.crm_appointments a ON a.id = n.appointment_id AND a.tenant_id = n.tenant_id
+           LEFT JOIN public.crm_customers c ON c.id = a.customer_id
           WHERE n.tenant_id = $1 AND a.assigned_groomer_id = $2::uuid
           ORDER BY n.created_at DESC
           LIMIT 100`,

@@ -71,6 +71,11 @@ const TEMPLATE_META: Record<
     link: "/customer/appointments",
     body: "Your visit is coming up. Need to cancel or reschedule? Do it from My Appointments.",
   },
+  appointment_pickup_ready: {
+    type: "appointment",
+    link: "/customer/pets",
+    body: "Your pet's groom is complete and they're ready for pickup. Visit photos are in the Pet Gallery.",
+  },
   appointment_canceled: {
     type: "appointment",
     link: "/customer/appointments",
