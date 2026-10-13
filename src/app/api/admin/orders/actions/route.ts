@@ -19,7 +19,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminGet, adminCreate, adminUpdate, adminList, adminQuery, resolveTenantId} from "@/lib/admin-api";
 import type { ShippoLabel } from "@/lib/shippo";
-import { existingOrderLabel } from "@/lib/orders/lifecycle";
+import { pgExec, pgQuery } from "@/lib/pg";
+import { existingOrderLabel, logOrderEvent } from "@/lib/orders/lifecycle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,6 +33,16 @@ const T = {
 };
 
 const FULFILLMENT_STAGES = ["pending", "picking", "packing", "packed", "shipped", "delivered"];
+
+// The orders lifecycle helpers (logOrderEvent) take a minimal { query }
+// client. pgQuery matches that contract — it never throws (failures
+// surface as []), and the helpers are built for exactly that: a failed
+// event insert is non-fatal.
+const pgLifecycleClient = {
+  query: async (sql: string, params?: unknown[]) => ({
+    rows: await pgQuery(sql, params ?? []),
+  }),
+};
 
 export async function POST(req: NextRequest) {
   let body: Record<string, any> = {};
@@ -228,11 +239,58 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: msg || "label purchase failed" }, { status: 502 });
         }
 
-        await adminUpdate(T.orders, orderId, {
-          tracking_number: label.trackingNumber,
-          carrier: label.provider,
-          shipping_label_generated_at: new Date().toISOString(),
-        }, { tenantId: resolveTenantId(req) });
+        // Persist ONLY the real label — the exact shape the order-screen
+        // label endpoint (POST /api/admin/orders/[id]/label) and the
+        // commerce purchase flow use: tracking + carrier + metadata stamps
+        // on the order, the label record, and the fulfillment event.
+        // (commerce_orders has NO shipping_label_generated_at column — the
+        // stamp lives in metadata. The old adminUpdate wrote that column,
+        // failed, and its result was never checked, so a purchased label's
+        // tracking was silently lost: money spent, nothing recorded.)
+        // The order UPDATE is CHECKED: the label is already bought at this
+        // point, so a failed save surfaces loudly — with the tracking
+        // number, so the purchase can be recovered — instead of success.
+        const tenant = resolveTenantId(req);
+        const orderUpdated = await pgExec(
+          `UPDATE public.commerce_orders
+              SET tracking_number = $2, carrier = $3,
+                  metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                    'label_purchased_at', now()::text,
+                    'label_provider', $4,
+                    'label_test_mode', $5),
+                  updated_at = now()
+            WHERE id::text = $1 AND tenant_id = $6`,
+          [orderId, label.trackingNumber, label.provider, label.provider, !!label.testMode, tenant],
+        );
+        if (orderUpdated === 0) {
+          return NextResponse.json({
+            error: "label_purchased_not_saved",
+            message: `A ${label.provider} label was purchased (tracking ${label.trackingNumber}) but could not be saved on order ${orderId}. Do NOT buy another label — record this tracking number on the order manually.`,
+            trackingNumber: label.trackingNumber,
+            provider: label.provider,
+            labelUrl: label.labelUrl,
+          }, { status: 500 });
+        }
+        const labelRowSaved = await pgExec(
+          `INSERT INTO public.commerce_shipping_labels
+             (tenant_id, carrier, tracking_number, label_type, label_uri, postage_amount, created_at)
+           VALUES ($1, $2, $3, 'shipping', $4, $5, now())`,
+          [tenant, label.provider, label.trackingNumber, label.labelUrl || null, label.rateCents / 100],
+        );
+        if (labelRowSaved === 0) {
+          console.error("[orders/actions shipping_label] label row insert failed (non-fatal)");
+        }
+        await logOrderEvent(pgLifecycleClient, tenant, orderId, "label_purchased",
+          String(od.fulfillment_status || "pending"), String(od.fulfillment_status || "pending"),
+          {
+            carrier: label.provider, trackingNumber: label.trackingNumber,
+            service: label.service, rateCents: label.rateCents, testMode: !!label.testMode,
+            // A deliberate replacement (replace: true) names the label it
+            // replaced, so the order's history shows both tracking numbers.
+            ...(existingLabel
+              ? { replaced: true, replacedCarrier: existingLabel.carrier, replacedTrackingNumber: existingLabel.trackingNumber }
+              : {}),
+          });
         return NextResponse.json({
           data: {
             order: od,
