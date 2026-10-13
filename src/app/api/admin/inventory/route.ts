@@ -33,16 +33,36 @@ export async function GET(req: NextRequest) {
       const { rows } = await c.query(
         `SELECT p.id AS product_id, s.id AS sku_id, s.sku, p.name, p.brand, s.unit_price::float AS unit_price,
                 COALESCE(sum(b.on_hand),0)::float AS on_hand, COALESCE(sum(b.reserved),0)::float AS reserved,
-                p.reorder_point::float AS reorder_point
+                p.reorder_point::float AS reorder_point,
+                p.metadata->>'supplier_product_type' AS type,
+                string_agg(DISTINCT l.code, ', ') AS bin_locations
            FROM public.erp_products p
            JOIN public.erp_product_skus s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
            LEFT JOIN public.erp_inventory_balances b ON b.sku_id = s.id
+           LEFT JOIN public.erp_warehouse_locations l ON l.id = b.location_id
           WHERE p.tenant_id = $1 AND p.metadata->>'fulfillment_type' = 'in_store'
             AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2)
           GROUP BY p.id, s.id
           ORDER BY p.name LIMIT ${PAGE} OFFSET ${page * PAGE}`,
         [tenant, like],
       )
+      // bin_location text column is added by a later migration; read it defensively
+      // so the page keeps working before/after the ALTER TABLE runs.
+      let textBins: Record<string, string> = {}
+      try {
+        const br = await c.query(
+          `SELECT sku_id::text AS sku_id, string_agg(DISTINCT bin_location, ', ') AS bins
+             FROM public.erp_inventory_balances
+            WHERE tenant_id = $1 AND bin_location IS NOT NULL AND bin_location <> ''
+            GROUP BY sku_id`,
+          [tenant],
+        )
+        for (const r of br.rows) textBins[r.sku_id] = r.bins
+      } catch { /* column not yet migrated — location codes above still show */ }
+      for (const r of rows) {
+        const tb = textBins[r.sku_id]
+        if (tb) r.bin_locations = [r.bin_locations, tb].filter(Boolean).join(', ')
+      }
       return { counts, rows }
     }
 

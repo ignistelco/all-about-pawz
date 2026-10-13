@@ -360,7 +360,7 @@ export const useAdvanceFulfillment = () =>
 export const usePrintPackingSlip = () =>
   comHook<{ order_id: string }>("com_packing_slip");
 export const usePrintShippingLabel = () =>
-  comHook<{ order_id: string; carrier?: string }>("com_shipping_label");
+  comHook<{ order_id: string; carrier?: string; label_provider?: "shippo" | "usps"; weight_lb?: number }>("com_shipping_label");
 export const usePrintBatchSlips = () =>
   comHook<{ order_ids: string[] }>("com_batch_slips");
 export const usePrintPostageLabels = () =>
@@ -387,6 +387,8 @@ export const useViewVendor = () =>
   useActionMutation("/api/admin/purchasing/actions", [["admin", "purchasing"]]);
 
 // ---- Returns (tree §2.2) ----
+export const useListReturns = () =>
+  comHook<{ status?: string; limit?: number }>("com_list_returns");
 export const useReviewReturn = () =>
   comHook<{ return_id: string; decision: "approve" | "reject"; notes?: string }>(
     "com_review_return",

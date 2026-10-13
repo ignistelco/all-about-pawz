@@ -6,7 +6,6 @@ import { cn } from '@/lib/utils';
 import {
   useAdvanceFulfillment,
   usePrintPackingSlip,
-  usePrintShippingLabel,
   usePrintBatchSlips,
   usePrintPostageLabels,
   useResendFulfillmentAlert,
@@ -16,6 +15,7 @@ import {
   Mail, ExternalLink, Zap, MapPin, ShoppingBag,
 } from 'lucide-react';
 import type { DawgNavSection } from '@/lib/types';
+import ShippingLabelModal from '@/components/pawz/ShippingLabelModal';
 
 type Order = {
   id: string;
@@ -50,11 +50,11 @@ export default function FulfillmentPage() {
   const [loading, setLoading] = useState(true);
   const [activeStage, setActiveStage] = useState<string>('unfulfilled');
   const [msg, setMsg] = useState('');
+  const [labelOrder, setLabelOrder] = useState<{ id: string; label: string } | null>(null);
 
   // Quick action hooks — tree §5 fulfillment actions
   const advanceStage = useAdvanceFulfillment();
   const printSlip = usePrintPackingSlip();
-  const printLabel = usePrintShippingLabel();
   const printBatch = usePrintBatchSlips();
   const printPostage = usePrintPostageLabels();
   const resendAlert = useResendFulfillmentAlert();
@@ -75,9 +75,8 @@ export default function FulfillmentPage() {
   };
 
   const doLabel = (orderId: string) => {
-    printLabel.mutate({ order_id: orderId }, {
-      onError: (e) => setMsg(e.message),
-    });
+    const o = orders.find((x) => x.id === orderId);
+    setLabelOrder({ id: orderId, label: o ? `#${o.id.slice(0, 8)}` : orderId.slice(0, 8) });
   };
 
   const doResendAlert = (orderId: string) => {
@@ -292,6 +291,15 @@ export default function FulfillmentPage() {
           </div>
         )}
       </div>
+
+      {labelOrder && (
+        <ShippingLabelModal
+          orderId={labelOrder.id}
+          orderLabel={labelOrder.label}
+          onClose={() => setLabelOrder(null)}
+          onLabelPurchased={refresh}
+        />
+      )}
     </div>
   );
 }

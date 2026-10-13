@@ -371,24 +371,86 @@ export async function POST(req: NextRequest) {
 
         const weightLb = Number(payload.weight_lb) || 2;
         const carrier = payload.carrier ? String(payload.carrier) : undefined;
+        // Carrier switcher: explicit per-request override wins, then the admin
+        // default (app_settings shipping.label_provider), then shippo.
+        const { getShippingSettings } = await import("@/lib/shipping/settings");
+        const requestedProvider = String(payload.label_provider || "").toLowerCase();
+        const labelProvider: "shippo" | "usps" =
+          requestedProvider === "usps" || requestedProvider === "shippo"
+            ? requestedProvider
+            : (await getShippingSettings()).defaultProvider;
 
-        let label: ShippoLabel;
-        try {
-          const { shippoBuyLabel } = await import("@/lib/shippo");
-          label = await shippoBuyLabel({
-            to: { ...to, email: order.customer_email || undefined },
-            weightLb, carrier,
-          });
-        } catch (e: any) {
-          const msg = String(e?.message || "");
-          if (msg === "shippo_not_configured") {
+        // Normalized label shape across providers.
+        type LabelOut = {
+          labelUrl: string; trackingNumber: string; trackingUrl?: string;
+          provider: string; service: string; rateCents: number;
+          testMode?: boolean; simulated?: boolean;
+        };
+        let label: LabelOut;
+
+        if (labelProvider === "usps") {
+          // Direct USPS API path (owner's own USPS API codes) — bypasses Shippo.
+          let usps: import("@/lib/shipping/usps-client").UspsLabelResult | null;
+          try {
+            const { createShippingLabel } = await import("@/lib/shipping/usps-client");
+            usps = await createShippingLabel({
+              toName: to.name,
+              toAddress1: to.street1,
+              toCity: to.city,
+              toState: to.state,
+              toZIP: to.zip,
+              weight: Math.round(Math.max(1, weightLb * 16)), // ounces
+            });
+          } catch (e: any) {
+            return NextResponse.json({ ok: false, error: String(e?.message || "usps_label_failed") }, { status: 502 });
+          }
+          if (!usps) {
             return NextResponse.json({
               ok: false,
-              error: "shippo_not_configured",
-              message: "Shipping is not configured — set SHIPPO_API_KEY (or SHIPPO_TEST_API) to purchase labels.",
+              error: "usps_not_configured",
+              message: "USPS is not configured — add USPS API credentials in Admin → Settings → Shipping.",
             }, { status: 503 });
           }
-          return NextResponse.json({ ok: false, error: msg || "label purchase failed" }, { status: 502 });
+          if (usps.simulated) {
+            // Honest simulated state — never write fake tracking to a real order.
+            return NextResponse.json({
+              ok: true, orderId,
+              label: {
+                provider: "USPS", service: usps.mailClass,
+                rateCents: Math.round(Number(usps.postage || 0) * 100),
+                labelUrl: usps.labelUrl, trackingNumber: usps.trackingNumber,
+                simulated: true,
+              },
+              message: "Simulated USPS label — configure the USPS EPS payment account in Admin → Settings → Shipping for a real label.",
+            });
+          }
+          label = {
+            labelUrl: usps.labelUrl, trackingNumber: usps.trackingNumber,
+            provider: "USPS", service: usps.mailClass,
+            rateCents: Math.round(Number(usps.postage || 0) * 100),
+          };
+        } else {
+          // Shippo path — purchases a REAL carrier label. Honest "not configured"
+          // state when no API key — never fakes a label.
+          let shippoLabel: ShippoLabel;
+          try {
+            const { shippoBuyLabel } = await import("@/lib/shippo");
+            shippoLabel = await shippoBuyLabel({
+              to: { ...to, email: order.customer_email || undefined },
+              weightLb, carrier,
+            });
+          } catch (e: any) {
+            const msg = String(e?.message || "");
+            if (msg === "shippo_not_configured") {
+              return NextResponse.json({
+                ok: false,
+                error: "shippo_not_configured",
+                message: "Shipping is not configured — set a Shippo API key in Admin → Settings → Shipping.",
+              }, { status: 503 });
+            }
+            return NextResponse.json({ ok: false, error: msg || "label purchase failed" }, { status: 502 });
+          }
+          label = { ...shippoLabel };
         }
 
         // Record the purchase on the order
@@ -412,11 +474,13 @@ export async function POST(req: NextRequest) {
           label: {
             labelUrl: label.labelUrl,
             trackingNumber: label.trackingNumber,
-            trackingUrl: label.trackingUrl,
+            trackingUrl: label.trackingUrl || "",
             provider: label.provider,
             service: label.service,
             rateCents: label.rateCents,
-            testMode: label.testMode,
+            testMode: label.testMode || false,
+            simulated: label.simulated || false,
+            labelProvider,
           },
         });
       }

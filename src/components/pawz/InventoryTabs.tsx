@@ -14,7 +14,7 @@ import {
 type Row = {
   product_id: string; sku: string; name: string; brand: string | null; unit_price: number | string;
   on_hand?: number; reserved?: number; reorder_point?: number; sku_id?: string;
-  cost?: number | null; supplier?: string | null; type?: string | null;
+  cost?: number | null; supplier?: string | null; type?: string | null; bin_locations?: string | null;
 };
 type Data = { counts: { instore: number; dropship: number }; rows: Row[]; page: number; pageSize: number };
 
@@ -171,8 +171,8 @@ export function InventoryTabs() {
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
-              <th className="py-2 pr-3">Product</th><th className="pr-3">SKU</th>
-              {tab === 'instore' ? (<><th className="pr-3">On hand</th><th className="pr-3">Reserved</th><th className="pr-3">Reorder at</th><th className="pr-3">Price</th><th /></>)
+              <th className="py-2 pr-3">Product</th><th className="pr-3">SKU</th><th className="pr-3">Category</th>
+              {tab === 'instore' ? (<><th className="pr-3">On hand</th><th className="pr-3">Reserved</th><th className="pr-3">Reorder at</th><th className="pr-3">Bin</th><th className="pr-3">Price</th><th /></>)
                 : (<><th className="pr-3">Supplier</th><th className="pr-3">Cost</th><th className="pr-3">Price</th><th className="pr-3">Margin</th><th /></>)}
             </tr>
           </thead>
@@ -183,11 +183,13 @@ export function InventoryTabs() {
                 <tr key={r.sku + r.product_id} className="border-t border-border">
                   <td className="py-2 pr-3"><div className="font-medium">{r.name}</div><div className="text-xs text-muted-foreground">{r.brand}</div></td>
                   <td className="pr-3 font-mono text-xs">{r.sku}</td>
+                  <td className="pr-3 text-xs">{r.type || '—'}</td>
                   {tab === 'instore' ? (
                     <>
                       <StockCell value={r.on_hand || 0} onSave={(v) => act({ action: 'set_stock', skuId: r.sku_id, onHand: v })} low={(r.on_hand || 0) <= (r.reorder_point || 0)} />
                       <td className="pr-3">{r.reserved}</td>
                       <StockCell value={r.reorder_point || 0} onSave={(v) => act({ action: 'set_stock', skuId: r.sku_id, onHand: r.on_hand || 0, reorderPoint: v })} />
+                      <td className="pr-3 text-xs font-mono">{r.bin_locations || '—'}</td>
                       <td className="pr-3">{money(r.unit_price)}</td>
                       <td><button className="text-xs underline" onClick={() => act({ action: 'make_dropship', productId: r.product_id })}>Make dropship</button></td>
                     </>
@@ -202,7 +204,7 @@ export function InventoryTabs() {
               );
             })}
             {data && data.rows.length === 0 && (
-              <tr><td colSpan={7} className="py-10 text-center text-muted-foreground">
+              <tr><td colSpan={9} className="py-10 text-center text-muted-foreground">
                 {tab === 'instore' ? 'Nothing stocked in store yet. Open the Dropship tab and choose “Stock in store” on any product you keep on the shelf.' : 'No dropship products match.'}
               </td></tr>
             )}

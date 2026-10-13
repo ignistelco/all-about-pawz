@@ -3,8 +3,16 @@
 
 const BASE = "https://api.goshippo.com"
 
+import { getShippingSettings } from "@/lib/shipping/settings"
+
 export const shippoKey = () => process.env.SHIPPO_API_KEY || process.env.SHIPPO_TEST_API || ""
 export const shippoIsTest = () => !process.env.SHIPPO_API_KEY
+
+/** Settings-aware key: admin-configured key (app_settings) wins, env is fallback. */
+async function resolveShippoKey(): Promise<string> {
+  const s = await getShippingSettings()
+  return s.shippoApiKey || shippoKey()
+}
 
 export type ShippoRate = { provider: string; service: string; cents: number; days: number | null }
 
@@ -45,7 +53,8 @@ export async function shippoBuyLabel(input: {
   carrier?: string; // e.g. "usps" — optional filter
   service?: string;  // e.g. "Priority" — optional filter
 }): Promise<ShippoLabel> {
-  const key = shippoKey();
+  // Admin-configured key (app_settings) first, env fallback. Honest failure — no fake label.
+  const key = await resolveShippoKey();
   if (!key) throw new Error("shippo_not_configured");
   const headers = { Authorization: `ShippoToken ${key}`, "Content-Type": "application/json" };
 
@@ -94,12 +103,12 @@ export async function shippoBuyLabel(input: {
     rateCents: Math.round(Number(rate.amount) * 100),
     provider: rate.provider,
     service: rate.servicelevel?.name || "",
-    testMode: shippoIsTest(),
+    testMode: (await getShippingSettings()).shippoTestMode,
   };
 }
 
 export async function shippoRates(input: { toZip: string; weightLb: number; lengthIn?: number; widthIn?: number; heightIn?: number }): Promise<ShippoRate[]> {
-  const key = shippoKey()
+  const key = await resolveShippoKey()
   if (!key) throw new Error("shippo_not_configured")
   const res = await fetch(`${BASE}/shipments/`, {
     method: "POST",

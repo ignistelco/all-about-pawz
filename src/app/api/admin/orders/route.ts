@@ -15,7 +15,7 @@ import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 // Returns: { orders: [{ id, email, status, paymentStatus, fulfillmentStatus,
 //                       subtotal, totalAmount, deliveryMethod, shippingAddress,
 //                       trackingNumber, carrier, trackingStatus, notes,
-//                       createdAt, items: [...] }] }
+//                       createdAt, items: [{... warehouses}], pets: [{name, breed}] }] }
 // ============================================================================
 
 export const runtime = "nodejs"
@@ -75,9 +75,14 @@ export async function GET(req: NextRequest) {
            oi.product_id::text AS product_id,
            oi.name,
            oi.quantity,
-           oi.unit_price
+           oi.unit_price,
+           string_agg(DISTINCT w.name, ', ') AS warehouses
          FROM public.commerce_order_items oi
-         WHERE oi.order_id::text = ANY($1::text[])`,
+         LEFT JOIN public.erp_product_skus s ON s.product_id::text = oi.product_id::text
+         LEFT JOIN public.erp_inventory_balances b ON b.sku_id = s.id
+         LEFT JOIN public.erp_warehouses w ON w.id = b.warehouse_id
+         WHERE oi.order_id::text = ANY($1::text[])
+         GROUP BY oi.id, oi.order_id, oi.product_id, oi.name, oi.quantity, oi.unit_price`,
         [ids],
       )
       for (const it of itemsRes.rows) {
@@ -88,8 +93,26 @@ export async function GET(req: NextRequest) {
           name: it.name,
           quantity: Number(it.quantity) || 1,
           unitPrice: it.unit_price,
+          warehouses: it.warehouses || null,
         })
         itemsByOrder.set(it.order_id, arr)
+      }
+    }
+
+    // Pets per order via the ordering customer (dogs.customerId = commerce_orders.customer_id)
+    const petsByCustomer = new Map<string, any[]>()
+    const customerIds = [...new Set(listRes.rows.map((r: any) => r.customer_id).filter(Boolean))]
+    if (customerIds.length > 0) {
+      const petsRes = await client.query(
+        `SELECT id::text AS id, "customerId"::text AS customer_id, name, breed
+           FROM public.dogs
+          WHERE "customerId"::text = ANY($1::text[])`,
+        [customerIds],
+      )
+      for (const p of petsRes.rows) {
+        const arr = petsByCustomer.get(p.customer_id) || []
+        arr.push({ id: p.id, name: p.name, breed: p.breed })
+        petsByCustomer.set(p.customer_id, arr)
       }
     }
 
@@ -116,6 +139,7 @@ export async function GET(req: NextRequest) {
       updatedAt: r.updated_at,
       itemCount: r.item_count || 0,
       items: itemsByOrder.get(r.id) || [],
+      pets: petsByCustomer.get(r.customer_id) || [],
     }))
   })
 

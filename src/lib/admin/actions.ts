@@ -304,6 +304,7 @@ export type CommerceAction =
   | "com_inv_export_csv"
   | "com_inv_export_ledger"
   | "com_label"
+  | "com_list_returns"
   | "com_packing_slip"
   | "com_postage"
   | "com_print_postage"
