@@ -20,7 +20,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminGet, adminCreate, adminUpdate, adminList, adminQuery, resolveTenantId} from "@/lib/admin-api";
 import type { ShippoLabel } from "@/lib/shippo";
 import { pgExec, pgQuery } from "@/lib/pg";
-import { existingOrderLabel, logOrderEvent } from "@/lib/orders/lifecycle";
+import { existingOrderLabel, logOrderEvent, parseShipTo } from "@/lib/orders/lifecycle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -197,18 +197,14 @@ export async function POST(req: NextRequest) {
           }, { status: 409 });
         }
 
-        let to: { name: string; street1: string; city: string; state: string; zip: string } | null = null;
-        try {
-          const a = typeof od.shipping_address === "string" ? JSON.parse(od.shipping_address) : od.shipping_address;
-          if (a && (a.zip || a.postal_code)) {
-            to = {
-              name: a.name || od.customer_name || od.customer_email || "Customer",
-              street1: a.street1 || a.address1 || a.street || "",
-              city: a.city || "", state: a.state || "",
-              zip: a.zip || a.postal_code || "",
-            };
-          }
-        } catch { /* fall through */ }
+        // Ship-to via the shared parser — the same one the order-screen
+        // label endpoint, the rates lookup, and the shipping station use.
+        // It handles the JSON object form AND the plain-string forms shop
+        // checkout actually stores ("1486 Charles St · Memphis, TN 38141");
+        // the old inline JSON-only parse 400'd every plain-string order.
+        // Returns null when no ZIP can be recovered — never guess an address.
+        const fallbackName = od.customer_name || od.customer_email || "Customer";
+        const to = parseShipTo(od.shipping_address, fallbackName);
         if (!to || !to.zip) {
           return NextResponse.json({
             error: "no_shipping_address",
