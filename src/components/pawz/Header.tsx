@@ -283,6 +283,10 @@ export const Header: React.FC<HeaderProps> = ({
     : 'U';
 
   const roleLabel = currentUser?.role
+  // Location switching and admin links are admin-only. Customers, groomers,
+  // sellers and other roles never see the location list or Admin Settings —
+  // they get their own portal + personal settings only.
+  const isAdmin = currentUser?.role === 'admin' || isOwner
     ? currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1)
     : 'User';
 
@@ -431,8 +435,9 @@ export const Header: React.FC<HeaderProps> = ({
                   </span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                {/* Switch Locations */}
-                {locationsList && locationsList.length > 0 && (
+                {/* Switch Locations — admins only. Every other role gets their
+                    own portal and never sees the location list. */}
+                {isAdmin && locationsList && locationsList.length > 0 && (
                   <>
                     <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-2 py-1.5">
                       <MapPin className="size-3 inline mr-1" />
@@ -453,13 +458,24 @@ export const Header: React.FC<HeaderProps> = ({
                     <DropdownMenuSeparator />
                   </>
                 )}
-                <DropdownMenuItem
-                  onClick={() => window.location.href = '/admin'}
-                  className="cursor-pointer text-[13px]"
-                >
-                  <Settings className="size-4" />
-                  Admin Settings
-                </DropdownMenuItem>
+                {isAdmin && (
+                  <DropdownMenuItem
+                    onClick={() => window.location.href = '/admin'}
+                    className="cursor-pointer text-[13px]"
+                  >
+                    <Settings className="size-4" />
+                    Admin Settings
+                  </DropdownMenuItem>
+                )}
+                {currentUser?.role === 'groomer' && (
+                  <DropdownMenuItem
+                    onClick={() => window.location.href = '/groomer'}
+                    className="cursor-pointer text-[13px]"
+                  >
+                    <Scissors className="size-4" />
+                    Employee Portal
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onClick={() => onNavigateSection('profile')}
                   className="cursor-pointer text-[13px]"

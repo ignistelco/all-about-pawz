@@ -133,9 +133,6 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
           rightSlot={<NotificationBell />}
           onSignOut={signOut}
           currentUser={currentUser}
-          selectedLocation={selectedLocation}
-          onSelectLocation={setSelectedLocation}
-          locationsList={locations.map((l) => l.name)}
         />
 
         <div className="flex-1 overflow-y-auto custom-scrollbar bg-background">
