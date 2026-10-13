@@ -88,6 +88,47 @@ export type GiftCardBalance = {
 }
 
 // ============================================================================
+// READ — register tax rates from the tenant's OWN acct_tax_rules.
+// Rates are per-tenant configuration (Settings → Taxes), never a global
+// constant: the register must charge what THIS store configured. Stored
+// rate values are percents (7.000 = 7%); the register works in fractions.
+// A rule whose classification marks it goods-only (RETAIL_GOODS_ONLY)
+// applies to product lines only; every other auto-calc rule applies to
+// the whole taxable base — the same split completePosSale uses when it
+// writes commerce_sale_taxes.
+// ============================================================================
+
+export type PosTaxRates = {
+  configured: boolean
+  /** fraction applied to product lines, e.g. 0.0925 */
+  productRate: number
+  /** fraction applied to service/subscription lines, e.g. 0.07 */
+  otherRate: number
+  rules: { jurisdiction: string; ratePct: number; classification: string | null; goodsOnly: boolean }[]
+}
+
+export async function getPosTaxRates(): Promise<PosTaxRates> {
+  return (await withPg(async (client) => {
+    const tenant = DEFAULT_TENANT()
+    const { rows } = await client.query(`
+      SELECT jurisdiction, rate::float8 AS rate, classification
+      FROM public.acct_tax_rules
+      WHERE tenant_id = $1 AND is_active = true AND auto_calc = true AND rate > 0
+      ORDER BY rate DESC
+    `, [tenant]).catch(() => ({ rows: [] as { jurisdiction: string; rate: number; classification: string | null }[] }))
+    const rules = rows.map(r => ({
+      jurisdiction: String(r.jurisdiction || "tax"),
+      ratePct: Number(r.rate) || 0,
+      classification: r.classification ? String(r.classification) : null,
+      goodsOnly: /GOODS|RETAIL|PRODUCT/i.test(String(r.classification || "")),
+    }))
+    const productRate = rules.reduce((s, r) => s + r.ratePct, 0) / 100
+    const otherRate = rules.filter(r => !r.goodsOnly).reduce((s, r) => s + r.ratePct, 0) / 100
+    return { configured: rules.length > 0, productRate, otherRate, rules }
+  }))
+}
+
+// ============================================================================
 // READ — catalog with categories
 // ============================================================================
 
@@ -514,8 +555,66 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
       }
 
       // ---- 5. INSERT commerce_sale_taxes + commerce_sale_discounts ----
+      // Per-jurisdiction rows from the tenant's OWN acct_tax_rules (the same
+      // rules the register reads to price tax — settings are per-tenant,
+      // never a global constant). The old body wrote ONE row with
+      // jurisdiction 'local' and rate 0, which made the tax ledger useless:
+      // no rate, no jurisdiction split, nothing to file a return from.
+      // Amounts are allocated across rules by each rule's taxable base
+      // (goods-only classifications ride the product lines; everything else
+      // rides the whole net base) and forced to sum EXACTLY to taxTotal —
+      // the rounding delta lands on the largest row. No configured rules →
+      // one row carrying the sale's effective rate (still truthful).
       if (taxTotal > 0) {
-        await client.query(`INSERT INTO public.commerce_sale_taxes (sale_id, jurisdiction, rate, taxable_amount, tax_amount) VALUES ($1, 'local', 0, $2, $3)`, [saleId, subtotal - discountTotal, taxTotal])
+        const round2 = (n: number) => Math.round(n * 100) / 100
+        const netBase = Math.max(0, subtotal - discountTotal)
+        const productBase = round2(input.lines
+          .filter(l => l.itemType === "product")
+          .reduce((s, l) => s + (l.unitPrice * l.quantity - (l.discountAmount || 0)), 0))
+        const { rows: taxRules } = await client.query(`
+          SELECT jurisdiction, rate::float8 AS rate, classification
+          FROM public.acct_tax_rules
+          WHERE tenant_id = $1 AND is_active = true AND auto_calc = true AND rate > 0
+          ORDER BY rate DESC
+        `, [tenant]).catch(() => ({ rows: [] as { jurisdiction: string; rate: number; classification: string | null }[] }))
+        type TaxRow = { jurisdiction: string; rate: number; base: number; amount: number }
+        let taxRows: TaxRow[] = []
+        if (taxRules.length > 0) {
+          taxRows = taxRules.map(r => {
+            const cls = String(r.classification || "")
+            const goodsOnly = /GOODS|RETAIL|PRODUCT/i.test(cls)
+            const base = goodsOnly ? productBase : netBase
+            // acct_tax_rules.rate is stored as a PERCENT (7.000 = 7%).
+            // The row records the rule's own rate value; the amount math
+            // uses the fraction.
+            const ratePct = Number(r.rate) || 0
+            return { jurisdiction: String(r.jurisdiction || "tax"), rate: ratePct, base, amount: round2(base * ratePct / 100) }
+          }).filter(r => r.base > 0)
+          const allocated = round2(taxRows.reduce((s, r) => s + r.amount, 0))
+          if (taxRows.length > 0 && allocated > 0) {
+            // Scale to the sale's actual tax (the register's taxTotal is the
+            // amount collected) and pin the rounding delta on the largest row.
+            const scale = taxTotal / allocated
+            taxRows = taxRows.map(r => ({ ...r, amount: round2(r.amount * scale) }))
+            const drift = round2(taxTotal - taxRows.reduce((s, r) => s + r.amount, 0))
+            if (drift !== 0) {
+              let largest = 0
+              taxRows.forEach((r, i) => { if (r.amount > taxRows[largest].amount) largest = i })
+              taxRows[largest].amount = round2(taxRows[largest].amount + drift)
+            }
+          }
+        }
+        if (taxRows.length === 0) {
+          // Effective rate as a percent, same convention as acct_tax_rules.
+          taxRows = [{ jurisdiction: "local", rate: netBase > 0 ? Math.round((taxTotal / netBase) * 100 * 10000) / 10000 : 0, base: netBase, amount: taxTotal }]
+        }
+        for (const tr of taxRows) {
+          if (tr.amount <= 0) continue
+          await client.query(
+            `INSERT INTO public.commerce_sale_taxes (sale_id, jurisdiction, rate, taxable_amount, tax_amount) VALUES ($1, $2, $3, $4, $5)`,
+            [saleId, tr.jurisdiction, tr.rate, tr.base, tr.amount],
+          )
+        }
       }
       if (discountTotal - couponDiscount > 0) {
         await client.query(`INSERT INTO public.commerce_sale_discounts (sale_id, description, amount) VALUES ($1, 'POS discount', $2)`, [saleId, discountTotal - couponDiscount])
@@ -591,8 +690,14 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         }
       }
 
-      // ---- 7. INSERT commerce_receipts (store receipt as base64 to avoid
-      //      JSON/Unicode issues with raw ESC/POS escape codes) ----
+      // ---- 7. INSERT commerce_receipts ----
+      // document_uri must RESOLVE: it points at the receipt route, which
+      // renders this sale's receipt PDF from the stored sale/lines/payments
+      // (and serves the email path). The old value `pos-receipt:<number>`
+      // was a stub that resolved nowhere — any surface following the URI
+      // (receipt history, reprint, customer copy) hit a dead string.
+      // The ESC/POS raw text itself is returned to the client directly for
+      // the thermal printer (never stored — binary escape codes).
       const receiptRaw = generateEscPosReceipt({
         saleNumber, receiptNumber,
         lines: input.lines.map(l => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice })),
@@ -600,17 +705,10 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         payments: input.payments.map(p => ({ amount: p.amount })),
         hasCashOrCheck,
       })
-      const receiptBase64 = Buffer.from(receiptRaw, "utf8").toString("base64")
-      // Store as plain text URI (NOT jsonb) — the raw ESC/POS contains
-      // binary escape codes that break JSON validation.
       await client.query(`
         INSERT INTO public.commerce_receipts (tenant_id, sale_id, receipt_number, receipt_type, delivery_method, document_uri)
         VALUES ($1, $2, $3, 'sale', 'print', $4)
-      `, [tenant, saleId, receiptNumber, `pos-receipt:${receiptNumber}`])
-
-      // NOTE: The receipt raw text is returned to the client directly (not
-      // stored in jsonb metadata) to avoid "unsupported Unicode escape
-      // sequence" errors from the ESC/POS binary control codes.
+      `, [tenant, saleId, receiptNumber, `/api/admin/pos/receipt?saleId=${saleId}`])
 
       // ---- 8. DEPOSIT (if applicable) ----
       // commerce_deposits has NO source_type/source_id/reference columns —

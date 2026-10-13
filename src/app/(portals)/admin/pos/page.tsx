@@ -6,7 +6,7 @@ import {
   Search, ShoppingCart, User, Package, Scissors, Repeat, RefreshCw,
   Plus, Minus, X, DollarSign, Receipt, Lock, Tag, Percent, Wallet,
   Gift, Check, Pause, Trash2, CreditCard, Barcode, Clock, WifiOff,
-  RotateCcw, Printer, MessageSquare, StickyNote, Link2, Copy, Mail, Loader2,
+  RotateCcw, Printer, MessageSquare, StickyNote, Link2, Copy, Mail, Loader2, FileText,
 } from 'lucide-react';
 import StripeCardForm from '@/components/pawz/StripeCardForm';
 
@@ -92,6 +92,14 @@ export default function PosPage() {
   const [refundBusy, setRefundBusy] = useState(false);
   // SA-83: coupon state — priced via the validate_coupon API action for
   // display; the server re-validates + counts the redemption in the sale.
+  // Register tax rates come from the tenant's own acct_tax_rules via the
+  // POS payload (Settings → Taxes) — never a hardcoded constant. null =
+  // not loaded yet (no tax shown); configured=false = the store has no
+  // active auto-calc rules, so no tax is calculated and the register
+  // says so instead of inventing a rate.
+  const [taxRates, setTaxRates] = useState<{ configured: boolean; productRate: number; otherRate: number } | null>(null);
+  const [receiptBusy, setReceiptBusy] = useState(false);
+  const [receiptMsg, setReceiptMsg] = useState('');
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number } | null>(null);
   const [couponBusy, setCouponBusy] = useState(false);
@@ -150,6 +158,7 @@ export default function PosPage() {
       setPaymentMethods(data.paymentMethods || []);
       setRegisters(data.registers || []);
       setSummary(data.todaySummary || null);
+      if (data.taxRates) setTaxRates(data.taxRates);
     } catch {} finally { setLoading(false); }
   }, []);
 
@@ -309,12 +318,26 @@ export default function PosPage() {
   const lineDiscountTotal = cart.reduce((s, l) => s + l.discountAmount, 0);
   const couponDiscount = appliedCoupon ? appliedCoupon.discount : 0;
   const discountTotal = lineDiscountTotal + couponDiscount;
-  const taxRate = 0.0925;
+  // Tax from the tenant's configured rules (acct_tax_rules via the POS
+  // payload): goods-only rules (Shelby County RETAIL_GOODS_ONLY) ride
+  // product lines only; all-sales rules (TN 7%) ride everything taxable.
+  // The old code hardcoded 9.25% on the WHOLE base — that overcharged
+  // services by the county rate and ignored the store's own settings.
   // Booking lines are tax-exempt here — the booking total is the final
   // price (its tax is already inside it), so the register must not tax it
-  // a second time. All other lines keep the historic computation.
-  const exemptNet = cart.filter((l) => l.taxExempt).reduce((s, l) => s + (l.unitPrice * l.quantity) - l.discountAmount, 0);
-  const taxTotal = Math.round(Math.max(0, subtotal - discountTotal - exemptNet) * taxRate * 100) / 100;
+  // a second time.
+  const lineNet = (l: (typeof cart)[number]) => (l.unitPrice * l.quantity) - l.discountAmount;
+  const goodsNet = cart.filter((l) => l.itemType === 'product' && !l.taxExempt).reduce((s, l) => s + lineNet(l), 0);
+  const otherNet = cart.filter((l) => l.itemType !== 'product' && !l.taxExempt).reduce((s, l) => s + lineNet(l), 0);
+  const taxableNet = goodsNet + otherNet;
+  // Coupon discount reduces the taxable base pro-rata across both buckets.
+  const couponShare = (bucket: number) => (taxableNet > 0 ? couponDiscount * (bucket / taxableNet) : 0);
+  const productRate = taxRates?.configured ? taxRates.productRate : 0;
+  const otherRate = taxRates?.configured ? taxRates.otherRate : 0;
+  const taxTotal = Math.round((
+    Math.max(0, goodsNet - couponShare(goodsNet)) * productRate +
+    Math.max(0, otherNet - couponShare(otherNet)) * otherRate
+  ) * 100) / 100;
   const total = subtotal - discountTotal + taxTotal;
   // Audit 3.8: tip is part of the amount due.
   const tipAmount = Number(orderTip) || 0;
@@ -450,6 +473,33 @@ export default function PosPage() {
       if (!res.ok) { setError(data.error || 'Movement failed'); return; }
       setShowCashMove(false); load();
     } catch { setError('Movement failed'); } finally { setBusy(false); }
+  };
+
+  // B.2.5 Receipts: the receipt PDF + email routes exist
+  // (GET/POST /api/admin/pos/receipt) — wire the success modal to them.
+  // Payment-link sales completed via webhook have no receiptRaw on the
+  // client (nothing was printed at a register), so Reprint falls back to
+  // the rendered PDF instead of feeding undefined to the printer path.
+  const receiptPdfUrl = (saleId: string) => `/api/admin/pos/receipt?saleId=${encodeURIComponent(saleId)}`;
+  const reprintReceipt = () => {
+    if (!lastSale?.saleId) return;
+    if (lastSale.receiptRaw) { printReceipt(lastSale.receiptRaw); return; }
+    window.open(receiptPdfUrl(lastSale.saleId), '_blank');
+  };
+  const emailReceiptCopy = async () => {
+    if (!lastSale?.saleId || receiptBusy) return;
+    const email = prompt('Email receipt to:', '');
+    if (email === null) return;
+    setReceiptBusy(true); setReceiptMsg('');
+    try {
+      const res = await fetch('/api/admin/pos/receipt', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ saleId: lastSale.saleId, email: email.trim() || undefined }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setReceiptMsg(data.error || 'Email failed'); return; }
+      setReceiptMsg(`Receipt emailed to ${data.emailed || email.trim()}.`);
+    } catch { setReceiptMsg('Email failed'); } finally { setReceiptBusy(false); }
   };
 
   // Audit 3.8: Refund/Return — wired to the existing `refund` API action.
@@ -814,7 +864,8 @@ export default function PosPage() {
                 )}
               </div>
               {couponMsg && <p className={`text-[11px] ${appliedCoupon ? 'text-success' : 'text-destructive'}`}>{couponMsg}</p>}
-              <div className="flex justify-between text-muted-foreground"><span>Tax (9.25%)</span><span>${taxTotal.toFixed(2)}</span></div>
+              <div className="flex justify-between text-muted-foreground"><span>{productRate === otherRate ? `Tax (${(productRate * 100).toFixed(2)}%)` : `Tax (${(otherRate * 100).toFixed(2)}% + ${(productRate * 100).toFixed(2)}% goods)`}</span><span>${taxTotal.toFixed(2)}</span></div>
+              {taxRates && !taxRates.configured && <p className="text-[11px] text-warning">No tax rules configured for this store — tax is not being calculated. Add rules in Settings → Taxes.</p>}
               {/* Audit 3.8: tip in order summary (flows into payment drawer) */}
               <div className="flex justify-between items-center text-muted-foreground">
                 <span>Tip</span>
@@ -909,9 +960,9 @@ export default function PosPage() {
               {lastSale.journalEntryId && <p className="text-[10px] text-muted-foreground">GL Entry: {lastSale.journalEntryId.slice(0,8)}</p>}
             </div>
             <div className="flex gap-2">
-              <button onClick={() => printReceipt(lastSale.receiptRaw)}
+              <button onClick={reprintReceipt}
                 className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer flex items-center justify-center gap-1.5">
-                <Printer className="size-3.5" /> { /* Audit 3.8: reprint uses the same path */ } Reprint
+                <Printer className="size-3.5" /> { /* Reprint: raw ESC/POS when this register printed it; PDF for webhook-completed link sales */ } Reprint
               </button>
               {/* Audit 3.8: SMS receipt — no SMS provider configured, honest disabled state */}
               <button disabled title="SMS receipts not configured — no SMS provider connected"
@@ -919,6 +970,18 @@ export default function PosPage() {
                 <MessageSquare className="size-3.5" /> SMS
               </button>
             </div>
+            <div className="flex gap-2">
+              {/* B.2.5: email + PDF receipt copies via /api/admin/pos/receipt */}
+              <button onClick={emailReceiptCopy} disabled={receiptBusy}
+                className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5">
+                <Mail className="size-3.5" /> {receiptBusy ? 'Sending…' : 'Email Receipt'}
+              </button>
+              <button onClick={() => lastSale.saleId && window.open(receiptPdfUrl(lastSale.saleId), '_blank')}
+                className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer flex items-center justify-center gap-1.5">
+                <FileText className="size-3.5" /> Receipt PDF
+              </button>
+            </div>
+            {receiptMsg && <p className="text-[12px] text-muted-foreground">{receiptMsg}</p>}
             <div className="flex gap-2">
               {/* Audit 3.8: Refund/Return wired to the refund API action */}
               <button onClick={processSaleRefund} disabled={refundBusy}

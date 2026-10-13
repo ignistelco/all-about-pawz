@@ -13,6 +13,7 @@ import {
   processRefund,
   queryGiftCard,
   getPosTodaySummary,
+  getPosTaxRates,
   type PosSaleInput,
   type RefundInput,
 } from "@/lib/enterprise/pos"
@@ -36,11 +37,12 @@ export async function GET(_req: NextRequest) {
   const gate = await requireModuleApi("payments", "read")
   if (gate) return gate
 
-  const [catalogData, paymentMethods, registers, todaySummary] = await Promise.all([
+  const [catalogData, paymentMethods, registers, todaySummary, taxRates] = await Promise.all([
     getPosCatalog(),
     getPosPaymentMethods(),
     getPosRegisters(),
     getPosTodaySummary(),
+    getPosTaxRates(),
   ])
 
   const registersWithSessions = await Promise.all(
@@ -56,6 +58,7 @@ export async function GET(_req: NextRequest) {
     paymentMethods,
     registers: registersWithSessions,
     todaySummary,
+    taxRates,
   })
 }
 
