@@ -466,6 +466,55 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, memberId, campaignId, customerId, message: "Customer added to campaign" });
       }
 
+      case "snooze_rebooking": {
+        // crm_snooze_rebooking → snooze_rebooking (B.1.19 Snooze)
+        // Real store: crm_rebooking_recommendations (status CHECK includes
+        // 'snoozed', snoozed_until date). The rebooking candidate view
+        // crm_needs_rebooking excludes customers with an active snooze, so
+        // this write is respected by the candidate query — not a toast.
+        const customerId = payload.customer_id ? String(payload.customer_id) : "";
+        if (!customerId || !isUuid(customerId)) {
+          return NextResponse.json({ ok: false, error: "customer_id (uuid) is required" }, { status: 400 });
+        }
+        const daysRaw = Number(payload.days ?? 30);
+        const days = Number.isFinite(daysRaw) ? Math.min(Math.max(Math.round(daysRaw), 1), 365) : 30;
+        const tenant = resolveTenantId(req);
+        const updated = await pgExec(
+          `UPDATE public.crm_rebooking_recommendations
+              SET status = 'snoozed',
+                  snoozed_until = CURRENT_DATE + $3::int,
+                  reason = COALESCE($4, reason),
+                  updated_at = now()
+            WHERE tenant_id = $1 AND customer_id = $2::uuid
+              AND status IN ('open', 'snoozed')`,
+          [tenant, customerId, days, payload.reason ? String(payload.reason).slice(0, 500) : null],
+        );
+        let recId: string | null = null;
+        if (!updated) {
+          const rows = await pgQuery<{ id: string; snoozed_until: string }>(
+            `INSERT INTO public.crm_rebooking_recommendations
+               (id, tenant_id, customer_id, status, snoozed_until, reason, created_at, updated_at)
+             VALUES (gen_random_uuid(), $1, $2::uuid, 'snoozed', CURRENT_DATE + $3::int, $4, now(), now())
+             RETURNING id, snoozed_until::text`,
+            [tenant, customerId, days, payload.reason ? String(payload.reason).slice(0, 500) : "Snoozed from customer profile"],
+          );
+          recId = rows[0]?.id ?? null;
+          if (!recId) {
+            return NextResponse.json({ ok: false, error: "Snooze could not be saved" }, { status: 500 });
+          }
+          await auditAction({ action, domain: "crm", tableName: "crm_rebooking_recommendations", recordId: recId, afterData: { customerId, days, status: "snoozed" }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({ ok: true, recommendationId: recId, customerId, snoozedUntil: rows[0].snoozed_until, days });
+        }
+        const rows = await pgQuery<{ id: string; snoozed_until: string }>(
+          `SELECT id, snoozed_until::text FROM public.crm_rebooking_recommendations
+            WHERE tenant_id = $1 AND customer_id = $2::uuid AND status = 'snoozed'
+            ORDER BY updated_at DESC LIMIT 1`,
+          [tenant, customerId],
+        );
+        await auditAction({ action, domain: "crm", tableName: "crm_rebooking_recommendations", recordId: rows[0]?.id ?? null, afterData: { customerId, days, status: "snoozed" }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, recommendationId: rows[0]?.id ?? null, customerId, snoozedUntil: rows[0]?.snoozed_until ?? null, days });
+      }
+
       case "print_history": {
         // cust_print_history → print_history
         // Read-only: return a customer's appointment + payment history in a
