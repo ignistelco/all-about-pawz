@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
+import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
 
 export const dynamic = "force-dynamic"
 
@@ -78,6 +80,8 @@ export async function POST(req: NextRequest) {
   if (denied) return denied
   const b = await req.json().catch(() => ({}))
   const tenant = resolveTenantId(req)
+  const actorId = await getActorIdFromRequest(req).catch(() => null)
+  const ipAddress = requestIp(req)
   const id = typeof b.id === "string" ? b.id.trim() : ""
   if (!id) return NextResponse.json({ error: "Missing seller id" }, { status: 400 })
 
@@ -91,6 +95,11 @@ export async function POST(req: NextRequest) {
   if (b.action === "set_type") {
     const sellerType = String(b.seller_type || "").trim().toLowerCase().replace(/\s+/g, "_") || null
     const result = await withPg(async (c) => {
+      const { rows: before } = await c.query(
+        `SELECT seller_type FROM public.sellers WHERE tenant_id = $1 AND id = $2`,
+        [tenant, id],
+      )
+      if (!before[0]) return { error: "Seller not found" }
       const { rows } = await c.query(
         `UPDATE public.sellers
             SET seller_type = $3, updated_at = now()
@@ -99,6 +108,12 @@ export async function POST(req: NextRequest) {
         [tenant, id, sellerType],
       )
       if (!rows[0]) return { error: "Seller not found" }
+      await writeSellerAudit(c, {
+        tenantId: tenant, sellerId: id, actorId, ipAddress,
+        action: "seller.set_type", entityType: "seller", entityId: id,
+        beforeState: { seller_type: before[0].seller_type },
+        afterState: { seller_type: sellerType },
+      })
       return { ok: true, seller: rows[0] }
     })
     if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
@@ -109,6 +124,11 @@ export async function POST(req: NextRequest) {
   if (!nextStatus) return NextResponse.json({ error: "Unknown action" }, { status: 400 })
 
   const result = await withPg(async (c) => {
+    const { rows: before } = await c.query(
+      `SELECT status FROM public.sellers WHERE tenant_id = $1 AND id = $2`,
+      [tenant, id],
+    )
+    if (!before[0]) return { error: "Seller not found" }
     const { rows } = await c.query(
       `UPDATE public.sellers
           SET status = $3,
@@ -119,6 +139,12 @@ export async function POST(req: NextRequest) {
       [tenant, id, nextStatus],
     )
     if (!rows[0]) return { error: "Seller not found" }
+    await writeSellerAudit(c, {
+      tenantId: tenant, sellerId: id, actorId, ipAddress,
+      action: `seller.${b.action}`, entityType: "seller", entityId: id,
+      beforeState: { status: before[0].status },
+      afterState: { status: nextStatus },
+    })
     return { ok: true, seller: rows[0] }
   })
   if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
