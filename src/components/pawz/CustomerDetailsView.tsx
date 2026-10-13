@@ -20,6 +20,7 @@ import {
 } from '@/hooks/admin/useActions';
 import { useCheckout } from '@/hooks/admin/useCheckout';
 import { useAppStore } from '@/lib/store';
+import { TablePagination, useTablePagination } from './_shared/TablePagination';
 
 interface CustomerDetailsViewProps {
   customerProfile: CustomerFullProfile;
@@ -1124,6 +1125,41 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [groomingServiceFilter, setGroomingServiceFilter] = useState<string>('All Services');
   const [groomingGroomerFilter, setGroomingGroomerFilter] = useState<string>('All Groomers');
 
+  // ---- Real pagination for this profile's data tables -----------------
+  // The filtered sets are hoisted out of the JSX (the exact filter chains
+  // the tables always rendered) so paging composes AFTER filtering; any
+  // filter change — or switching to a different customer — resets each
+  // table to page 1.
+  const pagerCustomerKey = (initialProfile as any)?.crmCustomerId || (initialProfile as any)?.id || '';
+  const filteredApptRows = appointmentsList
+    .filter((a) => {
+      // Upcoming / Past / All — by the appointment's real start time and
+      // terminal status (same semantics the table render always used).
+      if (apptStatusFilter === 'All') return true;
+      const starts = a.startsAt ? new Date(a.startsAt).getTime() : NaN;
+      const terminal = ['Completed', 'Cancelled', 'No-Show'].includes(a.status);
+      if (apptStatusFilter === 'Past') return terminal || (Number.isFinite(starts) && starts < Date.now());
+      return !terminal && (!Number.isFinite(starts) || starts >= Date.now());
+    })
+    .filter((a) => (apptPetFilter === 'All Pets' ? true : a.pet === apptPetFilter))
+    .filter((a) => (apptTypeFilter === 'All Statuses' ? true : a.status === apptTypeFilter));
+  const apptDetailPager = useTablePagination(filteredApptRows, {
+    resetDeps: [pagerCustomerKey, apptStatusFilter, apptPetFilter, apptTypeFilter],
+  });
+  const filteredGroomingRows = groomingRecords
+    .filter((r) => (groomingPetFilter === 'All Pets' ? true : r.pet === groomingPetFilter))
+    .filter((r) => (groomingServiceFilter === 'All Services' ? true : r.service === groomingServiceFilter))
+    .filter((r) => (groomingGroomerFilter === 'All Groomers' ? true : r.groomer === groomingGroomerFilter));
+  const groomingPager = useTablePagination(filteredGroomingRows, {
+    resetDeps: [pagerCustomerKey, groomingPetFilter, groomingServiceFilter, groomingGroomerFilter],
+  });
+  const docsPager = useTablePagination(documentsList, {
+    resetDeps: [pagerCustomerKey],
+  });
+  const commsPager = useTablePagination(visibleComms, {
+    resetDeps: [pagerCustomerKey, commSubTab, commChannelFilter, commTypeFilter],
+  });
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
@@ -1850,6 +1886,15 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
 
   // In-session payments first, then the customer's fetched real history.
   const paymentRows = [...(profile.paymentHistory || []), ...fetchedPayments];
+  // Payment Ledger paging — the search filter chain the table always
+  // rendered, hoisted so the slice composes after it.
+  const filteredPaymentRows = paymentRows.filter((p) =>
+    p.description.toLowerCase().includes(paymentSearch.toLowerCase()) ||
+    p.type.toLowerCase().includes(paymentSearch.toLowerCase())
+  );
+  const paymentsPager = useTablePagination(filteredPaymentRows, {
+    resetDeps: [pagerCustomerKey, paymentSearch],
+  });
 
   return (
     <div className="min-w-0 flex-1 flex flex-col h-screen overflow-hidden bg-card antialiased font-sans text-[13px] sm:text-sm text-foreground" data-purpose="customer-profile-container">
@@ -3151,20 +3196,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border bg-card text-[13px] text-foreground">
-                {appointmentsList
-                  .filter((a) => {
-                    // Upcoming / Past / All — by the appointment's real
-                    // start time and terminal status (this filter was a
-                    // no-op before: the buttons set state nothing read).
-                    if (apptStatusFilter === 'All') return true;
-                    const starts = a.startsAt ? new Date(a.startsAt).getTime() : NaN;
-                    const terminal = ['Completed', 'Cancelled', 'No-Show'].includes(a.status);
-                    if (apptStatusFilter === 'Past') return terminal || (Number.isFinite(starts) && starts < Date.now());
-                    return !terminal && (!Number.isFinite(starts) || starts >= Date.now());
-                  })
-                  .filter((a) => (apptPetFilter === 'All Pets' ? true : a.pet === apptPetFilter))
-                  .filter((a) => (apptTypeFilter === 'All Statuses' ? true : a.status === apptTypeFilter))
-                  .map((appt) => (
+                {apptDetailPager.pagedRows.map((appt) => (
                     <tr key={appt.id} className="hover:bg-muted/40/80 transition-colors">
                       <td className="py-3.5 px-6 font-medium text-foreground whitespace-nowrap">
                         <div className="font-semibold text-foreground">{appt.date}</div>
@@ -3255,6 +3287,17 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 {appointmentsLoading ? 'Loading appointments…' : 'No appointments on file for this customer yet.'}
               </div>
             )}
+            <TablePagination
+              total={apptDetailPager.total}
+              rangeStart={apptDetailPager.rangeStart}
+              rangeEnd={apptDetailPager.rangeEnd}
+              pageSize={apptDetailPager.pageSize}
+              onPageSizeChange={apptDetailPager.setPageSize}
+              safePage={apptDetailPager.safePage}
+              pageCount={apptDetailPager.pageCount}
+              onPageChange={apptDetailPager.setPage}
+              unitLabel="appointments"
+            />
           </div>
         </div>
       )}
@@ -3351,11 +3394,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-[13px] text-muted-foreground">
-                  {groomingRecords
-                    .filter((r) => (groomingPetFilter === 'All Pets' ? true : r.pet === groomingPetFilter))
-                    .filter((r) => (groomingServiceFilter === 'All Services' ? true : r.service === groomingServiceFilter))
-                    .filter((r) => (groomingGroomerFilter === 'All Groomers' ? true : r.groomer === groomingGroomerFilter))
-                    .map((item) => (
+                  {groomingPager.pagedRows.map((item) => (
                       <tr key={item.id} className="hover:bg-muted/40/70 transition-colors group">
                         <td className="py-4 px-4 font-medium text-foreground whitespace-nowrap">
                           {item.date}
@@ -3417,6 +3456,17 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              total={groomingPager.total}
+              rangeStart={groomingPager.rangeStart}
+              rangeEnd={groomingPager.rangeEnd}
+              pageSize={groomingPager.pageSize}
+              onPageSizeChange={groomingPager.setPageSize}
+              safePage={groomingPager.safePage}
+              pageCount={groomingPager.pageCount}
+              onPageChange={groomingPager.setPage}
+              unitLabel="records"
+            />
           </div>
         </div>
       )}
@@ -3486,12 +3536,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {paymentRows
-                    .filter((p) =>
-                      p.description.toLowerCase().includes(paymentSearch.toLowerCase()) ||
-                      p.type.toLowerCase().includes(paymentSearch.toLowerCase())
-                    )
-                    .map((item) => (
+                  {paymentsPager.pagedRows.map((item) => (
                       <tr key={item.id} className="hover:bg-muted/40/70 transition-colors">
                         <td className="py-3.5 px-6 text-foreground font-medium whitespace-nowrap">{item.date}</td>
                         <td className="py-3.5 px-4 text-muted-foreground whitespace-nowrap">{item.type}</td>
@@ -3569,6 +3614,17 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              total={paymentsPager.total}
+              rangeStart={paymentsPager.rangeStart}
+              rangeEnd={paymentsPager.rangeEnd}
+              pageSize={paymentsPager.pageSize}
+              onPageSizeChange={paymentsPager.setPageSize}
+              safePage={paymentsPager.safePage}
+              pageCount={paymentsPager.pageCount}
+              onPageChange={paymentsPager.setPage}
+              unitLabel="transactions"
+            />
           </div>
         </div>
       )}
@@ -3609,7 +3665,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {documentsList.map((doc) => (
+                  {docsPager.pagedRows.map((doc) => (
                     <tr key={doc.id} className="hover:bg-muted/40/70 transition-colors">
                       <td className="py-4 pl-6 pr-4 font-medium text-foreground">
                         <div className="flex items-center gap-2.5">
@@ -3694,6 +3750,17 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              total={docsPager.total}
+              rangeStart={docsPager.rangeStart}
+              rangeEnd={docsPager.rangeEnd}
+              pageSize={docsPager.pageSize}
+              onPageSizeChange={docsPager.setPageSize}
+              safePage={docsPager.safePage}
+              pageCount={docsPager.pageCount}
+              onPageChange={docsPager.setPage}
+              unitLabel="documents"
+            />
           </div>
         </div>
       )}
@@ -3998,7 +4065,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {visibleComms.map((comm) => {
+                  {commsPager.pagedRows.map((comm) => {
                     const when = new Date(comm.timestamp);
                     const validDate = !Number.isNaN(when.getTime());
                     return (
@@ -4038,6 +4105,17 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              total={commsPager.total}
+              rangeStart={commsPager.rangeStart}
+              rangeEnd={commsPager.rangeEnd}
+              pageSize={commsPager.pageSize}
+              onPageSizeChange={commsPager.setPageSize}
+              safePage={commsPager.safePage}
+              pageCount={commsPager.pageCount}
+              onPageChange={commsPager.setPage}
+              unitLabel="messages"
+            />
             {commsLoading && (
               <div className="p-6 text-center text-[13px] text-muted-foreground">Loading communications…</div>
             )}
