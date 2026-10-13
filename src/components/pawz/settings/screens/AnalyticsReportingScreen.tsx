@@ -561,18 +561,26 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
   // -----------------------------------------------------------------------
   // Live data — every figure on this screen comes from a real admin API:
   //   /api/admin/reports/revenue  → MTD revenue, payment count, avg ticket
-  //   /api/admin/dashboard/kpis   → appointments today, new customers (30d)
-  //   /api/admin/dashboard/widgets→ staff roster + today's appointments
+  //   /api/admin/dashboard/kpis   → appointments today, new customers (30d),
+  //                                 no-show rate (30d), rebook rate (30d)
+  //   /api/admin/dashboard/widgets→ staff roster + today's appointments,
+  //                                 profile commission rate + accrued
+  //                                 commission (crm_commission_entries)
   //   /api/analytics/events       → booking-wizard event telemetry
-  // Metrics with no live source (no-show rate, rebook rate, per-stylist
-  // billings/ratings, LTV projections) render as honest "No data yet"
-  // states — never as invented numbers. Each fetch fails independently;
-  // a failed slice leaves its panels in the no-data state.
+  // Metrics with no live source (per-stylist billings/ratings, LTV
+  // projections) render as honest "No data yet" states — never as
+  // invented numbers. Rates are null when their 30-day denominator is
+  // 0, and render "No data yet" then too. Each fetch fails
+  // independently; a failed slice leaves its panels in the no-data state.
   // -----------------------------------------------------------------------
   const [range, setRange] = useState(30);
   const [rev, setRev] = useState<{ mtdRevenue: number; mtdPayments: number; avgTicket: number } | null>(null);
-  const [kpis, setKpis] = useState<{ todayAppointments: number; newCustomers30d: number } | null>(null);
-  const [staff, setStaff] = useState<{ id: string; name: string; role: string; todayAppointments: number }[] | null>(null);
+  const [kpis, setKpis] = useState<{
+    todayAppointments: number; newCustomers30d: number;
+    noShowRate30d: number | null; noShowCounts: { noShow: number; total: number } | null;
+    rebookRate30d: number | null; rebookCounts: { rebookCustomers: number; totalCustomers: number } | null;
+  } | null>(null);
+  const [staff, setStaff] = useState<{ id: string; name: string; role: string; todayAppointments: number; commissionRate: number | null; commissionAccrued: number }[] | null>(null);
   const [funnel, setFunnel] = useState<{ counts: LiveCounts[]; sessions: number } | null>(null);
 
   const loadAll = useCallback((days: number) => {
@@ -589,6 +597,10 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
       .then((d) => setKpis({
         todayAppointments: Number(d?.data?.todayAppointments ?? 0),
         newCustomers30d: Number(d?.data?.newCustomers30d ?? 0),
+        noShowRate30d: d?.data?.noShowRate30d != null ? Number(d.data.noShowRate30d) : null,
+        noShowCounts: d?.data?.noShowCounts ?? null,
+        rebookRate30d: d?.data?.rebookRate30d != null ? Number(d.data.rebookRate30d) : null,
+        rebookCounts: d?.data?.rebookCounts ?? null,
       }))
       .catch(() => setKpis(null));
     fetch('/api/admin/dashboard/widgets')
@@ -629,8 +641,10 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
       ['Bookings', `Bookings created (${range}d, online wizard)`, bookingsCreated != null ? String(bookingsCreated) : 'No data yet'],
       ['Bookings', 'Appointments today', kpis ? String(kpis.todayAppointments) : 'No data yet'],
       ['Clients', 'New customers (30d)', kpis ? String(kpis.newCustomers30d) : 'No data yet'],
-      ['Staff', 'Name', 'Role', 'Appointments today'],
-      ...(staff ?? []).map((s) => ['Staff', s.name, s.role, String(s.todayAppointments || 0)]),
+      ['Bookings', 'No-show rate (30d)', kpis?.noShowRate30d != null ? `${kpis.noShowRate30d}%` : 'No data yet'],
+      ['Bookings', 'Rebook rate (30d)', kpis?.rebookRate30d != null ? `${kpis.rebookRate30d}%` : 'No data yet'],
+      ['Staff', 'Name', 'Role', 'Appointments today', 'Commission rate', 'Commission accrued (pending)'],
+      ...(staff ?? []).map((s) => ['Staff', s.name, s.role, String(s.todayAppointments || 0), s.commissionRate != null ? `${s.commissionRate}%` : '', money(s.commissionAccrued) ?? '']),
     ];
     const blob = new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -814,31 +828,43 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
           </div>
         </div>
 
-        {/* METRIC 05 — no live source tracks no-shows as a rate */}
+        {/* METRIC 05 — real: /api/admin/dashboard/kpis (crm_appointments) */}
         <div className="p-3 border-r border-border flex flex-col justify-between">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground uppercase font-semibold">
             <span>NO-SHOW RATE (30D)</span>
             <span className="text-foreground font-semibold">LOSS.04</span>
           </div>
           <div className="my-2">
-            <div className="text-lg md:text-xl font-semibold tracking-tight text-muted-foreground">No data yet</div>
+            <div className={`text-lg md:text-xl font-semibold tracking-tight ${kpis?.noShowRate30d != null ? 'text-foreground' : 'text-muted-foreground'}`}>
+              {kpis?.noShowRate30d != null ? `${kpis.noShowRate30d}%` : 'No data yet'}
+            </div>
           </div>
           <div className="flex items-center gap-1 tabular-nums text-[10px] text-muted-foreground">
-            <span>NOT TRACKED IN A LIVE SOURCE</span>
+            <span>
+              {kpis?.noShowRate30d != null
+                ? `${kpis.noShowCounts?.noShow ?? 0} NO-SHOWS OF ${kpis.noShowCounts?.total ?? 0} RATED APPOINTMENTS`
+                : 'NO RATED APPOINTMENTS IN LAST 30 DAYS'}
+            </span>
           </div>
         </div>
 
-        {/* METRIC 06 — no live source computes rebook rate */}
+        {/* METRIC 06 — real: /api/admin/dashboard/kpis (crm_appointments) */}
         <div className="p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground uppercase font-semibold">
             <span>REBOOK RATE (30D)</span>
             <span className="text-foreground font-semibold">RET.05</span>
           </div>
           <div className="my-2">
-            <div className="text-lg md:text-xl font-semibold tracking-tight text-muted-foreground">No data yet</div>
+            <div className={`text-lg md:text-xl font-semibold tracking-tight ${kpis?.rebookRate30d != null ? 'text-foreground' : 'text-muted-foreground'}`}>
+              {kpis?.rebookRate30d != null ? `${kpis.rebookRate30d}%` : 'No data yet'}
+            </div>
           </div>
           <div className="flex items-center gap-1 tabular-nums text-[10px] text-muted-foreground">
-            <span>NOT TRACKED IN A LIVE SOURCE</span>
+            <span>
+              {kpis?.rebookRate30d != null
+                ? `${kpis.rebookCounts?.rebookCustomers ?? 0} OF ${kpis.rebookCounts?.totalCustomers ?? 0} CUSTOMERS REBOOKED ≤30D`
+                : 'NO COMPLETED/CONFIRMED CUSTOMERS IN LAST 30 DAYS'}
+            </span>
           </div>
         </div>
       </div>
@@ -1118,8 +1144,8 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
                       </td>
                       <td className="p-3 border-r border-border text-right font-semibold">{s.todayAppointments} TODAY</td>
                       <td className="p-3 border-r border-border text-right">—</td>
-                      <td className="p-3 border-r border-border text-right">—</td>
-                      <td className="p-3 border-r border-border text-right">—</td>
+                      <td className="p-3 border-r border-border text-right">{s.commissionRate != null ? `${s.commissionRate}%` : '—'}</td>
+                      <td className="p-3 border-r border-border text-right">{money(s.commissionAccrued) ?? '—'}</td>
                       <td className="p-3 border-r border-border text-right">—</td>
                       <td className="p-3 border-r border-border text-right">—</td>
                       <td className="p-3 text-right">—</td>
@@ -1142,8 +1168,9 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
             </table>
           </div>
           <div className="px-3 py-2 text-[10px] text-muted-foreground border-t border-border">
-            Per-stylist billings, commission rates, tips, ratings, and rebook rates have no live source
-            yet — those cells stay blank rather than estimated.
+            Commission rate is the stylist&apos;s profile rate and net commission pay is commission
+            accrued (pending) in the commission ledger. Per-stylist billings, tips, ratings, and
+            rebook rates have no live source yet — those cells stay blank rather than estimated.
           </div>
         </div>
       </div>

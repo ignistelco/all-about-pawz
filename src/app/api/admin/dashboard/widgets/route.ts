@@ -18,17 +18,26 @@ export async function GET(req: NextRequest) {
   const today = new Date().toISOString().slice(0, 10);
 
   const data = await withPg(async (client) => {
-    // Staff schedules: staff + their today's appointment counts
+    // Staff schedules: staff + their today's appointment counts, their
+    // profile commission rate, and commission accrued (pending) in the
+    // real ledger — crm_commission_entries, written on appointment
+    // completion at the profile rate.
     const { rows: staff } = await client.query(
       `SELECT s.id::text AS id, s.first_name, s.last_name, s.role, s.is_active,
-              COUNT(a.id)::int AS today_appointments
+              s.commission_rate,
+              COUNT(a.id)::int AS today_appointments,
+              COALESCE((
+                SELECT SUM(e.commission_amount) FROM public.crm_commission_entries e
+                 WHERE e.staff_id = s.id AND e.tenant_id = s.tenant_id
+                   AND e.status = 'pending' AND e.entry_type = 'earned'
+              ), 0)::numeric AS commission_accrued
        FROM public.crm_staff s
        LEFT JOIN public.crm_appointments a
          ON a.assigned_groomer_id = s.id
          AND a.tenant_id = s.tenant_id
          AND DATE(a.starts_at) = $2::date
        WHERE s.tenant_id = $1 AND s.is_active IS NOT FALSE
-       GROUP BY s.id, s.first_name, s.last_name, s.role, s.is_active
+       GROUP BY s.id, s.first_name, s.last_name, s.role, s.is_active, s.commission_rate
        ORDER BY s.first_name`,
       [tenant, today]
     );
@@ -36,17 +45,26 @@ export async function GET(req: NextRequest) {
     // Alerts: low inventory, failed payments, unassigned appointments
     const alerts: Array<{ id: string; type: string; severity: string; message: string; link: string }> = [];
 
-    // Low inventory (products with stock <= 5)
+    // Low inventory: catalog items whose SKU carries stock (≥1 movement)
+    // with net on-hand ≤ 5 — the same definition as /dashboard/kpis.
+    // (The old query joined im.sku_id (uuid) to ci.sku (text) — Postgres
+    // has no uuid=text operator, so it threw 42883 and 500'd this whole
+    // endpoint, taking staff schedules and every alert down with it.
+    // The join key is ci.sku_id, and unstocked dropship items with no
+    // movement history are not "low stock" — they hold no local stock.)
     const { rows: lowStock } = await client.query(
-      `SELECT COUNT(*)::int AS c FROM (
-         SELECT ci.id
+      `SELECT COUNT(*)::int AS c
          FROM public.commerce_catalog_items ci
-         LEFT JOIN public.erp_inventory_movements im
-           ON im.sku_id = ci.sku AND im.tenant_id = ci.tenant_id
-         WHERE ci.tenant_id = $1 AND ci.active IS TRUE
-         GROUP BY ci.id
-         HAVING COALESCE(SUM(CASE WHEN im.movement_type IN ('sale','damage','scrap','ship') THEN -im.quantity ELSE im.quantity END), 0) <= 5
-       ) t`,
+        WHERE ci.tenant_id = $1 AND ci.active IS TRUE
+          AND EXISTS (
+            SELECT 1 FROM public.erp_inventory_movements im
+             WHERE im.sku_id = ci.sku_id AND im.tenant_id = ci.tenant_id
+          )
+          AND COALESCE((
+            SELECT SUM(CASE WHEN im2.movement_type IN ('sale','damage','scrap','ship') THEN -im2.quantity ELSE im2.quantity END)
+              FROM public.erp_inventory_movements im2
+             WHERE im2.sku_id = ci.sku_id AND im2.tenant_id = ci.tenant_id
+          ), 0) <= 5`,
       [tenant]
     );
     if (lowStock[0]?.c > 0) {
@@ -116,6 +134,8 @@ export async function GET(req: NextRequest) {
         role: s.role || "—",
         todayAppointments: s.today_appointments || 0,
         status: s.is_active ? "active" : "inactive",
+        commissionRate: s.commission_rate != null ? Number(s.commission_rate) : null,
+        commissionAccrued: Number(s.commission_accrued || 0),
       })),
       alerts,
       groomingRecords,

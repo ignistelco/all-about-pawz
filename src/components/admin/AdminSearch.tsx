@@ -23,6 +23,9 @@ const TYPE_LABELS: Record<string, string> = {
   documents: 'Documents',
 };
 
+// Titles/subtitles read the REAL row fields of the searched tables
+// (see SEARCH_CONFIG in /api/admin/search — the previous field names
+// didn't exist, so hits rendered "Unknown — Appointment" and blanks).
 function hitTitle(type: string, hit: SearchHit): string {
   switch (type) {
     case 'customers':
@@ -30,15 +33,15 @@ function hitTitle(type: string, hit: SearchHit): string {
     case 'pets':
       return hit.name || hit.id;
     case 'appointments':
-      return `${hit.customer_name || 'Unknown'} — ${hit.service_name || 'Appointment'}`;
+      return hit.appointment_number ? `Appointment ${hit.appointment_number}` : `Appointment ${String(hit.id).slice(0, 8)}`;
     case 'invoices':
-      return hit.invoice_number || `Invoice ${String(hit.id).slice(0, 8)}`;
+      return hit.number || `Invoice ${String(hit.id).slice(0, 8)}`;
     case 'payments':
-      return `${hit.customer_name || 'Payment'} — $${hit.amount ?? '?'}`;
+      return `${hit.payment_number || 'Payment'} — $${hit.amount ?? '?'}`;
     case 'messages':
       return hit.subject || `Message ${String(hit.id).slice(0, 8)}`;
     case 'documents':
-      return hit.title || hit.file_name || hit.id;
+      return hit.name || hit.id;
     default:
       return hit.name || hit.id;
   }
@@ -51,15 +54,15 @@ function hitSubtitle(type: string, hit: SearchHit): string {
     case 'pets':
       return hit.breed || '';
     case 'appointments':
-      return [hit.pet_name, hit.status, hit.start_at ? new Date(hit.start_at).toLocaleDateString() : ''].filter(Boolean).join(' · ');
+      return [hit.status, hit.starts_at ? new Date(hit.starts_at).toLocaleDateString() : ''].filter(Boolean).join(' · ');
     case 'invoices':
-      return [hit.customer_name, hit.status].filter(Boolean).join(' · ');
+      return [hit.status, hit.total != null ? `$${hit.total}` : ''].filter(Boolean).join(' · ');
     case 'payments':
-      return hit.customer_email || '';
+      return [hit.status, hit.processor_transaction_id || hit.external_reference || ''].filter(Boolean).join(' · ');
     case 'messages':
-      return [hit.from_name, hit.created_at ? new Date(hit.created_at).toLocaleDateString() : ''].filter(Boolean).join(' · ');
+      return [hit.from_address, hit.created_at ? new Date(hit.created_at).toLocaleDateString() : ''].filter(Boolean).join(' · ');
     case 'documents':
-      return hit.file_name || '';
+      return [hit.status, hit.mime_type || ''].filter(Boolean).join(' · ');
     default:
       return '';
   }

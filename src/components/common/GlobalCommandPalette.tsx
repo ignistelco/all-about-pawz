@@ -36,7 +36,7 @@ export function GlobalCommandPalette() {
     const timer = setTimeout(async () => {
       try {
         const data = await quickActionService.globalSearch(search);
-        setSearchResults(data.results || []);
+        setSearchResults(Array.isArray(data) ? data : []);
       } catch { setSearchResults([]); }
     }, 300);
     return () => clearTimeout(timer);
@@ -84,6 +84,11 @@ export function GlobalCommandPalette() {
     else if (result.type === 'appointment') router.push(`/admin/appointments`);
     else if (result.type === 'order') router.push(`/admin/orders`);
     else if (result.type === 'pet') router.push(`/admin/pets`);
+    else if (result.type === 'invoice') router.push(`/admin/invoices`);
+    else if (result.type === 'payment') router.push(`/admin/payments`);
+    // Customer documents and messages live on the customer profile.
+    else if (result.type === 'document') router.push(`/admin/customers`);
+    else if (result.type === 'message') router.push(`/admin/customers`);
   };
 
   if (!isOpen) return null;

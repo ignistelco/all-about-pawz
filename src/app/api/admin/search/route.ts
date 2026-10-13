@@ -30,29 +30,38 @@ const SEARCH_CONFIG: Record<
     searchCols: ["name", "breed"],
     order: "created_at.desc",
   },
+  // Column names verified against the live schema. The previous config
+  // searched columns that don't exist (crm_appointments.customer_name /
+  // pet_name / service_name / notes, acct_ar_receipts.customer_name, …) —
+  // PostgREST errors the whole type query on one bad column, the fan-out
+  // catch swallowed it, and five of seven entity types silently returned
+  // nothing, forever.
+  //   invoices → the UI invoices table (public.invoices, camelCase cols)
+  //   payments → commerce_payments (acct_ar_receipts holds 0 rows and has
+  //              no customer name/email columns at all)
   appointments: {
     table: "crm_appointments",
-    searchCols: ["customer_name", "pet_name", "service_name", "notes"],
-    order: "start_at.desc",
+    searchCols: ["appointment_number", "internal_notes", "customer_notes"],
+    order: "starts_at.desc",
   },
   invoices: {
-    table: "acct_ar_invoices",
-    searchCols: ["invoice_number", "customer_name", "customer_email"],
-    order: "created_at.desc",
+    table: "invoices",
+    searchCols: ["number"],
+    order: "createdAt.desc",
   },
   payments: {
-    table: "acct_ar_receipts",
-    searchCols: ["customer_name", "customer_email", "reference_number"],
+    table: "commerce_payments",
+    searchCols: ["payment_number", "processor_transaction_id", "external_reference"],
     order: "created_at.desc",
   },
   messages: {
     table: "crm_messages",
-    searchCols: ["subject", "body", "from_name", "to_name"],
+    searchCols: ["subject", "body", "from_address", "to_address"],
     order: "created_at.desc",
   },
   documents: {
     table: "crm_documents",
-    searchCols: ["title", "file_name", "description"],
+    searchCols: ["name"],
     order: "created_at.desc",
   },
 };
