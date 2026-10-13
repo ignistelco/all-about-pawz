@@ -45,6 +45,40 @@ function isResource(k: string): k is CmsResource {
   return RESOURCES.has(k as CmsResource)
 }
 
+// Resources the PUBLIC website reads anonymously over GET. This is the
+// complete list, traced caller by caller (2026-10-13) — everything else
+// under /api/cms requires an admin session to READ, not just to write:
+//
+//   - services, serviceItems → public site islands (services accordion,
+//     featured services grid) via useCms()
+//   - testimonials           → home page island via useCms()
+//   - faqs                   → FAQ accordion via useCms()
+//   - policies               → policy boxes via useCms()
+//   - gallery                → gallery grid via useCms()
+//   - addons                 → pricing page add-ons grid via useCms()
+//
+// The special GET branches below follow the same rule: "settings" is read
+// anonymously by the site chrome on every public page (and by the signed-in
+// customer support page, which is not an admin session), and "banners" /
+// "navigation" are read by the public promo banner and footer links.
+// "status", "stats", and "newsletter" are admin-only: stats embeds full
+// recent booking and contact-message rows, and the newsletter list is
+// subscriber email addresses.
+//
+// Every other resource carries people, pet, order, or money data —
+// customers, dogs, bookings, consultations, messages, orders, order_items,
+// invoices, invoice_items, staff, activity_log, email_messages,
+// communications, dog_grooming_profiles, appointment_grooming_requests —
+// or simply has no anonymous reader anywhere in the codebase (products,
+// packages, the grooming-style taxonomies, catalog facets, availability,
+// service_pricing, product_reviews, …; the admin and the booking flow read
+// those server-side through the repo or through gated /api/admin routes).
+// Public FORMS still write to bookings / consultations / dogs / messages /
+// product_reviews via POST — a public write never implied a public read.
+const PUBLIC_READ_RESOURCES = new Set<string>([
+  "services", "serviceItems", "testimonials", "faqs", "policies", "gallery", "addons",
+])
+
 // Enforce the admin gate on writes for any resource that is NOT in the
 // public allowlist. Returns a NextResponse (401/500) when access is denied,
 // or null when the caller is allowed to proceed.
@@ -58,12 +92,22 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   const [resource, id] = slug
 
   if (resource === "status") {
+    const gate = await requireAdminApi()
+    if (gate) return gate
     const { getBackend } = await import("@/lib/repo")
     return NextResponse.json({ backend: await getBackend(), supabaseConfigured: !!(process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL), resendReady: !!process.env.RESEND_API_KEY })
   }
-  if (resource === "stats") return NextResponse.json(await repo.stats())
+  if (resource === "stats") {
+    const gate = await requireAdminApi()
+    if (gate) return gate
+    return NextResponse.json(await repo.stats())
+  }
   if (resource === "settings") return NextResponse.json(await repo.getSettings())
-  if (resource === "newsletter") return NextResponse.json(await repo.listNewsletter())
+  if (resource === "newsletter") {
+    const gate = await requireAdminApi()
+    if (gate) return gate
+    return NextResponse.json(await repo.listNewsletter())
+  }
   // CMS publish path: banners and navigation links are managed in the
   // admin CMS (cms_banners / cms_navigation) and READ here — until this
   // reader existed, publishing a banner in the admin changed nothing on
@@ -101,6 +145,13 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
     }
   }
   if (!isResource(resource)) return NextResponse.json({ error: `Unknown resource: ${resource}` }, { status: 404 })
+  // Read gate: only the proved-public content resources above are readable
+  // without a session. Every other resource — list AND single-record —
+  // requires the same admin session the write gate already demands.
+  if (!PUBLIC_READ_RESOURCES.has(resource)) {
+    const gate = await requireAdminApi()
+    if (gate) return gate
+  }
   if (id) {
     const rec = await repo.get(resource, id)
     if (!rec) return NextResponse.json({ error: "Not found" }, { status: 404 })
