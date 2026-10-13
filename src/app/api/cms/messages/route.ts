@@ -1,29 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
+import { repo } from "@/lib/repo"
 import { ADMIN_TENANT_ID } from "@/lib/admin-api"
 
 // POST /api/cms/messages — public contact form (/contact)
-// Writes to contact_messages (primary store) AND crm_leads (so it appears
-// in the admin CRM pipeline). Uses Supabase REST (service role) — the same
-// path as the repo lib. The lead insert is best-effort: if the crm_leads
-// schema hasn't been patched yet, the message still lands.
+// Writes to contact_messages via the repo lib (adds tenant_id, which the
+// catch-all was missing — that was the 500). Also creates a crm_leads row
+// (best-effort) so the submission appears in the admin CRM pipeline.
 export const dynamic = "force-dynamic"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-function sbHeaders() {
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || ""
-  return {
-    apikey: key,
-    Authorization: `Bearer ${key}`,
-    "Content-Type": "application/json",
-    Prefer: "return=representation",
-  }
-}
-
-function sbUrl() {
-  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || ""
-  return `${url.replace(/\/$/, "")}/rest/v1`
-}
 
 export async function POST(req: NextRequest) {
   let body: any
@@ -43,38 +28,39 @@ export async function POST(req: NextRequest) {
   if (!message) return NextResponse.json({ error: "Message is required" }, { status: 400 })
 
   const tenantId = ADMIN_TENANT_ID()
-  const base = sbUrl()
-  const headers = sbHeaders()
 
   // 1. Primary store: contact_messages (must succeed)
-  let msgId: string | null = null
+  let rec: any
   try {
-    const r = await fetch(`${base}/contact_messages`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        tenant_id: tenantId,
-        name,
-        email,
-        subject: subject || null,
-        message,
-        status: "UNREAD",
-      }),
+    rec = await repo.create("messages", {
+      tenant_id: tenantId,
+      name,
+      email,
+      subject: subject || null,
+      message,
+      status: "UNREAD",
     })
-    if (!r.ok) throw new Error(`contact_messages: HTTP ${r.status}`)
-    const rows = await r.json()
-    msgId = rows?.[0]?.id || null
   } catch (e) {
     console.error("[cms/messages] contact_messages insert failed:", (e as Error).message)
     return NextResponse.json({ error: "Could not save message" }, { status: 500 })
   }
+  if (!rec?.id) {
+    return NextResponse.json({ error: "Could not save message" }, { status: 500 })
+  }
 
-  // 2. CRM lead (best-effort — visible in /admin CRM leads pipeline)
+  // 2. CRM lead (best-effort — visible in /admin CRM leads pipeline).
   let leadId: string | null = null
   try {
-    const r = await fetch(`${base}/crm_leads`, {
+    const sbUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || ""
+    const sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ""
+    const r = await fetch(`${sbUrl.replace(/\/$/, "")}/rest/v1/crm_leads`, {
       method: "POST",
-      headers,
+      headers: {
+        apikey: sbKey,
+        Authorization: `Bearer ${sbKey}`,
+        "Content-Type": "application/json",
+        Prefer: "return=representation",
+      },
       body: JSON.stringify({
         tenant_id: tenantId,
         contact_name: name,
@@ -89,11 +75,11 @@ export async function POST(req: NextRequest) {
       const rows = await r.json()
       leadId = rows?.[0]?.id || null
     } else {
-      console.error("[cms/messages] crm_leads insert non-fatal:", r.status)
+      console.error("[cms/messages] crm_leads insert non-fatal:", r.status, await r.text().catch(() => ""))
     }
   } catch (e) {
     console.error("[cms/messages] crm_leads insert failed (non-fatal):", (e as Error).message)
   }
 
-  return NextResponse.json({ ok: true, id: msgId, leadId })
+  return NextResponse.json({ ok: true, id: rec.id, leadId })
 }
