@@ -121,7 +121,6 @@ export default function PawzslyChat() {
   const [loading, setLoading] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [history, setHistory] = useState<Array<{ role: string; content: string }>>([]);
-  const [mode, setMode] = useState<"pet" | "general">("pet");
   const { activePet } = usePetProfile();
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -171,7 +170,7 @@ export default function PawzslyChat() {
       const res = await fetch("/api/pawzly/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg, history, sessionId, mode, activePet }),
+        body: JSON.stringify({ message: msg, history, sessionId, activePet }),
       });
       const data = await res.json();
 
@@ -240,31 +239,6 @@ export default function PawzslyChat() {
             >
               <X size={18} />
             </button>
-          </div>
-
-          {/* Mode switcher: For my pet vs General shopping */}
-          <div className="bg-white border-b border-neutral-200 px-4 py-2 flex items-center gap-2">
-            <span className="text-[11px] text-neutral-500">Shopping for:</span>
-            <div className="flex rounded-full bg-neutral-100 p-0.5">
-              <button
-                type="button"
-                onClick={() => setMode("pet")}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  mode === "pet" ? "bg-neutral-900 text-white" : "text-neutral-600"
-                }`}
-              >
-                My pet
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("general")}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  mode === "general" ? "bg-neutral-900 text-white" : "text-neutral-600"
-                }`}
-              >
-                Someone else
-              </button>
-            </div>
           </div>
 
           {/* Messages */}
