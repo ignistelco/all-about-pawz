@@ -331,14 +331,17 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
     setApptSubmitting(true);
     try {
       // Real write: POST /api/admin/crm/appointments inserts the
-      // crm_appointments row with the picked customer + groomer IDs.
-      // (The endpoint persists the appointment row itself; the picked pet
-      // and service are recorded in internal_notes so nothing is lost.)
+      // crm_appointments row with the picked customer + groomer IDs, plus
+      // crm_appointment_pets / crm_appointment_services join rows from
+      // pet_id / service_id (the joins are what list views read names
+      // from). internal_notes keeps a human-readable summary as well.
       const res = await fetch('/api/admin/crm/appointments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           customer_id: apptCustomer.id,
+          pet_id: pet?.id || undefined,
+          service_id: service.id,
           assigned_groomer_id: staff?.id || undefined,
           starts_at: starts.toISOString(),
           ends_at: ends.toISOString(),

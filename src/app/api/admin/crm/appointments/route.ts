@@ -64,5 +64,119 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  return adminCreate(TABLE, body, { tenantId: resolveTenantId(req),  schema: SCHEMA, legacyKey: "appointments" });
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  const tenantId = resolveTenantId(req);
+
+  // Pet / service picks are NOT crm_appointments columns — they persist as
+  // join rows in crm_appointment_pets / crm_appointment_services (the rows
+  // the list views read pet/service names from, and the same rows the
+  // website-booking sync writes). Pull them out of the body before the row
+  // insert so PostgREST never sees unknown columns.
+  const petId =
+    typeof body.pet_id === "string" && body.pet_id.trim() ? body.pet_id.trim() : null;
+  const serviceId =
+    typeof body.service_id === "string" && body.service_id.trim()
+      ? body.service_id.trim()
+      : null;
+  const addonIds: string[] = [];
+  if (Array.isArray(body.addon_service_ids)) {
+    for (const raw of body.addon_service_ids) {
+      if (typeof raw !== "string") continue;
+      const id = raw.trim();
+      if (id && id !== serviceId && !addonIds.includes(id)) addonIds.push(id);
+    }
+  }
+  const rowBody: Record<string, unknown> = { ...body };
+  delete rowBody.pet_id;
+  delete rowBody.service_id;
+  delete rowBody.addon_service_ids;
+
+  const created = await adminCreate(TABLE, rowBody, {
+    tenantId,
+    schema: SCHEMA,
+    legacyKey: "appointments",
+  });
+  if (created.status !== 201) return created;
+  const payload = await created
+    .clone()
+    .json()
+    .catch(() => null);
+  const appointment = payload?.data;
+  if (!appointment?.id) return created;
+  if (!petId && !serviceId && addonIds.length === 0) return created;
+
+  // Join rows — same column usage as the website-booking sync
+  // (src/lib/crm/enterprise.ts): pets get (tenant_id, appointment_id,
+  // pet_id, sequence_no); service lines get (tenant_id, appointment_id,
+  // service_id, quantity, unit_price, total, status) with the price
+  // snapshotted from the service's crm_services.default_price.
+  const joinResult = await withPg(async (client) => {
+    const failures: string[] = [];
+    let petLinked = false;
+    let servicesLinked = 0;
+    if (petId) {
+      try {
+        await client.query(
+          `INSERT INTO public.crm_appointment_pets (tenant_id, appointment_id, pet_id, sequence_no)
+           VALUES ($1, $2::uuid, $3::uuid, 1)
+           ON CONFLICT DO NOTHING`,
+          [tenantId, appointment.id, petId],
+        );
+        petLinked = true;
+      } catch (e: any) {
+        failures.push(`pet link failed (${e?.message || "insert error"})`);
+      }
+    }
+    const serviceIds = [serviceId, ...addonIds].filter((x): x is string => !!x);
+    for (const sid of serviceIds) {
+      try {
+        const svc = await client.query(
+          `SELECT default_price::float8 AS price FROM public.crm_services
+            WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
+          [tenantId, sid],
+        );
+        if (!svc.rows[0]) {
+          failures.push(`service ${sid} not found for this tenant`);
+          continue;
+        }
+        const price = Number(svc.rows[0].price) || 0;
+        await client.query(
+          `INSERT INTO public.crm_appointment_services
+             (tenant_id, appointment_id, service_id, quantity, unit_price, total, status)
+           VALUES ($1, $2::uuid, $3::uuid, 1, $4, $4, 'scheduled')`,
+          [tenantId, appointment.id, sid, price],
+        );
+        servicesLinked += 1;
+      } catch (e: any) {
+        failures.push(`service link failed for ${sid} (${e?.message || "insert error"})`);
+      }
+    }
+    return { petLinked, servicesLinked, failures };
+  });
+
+  if (!joinResult || joinResult.failures.length > 0) {
+    // The appointment row exists — say so plainly instead of claiming a
+    // clean success the list views would contradict (no pet/service names).
+    const detail = !joinResult
+      ? "database unavailable while writing the pet/service links"
+      : joinResult.failures.join("; ");
+    return NextResponse.json(
+      {
+        error: `Appointment ${appointment.id} was created, but linking its pet/service failed: ${detail}. The appointment exists without those links.`,
+        data: appointment,
+        joins: joinResult ?? { petLinked: false, servicesLinked: 0 },
+      },
+      { status: 502 },
+    );
+  }
+
+  return NextResponse.json(
+    {
+      ...payload,
+      joins: { petLinked: joinResult.petLinked, servicesLinked: joinResult.servicesLinked },
+    },
+    { status: 201 },
+  );
 }

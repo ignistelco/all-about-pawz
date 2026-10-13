@@ -613,13 +613,18 @@ export const QuickActionNewAppointmentView: React.FC<CustomerQuickActionsProps> 
     try {
       // Real write: POST /api/admin/crm/appointments inserts the
       // crm_appointments row with the real customer / groomer / location
-      // IDs. (The endpoint persists the appointment row itself; the picked
-      // pet, service, and add-ons are recorded in internal_notes.)
+      // IDs, plus crm_appointment_pets / crm_appointment_services join
+      // rows from pet_id / service_id / addon_service_ids (the joins are
+      // what list views read pet/service names from). internal_notes
+      // keeps a human-readable summary as well.
       const res = await fetch('/api/admin/crm/appointments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           customer_id: crmId,
+          pet_id: pet.id,
+          service_id: selectedService.id,
+          addon_service_ids: selectedAddons.length ? selectedAddons : undefined,
           location_id: locationId || undefined,
           assigned_groomer_id: groomerId || undefined,
           starts_at: starts.toISOString(),
@@ -1664,6 +1669,30 @@ const docDateLabel = (iso: string | null): string => {
   return Number.isNaN(d.getTime()) ? String(iso).slice(0, 10) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
+// Upload policy — mirrors POST /api/admin/crm/documents (10 MB max;
+// PDF / image / Word / Excel / text). The server re-validates everything.
+const DOC_ACCEPT = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.txt,.csv';
+const DOC_MAX_BYTES = 10 * 1024 * 1024;
+const docFileOk = (f: File): boolean => {
+  const t = (f.type || '').toLowerCase();
+  if (
+    t === 'application/pdf' ||
+    t === 'application/msword' ||
+    t === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    t === 'application/vnd.ms-excel' ||
+    t === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+    t === 'text/plain' ||
+    t === 'text/csv' ||
+    /^image\/(png|jpe?g|gif|webp)$/.test(t)
+  ) {
+    return true;
+  }
+  if (!t || t === 'application/octet-stream') return /\.(pdf|png|jpe?g|gif|webp|docx?|xlsx?|txt|csv)$/i.test(f.name);
+  return false;
+};
+const docFileSizeLabel = (bytes: number): string =>
+  bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
 export const QuickActionUpdateDocumentsView: React.FC<CustomerQuickActionsProps> = ({
   customer,
   onCancel,
@@ -1680,6 +1709,88 @@ export const QuickActionUpdateDocumentsView: React.FC<CustomerQuickActionsProps>
   const [docsLoading, setDocsLoading] = useState(false);
   const [docsError, setDocsError] = useState<string | null>(null);
   const [showExpiringOnly, setShowExpiringOnly] = useState(false);
+
+  // Upload form state (Upload New Document tab).
+  const [docPets, setDocPets] = useState<{ id: string; name: string }[]>([]);
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadName, setUploadName] = useState('');
+  const [uploadPetId, setUploadPetId] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!crmId) return;
+    let cancelled = false;
+    // The customer's real pets, for the optional pet link on upload.
+    fetch(`/api/admin/crm/pets?primary_customer_id=${crmId}&limit=100`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled) return;
+        const rows: any[] = j?.data || j?.pets || [];
+        setDocPets(rows.map((p) => ({ id: String(p.id), name: p.name || 'Pet' })));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [crmId]);
+
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUploadError(null);
+    if (!crmId) {
+      setUploadError("This customer doesn't have a CRM record, so a document can't be attached to them.");
+      return;
+    }
+    if (!uploadFile) {
+      setUploadError('Choose a file to upload.');
+      return;
+    }
+    if (uploadFile.size > DOC_MAX_BYTES) {
+      setUploadError('File too large (10 MB max).');
+      return;
+    }
+    if (!docFileOk(uploadFile)) {
+      setUploadError('Unsupported file type. Use a PDF, image, Word/Excel document, or text file.');
+      return;
+    }
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', uploadFile);
+      fd.append('customer_id', crmId);
+      if (uploadName.trim()) fd.append('name', uploadName.trim());
+      if (uploadPetId) fd.append('pet_id', uploadPetId);
+      const res = await fetch('/api/admin/crm/documents', { method: 'POST', body: fd });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.document) {
+        setUploadError(j.error || 'Upload failed. Please try again.');
+        return;
+      }
+      // Success is only reported now — the server stored the file and
+      // returned the created crm_documents row. It joins the Existing list.
+      const d = j.document;
+      setDocs((prev) => [
+        {
+          id: String(d.id),
+          name: d.name || 'Document',
+          status: d.status || 'submitted',
+          storagePath: d.storagePath ?? null,
+          uploadedAt: d.uploadedAt ?? null,
+          expiresAt: d.expiresAt ?? null,
+        },
+        ...prev,
+      ]);
+      setUploadFile(null);
+      setUploadName('');
+      setUploadPetId('');
+      setDocSubTab('existing');
+    } catch {
+      setUploadError('Upload failed — network error.');
+    } finally {
+      setUploading(false);
+    }
+  };
 
   useEffect(() => {
     if (crmId) {
@@ -1925,22 +2036,104 @@ export const QuickActionUpdateDocumentsView: React.FC<CustomerQuickActionsProps>
             )}
           </>
         ) : (
-          /* Upload New Document — honestly unavailable: the platform has no
-             admin document-upload route (no POST on /api/admin/crm/documents,
-             and the only storage upload endpoint is image-only media for the
-             shop catalog), so this tab must not pretend to save a file. */
+          /* Upload New Document — real upload: the file posts to
+             POST /api/admin/crm/documents, which stores it in the
+             customer-documents bucket and writes the crm_documents row.
+             Success switches to Existing Documents with the new row in it. */
           <div className="p-6">
-            <div className="rounded-xl border border-border bg-muted/40 p-6 flex gap-4">
-              <Upload className="w-6 h-6 text-muted-foreground shrink-0 mt-0.5" />
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">Document upload isn&apos;t available yet</h3>
-                <p className="text-[13px] text-muted-foreground mt-1 max-w-xl">
-                  There&apos;s no upload path for customer documents in the admin yet, so a file can&apos;t be
-                  attached to {customer.name}&apos;s record from this screen — nothing here is saved. Documents
-                  already on file are listed under Existing Documents.
-                </p>
+            {!crmChecked ? (
+              <p className="text-[13px] text-muted-foreground">Loading…</p>
+            ) : !crmId ? (
+              <div className="rounded-xl border border-border bg-muted/40 p-6 flex gap-4">
+                <Upload className="w-6 h-6 text-muted-foreground shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">No CRM record for this customer</h3>
+                  <p className="text-[13px] text-muted-foreground mt-1 max-w-xl">
+                    Documents attach to a customer&apos;s CRM record, and {customer.name} doesn&apos;t have one
+                    yet — so there&apos;s nothing to attach a file to from this screen.
+                  </p>
+                </div>
               </div>
-            </div>
+            ) : (
+              <form onSubmit={handleUpload} className="max-w-xl space-y-5">
+                <div>
+                  <label className="block text-[13px] font-medium text-foreground mb-1.5" htmlFor="doc-upload-file">
+                    File <span className="text-destructive">*</span>
+                  </label>
+                  <input
+                    id="doc-upload-file"
+                    type="file"
+                    accept={DOC_ACCEPT}
+                    onChange={(e) => {
+                      setUploadFile(e.target.files?.[0] || null);
+                      setUploadError(null);
+                    }}
+                    className="block w-full text-[13px] text-foreground file:mr-3 file:rounded-lg file:border file:border-border file:bg-muted/40 file:px-3 file:py-2 file:text-[13px] file:font-semibold file:text-foreground hover:file:bg-muted/60 cursor-pointer"
+                  />
+                  <p className="text-[13px] text-muted-foreground mt-1.5">
+                    PDF, image, Word/Excel document, or text file — 10 MB max.
+                    {uploadFile && (
+                      <span className="text-foreground font-medium">
+                        {' '}
+                        Selected: {uploadFile.name} ({docFileSizeLabel(uploadFile.size)})
+                      </span>
+                    )}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[13px] font-medium text-foreground mb-1.5" htmlFor="doc-upload-name">
+                    Document name (optional)
+                  </label>
+                  <input
+                    id="doc-upload-name"
+                    type="text"
+                    value={uploadName}
+                    onChange={(e) => setUploadName(e.target.value)}
+                    placeholder={uploadFile ? uploadFile.name : 'e.g. Rabies certificate'}
+                    className="block w-full rounded-md border-border px-3 py-2 text-[13px] font-medium text-foreground focus:border-primary focus:ring-primary bg-card"
+                  />
+                </div>
+
+                {docPets.length > 0 && (
+                  <div>
+                    <label className="block text-[13px] font-medium text-foreground mb-1.5" htmlFor="doc-upload-pet">
+                      Pet (optional)
+                    </label>
+                    <select
+                      id="doc-upload-pet"
+                      value={uploadPetId}
+                      onChange={(e) => setUploadPetId(e.target.value)}
+                      className="w-full text-[13px] rounded-lg border-border py-2.5 pl-3 pr-8 focus:border-primary focus:ring-1 focus:ring-primary bg-card font-medium text-foreground"
+                    >
+                      <option value="">No specific pet</option>
+                      {docPets.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {uploadError && (
+                  <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-[13px] font-medium text-destructive">
+                    {uploadError}
+                  </div>
+                )}
+
+                <div>
+                  <button
+                    type="submit"
+                    disabled={uploading || !uploadFile}
+                    className="inline-flex items-center space-x-2 rounded-lg bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground transition-opacity disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>{uploading ? 'Uploading…' : 'Upload Document'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         )}
       </section>
