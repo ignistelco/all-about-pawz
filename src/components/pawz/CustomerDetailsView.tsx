@@ -145,6 +145,63 @@ function PetTagRow({ petId }: { petId: string }) {
   );
 }
 
+// ---- Customer appointment rows: real crm_appointments data (enriched list
+// API) mapped into the display shape the appointments tab renders. ----
+interface CustomerApptRow {
+  id: string;
+  date: string;
+  time: string;
+  duration: string;
+  pet: string;
+  service: string;
+  groomer: string;
+  status: string;
+  location: string;
+  startsAt: string;
+}
+
+const APPT_STATUS_LABELS: Record<string, string> = {
+  scheduled: 'Scheduled',
+  confirmed: 'Confirmed',
+  precheck: 'Pre-Check',
+  rescheduled: 'Rescheduled',
+  checked_in: 'Checked In',
+  in_service: 'In Progress',
+  completed: 'Checked Out',
+  cancelled: 'Cancelled',
+  canceled: 'Canceled',
+  no_show: 'No Show',
+  hold: 'On Hold',
+  requested: 'Requested',
+};
+
+function formatApptDuration(startsAt?: string | null, endsAt?: string | null): string {
+  if (!startsAt || !endsAt) return '';
+  const mins = Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60000);
+  if (!Number.isFinite(mins) || mins <= 0) return '';
+  if (mins < 60) return `${mins} min`;
+  const hrs = mins / 60;
+  return `${Number.isInteger(hrs) ? hrs : hrs.toFixed(1)} hr${hrs === 1 ? '' : 's'}`;
+}
+
+function mapCrmAppointmentRow(a: any): CustomerApptRow {
+  const startsAt = a.starts_at || '';
+  const start = startsAt ? new Date(startsAt) : null;
+  const statusKey = String(a.status || '').toLowerCase();
+  return {
+    id: String(a.id),
+    date: start ? start.toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' }) : '',
+    time: start ? start.toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }) : '',
+    duration: formatApptDuration(a.starts_at, a.ends_at),
+    pet: a.pet_names || a.pet_name || '',
+    service: a.service_names || a.service_name || 'Grooming',
+    groomer: a.groomer_name || '',
+    status: APPT_STATUS_LABELS[statusKey] || (a.status || ''),
+    location: a.location_name || '',
+    startsAt,
+  };
+}
+
 export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   customerProfile: initialProfile,
   onBackToDirectory,
@@ -209,53 +266,25 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     } catch { setCheckoutAppts([]); }
   };
 
-  // Appointment Modals & Data State
-  const [appointmentsList, setAppointmentsList] = useState([
-    {
-      id: 'appt-1',
-      date: 'May 16, 2025',
-      time: '8:30 AM',
-      duration: '2.5 hrs',
-      pet: 'Buddy',
-      service: 'Full Groom',
-      groomer: 'Sarah M.',
-      status: 'Scheduled',
-      location: 'Main Location',
-    },
-    {
-      id: 'appt-2',
-      date: 'May 20, 2025',
-      time: '10:30 AM',
-      duration: '2.5 hrs',
-      pet: 'Luna',
-      service: 'Full Groom + Add-ons',
-      groomer: 'Mike R.',
-      status: 'Scheduled',
-      location: 'Main Location',
-    },
-    {
-      id: 'appt-3',
-      date: 'Jun 13, 2025',
-      time: '9:00 AM',
-      duration: '1.5 hrs',
-      pet: 'Buddy',
-      service: 'Bath & Brush',
-      groomer: 'Jessica L.',
-      status: 'Scheduled',
-      location: 'Main Location',
-    },
-    {
-      id: 'appt-4',
-      date: 'Jun 27, 2025',
-      time: '8:00 AM',
-      duration: '2.5 hrs',
-      pet: 'Buddy',
-      service: 'Full Groom',
-      groomer: 'Sarah M.',
-      status: 'Requested',
-      location: 'Main Location',
-    },
-  ]);
+  // Appointment Modals & Data State — the customer's real appointments from
+  // the CRM API (enriched with pet / service / groomer / location names).
+  const [appointmentsList, setAppointmentsList] = useState<CustomerApptRow[]>([]);
+  const [appointmentsLoading, setAppointmentsLoading] = useState(false);
+
+  useEffect(() => {
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAppointmentsLoading(true);
+    fetch(`/api/admin/crm/appointments?customer_id=${customerId}&enrich=1`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : { data: [] }))
+      .then(d => {
+        const rows = Array.isArray(d.data) ? d.data : Array.isArray(d.appointments) ? d.appointments : [];
+        setAppointmentsList(rows.map(mapCrmAppointmentRow));
+      })
+      .catch(() => setAppointmentsList([]))
+      .finally(() => setAppointmentsLoading(false));
+  }, [(initialProfile as any)?.id]);
   const [activeApptActionMenu, setActiveApptActionMenu] = useState<string | null>(null);
   const [apptToReschedule, setApptToReschedule] = useState<any | null>(null);
   const [apptToUpdateAddons, setApptToUpdateAddons] = useState<any | null>(null);
@@ -712,7 +741,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             if (data?.amount) {
               const newPayment = {
                 id: `pay-${Date.now()}`,
-                date: 'May 16, 2025',
+                date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
                 type: 'Payment' as const,
                 description: data.notes || 'Counter Payment / Quick Action',
                 amount: data.amount,
@@ -767,12 +796,13 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   id: `appt-${Date.now()}`,
                   date: appt.date,
                   time: appt.time,
-                  duration: '2.5 hrs',
+                  duration: appt.duration || '',
                   pet: appt.pet,
                   service: appt.service,
                   groomer: appt.groomer,
                   status: 'Scheduled',
                   location: appt.location,
+                  startsAt: '',
                 },
                 ...prev,
               ]);
@@ -1760,6 +1790,11 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </div>
 
                 <div className="space-y-3.5 mt-3">
+                  {appointmentsList.length === 0 && (
+                    <div className="text-[12px] text-muted-foreground/70">
+                      {appointmentsLoading ? 'Loading appointments…' : 'No appointments on file.'}
+                    </div>
+                  )}
                   {appointmentsList.slice(0, 3).map((appt) => (
                     <div key={appt.id} className="flex items-center justify-between text-[13px]">
                       <div>
@@ -2061,8 +2096,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   className="appearance-none bg-card border border-border rounded-lg pl-3 pr-8 py-1.5 text-[13px] text-foreground font-medium hover:bg-muted/40 cursor-pointer shadow-2xs focus:outline-none focus:border-primary"
                 >
                   <option>All Pets</option>
-                  <option>Buddy</option>
-                  <option>Luna</option>
+                  {(profile.pets || []).map((p: any) => (
+                    <option key={p.id || p.name} value={p.name}>{p.name}</option>
+                  ))}
                 </select>
                 <ChevronDown className="w-3.5 h-3.5 text-muted-foreground/70 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
@@ -2208,6 +2244,11 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   ))}
               </tbody>
             </table>
+            {appointmentsList.length === 0 && (
+              <div className="py-10 text-center text-[13px] text-muted-foreground">
+                {appointmentsLoading ? 'Loading appointments…' : 'No appointments on file for this customer yet.'}
+              </div>
+            )}
           </div>
         </div>
       )}
