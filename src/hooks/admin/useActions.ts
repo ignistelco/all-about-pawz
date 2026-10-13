@@ -365,6 +365,8 @@ export const usePrintBatchSlips = () =>
   comHook<{ order_ids: string[] }>("com_batch_slips");
 export const usePrintPostageLabels = () =>
   comHook<{ order_ids: string[] }>("com_print_postage_labels");
+export const useShippingRates = () =>
+  comHook<{ order_id?: string; to_zip?: string; weight_lb?: number }>("com_shipping_rates");
 export const useResendFulfillmentAlert = () =>
   comHook<{ order_id: string }>("com_resend_alert");
 

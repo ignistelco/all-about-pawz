@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Package, 
   Search, 
@@ -76,56 +76,22 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
     });
   };
 
-  const pos = [
-    {
-      id: 'PO-2025-019',
-      vendor: 'Pawz Botanical Supplies',
-      items: 'Blueberry Facial Wash (60), Oatmeal Conditioner (60)',
-      delivery: 'MAY 15, 2025',
-      eta: 'ETA: TOMORROW BY 14:00',
-      totalUnits: 120,
-      checkedUnits: 0,
-      cost: 1440.00,
-      terms: 'NET 30',
-      status: 'IN TRANSIT',
-    },
-    {
-      id: 'PO-2025-018',
-      vendor: 'ProGroom Tools Ltd',
-      items: 'De-shedding Undercoat Rakes (25), Slicker Pro Brushes (20)',
-      delivery: 'MAY 18, 2025',
-      eta: 'STANDARD FREIGHT',
-      totalUnits: 45,
-      checkedUnits: 0,
-      cost: 890.00,
-      terms: 'PAID (ACH)',
-      status: 'ORDERED',
-    },
-    {
-      id: 'PO-2025-017',
-      vendor: 'BarkBoutique Wholesale',
-      items: 'Organic Calming Lavender Hemp Treats (80 Bags)',
-      delivery: 'MAY 10, 2025',
-      eta: '20 UNITS REMAINING',
-      totalUnits: 80,
-      checkedUnits: verifiedCount,
-      cost: 1090.00,
-      terms: 'NET 15',
-      status: 'PARTIAL',
-    },
-    {
-      id: 'PO-2025-016',
-      vendor: 'Pawz Botanical Supplies',
-      items: 'Hypoallergenic Tearless Puppy Shampoo (200 Units)',
-      delivery: 'MAY 02, 2025',
-      eta: 'DOCKED AT MAIN FACILITY',
-      totalUnits: 200,
-      checkedUnits: 200,
-      cost: 2400.00,
-      terms: 'PAID (CARD)',
-      status: 'RECEIVED',
-    },
-  ];
+  const [pos, setPos] = useState<Array<{
+    id: string; po_number: string; vendor_name: string | null; vendor_code: string | null;
+    status: string; order_date: string | null; expected_date: string | null;
+    total: number; currency: string; notes: string | null;
+  }>>([]);
+  const [posLoading, setPosLoading] = useState(true);
+
+  // Real PO list from erp_purchase_orders via the API
+  useEffect(() => {
+    setPosLoading(true);
+    fetch(`/api/admin/purchase-orders?tab=${activeTab}`)
+      .then((r) => (r.ok ? r.json() : { purchaseOrders: [] }))
+      .then((j) => setPos((j.purchaseOrders || []) as any[]))
+      .catch(() => setPos([]))
+      .finally(() => setPosLoading(false));
+  }, [activeTab]);
 
   const handleScanCheckIn = () => {
     setVerifiedCount(prev => Math.min(totalExpected, prev + scannedQty));
@@ -134,16 +100,11 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
   const percentComplete = Math.round((verifiedCount / totalExpected) * 100);
 
   const filteredPos = pos.filter((po) => {
-    if (activeTab === 'ordered' && po.status !== 'ORDERED') return false;
-    if (activeTab === 'transit' && po.status !== 'IN TRANSIT') return false;
-    if (activeTab === 'received' && po.status !== 'RECEIVED' && po.status !== 'PARTIAL') return false;
-
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const match =
-        po.id.toLowerCase().includes(q) ||
-        po.vendor.toLowerCase().includes(q) ||
-        po.items.toLowerCase().includes(q);
+        (po.po_number || '').toLowerCase().includes(q) ||
+        (po.vendor_name || '').toLowerCase().includes(q);
       if (!match) return false;
     }
     return true;
@@ -228,17 +189,17 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
             <span>Active Vendors</span>
             <Store className="w-3.5 h-3.5 text-foreground" />
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">08</p>
-          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">100% on-time</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">{pos.length}</p>
+          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">{pos.filter((p) => ['approved', 'sent'].includes(p.status)).length} open</p>
         </div>
 
         <div className="border border-border p-4 bg-card flex flex-col justify-between">
           <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            <span>Recv This Month</span>
+            <span>Total PO Value</span>
             <CheckCircle2 className="w-3.5 h-3.5 text-foreground" />
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">$8,940</p>
-          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">14 shipments</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">${pos.reduce((s, p) => s + Number(p.total || 0), 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</p>
+          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">{pos.length} purchase orders</p>
         </div>
 
         <div className="border border-border p-4 bg-card flex flex-col justify-between">
@@ -256,10 +217,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
         {/* Tabs */}
         <div className="flex items-center overflow-x-auto border-b border-border">
           {[
-            { id: 'all', label: 'All Orders', count: 18 },
-            { id: 'ordered', label: 'Open / Ordered', count: 3 },
-            { id: 'transit', label: 'In-Transit', count: 2 },
-            { id: 'received', label: 'Received / Closed', count: 13 },
+            { id: 'all', label: 'All Orders' },
+            { id: 'ordered', label: 'Open / Ordered' },
+            { id: 'transit', label: 'In-Transit' },
+            { id: 'received', label: 'Received / Closed' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -270,7 +231,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
                   : 'bg-card text-foreground hover:bg-accent/50'
               }`}
             >
-              {tab.label} ({tab.count})
+              {tab.label}{activeTab === tab.id && posLoading ? ' (…)' : activeTab === tab.id ? ` (${pos.length})` : ''}
             </button>
           ))}
         </div>
@@ -299,43 +260,37 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
                 <th className="py-2.5 px-3 border-r border-border">PO Number</th>
                 <th className="py-2.5 px-3 border-r border-border">Vendor Name</th>
                 <th className="py-2.5 px-3 border-r border-border">Expected Delivery</th>
-                <th className="py-2.5 px-3 border-r border-border text-center">Total Units</th>
                 <th className="py-2.5 px-3 border-r border-border text-right">Total Cost</th>
-                <th className="py-2.5 px-3 border-r border-border text-center">Terms</th>
                 <th className="py-2.5 px-3 border-r border-border">Status</th>
                 <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredPos.map((po) => (
+              {posLoading ? (
+                <tr><td colSpan={6} className="py-8 text-center text-[13px] text-muted-foreground">Loading purchase orders…</td></tr>
+              ) : filteredPos.length === 0 ? (
+                <tr><td colSpan={6} className="py-8 text-center text-[13px] text-muted-foreground">No purchase orders found.</td></tr>
+              ) : filteredPos.map((po) => (
                 <tr key={po.id} className="hover:bg-accent/50 transition-colors">
                   <td className="py-3 px-3 font-semibold text-foreground border-r border-border">
-                    {po.id}
+                    {po.po_number}
                   </td>
                   <td className="py-3 px-3 border-r border-border font-sans">
-                    <p className="font-semibold text-foreground">{po.vendor}</p>
-                    <p className="text-[10px] text-muted-foreground tabular-nums">{po.items}</p>
+                    <p className="font-semibold text-foreground">{po.vendor_name || '—'}</p>
+                    <p className="text-[10px] text-muted-foreground tabular-nums">{po.vendor_code || ''}</p>
                   </td>
                   <td className="py-3 px-3 border-r border-border">
-                    <p className="font-semibold text-foreground">{po.delivery}</p>
-                    <p className="text-[10px] text-muted-foreground">{po.eta}</p>
-                  </td>
-                  <td className="py-3 px-3 border-r border-border text-center font-semibold">
-                    {po.checkedUnits} / {po.totalUnits}
+                    <p className="font-semibold text-foreground">{po.expected_date ? new Date(po.expected_date).toLocaleDateString() : '—'}</p>
+                    <p className="text-[10px] text-muted-foreground">Ordered {po.order_date ? new Date(po.order_date).toLocaleDateString() : '—'}</p>
                   </td>
                   <td className="py-3 px-3 border-r border-border text-right font-semibold">
-                    ${po.cost.toFixed(2)}
-                  </td>
-                  <td className="py-3 px-3 border-r border-border text-center">
-                    <span className="px-1.5 py-0.5 border border-border bg-muted/40 text-[10px] font-semibold">
-                      {po.terms}
-                    </span>
+                    ${Number(po.total || 0).toFixed(2)}
                   </td>
                   <td className="py-3 px-3 border-r border-border">
                     <span className={`inline-block px-2 py-0.5 border border-border text-[10px] font-semibold uppercase ${
-                      po.status === 'IN TRANSIT'
+                      po.status === 'sent' || po.status === 'partially_received'
                         ? 'bg-primary text-primary-foreground'
-                        : po.status === 'PARTIAL'
+                        : po.status === 'received' || po.status === 'closed'
                         ? 'bg-muted/40 text-foreground'
                         : 'bg-card text-foreground'
                     }`}>
@@ -343,7 +298,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
                     </span>
                   </td>
                   <td className="py-3 px-3 text-right">
-                    <button 
+                    <button
                       onClick={() => doReceivePo(po.id)}
                       className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 text-[10px] font-semibold uppercase transition-colors cursor-pointer"
                     >

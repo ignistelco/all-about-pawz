@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ShieldAlert,
@@ -12,41 +13,34 @@ import {
   Activity,
 } from 'lucide-react';
 
-const STATS = [
-  {
-    label: 'Open Violations',
-    value: 0,
-    href: '/admin/trust-safety/violations',
-    icon: Flag,
-    hint: 'Awaiting review',
-  },
-  {
-    label: 'Pending Appeals',
-    value: 0,
-    href: '/admin/trust-safety/appeals',
-    icon: Scale,
-    hint: 'From sellers',
-  },
-  {
-    label: 'Active Investigations',
-    value: 0,
-    href: '/admin/trust-safety/investigations',
-    icon: FileSearch,
-    hint: 'Open or in progress',
-  },
-  {
-    label: 'Resolved (30d)',
-    value: 0,
-    href: '/admin/trust-safety/violations',
-    icon: CheckCircle2,
-    hint: 'Last 30 days',
-  },
-];
+type Summary = {
+  openViolations: number;
+  resolved30d: number;
+  pendingAppeals: number;
+  activeInvestigations: number;
+  recent: Array<{ id: string; kind: string; label: string | null; status: string; created_at: string }>;
+};
 
 export default function TrustSafetyPage() {
-  // TODO: wire to real data once the `violations`, `appeals`, and
-  // `investigations` Supabase tables exist. Replace the hard-coded zeros
-  // above with counts from e.g. `fetch('/api/admin/trust-safety/summary')`.
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch('/api/admin/trust-safety/summary')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j && !j.error) setSummary(j);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const stats = [
+    { label: 'Open Violations', value: summary?.openViolations ?? 0, href: '/admin/trust-safety/violations', icon: Flag, hint: 'Awaiting review' },
+    { label: 'Pending Appeals', value: summary?.pendingAppeals ?? 0, href: '/admin/trust-safety/appeals', icon: Scale, hint: 'From sellers' },
+    { label: 'Active Investigations', value: summary?.activeInvestigations ?? 0, href: '/admin/trust-safety/investigations', icon: FileSearch, hint: 'Open or in progress' },
+    { label: 'Resolved (30d)', value: summary?.resolved30d ?? 0, href: '/admin/trust-safety/violations?status=resolved', icon: CheckCircle2, hint: 'Last 30 days' },
+  ];
 
   return (
     <div className="p-6 space-y-6">
@@ -61,9 +55,9 @@ export default function TrustSafetyPage() {
         </div>
       </div>
 
-      {/* Stat cards */}
+      {/* Stat cards — real counts from the API */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {STATS.map((s) => {
+        {stats.map((s) => {
           const Icon = s.icon;
           return (
             <Link
@@ -75,7 +69,7 @@ export default function TrustSafetyPage() {
                 <Icon className="size-5 text-muted-foreground" />
                 <ArrowRight className="size-4 text-muted-foreground/40 group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
               </div>
-              <p className="text-3xl font-semibold mt-3">{s.value}</p>
+              <p className="text-3xl font-semibold mt-3">{loading ? '—' : s.value}</p>
               <p className="text-[13px] font-medium text-foreground mt-1">{s.label}</p>
               <p className="text-[12px] text-muted-foreground">{s.hint}</p>
             </Link>
@@ -83,20 +77,43 @@ export default function TrustSafetyPage() {
         })}
       </div>
 
-      {/* Recent activity */}
+      {/* Recent activity — real data, honest empty state */}
       <div className="bg-card border border-border rounded-xl">
         <div className="px-5 py-4 border-b border-border">
           <h2 className="text-[15px] font-semibold flex items-center gap-2">
             <Activity className="size-4 text-muted-foreground" /> Recent activity
           </h2>
         </div>
-        <div className="p-12 text-center">
-          <Activity className="size-10 mx-auto text-muted-foreground/40" />
-          <p className="text-[14px] font-medium text-foreground mt-3">No recent activity</p>
-          <p className="text-[13px] text-muted-foreground mt-1">
-            Violation reports, appeal decisions, and investigation updates will appear here.
-          </p>
-        </div>
+        {loading ? (
+          <div className="p-12 text-center text-[13px] text-muted-foreground">Loading…</div>
+        ) : !summary?.recent?.length ? (
+          <div className="p-12 text-center">
+            <Activity className="size-10 mx-auto text-muted-foreground/40" />
+            <p className="text-[14px] font-medium text-foreground mt-3">No recent activity</p>
+            <p className="text-[13px] text-muted-foreground mt-1">
+              Violation reports, appeal decisions, and investigation updates will appear here.
+            </p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-border">
+            {summary.recent.map((r) => (
+              <li key={`${r.kind}-${r.id}`} className="px-5 py-3 flex items-center justify-between text-[13px]">
+                <div className="flex items-center gap-3">
+                  <span className="px-2 py-0.5 rounded-full bg-muted text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {r.kind}
+                  </span>
+                  <span className="text-foreground truncate max-w-[420px]">{r.label || r.kind}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-muted-foreground">{r.status}</span>
+                  <span className="text-muted-foreground/60 text-[12px]">
+                    {new Date(r.created_at).toLocaleDateString()}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* Quick links */}

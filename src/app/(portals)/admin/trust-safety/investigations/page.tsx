@@ -44,12 +44,25 @@ export default function InvestigationsPage() {
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
 
   useEffect(() => {
-    // TODO: when the `investigations` Supabase table exists, replace this with
-    // a real fetch, e.g.:
-    //   fetch('/api/admin/trust-safety/investigations').then(r => r.json()).then(setInvestigations)
-    // Until then, show a clean empty state — never mock investigation data.
-    setInvestigations([]);
-    setLoading(false);
+    // Real data from seller_investigations via the trust-safety API.
+    fetch('/api/admin/trust-safety/investigations')
+      .then((r) => (r.ok ? r.json() : { investigations: [] }))
+      .then((j) => {
+        const rows = (j.investigations || []) as any[];
+        setInvestigations(
+          rows.map((r) => ({
+            id: r.id,
+            subject: r.seller_name ? `Seller: ${r.seller_name}` : 'Investigation',
+            type: 'seller conduct',
+            assignedTo: null,
+            status: (r.status || 'open') as InvestigationStatus,
+            priority: 'medium' as InvestigationPriority,
+            updatedAt: r.created_at ? new Date(r.created_at).toLocaleDateString() : '—',
+          }))
+        );
+      })
+      .catch(() => setInvestigations([]))
+      .finally(() => setLoading(false));
   }, []);
 
   const filtered = investigations.filter((i) => {

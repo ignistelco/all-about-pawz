@@ -11,10 +11,11 @@ type ViolationStatus = 'open' | 'under-review' | 'resolved' | 'dismissed';
 type Violation = {
   id: string;
   sellerName: string;
-  type: ViolationType;
+  type: string;
   severity: ViolationSeverity;
   status: ViolationStatus;
   reportedAt: string;
+  description: string | null;
 };
 
 const TYPE_LABELS: Record<ViolationType, string> = {
@@ -55,13 +56,36 @@ export default function ViolationsPage() {
   const [typeFilter, setTypeFilter] = useState<string>('all');
 
   useEffect(() => {
-    // TODO: when the `violations` Supabase table exists, replace this with a
-    // real fetch, e.g.:
-    //   fetch('/api/admin/trust-safety/violations').then(r => r.json()).then(setViolations)
-    // Until then, show a clean empty state — never mock violation data.
-    setViolations([]);
-    setLoading(false);
+    // Real data from seller_violations via the trust-safety API.
+    fetch('/api/admin/trust-safety/violations')
+      .then((r) => (r.ok ? r.json() : { violations: [] }))
+      .then((j) => {
+        const rows = (j.violations || []) as any[];
+        setViolations(
+          rows.map((r) => ({
+            id: r.id,
+            sellerName: r.seller_name || 'Unknown seller',
+            type: r.violation_type || 'listing-policy',
+            severity: (r.severity || 'medium') as ViolationSeverity,
+            status: (r.status || 'open') as ViolationStatus,
+            reportedAt: r.created_at ? new Date(r.created_at).toLocaleDateString() : '—',
+            description: r.description || null,
+          }))
+        );
+      })
+      .catch(() => setViolations([]))
+      .finally(() => setLoading(false));
   }, []);
+
+  const updateStatus = (id: string, status: ViolationStatus) => {
+    fetch('/api/admin/trust-safety/violations', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, status }),
+    })
+      .then(() => setViolations((vs) => vs.map((v) => (v.id === id ? { ...v, status } : v))))
+      .catch(() => {});
+  };
 
   const filtered = violations.filter((v) => {
     if (search && !(v.id.toLowerCase().includes(search.toLowerCase()) || v.sellerName.toLowerCase().includes(search.toLowerCase()))) return false;
@@ -147,7 +171,7 @@ export default function ViolationsPage() {
                 <tr key={v.id} className="border-t border-border hover:bg-muted/50">
                   <td className="p-3 font-medium">{v.id}</td>
                   <td className="p-3 text-muted-foreground">{v.sellerName}</td>
-                  <td className="p-3 text-muted-foreground">{TYPE_LABELS[v.type]}</td>
+                  <td className="p-3 text-muted-foreground">{TYPE_LABELS[v.type as ViolationType] || v.type}</td>
                   <td className="p-3">
                     <span className={`px-2 py-1 rounded text-xs font-semibold capitalize ${SEVERITY_STYLES[v.severity]}`}>{v.severity}</span>
                   </td>
@@ -156,9 +180,16 @@ export default function ViolationsPage() {
                   </td>
                   <td className="p-3 text-muted-foreground">{v.reportedAt}</td>
                   <td className="p-3 text-right">
-                    <button className="inline-flex items-center gap-1 text-primary hover:underline text-[11px] cursor-pointer">
-                      <Eye className="size-3.5" /> View
-                    </button>
+                    <select
+                      value={v.status}
+                      onChange={(e) => updateStatus(v.id, e.target.value as ViolationStatus)}
+                      className="text-[11px] border border-border rounded px-2 py-1 bg-card cursor-pointer"
+                    >
+                      <option value="open">Open</option>
+                      <option value="under-review">Under review</option>
+                      <option value="resolved">Resolved</option>
+                      <option value="dismissed">Dismissed</option>
+                    </select>
                   </td>
                 </tr>
               ))}

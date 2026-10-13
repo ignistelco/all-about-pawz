@@ -318,6 +318,7 @@ export type CommerceAction =
   | "com_restock_inventory"
   | "com_review_return"
   | "com_shipping_label"
+  | "com_shipping_rates"
   | "com_track_return"
   | "com_view_return";
 

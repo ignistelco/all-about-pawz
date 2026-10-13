@@ -43,6 +43,180 @@ function isUuid(s: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 }
 
+type LabelPurchaseResult =
+  | { ok: true; status: 200; body: Record<string, unknown> }
+  | { ok: false; status: number; body: Record<string, unknown> };
+
+/**
+ * Shared real label purchase — used by both `shipping_label` and `postage`.
+ * Purchases a REAL carrier label via Shippo or direct USPS. Honest
+ * "not configured" states when no API key — never fakes a label.
+ */
+async function purchaseShippingLabel(opts: {
+  orderId: string;
+  payload: Record<string, unknown>;
+  action: string;
+  actorId: string | null;
+  ip: string | null;
+}): Promise<LabelPurchaseResult> {
+  const { orderId, payload, action, actorId, ip } = opts;
+  const skuId = payload.sku_id ? String(payload.sku_id) : null;
+
+  // Load the order for the ship-to address
+  const orderRows = await pgQuery<{
+    id: string; shipping_address: string | null; customer_email: string | null;
+    customer_name: string | null;
+  }>(
+    `SELECT id, shipping_address::text, customer_email, customer_name
+       FROM public.commerce_orders WHERE id = $1::uuid AND tenant_id = $2`,
+    [orderId, TENANT_ID()],
+  );
+  if (orderRows.length === 0) {
+    return { ok: false, status: 404, body: { error: "Order not found" } };
+  }
+  const order = orderRows[0];
+
+  // Parse the shipping address (stored as JSON string or text)
+  let to: { name: string; street1: string; city: string; state: string; zip: string } | null = null;
+  try {
+    const a = typeof order.shipping_address === "string" ? JSON.parse(order.shipping_address) : order.shipping_address;
+    if (a && (a.zip || a.postal_code)) {
+      to = {
+        name: a.name || order.customer_name || order.customer_email || "Customer",
+        street1: a.street1 || a.address1 || a.street || "",
+        city: a.city || "", state: a.state || "",
+        zip: a.zip || a.postal_code || "",
+      };
+    }
+  } catch { /* fall through to honest error below */ }
+
+  if (!to || !to.zip) {
+    return {
+      ok: false, status: 400,
+      body: { ok: false, error: "no_shipping_address", message: "Order has no usable shipping address — cannot purchase a label." },
+    };
+  }
+
+  const weightLb = Number(payload.weight_lb) || 2;
+  const carrier = payload.carrier ? String(payload.carrier) : undefined;
+  // Carrier switcher: explicit per-request override wins, then the admin
+  // default (app_settings shipping.label_provider), then shippo.
+  const { getShippingSettings } = await import("@/lib/shipping/settings");
+  const requestedProvider = String(payload.label_provider || "").toLowerCase();
+  const labelProvider: "shippo" | "usps" =
+    requestedProvider === "usps" || requestedProvider === "shippo"
+      ? requestedProvider
+      : (await getShippingSettings()).defaultProvider;
+
+  // Normalized label shape across providers.
+  type LabelOut = {
+    labelUrl: string; trackingNumber: string; trackingUrl?: string;
+    provider: string; service: string; rateCents: number;
+    testMode?: boolean; simulated?: boolean;
+  };
+  let label: LabelOut;
+
+  if (labelProvider === "usps") {
+    // Direct USPS API path (owner's own USPS API codes) — bypasses Shippo.
+    let usps: import("@/lib/shipping/usps-client").UspsLabelResult | null;
+    try {
+      const { createShippingLabel } = await import("@/lib/shipping/usps-client");
+      usps = await createShippingLabel({
+        toName: to.name,
+        toAddress1: to.street1,
+        toCity: to.city,
+        toState: to.state,
+        toZIP: to.zip,
+        weight: Math.round(Math.max(1, weightLb * 16)), // ounces
+      });
+    } catch (e: any) {
+      return { ok: false, status: 502, body: { ok: false, error: String(e?.message || "usps_label_failed") } };
+    }
+    if (!usps) {
+      return {
+        ok: false, status: 503,
+        body: { ok: false, error: "usps_not_configured", message: "USPS is not configured — add USPS API credentials in Admin → Settings → Shipping." },
+      };
+    }
+    if (usps.simulated) {
+      // Honest simulated state — never write fake tracking to a real order.
+      return {
+        ok: true, status: 200,
+        body: {
+          ok: true, orderId,
+          label: {
+            provider: "USPS", service: usps.mailClass,
+            rateCents: Math.round(Number(usps.postage || 0) * 100),
+            labelUrl: usps.labelUrl, trackingNumber: usps.trackingNumber,
+            simulated: true,
+          },
+          message: "Simulated USPS label — configure the USPS EPS payment account in Admin → Settings → Shipping for a real label.",
+        },
+      };
+    }
+    label = {
+      labelUrl: usps.labelUrl, trackingNumber: usps.trackingNumber,
+      provider: "USPS", service: usps.mailClass,
+      rateCents: Math.round(Number(usps.postage || 0) * 100),
+    };
+  } else {
+    // Shippo path — purchases a REAL carrier label. Honest "not configured"
+    // state when no API key — never fakes a label.
+    let shippoLabel: ShippoLabel;
+    try {
+      const { shippoBuyLabel } = await import("@/lib/shippo");
+      shippoLabel = await shippoBuyLabel({
+        to: { ...to, email: order.customer_email || undefined },
+        weightLb, carrier,
+      });
+    } catch (e: any) {
+      const msg = String(e?.message || "");
+      if (msg === "shippo_not_configured") {
+        return {
+          ok: false, status: 503,
+          body: { ok: false, error: "shippo_not_configured", message: "Shipping is not configured — set a Shippo API key in Admin → Settings → Shipping." },
+        };
+      }
+      return { ok: false, status: 502, body: { ok: false, error: msg || "label purchase failed" } };
+    }
+    label = { ...shippoLabel };
+  }
+
+  // Record the purchase on the order
+  await pgExec(
+    `UPDATE public.commerce_orders
+        SET tracking_number = $1, carrier = $2,
+            shipping_label_generated_at = now(), updated_at = now()
+      WHERE id = $3::uuid AND tenant_id = $4`,
+    [label.trackingNumber, label.provider, orderId, TENANT_ID()],
+  );
+  await pgExec(
+    `INSERT INTO public.commerce_inventory_events
+       (id, tenant_id, sku_id, event_type, source_type, payload, created_at)
+     VALUES (gen_random_uuid(), $1, $2::uuid, 'shipping_label_purchased',
+             'order', $3::jsonb, now())`,
+    [TENANT_ID(), skuId, JSON.stringify({ orderId, trackingNumber: label.trackingNumber, provider: label.provider, rateCents: label.rateCents, testMode: label.testMode })],
+  );
+  await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { trackingNumber: label.trackingNumber, provider: label.provider }, actorUserId: actorId, ipAddress: ip });
+  return {
+    ok: true, status: 200,
+    body: {
+      ok: true, orderId,
+      label: {
+        labelUrl: label.labelUrl,
+        trackingNumber: label.trackingNumber,
+        trackingUrl: label.trackingUrl || "",
+        provider: label.provider,
+        service: label.service,
+        rateCents: label.rateCents,
+        testMode: label.testMode || false,
+        simulated: label.simulated || false,
+        labelProvider,
+      },
+    },
+  };
+}
+
 export async function POST(req: NextRequest) {
   const gate = await requireModuleApi("products_services", "write");
   if (gate) return gate;
@@ -327,162 +501,42 @@ export async function POST(req: NextRequest) {
       case "shipping_label":
       case "label": {
         // fulfill_shipping_label → shipping_label (legacy alias label)
-        // Purchases a REAL carrier label via Shippo. Honest "not configured"
-        // state when no API key — never fakes a label.
         const orderId = payload.order_id ? String(payload.order_id) : null;
-        const skuId = payload.sku_id ? String(payload.sku_id) : null;
         if (!orderId) return NextResponse.json({ error: "order_id required" }, { status: 400 });
+        const result = await purchaseShippingLabel({ orderId, payload, action, actorId, ip });
+        return NextResponse.json(result.body, { status: result.status });
+      }
 
-        // Load the order for the ship-to address
-        const orderRows = await pgQuery<{
-          id: string; shipping_address: string | null; customer_email: string | null;
-          customer_name: string | null;
-        }>(
-          `SELECT id, shipping_address::text, customer_email, customer_name
-             FROM public.commerce_orders WHERE id = $1::uuid AND tenant_id = $2`,
-          [orderId, TENANT_ID()],
-        );
-        if (orderRows.length === 0) {
-          return NextResponse.json({ error: "Order not found" }, { status: 404 });
-        }
-        const order = orderRows[0];
-
-        // Parse the shipping address (stored as JSON string or text)
-        let to: { name: string; street1: string; city: string; state: string; zip: string } | null = null;
-        try {
-          const a = typeof order.shipping_address === "string" ? JSON.parse(order.shipping_address) : order.shipping_address;
-          if (a && (a.zip || a.postal_code)) {
-            to = {
-              name: a.name || order.customer_name || order.customer_email || "Customer",
-              street1: a.street1 || a.address1 || a.street || "",
-              city: a.city || "", state: a.state || "",
-              zip: a.zip || a.postal_code || "",
-            };
-          }
-        } catch { /* fall through to honest error below */ }
-
-        if (!to || !to.zip) {
-          return NextResponse.json({
-            ok: false,
-            error: "no_shipping_address",
-            message: "Order has no usable shipping address — cannot purchase a label.",
-          }, { status: 400 });
-        }
-
+      case "shipping_rates":
+      case "rates": {
+        // Label Station: return REAL carrier rates for an order's destination.
+        // Honest 503 when Shippo is not configured — never mock rates.
+        const orderId = payload.order_id ? String(payload.order_id) : null;
         const weightLb = Number(payload.weight_lb) || 2;
-        const carrier = payload.carrier ? String(payload.carrier) : undefined;
-        // Carrier switcher: explicit per-request override wins, then the admin
-        // default (app_settings shipping.label_provider), then shippo.
-        const { getShippingSettings } = await import("@/lib/shipping/settings");
-        const requestedProvider = String(payload.label_provider || "").toLowerCase();
-        const labelProvider: "shippo" | "usps" =
-          requestedProvider === "usps" || requestedProvider === "shippo"
-            ? requestedProvider
-            : (await getShippingSettings()).defaultProvider;
-
-        // Normalized label shape across providers.
-        type LabelOut = {
-          labelUrl: string; trackingNumber: string; trackingUrl?: string;
-          provider: string; service: string; rateCents: number;
-          testMode?: boolean; simulated?: boolean;
-        };
-        let label: LabelOut;
-
-        if (labelProvider === "usps") {
-          // Direct USPS API path (owner's own USPS API codes) — bypasses Shippo.
-          let usps: import("@/lib/shipping/usps-client").UspsLabelResult | null;
+        const toZip = payload.to_zip ? String(payload.to_zip) : null;
+        let zip = toZip;
+        if (!zip && orderId) {
+          const rows = await pgQuery<{ shipping_address: string | null }>(
+            `SELECT shipping_address::text FROM public.commerce_orders WHERE id = $1::uuid AND tenant_id = $2`,
+            [orderId, TENANT_ID()]
+          );
           try {
-            const { createShippingLabel } = await import("@/lib/shipping/usps-client");
-            usps = await createShippingLabel({
-              toName: to.name,
-              toAddress1: to.street1,
-              toCity: to.city,
-              toState: to.state,
-              toZIP: to.zip,
-              weight: Math.round(Math.max(1, weightLb * 16)), // ounces
-            });
-          } catch (e: any) {
-            return NextResponse.json({ ok: false, error: String(e?.message || "usps_label_failed") }, { status: 502 });
-          }
-          if (!usps) {
-            return NextResponse.json({
-              ok: false,
-              error: "usps_not_configured",
-              message: "USPS is not configured — add USPS API credentials in Admin → Settings → Shipping.",
-            }, { status: 503 });
-          }
-          if (usps.simulated) {
-            // Honest simulated state — never write fake tracking to a real order.
-            return NextResponse.json({
-              ok: true, orderId,
-              label: {
-                provider: "USPS", service: usps.mailClass,
-                rateCents: Math.round(Number(usps.postage || 0) * 100),
-                labelUrl: usps.labelUrl, trackingNumber: usps.trackingNumber,
-                simulated: true,
-              },
-              message: "Simulated USPS label — configure the USPS EPS payment account in Admin → Settings → Shipping for a real label.",
-            });
-          }
-          label = {
-            labelUrl: usps.labelUrl, trackingNumber: usps.trackingNumber,
-            provider: "USPS", service: usps.mailClass,
-            rateCents: Math.round(Number(usps.postage || 0) * 100),
-          };
-        } else {
-          // Shippo path — purchases a REAL carrier label. Honest "not configured"
-          // state when no API key — never fakes a label.
-          let shippoLabel: ShippoLabel;
-          try {
-            const { shippoBuyLabel } = await import("@/lib/shippo");
-            shippoLabel = await shippoBuyLabel({
-              to: { ...to, email: order.customer_email || undefined },
-              weightLb, carrier,
-            });
-          } catch (e: any) {
-            const msg = String(e?.message || "");
-            if (msg === "shippo_not_configured") {
-              return NextResponse.json({
-                ok: false,
-                error: "shippo_not_configured",
-                message: "Shipping is not configured — set a Shippo API key in Admin → Settings → Shipping.",
-              }, { status: 503 });
-            }
-            return NextResponse.json({ ok: false, error: msg || "label purchase failed" }, { status: 502 });
-          }
-          label = { ...shippoLabel };
+            const a = JSON.parse(rows[0]?.shipping_address || "{}");
+            zip = a.zip || a.postal_code || null;
+          } catch { /* fall through */ }
         }
-
-        // Record the purchase on the order
-        await pgExec(
-          `UPDATE public.commerce_orders
-              SET tracking_number = $1, carrier = $2,
-                  shipping_label_generated_at = now(), updated_at = now()
-            WHERE id = $3::uuid AND tenant_id = $4`,
-          [label.trackingNumber, label.provider, orderId, TENANT_ID()],
-        );
-        await pgExec(
-          `INSERT INTO public.commerce_inventory_events
-             (id, tenant_id, sku_id, event_type, source_type, payload, created_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, 'shipping_label_purchased',
-                   'order', $3::jsonb, now())`,
-          [TENANT_ID(), skuId, JSON.stringify({ orderId, trackingNumber: label.trackingNumber, provider: label.provider, rateCents: label.rateCents, testMode: label.testMode })],
-        );
-        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { trackingNumber: label.trackingNumber, provider: label.provider }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({
-          ok: true, orderId,
-          label: {
-            labelUrl: label.labelUrl,
-            trackingNumber: label.trackingNumber,
-            trackingUrl: label.trackingUrl || "",
-            provider: label.provider,
-            service: label.service,
-            rateCents: label.rateCents,
-            testMode: label.testMode || false,
-            simulated: label.simulated || false,
-            labelProvider,
-          },
-        });
+        if (!zip) return NextResponse.json({ ok: false, error: "no_destination_zip", message: "No destination ZIP — cannot rate." }, { status: 400 });
+        try {
+          const { shippoRates } = await import("@/lib/shippo");
+          const rates = await shippoRates({ toZip: zip, weightLb });
+          return NextResponse.json({ ok: true, rates });
+        } catch (e: any) {
+          const msg = String(e?.message || "");
+          if (msg === "shippo_not_configured") {
+            return NextResponse.json({ ok: false, error: "shippo_not_configured", message: "Shipping is not configured — set a Shippo API key in Admin → Settings → Shipping." }, { status: 503 });
+          }
+          return NextResponse.json({ ok: false, error: msg || "rates failed" }, { status: 502 });
+        }
       }
 
       case "resend_alert":
@@ -956,10 +1010,11 @@ export async function POST(req: NextRequest) {
       case "print_postage":
       case "print_postage_labels": {
         // fulfill_postage → postage
-        // Generate postage label data: carrier, tracking number,
-        // shipping address from commerce_orders.
+        // If the order already has a label, return it for printing.
+        // Otherwise PURCHASE a real label via the shared flow (Shippo/USPS) —
+        // never a fake.
         const orderId = String(payload.order_id || "");
-        // Try commerce_orders first (has tracking_number, carrier, shipping_address)
+        if (!orderId) return NextResponse.json({ error: "order_id required" }, { status: 400 });
         const coRows = await pgQuery<{
           id: string; tracking_number: string | null; carrier: string | null;
           shipping_address: string | null; fulfillment_method: string | null;
@@ -977,19 +1032,35 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "Order not found" }, { status: 404 });
         }
         const o = coRows[0];
-        // Parse shipping_address if it's JSON
-        let shippingAddress: Record<string, unknown> | null = null;
-        try {
-          if (o.shipping_address) shippingAddress = JSON.parse(o.shipping_address);
-        } catch { shippingAddress = { raw: o.shipping_address }; }
-        const result = {
-          orderId: o.id, carrier: o.carrier, trackingNumber: o.tracking_number,
-          fulfillmentMethod: o.fulfillment_method, fulfillmentStatus: o.fulfillment_status,
-          customerEmail: o.customer_email, total: Number(o.total_amount),
-          shippingAddress,
-        };
-        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { carrier: o.carrier, trackingNumber: o.tracking_number }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, postageLabel: result });
+        if (o.tracking_number) {
+          // Already has a real label — return it for printing.
+          let shippingAddress: Record<string, unknown> | null = null;
+          try {
+            if (o.shipping_address) shippingAddress = JSON.parse(o.shipping_address);
+          } catch { shippingAddress = { raw: o.shipping_address }; }
+          await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { carrier: o.carrier, trackingNumber: o.tracking_number }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({
+            ok: true,
+            postageLabel: {
+              orderId: o.id, carrier: o.carrier, trackingNumber: o.tracking_number,
+              fulfillmentMethod: o.fulfillment_method, fulfillmentStatus: o.fulfillment_status,
+              customerEmail: o.customer_email, total: Number(o.total_amount),
+              shippingAddress,
+            },
+          });
+        }
+        // No label yet — buy a real one through the shared purchase flow.
+        const result = await purchaseShippingLabel({ orderId, payload, action, actorId, ip });
+        if (!result.ok) return NextResponse.json(result.body, { status: result.status });
+        const label = (result.body as any).label;
+        return NextResponse.json({
+          ok: true,
+          postageLabel: {
+            orderId, carrier: label.provider, trackingNumber: label.trackingNumber,
+            labelUrl: label.labelUrl, service: label.service,
+            testMode: label.testMode, simulated: label.simulated,
+          },
+        });
       }
 
       case "edit_vendor": {

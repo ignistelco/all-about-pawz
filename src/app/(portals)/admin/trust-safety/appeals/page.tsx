@@ -33,13 +33,34 @@ export default function AppealsPage() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
   useEffect(() => {
-    // TODO: when the `appeals` Supabase table exists, replace this with a real
-    // fetch, e.g.:
-    //   fetch('/api/admin/trust-safety/appeals').then(r => r.json()).then(setAppeals)
-    // Until then, show a clean empty state — never mock appeal data.
-    setAppeals([]);
-    setLoading(false);
+    // Real data from seller_appeals via the trust-safety API.
+    fetch('/api/admin/trust-safety/appeals')
+      .then((r) => (r.ok ? r.json() : { appeals: [] }))
+      .then((j) => {
+        const rows = (j.appeals || []) as any[];
+        setAppeals(
+          rows.map((r) => ({
+            id: r.id,
+            sellerName: r.seller_name || 'Unknown seller',
+            violationId: r.violation_id || '—',
+            submittedAt: r.created_at ? new Date(r.created_at).toLocaleDateString() : '—',
+            status: (r.status || 'pending') as AppealStatus,
+          }))
+        );
+      })
+      .catch(() => setAppeals([]))
+      .finally(() => setLoading(false));
   }, []);
+
+  const decide = (id: string, status: AppealStatus) => {
+    fetch('/api/admin/trust-safety/appeals', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, status }),
+    })
+      .then(() => setAppeals((as) => as.map((a) => (a.id === id ? { ...a, status } : a))))
+      .catch(() => {});
+  };
 
   const filtered = appeals.filter((a) => {
     if (search && !(a.id.toLowerCase().includes(search.toLowerCase()) || a.sellerName.toLowerCase().includes(search.toLowerCase()))) return false;
@@ -114,9 +135,22 @@ export default function AppealsPage() {
                     <span className={`px-2 py-1 rounded text-xs font-semibold ${STATUS_STYLES[a.status]}`}>{STATUS_LABELS[a.status]}</span>
                   </td>
                   <td className="p-3 text-right">
-                    <button className="inline-flex items-center gap-1 text-primary hover:underline text-[11px] cursor-pointer">
-                      <ClipboardList className="size-3.5" /> Review
-                    </button>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        onClick={() => decide(a.id, 'approved')}
+                        disabled={a.status !== 'pending'}
+                        className="text-[11px] font-semibold text-green-700 hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        onClick={() => decide(a.id, 'denied')}
+                        disabled={a.status !== 'pending'}
+                        className="text-[11px] font-semibold text-red-700 hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer"
+                      >
+                        Deny
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

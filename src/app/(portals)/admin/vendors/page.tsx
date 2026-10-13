@@ -28,17 +28,60 @@ export default function VendorsPage() {
 
   const navigate = (s: DawgNavSection) => router.push(`/admin/${s === 'dashboard' ? 'dashboard' : s}`);
 
-  useEffect(() => {
-    // Fetch vendors from the DB via the admin products API (which has withPg)
-    // For now, use a direct fetch to a simple endpoint
-    fetch('/api/admin/orders')
-      .then(() => {
-        // Vendors don't have their own API yet — show empty state with the form
-        setVendors([]);
+  const load = () => {
+    setLoading(true);
+    fetch('/api/admin/vendors?limit=200')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j) => {
+        const rows = (j.data || j.vendors || []) as any[];
+        setVendors(
+          rows.map((r) => ({
+            id: r.id,
+            name: r.name || '',
+            code: r.code || '',
+            email: r.email || null,
+            phone: r.phone || null,
+            website: r.website || null,
+            contactName: r.contact_name || r.contactName || null,
+            paymentTerms: r.payment_terms || r.paymentTerms || null,
+            active: r.is_active !== false,
+          }))
+        );
       })
-      .catch(() => {})
+      .catch(() => setVendors([]))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    load();
   }, []);
+
+  const saveVendor = () => {
+    if (!form.name.trim()) return;
+    const payload = {
+      name: form.name.trim(),
+      code: form.code.trim(),
+      email: form.email.trim() || null,
+      phone: form.phone.trim() || null,
+      contact_name: form.contactName.trim() || null,
+      payment_terms: form.paymentTerms,
+    };
+    const req = editing
+      ? fetch(`/api/admin/vendors?id=${editing.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+      : fetch('/api/admin/vendors', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+    req.then(() => {
+      setShowForm(false);
+      load();
+    });
+  };
 
   const filtered = vendors.filter(v => !search || v.name.toLowerCase().includes(search.toLowerCase()));
 
@@ -87,7 +130,7 @@ export default function VendorsPage() {
                   <td className="p-3 text-muted-foreground">{v.email || v.phone || '—'}</td>
                   <td className="p-3 text-muted-foreground">{v.paymentTerms || '—'}</td>
                   <td className="p-3 text-right">
-                    <button onClick={() => { setEditing(v); setShowForm(true); }} className="text-primary hover:underline text-[11px] cursor-pointer">Edit</button>
+                    <button onClick={() => { setEditing(v); setForm({ name: v.name, code: v.code, email: v.email || '', phone: v.phone || '', website: v.website || '', contactName: v.contactName || '', paymentTerms: v.paymentTerms || 'NET 30' }); setShowForm(true); }} className="text-primary hover:underline text-[11px] cursor-pointer">Edit</button>
                   </td>
                 </tr>
               ))}
@@ -118,7 +161,7 @@ export default function VendorsPage() {
             </div>
             <div className="flex gap-2">
               <button onClick={() => setShowForm(false)} className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Cancel</button>
-              <button onClick={() => setShowForm(false)} className="flex-1 py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer">Save Vendor</button>
+              <button onClick={saveVendor} className="flex-1 py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer">Save Vendor</button>
             </div>
           </div>
         </div>

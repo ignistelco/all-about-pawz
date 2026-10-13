@@ -1,0 +1,73 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireModuleApi } from "@/lib/admin/modules";
+import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
+
+export const dynamic = "force-dynamic";
+
+// GET /api/admin/trust-safety/investigations -> real investigations list
+export async function GET(req: NextRequest) {
+  const denied = await requireModuleApi("sellers", "read");
+  if (denied) return denied;
+  const sp = req.nextUrl.searchParams;
+  const tenant = TENANT_ID();
+  const status = (sp.get("status") || "").trim();
+
+  try {
+    const out = await withPg(async (c) => {
+      const conds = ["i.tenant_id = $1"];
+      const params: any[] = [tenant];
+      if (status && status !== "all") {
+        params.push(status);
+        conds.push(`i.status = $${params.length}`);
+      }
+      const { rows } = await c.query(
+        `SELECT i.id, i.tenant_id, i.seller_id, i.status, i.findings, i.created_at,
+                s.business_name AS seller_name
+           FROM public.seller_investigations i
+           LEFT JOIN public.sellers s ON s.id = i.seller_id AND s.tenant_id = i.tenant_id
+          WHERE ${conds.join(" AND ")}
+          ORDER BY i.created_at DESC LIMIT 200`,
+        params
+      );
+      return { investigations: rows };
+    });
+    return NextResponse.json(out);
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || "investigations list failed" }, { status: 500 });
+  }
+}
+
+// PATCH /api/admin/trust-safety/investigations -> update investigation status/findings
+export async function PATCH(req: NextRequest) {
+  const denied = await requireModuleApi("sellers", "write");
+  if (denied) return denied;
+  const body = await req.json().catch(() => ({}));
+  const id = String(body.id || "");
+  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+  const tenant = TENANT_ID();
+  const sets: string[] = [];
+  const params: any[] = [tenant, id];
+  if (body.status) {
+    params.push(String(body.status));
+    sets.push(`status = $${params.length}`);
+  }
+  if (body.findings !== undefined) {
+    params.push(String(body.findings));
+    sets.push(`findings = $${params.length}`);
+  }
+  if (!sets.length) return NextResponse.json({ error: "nothing to update" }, { status: 400 });
+
+  try {
+    const out = await withPg(async (c) => {
+      const { rows } = await c.query(
+        `UPDATE public.seller_investigations SET ${sets.join(", ")}
+          WHERE tenant_id = $1 AND id = $2::uuid RETURNING id, status`,
+        params
+      );
+      return { updated: rows.length > 0, investigation: rows[0] || null };
+    });
+    return NextResponse.json(out);
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || "investigation update failed" }, { status: 500 });
+  }
+}
