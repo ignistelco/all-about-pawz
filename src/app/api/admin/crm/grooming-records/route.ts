@@ -42,6 +42,21 @@ function durationLabel(mins: any): string {
   return rest > 0 ? `${h}h ${rest}m` : `${h} hr${h === 1 ? "" : "s"}`;
 }
 
+// ============================================================================
+// GET /api/admin/crm/grooming-records — the grooming record archive.
+//
+// A completed appointment IS the grooming record (the same source the
+// dashboard widgets read): pet, breed, groomer, services, amount and
+// payment state all live on the appointment graph (crm_appointments +
+// crm_appointment_pets + crm_appointment_services). The clinical detail
+// (coat/skin, behavior, service summary, photos) lives on the optional
+// crm_grooming_records row for that appointment — created by the employee
+// photos flow or the [id] PATCH find-or-create — and is LEFT JOINed in.
+//
+// (This route previously read ONLY crm_grooming_records, which holds no
+// rows until a photo/note flow creates one, so the archive was empty
+// forever despite completed appointments existing.)
+// ============================================================================
 export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("customers", "read"); if (gate) return gate;
   const { searchParams } = new URL(req.url);
@@ -49,22 +64,44 @@ export async function GET(req: NextRequest) {
   const limit = Math.min(parseInt(searchParams.get("limit") || "200") || 200, 500);
   return withPg(async (client) => {
     const tenant = resolveTenantId(req);
-    const where = ["g.tenant_id = $1"]; const params: any[] = [tenant]; let pi = 2;
-    if (customerId) { where.push(`g.customer_id = $${pi}::uuid`); params.push(customerId); pi++; }
+    const where = ["a.tenant_id = $1", "a.status = 'completed'"]; const params: any[] = [tenant]; let pi = 2;
+    if (customerId) { where.push(`a.customer_id = $${pi}::uuid`); params.push(customerId); pi++; }
     const r = await client.query(
-      `SELECT g.*, p.name AS pet_name, p.breed AS pet_breed, p.species AS pet_species, c.first_name AS customer_first_name, c.last_name AS customer_last_name, s.display_name AS groomer_name, sv.name AS service_name, a.total AS appointment_total, a.payment_method_confirmed AS appointment_payment_status
-       FROM public.crm_grooming_records g
-       LEFT JOIN public.crm_pets p ON p.id = g.pet_id AND p.tenant_id = g.tenant_id
-       LEFT JOIN public.crm_customers c ON c.id = g.customer_id AND c.tenant_id = g.tenant_id
-       LEFT JOIN public.crm_staff s ON s.id = g.groomer_id AND s.tenant_id = g.tenant_id
-       LEFT JOIN public.crm_services sv ON sv.id = g.recommended_next_service_id
-       LEFT JOIN public.crm_appointments a ON a.id = g.appointment_id AND a.tenant_id = g.tenant_id
-       WHERE ${where.join(" AND ")} ORDER BY g.completed_at DESC NULLS LAST LIMIT $${pi}`,
+      `SELECT a.id::text AS id, a.starts_at, a.completed_at AS appt_completed_at,
+              a.total, a.amount_paid, a.outstanding_amount, a.internal_notes,
+              g.id::text AS gr_id, g.notes AS gr_notes, g.services_summary,
+              g.coat_condition, g.skin_condition, g.pet_behavior_notes, g.customer_visible_notes,
+              g.duration_minutes, g.recommend_next_visit, g.recommended_next_visit_date,
+              g.completed_at AS gr_completed_at,
+              (SELECT string_agg(p.name, ', ') FROM public.crm_appointment_pets ap
+                 JOIN public.crm_pets p ON p.id = ap.pet_id AND p.tenant_id = a.tenant_id
+                WHERE ap.appointment_id = a.id) AS pet_names,
+              (SELECT p.breed FROM public.crm_appointment_pets ap
+                 JOIN public.crm_pets p ON p.id = ap.pet_id AND p.tenant_id = a.tenant_id
+                WHERE ap.appointment_id = a.id ORDER BY ap.sequence_no NULLS LAST LIMIT 1) AS pet_breed,
+              (SELECT ap.pet_id::text FROM public.crm_appointment_pets ap
+                WHERE ap.appointment_id = a.id ORDER BY ap.sequence_no NULLS LAST LIMIT 1) AS pet_id,
+              (SELECT string_agg(sv.name, ', ') FROM public.crm_appointment_services aps
+                 JOIN public.crm_services sv ON sv.id = aps.service_id AND sv.tenant_id = a.tenant_id
+                WHERE aps.appointment_id = a.id) AS service_names,
+              (SELECT COALESCE(NULLIF(s.display_name, ''), NULLIF(trim(COALESCE(s.first_name, '') || ' ' || COALESCE(s.last_name, '')), ''))
+                 FROM public.crm_staff s
+                WHERE s.id = COALESCE(g.groomer_id, a.assigned_groomer_id) AND s.tenant_id = a.tenant_id) AS groomer_name,
+              c.first_name AS customer_first_name, c.last_name AS customer_last_name,
+              ns.name AS next_service_name
+         FROM public.crm_appointments a
+         LEFT JOIN public.crm_grooming_records g ON g.appointment_id = a.id AND g.tenant_id = a.tenant_id
+         LEFT JOIN public.crm_customers c ON c.id = a.customer_id AND c.tenant_id = a.tenant_id
+         LEFT JOIN public.crm_services ns ON ns.id = g.recommended_next_service_id
+        WHERE ${where.join(" AND ")}
+        ORDER BY a.starts_at DESC
+        LIMIT $${pi}`,
       [...params, limit],
     );
 
-    // Real photos for these records (crm_grooming_photos), signed.
-    const recordIds = r.rows.map((row: any) => String(row.id));
+    // Real photos for these records (crm_grooming_photos hang off the
+    // clinical crm_grooming_records row when one exists), signed.
+    const recordIds = r.rows.map((row: any) => row.gr_id).filter(Boolean).map(String);
     const photosByRecord = new Map<string, any[]>();
     if (recordIds.length > 0) {
       try {
@@ -94,21 +131,24 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({ records: r.rows.map((row: any) => {
-      const photos = photosByRecord.get(String(row.id)) || [];
+      const photos = row.gr_id ? photosByRecord.get(String(row.gr_id)) || [] : [];
+      const completedAt = row.gr_completed_at || row.appt_completed_at || row.starts_at;
+      const outstanding = num(row.outstanding_amount ?? 0);
+      const paid = num(row.amount_paid ?? 0);
       return {
         id: String(row.id),
         petId: row.pet_id ? String(row.pet_id) : null,
-        petName: row.pet_name ?? "—",
+        petName: row.pet_names ?? "—",
         breed: row.pet_breed ?? "—",
-        date: row.completed_at ? new Date(row.completed_at).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}) : "—",
-        completedAt: row.completed_at ? new Date(row.completed_at).toISOString() : null,
-        serviceName: row.service_name ?? "Grooming",
+        date: row.starts_at ? new Date(row.starts_at).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}) : "—",
+        completedAt: completedAt ? new Date(completedAt).toISOString() : null,
+        serviceName: row.service_names ?? "Grooming",
         servicesSummary: row.services_summary || "",
-        groomer: row.groomer_name ?? "—",
-        amount: num(row.appointment_total ?? 0),
-        status: String(row.appointment_payment_status||"").toLowerCase()==="paid"?"Paid":"Pending",
-        cutDetails: row.services_summary || row.notes || "",
-        notes: row.notes || "",
+        groomer: row.groomer_name ?? "Unassigned",
+        amount: num(row.total ?? 0),
+        status: outstanding > 0 ? "Pending" : paid > 0 ? "Paid" : "Pending",
+        cutDetails: row.services_summary || row.gr_notes || row.service_names || "",
+        notes: row.gr_notes || row.internal_notes || "",
         durationMinutes: row.duration_minutes ?? null,
         duration: durationLabel(row.duration_minutes),
         coatCondition: row.coat_condition || null,
@@ -117,7 +157,7 @@ export async function GET(req: NextRequest) {
         customerVisibleNotes: row.customer_visible_notes || null,
         recommendNextVisit: !!row.recommend_next_visit,
         recommendedNextVisitDate: row.recommended_next_visit_date ? String(row.recommended_next_visit_date).slice(0, 10) : null,
-        recommendedNextService: row.service_name ?? null,
+        recommendedNextService: row.next_service_name ?? null,
         photos,
         photosCount: photos.length,
         customerName: [row.customer_first_name,row.customer_last_name].filter(Boolean).join(" ").trim()||"—",
