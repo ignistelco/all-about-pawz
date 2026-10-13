@@ -6,6 +6,11 @@
 import ZAI from "z-ai-web-dev-sdk";
 
 export const modelLabel = "ZAI GLM-4.6";
+// The SDK call below does not pin a model id, so there is no stable ref to
+// register against ai_models — the label is the platform's name for it and
+// the invocation logger matches on it (model_id stays NULL until a registry
+// row carries this label as its name/model_ref).
+export const modelRef: string | null = null;
 
 let clientPromise: Promise<ZAI> | null = null;
 function client(): Promise<ZAI> {

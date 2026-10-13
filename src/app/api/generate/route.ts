@@ -146,6 +146,7 @@ Requirements:
       prompt,
       companionSchema,
       `Generate an UNLEASHED Press companion for ${state.state}, grade ${grade}`,
+      "generate_companion",
     );
 
     const authoritativeCitation = area.excerptCitation || area.statute;

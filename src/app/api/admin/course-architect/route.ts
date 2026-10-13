@@ -161,6 +161,7 @@ Requirements:
       prompt,
       architectSchema,
       `Course Architect draft for ${pathwayCode} (${operation.label})`,
+      "course_architect",
     );
 
     return NextResponse.json({

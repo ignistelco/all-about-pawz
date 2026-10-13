@@ -95,6 +95,7 @@ export async function POST(request: NextRequest) {
       teachingContract,
       history,
       `UNLEASHED Professor · Biology lesson 4.2 · ${body.interaction ?? "chat"}`,
+      "learner_professor_chat",
     );
 
     await saveDashboardProfessorMessage(visitor.id, LESSON_ID, "professor", reply);
