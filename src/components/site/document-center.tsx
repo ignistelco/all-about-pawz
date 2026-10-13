@@ -301,7 +301,7 @@ export default function DocumentCenter({ initialDomain, initialSectionSlug, init
   const audienceLabel = audiences.find((x) => x.slug === audience)?.label || audience;
 
   return (
-    <div className="min-h-screen bg-stone-50 font-sans">
+    <div className="min-h-screen bg-white font-sans">
       {/* Hero */}
       <section className="border-b border-stone-200 bg-white">
         <div className="mx-auto max-w-7xl px-5 py-10 sm:px-8">
@@ -544,6 +544,12 @@ function SidebarNode({ node, depth, expanded, openTips, view, onToggleSection, o
         <span className="min-w-0">
           <span className={`block truncate text-[13px] text-stone-800 ${depth === 0 ? "font-semibold" : "font-medium"}`}>
             <span className="mr-1.5 font-normal text-stone-400">{section.number}</span>{section.title}
+            {section.number === "1.1" && (
+              <span title="Content will be generated from the OpenAPI spec"
+                className="ml-1.5 rounded-full border border-dashed border-orange-400 px-1.5 py-px text-[10px] font-bold text-orange-700">
+                generated
+              </span>
+            )}
           </span>
         </span>
       </button>
@@ -612,11 +618,39 @@ function SectionView({ section, node, onOpenArticle, onOpenSection }: {
   const docs = node?.articles || [];
   const children = node?.children || [];
   const tips = node?.tips || [];
+  // EVERY-NODE: the section's own published overview article renders above
+  // its children. Overview = the article whose number mirrors the section,
+  // else the first article for this audience.
+  const overview = docs.find((a) => a.number === section.number) || docs[0];
+  const rest = overview ? docs.filter((a) => a.id !== overview.id) : docs;
+  const isGenerated = section.number === "1.1";
   return (
     <div className="rounded-xl border border-stone-200 bg-white p-6 sm:p-8">
-      <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-orange-600">{section.number}</p>
+      <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-orange-600">
+        {section.number}
+        {isGenerated && (
+          <span title="Content will be generated from the OpenAPI spec"
+            className="rounded-full border border-dashed border-orange-400 px-2 py-0.5 text-[10px] font-bold normal-case tracking-normal text-orange-700">
+            [generated]
+          </span>
+        )}
+      </p>
       <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-stone-950">{section.title}</h2>
       {section.description && <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-stone-600">{section.description}</p>}
+      {overview?.body && (
+        <div className="mt-6 rounded-xl border border-stone-200 bg-white p-5 sm:p-6">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-stone-400">Overview</p>
+          <div className="mt-1">
+            <ReactMarkdown components={md}>{overview.body}</ReactMarkdown>
+          </div>
+          {overview.portal_link && (
+            <a href={overview.portal_link}
+              className="mt-4 inline-flex items-center gap-2 rounded-full bg-orange-600 px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-orange-700">
+              Open in portal <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
+        </div>
+      )}
       {children.length > 0 && (
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           {children.map((c) => {
@@ -625,7 +659,7 @@ function SectionView({ section, node, onOpenArticle, onOpenSection }: {
               <button
                 key={c.section.id}
                 onClick={() => onOpenSection(c.section.id)}
-                className="rounded-xl border border-stone-200 bg-stone-50/60 p-4 text-left transition-shadow hover:shadow-sm"
+                className="rounded-xl border border-stone-200 bg-white p-4 text-left transition-shadow hover:shadow-sm"
               >
                 <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-orange-600">{c.section.number}</p>
                 <h3 className="mt-0.5 text-[15px] font-bold text-stone-900">{c.section.title}</h3>
@@ -635,21 +669,24 @@ function SectionView({ section, node, onOpenArticle, onOpenSection }: {
           })}
         </div>
       )}
-      {docs.length === 0 && tips.length === 0 && children.length === 0 ? (
-        <p className="mt-6 rounded-lg bg-stone-50 p-5 text-[14px] text-stone-500">No articles yet in this section.</p>
-      ) : docs.length > 0 && (
-        <div className="mt-6 divide-y divide-stone-100 border-y border-stone-200">
-          {docs.map((a) => (
-            <button key={a.id} onClick={() => onOpenArticle(a)} className="group flex w-full items-center justify-between gap-4 py-4 text-left">
-              <span>
-                <span className="block text-[15px] font-semibold text-stone-900 group-hover:text-orange-700">
-                  {a.number ? <span className="mr-2 font-normal text-stone-400">{a.number}</span> : null}{a.title}
+      {rest.length === 0 && tips.length === 0 && children.length === 0 && !overview?.body ? (
+        <p className="mt-6 rounded-lg border border-stone-200 bg-white p-5 text-[14px] text-stone-500">No articles yet in this section.</p>
+      ) : rest.length > 0 && (
+        <div className="mt-6">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-stone-400">More in this section</p>
+          <div className="divide-y divide-stone-100 border-y border-stone-200">
+            {rest.map((a) => (
+              <button key={a.id} onClick={() => onOpenArticle(a)} className="group flex w-full items-center justify-between gap-4 py-4 text-left">
+                <span>
+                  <span className="block text-[15px] font-semibold text-stone-900 group-hover:text-orange-700">
+                    {a.number && a.number !== section.number ? <span className="mr-2 font-normal text-stone-400">{a.number}</span> : null}{a.title}
+                  </span>
+                  {a.keywords && <span className="mt-0.5 block text-[12px] text-stone-500">{a.keywords}</span>}
                 </span>
-                {a.keywords && <span className="mt-0.5 block text-[12px] text-stone-500">{a.keywords}</span>}
-              </span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-stone-300 transition-transform group-hover:translate-x-0.5 group-hover:text-orange-600" />
-            </button>
-          ))}
+                <ChevronRight className="h-4 w-4 shrink-0 text-stone-300 transition-transform group-hover:translate-x-0.5 group-hover:text-orange-600" />
+              </button>
+            ))}
+          </div>
         </div>
       )}
       {tips.length > 0 && (

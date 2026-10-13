@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
-import { requireModuleApi } from "@/lib/admin/modules";
+import { requireDocs } from "@/lib/admin/docs-store";
 import { withPg } from "@/lib/crm/enterprise";
 import { isMissingTable, DOCS_SCHEMA_MSG } from "@/lib/admin/docs-store";
 
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 // GET /api/admin/docs/meta -> { domains, sections, audiences }
 // Dropdown data for the article/section editors.
 export async function GET(req: NextRequest) {
-  const denied = await requireModuleApi("docs", "read");
+  const denied = await requireDocs(req, "read");
   if (denied) return denied;
   const tenant = resolveTenantId(req);
   try {

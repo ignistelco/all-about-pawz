@@ -89,6 +89,10 @@ const ACTIONS: Record<string, { key: string; label: string; desc: string }[]> = 
     { key: "leads.assign", label: "Claim leads", desc: "Assign incoming leads to themselves." },
     { key: "leads.forward", label: "Forward leads", desc: "Forward a lead to another partner." },
   ],
+  internal_employee: [
+    { key: "docs.publish", label: "Publish docs", desc: "Publish, retire, and restore Document Center articles." },
+    { key: "docs.manage", label: "Manage docs", desc: "Reorder articles, edit section metadata, delete draft articles." },
+  ],
 };
 
 const SELLER_CATEGORIES = [

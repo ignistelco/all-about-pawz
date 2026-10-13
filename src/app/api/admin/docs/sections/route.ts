@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveTenantId } from "@/lib/admin-api";
-import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
-import { isMissingTable, DOCS_SCHEMA_MSG, slugify } from "@/lib/admin/docs-store";
+import {
+  requireDocs, resolveTenantId, isMissingTable, DOCS_SCHEMA_MSG,
+  slugify, docsAudit,
+} from "@/lib/admin/docs-store";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/admin/docs/sections -> sections with their domain, ordered.
 export async function GET(req: NextRequest) {
-  const denied = await requireModuleApi("docs", "read");
+  const denied = await requireDocs(req, "read");
   if (denied) return denied;
   const tenant = resolveTenantId(req);
   try {
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
 // POST /api/admin/docs/sections { domain_id, parent_id?, number, title, slug?, description? }
 // Creates a new section under a domain, optionally nested under a parent section.
 export async function POST(req: NextRequest) {
-  const denied = await requireModuleApi("docs", "write");
+  const denied = await requireDocs(req, "write");
   if (denied) return denied;
   const tenant = resolveTenantId(req);
   const b = await req.json().catch(() => ({}));
@@ -76,6 +77,10 @@ export async function POST(req: NextRequest) {
       return rows[0];
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+    await docsAudit({
+      tenant, action: "section.create", entityType: "section", entityId: out.id,
+      after: out, req,
+    });
     return NextResponse.json({ section: out }, { status: 201 });
   } catch (e: any) {
     if (e?.statusCode === 400) return NextResponse.json({ error: e.message }, { status: 400 });
