@@ -96,18 +96,21 @@ function OutcomeCell({
   const [showLostReason, setShowLostReason] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  // Load lost reasons when outcome is 'lost'
+  // Load lost reasons when outcome is 'lost' OR when the picker opens the
+  // lost-reason step (first-time Lost picks need the list before the
+  // outcome value changes — keying only on bookingOutcome left the picker
+  // stuck on "Loading reasons…").
   React.useEffect(() => {
-    if (appt.bookingOutcome === 'lost' && lostReasons.length === 0) {
+    if ((appt.bookingOutcome === 'lost' || showLostReason) && lostReasons.length === 0) {
       fetch('/api/admin/crm/lost-reasons')
         .then((r) => r.json())
         .then((d) => {
-          const rows = d?.data || [];
+          const rows = d?.data || d?.lost_reasons || [];
           setLostReasons(rows.map((x: any) => ({ id: x.id, name: x.name })));
         })
         .catch(() => {});
     }
-  }, [appt.bookingOutcome]);
+  }, [appt.bookingOutcome, showLostReason]);
 
   // Close on outside click
   React.useEffect(() => {
@@ -718,10 +721,14 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || d?.error) {
-        console.error('Booking outcome update failed:', d?.error || res.status);
+        // Honest failure: revert the optimistic badge from the server and
+        // say so — never leave an unsaved outcome on screen.
+        loadAppointments();
+        showToast(d?.error || 'Booking outcome could not be saved — nothing was changed.');
       }
-    } catch (e) {
-      console.log('Booking outcome stored in local session:', e);
+    } catch (e: any) {
+      loadAppointments();
+      showToast(e?.message || 'Booking outcome could not be saved — nothing was changed.');
     }
   };
 
