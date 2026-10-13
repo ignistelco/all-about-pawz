@@ -217,10 +217,21 @@ export async function POST(req: NextRequest) {
       if (!toName || !toAddress1 || !toCity || !toState || !toZIP || !weight) {
         return NextResponse.json({ error: "toName, toAddress1, toCity, toState, toZIP, weight are required" }, { status: 400 })
       }
-      const label = await createShippingLabel({
-        toName, toAddress1, toCity, toState, toZIP, toPhone,
-        weight: Number(weight), mailClass,
-      })
+      let label
+      try {
+        label = await createShippingLabel({
+          toName, toAddress1, toCity, toState, toZIP, toPhone,
+          weight: Number(weight), mailClass,
+          orderId, // return address resolves to the order's seller / house tenant
+        })
+      } catch (e: any) {
+        // ReturnAddressError — the order's seller/tenant has no usable return
+        // address. Surface the fix-it message instead of a generic failure.
+        if (e?.name === "ReturnAddressError") {
+          return NextResponse.json({ error: e.message }, { status: 422 })
+        }
+        throw e
+      }
       if (!label) {
         return NextResponse.json({ error: "Label creation failed." }, { status: 502 })
       }

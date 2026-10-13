@@ -32,8 +32,7 @@
 // ---------------------------------------------------------------------------
 
 import { getShippingSettings } from "./settings"
-import { pgQuery } from "@/lib/pg"
-import { TENANT_ID } from "@/lib/crm/enterprise"
+import { resolveShipFromForLabel } from "./ship-from"
 const PROD_BASE = "https://apis.usps.com"
 // Always use production — the USPS_CONSUMER_KEY/SECRET in .env are real
 // production credentials (the tem/testing endpoint uses a separate token
@@ -286,46 +285,12 @@ export type UspsLabelResult = {
 }
 
 // ---------------------------------------------------------------------------
-// Ship-from address — read from the master tenant's primary location
-// (tenant_locations), never hardcoded. The row stores one free-form address
-// string ("699 Waring Rd, Memphis, TN"): it carries NO ZIP and the table has
-// NO phone column, so zip/phone stay empty until the location record is
-// completed. An empty ZIP makes a real USPS label call fail loudly instead
-// of printing a fabricated return address.
+// Ship-from (return) address — resolved per order from ship_from_addresses
+// (lib/shipping/ship-from.ts): a seller's order ships from the seller's own
+// return address, a house order from the tenant's. There is NO platform
+// fallback: an unset or incomplete address throws ReturnAddressError with
+// instructions, so a real label can never print a placeholder return address.
 // ---------------------------------------------------------------------------
-type ShipFromAddress = { address1: string; city: string; state: string; zip: string; phone: string }
-
-let _shipFrom: { value: ShipFromAddress; expiresAt: number } | null = null
-
-async function getShipFromAddress(): Promise<ShipFromAddress> {
-  if (_shipFrom && _shipFrom.expiresAt > Date.now()) return _shipFrom.value
-  let value: ShipFromAddress = { address1: "", city: "", state: "", zip: "", phone: "" }
-  try {
-    const rows = await pgQuery<{ address: string }>(
-      `SELECT address FROM tenant_locations
-       WHERE tenant_id = $1 AND is_primary = true AND is_active = true
-       LIMIT 1`,
-      [TENANT_ID()],
-    )
-    const addr = rows[0]?.address?.trim()
-    if (addr) {
-      const parts = addr.split(",").map((p) => p.trim()).filter(Boolean)
-      const tail = parts.length >= 3 ? parts[parts.length - 1] : ""
-      const m = tail.match(/^([A-Za-z]{2})(?:\s+(\d{5}(?:-\d{4})?))?$/)
-      value = {
-        address1: parts[0] ?? "",
-        city: parts.length >= 3 ? parts[parts.length - 2] : "",
-        state: m ? m[1].toUpperCase() : "",
-        zip: m?.[2] ?? "",
-        phone: "", // tenant_locations has no phone column — see note above.
-      }
-    }
-  } catch {
-    // DB unreachable — empty from-address; label creation degrades honestly.
-  }
-  _shipFrom = { value, expiresAt: Date.now() + 5 * 60 * 1000 }
-  return value
-}
 
 export async function createShippingLabel(params: {
   toName: string
@@ -337,7 +302,20 @@ export async function createShippingLabel(params: {
   weight: number // ounces
   mailClass?: string // default USPS_GROUND_ADVANTAGE
   serviceStandard?: string
+  // Return-address scope. Pass orderId so a seller order resolves to the
+  // seller's address; tenantId/sellerId override for direct calls.
+  orderId?: string
+  tenantId?: string
+  sellerId?: string
 }): Promise<UspsLabelResult | null> {
+  // Resolve + validate the return address FIRST — even the simulated path
+  // must not pretend a label exists for an order nobody can ship.
+  const from = await resolveShipFromForLabel({
+    orderId: params.orderId,
+    tenantId: params.tenantId,
+    sellerId: params.sellerId,
+  })
+
   // The labels API needs a payment authorization token. For now, build the
   // request body per the spec + call the endpoint. If the payment token
   // isn't configured, fall back to a simulated label.
@@ -346,14 +324,12 @@ export async function createShippingLabel(params: {
     return simulateLabel(params)
   }
 
-  const from = await getShipFromAddress()
-
   const body = {
     mailClass: params.mailClass || "USPS_GROUND_ADVANTAGE",
     paymentAuthorizationToken: paymentToken,
-    fromName: "All About Pawz",
-    fromFirm: "All About Pawz LLC",
-    fromAddress1: from.address1,
+    fromName: from.name,
+    fromFirm: from.name,
+    fromAddress1: from.street,
     fromCity: from.city,
     fromState: from.state,
     fromZIP5: from.zip,

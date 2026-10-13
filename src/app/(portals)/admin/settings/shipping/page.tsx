@@ -37,6 +37,99 @@ function SecretField({
   );
 }
 
+function TextField({
+  label, hint, value, onChange, placeholder,
+}: {
+  label: string; hint?: string;
+  value: string; onChange: (v: string) => void; placeholder?: string;
+}) {
+  return (
+    <div className="mb-4">
+      <label className="text-xs font-semibold uppercase tracking-wider">{label}</label>
+      <input
+        type="text" value={value} onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder} autoComplete="off"
+        className="w-full mt-1 border border-border rounded p-2 text-sm bg-background"
+      />
+      {hint && <p className="text-xs text-muted-foreground mt-1">{hint}</p>}
+    </div>
+  );
+}
+
+type ReturnAddress = { name: string; street: string; city: string; state: string; zip: string; phone: string };
+const EMPTY_ADDR: ReturnAddress = { name: '', street: '', city: '', state: '', zip: '', phone: '' };
+
+/* Label return address for THIS tenant (ship_from_addresses). Every tenant
+ * sets its own; sellers set theirs in the Seller Portal. Labels for this
+ * tenant's orders print this address — there is no platform default. */
+function ReturnAddressSection() {
+  const [addr, setAddr] = useState<ReturnAddress>(EMPTY_ADDR);
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    fetch('/api/admin/settings/shipping/return-address')
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.ok && j.address) {
+          setAddr({
+            name: j.address.name || '', street: j.address.street || '', city: j.address.city || '',
+            state: j.address.state || '', zip: j.address.zip || '', phone: j.address.phone || '',
+          });
+        }
+      })
+      .catch(() => setMsg('Failed to load the return address.'))
+      .finally(() => setLoaded(true));
+  }, []);
+
+  const save = async () => {
+    setSaving(true); setMsg('');
+    try {
+      const res = await fetch('/api/admin/settings/shipping/return-address', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(addr),
+      });
+      const j = await res.json();
+      setMsg(j?.ok ? 'Return address saved.' : (j?.error || 'Save failed.'));
+    } catch { setMsg('Save failed.'); }
+    setSaving(false);
+  };
+
+  const set = (k: keyof ReturnAddress) => (v: string) => setAddr((a) => ({ ...a, [k]: v }));
+
+  return (
+    <section className="mb-8">
+      <h2 className="text-lg font-semibold mb-3">Label return address</h2>
+      <p className="text-sm text-muted-foreground mb-4">
+        Printed as the sender on shipping labels for this shop's own orders. Each tenant
+        sets its own address — and marketplace sellers set theirs separately in the Seller
+        Portal, so a seller's orders never ship under this shop's name. Labels can't be
+        bought until a complete address with a ZIP is saved.
+      </p>
+      {msg && <p className="text-sm mb-4 p-2 border border-border rounded bg-muted">{msg}</p>}
+      {loaded && !addr.zip && (
+        <p className="text-sm mb-4 p-2 border border-amber-300 rounded bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+          No ZIP saved yet — USPS and Shippo will refuse labels for this shop's orders until one is added.
+        </p>
+      )}
+      <TextField label="Name / business" value={addr.name} onChange={set('name')} placeholder="All About Pawz" />
+      <TextField label="Street" value={addr.street} onChange={set('street')} placeholder="699 Waring Rd" />
+      <div className="grid grid-cols-2 gap-4">
+        <TextField label="City" value={addr.city} onChange={set('city')} placeholder="Memphis" />
+        <TextField label="State" value={addr.state} onChange={set('state')} placeholder="TN" />
+        <TextField label="ZIP" value={addr.zip} onChange={set('zip')} placeholder="Required for labels" />
+        <TextField label="Phone" value={addr.phone} onChange={set('phone')} placeholder="(901) 722-1114" />
+      </div>
+      <button
+        onClick={save} disabled={saving || !loaded}
+        className="px-6 py-2 bg-primary text-primary-foreground rounded text-sm font-medium hover:opacity-90 disabled:opacity-50"
+      >
+        {saving ? 'Saving…' : 'Save return address'}
+      </button>
+    </section>
+  );
+}
+
 export default function ShippingSettingsPage() {
   const [config, setConfig] = useState<Config | null>(null);
   const [loading, setLoading] = useState(true);
@@ -163,6 +256,8 @@ export default function ShippingSettingsPage() {
           value={uspsEps} onChange={setUspsEps}
           hint="Required for REAL labels. Without it, the USPS path returns simulated labels." />
       </section>
+
+      <ReturnAddressSection />
 
       <button
         onClick={save} disabled={saving}

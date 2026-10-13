@@ -194,6 +194,7 @@ export async function POST(req: NextRequest) {
             to: { ...to, email: od.customer_email || undefined },
             weightLb: Number(p.weight_lb) || 2,
             carrier: p.carrier ? String(p.carrier) : undefined,
+            orderId, // return address resolves to the order's seller / house tenant
           });
         } catch (e: any) {
           const msg = String(e?.message || "");
@@ -202,6 +203,9 @@ export async function POST(req: NextRequest) {
               error: "shippo_not_configured",
               message: "Shipping is not configured — set SHIPPO_API_KEY (or SHIPPO_TEST_API) to purchase labels.",
             }, { status: 503 });
+          }
+          if (e?.name === "ReturnAddressError" || msg.startsWith("Return address")) {
+            return NextResponse.json({ error: "return_address_not_set", message: msg }, { status: 422 });
           }
           return NextResponse.json({ error: msg || "label purchase failed" }, { status: 502 });
         }

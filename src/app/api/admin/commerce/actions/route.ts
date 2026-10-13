@@ -129,8 +129,12 @@ async function purchaseShippingLabel(opts: {
         toState: to.state,
         toZIP: to.zip,
         weight: Math.round(Math.max(1, weightLb * 16)), // ounces
+        orderId, // return address resolves to the order's seller / house tenant
       });
     } catch (e: any) {
+      if (e?.name === "ReturnAddressError") {
+        return { ok: false, status: 422, body: { ok: false, error: "return_address_not_set", message: String(e.message) } };
+      }
       return { ok: false, status: 502, body: { ok: false, error: String(e?.message || "usps_label_failed") } };
     }
     if (!usps) {
@@ -169,6 +173,7 @@ async function purchaseShippingLabel(opts: {
       shippoLabel = await shippoBuyLabel({
         to: { ...to, email: order.customer_email || undefined },
         weightLb, carrier,
+        orderId, // return address resolves to the order's seller / house tenant
       });
     } catch (e: any) {
       const msg = String(e?.message || "");
@@ -177,6 +182,9 @@ async function purchaseShippingLabel(opts: {
           ok: false, status: 503,
           body: { ok: false, error: "shippo_not_configured", message: "Shipping is not configured — set a Shippo API key in Admin → Settings → Shipping." },
         };
+      }
+      if (e?.name === "ReturnAddressError") {
+        return { ok: false, status: 422, body: { ok: false, error: "return_address_not_set", message: msg } };
       }
       return { ok: false, status: 502, body: { ok: false, error: msg || "label purchase failed" } };
     }
@@ -613,12 +621,15 @@ export async function POST(req: NextRequest) {
         if (!zip) return NextResponse.json({ ok: false, error: "no_destination_zip", message: "No destination ZIP — cannot rate." }, { status: 400 });
         try {
           const { shippoRates } = await import("@/lib/shippo");
-          const rates = await shippoRates({ toZip: zip, weightLb });
+          const rates = await shippoRates({ toZip: zip, weightLb, tenantId: tenant });
           return NextResponse.json({ ok: true, rates });
         } catch (e: any) {
           const msg = String(e?.message || "");
           if (msg === "shippo_not_configured") {
             return NextResponse.json({ ok: false, error: "shippo_not_configured", message: "Shipping is not configured — set a Shippo API key in Admin → Settings → Shipping." }, { status: 503 });
+          }
+          if (e?.name === "ReturnAddressError") {
+            return NextResponse.json({ ok: false, error: "return_address_not_set", message: msg }, { status: 422 });
           }
           return NextResponse.json({ ok: false, error: msg || "rates failed" }, { status: 502 });
         }
