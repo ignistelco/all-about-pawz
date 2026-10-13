@@ -652,8 +652,17 @@ function Sidebar({ settings, pathname, gate, open, onClose, shopOpen, onShopTogg
         </div>
       </div>
       <div className="mt-6 flex gap-2 px-7">
-        {[Facebook, Instagram, TikTok, Pinterest].map((Icon, i) => (
-          <a key={i} href={s.instagram || "#"} aria-label="Social profile" className="flex h-7 w-7 items-center justify-center rounded-full bg-ink text-cream transition-colors hover:bg-gold-deep">
+        {/* One real destination per network — the same URLs the footer
+            uses. (Previously every icon pointed at the Instagram setting,
+            or "#" when it was unset: Facebook/TikTok/Pinterest clicks all
+            landed on Instagram or nowhere.) */}
+        {[
+          { Icon: Facebook, href: "https://www.facebook.com/allaboutpawz", label: "All About Pawz on Facebook" },
+          { Icon: Instagram, href: "https://www.instagram.com/allaboutpawz", label: "All About Pawz on Instagram" },
+          { Icon: TikTok, href: "https://www.tiktok.com/@allaboutpawz", label: "All About Pawz on TikTok" },
+          { Icon: Pinterest, href: "https://www.pinterest.com/allaboutpawz", label: "All About Pawz on Pinterest" },
+        ].map(({ Icon, href, label }) => (
+          <a key={label} href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className="flex h-7 w-7 items-center justify-center rounded-full bg-ink text-cream transition-colors hover:bg-gold-deep">
             <Icon className="h-3.5 w-3.5" />
           </a>
         ))}

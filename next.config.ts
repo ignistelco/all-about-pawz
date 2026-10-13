@@ -27,6 +27,42 @@ const nextConfig: NextConfig = {
       // Obsolete Learn door duplicates — /learn/sign-in is the only door.
       { source: "/learn/login", destination: "/learn/sign-in", permanent: true },
       { source: "/learn/signin", destination: "/learn/sign-in", permanent: true },
+      // Retired sign-in scheme — the doors live under /access-* now. The
+      // old single /login path (still in email footers, bookmarks, and the
+      // SEO page spec) 404'd, as did its siblings.
+      { source: "/login", destination: "/access-customer", permanent: true },
+      { source: "/signin", destination: "/access-customer", permanent: true },
+      // (No bare "/sign-in" redirect: the learn subdomain's door lives at
+      // learn.aapawz.com/sign-in and the proxy rewrites it to
+      // /learn/sign-in — config redirects run first and would break it.)
+      { source: "/signup", destination: "/access-customer", permanent: true },
+      { source: "/register", destination: "/access-customer", permanent: true },
+      { source: "/my-account", destination: "/account", permanent: true },
+      // Retired /portal/* scheme — no pages exist under it anymore (the
+      // proxy's role guard could only bounce or 404). Send each legacy
+      // portal root to its modern home.
+      { source: "/portal/admin", destination: "/admin", permanent: true },
+      { source: "/portal/admin/:path*", destination: "/admin/:path*", permanent: true },
+      { source: "/portal/employee", destination: "/employee", permanent: true },
+      { source: "/portal/employee/:path*", destination: "/employee/:path*", permanent: true },
+      { source: "/portal/groomer", destination: "/employee", permanent: true },
+      { source: "/portal/groomer/:path*", destination: "/employee/:path*", permanent: true },
+      { source: "/portal/shop", destination: "/shop", permanent: true },
+      { source: "/portal/grooming", destination: "/book", permanent: true },
+      { source: "/portal/learner", destination: "/learn", permanent: true },
+      { source: "/portal/unauthorized", destination: "/access-customer", permanent: true },
+      // Common typed / bookmarked storefront paths that 404'd — the bare
+      // /products (PDPs live at /products/:slug) and singular /product/:slug
+      // (the pre-2026 URL pattern), bag/cart aliases, and bare section
+      // roots whose folders only carry [slug] children.
+      { source: "/products", destination: "/shop", permanent: true },
+      { source: "/product/:slug", destination: "/products/:slug", permanent: true },
+      { source: "/bag", destination: "/shop/bag", permanent: true },
+      { source: "/cart", destination: "/shop/bag", permanent: true },
+      { source: "/checkout", destination: "/shop/checkout", permanent: true },
+      { source: "/booking", destination: "/book", permanent: true },
+      { source: "/grooming", destination: "/services", permanent: true },
+      { source: "/policies", destination: "/docs", permanent: true },
     ];
   },
   images: {
