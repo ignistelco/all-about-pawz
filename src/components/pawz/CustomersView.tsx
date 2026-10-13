@@ -91,7 +91,7 @@ const EXTENDED_MOCK_CUSTOMERS: ExtendedCustomerRecord[] = [
     name: 'Sarah Johnson',
     initials: 'SJ',
     email: 'sarah.johnson@email.com',
-    phone: '(214) 555-0198',
+    phone: '',
     address: '1234 Maple Drive, Frisco, TX 75034',
     pets: ['Bella (Golden Retriever)', 'Charlie (Mini Poodle)'],
     petCount: 2,
@@ -1234,7 +1234,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
         status: (cust.statusText === 'Active' ? 'Active Customer' : 'Inactive Customer'),
         phone: cust.phone,
         email: cust.email,
-        address: cust.address || '4746 Barkshire Dr, Memphis, Tennessee 38141',
+        address: cust.address || '',
         lifetimeValue: cust.lifetimeValue || cust.totalSpent || 95,
         totalSpent: cust.totalSpent || 95,
         outstandingBalance: cust.balance || 0.0,
@@ -1323,7 +1323,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
         handleOpenFullProfile(EXTENDED_MOCK_CUSTOMERS[0]);
       }
     } else if (action === 'call-customer') {
-      const targetPhone = selectedCustomerForRail?.phone || '(214) 555-0198';
+      const targetPhone = selectedCustomerForRail?.phone || '';
       showToast(`Initiating direct call to ${targetPhone}...`);
     } else if (action === 'create-invoice') {
       showToast('Billing invoice drafted and ready for review.');
@@ -2461,7 +2461,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                     type="text"
                     value={newCustForm.address}
                     onChange={(e) => setNewCustForm({ ...newCustForm, address: e.target.value })}
-                    placeholder="4746 Barkshire Dr"
+                    placeholder="699 Waring Rd"
                     className="w-full px-3 py-2 bg-card border border-border focus:outline-none focus:ring-1 focus:ring-black text-foreground"
                   />
                 </div>

@@ -59,7 +59,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                 <div className="mt-3 space-y-1.5 tabular-nums text-[13px]">
                   <div className="flex items-center gap-2 text-foreground">
                     <Phone className="w-3.5 h-3.5 text-muted-foreground/70 shrink-0" />
-                    <span>(214) 555-0198</span>
+                    <span>(901) 722-1114</span>
                   </div>
                   <div className="flex items-center gap-2 text-foreground">
                     <Mail className="w-3.5 h-3.5 text-muted-foreground/70 shrink-0" />
@@ -67,7 +67,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                   </div>
                   <div className="flex items-center gap-2 text-foreground">
                     <MapPin className="w-3.5 h-3.5 text-muted-foreground/70 shrink-0" />
-                    <span>1234 Maple Drive, Frisco, TX 75034</span>
+                    <span>699 Waring Rd, Memphis, TN</span>
                   </div>
                   <div className="flex items-center gap-2 text-foreground">
                     <Globe className="w-3.5 h-3.5 text-muted-foreground/70 shrink-0" />

@@ -280,7 +280,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
         <div className="mt-8 bg-primary/5/70 border border-primary/10 rounded-xl p-4 text-center">
           <h4 className="text-[13px] font-semibold text-foreground">Need help?</h4>
           <p className="text-[13px] text-muted-foreground mt-1">We&apos;re here for you!</p>
-          <p className="text-[13px] font-semibold text-[#0D62F3] mt-1">(214) 555-0198</p>
+          <p className="text-[13px] font-semibold text-[#0D62F3] mt-1">(901) 722-1114</p>
           <button
             onClick={() => setShowMessageModal(true)}
             className="mt-3 w-full inline-flex items-center justify-center gap-2 bg-card border border-primary/20 shadow-2xs rounded-lg px-3 py-2 text-[13px] font-semibold text-[#0D62F3] hover:bg-primary/5 transition cursor-pointer"

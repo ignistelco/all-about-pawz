@@ -623,7 +623,7 @@ export const GroomerPortalView: React.FC<GroomerPortalViewProps> = ({
                 <div className="text-muted-foreground"><span className="font-medium text-foreground">Owner:</span> {activePet.ownerName}</div>
                 <div className="text-muted-foreground flex items-center gap-1">
                   <Phone className="w-3 h-3 text-muted-foreground/70" />
-                  <span>{activePet.ownerPhone || '(214) 555-0198'}</span>
+                  <span>{activePet.ownerPhone || 'No phone on file'}</span>
                 </div>
                 <div className="text-primary hover:underline cursor-pointer flex items-center gap-1">
                   <Mail className="w-3 h-3 text-primary/70" />
@@ -1083,7 +1083,7 @@ export const GroomerPortalView: React.FC<GroomerPortalViewProps> = ({
 
                 {activeQuickActionModal === 'message' && (
                   <div className="space-y-2">
-                    <label className="font-semibold text-foreground">Send Direct SMS to {activePet.ownerPhone || '(214) 555-0198'}</label>
+                    <label className="font-semibold text-foreground">Send Direct SMS to {activePet.ownerPhone || 'No phone on file'}</label>
                     <textarea 
                       rows={3} 
                       defaultValue={`Hi ${activePet.ownerName}, ${activePet.petName} is doing great and is now ready for pickup at Station #3! 🐾`}

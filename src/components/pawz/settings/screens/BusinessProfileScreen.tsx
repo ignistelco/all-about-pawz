@@ -52,10 +52,10 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
   const fields = [
     { key: 'org_business_name', label: 'Business Name', icon: Building2, type: 'text', placeholder: 'All About Pawz' },
     { key: 'org_tagline', label: 'Tagline', icon: FileText, type: 'text', placeholder: 'Luxury pet grooming with love and care.' },
-    { key: 'org_phone', label: 'Phone', icon: Phone, type: 'tel', placeholder: '(214) 555-0198' },
+    { key: 'org_phone', label: 'Phone', icon: Phone, type: 'tel', placeholder: '(901) 722-1114' },
     { key: 'org_email', label: 'Email', icon: Mail, type: 'email', placeholder: 'info@allaboutpawz.com' },
     { key: 'org_website', label: 'Website', icon: Globe, type: 'url', placeholder: 'https://www.allaboutpawz.com' },
-    { key: 'org_address', label: 'Address', icon: MapPin, type: 'text', placeholder: '1234 Maple Drive, Frisco, TX 75034' },
+    { key: 'org_address', label: 'Address', icon: MapPin, type: 'text', placeholder: '699 Waring Rd, Memphis, TN' },
     { key: 'org_tax_ein', label: 'Tax EIN', icon: FileText, type: 'text', placeholder: 'XX-XXXX789' },
     { key: 'org_timezone', label: 'Timezone', icon: Clock, type: 'text', placeholder: 'America/Chicago' },
   ];

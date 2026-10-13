@@ -413,7 +413,7 @@ export const CustomerPortalScreen: React.FC<ScreenProps> = ({
                 <label className="block text-[10px] uppercase font-semibold text-primary mb-1">EXPOSED SUPPORT CHANNELS IN CLIENT TRAY</label>
                 <div className="space-y-1.5 text-[13px]">
                   <div className="flex items-center justify-between p-1.5 border border-primary bg-card">
-                    <span className="font-semibold">Phone Helpline: (214) 555-0198</span>
+                    <span className="font-semibold">Phone Helpline: (901) 722-1114</span>
                     <span className="text-[9px] px-1.5 py-0.5 bg-primary text-primary-foreground font-semibold">[ACTIVE]</span>
                   </div>
                   <div className="flex items-center justify-between p-1.5 border border-primary bg-card">
@@ -573,7 +573,7 @@ export const CustomerPortalScreen: React.FC<ScreenProps> = ({
 
                 <div className="border-t border-border pt-2 flex flex-wrap items-center justify-between text-[11px] text-muted-foreground gap-2 tabular-nums">
                   <div className="flex items-center gap-3">
-                    <span>TEL: (214) 555-0198</span>
+                    <span>TEL: (901) 722-1114</span>
                     <span>•</span>
                     <span>SMS READY</span>
                     <span>•</span>

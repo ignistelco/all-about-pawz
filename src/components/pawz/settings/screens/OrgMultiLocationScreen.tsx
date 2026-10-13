@@ -46,8 +46,8 @@ export const OrgMultiLocationScreen: React.FC<ScreenProps> = ({
             {
               id: '1',
               name: selectedLocation || 'All About Pawz – Main Location',
-              address: '1234 Maple Drive, Frisco, TX 75034',
-              phone: '(214) 555-0198',
+              address: '699 Waring Rd, Memphis, TN',
+              phone: '(901) 722-1114',
               type: 'physical',
               is_active: true,
             },

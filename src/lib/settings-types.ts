@@ -68,10 +68,10 @@ export interface SystemSettings {
 export const DEFAULT_SETTINGS: SystemSettings = {
   org_business_name: "All About Pawz",
   org_tagline: "Luxury pet grooming with love and care.",
-  org_phone: "(214) 555-0198",
+  org_phone: "(901) 722-1114",
   org_email: "info@allaboutpawz.com",
   org_website: "https://www.allaboutpawz.com",
-  org_address: "1234 Maple Drive, Frisco, TX 75034",
+  org_address: "699 Waring Rd, Memphis, TN",
   org_tax_ein: "XX-XXXX789",
   org_timezone: "America/Chicago",
   org_logo_url: "",

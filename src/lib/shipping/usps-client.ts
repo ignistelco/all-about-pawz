@@ -32,6 +32,8 @@
 // ---------------------------------------------------------------------------
 
 import { getShippingSettings } from "./settings"
+import { pgQuery } from "@/lib/pg"
+import { TENANT_ID } from "@/lib/crm/enterprise"
 const PROD_BASE = "https://apis.usps.com"
 // Always use production — the USPS_CONSUMER_KEY/SECRET in .env are real
 // production credentials (the tem/testing endpoint uses a separate token
@@ -283,6 +285,48 @@ export type UspsLabelResult = {
   simulated: boolean
 }
 
+// ---------------------------------------------------------------------------
+// Ship-from address — read from the master tenant's primary location
+// (tenant_locations), never hardcoded. The row stores one free-form address
+// string ("699 Waring Rd, Memphis, TN"): it carries NO ZIP and the table has
+// NO phone column, so zip/phone stay empty until the location record is
+// completed. An empty ZIP makes a real USPS label call fail loudly instead
+// of printing a fabricated return address.
+// ---------------------------------------------------------------------------
+type ShipFromAddress = { address1: string; city: string; state: string; zip: string; phone: string }
+
+let _shipFrom: { value: ShipFromAddress; expiresAt: number } | null = null
+
+async function getShipFromAddress(): Promise<ShipFromAddress> {
+  if (_shipFrom && _shipFrom.expiresAt > Date.now()) return _shipFrom.value
+  let value: ShipFromAddress = { address1: "", city: "", state: "", zip: "", phone: "" }
+  try {
+    const rows = await pgQuery<{ address: string }>(
+      `SELECT address FROM tenant_locations
+       WHERE tenant_id = $1 AND is_primary = true AND is_active = true
+       LIMIT 1`,
+      [TENANT_ID()],
+    )
+    const addr = rows[0]?.address?.trim()
+    if (addr) {
+      const parts = addr.split(",").map((p) => p.trim()).filter(Boolean)
+      const tail = parts.length >= 3 ? parts[parts.length - 1] : ""
+      const m = tail.match(/^([A-Za-z]{2})(?:\s+(\d{5}(?:-\d{4})?))?$/)
+      value = {
+        address1: parts[0] ?? "",
+        city: parts.length >= 3 ? parts[parts.length - 2] : "",
+        state: m ? m[1].toUpperCase() : "",
+        zip: m?.[2] ?? "",
+        phone: "", // tenant_locations has no phone column — see note above.
+      }
+    }
+  } catch {
+    // DB unreachable — empty from-address; label creation degrades honestly.
+  }
+  _shipFrom = { value, expiresAt: Date.now() + 5 * 60 * 1000 }
+  return value
+}
+
 export async function createShippingLabel(params: {
   toName: string
   toAddress1: string
@@ -302,16 +346,18 @@ export async function createShippingLabel(params: {
     return simulateLabel(params)
   }
 
+  const from = await getShipFromAddress()
+
   const body = {
     mailClass: params.mailClass || "USPS_GROUND_ADVANTAGE",
     paymentAuthorizationToken: paymentToken,
     fromName: "All About Pawz",
     fromFirm: "All About Pawz LLC",
-    fromAddress1: "4746 Barkshire Drive",
-    fromCity: "Memphis",
-    fromState: "TN",
-    fromZIP5: "38128",
-    fromPhone: "901-555-0198",
+    fromAddress1: from.address1,
+    fromCity: from.city,
+    fromState: from.state,
+    fromZIP5: from.zip,
+    fromPhone: from.phone,
     toName: params.toName,
     toAddress1: params.toAddress1,
     toCity: params.toCity,
