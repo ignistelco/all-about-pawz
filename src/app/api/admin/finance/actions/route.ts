@@ -579,15 +579,17 @@ export async function POST(req: NextRequest) {
       case "send_reminder_gc": {
         // accts_send_reminder_gc → send_reminder_gc — send reminders for gift cards with remaining balance
         const since = payload.older_than_days ? Number(payload.older_than_days) : 30;
+        const onlyCardId = payload.card_id ? String(payload.card_id) : null;
         const cards = await pgQuery<{ id: string; card_number: string; customer_id: string | null; balance: number; expires_at: string | null }>(
           `SELECT id, card_number, customer_id, balance, expires_at
              FROM public.commerce_gift_cards
             WHERE tenant_id = $1
               AND status = 'active'
               AND balance > 0
-              AND (reminder_sent_at IS NULL OR reminder_sent_at < now() - ($2 || ' days')::interval)
+              AND ($2::uuid IS NULL OR id = $2::uuid)
+              AND (reminder_sent_at IS NULL OR reminder_sent_at < now() - ($3 || ' days')::interval)
             LIMIT 100`,
-          [resolveTenantId(req), since],
+          [resolveTenantId(req), onlyCardId, since],
         );
         for (const c of cards) {
           if (c.customer_id) {

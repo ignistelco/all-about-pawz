@@ -389,7 +389,6 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
           aria-label="Filter by location"
           value={locationFilter}
           onChange={setLocationFilter}
-          title="Invoices are not location-tagged yet; all activity is at the main location."
         >
           <option value="ALL">Location: All</option>
           {locations.map((l) => (

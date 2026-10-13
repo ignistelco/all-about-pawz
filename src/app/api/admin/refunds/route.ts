@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
       SELECT r.id::text, r.refund_number, r.sale_id::text AS sale_id,
              r.amount, r.reason, r.status, r.refund_method,
              r.processor_reference, r.created_at::text AS created_at,
-             r.processed_at::text AS processed_at,
+             r.processed_at::text AS processed_at, r.created_by::text AS created_by,
              s.customer_id::text AS customer_id,
              s.metadata->>'customer_email' AS customer_email
       FROM public.commerce_refunds r
@@ -61,12 +61,53 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Summary KPIs — computed from live data, never hardcoded.
+    const { rows: sumRows } = await client.query(`
+      SELECT
+        COALESCE(SUM(amount) FILTER (WHERE created_at >= date_trunc('month', CURRENT_DATE)), 0)::float AS mtd_refunded,
+        COUNT(*)::int AS total_count,
+        COUNT(*) FILTER (WHERE status IN ('completed','refunded','succeeded'))::int AS completed_count,
+        COUNT(*) FILTER (WHERE requires_approval AND approved_at IS NULL AND rejected_at IS NULL)::int AS pending_approval,
+        COALESCE(SUM(amount), 0)::float AS all_time_refunded
+      FROM public.commerce_refunds WHERE tenant_id = $1
+    `, [tenant]);
+    const { rows: dispRows } = await client.query(`
+      SELECT COUNT(*)::int AS dispute_count,
+             COALESCE(SUM(amount), 0)::float AS dispute_amount
+      FROM public.commerce_disputes WHERE tenant_id = $1 AND status NOT IN ('lost','won','closed')
+    `, [tenant]);
+    const { rows: scRows } = await client.query(`
+      SELECT COALESCE(SUM(balance) FILTER (WHERE status = 'active'), 0)::float AS sc_outstanding,
+             COALESCE(SUM(original_amount) FILTER (WHERE issued_at >= date_trunc('month', CURRENT_DATE)), 0)::float AS sc_issued_mtd
+      FROM public.commerce_store_credits WHERE tenant_id = $1
+    `, [tenant]);
+    const { rows: payRows } = await client.query(`
+      SELECT COALESCE(SUM(amount) FILTER (WHERE status IN ('succeeded','completed','paid')), 0)::float AS gross
+      FROM public.commerce_payments WHERE tenant_id = $1 AND created_at >= date_trunc('month', CURRENT_DATE)
+    `, [tenant]);
+    const s = sumRows[0] || {};
+    const gross = Number(payRows[0]?.gross || 0);
+    const mtdRefunded = Number(s.mtd_refunded || 0);
+    const summary = {
+      totalRefundedMtd: mtdRefunded,
+      refundTransactions: Number(s.total_count || 0),
+      allRefunds: Number(s.total_count || 0),
+      completed: Number(s.completed_count || 0),
+      pendingApproval: Number(s.pending_approval || 0),
+      disputes: Number(dispRows[0]?.dispute_count || 0),
+      disputeAmount: Number(dispRows[0]?.dispute_amount || 0),
+      storeCreditIssuedMtd: Number(scRows[0]?.sc_issued_mtd || 0),
+      storeCreditOutstanding: Number(scRows[0]?.sc_outstanding || 0),
+      refundRate: gross > 0 ? (mtdRefunded / gross) * 100 : 0,
+    };
+
     return {
       refunds: refunds.map((r: any) => ({
         ...r,
         lines: linesByRefund.get(r.id) || [],
       })),
       disputes,
+      summary,
     };
   });
 
@@ -96,16 +137,25 @@ export async function POST(req: NextRequest) {
       if (body.paymentIntentId) refundParams.payment_intent = body.paymentIntentId;
       if (body.chargeId) refundParams.charge = body.chargeId;
       const refund = await stripe.refunds.create(refundParams);
-      // Record in commerce_payments
+      // Record in commerce_payments AND commerce_refunds (so it appears in the refunds table)
+      let paymentRowId: string | null = null;
       await withPg(async (client) => {
         const tenant = resolveTenantId(req);
         try {
           await client.query("SAVEPOINT refund_sp");
-          await client.query(
+          const payIns = await client.query(
             `INSERT INTO public.commerce_payments
                (tenant_id, customer_id, amount, status, currency, processor_transaction_id, external_reference, created_at)
-             VALUES ($1::uuid, $2, $3::numeric, 'refunded', 'USD', $4, $5, now())`,
+             VALUES ($1::uuid, $2, $3::numeric, 'refunded', 'USD', $4, $5, now()) RETURNING id::text`,
             [tenant, body.customerId || null, amount.toFixed(2), refund.id, `refund_${reason}`],
+          );
+          paymentRowId = payIns.rows[0]?.id ?? null;
+          await client.query(
+            `INSERT INTO public.commerce_refunds
+               (id, tenant_id, refund_number, payment_id, amount, reason, status,
+                processor_reference, refund_method, created_at, processed_at)
+             VALUES (gen_random_uuid(), $1::uuid, $2, $3::uuid, $4::numeric, $5, 'completed', $6, 'card', now(), now())`,
+            [tenant, `RFN-${Date.now().toString(36).toUpperCase()}`, paymentRowId, amount.toFixed(2), reason, refund.id],
           );
           await platformAudit(client, {
             action: "refund.processed",
@@ -116,7 +166,7 @@ export async function POST(req: NextRequest) {
           });
           await client.query("RELEASE SAVEPOINT refund_sp");
         } catch (dbErr) {
-          console.warn("[api/admin/refunds POST] commerce_payments insert failed (non-fatal):", dbErr instanceof Error ? dbErr.message : dbErr);
+          console.warn("[api/admin/refunds POST] refund ledger insert failed (non-fatal):", dbErr instanceof Error ? dbErr.message : dbErr);
           await client.query("ROLLBACK TO SAVEPOINT refund_sp").catch(() => {});
         }
       }).catch(() => {});
@@ -127,7 +177,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // No Stripe payment intent — just record the refund in the ledger
+  // No Stripe payment intent — record the refund in the ledger AND commerce_refunds
   return withPg(async (client) => {
     const tenant = resolveTenantId(req);
     await client.query("BEGIN");
@@ -137,6 +187,14 @@ export async function POST(req: NextRequest) {
            (tenant_id, customer_id, amount, status, currency, external_reference, created_at)
          VALUES ($1::uuid, $2, $3::numeric, 'refunded', 'USD', $4, now()) RETURNING id::text`,
         [tenant, body.customerId || null, amount.toFixed(2), `manual_refund_${reason}`],
+      );
+      const paymentId = ins.rows[0].id;
+      await client.query(
+        `INSERT INTO public.commerce_refunds
+           (id, tenant_id, refund_number, payment_id, amount, reason, status,
+            refund_method, created_at, processed_at)
+         VALUES (gen_random_uuid(), $1::uuid, $2, $3::uuid, $4::numeric, $5, 'completed', 'manual', now(), now())`,
+        [tenant, `RFN-${Date.now().toString(36).toUpperCase()}`, paymentId, amount.toFixed(2), reason],
       );
       try {
         await client.query("SAVEPOINT audit_sp");

@@ -41,7 +41,7 @@ export async function GET() {
                   cc.first_name, cc.last_name, cc.email, cc.phone,
                   cp.processor_transaction_id AS pi_id, cp.status AS payment_status
            FROM public.commerce_deposits cd
-           JOIN public.crm_customers cc ON cd.customer_id = cc.id
+           LEFT JOIN public.crm_customers cc ON cd.customer_id = cc.id
            LEFT JOIN public.commerce_payments cp ON cd.payment_id = cp.id
            WHERE cd.tenant_id = $1
            ORDER BY cd.collected_at DESC NULLS LAST;`,
@@ -55,6 +55,7 @@ export async function GET() {
           const amount = parseFloat(String(r.amount || "0")) || 0;
           rows.push({
             id: r.deposit_number || r.id,
+            uuid: r.id,
             bookingId: notes.bookingId || null,
             customerId: null,
             customer: `${r.first_name || ""} ${r.last_name || ""}`.trim() || r.email || "—",

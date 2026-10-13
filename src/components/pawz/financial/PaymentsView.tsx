@@ -131,7 +131,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
     setCheckoutLoading(true);
     fetch('/api/bookings?limit=200', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : {}))
-      .then((d) => {
+      .then((d: any) => {
         const raw = Array.isArray(d) ? d : d.appointments || d.bookings || [];
         // Awaiting checkout = completed/in-service appointments.
         const awaiting = raw

@@ -167,6 +167,7 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
           // { id: 'books', label: 'Books & Records', icon: BookOpen },
           { id: 'invoices', label: 'Invoices & Sales', icon: FileText },
           { id: 'payments', label: 'Payments & Register', icon: CreditCard },
+          { id: 'bills', label: 'Bills & Purchases', icon: Receipt },
           { id: 'deposits', label: 'Deposits & Escrow', icon: Coins },
           { id: 'refunds', label: 'Refunds & Disputes', icon: RotateCcw },
           { id: 'gift-cards', label: 'Gift Cards & Credits', icon: Gift },

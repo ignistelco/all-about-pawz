@@ -74,6 +74,49 @@ export async function applyBookingPayment(opts: {
 
   const updated = await repo.update("bookings", booking.id, patch)
 
+  // Escrow registry — a paid booking deposit must land in commerce_deposits
+  // so it shows in /admin/deposits. Idempotent per Stripe payment intent.
+  // Best-effort: never breaks the booking flow.
+  try {
+    const { pgQuery, pgExec } = await import("@/lib/pg")
+    const { TENANT_ID } = await import("@/lib/crm/enterprise")
+    const tid = TENANT_ID()
+    const pi = opts.paymentIntentId || null
+    const dup = pi ? await pgQuery<{ id: string }>(
+      `SELECT id FROM public.commerce_deposits WHERE tenant_id = $1
+         AND notes IS NOT NULL AND notes LIKE '{%'
+         AND (notes::jsonb ->> 'stripePaymentIntentId') = $2 LIMIT 1`,
+      [tid, pi],
+    ).catch(() => [] as { id: string }[]) : []
+    if (!dup || dup.length === 0) {
+      // Resolve the CRM customer so the deposits list can join it.
+      let crmCustomerId: string | null = null
+      try {
+        const cm = await pgQuery<{ id: string }>(
+          `SELECT id FROM public.crm_customers WHERE tenant_id = $1 AND email = $2 LIMIT 1`,
+          [tid, booking.email || ""],
+        ).catch(() => [] as { id: string }[])
+        crmCustomerId = cm?.[0]?.id ?? null
+      } catch { /* leave null */ }
+      const depNum = `DEP-${Date.now().toString(36).toUpperCase()}`
+      const notes = JSON.stringify({
+        bookingId: booking.id,
+        stripePaymentIntentId: pi,
+        stripeSessionId: opts.stripeSessionId || null,
+        service: booking.service || "Grooming",
+        dogName: booking.dogName || null,
+        source: "booking_webhook",
+      })
+      await pgExec(
+        `INSERT INTO public.commerce_deposits
+           (id, tenant_id, deposit_number, customer_id, amount, currency,
+            collected_at, method, status, deposit_type, notes)
+         VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4, 'USD', now(), 'card', 'held', 'booking', $5)`,
+        [tid, depNum, crmCustomerId, (opts.amountCents / 100).toFixed(2), notes],
+      ).catch(() => 0)
+    }
+  } catch { /* non-fatal */ }
+
   // The customer's real signal — they booked.
   await setCustomerSignal(booking.email, "ACTIVE").catch(() => {})
 
