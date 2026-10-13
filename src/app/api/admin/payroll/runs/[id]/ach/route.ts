@@ -4,6 +4,12 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { generateNachaFile, AchEmployee, AchCompany } from "@/lib/payroll/nacha";
 
+// Banking runs on Stripe's rails: each tenant (master or franchise) links
+// their bank through Stripe Connect, and the connection state lives in
+// public.tenant_stripe_accounts (written by the Connect flow in
+// Admin → Stripe Connections). No connection / incomplete onboarding → 422.
+// There are deliberately NO typed-in EIN / bank-routing settings.
+
 // GET /api/admin/payroll/runs/[id]/ach — generate NACHA file for a payroll run
 export async function GET(
   req: NextRequest,
@@ -27,6 +33,34 @@ export async function GET(
     }
     const run = runRes.rows[0];
 
+    // --- Stripe Connect gate: tenant must have a linked bank via Stripe ---
+    const connRes = await client.query(
+      `SELECT stripe_account_id, charges_enabled, payouts_enabled, onboarding_complete
+         FROM public.tenant_stripe_accounts WHERE tenant_id = $1`,
+      [tenant],
+    );
+    const conn = connRes.rows[0];
+    if (!conn || !conn.onboarding_complete) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Connect your bank via Stripe first (Admin → Stripe Connections).",
+          stripe_connected: false,
+          onboarding_complete: false,
+        },
+        { status: 422 },
+      );
+    }
+    const stripeAccountId = String(conn.stripe_account_id || "");
+
+    // Company identity for the file: the tenant's own business name.
+    const tenantRes = await client.query(
+      `SELECT name, legal_name, dba_name FROM public.tenants WHERE id = $1`,
+      [tenant],
+    );
+    const t = tenantRes.rows[0] || {};
+    const companyName = String(t.dba_name || t.name || t.legal_name || "All About Pawz");
+
     // Check for bank columns
     const colCheck = await client.query(
       `SELECT column_name FROM information_schema.columns
@@ -35,25 +69,23 @@ export async function GET(
     );
     const hasBankCols = colCheck.rows.length === 3;
 
-    // Get processed timesheets for the run period with employee info
-    // Note: gross pay requires wage rates which are not configured — amounts
-    // will be 0 until rates are set. The file structure is valid NACHA.
-    const tsRes = await client.query(
-      `SELECT t.employee_id::text AS employee_id, s.display_name AS employee_name,
-              SUM(COALESCE(t.hours_regular, 0) + COALESCE(t.hours_overtime, 0) * 1.5)::numeric AS total_hours
+    // Amounts come from the run's own items (net_paid per employee, computed
+    // from wage rates when the run was created) — not recomputed here.
+    const itemsRes = await client.query(
+      `SELECT i.employee_id::text AS employee_id, s.display_name AS employee_name,
+              SUM(i.net_paid)::numeric AS net_paid
          ${hasBankCols ? `, s.bank_routing_number, s.bank_account_number, s.bank_account_type` : ""}
-         FROM public.payroll_timesheets t
-         LEFT JOIN public.crm_staff s ON s.id = t.employee_id
-        WHERE t.tenant_id = $1 AND t.status IN ('processed', 'approved')
-          AND t.week_start >= $2::date AND t.week_start <= $3::date
-        GROUP BY t.employee_id, s.display_name
+         FROM public.payroll_run_items i
+         LEFT JOIN public.crm_staff s ON s.id = i.employee_id
+        WHERE i.payroll_run_id = $1::uuid
+        GROUP BY i.employee_id, s.display_name
         ${hasBankCols ? `, s.bank_routing_number, s.bank_account_number, s.bank_account_type` : ""}`,
-      [tenant, run.pay_period_start, run.pay_period_end],
+      [runId],
     );
 
     const employees: AchEmployee[] = [];
     const skipped: string[] = [];
-    for (const row of tsRes.rows) {
+    for (const row of itemsRes.rows) {
       const routing = hasBankCols ? String(row.bank_routing_number || "").replace(/\D/g, "") : "";
       const account = hasBankCols ? String(row.bank_account_number || "") : "";
       if (routing.length !== 9 || !account) {
@@ -65,17 +97,34 @@ export async function GET(
         routingNumber: routing,
         accountNumber: account,
         accountType: String(row.bank_account_type || "checking") === "savings" ? "savings" : "checking",
-        amountCents: 0, // wage rates not configured — honest zero
+        amountCents: Math.round(Number(row.net_paid || 0) * 100),
         employeeId: String(row.employee_id).slice(0, 15),
       });
     }
 
+    if (employees.length === 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "No payable employees on this run",
+          detail: itemsRes.rows.length === 0
+            ? "This run has no payroll_run_items — create the run again so per-employee amounts are recorded."
+            : "Every employee on this run is missing bank details (routing/account) on their staff record.",
+          skipped,
+        },
+        { status: 422 },
+      );
+    }
+
     const company: AchCompany = {
-      name: "ALL ABOUT PAWZ",
-      companyId: "0000000000", // placeholder — replace with real EIN
-      originRouting: "000000000", // placeholder — replace with ODFI routing
-      originName: "ALL ABOUT PAWZ",
-      destinationName: "BANK",
+      name: companyName.toUpperCase(),
+      // The originator on Stripe's rails is the tenant's connected account.
+      companyId: stripeAccountId,
+      // No tenant ODFI routing exists in the Stripe Connect model — Stripe
+      // originates the transfer. The generator zero-pads this field.
+      originRouting: "",
+      originName: companyName.toUpperCase(),
+      destinationName: "STRIPE",
     };
 
     const nacha = generateNachaFile(company, employees, new Date(run.pay_date || run.pay_period_end));

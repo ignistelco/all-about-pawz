@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   return withPg(async (client) => {
     const tenant = resolveTenantId(req);
     const r = await client.query(
-      `SELECT s.id::text AS staff_id, s.display_name, s.first_name, s.last_name, s.email, s.role, s.is_groomer, s.is_active, s.color_label, s.hire_date,
+      `SELECT s.id::text AS staff_id, s.display_name, s.first_name, s.last_name, s.email, s.role, s.is_groomer, s.is_active, s.color_label, s.hire_date, s.pay_type, s.hourly_rate, s.salary_amount,
         (SELECT count(*)::int FROM public.crm_appointments a WHERE a.tenant_id = s.tenant_id AND a.assigned_groomer_id = s.id AND a.completed_at IS NOT NULL AND a.completed_at >= now() - ($2 || ' days')::interval) AS appointment_count,
         (SELECT COALESCE(SUM(a.total), 0)::numeric FROM public.crm_appointments a WHERE a.tenant_id = s.tenant_id AND a.assigned_groomer_id = s.id AND a.completed_at IS NOT NULL AND a.completed_at >= now() - ($2 || ' days')::interval) AS gross_revenue,
         (SELECT COALESCE(SUM(cp.tip_amount), 0)::numeric FROM public.commerce_payments cp WHERE cp.tenant_id = s.tenant_id AND cp.staff_id = s.id AND cp.status IN ('succeeded','captured') AND cp.created_at >= now() - ($2 || ' days')::interval) AS tips_earned
@@ -28,6 +28,9 @@ export async function GET(req: NextRequest) {
       const tipsEarned = num(row.tips_earned);
       return {
         id: row.staff_id, name: row.display_name, role: row.role, isGroomer: !!row.is_groomer, isActive: !!row.is_active,
+        payType: row.pay_type || "hourly",
+        hourlyRate: row.hourly_rate == null ? null : num(row.hourly_rate),
+        salaryAmount: row.salary_amount == null ? null : num(row.salary_amount),
         appointmentCount: Number(row.appointment_count) || 0, grossRevenue: gross, commissionRate, commissionOwed, tipsEarned, netPay: num(commissionOwed + tipsEarned),
       };
     });

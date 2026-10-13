@@ -48,7 +48,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
           name: s.name,
           role: s.role || (s.isGroomer ? 'Groomer' : 'Staff'),
           class: s.isGroomer ? 'Groomer' : 'Staff',
-          baseWage: 0,
+          baseWage: s.hourlyRate != null ? Number(s.hourlyRate) : 0,
+          payType: s.payType || 'hourly',
+          salaryAmount: s.salaryAmount != null ? Number(s.salaryAmount) : 0,
           // Audit 3.11: commission rate is not configured in the DB — show
           // null honestly instead of a fake 50%.
           commissionRate: s.commissionRate == null ? null : Math.round(s.commissionRate * 100),
@@ -80,7 +82,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   const [showAddEmployee, setShowAddEmployee] = useState(false);
   const [newEmpForm, setNewEmpForm] = useState({
     first_name: '', last_name: '', email: '', phone: '', role: 'Canine Stylist',
-    is_groomer: true, hire_date: '', bank_routing_number: '', bank_account_number: '',
+    is_groomer: true, hire_date: '', pay_type: 'hourly', hourly_rate: '', salary_amount: '',
+    bank_routing_number: '', bank_account_number: '',
     bank_account_type: 'checking',
   });
   const [addEmpSaving, setAddEmpSaving] = useState(false);
@@ -104,7 +107,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
       setShowAddEmployee(false);
       setNewEmpForm({
         first_name: '', last_name: '', email: '', phone: '', role: 'Canine Stylist',
-        is_groomer: true, hire_date: '', bank_routing_number: '', bank_account_number: '',
+        is_groomer: true, hire_date: '', pay_type: 'hourly', hourly_rate: '', salary_amount: '',
+        bank_routing_number: '', bank_account_number: '',
         bank_account_type: 'checking',
       });
       // Refresh the employee list
@@ -158,7 +162,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   const [adjustedTime, setAdjustedTime] = useState<string>('17:00 EST');
 
   const selectedEmployee = employeesList.find(e => e.id === selectedEmpId) || employeesList[0] || {
-    id: '', name: '—', role: '—', class: '—', baseWage: 0, commissionRate: 0,
+    id: '', name: '—', role: '—', class: '—', baseWage: 0, payType: 'hourly', salaryAmount: 0, commissionRate: 0,
     otMultiplier: 1, w4Status: '—', account: '—', routing: '—', status: '—',
     ytdGross: 0, ytdNet: 0, ytdTax: 0, regHours: 0, otHours: 0,
     commissionAmt: 0, tipsAmt: 0, appointmentCount: 0,
@@ -640,7 +644,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                         </td>
                         <td className="p-2 border-r border-border">{emp.class}</td>
                         <td className="p-2 border-r border-border text-right">
-                          <div className="font-semibold">${emp.baseWage.toFixed(2)}/hr</div>
+                          {emp.payType === 'salary'
+                            ? <div className="font-semibold">${(emp.salaryAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}/yr</div>
+                            : <div className="font-semibold">${emp.baseWage.toFixed(2)}/hr</div>}
                           {emp.commissionRate > 0 && <div className="text-[9px] text-muted-foreground">+{emp.commissionRate}% Svc Comm</div>}
                         </td>
                         <td className="p-2 border-r border-border">{emp.w4Status}</td>
@@ -690,9 +696,20 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                     <span className="font-normal text-muted-foreground">TIER-1</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">BASE HOURLY WAGE:</span>
-                    <span className="font-semibold">${selectedEmployee.baseWage.toFixed(2)} / HOUR</span>
+                    <span className="text-muted-foreground">PAY TYPE:</span>
+                    <span className="font-semibold">{selectedEmployee.payType === 'salary' ? 'SALARY' : 'HOURLY'}</span>
                   </div>
+                  {selectedEmployee.payType === 'salary' ? (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">ANNUAL SALARY:</span>
+                      <span className="font-semibold">${(selectedEmployee.salaryAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} / YEAR</span>
+                    </div>
+                  ) : (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">BASE HOURLY WAGE:</span>
+                      <span className="font-semibold">${selectedEmployee.baseWage.toFixed(2)} / HOUR</span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">COMMISSION ALLOCATION:</span>
                     <span className="font-semibold">{selectedEmployee.commissionRate == null ? 'Not set' : `${selectedEmployee.commissionRate}% SERVICE GROSS`}</span>
@@ -1143,6 +1160,89 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                 No payroll runs have been processed yet, so no tax liabilities have been computed.
                 Liabilities will appear here once disbursement runs are created.
               </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADD EMPLOYEE MODAL — form state + submit handler existed but were
+          never rendered; this is the form they drive (incl. wage setup). */}
+      {showAddEmployee && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-card border border-border w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <div className="p-3 border-b border-border bg-muted/30 flex justify-between items-center">
+              <span className="text-[10px] font-semibold uppercase tracking-wider">Add Employee / Contractor</span>
+              <button onClick={() => setShowAddEmployee(false)} className="text-muted-foreground hover:text-foreground font-semibold cursor-pointer">✕</button>
+            </div>
+            <div className="p-4 grid grid-cols-2 gap-3 text-[11px]">
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">First Name *</span>
+                <input value={newEmpForm.first_name} onChange={(e) => setNewEmpForm({ ...newEmpForm, first_name: e.target.value })} className="border border-border bg-card px-2 py-1.5" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Last Name *</span>
+                <input value={newEmpForm.last_name} onChange={(e) => setNewEmpForm({ ...newEmpForm, last_name: e.target.value })} className="border border-border bg-card px-2 py-1.5" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Email</span>
+                <input value={newEmpForm.email} onChange={(e) => setNewEmpForm({ ...newEmpForm, email: e.target.value })} className="border border-border bg-card px-2 py-1.5" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Phone</span>
+                <input value={newEmpForm.phone} onChange={(e) => setNewEmpForm({ ...newEmpForm, phone: e.target.value })} className="border border-border bg-card px-2 py-1.5" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Role</span>
+                <input value={newEmpForm.role} onChange={(e) => setNewEmpForm({ ...newEmpForm, role: e.target.value })} className="border border-border bg-card px-2 py-1.5" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Hire Date</span>
+                <input type="date" value={newEmpForm.hire_date} onChange={(e) => setNewEmpForm({ ...newEmpForm, hire_date: e.target.value })} className="border border-border bg-card px-2 py-1.5" />
+              </label>
+              <label className="flex items-center gap-2 col-span-2">
+                <input type="checkbox" checked={newEmpForm.is_groomer} onChange={(e) => setNewEmpForm({ ...newEmpForm, is_groomer: e.target.checked })} className="h-3.5 w-3.5 border-border" />
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Groomer</span>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Pay Type</span>
+                <select value={newEmpForm.pay_type} onChange={(e) => setNewEmpForm({ ...newEmpForm, pay_type: e.target.value })} className="border border-border bg-card px-2 py-1.5">
+                  <option value="hourly">Hourly</option>
+                  <option value="salary">Salary</option>
+                </select>
+              </label>
+              {newEmpForm.pay_type === 'salary' ? (
+                <label className="flex flex-col gap-1">
+                  <span className="text-[9px] uppercase font-semibold text-muted-foreground">Salary Amount ($ / year)</span>
+                  <input type="number" min="0" step="0.01" value={newEmpForm.salary_amount} onChange={(e) => setNewEmpForm({ ...newEmpForm, salary_amount: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="52000" />
+                </label>
+              ) : (
+                <label className="flex flex-col gap-1">
+                  <span className="text-[9px] uppercase font-semibold text-muted-foreground">Hourly Rate ($ / hr)</span>
+                  <input type="number" min="0" step="0.01" value={newEmpForm.hourly_rate} onChange={(e) => setNewEmpForm({ ...newEmpForm, hourly_rate: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="20.00" />
+                </label>
+              )}
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Bank Routing Number</span>
+                <input value={newEmpForm.bank_routing_number} onChange={(e) => setNewEmpForm({ ...newEmpForm, bank_routing_number: e.target.value })} className="border border-border bg-card px-2 py-1.5" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Bank Account Number</span>
+                <input value={newEmpForm.bank_account_number} onChange={(e) => setNewEmpForm({ ...newEmpForm, bank_account_number: e.target.value })} className="border border-border bg-card px-2 py-1.5" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Account Type</span>
+                <select value={newEmpForm.bank_account_type} onChange={(e) => setNewEmpForm({ ...newEmpForm, bank_account_type: e.target.value })} className="border border-border bg-card px-2 py-1.5">
+                  <option value="checking">Checking</option>
+                  <option value="savings">Savings</option>
+                </select>
+              </label>
+              {addEmpError && <div className="col-span-2 text-red-600 font-semibold">{addEmpError}</div>}
+            </div>
+            <div className="p-3 border-t border-border bg-muted/30 flex justify-end gap-2">
+              <button onClick={() => setShowAddEmployee(false)} className="border border-border px-3.5 py-1.5 font-semibold text-[10px] tracking-wide cursor-pointer bg-card">CANCEL</button>
+              <button onClick={handleAddEmployee} disabled={addEmpSaving} className="bg-primary text-primary-foreground hover:bg-primary/90 border border-border px-3.5 py-1.5 font-semibold text-[10px] tracking-wide cursor-pointer disabled:opacity-50">
+                {addEmpSaving ? 'SAVING…' : 'ADD EMPLOYEE'}
+              </button>
             </div>
           </div>
         </div>
