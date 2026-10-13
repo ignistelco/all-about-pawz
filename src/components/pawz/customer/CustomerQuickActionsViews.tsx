@@ -1175,46 +1175,66 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
   onCancel,
   onSuccess,
 }) => {
-  const [toPhone, setToPhone] = useState(true);
-  const [toEmail, setToEmail] = useState(true);
-  const [toBuddy, setToBuddy] = useState(false);
-  const [toLuna, setToLuna] = useState(false);
+  const [channel, setChannel] = useState<'SMS' | 'Email'>('Email');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
 
-  const [channel, setChannel] = useState<'SMS' | 'Email'>('SMS');
-  const [message, setMessage] = useState(
-    "Hi Sarah! This is a reminder of Buddy's upcoming appointment on May 16, 2025 at 10:30 AM for a Full Groom.\n\nWe look forward to seeing you!"
-  );
+  // Templates are editable drafts built from THIS customer's real record —
+  // no hardcoded names, pets, or dates.
+  const firstName = customer.name?.split(' ')[0] || 'there';
+  const petName = (customer.pets?.[0] as any)?.name || 'your pet';
+  const templateBody = (t: string) => {
+    if (t === 'Vaccine Due Notice') {
+      return `Hi ${firstName}! This is a friendly reminder that ${petName}'s vaccination records may be due for renewal soon. Please upload your updated certificates at your earliest convenience!`;
+    }
+    if (t === 'Pickup Ready') {
+      return `Great news! ${petName} is all done with their spa day and ready for pickup. See you soon!`;
+    }
+    if (t === 'Custom Follow-up') {
+      return `Hi ${firstName}! How is ${petName} feeling after their groom? Let us know if you need anything!`;
+    }
+    return `Hi ${firstName}! This is a reminder of ${petName}'s upcoming appointment at All About Pawz.\n\nWe look forward to seeing you!`;
+  };
+  const [message, setMessage] = useState(() => templateBody('Appointment Reminder'));
   const [template, setTemplate] = useState('Appointment Reminder');
 
   const handleTemplateChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const t = e.target.value;
     setTemplate(t);
-    if (t === 'Appointment Reminder') {
-      setMessage("Hi Sarah! This is a reminder of Buddy's upcoming appointment on May 16, 2025 at 10:30 AM for a Full Groom.\n\nWe look forward to seeing you!");
-    } else if (t === 'Vaccine Due Notice') {
-      setMessage("Hi Sarah! This is a friendly reminder that Buddy's Rabies and DHPP vaccination records are due for renewal soon. Please upload your updated certificates at your earliest convenience!");
-    } else if (t === 'Pickup Ready') {
-      setMessage("Great news! Buddy is all done with their spa day and ready for pickup. See you soon!");
-    } else if (t === 'Custom Follow-up') {
-      setMessage("Hi Sarah! How is Buddy feeling after today's groom? Let us know if you need anything!");
-    }
+    setMessage(templateBody(t));
   };
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  // Real send via POST /api/admin/crm/customers/[id]/communications.
+  // Email goes out through the Resend pipeline (sendEmail) and lands in the
+  // customer's communication history; the API answers 503 with the real
+  // reason when email isn't configured. SMS has no provider anywhere in the
+  // codebase, so that channel is disabled honestly below instead of fake-sent.
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!message.trim()) return;
-
-    onSuccess(`Message sent via ${channel} to ${customer.name}!`, {
-      type: 'message',
-      channel,
-      text: message,
-      recipients: [
-        toPhone && customer.phone,
-        toEmail && customer.email,
-        toBuddy && 'Buddy (SMS)',
-        toLuna && 'Luna (SMS)',
-      ].filter(Boolean),
-    });
+    if (!message.trim() || sending || channel === 'SMS') return;
+    setSending(true);
+    setSendError(null);
+    try {
+      const res = await fetch(`/api/admin/crm/customers/${customer.id}/communications`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: 'email',
+          body: message,
+          crm_id: customer.crmCustomerId || undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        setSendError(j.error || 'Message could not be sent.');
+        return;
+      }
+      onSuccess(`Email sent to ${customer.name} (${customer.email}).`);
+    } catch {
+      setSendError('Message could not be sent. Check your connection and try again.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -1265,69 +1285,21 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
               To
             </label>
             <div className="space-y-3">
-              {/* Option 1: Sarah Johnson Phone */}
-              <label className="relative flex items-start p-3.5 rounded-lg border border-border hover:border-border hover:bg-muted/40/50 cursor-pointer transition">
-                <div className="flex items-center h-5">
-                  <input
-                    type="checkbox"
-                    checked={toPhone}
-                    onChange={(e) => setToPhone(e.target.checked)}
-                    className="h-4 w-4 rounded border-border text-primary focus:ring-primary transition"
-                  />
-                </div>
-                <div className="ml-3 text-sm leading-5">
+              {/* The endpoint sends to the customer's address on file —
+                  there are no per-pet or alternate recipients. */}
+              <div className="relative flex items-start p-3.5 rounded-lg border border-border bg-muted/40/50">
+                <div className="ml-1 text-sm leading-5">
                   <div className="font-medium text-foreground">{customer.name}</div>
-                  <div className="text-[13px] text-muted-foreground mt-0.5">{customer.phone}</div>
+                  <div className="text-[13px] text-muted-foreground mt-0.5">
+                    {channel === 'Email' ? customer.email : customer.phone}
+                  </div>
                 </div>
-              </label>
-
-              {/* Option 2: Email */}
-              <label className="relative flex items-start p-3.5 rounded-lg border border-border hover:border-border hover:bg-muted/40/50 cursor-pointer transition">
-                <div className="flex items-center h-5">
-                  <input
-                    type="checkbox"
-                    checked={toEmail}
-                    onChange={(e) => setToEmail(e.target.checked)}
-                    className="h-4 w-4 rounded border-border text-primary focus:ring-primary transition"
-                  />
-                </div>
-                <div className="ml-3 text-sm leading-5">
-                  <div className="font-medium text-foreground">Email</div>
-                  <div className="text-[13px] text-muted-foreground mt-0.5">{customer.email}</div>
-                </div>
-              </label>
-
-              {/* Option 3: Buddy (SMS) */}
-              <label className="relative flex items-start p-3.5 rounded-lg border border-border hover:border-border hover:bg-muted/40/50 cursor-pointer transition">
-                <div className="flex items-center h-5">
-                  <input
-                    type="checkbox"
-                    checked={toBuddy}
-                    onChange={(e) => setToBuddy(e.target.checked)}
-                    className="h-4 w-4 rounded border-border text-primary focus:ring-primary transition"
-                  />
-                </div>
-                <div className="ml-3 text-sm leading-5">
-                  <div className="font-medium text-foreground">Buddy (SMS)</div>
-                  <div className="text-[13px] text-muted-foreground mt-0.5">(Pet Owner: {customer.name})</div>
-                </div>
-              </label>
-
-              {/* Option 4: Luna (SMS) */}
-              <label className="relative flex items-start p-3.5 rounded-lg border border-border hover:border-border hover:bg-muted/40/50 cursor-pointer transition">
-                <div className="flex items-center h-5">
-                  <input
-                    type="checkbox"
-                    checked={toLuna}
-                    onChange={(e) => setToLuna(e.target.checked)}
-                    className="h-4 w-4 rounded border-border text-primary focus:ring-primary transition"
-                  />
-                </div>
-                <div className="ml-3 text-sm leading-5">
-                  <div className="font-medium text-foreground">Luna (SMS)</div>
-                  <div className="text-[13px] text-muted-foreground mt-0.5">(Pet Owner: {customer.name})</div>
-                </div>
-              </label>
+              </div>
+              <p className="text-[12px] text-muted-foreground leading-relaxed">
+                {channel === 'Email'
+                  ? 'Sent by email to the address on file, and recorded in this customer\'s communication history.'
+                  : 'Text messages can\'t be sent yet — no SMS provider is configured. Please use Email.'}
+              </p>
             </div>
           </div>
 
@@ -1362,6 +1334,11 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
                   Email
                 </button>
               </div>
+              {channel === 'SMS' && (
+                <p className="mt-3 max-w-md text-[12px] text-muted-foreground bg-muted/40 border border-border rounded-lg px-3 py-2">
+                  SMS sending isn&apos;t available from this view yet — no SMS provider is configured. Please use Email.
+                </p>
+              )}
             </div>
 
             {/* Textarea */}
@@ -1375,7 +1352,7 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
               <div className="absolute bottom-3 right-3.5 flex items-center space-x-1.5 text-muted-foreground/70 pointer-events-none select-none">
                 <PawPrint className="w-4 h-4 stroke-[1.75]" />
                 <span className="text-[13px] font-medium text-muted-foreground/70 tracking-tight">
-                  {message.length}/160
+                  {message.length}
                 </span>
               </div>
             </div>
@@ -1400,6 +1377,11 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
         </div>
 
         {/* Action Buttons Footer */}
+        {sendError && (
+          <div className="px-6 py-3 bg-destructive/10 border-t border-destructive/20 text-destructive text-[13px] font-medium">
+            {sendError}
+          </div>
+        )}
         <footer className="px-6 py-4 bg-card border-t border-border flex items-center justify-end space-x-3">
           <button
             type="button"
@@ -1411,9 +1393,10 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
           <button
             type="button"
             onClick={handleSendMessage}
-            className="px-6 py-2 text-[13px] font-semibold text-white bg-primary hover:bg-primary/90 active:bg-primary rounded-lg shadow-sm transition cursor-pointer"
+            disabled={sending || channel === 'SMS' || !message.trim()}
+            className="px-6 py-2 text-[13px] font-semibold text-white bg-primary hover:bg-primary/90 active:bg-primary rounded-lg shadow-sm transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Send Message
+            {sending ? 'Sending…' : channel === 'SMS' ? 'Send Message (SMS unavailable)' : 'Send Message'}
           </button>
         </footer>
       </section>
