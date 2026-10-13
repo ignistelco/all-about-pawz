@@ -15,6 +15,7 @@ export async function GET(_req: NextRequest) {
 
     let todayAppointments = 0;
     let todayRevenue = 0;
+    let mtdRevenue = 0;
     let newCustomers30d = 0;
     let lowInventoryCount = 0;
 
@@ -48,6 +49,26 @@ export async function GET(_req: NextRequest) {
     }
 
     try {
+      mtdRevenue = safeNum(
+        await client.query(
+          `SELECT COALESCE(SUM(total), 0)::text AS rev FROM public.commerce_orders WHERE created_at >= date_trunc('month', CURRENT_DATE) AND tenant_id = $1`,
+          [tenant],
+        ).then(r => r.rows),
+        "rev",
+      );
+    } catch {
+      try {
+        mtdRevenue = safeNum(
+          await client.query(
+            `SELECT COALESCE(SUM(amount), 0)::text AS rev FROM public.acct_ar_receipts WHERE created_at >= date_trunc('month', CURRENT_DATE) AND tenant_id = $1`,
+            [tenant],
+          ).then(r => r.rows),
+          "rev",
+        );
+      } catch { /* missing table — return 0 */ }
+    }
+
+    try {
       newCustomers30d = safeCount(
         await client.query(
           `SELECT COUNT(*)::text AS count FROM public.crm_customers WHERE created_at >= NOW() - INTERVAL '30 days' AND tenant_id = $1`,
@@ -69,6 +90,7 @@ export async function GET(_req: NextRequest) {
       data: {
         todayAppointments,
         todayRevenue,
+        mtdRevenue,
         newCustomers30d,
         lowInventoryCount,
       },

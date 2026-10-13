@@ -32,6 +32,7 @@ export async function GET(req: NextRequest) {
 
     const q = (sp.get("q") || "").trim()
     const status = (sp.get("status") || "").trim()
+    const type = (sp.get("type") || "").trim()
     const page = Math.max(0, Number(sp.get("page") || 0) || 0)
     const like = `%${q.replace(/[%_]/g, "")}%`
     const counts = (
@@ -45,17 +46,26 @@ export async function GET(req: NextRequest) {
         [tenant],
       )
     ).rows[0]
+    const types = (
+      await c.query(
+        `SELECT DISTINCT seller_type FROM public.sellers
+          WHERE tenant_id = $1 AND seller_type IS NOT NULL AND seller_type <> ''
+          ORDER BY seller_type`,
+        [tenant],
+      )
+    ).rows.map((r: any) => r.seller_type)
     const { rows } = await c.query(
       `SELECT ${SELLER_COLS}
          FROM public.sellers
         WHERE tenant_id = $1
           AND ($2 = '' OR status = $2)
+          AND ($4 = '' OR seller_type = $4)
           AND ($3 = '%%' OR display_name ILIKE $3 OR legal_name ILIKE $3 OR email ILIKE $3 OR slug ILIKE $3)
         ORDER BY created_at DESC
         LIMIT ${PAGE} OFFSET ${page * PAGE}`,
-      [tenant, status, like],
+      [tenant, status, like, type],
     )
-    return { counts, rows, page, pageSize: PAGE }
+    return { counts, types, rows, page, pageSize: PAGE }
   })
   if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   if ("error" in out) return NextResponse.json({ error: out.error }, { status: out.status || 400 })
@@ -75,6 +85,25 @@ export async function POST(req: NextRequest) {
     suspend: "suspended",
     reject: "rejected",
   }
+
+  // Partner-type assignment (set seller_type directly)
+  if (b.action === "set_type") {
+    const sellerType = String(b.seller_type || "").trim().toLowerCase().replace(/\s+/g, "_") || null
+    const result = await withPg(async (c) => {
+      const { rows } = await c.query(
+        `UPDATE public.sellers
+            SET seller_type = $3, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2
+          RETURNING id, seller_type`,
+        [tenant, id, sellerType],
+      )
+      if (!rows[0]) return { error: "Seller not found" }
+      return { ok: true, seller: rows[0] }
+    })
+    if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    return NextResponse.json(result, { status: "error" in result ? 400 : 200 })
+  }
+
   const nextStatus = transitions[b.action]
   if (!nextStatus) return NextResponse.json({ error: "Unknown action" }, { status: 400 })
 

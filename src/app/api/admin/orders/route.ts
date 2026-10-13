@@ -11,6 +11,7 @@ import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 // Query params:
 //   ?status=pending|processing|shipped|delivered|cancelled  (fulfillment_status)
 //   ?payment=paid|unpaid                                    (payment_status)
+//   ?q=...                                                 (buyer search: email or customer name)
 //
 // Returns: { orders: [{ id, email, status, paymentStatus, fulfillmentStatus,
 //                       subtotal, totalAmount, deliveryMethod, shippingAddress,
@@ -28,8 +29,18 @@ export async function GET(req: NextRequest) {
   const tenant = TENANT_ID()
   const status = req.nextUrl.searchParams.get("status") || ""
   const payment = req.nextUrl.searchParams.get("payment") || ""
+  const q = (req.nextUrl.searchParams.get("q") || "").trim()
 
   const rows = await withPg(async (client) => {
+    const params: any[] = [tenant]
+    let where = `WHERE o.tenant_id = $1`
+    if (status) { params.push(status); where += ` AND o.fulfillment_status = $${params.length}` }
+    if (payment) { params.push(payment); where += ` AND o.payment_status = $${params.length}` }
+    if (q) {
+      params.push(`%${q.replace(/[%_]/g, "")}%`)
+      const n = params.length
+      where += ` AND (o.email ILIKE $${n} OR o.customer_email ILIKE $${n} OR c.first_name ILIKE $${n} OR c.last_name ILIKE $${n})`
+    }
     const listRes = await client.query(
       `SELECT
          o.id::text AS id,
@@ -57,12 +68,10 @@ export async function GET(req: NextRequest) {
          (SELECT count(*)::int FROM public.commerce_order_items WHERE order_id::text = o.id::text) AS item_count
        FROM public.commerce_orders o
        LEFT JOIN public.crm_customers c ON o.customer_id::text = c.id::text
-       WHERE o.tenant_id = $1
-         ${status ? `AND o.fulfillment_status = $2` : ""}
-         ${payment ? `AND o.payment_status = $${status ? 3 : 2}` : ""}
+       ${where}
        ORDER BY o.created_at DESC NULLS LAST
        LIMIT 200;`,
-      status && payment ? [tenant, status, payment] : status ? [tenant, status] : payment ? [tenant, payment] : [tenant],
+      params,
     )
 
     const ids = listRes.rows.map((r: any) => r.id)

@@ -33,6 +33,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [activeTab, setActiveTab] = useState<'all' | 'unfulfilled' | 'ready' | 'pickup' | 'shipped' | 'delivered' | 'returns'>('unfulfilled');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrders, setSelectedOrders] = useState<string[]>(['ORD-2025-1048', 'ORD-2025-1044', 'ORD-2025-1042']);
+  const [mtdRevenue, setMtdRevenue] = useState<number | null>(null);
+
+  // MTD revenue from the dashboard KPIs API (real data, no hardcode)
+  useEffect(() => {
+    fetch('/api/admin/dashboard/kpis', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        const v = j?.data?.mtdRevenue;
+        if (typeof v === 'number') setMtdRevenue(v);
+      })
+      .catch(() => {});
+  }, []);
 
   // ---- LIVE DATA (fallback to mock when no real orders exist) ----
   // Real shop orders live in the Supabase `orders` table (written by the
@@ -389,8 +401,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <span>MTD Revenue</span>
             <ShoppingBag className="w-3.5 h-3.5 text-foreground" />
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">$14,890</p>
-          <p className="text-[10px] text-foreground font-semibold tabular-nums mt-0.5">+14.2% volume</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">
+            {mtdRevenue === null ? '—' : `$${mtdRevenue.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+          </p>
+          <p className="text-[10px] text-foreground font-semibold tabular-nums mt-0.5">Month to date</p>
         </div>
       </div>
 
