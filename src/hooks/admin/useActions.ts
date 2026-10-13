@@ -625,6 +625,7 @@ export const useRunBirthdayMessages = () => sysHook("sys_run_birthday_msgs");
 export const useRunWinBackCampaign = () => sysHook("sys_run_winback");
 export const useRunPaymentReminders = () => sysHook("sys_run_payment_reminders");
 export const useRunDuplicateDetection = () => sysHook("sys_run_duplicate_detection");
+export const useRunMissingContactInfo = () => sysHook("sys_run_missing_contact_info");
 
 // ---- System ----
 export const useViewSystemHealth = () => sysHook("sys_view_system_health");

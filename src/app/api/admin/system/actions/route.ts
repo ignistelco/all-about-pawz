@@ -1017,6 +1017,35 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      case "run_missing_contact_info": {
+        // sys_run_missing_contact_info → Data Management (Master Tree
+        // 1.22): the real list of active customers missing an email or a
+        // phone — the two channels every reminder automation depends on.
+        // Read-only; empty strings count as missing (several write paths
+        // store '' instead of NULL).
+        const rows = await pgQuery<{ id: string; first_name: string | null; last_name: string | null; email: string | null; phone: string | null; mobile_phone: string | null }>(
+          `SELECT id::text AS id, first_name, last_name, email, phone, mobile_phone
+             FROM public.crm_customers
+            WHERE tenant_id = $1 AND is_active = true
+              AND ((email IS NULL OR email = '') OR ((phone IS NULL OR phone = '') AND (mobile_phone IS NULL OR mobile_phone = '')))
+            ORDER BY last_name, first_name
+            LIMIT 200`,
+          [resolveTenantId(req)],
+        );
+        const customers = rows.map((r) => ({
+          id: r.id,
+          name: [r.first_name, r.last_name].filter(Boolean).join(" ") || "Customer",
+          email: r.email || null,
+          phone: r.phone || r.mobile_phone || null,
+          missing: [
+            ...(!r.email ? ["email"] : []),
+            ...(!(r.phone || r.mobile_phone) ? ["phone"] : []),
+          ],
+        }));
+        await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { count: customers.length }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, count: customers.length, customers, message: `${customers.length} active customer(s) missing contact info` });
+      }
+
       case "run_duplicate_detection":
       case "run_duplicate": {
         // sys_run_duplicate_detection → run_duplicate_detection (legacy alias run_duplicate)
