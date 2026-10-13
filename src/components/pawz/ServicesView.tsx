@@ -4,10 +4,18 @@ import React, { useState } from 'react';
 import { SERVICES_CATALOG } from '@/lib/dawg-mock-data';
 import { Clock, DollarSign, Plus, Search, Tag, Scissors } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import {
+  useEditPricingRules,
+  useAddServicePackage,
+  useAddServiceAddon,
+} from '@/hooks/admin/useActions';
 
 export const ServicesView: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const editPricingRules = useEditPricingRules();
+  const addPackage = useAddServicePackage();
+  const addAddon = useAddServiceAddon();
 
   const categories = ['all', ...Array.from(new Set(SERVICES_CATALOG.map((s) => s.category)))];
 
@@ -63,12 +71,45 @@ export const ServicesView: React.FC = () => {
             Grooming packages, bath options, breed-size pricing tiers, and spa add-ons.
           </p>
         </div>
-        <button
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        >
-          <Plus className="size-4" />
-          Add New Service
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              const name = window.prompt('Package name:');
+              if (!name) return;
+              const price = window.prompt('Package price:');
+              addPackage.mutate({ name, price: Number(price) || 0 });
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
+          >
+            <Plus className="size-4" />
+            Add Package
+          </button>
+          <button
+            onClick={() => {
+              const name = window.prompt('Add-on name:');
+              if (!name) return;
+              const price = window.prompt('Add-on price:');
+              addAddon.mutate({ name, price: Number(price) || 0 });
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
+          >
+            <Plus className="size-4" />
+            Add Add-on
+          </button>
+          <button
+            onClick={() => editPricingRules.mutate({})}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
+          >
+            <DollarSign className="size-4" />
+            Edit Pricing Rules
+          </button>
+          <button
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            <Plus className="size-4" />
+            Add New Service
+          </button>
+        </div>
       </div>
 
       {/* CONTENT */}
