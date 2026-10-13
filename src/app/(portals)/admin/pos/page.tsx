@@ -84,6 +84,12 @@ export default function PosPage() {
   const [showOpenDrawer, setShowOpenDrawer] = useState(false);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [openingCash, setOpeningCash] = useState('100.00');
+  // Register access PIN (access only — gates opening the drawer).
+  const [registerPin, setRegisterPin] = useState('');
+  const [pinNotSet, setPinNotSet] = useState(false);
+  const [newPin, setNewPin] = useState('');
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinMsg, setPinMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [lastSale, setLastSale] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
@@ -371,11 +377,39 @@ export default function PosPage() {
     try {
       const res = await fetch('/api/admin/pos', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'open_register', registerId: activeRegister.id, openingCash: Number(openingCash) }),
+        body: JSON.stringify({ action: 'open_register', registerId: activeRegister.id, openingCash: Number(openingCash), pin: registerPin }),
       });
-      if (!res.ok) { const d = await res.json(); setError(d.error || 'Failed'); setBusy(false); return; }
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setError(d.error || 'Failed');
+        setPinNotSet(d.code === 'pin_not_set');
+        setBusy(false);
+        return;
+      }
+      setRegisterPin('');
+      setPinNotSet(false);
       setShowOpenDrawer(false); load();
     } catch { setError('Failed'); } finally { setBusy(false); }
+  };
+
+  // First-run path: the server said this cashier has no PIN yet — they
+  // set their own (on their staff profile) right here, then open.
+  const saveRegisterPin = async () => {
+    if (pinBusy) return;
+    setPinBusy(true); setPinMsg('');
+    try {
+      const res = await fetch('/api/admin/pos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set_register_pin', pin: newPin }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setPinMsg(d.error || 'PIN could not be saved'); return; }
+      setPinNotSet(false);
+      setRegisterPin(newPin);
+      setNewPin('');
+      setError(null);
+      setPinMsg('PIN saved — now open the register.');
+    } catch { setPinMsg('PIN could not be saved'); } finally { setPinBusy(false); }
   };
 
   // SA-83: price a coupon against the gross subtotal for display. The
@@ -511,15 +545,17 @@ export default function PosPage() {
   };
 
   // B.2.5 Receipts: the receipt PDF + email routes exist
-  // (GET/POST /api/admin/pos/receipt) — wire the success modal to them.
-  // Payment-link sales completed via webhook have no receiptRaw on the
-  // client (nothing was printed at a register), so Reprint falls back to
-  // the rendered PDF instead of feeding undefined to the printer path.
+  // (GET/POST /api/admin/pos/receipt). Printing uses the receipt print
+  // view (/api/admin/pos/receipt/print): the sale rendered at the
+  // tenant's receipt paper size, printed on THIS device's printer via
+  // the OS print dialog. Works for every sale — register sales and
+  // webhook-completed payment-link sales alike (no client receiptRaw
+  // needed).
   const receiptPdfUrl = (saleId: string) => `/api/admin/pos/receipt?saleId=${encodeURIComponent(saleId)}`;
+  const receiptPrintUrl = (saleId: string) => `/api/admin/pos/receipt/print?saleId=${encodeURIComponent(saleId)}`;
   const reprintReceipt = () => {
     if (!lastSale?.saleId) return;
-    if (lastSale.receiptRaw) { printReceipt(lastSale.receiptRaw); return; }
-    window.open(receiptPdfUrl(lastSale.saleId), '_blank');
+    window.open(receiptPrintUrl(lastSale.saleId), '_blank');
   };
   const emailReceiptCopy = async () => {
     if (!lastSale?.saleId || receiptBusy) return;
@@ -562,33 +598,6 @@ export default function PosPage() {
     } catch { setError('Refund failed'); } finally { setRefundBusy(false); }
   };
 
-  // ---- thermal receipt printing (raw ESC/POS via Web Serial) ----
-  const printReceipt = async (receiptRaw: string) => {
-    // Try Web Serial API (Chrome) for direct thermal printer connection.
-    // Falls back to a new window with pre-formatted text if Web Serial
-    // isn't available (non-Chrome browsers, no printer connected).
-    if ('serial' in navigator) {
-      try {
-        const port = await (navigator as any).serial.requestPort();
-        await port.open({ baudRate: 9600 });
-        const writer = port.writable.getWriter();
-        await writer.write(new TextEncoder().encode(receiptRaw));
-        writer.releaseLock();
-        await port.close();
-        return;
-      } catch (e) {
-        // User cancelled or printer not available — fall through to window print
-      }
-    }
-    // Fallback: open a plain-text window (no HTML margins, monospace)
-    const w = window.open('', '_blank', 'width=400,height=600');
-    if (w) {
-      w.document.write(`<pre style="font-family:monospace;font-size:11px;margin:0;padding:8px;">${receiptRaw.replace(/</g, '&lt;')}</pre>`);
-      w.document.close();
-      w.print();
-    }
-  };
-
   if (loading) return <div className="p-6 text-muted-foreground">Loading POS…</div>;
 
   // ---- No active session → open drawer screen ----
@@ -623,11 +632,37 @@ export default function PosPage() {
                   className="w-full border border-border rounded-lg pl-9 pr-3 py-2.5 text-[15px] focus:outline-none focus:border-foreground" />
               </div>
             </div>
+            <div>
+              <label className="block text-[12px] font-medium text-foreground mb-1.5">Your Register PIN</label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                <input type="password" inputMode="numeric" autoComplete="off" value={registerPin}
+                  onChange={(e) => setRegisterPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 8))}
+                  placeholder="PIN"
+                  className="w-full border border-border rounded-lg pl-9 pr-3 py-2.5 text-[15px] tracking-widest focus:outline-none focus:border-foreground" />
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">Your PIN is how you get access to the register — it opens the drawer under your name.</p>
+            </div>
             <button onClick={openDrawer} disabled={busy}
               className="w-full py-3 bg-ink text-white rounded-lg text-[13px] font-semibold tracking-wider uppercase hover:opacity-90 disabled:opacity-60 cursor-pointer">
               {busy ? 'Opening…' : 'Open Register'}
             </button>
             {error && <p className="text-[12px] text-destructive text-center">{error}</p>}
+            {pinNotSet && (
+              <div className="border border-border rounded-lg p-3 space-y-2">
+                <p className="text-[12px] font-medium text-foreground">Set your register PIN</p>
+                <p className="text-[11px] text-muted-foreground">You don't have a PIN on your staff profile yet. Choose 4–8 digits — you'll use it every time you open a register.</p>
+                <input type="password" inputMode="numeric" autoComplete="new-password" value={newPin}
+                  onChange={(e) => setNewPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 8))}
+                  placeholder="New PIN"
+                  className="w-full border border-border rounded-lg px-3 py-2 text-[14px] tracking-widest focus:outline-none focus:border-foreground" />
+                <button onClick={saveRegisterPin} disabled={pinBusy || newPin.length < 4}
+                  className="w-full py-2 border border-border rounded-lg text-[12px] font-semibold uppercase tracking-wider hover:bg-muted disabled:opacity-60 cursor-pointer">
+                  {pinBusy ? 'Saving…' : 'Save PIN'}
+                </button>
+              </div>
+            )}
+            {pinMsg && <p className="text-[12px] text-center text-muted-foreground">{pinMsg}</p>}
           </div>
         </div>
       </div>
@@ -1030,7 +1065,7 @@ export default function PosPage() {
             <div className="flex gap-2">
               <button onClick={reprintReceipt}
                 className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer flex items-center justify-center gap-1.5">
-                <Printer className="size-3.5" /> { /* Reprint: raw ESC/POS when this register printed it; PDF for webhook-completed link sales */ } Reprint
+                <Printer className="size-3.5" /> { /* Reprint: the receipt print view — prints on this device's printer via the print dialog */ } Reprint
               </button>
               {/* Audit 3.8: SMS receipt — no SMS provider configured, honest disabled state */}
               <button disabled title="SMS receipts not configured — no SMS provider connected"
@@ -1078,8 +1113,8 @@ export default function PosPage() {
           receiptPdfUrl={receiptPdfUrl}
           onRefund={(s) => {
             // Hand the sale to the same success/refund surface a fresh
-            // sale uses — Reprint falls back to the PDF (no receiptRaw)
-            // and Refund / Return calls the refund API for this sale.
+            // sale uses — Reprint opens the receipt print view (device
+            // printer) and Refund / Return calls the refund API.
             setShowLog(false);
             setLastSale({ saleId: s.id, total: s.total, receiptNumber: s.receiptNumber || s.saleNumber });
           }}
