@@ -857,48 +857,47 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   const [typeFilter, setTypeFilter] = useState('All Customer Types');
   const [staffFilter, setStaffFilter] = useState('All Staff');
 
-  // Real-time Supabase search querying
+  // Real admin CRM data — loads on mount and on search (was /api/customers search-only)
   React.useEffect(() => {
-    if (!search.trim()) return;
     const timer = setTimeout(() => {
-      fetch(`/api/customers?search=${encodeURIComponent(search.trim())}`)
+      const qs = search.trim()
+        ? `/api/admin/crm/customers?search=${encodeURIComponent(search.trim())}&limit=200`
+        : `/api/admin/crm/customers?limit=200`;
+      fetch(qs)
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (!data?.customers || !Array.isArray(data.customers) || data.customers.length === 0) return;
           const mapped: ExtendedCustomerRecord[] = data.customers.map((c: any) => {
-            const petNames = c.pets || [];
-            const petDetails = c.petDetails || [];
+            const petNames = (c.pets || []).map((p: any) =>
+              typeof p === 'string' ? p : `${p.name}${p.breed ? ` (${p.breed})` : ''}`
+            );
+            const fullName = c.name || `${c.firstName || ''} ${c.lastName || ''}`.trim() || c.email || 'Customer';
             return {
               id: c.id,
-              name: c.name || `${c.firstName || ''} ${c.lastName || ''}`.trim() || c.email || 'Customer',
-              initials: (c.name || `${c.firstName || ''} ${c.lastName || ''}`.trim() || 'CU').substring(0, 2).toUpperCase(),
+              name: fullName,
+              initials: fullName.substring(0, 2).toUpperCase(),
               email: c.email || '',
               phone: c.phone || '—',
-              address: c.address ? `${c.address}${c.city ? `, ${c.city}` : ''}${c.state ? `, ${c.state}` : ''} ${c.postalCode || ''}` : 'Memphis, TN',
-              pets: petNames.length > 0 ? petNames : (petDetails.length > 0 ? petDetails.map((d: any) => d.name) : ['No pets registered yet']),
-              petCount: petDetails.length || petNames.length,
-              petPhotos: petDetails.map((d: any) => d.photoUrl).filter(Boolean),
-              petDetails: petDetails,
-              avatarUrl: c.avatarUrl || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80`,
-              preferredGroomer: c.preferredGroomer || 'Sarah Mitchell',
-              lastVisit: c.lastVisit || 'No visits yet',
-              lastService: c.lastService || 'Full Groom',
-              nextAppointment: c.nextAppointment || undefined,
-              nextApptTime: c.nextApptTime || undefined,
-              totalSpent: c.totalSpent || 0,
-              lifetimeValue: c.totalSpent || 0,
-              balance: 0,
-              statusText: c.customerStatus === 'ACTIVE' ? 'Active' : (c.customerStatus || 'Active'),
-              customerType: 'VIP Member',
+              address: 'Memphis, TN',
+              pets: petNames.length > 0 ? petNames : ['No pets registered yet'],
+              petCount: c.petCount || petNames.length,
+              petPhotos: [],
+              petDetails: c.pets || [],
+              preferredGroomer: 'Sarah Mitchell',
+              lastVisit: c.lastVisitAt ? new Date(c.lastVisitAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'No visits yet',
+              lastService: 'Full Groom',
+              nextAppointment: c.nextAppointmentAt ? new Date(c.nextAppointmentAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : undefined,
+              totalSpent: c.lifetimeValue || 0,
+              lifetimeValue: c.lifetimeValue || 0,
+              balance: c.outstandingBalance || 0,
+              statusText: c.isActive === false ? 'Inactive' : 'Active',
+              customerType: c.customerType || 'Standard',
               preferredContact: 'Text / Email',
               program: 'Regular Grooming',
               referredBy: 'Client Referral',
-              notes: c.notes || '',
-              customerSince: c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '2026',
-              loyaltyPoints: Math.floor((c.totalSpent || 0) / 2),
-              cardBrand: 'VISA',
-              cardLast4: '4242',
-              cardExpiry: '12/28',
+              notes: '',
+              customerSince: c.customerSince ? new Date(c.customerSince).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : (c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '2026'),
+              loyaltyPoints: Math.floor((c.lifetimeValue || 0) / 2),
               assignedStaff: 'Sarah Mitchell',
               isLiveDb: true,
             };

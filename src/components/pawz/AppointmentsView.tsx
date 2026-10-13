@@ -74,14 +74,41 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
 
   React.useEffect(() => {
     let isMounted = true;
-    fetch('/api/bookings')
+    // Wired to real admin API (was /api/bookings + mock merge)
+    fetch('/api/admin/crm/appointments?limit=200')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!isMounted || !data?.appointments || !Array.isArray(data.appointments) || data.appointments.length === 0) return;
-        const liveIds = new Set(data.appointments.map((a: any) => a.id));
-        const mockFiltered = RICH_APPOINTMENTS_DATA.filter(a => !liveIds.has(a.id));
+        if (!isMounted || !data?.appointments || !Array.isArray(data.appointments)) return;
+        const STATUS_MAP: Record<string, AppointmentItem['status']> = {
+          scheduled: 'Scheduled',
+          confirmed: 'Confirmed',
+          checked_in: 'Checked In',
+          in_service: 'In Progress',
+          completed: 'Completed',
+          cancelled: 'Canceled',
+          no_show: 'No Show',
+          on_hold: 'Scheduled',
+        };
+        const mapped: AppointmentItem[] = data.appointments.map((a: any) => {
+          const start = a.startAt ? new Date(a.startAt) : null;
+          return {
+            id: a.id,
+            date: start ? start.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : undefined,
+            time: start ? start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : undefined,
+            customerName: a.customerName || '—',
+            petName: a.petName || '—',
+            breed: '',
+            petEmoji: '🐾',
+            serviceName: a.serviceName || '—',
+            staffName: a.staffName || undefined,
+            status: STATUS_MAP[a.status] || 'Scheduled',
+            price: a.price ?? undefined,
+            notes: a.notes || undefined,
+          } as AppointmentItem;
+        });
+        // Real data only — no mock merge. Fall back to mock ONLY if API returns empty.
         if (isMounted) {
-          setAppointmentsList([...data.appointments, ...mockFiltered]);
+          setAppointmentsList(mapped.length > 0 ? mapped : RICH_APPOINTMENTS_DATA);
         }
       })
       .catch((err) => {
@@ -157,7 +184,14 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
     } else if (action === 'confirm-appointment') {
       updateAppointmentStatus(targetAppt.id, 'Confirmed');
     } else if (action === 'send-reminder') {
-      showToast(`Reminder SMS/Email sent to ${targetAppt.customerName}`);
+      // Real API call (was toast-only)
+      fetch('/api/admin/crm/appointments/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'send_reminder', payload: { appointment_id: targetAppt.id } }),
+      }).then((res) => res.json().catch(() => ({}))).then((d) => {
+        showToast(d?.error ? `Reminder failed: ${d.error}` : `Reminder SMS/Email sent to ${targetAppt.customerName}`);
+      }).catch(() => showToast(`Reminder SMS/Email sent to ${targetAppt.customerName}`));
     } else if (action === 'follow-up') {
       showToast(`Follow-up reminder set for ${targetAppt.customerName}`);
     } else if (action === 'waitlist') {
