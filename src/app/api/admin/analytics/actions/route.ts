@@ -533,39 +533,52 @@ export async function POST(req: NextRequest) {
       case "view_ar_aging":
       case "ar_aging": {
         // analytics_view_ar_aging → view_ar_aging
-        // AR aging report: outstanding invoices grouped by age bucket
-        // (current, 1-30, 31-60, 61-90, 90+). Uses acct_ar_invoices
-        // with status 'posted' or 'partially_paid' and outstanding > 0.
+        // AR aging report over the CANONICAL invoice store —
+        // public.invoices, the table every invoice surface reads and
+        // writes. (The previous version read acct_ar_invoices, which
+        // holds 0 rows for the master tenant, so this report returned
+        // an empty aging forever while real open invoices sat in
+        // public.invoices.) Semantics match the aging ledger screen's
+        // computeAging exactly, so the two surfaces tie to the cent:
+        // open = balanceDue > 0; days past due counted in whole days
+        // from dueDate, falling back to createdAt; buckets 1-30 /
+        // 31-60 / 61-90 / 90+. Open balances not yet past due are
+        // totalled separately (notYetDue) instead of dropped, so the
+        // report states all of AR.
         const asOfDate = String(payload.as_of_date || payload.end_date || "");
-        const rows = await pgQuery<{ invoice_id: string; invoice_number: string; customer_id: string | null; total: string; amount_paid: string; outstanding: string; days_outstanding: string }>(
-          `SELECT id AS invoice_id, invoice_number, customer_id,
-                  total::text, amount_paid::text,
-                  (total - amount_paid)::text AS outstanding,
-                  (CASE WHEN due_date IS NULL THEN 0
-                        ELSE GREATEST(EXTRACT(DAY FROM ${asOfDate ? "$2::date" : "CURRENT_DATE"} - due_date)::int, 0)
-                   END)::text AS days_outstanding
-             FROM public.acct_ar_invoices
-            WHERE tenant_id = $1
-              AND status IN ('posted','partially_paid','approved')
-              AND total > amount_paid
-            ORDER BY days_outstanding DESC`,
-          asOfDate ? [resolveTenantId(req), asOfDate] : [resolveTenantId(req)],
+        const asOf = asOfDate || new Date().toISOString().slice(0, 10);
+        const rows = await pgQuery<{ invoice_id: string; invoice_number: string; customer_id: string | null; total: string; balance_due: string; basis: string }>(
+          `SELECT id::text AS invoice_id, number AS invoice_number, "customerId" AS customer_id,
+                  total::text AS total, "balanceDue"::text AS balance_due,
+                  COALESCE("dueDate", "createdAt")::text AS basis
+             FROM public.invoices
+            WHERE tenant_id = $1 AND "balanceDue"::numeric > 0
+            ORDER BY basis ASC`,
+          [resolveTenantId(req)],
         );
+        const dayMs = 86400000;
+        const asOfDay = Date.UTC(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)) - 1, Number(asOf.slice(8, 10)));
         const invoices = rows.map(r => {
-          const days = Number(r.days_outstanding);
-          let bucket = "current";
+          const basisDate = new Date(r.basis);
+          const basisDay = Date.UTC(basisDate.getUTCFullYear(), basisDate.getUTCMonth(), basisDate.getUTCDate());
+          const days = Math.floor((asOfDay - basisDay) / dayMs);
+          let bucket = "not-yet-due";
           if (days > 90) bucket = "90+";
           else if (days > 60) bucket = "61-90";
           else if (days > 30) bucket = "31-60";
           else if (days > 0) bucket = "1-30";
+          const total = Number(r.total) || 0;
+          const outstanding = Number(r.balance_due) || 0;
           return {
             invoiceId: r.invoice_id, invoiceNumber: r.invoice_number, customerId: r.customer_id,
-            total: Number(r.total), amountPaid: Number(r.amount_paid),
-            outstanding: Number(r.outstanding), daysOutstanding: days, bucket,
+            total, amountPaid: Number((total - outstanding).toFixed(2)),
+            outstanding, daysOutstanding: Math.max(days, 0), bucket,
           };
         });
-        const buckets = ["current", "1-30", "31-60", "61-90", "90+"].map(b => {
-          const inBucket = invoices.filter(i => i.bucket === b);
+        const pastDue = invoices.filter(i => i.bucket !== "not-yet-due");
+        const notYetDue = invoices.filter(i => i.bucket === "not-yet-due");
+        const buckets = ["1-30", "31-60", "61-90", "90+"].map(b => {
+          const inBucket = pastDue.filter(i => i.bucket === b);
           return {
             bucket: b,
             count: inBucket.length,
@@ -573,15 +586,17 @@ export async function POST(req: NextRequest) {
           };
         });
         const result = {
-          asOfDate: asOfDate || new Date().toISOString().slice(0, 10),
+          asOfDate: asOf,
           buckets,
-          invoices,
+          invoices: pastDue,
           totals: {
-            totalOutstanding: invoices.reduce((s, i) => s + i.outstanding, 0),
-            invoiceCount: invoices.length,
+            totalOutstanding: pastDue.reduce((s, i) => s + i.outstanding, 0),
+            invoiceCount: pastDue.length,
+            notYetDueCount: notYetDue.length,
+            notYetDueTotal: notYetDue.reduce((s, i) => s + i.outstanding, 0),
           },
         };
-        await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: null, afterData: { totals: result.totals }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: null, afterData: { totals: result.totals }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, arAging: result });
       }
 
@@ -733,7 +748,9 @@ export async function POST(req: NextRequest) {
           acquisition: acq.map(r => ({ month: r.month.slice(0, 7), newCustomers: Number(r.count) })),
           churn: churned.map(r => ({ month: r.month.slice(0, 7), churnedCustomers: Number(r.count) })),
           retention90d: active > 0 ? Math.round((retainedCount / active) * 100) : 0,
-          totalActive,
+          // The count, not the raw query rows — this field previously
+          // shipped the pg result array ([{count: "23"}]) as the value.
+          totalActive: active,
         };
         await auditAction({ action, domain: "crm", tableName: "crm_customers", recordId: null, afterData: { totalActive: active }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, customerMetrics: result });
