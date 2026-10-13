@@ -2,6 +2,7 @@ import "server-only"
 import pg from "pg"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions"
+import { verifyStaffPin } from "@/lib/enterprise/register-pin"
 
 // ============================================================================
 // enterprise/pos.ts — the Cloud POS data layer (enterprise-grade).
@@ -294,7 +295,37 @@ export async function getActiveRegisterSession(registerId: string): Promise<PosR
 // WRITE — open / close register
 // ============================================================================
 
-export async function openRegister(registerId: string, openingCash: number, openedBy?: string): Promise<PosRegisterSession | null> {
+export type OpenRegisterResult =
+  | PosRegisterSession
+  | { error: string; code: "pin_not_set" | "invalid_pin" }
+
+export async function openRegister(
+  registerId: string,
+  openingCash: number,
+  opts?: { staffId?: string; userId?: string; pin?: string },
+): Promise<OpenRegisterResult | null> {
+  // Register ACCESS gate (Sunny, 2026-10-13): opening a session requires
+  // the cashier's OWN PIN — access only, never an approval. Verified
+  // BEFORE the existing-session short-circuit so a walk-up can't ride
+  // someone else's open drawer. The session's opened_by carries the
+  // VERIFIED cashier identity — the staff profile's auth user id (the
+  // column FKs to the users table; every historical session left it
+  // NULL because nothing ever wrote a resolvable identity there) —
+  // never a client-supplied string.
+  let openedBy: string | null = null
+  if (opts?.staffId) {
+    const verdict = await verifyStaffPin(opts.staffId, opts.pin || "")
+    if (verdict === "no_pin") {
+      return {
+        error: "PIN not set — set your register PIN in your staff profile before opening a register.",
+        code: "pin_not_set",
+      }
+    }
+    if (verdict !== "ok") {
+      return { error: "Incorrect PIN — the register was not opened.", code: "invalid_pin" }
+    }
+    openedBy = opts.userId ?? null
+  }
   return (await withPg(async (client) => {
     // One open session per register: a second open (double-click, second
     // terminal) returns the existing session instead of stacking sessions
@@ -304,7 +335,7 @@ export async function openRegister(registerId: string, openingCash: number, open
     const { rows } = await client.query(`
       INSERT INTO public.commerce_register_sessions (tenant_id, register_id, opened_by, status, opening_cash, expected_cash)
       VALUES ($1, $2, $3, 'open', $4, $4) RETURNING id, register_id, status, opening_cash, expected_cash, opened_at
-    `, [DEFAULT_TENANT(), registerId, openedBy || null, openingCash])
+    `, [DEFAULT_TENANT(), registerId, openedBy, openingCash])
     const r = rows[0]
     return {
       id: r.id, registerId: r.register_id, status: r.status,
