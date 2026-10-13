@@ -3,7 +3,6 @@ import pg from "pg"
 import { revalidatePath } from "next/cache"
 import { cached } from "@/lib/cache"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
-import { cached } from "@/lib/cache"
 
 // ============================================================================
 // enterprise/catalog.ts — the read/write layer for the NORMALIZED catalog.
