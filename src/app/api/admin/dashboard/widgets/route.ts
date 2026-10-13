@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
     );
 
     // Alerts: low inventory, failed payments, unassigned appointments
-    const alerts: Array<{ id: string; type: string; severity: string; message: string; link: string }> = [];
+    const alerts: Array<{ id: string; type: string; severity: string; message: string; link: string; count?: number }> = [];
 
     // Low inventory: catalog items whose SKU carries stock (≥1 movement)
     // with net on-hand ≤ 5 — the same definition as /dashboard/kpis.
@@ -73,6 +73,7 @@ export async function GET(req: NextRequest) {
         type: "inventory",
         severity: "warning",
         message: `${lowStock[0].c} products are low on stock (≤5 units)`,
+        count: lowStock[0].c,
         link: "/admin/inventory",
       });
     }
@@ -90,6 +91,7 @@ export async function GET(req: NextRequest) {
         type: "payments",
         severity: "error",
         message: `${failed[0].c} failed payments in the last 7 days`,
+        count: failed[0].c,
         link: "/admin/payments",
       });
     }
@@ -107,25 +109,46 @@ export async function GET(req: NextRequest) {
         type: "appointments",
         severity: "info",
         message: `${unassigned[0].c} upcoming appointments need a groomer assigned`,
+        count: unassigned[0].c,
         link: "/admin/appointments",
       });
     }
 
-    // Grooming records: check if table exists and has data
-    let groomingRecords: any[] = [];
-    try {
-      const { rows: gr } = await client.query(
-        `SELECT id::text AS id, created_at::text AS created_at
-         FROM public.grooming_records
-         WHERE tenant_id = $1
-         ORDER BY created_at DESC LIMIT 5`,
-        [tenant]
-      );
-      groomingRecords = gr;
-    } catch {
-      // Table doesn't exist or no access — honest empty
-      groomingRecords = [];
-    }
+    // Grooming records: there is NO public.grooming_records table (the old
+    // query threw and silently returned []). A completed appointment IS
+    // the grooming record — pet, breed, groomer, service, amount, and
+    // payment state (amount_paid vs total) all live on the appointment
+    // graph, so the card reads the most recent completed appointments.
+    const { rows: gr } = await client.query(
+      `SELECT a.id::text AS id, a.starts_at::text AS date, a.total::float8 AS amount,
+              a.amount_paid::float8 AS amount_paid, a.outstanding_amount::float8 AS outstanding,
+              (SELECT string_agg(p.name, ', ') FROM public.crm_appointment_pets ap
+                 JOIN public.crm_pets p ON p.id = ap.pet_id AND p.tenant_id = a.tenant_id
+                WHERE ap.appointment_id = a.id) AS pet_names,
+              (SELECT p.breed FROM public.crm_appointment_pets ap
+                 JOIN public.crm_pets p ON p.id = ap.pet_id AND p.tenant_id = a.tenant_id
+                WHERE ap.appointment_id = a.id ORDER BY ap.sequence_no NULLS LAST LIMIT 1) AS pet_breed,
+              (SELECT string_agg(sv.name, ', ') FROM public.crm_appointment_services aps
+                 JOIN public.crm_services sv ON sv.id = aps.service_id AND sv.tenant_id = a.tenant_id
+                WHERE aps.appointment_id = a.id) AS service_names,
+              (SELECT NULLIF(trim(COALESCE(s.first_name,'') || ' ' || COALESCE(s.last_name,'')), '')
+                 FROM public.crm_staff s WHERE s.id = a.assigned_groomer_id) AS groomer_name
+         FROM public.crm_appointments a
+        WHERE a.tenant_id = $1 AND a.status = 'completed'
+        ORDER BY a.starts_at DESC LIMIT 5`,
+      [tenant]
+    );
+    const groomingRecords = gr.map((r: any) => ({
+      id: r.id,
+      petName: r.pet_names || "—",
+      breed: r.pet_breed || "",
+      petEmoji: "🐾",
+      date: r.date,
+      serviceName: r.service_names || "",
+      groomer: r.groomer_name || "Unassigned",
+      amount: Number(r.amount || 0),
+      status: Number(r.outstanding || 0) > 0 ? "Pending" : Number(r.amount_paid || 0) > 0 ? "Paid" : "Pending",
+    }));
 
     return {
       staffSchedules: staff.map((s: any) => ({

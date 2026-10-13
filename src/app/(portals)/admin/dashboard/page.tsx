@@ -61,24 +61,62 @@ export default function DashboardPage() {
           })));
         } catch { /* funnel stays empty — honest empty state */ }
 
-        // Today's appointments
-        const apptRes = await fetch('/api/admin/crm/appointments?limit=10');
+        // Today's appointments — enriched list filtered to TODAY only.
+        // (Previously this fetched the first 10 appointments of any date
+        // and read a.start_at, a field that does not exist — the list
+        // showed undated rows that were not today's at all.)
+        const apptRes = await fetch('/api/admin/crm/appointments?enrich=1');
         const apptData = apptRes.ok ? await apptRes.json() : {};
-        const appts = apptData.data || apptData.appointments || [];
-        setAppointments(appts.map((a: any) => ({
-          id: a.id,
-          date: a.start_at ? new Date(a.start_at).toLocaleDateString() : '',
-          time: a.start_at ? new Date(a.start_at).toLocaleTimeString() : '',
-          customerName: a.customer_name || a.customerName || '',
-          status: a.status || 'Scheduled',
-        })));
+        const allAppts = apptData.data || apptData.appointments || [];
+        const todayKey = new Date().toDateString();
+        const statusLabel = (s: string) => String(s || 'scheduled').replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase());
+        setAppointments(
+          allAppts
+            .filter((a: any) => a.starts_at && new Date(a.starts_at).toDateString() === todayKey)
+            .map((a: any) => ({
+              id: a.id,
+              date: new Date(a.starts_at).toLocaleDateString(),
+              time: new Date(a.starts_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+              customerName: a.customer_name || '',
+              customerId: a.customer_id || undefined,
+              petName: a.pet_names || '—',
+              breed: a.pet_breed || '',
+              petEmoji: '🐾',
+              serviceName: a.service_names || '',
+              staffName: a.groomer_name || undefined,
+              status: statusLabel(a.status),
+              price: a.total != null ? Number(a.total) : undefined,
+            })),
+        );
 
-        // Dashboard widgets: staff schedules, alerts, grooming records
+        // Dashboard widgets: staff schedules, alerts, grooming records.
+        // The widgets route returns its own shape (todayAppointments /
+        // message+count / completed-appointment records) — adapt it to
+        // the view's types here. Staff slot-level data has no real
+        // source, so slots stay empty rather than invented.
         const widgetsRes = await fetch('/api/admin/dashboard/widgets');
         if (widgetsRes.ok) {
           const w = await widgetsRes.json();
-          setStaffSchedules(w.staffSchedules || []);
-          setAlerts(w.alerts || []);
+          setStaffSchedules((w.staffSchedules || []).map((s: any) => ({
+            id: s.id,
+            name: s.name,
+            role: s.role,
+            initials: String(s.name || '?').split(/\s+/).map((p: string) => p[0]).slice(0, 2).join('').toUpperCase() || '?',
+            slots: [],
+            appointmentsCount: s.todayAppointments ?? 0,
+            commissionRate: s.commissionRate ?? undefined,
+          })));
+          setAlerts((w.alerts || []).map((a: any) => ({
+            id: a.id,
+            type: a.type === 'inventory' ? 'inventory' : 'document',
+            title: a.message,
+            description: '',
+            count: a.count ?? 0,
+            iconName: a.type === 'inventory' ? 'package' : 'file-text',
+            bgIconColor: '',
+            badgeBg: '',
+            badgeText: '',
+          })));
           setGroomingRecords(w.groomingRecords || []);
         }
       } catch {}
@@ -102,11 +140,10 @@ export default function DashboardPage() {
       alerts={alerts}
       onNavigateSection={navigate}
       onOpenQuickAction={() => {}}
-      onToggleAppointmentStatus={(id) => {
-        setAppointments((prev) =>
-          prev.map((a) => (a.id === id ? { ...a, status: a.status === 'Scheduled' ? 'Confirmed' : 'Scheduled' } : a))
-        );
-      }}
+      // No onToggleAppointmentStatus: the previous handler flipped the
+      // status in local state only (Scheduled↔Confirmed) without any API
+      // write — a click that lied. Status changes happen on the
+      // Appointments surface against the real actions route.
     />
   );
 }
