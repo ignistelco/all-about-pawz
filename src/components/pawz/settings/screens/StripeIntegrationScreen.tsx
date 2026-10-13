@@ -79,6 +79,44 @@ export const StripeIntegrationScreen: React.FC<ScreenProps> = ({
     setTimeout(() => setToastMsg(null), 3500);
   };
 
+  // Register payment methods (SA-124) — the tenant's
+  // commerce_payment_methods rows, toggled through cms_edit_gateway_settings.
+  // These flags decide which tenders the register offers. Processor-level
+  // method toggles (Apple Pay, WeChat Pay, …) live in the Stripe Dashboard
+  // under Settings → Payments — not here.
+  const [payMethods, setPayMethods] = useState<Array<{ id: string; code: string; name: string | null; isActive: boolean }> | null>(null);
+
+  const loadPayMethods = React.useCallback(async () => {
+    try {
+      const r = await fetch('/api/admin/cms/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cms_overview', payload: {} }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) setPayMethods(j.overview?.paymentMethods || []);
+      else setPayMethods([]);
+    } catch { setPayMethods([]); }
+  }, []);
+
+  React.useEffect(() => { loadPayMethods(); }, [loadPayMethods]);
+
+  const togglePayMethod = async (code: string, next: boolean) => {
+    try {
+      const r = await fetch('/api/admin/cms/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cms_edit_gateway_settings', payload: { payment_method_code: code, is_active: next } }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Toggle failed (${r.status})`);
+      showToast(`${code} ${next ? 'ENABLED' : 'RETIRED'} AT THE REGISTER`);
+      await loadPayMethods();
+    } catch (e) {
+      showToast(`TOGGLE FAILED — ${e instanceof Error ? e.message : 'unknown'}`);
+    }
+  };
+
   const connected = status?.connected === true;
   const statusWord = statusError ? 'STATUS UNAVAILABLE' : status === null ? 'CHECKING…' : connected ? 'CONNECTED' : 'NOT CONNECTED';
 
@@ -370,6 +408,45 @@ export const StripeIntegrationScreen: React.FC<ScreenProps> = ({
           </div>
         </div>
 
+      </div>
+
+      {/* SECTION D: REGISTER PAYMENT METHODS (SA-124) */}
+      <div className="border-2 border-border p-5 bg-card shadow-card-md">
+        <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 bg-black"></span>
+            <h3 className="font-semibold text-sm uppercase tabular-nums tracking-wider">SECTION D: REGISTER PAYMENT METHODS</h3>
+          </div>
+          <span className="text-[10px] tabular-nums text-muted-foreground uppercase">COMMERCE_PAYMENT_METHODS</span>
+        </div>
+        <p className="text-[13px] tabular-nums text-muted-foreground mb-4">
+          These flags decide which tenders this shop&apos;s register offers — they write
+          <code className="bg-muted/40 px-1 font-semibold text-foreground"> commerce_payment_methods.is_active</code>.
+          Card-brand and wallet toggles inside Stripe itself (Apple Pay, WeChat Pay, Link) are managed in the
+          Stripe Dashboard under Settings → Payments.
+        </p>
+        {payMethods === null ? (
+          <p className="text-[13px] tabular-nums text-muted-foreground">LOADING PAYMENT METHODS…</p>
+        ) : payMethods.length === 0 ? (
+          <p className="text-[13px] tabular-nums text-muted-foreground">NO PAYMENT METHODS FOUND FOR THIS SHOP.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2 tabular-nums text-[13px]">
+            {payMethods.map((m) => (
+              <div key={m.id} className="flex items-center justify-between border border-border px-3 py-2 bg-muted/20">
+                <div>
+                  <span className="font-semibold text-foreground">{m.code}</span>
+                  {m.name && <span className="block text-[11px] text-muted-foreground">{m.name}</span>}
+                </div>
+                <button
+                  onClick={() => togglePayMethod(m.code, !m.isActive)}
+                  className={`text-[10px] px-2 py-1 font-semibold uppercase cursor-pointer border ${m.isActive ? 'bg-primary text-primary-foreground border-primary' : 'bg-card text-muted-foreground border-border'}`}
+                >
+                  {m.isActive ? 'ACTIVE' : 'RETIRED'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* FOOTER */}
