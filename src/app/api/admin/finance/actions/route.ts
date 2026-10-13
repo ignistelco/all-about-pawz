@@ -32,6 +32,12 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery, getPgWithRetry } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, issueStoreCredit, logCustomerNote } from "@/lib/quick-actions/audit";
 import { postBalancedJournalEntry } from "@/lib/accounting/journal";
+import {
+  ensureAcctCustomer,
+  resolveEntityId,
+  resolveRevenueAccountId,
+  type SqlFn,
+} from "@/lib/accounting/invoice-store";
 import { getStripe } from "@/lib/stripe";
 import { getTenantStripeAccount, insertTenantStripeAccount } from "@/lib/stripe-connect";
 import { createPayrollRun } from "@/lib/payroll/runPayroll";
@@ -114,24 +120,31 @@ export async function POST(req: NextRequest) {
         }
         // Guards (SA-52): never double-post the receipt JE for an invoice
         // that is already paid, and never "pay" a voided invoice.
-        const existing = await pgQuery<{ status: string; amount_paid: string }>(
-          `SELECT status, amount_paid::text FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+        // (Single invoice record: acct_ar_invoices; invoice_id must be
+        // its uuid — a non-uuid id is simply not found.)
+        if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(invoiceId)) {
+          return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} not found` }, { status: 404 });
+        }
+        const existing = await pgQuery<{ status: string; amount_paid: string; amount_credited: string; deposit_paid: string }>(
+          `SELECT status::text AS status, amount_paid::text, amount_credited::text, deposit_paid::text FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         if (existing.length === 0) {
           return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} not found` }, { status: 404 });
         }
-        if (String(existing[0].status).toUpperCase() === "PAID") {
+        if (String(existing[0].status).toLowerCase() === "paid") {
           return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} is already paid — no second journal entry was posted` }, { status: 409 });
         }
-        if (String(existing[0].status).toUpperCase() === "VOID") {
+        if (String(existing[0].status).toLowerCase() === "void") {
           return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} is void and cannot be marked paid` }, { status: 422 });
         }
+        // Mark paid: amount_paid tops up so paid + credited + deposit
+        // equals the total exactly (the disjoint-counter balance rule).
         const updated = await pgExec(
-          `UPDATE public.invoices
-              SET status = 'PAID', amount_paid = total::numeric, "balanceDue" = 0,
-                  "paidAt" = now(), "updatedAt" = now()
-            WHERE id = $1 AND tenant_id = $2`,
+          `UPDATE public.acct_ar_invoices
+              SET status = 'paid', amount_paid = total - amount_credited - deposit_paid,
+                  paid_at = now(), updated_at = now()
+            WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         if (!updated) {
@@ -143,10 +156,11 @@ export async function POST(req: NextRequest) {
         // they landed, so posting the full total would double-count them.
         try {
           const inv = await pgQuery<{ total: string }>(
-            `SELECT total::text FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+            `SELECT total::text FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
             [invoiceId, resolveTenantId(req)]
           );
-          const amt = Math.max(0, Math.round((Number(inv[0]?.total || 0) - Number(existing[0]?.amount_paid || 0)) * 100) / 100);
+          const alreadySettled = Number(existing[0]?.amount_paid || 0) + Number(existing[0]?.amount_credited || 0) + Number(existing[0]?.deposit_paid || 0);
+          const amt = Math.max(0, Math.round((Number(inv[0]?.total || 0) - alreadySettled) * 100) / 100);
           if (amt > 0) {
             const q = async (text: string, params?: unknown[]) => {
               const r = await pgQuery(text, params);
@@ -176,21 +190,24 @@ export async function POST(req: NextRequest) {
         // (debit AR / credit cash) undoing the mark_paid receipt entry.
         // Voiding an unpaid invoice posts nothing — creating an invoice
         // never posted a journal entry, so there is nothing to reverse.
-        const prior = await pgQuery<{ status: string; total: string; amount_paid: string }>(
-          `SELECT status, total::text, amount_paid::text FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+        if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(invoiceId)) {
+          return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} not found` }, { status: 404 });
+        }
+        const prior = await pgQuery<{ status: string; total: string; amount_paid: string; amount_credited: string; deposit_paid: string }>(
+          `SELECT status::text AS status, total::text, amount_paid::text, amount_credited::text, deposit_paid::text FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         if (prior.length === 0) {
           return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} not found` }, { status: 404 });
         }
-        if (String(prior[0].status).toUpperCase() === "VOID") {
+        if (String(prior[0].status).toLowerCase() === "void") {
           return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} is already void` }, { status: 409 });
         }
-        const wasPaid = String(prior[0].status).toUpperCase() === "PAID";
-        const paidAmt = Number(prior[0].amount_paid || prior[0].total || 0);
+        const wasPaid = String(prior[0].status).toLowerCase() === "paid";
+        const paidAmt = Number(prior[0].amount_paid || 0) + Number(prior[0].amount_credited || 0) + Number(prior[0].deposit_paid || 0) || Number(prior[0].total || 0);
         const updated = await pgExec(
-          `UPDATE public.invoices SET status = 'VOID', "updatedAt" = now()
-            WHERE id = $1 AND tenant_id = $2`,
+          `UPDATE public.acct_ar_invoices SET status = 'void', voided_at = now(), updated_at = now()
+            WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         if (!updated) {
@@ -426,59 +443,60 @@ export async function POST(req: NextRequest) {
         if (!customerId) {
           return NextResponse.json({ ok: false, error: "customer_id is required to create an invoice" }, { status: 400 });
         }
-        // Canonical invoice store: `invoices` (camelCase) — the table the
-        // Invoices UI, send path, payments/mark-paid (with their GL
-        // postings) and statements all run on. This action writes ONLY
-        // here; see the note at the end of this case for why the former
-        // acct_ar_invoices dual-write was removed.
-        const invIdLegacy = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-        const legacyInserted = await pgExec(
-          `INSERT INTO public.invoices
-             (id, tenant_id, "number", "customerId", subtotal, "depositPaid", "balanceDue", total,
-              status, "dueDate", notes, "createdAt", "updatedAt", amount_paid)
-           VALUES ($1, $2, $3, $4, $5, 0, $6, $6, 'UNPAID', $7, $8, now(), now(), 0)`,
-          [invIdLegacy, resolveTenantId(req), invNum, customerId, subtotal, total, dueDate, notes],
-        );
-        // Persist the line items on the invoice so the Invoices UI,
-        // the send-email template, and Duplicate all see the real lines
-        // (previously finance-created invoices had totals but no lines).
-        if (legacyInserted) {
-          for (const li of lineItems) {
-            await pgExec(
-              `INSERT INTO public.invoice_items
-                 (id, tenant_id, "invoiceId", description, quantity, "unitPrice", "totalPrice", "createdAt")
-               VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, now())`,
-              [resolveTenantId(req), invIdLegacy, li.description, li.quantity, li.unitPrice, li.amount],
-            );
-          }
-          if (taxAmount > 0) {
-            await pgExec(
-              `INSERT INTO public.invoice_items
-                 (id, tenant_id, "invoiceId", description, quantity, "unitPrice", "totalPrice", "createdAt")
-               VALUES (gen_random_uuid()::text, $1, $2, 'Tax', 1, $3, $3, now())`,
-              [resolveTenantId(req), invIdLegacy, taxAmount],
-            );
-          }
+        // Single invoice record: acct_ar_invoices (the enterprise AR
+        // table) — the table the Invoices UI, send path, payments /
+        // mark-paid (with their GL postings) and statements all run on
+        // since the 2026-10-13 consolidation dropped the duplicate
+        // storefront invoices table. The caller's customer id is kept in
+        // source_customer_id; customer_id is the tenant's AR customer.
+        const tenantId = resolveTenantId(req);
+        const q: SqlFn = async (text, params) => pgQuery(text, params as any);
+        const entityId = await resolveEntityId(q, tenantId);
+        if (!entityId) {
+          return NextResponse.json({ ok: false, error: "No accounting entity configured for this tenant" }, { status: 500 });
         }
-        // Canonical create path: the `invoices` row above is the ONLY
-        // invoice this action creates. Earlier versions dual-wrote an
-        // acct_ar_invoices twin in 'posted' status — but no canonical
-        // surface reads that table for invoices: the list, detail, send
-        // path, payments/mark-paid with their GL postings, and customer
-        // statements all run on `invoices`, and the ledger export reads
-        // journal entries (rpc_get_general_ledger). The twins were not
-        // harmless duplicates: customer-metrics' open-balance sums open
-        // acct_ar rows ALONGSIDE `invoices` balances (identity sets differ
-        // per table, so a twin under the acct id was not even visible
-        // compensation — it was a second, orphaned AR record). The dual
-        // write was removed 2026-10-13. The acct_ar_invoices table itself
-        // stays — it still has readers (generic accounting CRUD,
-        // customer-metrics) — flagged in the fix report for Sunny.
-        if (!legacyInserted) {
+        const acctCustomerId = await ensureAcctCustomer(q, tenantId, { sourceId: customerId });
+        const revenueAccountId = await resolveRevenueAccountId(q, tenantId);
+        if (!revenueAccountId) {
+          return NextResponse.json({ ok: false, error: "No revenue account configured for this tenant" }, { status: 500 });
+        }
+        const inserted = await pgQuery<{ id: string }>(
+          `INSERT INTO public.acct_ar_invoices
+             (tenant_id, entity_id, customer_id, source_customer_id, invoice_number,
+              status, invoice_date, due_date, subtotal, tax_total, discount_total,
+              total, amount_paid, amount_credited, deposit_paid, notes)
+           VALUES ($1, $2, $3, $4, $5, 'posted', CURRENT_DATE, COALESCE($6::date, CURRENT_DATE + 30),
+                   $7, $8, 0, $9, 0, 0, 0, $10)
+           RETURNING id::text AS id`,
+          [tenantId, entityId, acctCustomerId, customerId, invNum, dueDate, subtotal, taxAmount, total, notes],
+        );
+        const invoiceId = inserted[0]?.id;
+        if (!invoiceId) {
           return NextResponse.json({ ok: false, error: `Invoice ${invNum} could not be created — the invoice was not saved` }, { status: 500 });
         }
-        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invIdLegacy, afterData: { invoiceNumber: invNum, customerId, total, lineItems: lineItems.length, legacyId: invIdLegacy }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, invoiceId: invIdLegacy, invoiceNumber: invNum, subtotal, tax: taxAmount, total, legacyId: invIdLegacy });
+        // Persist the line items on the invoice so the Invoices UI,
+        // the send-email template, and Duplicate all see the real lines.
+        let lineNo = 0;
+        for (const li of lineItems) {
+          lineNo += 1;
+          await pgExec(
+            `INSERT INTO public.acct_ar_invoice_lines
+               (invoice_id, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_amount, revenue_account_id)
+             VALUES ($1::uuid, $2, $3, $4, $5, 0, $6, 0, $7)`,
+            [invoiceId, lineNo, li.description, li.quantity, li.unitPrice, li.amount, revenueAccountId],
+          );
+        }
+        if (taxAmount > 0) {
+          lineNo += 1;
+          await pgExec(
+            `INSERT INTO public.acct_ar_invoice_lines
+               (invoice_id, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_amount, revenue_account_id)
+             VALUES ($1::uuid, $2, 'Tax', 1, $3, 0, $3, 0, $4)`,
+            [invoiceId, lineNo, taxAmount, revenueAccountId],
+          );
+        }
+        await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: invoiceId, afterData: { invoiceNumber: invNum, customerId, total, lineItems: lineItems.length, legacyId: invoiceId }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, invoiceId, invoiceNumber: invNum, subtotal, tax: taxAmount, total, legacyId: invoiceId });
       }
 
       case "send_reminder": {
@@ -690,11 +708,10 @@ export async function POST(req: NextRequest) {
         if (!depositId) {
           return NextResponse.json({ ok: false, error: `Deposit ${rawDeposit || "(blank)"} not found` }, { status: 400 });
         }
-        // The invoice identifier may be an AR invoice UUID, an AR invoice
-        // number (INV-XXXX), or a legacy invoices-table id/number. Legacy
-        // invoice ids are TEXT and cannot be stored in the uuid
-        // applied_invoice_id column — the apply still completes and the
-        // link is carried by the audit record + response.
+        // The invoice identifier may be an AR invoice UUID or an AR
+        // invoice number (INV-XXXX). Since the 2026-10-13 consolidation
+        // every real invoice lives in acct_ar_invoices with a uuid id,
+        // so the resolved uuid always lands in applied_invoice_id.
         // SA-57 guard: only a HELD deposit can be applied. Re-applying an
         // already applied/released/forfeited/refunded deposit would flip
         // its state again and double-post the Dr 2300 / Cr 1200 entry.
@@ -719,38 +736,20 @@ export async function POST(req: NextRequest) {
               WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
             [tenant, rawInvoice],
           );
-          if (arCheck[0]?.id) {
-            invoiceUuid = rawInvoice;
-          } else {
-            const legacyUuid = await pgQuery<{ id: string }>(
-              `SELECT id FROM public.invoices
-                WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
-              [tenant, rawInvoice],
-            );
-            if (!legacyUuid[0]?.id) {
-              return NextResponse.json({ ok: false, error: `Invoice ${rawInvoice} not found` }, { status: 400 });
-            }
-            invoiceRef = legacyUuid[0].id;
+          if (!arCheck[0]?.id) {
+            return NextResponse.json({ ok: false, error: `Invoice ${rawInvoice} not found` }, { status: 400 });
           }
+          invoiceUuid = rawInvoice;
         } else if (rawInvoice) {
           const arRows = await pgQuery<{ id: string }>(
             `SELECT id::text AS id FROM public.acct_ar_invoices
               WHERE tenant_id = $1 AND UPPER(invoice_number) = UPPER($2) LIMIT 1`,
             [tenant, rawInvoice],
           );
-          if (arRows[0]?.id) {
-            invoiceUuid = arRows[0].id;
-          } else {
-            const legacy = await pgQuery<{ id: string }>(
-              `SELECT id FROM public.invoices
-                WHERE tenant_id = $1 AND (id = $2 OR UPPER(number) = UPPER($2)) LIMIT 1`,
-              [tenant, rawInvoice],
-            );
-            if (!legacy[0]?.id) {
-              return NextResponse.json({ ok: false, error: `Invoice ${rawInvoice} not found` }, { status: 400 });
-            }
-            invoiceRef = legacy[0].id;
+          if (!arRows[0]?.id) {
+            return NextResponse.json({ ok: false, error: `Invoice ${rawInvoice} not found` }, { status: 400 });
           }
+          invoiceUuid = arRows[0].id;
         }
         const updated = await pgExec(
           `UPDATE public.commerce_deposits
@@ -1167,6 +1166,9 @@ export async function POST(req: NextRequest) {
         // accts_apply_to_invoice → apply_to_invoice — apply a deposit, store
         // credit, or gift card to an invoice
         const invoiceId = String(payload.invoice_id || "");
+        if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(invoiceId)) {
+          return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} not found` }, { status: 404 });
+        }
         const depositId = payload.deposit_id ? String(payload.deposit_id) : null;
         const creditId = payload.credit_id ? String(payload.credit_id) : null;
         const giftCardId = payload.gift_card_id ? String(payload.gift_card_id) : null;
@@ -1229,18 +1231,22 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ ok: false, error: "Store credit not found or balance insufficient — nothing was applied" }, { status: 422 });
           }
         }
-        // Update the camelCase invoices table (depositPaid / balanceDue).
-        // NOTE: both columns are TEXT in the live schema — the previous
-        // COALESCE("depositPaid", 0) failed Postgres type resolution
-        // ("COALESCE types text and integer cannot be matched"), so every
-        // leg of this action 500'd AFTER decrementing the deposit / credit
-        // / gift card. Cast to numeric explicitly.
+        // Credit the invoice (single record: acct_ar_invoices). The
+        // applied value lands in deposit_paid — the applied-value counter
+        // in the disjoint balance rule (total − paid − credited −
+        // deposit) — and the status re-derives from the settled sum.
         const invoiceUpdated = await pgExec(
-          `UPDATE public.invoices
-              SET "depositPaid" = (COALESCE("depositPaid"::numeric, 0) + $1)::text,
-                  "balanceDue" = GREATEST(CAST(total AS NUMERIC) - (COALESCE("depositPaid"::numeric, 0) + $1), 0),
-                  "updatedAt" = now()
-            WHERE id = $2 AND tenant_id = $3`,
+          `UPDATE public.acct_ar_invoices
+              SET deposit_paid = deposit_paid + $1,
+                  status = CASE
+                    WHEN amount_paid + amount_credited + deposit_paid + $1 >= total THEN 'paid'::public.acct_document_status
+                    WHEN amount_paid + amount_credited + deposit_paid + $1 > 0 THEN 'partially_paid'::public.acct_document_status
+                    ELSE status END,
+                  paid_at = CASE
+                    WHEN amount_paid + amount_credited + deposit_paid + $1 >= total THEN COALESCE(paid_at, now())
+                    ELSE paid_at END,
+                  updated_at = now()
+            WHERE id = $2::uuid AND tenant_id = $3`,
           [amount, invoiceId, resolveTenantId(req)],
         );
         if (!invoiceUpdated) {
@@ -1640,8 +1646,7 @@ export async function POST(req: NextRequest) {
 
       case "void_cancel": {
         // accts_void_cancel → void_cancel — void an invoice or cancel a payment.
-        // NOTE: invoices.id is TEXT (most ids are not UUIDs) — the old
-        // `id = $1::uuid` cast threw for nearly every real invoice.
+        // Invoice ids are acct_ar_invoices uuids (a non-uuid id is not found).
         // SA-53: voiding a PAID invoice posts a REVERSAL journal entry
         // (debit AR / credit cash) undoing the mark_paid receipt entry;
         // voiding an unpaid invoice posts nothing (creation posted no JE).
@@ -1652,20 +1657,23 @@ export async function POST(req: NextRequest) {
         let entity = "none";
         let reversalEntryId: string | null = null;
         if (invoiceId) {
-          const prior = await pgQuery<{ status: string; total: string; amount_paid: string }>(
-            `SELECT status, total::text, amount_paid::text FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+          if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(invoiceId)) {
+            return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} not found` }, { status: 404 });
+          }
+          const prior = await pgQuery<{ status: string; total: string; amount_paid: string; amount_credited: string; deposit_paid: string }>(
+            `SELECT status::text AS status, total::text, amount_paid::text, amount_credited::text, deposit_paid::text FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
             [invoiceId, resolveTenantId(req)],
           );
           if (prior.length === 0) {
             return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} not found` }, { status: 404 });
           }
-          if (String(prior[0].status).toUpperCase() === "VOID") {
+          if (String(prior[0].status).toLowerCase() === "void") {
             return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} is already void` }, { status: 409 });
           }
-          const wasPaid = String(prior[0].status).toUpperCase() === "PAID";
-          const paidAmt = Number(prior[0].amount_paid || prior[0].total || 0);
+          const wasPaid = String(prior[0].status).toLowerCase() === "paid";
+          const paidAmt = Number(prior[0].amount_paid || 0) + Number(prior[0].amount_credited || 0) + Number(prior[0].deposit_paid || 0) || Number(prior[0].total || 0);
           updated = await pgExec(
-            `UPDATE public.invoices SET status = 'VOID', "updatedAt" = now() WHERE id = $1 AND tenant_id = $2`,
+            `UPDATE public.acct_ar_invoices SET status = 'void', voided_at = now(), updated_at = now() WHERE id = $1::uuid AND tenant_id = $2`,
             [invoiceId, resolveTenantId(req)],
           );
           if (!updated) {
@@ -2553,13 +2561,16 @@ export async function POST(req: NextRequest) {
       case "edit_invoice": {
         // SA-50: versioned edit — the pre-edit snapshot is written to the
         // audit log as beforeData alongside the new values, and PAID/VOID
-        // invoices are locked. invoices.id is TEXT (not uuid).
+        // invoices are locked. Invoice ids are acct_ar_invoices uuids.
         const invoiceId = String(payload.invoice_id || "");
         if (!invoiceId) {
           return NextResponse.json({ ok: false, error: "invoice_id is required" }, { status: 400 });
         }
+        if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(invoiceId)) {
+          return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} not found` }, { status: 404 });
+        }
         const prior = await pgQuery<{ status: string; dueDate: string | null; notes: string | null }>(
-          `SELECT status, "dueDate"::text, notes FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+          `SELECT status::text AS status, due_date::text AS "dueDate", notes FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         if (prior.length === 0) {
@@ -2572,9 +2583,9 @@ export async function POST(req: NextRequest) {
         const dueDate = payload.due_date !== undefined ? String(payload.due_date) : null;
         const notes = payload.notes !== undefined ? String(payload.notes) : null;
         const updated = await pgExec(
-          `UPDATE public.invoices SET "dueDate" = COALESCE($1::date, "dueDate"),
-              notes = COALESCE($2, notes), "updatedAt" = now()
-            WHERE id = $3 AND tenant_id = $4`,
+          `UPDATE public.acct_ar_invoices SET due_date = COALESCE($1::date, due_date),
+              notes = COALESCE($2, notes), updated_at = now()
+            WHERE id = $3::uuid AND tenant_id = $4`,
           [dueDate, notes, invoiceId, resolveTenantId(req)],
         );
         if (!updated) {
@@ -2586,18 +2597,30 @@ export async function POST(req: NextRequest) {
 
       case "duplicate_invoice": {
         const invoiceId = String(payload.invoice_id || "");
-        const orig = await pgQuery<{ number: string; customerId: string | null; bookingId: string | null; subtotal: string; total: string; dueDate: string | null; notes: string | null }>(
-          `SELECT number, "customerId"::text, "bookingId"::text, subtotal::text, total::text, "dueDate"::text, notes
-             FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+        if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(invoiceId)) {
+          return NextResponse.json({ ok: false, error: "Invoice not found" }, { status: 404 });
+        }
+        const orig = await pgQuery<{ entity_id: string; customer_id: string; source_customer_id: string | null; booking_id: string | null; appointment_id: string | null; subtotal: string; tax_total: string; discount_total: string; total: string; currency: string; dueDate: string | null; notes: string | null }>(
+          `SELECT entity_id::text, customer_id::text, source_customer_id, booking_id,
+                  appointment_id::text, subtotal::text, tax_total::text, discount_total::text,
+                  total::text, currency::text, due_date::text AS "dueDate", notes
+             FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         if (orig.length === 0) return NextResponse.json({ ok: false, error: "Invoice not found" }, { status: 404 });
         const o = orig[0];
         const newNum = `INV-${Date.now().toString(36).toUpperCase()}`;
         const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.invoices (id, tenant_id, "customerId", "bookingId", number, status, subtotal, "depositPaid", "balanceDue", total, amount_paid, currency, "dueDate", notes, "createdAt", "updatedAt")
-           VALUES (gen_random_uuid()::text, $1, $2, $3, $4, 'DRAFT', $5, 0, $6, $6, 0, 'USD', $7::date, $8, now(), now()) RETURNING id`,
-          [resolveTenantId(req), o.customerId, o.bookingId, newNum, Number(o.subtotal), Number(o.total), o.dueDate, o.notes],
+          `INSERT INTO public.acct_ar_invoices
+             (tenant_id, entity_id, customer_id, source_customer_id, booking_id, appointment_id,
+              invoice_number, status, invoice_date, due_date, subtotal, tax_total, discount_total,
+              total, amount_paid, amount_credited, deposit_paid, currency, notes)
+           VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6::uuid, $7, 'draft', CURRENT_DATE,
+                   COALESCE($8::date, CURRENT_DATE + 30), $9, $10, $11, $12, 0, 0, 0, $13, $14)
+           RETURNING id::text AS id`,
+          [resolveTenantId(req), o.entity_id, o.customer_id, o.source_customer_id, o.booking_id, o.appointment_id,
+           newNum, o.dueDate, Number(o.subtotal), Number(o.tax_total), Number(o.discount_total), Number(o.total),
+           o.currency || "USD", o.notes],
         );
         const newId = rows[0]?.id ?? null;
         if (!newId) {
@@ -2606,10 +2629,11 @@ export async function POST(req: NextRequest) {
         // SA-54: copy the line items too — a duplicate with totals but no
         // lines is not a duplicate (previously the items were dropped).
         const copiedItems = await pgExec(
-          `INSERT INTO public.invoice_items (id, tenant_id, "invoiceId", description, quantity, "unitPrice", "totalPrice", "createdAt")
-           SELECT gen_random_uuid()::text, tenant_id, $2, description, quantity, "unitPrice", "totalPrice", now()
-             FROM public.invoice_items WHERE "invoiceId" = $1 AND tenant_id = $3`,
-          [invoiceId, newId, resolveTenantId(req)],
+          `INSERT INTO public.acct_ar_invoice_lines
+             (invoice_id, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_amount, revenue_account_id, dimensions)
+           SELECT $2::uuid, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_amount, revenue_account_id, dimensions
+             FROM public.acct_ar_invoice_lines WHERE invoice_id = $1::uuid`,
+          [invoiceId, newId],
         );
         await auditAction({ action, domain: "acct", tableName: "invoices", recordId: newId, afterData: { clonedFrom: invoiceId, newNumber: newNum, copiedItems }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, originalId: invoiceId, newInvoiceId: newId, newInvoiceNumber: newNum, copiedItems });
@@ -2624,22 +2648,25 @@ export async function POST(req: NextRequest) {
         if (!invoiceId) {
           return NextResponse.json({ ok: false, error: "invoice_id is required" }, { status: 400 });
         }
+        if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(invoiceId)) {
+          return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} not found` }, { status: 404 });
+        }
         const prior = await pgQuery<{ status: string; number: string }>(
-          `SELECT status, number FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+          `SELECT status::text AS status, invoice_number AS number FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         if (prior.length === 0) {
           return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} not found` }, { status: 404 });
         }
-        if (String(prior[0].status).toUpperCase() !== "DRAFT") {
+        if (String(prior[0].status).toLowerCase() !== "draft") {
           return NextResponse.json({ ok: false, error: `Only draft invoices can be deleted — invoice ${prior[0].number} is ${prior[0].status}. Use Void / Cancel instead.` }, { status: 422 });
         }
         const deletedItems = await pgExec(
-          `DELETE FROM public.invoice_items WHERE "invoiceId" = $1 AND tenant_id = $2`,
-          [invoiceId, resolveTenantId(req)],
+          `DELETE FROM public.acct_ar_invoice_lines WHERE invoice_id = $1::uuid`,
+          [invoiceId],
         );
         const deleted = await pgExec(
-          `DELETE FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
+          `DELETE FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         if (!deleted) {

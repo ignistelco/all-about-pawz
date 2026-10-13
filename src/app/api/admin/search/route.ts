@@ -36,7 +36,7 @@ const SEARCH_CONFIG: Record<
   // PostgREST errors the whole type query on one bad column, the fan-out
   // catch swallowed it, and five of seven entity types silently returned
   // nothing, forever.
-  //   invoices → the UI invoices table (public.invoices, camelCase cols)
+  //   invoices → the single invoice record (public.acct_ar_invoices)
   //   payments → commerce_payments (acct_ar_receipts holds 0 rows and has
   //              no customer name/email columns at all)
   appointments: {
@@ -45,9 +45,9 @@ const SEARCH_CONFIG: Record<
     order: "starts_at.desc",
   },
   invoices: {
-    table: "invoices",
-    searchCols: ["number"],
-    order: "createdAt.desc",
+    table: "acct_ar_invoices",
+    searchCols: ["invoice_number", "external_id"],
+    order: "created_at.desc",
   },
   payments: {
     table: "commerce_payments",

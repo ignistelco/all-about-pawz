@@ -144,13 +144,20 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       // Store unreadable — the other stores below still return.
     }
 
-    // ---- 2) Shop invoices (real `number`, real stored status) ----------
+    // ---- 2) Invoices (single record: acct_ar_invoices) -----------------
     try {
       const invs = await c.query(
-        `SELECT id, number, status, total::numeric AS total, "createdAt" AS ts
-           FROM public.invoices
-          WHERE tenant_id = $1 AND "customerId" = ANY($2::text[])
-          ORDER BY "createdAt" DESC
+        `SELECT id::text AS id, invoice_number AS number,
+                CASE status WHEN 'paid' THEN 'PAID' WHEN 'partially_paid' THEN 'PARTIAL'
+                            WHEN 'void' THEN 'VOID' WHEN 'cancelled' THEN 'CANCELLED'
+                            WHEN 'draft' THEN 'DRAFT' ELSE 'UNPAID' END AS status,
+                total::numeric AS total, created_at AS ts
+           FROM public.acct_ar_invoices
+          WHERE tenant_id = $1
+            AND (source_customer_id = ANY($2::text[])
+                 OR customer_id IN (SELECT id FROM public.acct_customers
+                                     WHERE tenant_id = $1 AND external_customer_id = ANY($2::text[])))
+          ORDER BY created_at DESC
           LIMIT 200`,
         [tenant, ids],
       );

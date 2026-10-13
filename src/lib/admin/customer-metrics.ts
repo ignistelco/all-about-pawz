@@ -1,7 +1,7 @@
 // ============================================================================
 // Admin customer metrics — pure computation over existing tables.
 // Tables: crm_customers, crm_appointments, commerce_payments, commerce_sales,
-//   invoices (shop billing), acct_ar_invoices, crm_unsigned_documents,
+//   acct_ar_invoices, crm_unsigned_documents,
 //   crm_documents, crm_pet_vaccinations, crm_customer_pets,
 //   crm_appointment_services, crm_services, crm_staff.
 // No new tables. Every query is defensive (missing table/column -> 0/null).
@@ -11,17 +11,17 @@
 // forever. Real money lives in:
 //   - commerce_payments (status='succeeded'), keyed by crm_customers.id
 //     directly on customer_id, or via the payment's commerce_sales row.
-//   - public.invoices (shop billing), keyed by the TEXT "customerId", which
-//     different write paths have filled with either the CRM id or the shop
-//     customer id (= crm_customers.source_customer_id).
+//   - public.acct_ar_invoices (the single invoice record since the
+//     2026-10-13 consolidation), keyed by source_customer_id, which the
+//     write paths fill with either the CRM id or the shop customer id
+//     (= crm_customers.source_customer_id), or through the AR customer
+//     whose external_customer_id is one of those ids.
 // Identity resolution mirrors /api/admin/crm/customers/[id]/payments: the
 // identity set for a CRM customer is { crm_customers.id,
 // crm_customers.source_customer_id }. Figures reconcile to direct SQL sums
 // over exactly those stored keys — no name/email stitching.
-// Outstanding balance = invoices."balanceDue" (TEXT, parsed defensively)
-// for open shop invoices + (total - amount_paid - amount_credited) for
-// open acct_ar_invoices (that table has NO balance_due column — the old
-// query errored and the catch silently zeroed every balance).
+// Outstanding balance = (total − amount_paid − amount_credited −
+// deposit_paid) summed over open acct_ar_invoices for the identity set.
 // ============================================================================
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
 
@@ -149,10 +149,22 @@ async function resolveIdentity(customerId: string): Promise<CustomerIdentity> {
 }
 
 /**
+ * Identity match for the single invoice record (acct_ar_invoices): an
+ * invoice belongs to this customer when its source_customer_id is one
+ * of the identity ids, or when its AR customer carries one of those ids
+ * as external_customer_id.
+ */
+const INVOICE_IDENTITY_MATCH = `(
+  source_customer_id = ANY($2::text[])
+  OR customer_id IN (SELECT id FROM public.acct_customers
+                      WHERE tenant_id = $1 AND external_customer_id = ANY($2::text[]))
+)`;
+
+/**
  * Lifetime value over the identity set: succeeded commerce_payments
- * (direct customer_id or via the sale's customer_id) + the paid portion
- * of shop invoices (invoices.amount_paid). Refunded/pending/failed
- * payments are not value received and never count.
+ * (direct customer_id or via the sale's customer_id) + the collected
+ * portion of invoices (amount_paid + deposit_paid on acct_ar_invoices).
+ * Refunded/pending/failed payments are not value received and never count.
  */
 async function computeLifetimeValue(ids: string[]): Promise<number> {
   const t = TENANT_ID();
@@ -166,9 +178,9 @@ async function computeLifetimeValue(ids: string[]): Promise<number> {
       [t, ids],
     ),
     q<{ paid: string }>(
-      `SELECT COALESCE(SUM(amount_paid),0)::text AS paid
-         FROM public.invoices
-        WHERE tenant_id=$1 AND "customerId" = ANY($2::text[])`,
+      `SELECT COALESCE(SUM(amount_paid + deposit_paid),0)::text AS paid
+         FROM public.acct_ar_invoices
+        WHERE tenant_id=$1 AND ${INVOICE_IDENTITY_MATCH}`,
       [t, ids],
     ),
   ]);
@@ -176,30 +188,19 @@ async function computeLifetimeValue(ids: string[]): Promise<number> {
 }
 
 /**
- * Outstanding balance over the identity set: open shop invoices'
- * stored "balanceDue" + open acct_ar_invoices' (total - paid - credited).
+ * Outstanding balance over the identity set: open invoices' derived
+ * balance (total − paid − credited − deposit) on acct_ar_invoices.
  */
 async function computeOutstandingBalance(ids: string[]): Promise<number> {
   const t = TENANT_ID();
-  const [shop, ar] = await Promise.all([
-    q<{ bal: string }>(
-      `SELECT COALESCE(SUM(
-                CASE WHEN "balanceDue" ~ '^-?[0-9]+(\\.[0-9]+)?$'
-                     THEN ("balanceDue")::numeric ELSE 0 END),0)::text AS bal
-         FROM public.invoices
-        WHERE tenant_id=$1 AND "customerId" = ANY($2::text[])
-          AND upper(status) NOT IN ('PAID','VOID','VOIDED','CANCELLED','CANCELED')`,
-      [t, ids],
-    ),
-    q<{ bal: string }>(
-      `SELECT COALESCE(SUM(total - amount_paid - amount_credited),0)::text AS bal
-         FROM public.acct_ar_invoices
-        WHERE tenant_id=$1 AND customer_id::text = ANY($2::text[])
-          AND lower(status::text) NOT IN ('paid','void','voided','cancelled','canceled')`,
-      [t, ids],
-    ),
-  ]);
-  return num(shop[0]?.bal) + num(ar[0]?.bal);
+  const ar = await q<{ bal: string }>(
+    `SELECT COALESCE(SUM(total - amount_paid - amount_credited - deposit_paid),0)::text AS bal
+       FROM public.acct_ar_invoices
+      WHERE tenant_id=$1 AND ${INVOICE_IDENTITY_MATCH}
+        AND status NOT IN ('paid','void','cancelled','closed','rejected')`,
+    [t, ids],
+  );
+  return num(ar[0]?.bal);
 }
 
 // ---------------------------------------------------------------------------
@@ -567,7 +568,7 @@ export async function getRebookRate(customerId: string): Promise<number> {
   return (await getCustomerMetrics(customerId)).rebookRate;
 }
 
-/** Open shop invoices' "balanceDue" + open acct_ar_invoices' (total - paid - credited), identity set */
+/** Open acct_ar_invoices' derived balance (total − paid − credited − deposit), identity set */
 export async function getOutstandingBalance(customerId: string): Promise<number> {
   return (await getCustomerMetrics(customerId)).outstandingBalance;
 }

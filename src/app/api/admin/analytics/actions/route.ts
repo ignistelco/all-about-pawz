@@ -533,26 +533,27 @@ export async function POST(req: NextRequest) {
       case "view_ar_aging":
       case "ar_aging": {
         // analytics_view_ar_aging → view_ar_aging
-        // AR aging report over the CANONICAL invoice store —
-        // public.invoices, the table every invoice surface reads and
-        // writes. (The previous version read acct_ar_invoices, which
-        // holds 0 rows for the master tenant, so this report returned
-        // an empty aging forever while real open invoices sat in
-        // public.invoices.) Semantics match the aging ledger screen's
-        // computeAging exactly, so the two surfaces tie to the cent:
-        // open = balanceDue > 0; days past due counted in whole days
-        // from dueDate, falling back to createdAt; buckets 1-30 /
-        // 31-60 / 61-90 / 90+. Open balances not yet past due are
-        // totalled separately (notYetDue) instead of dropped, so the
-        // report states all of AR.
+        // AR aging report over the SINGLE invoice record —
+        // public.acct_ar_invoices, the enterprise AR table every invoice
+        // surface reads and writes since the 2026-10-13 consolidation.
+        // Semantics match the aging ledger screen's computeAging exactly,
+        // so the two surfaces tie to the cent: open = balance > 0 with
+        // balance = total − paid − credited − deposit; days past due
+        // counted in whole days from due_date (the consolidation set
+        // due_date = the legacy dueDate, falling back to the creation
+        // date — the same basis the ledger uses); buckets 1-30 / 31-60 /
+        // 61-90 / 90+. Open balances not yet past due are totalled
+        // separately (notYetDue) instead of dropped, so the report
+        // states all of AR.
         const asOfDate = String(payload.as_of_date || payload.end_date || "");
         const asOf = asOfDate || new Date().toISOString().slice(0, 10);
         const rows = await pgQuery<{ invoice_id: string; invoice_number: string; customer_id: string | null; total: string; balance_due: string; basis: string }>(
-          `SELECT id::text AS invoice_id, number AS invoice_number, "customerId" AS customer_id,
-                  total::text AS total, "balanceDue"::text AS balance_due,
-                  COALESCE("dueDate", "createdAt")::text AS basis
-             FROM public.invoices
-            WHERE tenant_id = $1 AND "balanceDue"::numeric > 0
+          `SELECT id::text AS invoice_id, invoice_number, source_customer_id AS customer_id,
+                  total::text AS total,
+                  (total - amount_paid - amount_credited - deposit_paid)::text AS balance_due,
+                  due_date::text AS basis
+             FROM public.acct_ar_invoices
+            WHERE tenant_id = $1 AND (total - amount_paid - amount_credited - deposit_paid) > 0
             ORDER BY basis ASC`,
           [resolveTenantId(req)],
         );

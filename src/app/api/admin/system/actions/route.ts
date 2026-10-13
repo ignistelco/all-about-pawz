@@ -979,12 +979,10 @@ export async function POST(req: NextRequest) {
         // sys_run_payment_reminders → run_payment_reminders
         // REAL delivery via Resend (invoice_reminder template), reusing
         // the exact selection + sender as accts_send_reminders in the
-        // finance route: overdue invoices from public.invoices — the
-        // table the Invoices UI reads. This handler used to read the
-        // legacy acct_ar_invoices table instead; verified live
-        // 2026-10-13, that table holds 2 rows under the master tenant
-        // and NONE of them resolve to a customer email, while
-        // public.invoices holds the real overdue set. The 7-day outbox
+        // finance route: overdue invoices from public.acct_ar_invoices —
+        // the single invoice record every invoice surface reads since
+        // the 2026-10-13 consolidation (the selection lives in
+        // reminderDelivery.selectOverdueInvoices). The 7-day outbox
         // dedupe is shared with the finance batch, so running both
         // never double-sends. (Previously: note-only.)
         const tenant = resolveTenantId(req);

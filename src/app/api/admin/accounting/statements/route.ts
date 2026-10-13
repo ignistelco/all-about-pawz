@@ -51,13 +51,21 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    // Customer match (single invoice record, acct_ar_invoices): the
+    // caller's id is a source-space customer id — match it directly on
+    // source_customer_id, or through the AR customer carrying it as
+    // external_customer_id.
+    const customerMatch = `(source_customer_id = $2
+         OR customer_id IN (SELECT id FROM public.acct_customers
+                             WHERE tenant_id = $1 AND external_customer_id = $2))`;
+
     // Charges: invoices issued in the period (excluding void)
     const chargeRows = await pgQuery<{ total: string }>(
       `SELECT COALESCE(SUM(total), 0)::text AS total
-       FROM public.invoices
-       WHERE tenant_id = $1 AND "customerId" = $2
-         AND "createdAt"::date >= $3 AND "createdAt"::date <= $4
-         AND status <> 'VOID'`,
+       FROM public.acct_ar_invoices
+       WHERE tenant_id = $1 AND ${customerMatch}
+         AND invoice_date >= $3 AND invoice_date <= $4
+         AND status <> 'void'`,
       [tenant, customerId, periodStart, periodEnd],
     );
     const chargesTotal = Number(chargeRows[0]?.total || 0);
@@ -74,28 +82,31 @@ export async function POST(req: NextRequest) {
     const paymentsTotal = Number(payRows[0]?.total || 0);
 
     // Opening balance: unpaid invoice balances from before the period
+    // (balance derived: total − paid − credited − deposit)
+    const bal = `(total - amount_paid - amount_credited - deposit_paid)`;
     const openRows = await pgQuery<{ total: string }>(
-      `SELECT COALESCE(SUM("balanceDue"), 0)::text AS total
-       FROM public.invoices
-       WHERE tenant_id = $1 AND "customerId" = $2
-         AND "createdAt"::date < $3
-         AND status NOT IN ('PAID', 'VOID')`,
+      `SELECT COALESCE(SUM(${bal}), 0)::text AS total
+       FROM public.acct_ar_invoices
+       WHERE tenant_id = $1 AND ${customerMatch}
+         AND invoice_date < $3
+         AND status NOT IN ('paid', 'void')`,
       [tenant, customerId, periodStart],
     );
     const openingBalance = Number(openRows[0]?.total || 0);
 
-    // Aging buckets on currently unpaid invoices
+    // Aging buckets on currently unpaid invoices (aged by invoice_date —
+    // the consolidation preserved it as the legacy creation date)
     const agingRows = await pgQuery<{
       current: string; d1_30: string; d31_60: string; d61_90: string; over90: string;
     }>(
       `SELECT
-         COALESCE(SUM(CASE WHEN "createdAt"::date > CURRENT_DATE - interval '30 days' THEN "balanceDue" ELSE 0 END), 0)::text AS current,
-         COALESCE(SUM(CASE WHEN "createdAt"::date <= CURRENT_DATE - interval '30 days' AND "createdAt"::date > CURRENT_DATE - interval '60 days' THEN "balanceDue" ELSE 0 END), 0)::text AS d1_30,
-         COALESCE(SUM(CASE WHEN "createdAt"::date <= CURRENT_DATE - interval '60 days' AND "createdAt"::date > CURRENT_DATE - interval '90 days' THEN "balanceDue" ELSE 0 END), 0)::text AS d31_60,
-         COALESCE(SUM(CASE WHEN "createdAt"::date <= CURRENT_DATE - interval '90 days' AND "createdAt"::date > CURRENT_DATE - interval '120 days' THEN "balanceDue" ELSE 0 END), 0)::text AS d61_90,
-         COALESCE(SUM(CASE WHEN "createdAt"::date <= CURRENT_DATE - interval '120 days' THEN "balanceDue" ELSE 0 END), 0)::text AS over90
-       FROM public.invoices
-       WHERE tenant_id = $1 AND "customerId" = $2 AND status NOT IN ('PAID', 'VOID')`,
+         COALESCE(SUM(CASE WHEN invoice_date > CURRENT_DATE - interval '30 days' THEN ${bal} ELSE 0 END), 0)::text AS current,
+         COALESCE(SUM(CASE WHEN invoice_date <= CURRENT_DATE - interval '30 days' AND invoice_date > CURRENT_DATE - interval '60 days' THEN ${bal} ELSE 0 END), 0)::text AS d1_30,
+         COALESCE(SUM(CASE WHEN invoice_date <= CURRENT_DATE - interval '60 days' AND invoice_date > CURRENT_DATE - interval '90 days' THEN ${bal} ELSE 0 END), 0)::text AS d31_60,
+         COALESCE(SUM(CASE WHEN invoice_date <= CURRENT_DATE - interval '90 days' AND invoice_date > CURRENT_DATE - interval '120 days' THEN ${bal} ELSE 0 END), 0)::text AS d61_90,
+         COALESCE(SUM(CASE WHEN invoice_date <= CURRENT_DATE - interval '120 days' THEN ${bal} ELSE 0 END), 0)::text AS over90
+       FROM public.acct_ar_invoices
+       WHERE tenant_id = $1 AND ${customerMatch} AND status NOT IN ('paid', 'void')`,
       [tenant, customerId],
     );
     const ag = agingRows[0] || { current: "0", d1_30: "0", d31_60: "0", d61_90: "0", over90: "0" };
