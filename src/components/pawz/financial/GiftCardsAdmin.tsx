@@ -5,6 +5,9 @@ import {
   useIssueGiftCard,
   useAddGiftCardValue,
   useDeactivateGiftCard,
+  useVoidGiftCard,
+  useEditGiftCard,
+  useSendGiftCardReceipt,
   useReactivateGiftCard,
   useExpireGiftCard,
   useCheckGiftCardBalance,
@@ -57,6 +60,9 @@ export function GiftCardsAdmin() {
   const issueGiftCard = useIssueGiftCard();
   const addGiftCardValue = useAddGiftCardValue();
   const deactivateGiftCard = useDeactivateGiftCard();
+  const voidGiftCard = useVoidGiftCard();
+  const editGiftCard = useEditGiftCard();
+  const sendGiftCardReceipt = useSendGiftCardReceipt();
   const reactivateGiftCard = useReactivateGiftCard();
   const expireGiftCard = useExpireGiftCard();
   const checkGiftCardBalance = useCheckGiftCardBalance();
@@ -358,8 +364,25 @@ export function GiftCardsAdmin() {
                         {c.status === 'active' ? (
                           <>
                             <button className={smallBtn} disabled={!!cardBusy}
-                              onClick={() => window.confirm(`Deactivate card ${c.card_number}?`) && act('Deactivate', () => deactivateGiftCard.mutateAsync({ card_id: c.id }))}>
+                              onClick={() => {
+                                const reason = window.prompt(`Deactivate ${c.card_number} — reason (balance is preserved):`, 'Customer request');
+                                if (reason) act('Deactivate', () => deactivateGiftCard.mutateAsync({ card_id: c.id, reason }));
+                              }}>
                               {busyKey('Deactivate') ? '…' : 'Deactivate'}
+                            </button>
+                            <button className={smallBtn} disabled={!!cardBusy}
+                              onClick={() => {
+                                const name = window.prompt('Recipient name:', c.recipient_name || '');
+                                if (name === null) return;
+                                const email = window.prompt('Recipient email:', c.recipient_email || '');
+                                if (email === null) return;
+                                act('Edit', () => editGiftCard.mutateAsync({ card_id: c.id, recipient_name: name, recipient_email: email }));
+                              }}>
+                              {busyKey('Edit') ? '…' : 'Edit'}
+                            </button>
+                            <button className={smallBtn} disabled={!!cardBusy}
+                              onClick={() => act('Receipt', () => sendGiftCardReceipt.mutateAsync({ card_id: c.id }).then(() => setMsg('Receipt sent.')))}>
+                              {busyKey('Receipt') ? '…' : 'Receipt'}
                             </button>
                             <button className={smallBtn} disabled={!!cardBusy}
                               onClick={() => window.confirm(`Expire card ${c.card_number}?`) && act('Expire', () => expireGiftCard.mutateAsync({ card_id: c.id }))}>
@@ -368,7 +391,7 @@ export function GiftCardsAdmin() {
                             <button className={smallBtn} disabled={!!cardBusy}
                               onClick={() => {
                                 const reason = window.prompt('Void reason:', 'Entered in error') || 'Void';
-                                window.confirm(`Void card ${c.card_number}?`) && act('Void', () => deactivateGiftCard.mutateAsync({ card_id: c.id, reason } as any));
+                                window.confirm(`Void card ${c.card_number}? This zeroes the balance.`) && act('Void', () => voidGiftCard.mutateAsync({ card_id: c.id, reason }));
                               }}>
                               {busyKey('Void') ? '…' : 'Void'}
                             </button>

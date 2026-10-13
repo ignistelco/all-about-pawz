@@ -212,6 +212,7 @@ export type FinanceAction =
   | "fin_run_balance_sheet"
   | "fin_run_trial_balance"
   | "fin_run_general_ledger"
+  | "fin_deactivate_gift_card"
   | "fin_reactivate_gift_card"
   | "fin_expire_gift_card"
   | "fin_transfer_gift_card"

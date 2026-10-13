@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireModuleApi } from "@/lib/admin/modules"
+import { validateCoupon } from "@/lib/enterprise/promotions"
 import {
   getPosCatalog,
   getPosPaymentMethods,
@@ -96,6 +97,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ card })
     }
 
+    if (action === "validate_coupon") {
+      // SA-83 pre-check for the register UI. The authoritative validation
+      // + redemption counting happens again inside completePosSale's
+      // transaction — this call only prices the discount for display.
+      const { code, subtotal } = body
+      if (!code) return NextResponse.json({ error: "code required" }, { status: 400 })
+      const v = await validateCoupon(String(code).trim(), Number(subtotal) || 0)
+      if (!v.valid) return NextResponse.json({ ok: false, valid: false, message: v.message || "Coupon is not valid" }, { status: 422 })
+      return NextResponse.json({ ok: true, valid: true, discount: v.discount, message: v.message || "Coupon applied" })
+    }
+
     if (action === "complete_sale") {
       // The idempotency key is REQUIRED — blocks double-submission.
       const input: PosSaleInput = {
@@ -107,6 +119,7 @@ export async function POST(req: NextRequest) {
         staffId: body.staffId || null,
         lines: body.lines || [],
         discountTotal: body.discountTotal || 0,
+        couponCode: body.couponCode || null,
         taxTotal: body.taxTotal || 0,
         payments: body.payments || [],
         depositAmount: body.depositAmount || 0,

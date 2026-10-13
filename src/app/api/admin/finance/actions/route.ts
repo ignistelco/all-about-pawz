@@ -33,7 +33,7 @@ import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, issueStoreCredit, logCustomerNote } from "@/lib/quick-actions/audit";
 import { postBalancedJournalEntry } from "@/lib/accounting/journal";
 import { sendEmail } from "@/lib/email";
-import { giftCardReminderHtml } from "@/lib/email/templates/gift-cards";
+import { giftCardReminderHtml, giftCardDeliveryHtml } from "@/lib/email/templates/gift-cards";
 import { getEmailProviderSettings } from "@/lib/email/provider-settings";
 import {
   deliverInvoiceReminder,
@@ -76,6 +76,7 @@ export async function POST(req: NextRequest) {
   // palette spellings to the handler names so BOTH surfaces reach the same
   // real handlers instead of the palette hitting "Unknown action".
   const PALETTE_ALIASES: Record<string, string> = {
+    deactivate_gc: "deactivate_gift_card",
     reactivate_gc: "reactivate_gift_card",
     expire_gc: "expire_gift_card",
     transfer_gc: "transfer_gift_card",
@@ -289,10 +290,14 @@ export async function POST(req: NextRequest) {
         const amount = Number(payload.amount || 0);
         const updated = await pgExec(
           `UPDATE public.commerce_gift_cards
-              SET balance = balance - $1, last_used_at = now()
-            WHERE card_number = $2 AND tenant_id = $3 AND status = 'active' AND balance >= $1`,
+              SET balance = balance - $1, last_used_at = now(),
+                  status = CASE WHEN balance - $1 = 0 THEN 'redeemed' ELSE 'partially_redeemed' END
+            WHERE card_number = $2 AND tenant_id = $3 AND status IN ('active','partially_redeemed') AND balance >= $1`,
           [amount, cardNumber, resolveTenantId(req)],
         );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "No active gift card with sufficient balance for that card number" }, { status: 422 });
+        }
         // GL posting: debit gift card liability, credit revenue (best-effort)
         try {
           if (amount > 0 && updated > 0) {
@@ -861,8 +866,27 @@ export async function POST(req: NextRequest) {
               WHERE id = $2::uuid AND tenant_id = $3 AND status IN ('active','partially_redeemed')`,
             [topUpAmount, topUpCardId, resolveTenantId(req)],
           );
+          if (!topped) {
+            return NextResponse.json({ ok: false, error: "Card not found or not active — no value was added" }, { status: 422 });
+          }
+          // GL posting (SA-73 ledger entry): debit cash, credit gift card liability (best-effort)
+          try {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: "giftcard_add_value",
+              sourceId: topUpCardId,
+              memo: `Gift card ${topUpCardId} topped up: $${topUpAmount}`,
+              lines: [
+                { accountCode: "1000", debit: topUpAmount, credit: 0 },
+                { accountCode: "2310", debit: 0, credit: topUpAmount },
+              ],
+            });
+          } catch (e) { console.error("[GL] add_value failed:", e); }
           await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: topUpCardId, afterData: { amountAdded: topUpAmount, updated: topped }, actorUserId: actorId, ipAddress: ip });
-          return NextResponse.json({ ok: true, cardId: topUpCardId, amountAdded: topUpAmount, updated: topped, message: topped ? `Added $${topUpAmount.toFixed(2)} to gift card` : "Card not found or not active" });
+          return NextResponse.json({ ok: true, cardId: topUpCardId, amountAdded: topUpAmount, updated: topped, message: `Added $${topUpAmount.toFixed(2)} to gift card` });
         }
         const customerId = payload.customer_id ? String(payload.customer_id) : null;
         const amount = Number(payload.amount || 0);
@@ -876,11 +900,27 @@ export async function POST(req: NextRequest) {
       }
 
       case "apply_to_invoice": {
-        // accts_apply_to_invoice → apply_to_invoice — apply a deposit or store credit to an invoice
+        // accts_apply_to_invoice → apply_to_invoice — apply a deposit, store
+        // credit, or gift card to an invoice
         const invoiceId = String(payload.invoice_id || "");
         const depositId = payload.deposit_id ? String(payload.deposit_id) : null;
         const creditId = payload.credit_id ? String(payload.credit_id) : null;
+        const giftCardId = payload.gift_card_id ? String(payload.gift_card_id) : null;
         const amount = Number(payload.amount || 0);
+        if (giftCardId) {
+          // Gift-card leg (SA-74 at the invoice): decrement the card first —
+          // if the card can't cover it, nothing else moves.
+          const gcUpdated = await pgExec(
+            `UPDATE public.commerce_gift_cards
+                SET balance = balance - $1, last_used_at = now(),
+                    status = CASE WHEN balance - $1 = 0 THEN 'redeemed' ELSE 'partially_redeemed' END
+              WHERE id = $2::uuid AND tenant_id = $3 AND status IN ('active','partially_redeemed') AND balance >= $1`,
+            [amount, giftCardId, resolveTenantId(req)],
+          );
+          if (!gcUpdated) {
+            return NextResponse.json({ ok: false, error: "Gift card not found, not active, or balance insufficient — nothing was applied" }, { status: 422 });
+          }
+        }
         if (depositId) {
           await pgExec(
             `UPDATE public.commerce_deposits SET status = 'applied', applied_invoice_id = $1::uuid, updated_at = now()
@@ -895,11 +935,16 @@ export async function POST(req: NextRequest) {
             [amount, creditId, resolveTenantId(req)],
           );
         }
-        // Update the camelCase invoices table (depositPaid / balanceDue)
+        // Update the camelCase invoices table (depositPaid / balanceDue).
+        // NOTE: both columns are TEXT in the live schema — the previous
+        // COALESCE("depositPaid", 0) failed Postgres type resolution
+        // ("COALESCE types text and integer cannot be matched"), so every
+        // leg of this action 500'd AFTER decrementing the deposit / credit
+        // / gift card. Cast to numeric explicitly.
         const invoiceUpdated = await pgExec(
           `UPDATE public.invoices
-              SET "depositPaid" = COALESCE("depositPaid", 0) + $1,
-                  "balanceDue" = GREATEST(CAST(total AS NUMERIC) - (COALESCE("depositPaid", 0) + $1), 0),
+              SET "depositPaid" = (COALESCE("depositPaid"::numeric, 0) + $1)::text,
+                  "balanceDue" = GREATEST(CAST(total AS NUMERIC) - (COALESCE("depositPaid"::numeric, 0) + $1), 0),
                   "updatedAt" = now()
             WHERE id = $2 AND tenant_id = $3`,
           [amount, invoiceId, resolveTenantId(req)],
@@ -907,8 +952,26 @@ export async function POST(req: NextRequest) {
         if (!invoiceUpdated) {
           return NextResponse.json({ ok: false, error: `Invoice ${invoiceId} could not be updated — the application did not land on the invoice` }, { status: 500 });
         }
-        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: { depositId, creditId, amount }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, invoiceId, depositId, creditId, amountApplied: amount });
+        if (giftCardId && amount > 0) {
+          // GL posting: debit gift card liability, credit AR (best-effort)
+          try {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: "giftcard_redeem",
+              sourceId: giftCardId,
+              memo: `Gift card ${giftCardId} applied to invoice ${invoiceId}: $${amount}`,
+              lines: [
+                { accountCode: "2310", debit: amount, credit: 0 },
+                { accountCode: "1200", debit: 0, credit: amount },
+              ],
+            });
+          } catch (e) { console.error("[GL] apply_to_invoice gift card failed:", e); }
+        }
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: { depositId, creditId, giftCardId, amount }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, invoiceId, depositId, creditId, giftCardId, amountApplied: amount });
       }
 
       case "convert_gc": {
@@ -930,6 +993,10 @@ export async function POST(req: NextRequest) {
         if (!creditNumber) {
           return NextResponse.json({ ok: false, error: "Conversion failed — the store credit could not be issued, so the gift card was left unchanged" }, { status: 500 });
         }
+        // GL: no journal entry by design — gift cards and store credits are
+        // both carried in 2310 Gift Card Liability (see issue_store_credit),
+        // so a conversion is a within-2310 reclass with zero net GL effect.
+        // The ledger evidence is the converted_store_credit_id link + audit.
         if (creditNumber) {
           await pgExec(
             `UPDATE public.commerce_gift_cards
@@ -953,6 +1020,26 @@ export async function POST(req: NextRequest) {
         if (!creditNumber) {
           return NextResponse.json({ ok: false, error: "Store credit could not be issued — the credit was not saved" }, { status: 500 });
         }
+        // GL posting: debit cash, credit gift card liability (2310 carries
+        // store credits too) — mirrors the accounting route's
+        // giftcard_issue_store_credit so both surfaces book it the same way.
+        try {
+          if (amount > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: "store_credit_issued",
+              sourceId: creditNumber,
+              memo: `Store credit ${creditNumber} issued: $${amount}`,
+              lines: [
+                { accountCode: "1000", debit: amount, credit: 0 },
+                { accountCode: "2310", debit: 0, credit: amount },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] issue_store_credit failed:", e); }
         await auditAction({ action, domain: "acct", tableName: "commerce_store_credits", recordId: creditNumber, afterData: { amount, customerId, expiresAt }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, creditNumber, amount });
       }
@@ -967,24 +1054,47 @@ export async function POST(req: NextRequest) {
         if (cardNumber) {
           updated = await pgExec(
             `UPDATE public.commerce_gift_cards
-                SET balance = balance - $1, last_used_at = now()
-              WHERE card_number = $2 AND tenant_id = $3 AND status = 'active' AND balance >= $1`,
+                SET balance = balance - $1, last_used_at = now(),
+                    status = CASE WHEN balance - $1 = 0 THEN 'redeemed' ELSE 'partially_redeemed' END
+              WHERE card_number = $2 AND tenant_id = $3 AND status IN ('active','partially_redeemed') AND balance >= $1`,
             [amount, cardNumber, resolveTenantId(req)],
           );
           type = "gift_card";
         } else if (creditNumber) {
           updated = await pgExec(
             `UPDATE public.commerce_store_credits
-                SET balance = balance - $1
-              WHERE credit_number = $2 AND tenant_id = $3 AND status = 'active' AND balance >= $1`,
+                SET balance = balance - $1,
+                    status = CASE WHEN balance - $1 = 0 THEN 'used' ELSE 'partially_used' END
+              WHERE credit_number = $2 AND tenant_id = $3 AND status IN ('active','partially_used') AND balance >= $1`,
             [amount, creditNumber, resolveTenantId(req)],
           );
           type = "store_credit";
         } else {
           return NextResponse.json({ ok: false, error: "Either card_number or credit_number is required" }, { status: 400 });
         }
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "Insufficient balance or no matching active account — nothing was redeemed" }, { status: 422 });
+        }
+        // GL posting: debit 2310 liability, credit revenue (best-effort)
+        try {
+          if (amount > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: type === "gift_card" ? "giftcard_redeem" : "store_credit_redeemed",
+              sourceId: cardNumber || creditNumber,
+              memo: `${type === "gift_card" ? "Gift card" : "Store credit"} ${cardNumber || creditNumber} redeemed: $${amount}`,
+              lines: [
+                { accountCode: "2310", debit: amount, credit: 0 },
+                { accountCode: "4000", debit: 0, credit: amount },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] redeem failed:", e); }
         await auditAction({ action, domain: "acct", tableName: type === "gift_card" ? "commerce_gift_cards" : "commerce_store_credits", recordId: cardNumber || creditNumber, afterData: { amount, type, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, type, amount, updated, message: updated ? "Redeemed" : "Insufficient balance or no matching active account" });
+        return NextResponse.json({ ok: true, type, amount, updated, message: "Redeemed" });
       }
 
       case "register_credits": {
@@ -1002,6 +1112,26 @@ export async function POST(req: NextRequest) {
         if (results.length > 0 && issued === 0) {
           return NextResponse.json({ ok: false, error: "None of the credit memos could be issued — nothing was saved" }, { status: 500 });
         }
+        // GL posting: one aggregate entry for the batch — debit cash, credit
+        // 2310 (best-effort), mirroring issue_store_credit per-credit booking.
+        try {
+          const totalIssued = results.filter(r => r.creditNumber).reduce((s, r) => s + r.amount, 0);
+          if (totalIssued > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: "store_credit_issued",
+              sourceId: null,
+              memo: `Register credits batch: ${issued} store credit(s), $${totalIssued}`,
+              lines: [
+                { accountCode: "1000", debit: totalIssued, credit: 0 },
+                { accountCode: "2310", debit: 0, credit: totalIssued },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] register_credits failed:", e); }
         await auditAction({ action, domain: "acct", tableName: "commerce_store_credits", recordId: null, afterData: { count: issued, results }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, count: issued, credits: results });
       }
@@ -1458,6 +1588,33 @@ export async function POST(req: NextRequest) {
       // | replaced | converted. We never invent a new status string.
       // ───────────────────────────────────────────────────────────────────
 
+      case "deactivate_gift_card": {
+        // accts_deactivate_gc → deactivate_gift_card (SA-76)
+        // Deactivate an active card WITHOUT destroying its balance — the
+        // reversible counterpart to void (void zeroes the balance).
+        // The status CHECK enum has no 'deactivated', so deactivation lands
+        // on 'cancelled' with the balance preserved; reactivate_gift_card
+        // already accepts 'cancelled' cards back to 'active'. The reason is
+        // carried in the audit row. GL: none — the 2310 liability is
+        // unchanged while the balance survives.
+        const cardId = String(payload.gift_card_id || payload.card_id || "");
+        const reason = payload.reason ? String(payload.reason) : null;
+        if (!reason) {
+          return NextResponse.json({ ok: false, error: "A reason is required to deactivate a gift card" }, { status: 400 });
+        }
+        const updated = await pgExec(
+          `UPDATE public.commerce_gift_cards
+              SET status = 'cancelled'
+            WHERE id = $1::uuid AND tenant_id = $2 AND status IN ('active','partially_redeemed')`,
+          [cardId, resolveTenantId(req)],
+        );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "No active gift card found with that ID — nothing was deactivated" }, { status: 422 });
+        }
+        await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { newStatus: "cancelled", deactivated: true, reason, updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, cardId, newStatus: "cancelled", deactivated: true, reason, updated, message: "Gift card deactivated (balance preserved; reactivate to restore)" });
+      }
+
       case "reactivate_gift_card": {
         // accts_reactivate_gift_card → reactivate_gift_card
         // Reactivate a gift card that was previously expired or cancelled.
@@ -1601,6 +1758,11 @@ export async function POST(req: NextRequest) {
         // accts_void_gift_card → void_gift_card
         // Void a gift card — sets status to 'cancelled' and zeroes the
         // balance. Used for fraudulent cards, refunds, or admin errors.
+        // GL: none posted by design — voiding accompanies an external
+        // settlement (fraud reversal / refund through the payments flow,
+        // which posts its own entry); the chart has no gift-card breakage
+        // account, and inventing a write-off credit would misstate revenue.
+        // The void + reason are audit-logged below.
         const cardId = String(payload.gift_card_id || payload.card_id || "");
         const reason = payload.reason ? String(payload.reason) : null;
         const updated = await pgExec(
@@ -1615,50 +1777,72 @@ export async function POST(req: NextRequest) {
 
       case "send_gift_card_receipt":
       case "reissue_gift_card": {
-        // accts_send_gift_card_receipt / accts_reissue_gift_card → send_gift_card_receipt
-        // Send (or re-send) the gift card details to the recipient via
-        // crm_messages (queued; the Resend cron picks up status='queued'
-        // rows). The body includes the card number, balance, and expiry.
+        // accts_send_gift_card_receipt / accts_reissue_gift_card (SA-47)
+        // Send (or re-send) the gift card to the recipient as a REAL email
+        // via Resend (giftCardDeliveryHtml — the same delivery template the
+        // shop sends at purchase). The previous implementation inserted a
+        // crm_messages row with status='queued' and claimed a cron would
+        // deliver it; no such sender exists, so receipts never arrived.
+        const tenant = resolveTenantId(req);
+        const provider = await getEmailProviderSettings(tenant);
+        if (!provider.resendApiKey) {
+          return NextResponse.json({ ok: false, error: "Email not configured", detail: "Set a Resend API key at Admin → Settings → Email" }, { status: 503 });
+        }
         const cardId = String(payload.gift_card_id || payload.card_id || "");
         const cardRows = await pgQuery<{
           card_number: string; balance: string; currency: string; customer_id: string | null;
+          holder_customer_id: string | null; sender_name: string | null;
           recipient_name: string | null; recipient_email: string | null;
           expires_at: string | null;
         }>(
-          `SELECT card_number, balance, currency, customer_id, recipient_name,
+          `SELECT card_number, balance, currency, customer_id, holder_customer_id, sender_name, recipient_name,
                   recipient_email, expires_at
              FROM public.commerce_gift_cards
             WHERE id = $1::uuid AND tenant_id = $2`,
-          [cardId, resolveTenantId(req)],
+          [cardId, tenant],
         );
         if (cardRows.length === 0) {
           return NextResponse.json({ ok: false, error: "Gift card not found" }, { status: 404 });
         }
         const card = cardRows[0];
-        const toAddress = payload.to_email ? String(payload.to_email) : card.recipient_email;
-        const subject = shortAction === "reissue_gift_card" ? "Your gift card details (re-sent)" : "Your gift card receipt from AllAboutPawz";
-        const body = `Hi ${card.recipient_name || "there"},
-
-Your gift card details:
-  Card number: ${card.card_number}
-  Balance: $${Number(card.balance).toFixed(2)} ${card.currency}
-  ${card.expires_at ? `Expires: ${new Date(card.expires_at).toLocaleDateString()}` : "No expiration"}
-
-Present this card number at checkout to redeem. Book your next grooming at aapawz.com/book.
-
-— AllAboutPawz`;
-        const msgRows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.crm_messages
-             (id, tenant_id, customer_id, channel, direction, status, to_address,
-              subject, body, provider, sent_at, metadata, created_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, 'email', 'outbound', 'queued', $3,
-                   $4, $5, 'resend', now(), $6::jsonb, now())
-           RETURNING id`,
-          [resolveTenantId(req), card.customer_id, toAddress, subject, body, JSON.stringify({ source: "gift_card_receipt", action, cardId })],
-        );
-        const messageId = msgRows[0]?.id ?? null;
-        if (!messageId) {
-          return NextResponse.json({ ok: false, error: "The gift card receipt could not be queued — the message was not saved" }, { status: 500 });
+        // Recipient: explicit override → card recipient_email → holder /
+        // purchaser customer's email on file.
+        let toAddress = payload.to_email ? String(payload.to_email) : card.recipient_email;
+        let customerIdForNotif: string | undefined;
+        if (!toAddress) {
+          for (const cid of [card.holder_customer_id, card.customer_id]) {
+            if (!cid) continue;
+            const cRows = await pgQuery<{ email: string | null }>(
+              `SELECT email FROM public.crm_customers WHERE id = $1::uuid`,
+              [cid],
+            );
+            if (cRows[0]?.email) { toAddress = cRows[0].email; customerIdForNotif = cid; break; }
+          }
+        } else {
+          customerIdForNotif = card.customer_id || card.holder_customer_id || undefined;
+        }
+        if (!toAddress) {
+          return NextResponse.json({ ok: false, error: "Cardholder has no email address — the receipt was not sent" }, { status: 422 });
+        }
+        const balance = `$${Number(card.balance || 0).toFixed(2)}`;
+        const subject = shortAction === "reissue_gift_card"
+          ? `Your All About Pawz gift card (re-sent) — balance ${balance}`
+          : `Your All About Pawz gift card — balance ${balance}`;
+        const result = await sendEmail({
+          to: toAddress,
+          template: "gift_card_receipt",
+          subject,
+          html: giftCardDeliveryHtml({
+            recipientName: card.recipient_name || undefined,
+            senderName: card.sender_name || "All About Pawz",
+            amount: balance,
+            cardNumber: card.card_number,
+          }),
+          customerId: customerIdForNotif,
+          tenantId: tenant,
+        });
+        if (!result.ok) {
+          return NextResponse.json({ ok: false, error: result.error || "The gift card receipt email failed to send" }, { status: 502 });
         }
         // Mark delivered_at if this is the first send (not a reissue)
         if (shortAction === "send_gift_card_receipt") {
@@ -1668,8 +1852,8 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
             [cardId],
           );
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_messages", recordId: messageId, afterData: { cardId, toAddress, subject: subject.slice(0, 60) }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, cardId, messageId, toAddress, message: "Receipt email queued for delivery" });
+        await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { cardId, toAddress, reissue: shortAction === "reissue_gift_card" }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, cardId, toAddress, message: "Receipt email sent" });
       }
 
       // ───────────────────────────────────────────────────────────────────

@@ -90,6 +90,12 @@ export default function PosPage() {
   const [isOnline, setIsOnline] = useState(true);
   const [nowTick, setNowTick] = useState(Date.now());
   const [refundBusy, setRefundBusy] = useState(false);
+  // SA-83: coupon state — priced via the validate_coupon API action for
+  // display; the server re-validates + counts the redemption in the sale.
+  const [couponCode, setCouponCode] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number } | null>(null);
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponMsg, setCouponMsg] = useState('');
 
   // Recent items (localStorage) — items added to cart, most recent first.
   useEffect(() => {
@@ -296,8 +302,13 @@ export default function PosPage() {
   const holdCart = () => { if (cart.length > 0) { setHeldCarts([...heldCarts, cart]); setCart([]); } };
   const resumeCart = (idx: number) => { setCart(heldCarts[idx]); setHeldCarts(heldCarts.filter((_, i) => i !== idx)); };
 
-  const subtotal = cart.reduce((s, l) => s + (l.unitPrice * l.quantity) - l.discountAmount, 0);
-  const discountTotal = cart.reduce((s, l) => s + l.discountAmount, 0);
+  // Subtotal is GROSS; discounts (line + coupon) come off once. The old
+  // math netted line discounts out of subtotal AND subtracted them again
+  // in discountTotal — every line discount was taken twice.
+  const subtotal = cart.reduce((s, l) => s + (l.unitPrice * l.quantity), 0);
+  const lineDiscountTotal = cart.reduce((s, l) => s + l.discountAmount, 0);
+  const couponDiscount = appliedCoupon ? appliedCoupon.discount : 0;
+  const discountTotal = lineDiscountTotal + couponDiscount;
   const taxRate = 0.0925;
   // Booking lines are tax-exempt here — the booking total is the final
   // price (its tax is already inside it), so the register must not tax it
@@ -329,6 +340,31 @@ export default function PosPage() {
     } catch { setError('Failed'); } finally { setBusy(false); }
   };
 
+  // SA-83: price a coupon against the gross subtotal for display. The
+  // server re-validates and counts the redemption inside the sale
+  // transaction, so a coupon that goes stale mid-sale fails honestly
+  // there instead of discounting silently.
+  const applyCoupon = async () => {
+    const code = couponCode.trim();
+    if (!code || couponBusy) return;
+    setCouponBusy(true); setCouponMsg('');
+    try {
+      const res = await fetch('/api/admin/pos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'validate_coupon', code, subtotal }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.valid) {
+        setAppliedCoupon(null);
+        setCouponMsg(data.message || data.error || 'Coupon is not valid');
+        return;
+      }
+      setAppliedCoupon({ code: code.toUpperCase(), discount: Number(data.discount) || 0 });
+      setCouponMsg(`Coupon applied: −$${(Number(data.discount) || 0).toFixed(2)}`);
+    } catch { setCouponMsg('Coupon check failed'); } finally { setCouponBusy(false); }
+  };
+  const removeCoupon = () => { setAppliedCoupon(null); setCouponCode(''); setCouponMsg(''); };
+
   const completeSale = async (payments: any[]) => {
     if (!activeSession || busy) return;
     setBusy(true); setError(null);
@@ -347,7 +383,7 @@ export default function PosPage() {
             quantity: l.quantity, unitPrice: l.unitPrice, discountAmount: l.discountAmount,
             itemType: l.itemType,
           })),
-          discountTotal, taxTotal, payments,
+          discountTotal: lineDiscountTotal, couponCode: appliedCoupon?.code || null, taxTotal, payments,
           customerId: attachedCustomer?.id || null,
           appointmentId: bookingAttached && attachedBooking ? attachedBooking.id : null,
           depositAmount: depositApplied,
@@ -358,6 +394,7 @@ export default function PosPage() {
       if (!res.ok) { setError(data.error || 'Sale failed'); setBusy(false); return; }
       setLastSale(data.sale);
       setCart([]); setOrderNotes(''); setOrderTip('0.00');
+      setAppliedCoupon(null); setCouponCode(''); setCouponMsg('');
       setAttachedCustomer(null); setAttachedBooking(null); setOpenBookings([]);
       setCustomerQuery(''); setCustomerEmail('');
       if (activeSession?.id) localStorage.removeItem(CART_STORAGE_KEY(activeSession.id));
@@ -371,6 +408,7 @@ export default function PosPage() {
   const handleCardSaleCompleted = (sale: any) => {
     setLastSale(sale);
     setCart([]); setOrderNotes(''); setOrderTip('0.00');
+    setAppliedCoupon(null); setCouponCode(''); setCouponMsg('');
     setAttachedCustomer(null); setAttachedBooking(null); setOpenBookings([]);
     setCustomerQuery(''); setCustomerEmail('');
     if (activeSession?.id) localStorage.removeItem(CART_STORAGE_KEY(activeSession.id));
@@ -762,7 +800,20 @@ export default function PosPage() {
           <div className="border-t border-border p-3 space-y-2.5">
             <div className="space-y-0.5 text-[12px]">
               <div className="flex justify-between text-muted-foreground"><span>Subtotal</span><span>${subtotal.toFixed(2)}</span></div>
-              {discountTotal > 0 && <div className="flex justify-between text-muted-foreground"><span>Discounts</span><span>−${discountTotal.toFixed(2)}</span></div>}
+              {lineDiscountTotal > 0 && <div className="flex justify-between text-muted-foreground"><span>Discounts</span><span>−${lineDiscountTotal.toFixed(2)}</span></div>}
+              {couponDiscount > 0 && <div className="flex justify-between text-muted-foreground"><span>Coupon {appliedCoupon?.code}</span><span>−${couponDiscount.toFixed(2)}</span></div>}
+              {/* SA-83: coupon entry */}
+              <div className="flex gap-1.5 items-center">
+                <input type="text" value={couponCode} onChange={(e) => setCouponCode(e.target.value)}
+                  placeholder="Coupon code" disabled={!!appliedCoupon}
+                  className="flex-1 border border-border rounded px-2 py-1 text-[11px] uppercase focus:outline-none focus:border-ink disabled:opacity-50" />
+                {appliedCoupon ? (
+                  <button onClick={removeCoupon} className="px-2 py-1 border border-border rounded text-[11px] font-medium hover:bg-muted cursor-pointer">Remove</button>
+                ) : (
+                  <button onClick={applyCoupon} disabled={couponBusy || !couponCode.trim()} className="px-2 py-1 border border-border rounded text-[11px] font-medium hover:bg-muted cursor-pointer disabled:opacity-50">{couponBusy ? 'Checking…' : 'Apply'}</button>
+                )}
+              </div>
+              {couponMsg && <p className={`text-[11px] ${appliedCoupon ? 'text-success' : 'text-destructive'}`}>{couponMsg}</p>}
               <div className="flex justify-between text-muted-foreground"><span>Tax (9.25%)</span><span>${taxTotal.toFixed(2)}</span></div>
               {/* Audit 3.8: tip in order summary (flows into payment drawer) */}
               <div className="flex justify-between items-center text-muted-foreground">
@@ -837,7 +888,7 @@ export default function PosPage() {
               quantity: l.quantity, unitPrice: l.unitPrice, discountAmount: l.discountAmount,
               itemType: l.itemType,
             })),
-            discountTotal, taxTotal,
+            discountTotal: lineDiscountTotal, couponCode: appliedCoupon?.code || null, taxTotal,
             depositAmount: depositApplied,
             notes: orderNotes,
           } : null}
@@ -978,7 +1029,7 @@ function PaymentDrawer({
   saleContext: {
     registerSessionId: string; customerId: string | null; customerName: string | null;
     petId: string | null; appointmentId: string | null; lines: any[];
-    discountTotal: number; taxTotal: number; depositAmount: number; notes: string;
+    discountTotal: number; couponCode?: string | null; taxTotal: number; depositAmount: number; notes: string;
   } | null;
   onCardSaleCompleted: (sale: any) => void;
 }) {
@@ -1063,6 +1114,7 @@ function PaymentDrawer({
       appointmentId: saleContext?.appointmentId || null,
       lines: saleContext?.lines || [],
       discountTotal: saleContext?.discountTotal || 0,
+      couponCode: saleContext?.couponCode || null,
       taxTotal: saleContext?.taxTotal || 0,
       depositAmount: saleContext?.depositAmount || 0,
       notes: saleContext?.notes || '',
@@ -1197,7 +1249,12 @@ function PaymentDrawer({
       body: JSON.stringify({ action: 'query_gift_card', cardNumber: giftCardNumber }),
     });
     const data = await res.json();
-    if (res.ok) setGiftCardBalance(data.card.balance);
+    if (res.ok) {
+      if (data.card.status !== 'active' && data.card.status !== 'partially_redeemed') {
+        setGiftCardBalance(null);
+        alert(`Gift card is ${data.card.status} and cannot be redeemed`);
+      } else setGiftCardBalance(data.card.balance);
+    }
     else { setGiftCardBalance(null); alert(data.error || 'Gift card not found'); }
   };
 

@@ -531,9 +531,42 @@ export async function POST(req: NextRequest) {
         const r = await adminGet(T.giftCards, code, { tenantId: resolveTenantId(req),  pk: "card_number", noTenant: false });
         return r;
       }
-      case "giftcard_issue":
       case "giftcard_issue_store_credit": {
-        const isCredit = action === "giftcard_issue_store_credit";
+        // SA-71: store credit is its own instrument — a row in
+        // commerce_store_credits attached to a customer (customer_id is
+        // NOT NULL there). This case previously created a gift-card row
+        // instead, so "store credit" issued here never appeared as credit.
+        const scDollars = c2d(p.amount_cents != null ? p.amount_cents : (p.amount ?? 0) * 100);
+        if (!p.customer_id) return NextResponse.json({ error: "customer_id required — store credit attaches to a customer" }, { status: 400 });
+        if (!(scDollars > 0)) return NextResponse.json({ error: "amount required" }, { status: 400 });
+        const creditNumber = `SC-${Date.now().toString(36).toUpperCase()}`;
+        const scRes = await adminCreate("commerce_store_credits", {
+          credit_number: creditNumber,
+          customer_id: p.customer_id,
+          original_amount: scDollars,
+          balance: scDollars,
+          currency: "USD",
+          status: "active",
+          expires_at: p.expires_at || null,
+        }, { tenantId: resolveTenantId(req) });
+        const scj = await scRes.json().catch(() => ({}));
+        if (scj?.error) return NextResponse.json({ error: scj.error }, { status: 502 });
+        // GL: debit cash (1000), credit gift card LIABILITY (2310 carries
+        // store credits too) — not revenue
+        const scJe = await postGl(resolveTenantId(req), {
+          source: "store_credit_issued",
+          sourceId: String(scj?.data?.id || ""),
+          reference: creditNumber,
+          memo: `Store credit issued — $${scDollars.toFixed(2)}`,
+          lines: [
+            { accountCode: "1000", debit: scDollars, credit: 0, memo: "Cash received" },
+            { accountCode: "2310", debit: 0, credit: scDollars, memo: "Gift card liability" },
+          ],
+        });
+        return NextResponse.json({ data: scj?.data ?? null, journalEntryId: scJe }, { status: scRes.status });
+      }
+      case "giftcard_issue": {
+        const isCredit = false;
         const gcDollars = c2d(p.amount_cents != null ? p.amount_cents : (p.amount ?? 0) * 100);
         const gcRes = await adminCreate(T.giftCards, {
           card_number: p.code || `GC-${Date.now().toString(36).toUpperCase()}`,
@@ -570,6 +603,9 @@ export async function POST(req: NextRequest) {
         const cur = await adminGet(T.giftCards, id, { tenantId: resolveTenantId(req) });
         const cj = await cur.json().catch(() => null);
         if (!cj?.data) return NextResponse.json({ error: "Gift card not found" }, { status: 404 });
+        if (!["active", "partially_redeemed"].includes(String(cj.data.status || ""))) {
+          return NextResponse.json({ error: `Cannot add value to a ${cj.data.status} gift card` }, { status: 422 });
+        }
         const updRes = await adminUpdate(T.giftCards, id, { balance: Number(cj.data.balance || 0) + addDollars }, { tenantId: resolveTenantId(req) });
         // GL: debit cash (1000), credit gift card liability (2310)
         await postGl(resolveTenantId(req), {
@@ -590,9 +626,13 @@ export async function POST(req: NextRequest) {
         const cur = await adminGet(T.giftCards, id, { tenantId: resolveTenantId(req) });
         const cj = await cur.json().catch(() => null);
         if (!cj?.data) return NextResponse.json({ error: "Gift card not found" }, { status: 404 });
+        if (!["active", "partially_redeemed"].includes(String(cj.data.status || ""))) {
+          return NextResponse.json({ error: `Cannot redeem a ${cj.data.status} gift card` }, { status: 422 });
+        }
         const bal = Number(cj.data.balance || 0);
         if (bal < useDollars) return NextResponse.json({ error: "Insufficient balance" }, { status: 422 });
-        const redeemRes = await adminUpdate(T.giftCards, id, { balance: Math.round((bal - useDollars) * 100) / 100, last_used_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
+        const remaining = Math.round((bal - useDollars) * 100) / 100;
+        const redeemRes = await adminUpdate(T.giftCards, id, { balance: remaining, status: remaining === 0 ? "redeemed" : "partially_redeemed", last_used_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
         // GL: debit gift card liability (2310), credit product revenue (4000) — earned now
         const redeemJe = await postGl(resolveTenantId(req), {
           source: "gift_card_redeemed",
@@ -611,7 +651,11 @@ export async function POST(req: NextRequest) {
       case "giftcard_expire": {
         const id = String(p.giftcard_id || "");
         if (!id) return NextResponse.json({ error: "giftcard_id required" }, { status: 400 });
-        const status = action === "giftcard_deactivate" ? "deactivated" : action === "giftcard_reactivate" ? "active" : "expired";
+        // NOTE: the commerce_gift_cards status CHECK has no 'deactivated'
+        // value — deactivation lands on 'cancelled' (the finance route's
+        // deactivate_gift_card does the same and preserves the balance;
+        // adminUpdate here only sets status, so the balance survives too).
+        const status = action === "giftcard_deactivate" ? "cancelled" : action === "giftcard_reactivate" ? "active" : "expired";
         return adminUpdate(T.giftCards, id, { status }, { tenantId: resolveTenantId(req) });
       }
 

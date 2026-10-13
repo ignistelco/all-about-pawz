@@ -324,7 +324,8 @@ export type PosSaleInput = {
     costAmount?: number
     itemType: "product" | "service" | "subscription"
   }[]
-  discountTotal?: number
+  discountTotal?: number  // TOTAL discount incl. line discounts (callers send the line-discount sum today)
+  couponCode?: string | null  // SA-83: validated + redeemed server-side inside the sale transaction
   taxTotal?: number
   payments: {
     paymentMethodId: string
@@ -362,18 +363,90 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
     await client.query("BEGIN")
     try {
       // ---- 2. CALCULATE TOTALS ----
+      // subtotal is GROSS (before discounts). The previous math accumulated
+      // subtotal net of line discounts AND subtracted discountTotal again —
+      // every line discount was taken twice, undercharging the customer and
+      // understating revenue (the journal still balanced, so it hid).
       let subtotal = 0
       let totalCost = 0
       let lineDiscountTotal = 0
       for (const line of input.lines) {
         const gross = line.unitPrice * line.quantity
         const disc = line.discountAmount || 0
-        subtotal += gross - disc
+        subtotal += gross
         lineDiscountTotal += disc
         totalCost += (line.costAmount || 0) * line.quantity
       }
-      const discountTotal = input.discountTotal || lineDiscountTotal
+      // input.discountTotal is the caller's TOTAL discount (incl. line
+      // discounts); anything above the line sum is an order-level discount.
+      const orderDiscount = input.discountTotal && input.discountTotal > lineDiscountTotal
+        ? input.discountTotal - lineDiscountTotal
+        : 0
+      let discountTotal = lineDiscountTotal + orderDiscount
       const taxTotal = input.taxTotal || 0
+
+      // ---- 2b. COUPON REDEMPTION (SA-83) ----
+      // Validated against the live coupon + promotion INSIDE the sale
+      // transaction (same rules as promotions.validateCoupon: status,
+      // validity window, usage limits, promotion window/minimum/maximum).
+      // A valid coupon's discount joins discountTotal, its redemption is
+      // counted (usage_count on coupon + promotion), and the ledger row
+      // lands in commerce_sale_discounts below. An invalid coupon aborts
+      // the sale — never a silent no-discount completion.
+      let couponDiscount = 0
+      let couponId: string | null = null
+      let couponPromotionId: string | null = null
+      if (input.couponCode && String(input.couponCode).trim()) {
+        const code = String(input.couponCode).trim()
+        const { rows: cRows } = await client.query(`
+          SELECT c.id, c.promotion_id, c.usage_limit, c.usage_count, c.status, c.valid_from, c.valid_to,
+                 p.promotion_type, p.value, p.minimum_subtotal, p.maximum_discount,
+                 p.active AS p_active, p.start_at, p.end_at,
+                 p.usage_limit AS p_usage_limit, p.usage_count AS p_usage_count
+            FROM public.commerce_coupons c
+            LEFT JOIN public.commerce_promotions p ON p.id = c.promotion_id
+           WHERE c.tenant_id = $1 AND UPPER(c.code) = UPPER($2)
+           LIMIT 1
+        `, [tenant, code])
+        if (cRows.length === 0) throw new Error(`Coupon ${code} not found — sale not completed`)
+        const c = cRows[0]
+        const now = Date.now()
+        const fail = (why: string) => { throw new Error(`Coupon ${code}: ${why} — sale not completed`) }
+        if (c.status !== "active") fail("coupon is no longer active")
+        if (c.valid_from && new Date(c.valid_from).getTime() > now) fail("coupon is not yet valid")
+        if (c.valid_to && new Date(c.valid_to).getTime() < now) fail("coupon has expired")
+        if (c.usage_limit != null && Number(c.usage_count || 0) >= Number(c.usage_limit)) fail("coupon usage limit reached")
+        if (!c.promotion_id) fail("coupon has no promotion attached, so no discount can be computed")
+        if (!c.p_active) fail("promotion is no longer active")
+        if (c.start_at && new Date(c.start_at).getTime() > now) fail("promotion has not started yet")
+        if (c.end_at && new Date(c.end_at).getTime() < now) fail("promotion has ended")
+        if (c.p_usage_limit != null && Number(c.p_usage_count || 0) >= Number(c.p_usage_limit)) fail("promotion usage limit reached")
+        if (c.minimum_subtotal != null && Number(c.minimum_subtotal) > 0 && subtotal < Number(c.minimum_subtotal)) {
+          fail(`requires a $${Number(c.minimum_subtotal).toFixed(2)} minimum subtotal`)
+        }
+        const value = Number(c.value || 0)
+        const ptype = String(c.promotion_type || "").toLowerCase()
+        if (ptype === "percent_off" || ptype === "percentage") {
+          couponDiscount = (subtotal * value) / 100
+        } else if (ptype === "amount_off" || ptype === "fixed" || ptype === "fixed_amount") {
+          couponDiscount = Math.min(value, subtotal)
+        } else if (ptype === "bogo") {
+          fail("buy-one-get-one coupons are not redeemable at the register")
+        }
+        if (c.maximum_discount != null && couponDiscount > 0 && couponDiscount > Number(c.maximum_discount)) {
+          couponDiscount = Number(c.maximum_discount)
+        }
+        couponDiscount = Math.round(Math.max(0, couponDiscount) * 100) / 100
+        if (!(couponDiscount > 0)) fail("no discount could be computed for this coupon")
+        couponId = c.id
+        couponPromotionId = c.promotion_id
+        discountTotal += couponDiscount
+        await client.query(`UPDATE public.commerce_coupons SET usage_count = usage_count + 1 WHERE id = $1`, [couponId])
+        if (couponPromotionId) {
+          await client.query(`UPDATE public.commerce_promotions SET usage_count = usage_count + 1 WHERE id = $1`, [couponPromotionId])
+        }
+      }
+
       const total = subtotal - discountTotal + taxTotal
       const paidTotal = input.payments.reduce((sum, p) => sum + p.amount, 0)
       const changeDue = Math.max(0, paidTotal - total)
@@ -444,8 +517,14 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
       if (taxTotal > 0) {
         await client.query(`INSERT INTO public.commerce_sale_taxes (sale_id, jurisdiction, rate, taxable_amount, tax_amount) VALUES ($1, 'local', 0, $2, $3)`, [saleId, subtotal - discountTotal, taxTotal])
       }
-      if (discountTotal > 0) {
-        await client.query(`INSERT INTO public.commerce_sale_discounts (sale_id, description, amount) VALUES ($1, 'POS discount', $2)`, [saleId, discountTotal])
+      if (discountTotal - couponDiscount > 0) {
+        await client.query(`INSERT INTO public.commerce_sale_discounts (sale_id, description, amount) VALUES ($1, 'POS discount', $2)`, [saleId, discountTotal - couponDiscount])
+      }
+      if (couponDiscount > 0 && couponId) {
+        await client.query(
+          `INSERT INTO public.commerce_sale_discounts (sale_id, promotion_id, coupon_id, description, amount) VALUES ($1, $2, $3, $4, $5)`,
+          [saleId, couponPromotionId, couponId, `Coupon ${String(input.couponCode).trim().toUpperCase()}`, couponDiscount],
+        )
       }
 
       // ---- 6. INSERT commerce_payments (with gift card + check handling) ----
@@ -473,22 +552,42 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         ])
 
         // ---- GIFT CARD LEDGER ----
-        // Deduct balance + log the transaction with balance_before/after
+        // Deduct balance + log the transaction with balance_before/after.
+        // The card must exist, be redeemable (active / partially_redeemed),
+        // and cover the tender — the previous code silently clamped an
+        // over-tender to a zero balance and ignored dead cards entirely,
+        // recording a payment no instrument backed. Any failure aborts
+        // the whole sale (transaction rollback).
         if (methodCode === "STORE_CREDIT" || pmt.giftCardNumber) {
-          if (pmt.giftCardNumber) {
-            const { rows: gcRows } = await client.query(`SELECT id, balance FROM public.commerce_gift_cards WHERE card_number = $1 AND tenant_id = $2 FOR UPDATE`, [pmt.giftCardNumber, tenant])
-            if (gcRows.length > 0) {
-              const gcId = gcRows[0].id
-              const balanceBefore = Number(gcRows[0].balance) || 0
-              const balanceAfter = Math.max(0, balanceBefore - pmt.amount)
-              await client.query(`UPDATE public.commerce_gift_cards SET balance = $2, last_used_at = now() WHERE id = $1`, [gcId, balanceAfter])
-              await client.query(`
-                INSERT INTO public.commerce_gift_card_transactions
-                  (gift_card_id, sale_id, transaction_type, amount, balance_before, balance_after, created_by)
-                VALUES ($1, $2, 'redemption', $3, $4, $5, $6)
-              `, [gcId, saleId, pmt.amount, balanceBefore, balanceAfter, input.createdBy || null])
-            }
+          if (!pmt.giftCardNumber) {
+            throw new Error("Store credit / gift card tender requires a card number — sale not completed")
           }
+          const { rows: gcRows } = await client.query(`SELECT id, balance, status FROM public.commerce_gift_cards WHERE card_number = $1 AND tenant_id = $2 FOR UPDATE`, [pmt.giftCardNumber, tenant])
+          if (gcRows.length === 0) {
+            throw new Error(`Gift card ${pmt.giftCardNumber} not found — sale not completed`)
+          }
+          const gcId = gcRows[0].id
+          const gcStatus = String(gcRows[0].status || "")
+          if (gcStatus !== "active" && gcStatus !== "partially_redeemed") {
+            throw new Error(`Gift card ${pmt.giftCardNumber} is ${gcStatus} and cannot be redeemed — sale not completed`)
+          }
+          const balanceBefore = Number(gcRows[0].balance) || 0
+          if (pmt.amount > balanceBefore) {
+            throw new Error(`Gift card ${pmt.giftCardNumber} balance $${balanceBefore.toFixed(2)} is less than the $${Number(pmt.amount).toFixed(2)} tendered — sale not completed`)
+          }
+          const balanceAfter = Math.round((balanceBefore - pmt.amount) * 100) / 100
+          await client.query(
+            `UPDATE public.commerce_gift_cards
+                SET balance = $2, last_used_at = now(),
+                    status = CASE WHEN $2 = 0 THEN 'redeemed' ELSE 'partially_redeemed' END
+              WHERE id = $1`,
+            [gcId, balanceAfter],
+          )
+          await client.query(`
+            INSERT INTO public.commerce_gift_card_transactions
+              (gift_card_id, sale_id, transaction_type, amount, balance_before, balance_after, created_by)
+            VALUES ($1, $2, 'redemption', $3, $4, $5, $6)
+          `, [gcId, saleId, pmt.amount, balanceBefore, balanceAfter, input.createdBy || null])
         }
       }
 
@@ -693,7 +792,7 @@ async function postJournalEntry(
     taxTotal: number
     total: number
     totalCost: number
-    payments: { paymentMethodId: string; amount: number }[]
+    payments: { paymentMethodId: string; amount: number; giftCardNumber?: string }[]
     depositAmount?: number
   },
 ): Promise<string | null> {
@@ -761,7 +860,10 @@ async function postJournalEntry(
   for (const pmt of totals.payments) {
     const { rows: pmRows } = await client.query(`SELECT method_type FROM public.commerce_payment_methods WHERE id = $1`, [pmt.paymentMethodId])
     const mt = pmRows[0]?.method_type || "cash"
-    const glCode = mt === "cash" ? "1000" : mt === "card" ? "1010" : mt === "check" ? "1000" : "1010"
+    // A gift-card tender does not bring cash in — it relieves the 2310
+    // gift card liability. Booking it to checking (the old fall-through)
+    // overstated the bank and left 2310 standing after redemption.
+    const glCode = pmt.giftCardNumber ? "2310" : mt === "cash" ? "1000" : mt === "card" ? "1010" : mt === "check" ? "1000" : "1010"
     const acctId = glByCode.get(glCode) || glByCode.get("1000")
     if (acctId) {
       // Debit the payment amount, but if it's cash and there's change,
@@ -802,7 +904,8 @@ async function postJournalEntry(
     totalDebit += totals.discountTotal
   }
 
-  // Credit: Revenue (subtotal - discounts)
+  // Credit: Revenue at GROSS subtotal — discounts are debited separately
+  // to 4900 above, so net revenue = gross − discounts.
   const revenue = totals.subtotal
   if (revenue > 0 && glByCode.get("4000")) {
     lines.push({ accountId: glByCode.get("4000")!, debit: 0, credit: revenue, memo: "Product sales revenue" })

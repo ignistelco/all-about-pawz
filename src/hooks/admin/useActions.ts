@@ -302,7 +302,13 @@ export const useAddGiftCardValue = () =>
 export const useTransferGiftCard = () =>
   finHook<{ card_id: string; new_customer_id: string }>("fin_transfer_gift_card");
 export const useDeactivateGiftCard = () =>
+  finHook<{ card_id: string; reason?: string }>("fin_deactivate_gift_card");
+export const useVoidGiftCard = () =>
   finHook<{ card_id: string; reason?: string }>("fin_void_gift_card");
+export const useEditGiftCard = () =>
+  finHook<{ card_id: string; recipient_name?: string; recipient_email?: string; recipient_phone?: string; sender_name?: string; gift_message?: string; expires_at?: string }>("fin_edit_gift_card");
+export const useSendGiftCardReceipt = () =>
+  finHook<{ card_id: string; to_email?: string }>("fin_send_gift_card_receipt");
 export const useReactivateGiftCard = () =>
   finHook<{ card_id: string }>("fin_reactivate_gift_card");
 export const useExpireGiftCard = () =>
@@ -417,7 +423,7 @@ export const usePrintPostageLabels = () =>
 export const useShippingRates = () =>
   comHook<{ order_id?: string; to_zip?: string; weight_lb?: number }>("com_shipping_rates");
 export const useResendFulfillmentAlert = () =>
-  comHook<{ order_id: string }>("com_resend_alert");
+  comHook<{ order_id: string; message?: string }>("com_resend_alert");
 
 // ---- Inventory (tree §4 → Inventory) ----
 export const useAddInventory = () => comHook<RestockPayload>("com_add_inventory");
