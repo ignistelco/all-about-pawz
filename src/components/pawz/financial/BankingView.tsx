@@ -88,12 +88,25 @@ export const BankingView: React.FC = () => {
     else { const d = await res.json(); setError(d.error || 'Failed'); }
   };
 
+  // The Reconciliation tab needs ALL transactions to show truthful
+  // reconciled/unreconciled counts — the Transactions tab list is loaded
+  // through the status filter (default 'unreconciled'), which previously
+  // fed this tab too and pinned its Reconciled count at 0 forever.
+  const [recTxns, setRecTxns] = useState<Txn[]>([]);
+  const loadRec = async () => {
+    try {
+      const res = await fetch('/api/admin/banking/transactions?match_status=all', { cache: 'no-store' });
+      if (res.ok) setRecTxns((await res.json()).transactions || []);
+    } catch { /* surfaced by the main load() error path */ }
+  };
+  useEffect(() => { if (tab === 'reconcile') loadRec(); }, [tab]);
+
   const reconcile = async (id: string, unreconcile = false) => {
     const res = await fetch('/api/admin/banking/reconcile', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ transaction_id: id, unreconcile }),
     });
-    if (res.ok) load(); else { const d = await res.json(); setError(d.error || 'Failed'); }
+    if (res.ok) { load(); loadRec(); } else { const d = await res.json(); setError(d.error || 'Failed'); }
   };
 
   const deactivate = async (id: string) => {
@@ -181,6 +194,7 @@ export const BankingView: React.FC = () => {
             <div>
               <p className="text-[13px] font-semibold">Connect your bank via Stripe</p>
               <p className="text-[12px] text-muted-foreground">Payouts and payroll funding run on your Stripe Connect account. Stripe collects your bank details on its secure pages — never here. Accounts below are tracked manually for reconciliation.</p>
+              <p className="text-[12px] text-warning mt-1">Processor notice: Stripe has currently disabled this platform (payouts and Connect off, review pending) — onboarding cannot complete until Stripe reinstates it or a replacement processor is chosen. Manual account tracking and reconciliation below are unaffected.</p>
             </div>
             <button onClick={connectBank} disabled={connecting}
               title="Start Stripe Connect onboarding — bank details are entered on Stripe only"
@@ -334,8 +348,8 @@ export const BankingView: React.FC = () => {
             Mark a transaction reconciled once you've verified it against the books.
           </p>
           {(() => {
-            const unrec = txns.filter((t) => t.match_status !== 'reconciled');
-            const rec = txns.filter((t) => t.match_status === 'reconciled');
+            const unrec = recTxns.filter((t) => t.match_status !== 'reconciled');
+            const rec = recTxns.filter((t) => t.match_status === 'reconciled');
             const unrecTotal = unrec.reduce((s, t) => s + Number(t.amount), 0);
             return (
               <>

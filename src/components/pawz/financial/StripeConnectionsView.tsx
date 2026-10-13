@@ -142,6 +142,18 @@ export const StripeConnectionsView: React.FC<StripeConnectionsViewProps> = () =>
       </div>
 
       <div className="p-6 max-w-3xl w-full mx-auto space-y-6">
+        {/* Processor gate (2026-10-13): Stripe has DISABLED this platform —
+            payouts and Connect are off pending Stripe's review, and the
+            replacement-processor decision is pending. The connect and
+            dashboard actions below therefore cannot complete at Stripe
+            right now; they are kept wired and will work unchanged if the
+            platform is reinstated. Status reads remain truthful. */}
+        <div className="border border-warning/40 bg-warning/10 px-4 py-3 text-[12px] text-foreground">
+          <strong>Processor status:</strong> Stripe has disabled this platform (payouts and Connect off, review pending).
+          Connecting a new account or opening the Stripe dashboard will fail at Stripe until the platform is reinstated
+          or a replacement processor is in place. Nothing about your local records changes.
+        </div>
+
         {notice && (
           <div className="border border-border bg-muted/40 px-4 py-3 text-[12px] text-foreground">
             {notice}
