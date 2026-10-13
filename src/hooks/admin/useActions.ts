@@ -383,6 +383,8 @@ export const useReceivePurchaseOrder = () =>
   );
 export const useEditVendor = () =>
   comHook<{ vendor_id: string } & Record<string, unknown>>("com_edit_vendor");
+export const useViewVendor = () =>
+  useActionMutation("/api/admin/purchasing/actions", [["admin", "purchasing"]]);
 
 // ---- Returns (tree §2.2) ----
 export const useReviewReturn = () =>
@@ -518,8 +520,39 @@ export const useEditOperatingHours = () => sysHook("sys_edit_hours");
 export const useAddAdminUser = () => sysHook("sys_add_user");
 export const useEditUserRole = () => sysHook("sys_edit_role");
 export const useSuspendUser = () => sysHook("sys_suspend_user");
+export const useReset2FA = () => sysHook("sys_reset_2fa");
 export const useSendMagicLink = () =>
   sysHook("sys_send_magic_link");
+
+// ---- Book Next Visit ----
+// Navigates to the appointments page with the customer pre-selected.
+// This is a navigation action (no API call) — the booking flow handles creation.
+export function useBookNextVisit() {
+  return {
+    bookNextVisit: (customerId: string, customerName?: string) => {
+      const params = new URLSearchParams();
+      params.set("customer_id", customerId);
+      if (customerName) params.set("customer_name", customerName);
+      params.set("action", "new");
+      window.location.href = `/admin/appointments?${params.toString()}`;
+    },
+  };
+}
+
+// ---- Book Next Visit ----
+// Navigates to the appointments page with the customer pre-selected.
+// This is a navigation action (no API call) — the booking flow handles creation.
+export function useBookNextVisit() {
+  return {
+    bookNextVisit: (customerId: string, customerName?: string) => {
+      const params = new URLSearchParams();
+      params.set("customer_id", customerId);
+      if (customerName) params.set("customer_name", customerName);
+      params.set("action", "new");
+      window.location.href = `/admin/appointments?${params.toString()}`;
+    },
+  };
+}
 
 // ---- Booking & operations ----
 export const useAddHolidayBlackout = () => sysHook("sys_add_blackout");

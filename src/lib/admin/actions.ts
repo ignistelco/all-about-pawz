@@ -473,6 +473,7 @@ export type SystemAction =
   | "sys_run_vaccine_reminders"
   | "sys_run_winback"
   | "sys_send_magic_link"
+  | "sys_reset_2fa"
   | "sys_suspend_user"
   | "sys_switch_location"
   | "sys_toggle_booking"
