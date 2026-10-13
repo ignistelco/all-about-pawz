@@ -29,9 +29,6 @@ interface PurchaseOrdersViewProps {
 export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNavigateSection }) => {
   const [activeTab, setActiveTab] = useState<'all' | 'ordered' | 'transit' | 'received'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [scannedQty, setScannedQty] = useState(10);
-  const [verifiedCount, setVerifiedCount] = useState(60);
-  const totalExpected = 80;
   const [msg, setMsg] = useState('');
 
   // Quick action hooks — tree §6 purchasing actions
@@ -92,12 +89,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
       .catch(() => setPos([]))
       .finally(() => setPosLoading(false));
   }, [activeTab]);
-
-  const handleScanCheckIn = () => {
-    setVerifiedCount(prev => Math.min(totalExpected, prev + scannedQty));
-  };
-
-  const percentComplete = Math.round((verifiedCount / totalExpected) * 100);
 
   const filteredPos = pos.filter((po) => {
     if (searchQuery.trim()) {
@@ -160,10 +151,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
         <div className="border border-border p-4 bg-card flex flex-col justify-between">
           <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             <span>Open Orders</span>
-            <span className="text-[12px]">03</span>
+            <span className="text-[12px]">{pos.filter((p) => ['sent', 'approved', 'pending'].includes(p.status)).length.toString().padStart(2, '0')}</span>
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">03</p>
-          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">$3,420 committed</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">{pos.filter((p) => ['sent', 'approved', 'pending'].includes(p.status)).length.toString().padStart(2, '0')}</p>
+          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">${pos.filter((p) => ['sent', 'approved', 'pending'].includes(p.status)).reduce((s, p) => s + Number(p.total || 0), 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} committed</p>
         </div>
 
         <div className="border border-border p-4 bg-card flex flex-col justify-between">
@@ -171,8 +162,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
             <span>In-Transit</span>
             <Truck className="w-3.5 h-3.5 text-foreground" />
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">02</p>
-          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">ETA: 48-72 hrs</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">{pos.filter((p) => p.status === 'in_transit').length.toString().padStart(2, '0')}</p>
+          <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">{pos.filter((p) => p.status === 'in_transit').length === 0 ? 'No shipments in transit' : 'In transit'}</p>
         </div>
 
         <div className="border border-border p-4 bg-card flex flex-col justify-between shadow-card">
@@ -180,8 +171,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
             <span>Partial Recv</span>
             <span className="px-1 py-0.2 bg-primary text-primary-foreground text-[9px] font-semibold">ACTIVE</span>
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">01</p>
-          <p className="text-[10px] text-foreground font-semibold tabular-nums mt-0.5">20 units left</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">{pos.filter((p) => p.status === 'partial').length.toString().padStart(2, '0')}</p>
+          <p className="text-[10px] text-foreground font-semibold tabular-nums mt-0.5">{pos.filter((p) => p.status === 'partial').length === 0 ? 'None partial' : 'Partially received'}</p>
         </div>
 
         <div className="border border-border p-4 bg-card flex flex-col justify-between">
@@ -207,8 +198,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
             <span>Low Stock Alerts</span>
             <AlertTriangle className="w-3.5 h-3.5 text-foreground" />
           </div>
-          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">05</p>
-          <p className="text-[10px] text-foreground font-semibold tabular-nums mt-0.5">Reorder points</p>
+          <p className="text-2xl font-semibold tabular-nums mt-2 tracking-tight text-foreground">—</p>
+          <p className="text-[10px] text-foreground font-semibold tabular-nums mt-0.5">No data yet</p>
         </div>
       </div>
 
@@ -319,74 +310,6 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
         </div>
       </div>
 
-      {/* Rapid Receiving Dock Barcode Scanner */}
-      <div className="border border-border bg-card p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-2">
-          <div className="flex items-center gap-2">
-            <span className="px-1.5 py-0.5 bg-primary text-primary-foreground text-[10px] tabular-nums font-semibold uppercase">STATION LIVE</span>
-            <h3 className="font-semibold uppercase text-[13px] text-foreground">Rapid Receiving Dock // Barcode Scanner</h3>
-          </div>
-          <span className="text-[11px] tabular-nums text-muted-foreground">PO CONTEXT: PO-2025-017 (BARKBOUTIQUE)</span>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 space-y-3">
-            <p className="text-[13px] text-muted-foreground tabular-nums">
-              Scan barcode or enter internal SKU to automatically increment verified stock.
-            </p>
-            <div className="flex gap-2">
-              <input 
-                type="text"
-                defaultValue="SKU-88210-CLMTREAT"
-                className="flex-1 h-10 px-3 bg-muted/30 border border-border text-[13px] tabular-nums uppercase focus:outline-none"
-              />
-              <div className="flex items-center border border-border bg-muted/30 px-2 text-[12px]">
-                <span className="text-muted-foreground text-[10px] mr-2">QTY</span>
-                <input 
-                  type="number"
-                  value={scannedQty}
-                  onChange={(e) => setScannedQty(parseInt(e.target.value) || 1)}
-                  className="w-12 text-center font-semibold bg-transparent focus:outline-none"
-                />
-              </div>
-              <button 
-                onClick={handleScanCheckIn}
-                className="px-4 bg-primary text-primary-foreground font-semibold text-[13px] uppercase tracking-wider flex items-center gap-1 border border-border cursor-pointer hover:bg-muted"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>Confirm</span>
-              </button>
-            </div>
-            <p className="text-[11px] tabular-nums text-muted-foreground">
-              LAST SCANNED: <strong>Organic Calming Lavender Hemp Treats (100g)</strong> • 100% SKU HIT
-            </p>
-          </div>
-
-          <div className="lg:col-span-5 border border-border p-4 bg-muted/30 space-y-3 text-[12px]">
-            <div className="flex justify-between font-semibold">
-              <span>PO PROGRESS TALLY</span>
-              <span>{percentComplete}% COMPLETE</span>
-            </div>
-            <div className="w-full h-3 border border-border bg-card overflow-hidden">
-              <div className="h-full bg-black transition-all" style={{ width: `${percentComplete}%` }}></div>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-center text-[10px] font-semibold">
-              <div className="p-2 bg-card border border-border">
-                <p className="text-muted-foreground">EXPECTED</p>
-                <p className="text-base font-semibold text-foreground mt-0.5">{totalExpected}</p>
-              </div>
-              <div className="p-2 bg-card border border-border">
-                <p className="text-muted-foreground">VERIFIED</p>
-                <p className="text-base font-semibold text-foreground mt-0.5">{verifiedCount}</p>
-              </div>
-              <div className="p-2 bg-card border border-border">
-                <p className="text-muted-foreground">REMAINING</p>
-                <p className="text-base font-semibold text-foreground mt-0.5">{Math.max(0, totalExpected - verifiedCount)}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   );
 };
