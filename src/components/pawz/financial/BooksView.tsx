@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { DawgNavSection } from '@/lib/types';
-import { Search, Plus, CheckCircle2, AlertTriangle, BookOpen } from 'lucide-react';
+import { Search, Plus, CheckCircle2, AlertTriangle, BookOpen, Download } from 'lucide-react';
 
 interface BooksViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
@@ -78,6 +78,47 @@ export const BooksView: React.FC<BooksViewProps> = ({ onNavigateSection }) => {
   });
   const [jeError, setJeError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // SA-38 Export Ledger — server-side CSV over posted journal lines.
+  const [exportFrom, setExportFrom] = useState(`${new Date().getFullYear()}-01-01`);
+  const [exportTo, setExportTo] = useState(new Date().toISOString().slice(0, 10));
+  const [exporting, setExporting] = useState(false);
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
+
+  const handleExportLedger = async () => {
+    setExporting(true);
+    setExportMsg(null);
+    try {
+      const res = await fetch('/api/admin/accounting/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'export_ledger',
+          payload: { from_date: exportFrom || undefined, to_date: exportTo || undefined },
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) throw new Error(j.error || 'Ledger export failed');
+      if (!j.count) {
+        setExportMsg('No posted journal lines in that range — nothing to export.');
+        return;
+      }
+      const blob = new Blob([j.csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = j.filename || 'general-ledger.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setExportMsg(`Exported ${j.count} ledger line(s) — Σ debits ${fmt(j.totalDebit)} · Σ credits ${fmt(j.totalCredit)}.`);
+    } catch (err) {
+      setExportMsg(err instanceof Error ? err.message : 'Ledger export failed');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -265,7 +306,28 @@ export const BooksView: React.FC<BooksViewProps> = ({ onNavigateSection }) => {
             Double-entry bookkeeping. Balances are computed live from posted journal lines — no stored balances.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            value={exportFrom}
+            onChange={(e) => setExportFrom(e.target.value)}
+            aria-label="Ledger export from date"
+            className="h-9 rounded-md border border-border bg-card px-2 text-[12px] text-foreground"
+          />
+          <input
+            type="date"
+            value={exportTo}
+            onChange={(e) => setExportTo(e.target.value)}
+            aria-label="Ledger export to date"
+            className="h-9 rounded-md border border-border bg-card px-2 text-[12px] text-foreground"
+          />
+          <button
+            onClick={handleExportLedger}
+            disabled={exporting}
+            className="inline-flex items-center gap-2 rounded-md border border-border bg-card hover:bg-accent h-9 px-3.5 text-[13px] font-medium cursor-pointer disabled:opacity-50"
+          >
+            <Download className="size-4" /> {exporting ? 'Exporting…' : 'Export Ledger'}
+          </button>
           {activeTab === 'je' && (
             <button
               onClick={() => setShowJeDrawer(true)}
@@ -276,6 +338,10 @@ export const BooksView: React.FC<BooksViewProps> = ({ onNavigateSection }) => {
           )}
         </div>
       </div>
+
+      {exportMsg && (
+        <div className="px-6 py-2 text-[12px] text-muted-foreground border-b border-border bg-muted/30">{exportMsg}</div>
+      )}
 
       {/* SUB NAVIGATION TABS */}
       <div className="w-full bg-background border-b border-border flex overflow-x-auto shrink-0 custom-scrollbar">

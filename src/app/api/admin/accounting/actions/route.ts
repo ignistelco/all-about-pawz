@@ -412,6 +412,62 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      case "export_ledger": {
+        // SA-38: EXPORT THE GENERAL LEDGER as CSV — every posted journal
+        // line in the range (optional single-account filter), with
+        // debit/credit totals that must tie to the trial balance. The
+        // Books surface downloads the returned CSV as a file.
+        const tenantId = resolveTenantId(req);
+        const fromDate = p.from_date ? String(p.from_date) : null;
+        const toDate = p.to_date ? String(p.to_date) : null;
+        const accountCode = p.account_code ? String(p.account_code) : null;
+        try {
+          const client = await getPgWithRetry();
+          try {
+            const rows = await client.query(
+              `SELECT je.entry_no::text AS entry_no, je.entry_date::text AS entry_date,
+                      je.source, je.reference, je.memo,
+                      a.code AS account_code, a.name AS account_name,
+                      l.debit::text AS debit, l.credit::text AS credit
+                 FROM public.acct_journal_lines l
+                 JOIN public.acct_journal_entries je ON je.id = l.journal_entry_id
+                 JOIN public.acct_chart_of_accounts a ON a.id = l.account_id
+                WHERE l.tenant_id = $1 AND je.status = 'posted'
+                  AND ($2::date IS NULL OR je.entry_date >= $2::date)
+                  AND ($3::date IS NULL OR je.entry_date <= $3::date)
+                  AND ($4::text IS NULL OR a.code = $4)
+                ORDER BY je.entry_date, je.entry_no, l.line_no
+                LIMIT 10000`,
+              [tenantId, fromDate, toDate, accountCode],
+            );
+            const esc = (v: unknown) => {
+              const s = v == null ? "" : String(v);
+              return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+            };
+            const header = "entry_no,entry_date,source,reference,memo,account_code,account_name,debit,credit";
+            const lines = rows.rows.map((r: any) => [
+              r.entry_no, r.entry_date, r.source, r.reference || "", r.memo || "",
+              r.account_code, r.account_name,
+              Number(r.debit || 0).toFixed(2), Number(r.credit || 0).toFixed(2),
+            ].map(esc).join(","));
+            const totalDebit = rows.rows.reduce((s: number, r: any) => s + Number(r.debit || 0), 0);
+            const totalCredit = rows.rows.reduce((s: number, r: any) => s + Number(r.credit || 0), 0);
+            return NextResponse.json({
+              ok: true,
+              filename: `general-ledger-${new Date().toISOString().slice(0, 10)}.csv`,
+              csv: [header, ...lines].join("\n"),
+              count: rows.rows.length,
+              totalDebit: Math.round(totalDebit * 100) / 100,
+              totalCredit: Math.round(totalCredit * 100) / 100,
+            });
+          } finally {
+            client.release();
+          }
+        } catch (e: any) {
+          return NextResponse.json({ error: e?.message || "ledger export failed" }, { status: 500 });
+        }
+      }
+
       // ── DEPOSITS ──────────────────────────────────────────────────
       case "deposit_collect": {
         const depDollars = c2d(p.amount_cents != null ? p.amount_cents : (p.amount ?? 0) * 100);
