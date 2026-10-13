@@ -3,6 +3,8 @@ import { repo, type CmsResource } from "@/lib/repo"
 import { sendBookingConfirmation, sendConsultationRequest } from "@/lib/email"
 import { captureServerEvent, logAnalyticsEvent } from "@/lib/analytics-server"
 import { requireAdminApi } from "@/lib/admin/gate"
+import { pgQuery } from "@/lib/pg"
+import { TENANT_ID } from "@/lib/crm/enterprise"
 
 const RESOURCES = new Set<CmsResource>([
   "services", "products", "gallery", "packages", "addons", "faqs",
@@ -51,7 +53,7 @@ async function enforceWriteGate(resource: CmsResource): Promise<NextResponse | n
   return await requireAdminApi()
 }
 
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ slug: string[] }> }) {
+export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: string[] }> }) {
   const { slug } = await ctx.params
   const [resource, id] = slug
 
@@ -62,6 +64,42 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ slug: stri
   if (resource === "stats") return NextResponse.json(await repo.stats())
   if (resource === "settings") return NextResponse.json(await repo.getSettings())
   if (resource === "newsletter") return NextResponse.json(await repo.listNewsletter())
+  // CMS publish path: banners and navigation links are managed in the
+  // admin CMS (cms_banners / cms_navigation) and READ here — until this
+  // reader existed, publishing a banner in the admin changed nothing on
+  // the public site.
+  if (resource === "banners") {
+    try {
+      const rows = await pgQuery(
+        `SELECT id, name, banner_type, headline, subheadline, cta_label, cta_url,
+                image_url, placement, dismissible
+           FROM public.cms_banners
+          WHERE tenant_id = $1 AND is_active = true
+            AND (starts_at IS NULL OR starts_at <= now())
+            AND (ends_at IS NULL OR ends_at >= now())
+          ORDER BY sort_order ASC, created_at ASC`,
+        [TENANT_ID()],
+      )
+      return NextResponse.json(rows)
+    } catch {
+      return NextResponse.json([])
+    }
+  }
+  if (resource === "navigation") {
+    const menu = req.nextUrl.searchParams.get("menu") || "footer"
+    try {
+      const rows = await pgQuery(
+        `SELECT id, label, url, icon, sort_order
+           FROM public.cms_navigation
+          WHERE tenant_id = $1 AND menu_key = $2 AND is_active = true
+          ORDER BY sort_order ASC, created_at ASC`,
+        [TENANT_ID(), menu],
+      )
+      return NextResponse.json(rows)
+    } catch {
+      return NextResponse.json([])
+    }
+  }
   if (!isResource(resource)) return NextResponse.json({ error: `Unknown resource: ${resource}` }, { status: 404 })
   if (id) {
     const rec = await repo.get(resource, id)
@@ -99,6 +137,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ slug: stri
   // an admin session.
   const writeGate = await enforceWriteGate(resource)
   if (writeGate) return writeGate
+
+  // Online self-booking gate (org quick action "Toggle Online
+  // Self-Booking" writes online_booking_enabled into the settings store).
+  // Staff bookings go through the admin CRM routes and are unaffected.
+  if (resource === "bookings") {
+    const settings = await repo.getSettings().catch(() => ({}) as Record<string, string>)
+    if (settings.online_booking_enabled === "false") {
+      return NextResponse.json({ error: "Online booking is currently turned off — please call us to book." }, { status: 403 })
+    }
+  }
 
   const body = await req.json()
   const rec = await repo.create(resource, body)

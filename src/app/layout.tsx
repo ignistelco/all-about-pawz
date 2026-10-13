@@ -60,7 +60,7 @@ const SITE_JSON_LD = {
 const SITE_DESCRIPTION =
   "Spa-level dog grooming where every detail is designed for your pup's comfort, style, and happiness. From Pawz to PAWfection.";
 
-export const metadata: Metadata = {
+const BASE_METADATA: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: "All About Pawz | Luxury Dog Grooming & Spa",
   description: SITE_DESCRIPTION,
@@ -99,6 +99,58 @@ export const metadata: Metadata = {
   // homepage" — causing interior pages (policies, products, categories)
   // to be de-indexed. Removed per owner directive.
 };
+
+// Site-default SEO managed in the admin CMS ("Update SEO" quick action →
+// cms_seo, scope 'site_default') overrides the built-in defaults above.
+// Until this reader existed, saving SEO in the admin changed nothing on
+// the site. Any read failure or missing row falls back to BASE_METADATA —
+// a page must never fail to render because SEO lookup failed. The CMS's
+// canonical_url is deliberately NOT applied at the root (see the
+// no-root-canonical note in BASE_METADATA).
+export async function generateMetadata(): Promise<Metadata> {
+  try {
+    const { pgQuery } = await import("@/lib/pg");
+    const { TENANT_ID } = await import("@/lib/crm/enterprise");
+    const rows = await pgQuery<{
+      meta_title: string | null; meta_description: string | null;
+      og_title: string | null; og_description: string | null;
+      og_image_url: string | null; twitter_card: string | null;
+    }>(
+      `SELECT meta_title, meta_description, og_title, og_description, og_image_url, twitter_card
+         FROM public.cms_seo
+        WHERE tenant_id = $1 AND scope = 'site_default'
+        ORDER BY updated_at DESC
+        LIMIT 1`,
+      [TENANT_ID()],
+    );
+    const seo = rows[0];
+    if (!seo) return BASE_METADATA;
+    const title = seo.meta_title || (BASE_METADATA.title as string);
+    const description = seo.meta_description || SITE_DESCRIPTION;
+    return {
+      ...BASE_METADATA,
+      title,
+      description,
+      openGraph: {
+        ...BASE_METADATA.openGraph,
+        title: seo.og_title || title,
+        description: seo.og_description || description,
+        images: seo.og_image_url
+          ? [{ url: seo.og_image_url, alt: seo.og_title || title }]
+          : BASE_METADATA.openGraph?.images,
+      },
+      twitter: {
+        ...BASE_METADATA.twitter,
+        title: seo.og_title || title,
+        description: seo.og_description || description,
+        images: seo.og_image_url ? [seo.og_image_url] : BASE_METADATA.twitter?.images,
+        card: (seo.twitter_card as "summary" | "summary_large_image" | null) || "summary_large_image",
+      },
+    };
+  } catch {
+    return BASE_METADATA;
+  }
+}
 
 // Desktop-mode phones ("Request desktop site" in Chrome/Firefox on Android,
 // "Request Desktop Website" in iOS Safari) force a 980–1024px layout viewport
