@@ -9,7 +9,7 @@ import { EmailPasswordForm } from '@/components/pawz/auth/EmailPasswordForm';
 // here). Its own identity: EMPLOYEE PORTAL.
 // Groomer/employee accounts exist ONLY by admin provision. Google sign-in
 // links to the existing invited account by exact email; unknown emails are
-// rejected ("No groomer account found — contact your admin").
+// rejected ("No employee account found — contact your admin").
 // ============================================================================
 
 export function EmployeeDoorPage({
@@ -24,8 +24,8 @@ export function EmployeeDoorPage({
   const initialError =
     err === 'not_authorized'
       ? email
-        ? `No groomer account found for ${email}. Groomer accounts are created by an administrator — please contact your admin to be provisioned.`
-        : 'No groomer account found. Groomer accounts are created by an administrator.'
+        ? `No employee account found for ${email}. Employee accounts are created by an administrator — please contact your admin to be provisioned.`
+        : 'No employee account found. Employee accounts are created by an administrator.'
       : undefined;
 
   return (
@@ -36,7 +36,7 @@ export function EmployeeDoorPage({
     >
       {initialError ? null : <GoogleButton portal="groomer" />}
       <DoorHint>
-        Groomer accounts are provisioned by an administrator.
+        Employee accounts are provisioned by an administrator.
         <br />
         Google sign-in links to your existing invited account.
       </DoorHint>

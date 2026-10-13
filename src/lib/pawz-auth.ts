@@ -481,7 +481,7 @@ export function validatePortalAccess(portal: PortalId, user: ResolvedPortalUser)
       if (user.scope === "admin") {
         return { ok: false, error: "This email is an admin account. Use the Admin sign-in page." };
       }
-      return { ok: false, error: "No groomer account found for this email. Contact your admin." };
+      return { ok: false, error: "No employee account found for this email. Contact your admin." };
     }
     case "seller": {
       if (user.scope === "employee" && SELLER_ROLES.includes(String(user.membershipRole || ""))) {
