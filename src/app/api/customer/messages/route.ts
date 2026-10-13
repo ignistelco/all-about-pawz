@@ -3,6 +3,8 @@ import { sessionForPortal } from "@/lib/portal-session-scope"
 import { getCustomerByEmail } from "@/lib/enterprise/customer"
 import { withPg } from "@/lib/crm/enterprise"
 import { resolveTenantId } from "@/lib/admin-api"
+import { appendTicketMessage, getOrCreateCustomerTicket } from "@/lib/support/tickets"
+import { notifyTicketReceived } from "@/lib/support/notify"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -78,14 +80,29 @@ export async function POST(req: NextRequest) {
 
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req)
-      const ins = await client.query(
-        `INSERT INTO public.crm_messages
-           (id, tenant_id, customer_id, channel, direction, status, from_address, body, sent_at, created_at)
-         VALUES (gen_random_uuid(), $1, $2::uuid, 'chat', 'inbound', 'received', $3, $4, now(), now())
-         RETURNING id::text AS id, created_at::text AS at`,
-        [tenant, crm.id, String(user.email || ""), text],
+      // Support chain: the thread lives ON a ticket. Reuse the customer's
+      // open ticket or open one (subject = this message's first line); the
+      // row carries the ticket's conversation_id so the Support Desk works
+      // the same conversation staff see here. Read shape is unchanged.
+      const name = [crm.firstName, crm.lastName].filter(Boolean).join(" ") || null
+      const { ticket, created } = await getOrCreateCustomerTicket(
+        client, tenant,
+        { id: crm.id, name, email: crm.email || String(user.email || "") || null },
+        text,
       )
-      return noStore({ ok: true, message: { id: ins.rows[0].id, from: "customer", text, at: ins.rows[0].at, channel: "chat" } }, 201)
+      const msg = await appendTicketMessage(client, tenant, ticket, {
+        customerId: crm.id,
+        channel: "chat",
+        direction: "inbound",
+        status: "received",
+        fromAddress: String(user.email || ""),
+        body: text,
+        metadata: { source: "customer_support" },
+      })
+      // A brand-new ticket fires the received-confirmation email (best
+      // effort — the message itself has already landed).
+      if (created) void notifyTicketReceived(ticket).catch(() => {})
+      return noStore({ ok: true, ticketRef: ticket.ticketRef, message: { id: msg.id, from: "customer", text, at: msg.at, channel: "chat" } }, 201)
     })
     return out ?? noStore({ error: "Database unavailable" }, 500)
   } catch (e: any) {
