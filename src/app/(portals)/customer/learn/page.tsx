@@ -12,9 +12,10 @@
 // separate stylesheet) comes with it.
 //
 // Data: GET /api/customer/learn reads the real `lms` schema — the person's
-// enrollments + progress + each course's modules, and the published course
+// enrollments + progress + each course's modules, the published course
 // catalog (the admin↔portal publish bridge: a course published in admin
-// lands here WITH its published modules). POST /api/customer/learn enrolls:
+// lands here WITH its published modules), and their learning streak +
+// reading progress. POST /api/customer/learn enrolls:
 // a real lms.enrollments row, written when the course has a published
 // curriculum version — otherwise the card says so honestly. A customer with
 // no enrollments gets an honest not-enrolled state over the real catalog;
@@ -41,6 +42,14 @@ import {
   LearnerProfilePortalPanel,
   type LearnerProfileData,
 } from '@/components/pawz/LmsEnrollmentSurfaces';
+import {
+  CommunityPortalPanel,
+  LibraryPortalPanel,
+  NotebookPortalPanel,
+  StudySpacePortalPanel,
+  type ReadingProgressData,
+  type StreakData,
+} from '@/components/pawz/LmsDeliverySurfaces';
 
 interface CourseInfo {
   id: string;
@@ -97,6 +106,8 @@ interface LearnPayload {
   profile: LearnerProfileData | null;
   enrollments: Enrollment[];
   catalog: CatalogCourse[];
+  streaks: StreakData[];
+  readingProgress: ReadingProgressData[];
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -167,6 +178,8 @@ export default function LearnPage() {
           profile: d.profile ?? null,
           enrollments: Array.isArray(d.enrollments) ? d.enrollments : [],
           catalog: Array.isArray(d.catalog) ? d.catalog : [],
+          streaks: Array.isArray(d.streaks) ? d.streaks : [],
+          readingProgress: Array.isArray(d.readingProgress) ? d.readingProgress : [],
         });
         setPageError(null);
       })
@@ -281,6 +294,9 @@ export default function LearnPage() {
         <>
           {/* ---------------------- Learner profile ---------------------- */}
           <LearnerProfilePortalPanel profile={data?.profile ?? null} />
+
+          {/* --------------- Study space (Cluster 3 portal) --------------- */}
+          <StudySpacePortalPanel streaks={data?.streaks ?? []} />
 
           {/* ------------------------- My courses ------------------------- */}
           <section aria-label="My courses" className="space-y-4">
@@ -479,6 +495,13 @@ export default function LearnPage() {
               })
             )}
           </section>
+
+          {/* ------- Notebook, library, community (Cluster 3 portal) ------- */}
+          <NotebookPortalPanel />
+
+          <LibraryPortalPanel readingProgress={data?.readingProgress ?? []} />
+
+          <CommunityPortalPanel />
 
           {/* ------------------------- Catalog ------------------------- */}
           <section aria-label="Course catalog" className="space-y-4">

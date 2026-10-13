@@ -3,11 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { GraduationCap, BookOpen, FolderOpen, Users, PawPrint, TrendingUp, ClipboardCheck, Award, HeartHandshake, Bell, ShieldCheck, ArrowRightLeft, Bot, LayoutGrid, Search, ChevronRight, FileText, Truck } from 'lucide-react';
+import { GraduationCap, BookOpen, FolderOpen, Users, PawPrint, TrendingUp, ClipboardCheck, Award, HeartHandshake, Bell, ShieldCheck, ArrowRightLeft, Bot, LayoutGrid, Search, ChevronRight, FileText, Truck, Video } from 'lucide-react';
 import type { DawgNavSection } from '@/lib/types';
 import { LearnerTrackingSurface, QuizReportingSurface, LearnerFeedbackSurface } from '@/components/pawz/LmsReportingSurfaces';
 import { PathwaysSurface, CourseAuthoringSurface, LessonsContentSurface, PublishingSurface, MediaLibrarySurface, DeliveryModesSurface } from '@/components/pawz/LmsCurriculumSurfaces';
 import { CohortsSurface, EnrollmentsAdminSurface, PacingSurface, LearnerRecordsSurface } from '@/components/pawz/LmsEnrollmentSurfaces';
+import { LiveCommunitySurface } from '@/components/pawz/LmsDeliverySurfaces';
 
 // ============================================================================
 // LMS Admin Portal — tabbed layout matching the Settings page design.
@@ -22,7 +23,7 @@ import { CohortsSurface, EnrollmentsAdminSurface, PacingSurface, LearnerRecordsS
 type LmsTabId =
   | 'overview'
   | 'pathways' | 'courses' | 'lessons' | 'versioning'
-  | 'media-library' | 'scorm' | 'delivery'
+  | 'media-library' | 'scorm' | 'delivery' | 'live-community'
   | 'cohorts' | 'enrollments' | 'pacing' | 'learner-records'
   | 'ai-sessions' | 'consent' | 'escalation'
   | 'progress' | 'clock-hours'
@@ -66,6 +67,7 @@ const TAB_CATEGORIES: TabCategory[] = [
     tabs: [
       { id: 'media-library', label: 'Media Library', icon: FolderOpen },
       { id: 'delivery', label: 'Delivery Modes', icon: Truck },
+      { id: 'live-community', label: 'Live & Community', icon: Video },
       { id: 'cohorts', label: 'Cohorts', icon: Users },
       { id: 'enrollments', label: 'Enrollments', icon: Users },
       { id: 'pacing', label: 'Pacing Schedules', icon: TrendingUp },
@@ -261,6 +263,8 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
       return <MediaLibrarySurface />;
     case 'delivery':
       return <DeliveryModesSurface />;
+    case 'live-community':
+      return <LiveCommunitySurface />;
     case 'cohorts':
       return <CohortsSurface />;
     case 'enrollments':
@@ -411,6 +415,11 @@ function DomainTabShell({ title, description, columns, tables }: { title: string
 // cohorts + cohort panels, program tracks, mass enrollment batches,
 // pacing schedules, emergency contacts, guardian consents, minor records)
 // and are mounted by the router above.
+// The Live & Community tab's per-table surfaces live in
+// @/components/pawz/LmsDeliverySurfaces (Cluster 3: live sessions +
+// breakout rooms + recordings, meetings + participants, discussions +
+// replies, forum threads + posts, Q&A threads, mentorship matches);
+// Cluster 3's learner-facing homes stand on the customer Learn page.
 
 // --- 5. AI & 6. Progress ---
 function AISessionsTab() {
