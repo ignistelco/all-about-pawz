@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { AppointmentItem } from '@/lib/types';
-import { Eye, Edit3, Calendar as CalendarIcon, PawPrint, Check, Clock, CheckCircle2, CreditCard, Send, FileText, Printer, Receipt, Copy, XCircle, UserMinus, UserPlus, Trash2, Zap, UserCheck, Bell, User, PauseCircle, CheckCheck } from 'lucide-react';
+import { Eye, Edit3, Calendar as CalendarIcon, PawPrint, Check, Clock, CheckCircle2, CreditCard, Send, FileText, Printer, Receipt, Copy, XCircle, UserMinus, UserPlus, Trash2, Zap, UserCheck, Bell, User, PauseCircle, CheckCheck, Phone, PackagePlus } from 'lucide-react';
 
 interface AppointmentActionMenuProps {
   appointment: AppointmentItem;
@@ -209,6 +209,24 @@ export const AppointmentActionMenu: React.FC<AppointmentActionMenuProps> = ({
           >
             <Send className="w-3.5 h-3.5 text-muted-foreground/70" />
             <span>Send Message</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onAction('call-customer', appointment)}
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted/40 hover:text-primary transition text-left cursor-pointer"
+          >
+            <Phone className="w-3.5 h-3.5 text-muted-foreground/70" />
+            <span>Call Customer</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onAction('add-inventory', appointment)}
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted/40 hover:text-primary transition text-left cursor-pointer"
+          >
+            <PackagePlus className="w-3.5 h-3.5 text-muted-foreground/70" />
+            <span>Add Inventory</span>
           </button>
 
           <button

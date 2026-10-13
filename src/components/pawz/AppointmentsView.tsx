@@ -17,7 +17,11 @@ import {
   useDuplicateAppointment,
   useAddToWaitlist,
   useFollowUpAppointment,
+  useCreateInvoiceAction,
+  useAddInventory,
 } from '@/hooks/admin/useActions';
+import { fetchEnrichedAppointments } from '@/lib/appointments-map';
+import { NeedsAttentionPanel } from './NeedsAttentionPanel';
 import { FullCalendarView } from './FullCalendarView';
 import { KanbanView } from './KanbanView';
 import { HourlyTimelineView } from './HourlyTimelineView';
@@ -200,77 +204,108 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const [appointmentsList, setAppointmentsList] = useState<AppointmentItem[]>([]);
   const setActiveModal = useAppStore((s) => s.setActiveModal);
 
-  // DB status → UI status. 'hold' has no dedicated UI status — it renders
-  // as Scheduled (the server keeps the real 'hold' state + history).
-  const STATUS_DISPLAY: Record<string, AppointmentStatus> = {
-    precheck: 'Scheduled',
-    deposit_paid: 'Scheduled',
-    scheduled: 'Scheduled',
-    assigned: 'Scheduled',
-    waiting_checkin: 'Scheduled',
-    confirmed: 'Confirmed',
-    checked_in: 'Checked In',
-    in_service: 'In Progress',
-    hold: 'Scheduled',
-    completed: 'Completed',
-    cancelled: 'Canceled',
-    rescheduled: 'Scheduled',
-    no_show: 'No Show',
-  };
-
   const loadAppointments = React.useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/crm/appointments?enrich=1&limit=200');
-      if (!res.ok) return;
-      const data = await res.json().catch(() => null);
-      const raw = data?.data || data?.appointments || [];
-      if (!Array.isArray(raw)) return;
-      const mapped: AppointmentItem[] = raw.map((a: any) => {
-        const total = a.total != null ? Number(a.total) : undefined;
-        const amountPaid = Number(a.amount_paid || 0);
-        const outstanding = a.outstanding_amount != null ? Number(a.outstanding_amount) : (total != null ? Math.max(0, total - amountPaid) : undefined);
-        const startsAt = a.starts_at || undefined;
-        const startDate = startsAt ? new Date(startsAt) : null;
-        return {
-          id: a.id,
-          date: startDate ? startDate.toLocaleDateString() : '',
-          time: startDate ? startDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '',
-          startsAt,
-          appointmentNumber: a.appointment_number || undefined,
-          customerName: a.customer_name || '',
-          customerId: a.customer_id || undefined,
-          customerEmail: a.customer_email || undefined,
-          customerPhone: a.customer_phone || undefined,
-          petName: a.pet_names || '',
-          petId: a.pet_id || undefined,
-          breed: a.pet_breed || '',
-          petEmoji: '',
-          serviceName: a.service_names || a.service_type_confirmed || '',
-          staffName: a.groomer_name || '',
-          assignedGroomerId: a.assigned_groomer_id || null,
-          location: a.location_name || '',
-          status: STATUS_DISPLAY[String(a.status || 'scheduled')] || 'Scheduled',
-          price: total,
-          amountPaid,
-          depositAmount: a.deposit_amount != null ? Number(a.deposit_amount) : undefined,
-          taxTotal: a.tax_total != null ? Number(a.tax_total) : undefined,
-          outstandingAmount: outstanding,
-          paymentStatus: total != null && total > 0 && amountPaid >= total ? 'Paid in Full' : amountPaid > 0 ? 'Deposit Paid' : 'Unpaid',
-          bookingOutcome: a.booking_outcome || null,
-          lostReasonId: a.lost_reason_id || null,
-          notes: a.customer_notes || a.internal_notes || '',
-        } as AppointmentItem;
-      });
-      setAppointmentsList(mapped);
+      // Shared mapping (lib/appointments-map) — the admin Calendar page
+      // renders the exact same transformation of the exact same API rows.
+      const mapped = await fetchEnrichedAppointments();
+      setAppointmentsList(mapped as AppointmentItem[]);
     } catch (err) {
       console.log('Failed to load appointments:', err);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   React.useEffect(() => {
     loadAppointments();
   }, [loadAppointments]);
+
+  // ── Waitlist tab (B.1.4.1.7) — REAL crm_waitlist rows ────────────────
+  // The tab used to filter appointmentsList for a 'Waitlisted' UI status
+  // that no real appointment can ever carry, so it was empty forever.
+  // It now reads the actual queue (GET /api/admin/crm/waitlist) and its
+  // row actions hit the waitlist API: convert books a real appointment,
+  // remove flips the row to 'cancelled', contact uses the real phone /
+  // customer record on the row.
+  interface WaitlistRow {
+    id: string;
+    customer_id: string;
+    customer_name: string | null;
+    customer_email: string | null;
+    customer_phone: string | null;
+    pet_name: string | null;
+    pet_breed: string | null;
+    service_name: string | null;
+    location_name: string | null;
+    groomer_name: string | null;
+    priority: number;
+    status: string;
+    notes: string | null;
+    requested_start_at: string | null;
+    created_at: string;
+  }
+  const [waitlistRows, setWaitlistRows] = useState<WaitlistRow[]>( []);
+  const loadWaitlist = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/crm/waitlist');
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      const rows = data?.waitlist || data?.data || [];
+      if (Array.isArray(rows)) setWaitlistRows(rows as WaitlistRow[]);
+    } catch (err) {
+      console.log('Failed to load waitlist:', err);
+    }
+  }, []);
+  React.useEffect(() => { loadWaitlist(); }, [loadWaitlist]);
+
+  const removeFromWaitlist = async (row: WaitlistRow) => {
+    try {
+      const res = await fetch(`/api/admin/crm/waitlist/${row.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'cancelled' }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d?.error) { showToast(d?.error || 'Could not remove that waitlist entry — nothing changed.'); return; }
+      setWaitlistRows((prev) => prev.filter((r) => r.id !== row.id));
+      showToast(`${row.customer_name || 'Customer'} removed from the waitlist.`);
+    } catch (e: any) {
+      showToast(e?.message || 'Could not remove that waitlist entry — nothing changed.');
+    }
+  };
+
+  const convertWaitlistRow = async (row: WaitlistRow) => {
+    let startsAt: string | null = row.requested_start_at;
+    if (!startsAt) {
+      const picked = typeof window !== 'undefined'
+        ? window.prompt(`No requested time on this waitlist entry. Enter an appointment date for ${row.customer_name || 'the customer'} (YYYY-MM-DD):`)
+        : null;
+      if (!picked || !/^\d{4}-\d{2}-\d{2}$/.test(picked.trim())) {
+        if (picked !== null) showToast('Enter a date as YYYY-MM-DD to book this waitlist entry.');
+        return;
+      }
+      startsAt = new Date(`${picked.trim()}T14:00:00`).toISOString();
+    }
+    try {
+      const res = await fetch(`/api/admin/crm/waitlist/${row.id}/convert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ starts_at: startsAt }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d?.error) { showToast(d?.error || 'The waitlist booking could not be saved — nothing was booked.'); return; }
+      setWaitlistRows((prev) => prev.filter((r) => r.id !== row.id));
+      loadAppointments();
+      showToast(`Booked ${row.customer_name || 'customer'} from the waitlist${row.pet_name ? ` for ${row.pet_name}` : ''}.`);
+    } catch (e: any) {
+      showToast(e?.message || 'The waitlist booking could not be saved — nothing was booked.');
+    }
+  };
+
+  const contactWaitlistRow = (row: WaitlistRow) => {
+    if (row.customer_phone) { window.location.href = `tel:${row.customer_phone}`; return; }
+    if (row.customer_id) { window.location.href = `/admin/customers?customer_id=${row.customer_id}`; return; }
+    showToast('No phone or customer record on this waitlist entry.');
+  };
 
   // Book Next Visit (customer profile) lands here with ?action=new —
   // open the real booking modal once.
@@ -378,6 +413,8 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const duplicateMut = useDuplicateAppointment();
   const waitlistMut = useAddToWaitlist();
   const followUpMut = useFollowUpAppointment();
+  const createInvoiceMut = useCreateInvoiceAction();
+  const addInventoryMut = useAddInventory();
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -508,7 +545,25 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
         showToast(`This appointment isn't linked to a customer record.`);
       }
     } else if (action === 'create-invoice') {
-      setActiveModal('invoice');
+      // Real finance invoice for THIS appointment's customer + total
+      // (fin_create_invoice → acct_ar_invoices), not a generic modal.
+      if (!targetAppt.customerId) {
+        showToast(`Can't create an invoice — this appointment isn't linked to a customer record.`);
+      } else if (!targetAppt.price || targetAppt.price <= 0) {
+        showToast(`Can't create an invoice — this appointment has no total on file.`);
+      } else {
+        createInvoiceMut.mutate(
+          {
+            customer_id: targetAppt.customerId,
+            appointment_id: targetAppt.id,
+            line_items: [{ description: `${targetAppt.serviceName || 'Grooming appointment'} — ${targetAppt.petName || ''}`.trim(), quantity: 1, unit_price_cents: Math.round(targetAppt.price * 100) }],
+          } as never,
+          {
+            onSuccess: (d: any) => showToast(`Invoice ${d?.invoiceNumber || ''} created for ${targetAppt.customerName || targetAppt.petName}.`),
+            onError: (err: any) => showToast(err?.message || `Invoice could not be created for ${targetAppt.petName} — nothing was issued.`),
+          },
+        );
+      }
     } else if (action === 'issue-refund') {
       showToast('Refunds are issued from the payment record — open Payments and pick the payment to refund.');
     } else if (action === 'update-documents') {
@@ -636,26 +691,46 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       if (!matchPet && !matchCustomer && !matchService && !matchGroomer) return false;
     }
 
-    // 3. Dropdown filters
-    if (activeTab !== 'Waitlist' && activeTab !== 'Canceled') {
-      if (groomerFilter === 'Unassigned') {
-        if ((item as any).assignedGroomerId) return false;
-      } else if (groomerFilter !== 'All Groomers' && item.staffName && !item.staffName.includes(groomerFilter)) {
-        return false;
-      }
-      if (serviceFilter !== 'All Services' && !item.serviceName.includes(serviceFilter)) {
-        return false;
-      }
-      if (statusFilter !== 'All Statuses' && item.status !== statusFilter) {
-        return false;
-      }
-      if (locationFilter !== 'All Locations' && item.location && !item.location.includes(locationFilter)) {
-        return false;
-      }
+    // 3. Dropdown filters — applied on EVERY tab (the old code skipped
+    //    Waitlist/Canceled entirely) and every comparison is exact against
+    //    the real field, so an unassigned / location-less row can no
+    //    longer slip through a groomer/location filter it doesn't match.
+    if (groomerFilter === 'Unassigned') {
+      if ((item as any).assignedGroomerId) return false;
+    } else if (groomerFilter !== 'All Groomers' && item.staffName !== groomerFilter) {
+      return false;
+    }
+    if (serviceFilter !== 'All Services') {
+      const services = (item.serviceName || '').split(',').map((s) => s.trim());
+      if (!services.includes(serviceFilter)) return false;
+    }
+    if (statusFilter !== 'All Statuses' && item.status !== statusFilter) {
+      return false;
+    }
+    if (locationFilter !== 'All Locations' && item.location !== locationFilter) {
+      return false;
     }
 
     return true;
   });
+
+  // Filter options come from the REAL loaded set (the old hardcoded
+  // lists named services/locations that may not exist and missed the
+  // ones that do — e.g. real locations are 'All About Pawz – Main
+  // Location' and 'Test Annex', real services number 18).
+  const locationOptions = React.useMemo(
+    () => Array.from(new Set(appointmentsList.map((a) => a.location).filter((x): x is string => !!x))).sort(),
+    [appointmentsList],
+  );
+  const serviceOptions = React.useMemo(
+    () => Array.from(new Set(appointmentsList.flatMap((a) => (a.serviceName || '').split(',').map((s) => s.trim()).filter(Boolean)))).sort(),
+    [appointmentsList],
+  );
+  // The Waitlist tab renders the real queue, not appointments — every
+  // other view (table/kanban/hourly/calendar/grid) gets the same
+  // filtered appointment set so their counts agree by construction.
+  const effectiveViewMode: ViewMode = activeTab === 'Waitlist' ? 'list' : viewMode;
+  const displayCount = activeTab === 'Waitlist' ? waitlistRows.length : filteredAppointments.length;
 
   const updateAppointmentStatus = async (id: string, newStatus: AppointmentStatus) => {
     // Optimistic UI update
@@ -736,7 +811,39 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   // server write (or opens the modal that does), with honest toasts.
   const handleActionClick = (actionKey: string, appt: AppointmentItem) => {
     setActiveActionMenuId(null);
-    if (actionKey === 'check-in') {
+    if (actionKey === 'quick-actions') {
+      setSelectedAppointmentForQuickActions(appt);
+      setIsGlobalQuickActionsOpen(true);
+    } else if (actionKey === 'convert-to-customer') {
+      // Appointments here are already linked to a crm_customers record —
+      // there is nothing to convert; open the real customer record.
+      if (appt.customerId) {
+        window.location.href = `/admin/customers?customer_id=${appt.customerId}`;
+      } else {
+        showToast(`This appointment isn't linked to a customer record yet.`);
+      }
+    } else if (actionKey === 'call-customer') {
+      if (appt.customerPhone) {
+        window.location.href = `tel:${appt.customerPhone}`;
+      } else {
+        showToast(`No phone number on file for ${appt.customerName || 'this customer'}.`);
+      }
+    } else if (actionKey === 'add-inventory') {
+      // SA-30 restock path: a real erp_inventory_movements row via the
+      // commerce actions route (com_add_inventory), keyed by a real SKU.
+      const sku = window.prompt('Product ID or SKU code to restock:');
+      if (!sku) return;
+      const qtyRaw = window.prompt(`Quantity to add for ${sku}:`, '1');
+      const qty = Number(qtyRaw);
+      if (!qtyRaw || !Number.isFinite(qty) || qty <= 0) { showToast('Enter a positive quantity to restock.'); return; }
+      addInventoryMut.mutate(
+        { sku_id: sku, quantity: qty, reason: `appointment_${appt.appointmentNumber || appt.id}` } as never,
+        {
+          onSuccess: () => showToast(`Restocked ${qty} × ${sku} — inventory movement recorded.`),
+          onError: (err: any) => showToast(err?.message || `Restock for ${sku} could not be recorded — nothing was added.`),
+        },
+      );
+    } else if (actionKey === 'check-in') {
       runStatusAction(appt, 'Checked In', checkInMut, `✓ ${appt.petName} checked in successfully!`);
     } else if (actionKey === 'mark-in-progress') {
       runStatusAction(appt, 'In Progress', startServiceMut, `⏱ Grooming marked in progress for ${appt.petName}.`);
@@ -765,7 +872,23 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
         showToast(`This appointment isn't linked to a customer record.`);
       }
     } else if (actionKey === 'create-invoice') {
-      setActiveModal('invoice');
+      if (!appt.customerId) {
+        showToast(`Can't create an invoice — this appointment isn't linked to a customer record.`);
+      } else if (!appt.price || appt.price <= 0) {
+        showToast(`Can't create an invoice — this appointment has no total on file.`);
+      } else {
+        createInvoiceMut.mutate(
+          {
+            customer_id: appt.customerId,
+            appointment_id: appt.id,
+            line_items: [{ description: `${appt.serviceName || 'Grooming appointment'} — ${appt.petName || ''}`.trim(), quantity: 1, unit_price_cents: Math.round(appt.price * 100) }],
+          } as never,
+          {
+            onSuccess: (d: any) => showToast(`Invoice ${d?.invoiceNumber || ''} created for ${appt.customerName || appt.petName}.`),
+            onError: (err: any) => showToast(err?.message || `Invoice could not be created for ${appt.petName} — nothing was issued.`),
+          },
+        );
+      }
     } else if (actionKey === 'duplicate') {
       // Real API call. No fabricated local row — the list refetches and
       // shows the server's actual clone.
@@ -837,14 +960,14 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       <PageHeader
         contextLabel="Appointments"
         statusItems={[
-          { label: "Active:", value: `${filteredAppointments.length}` },
+          { label: "Active:", value: `${displayCount}` },
           {
             label: "View:",
             value: viewMode.charAt(0).toUpperCase() + viewMode.slice(1),
           },
         ]}
         title="Appointments"
-        badge={`${filteredAppointments.length} Active`}
+        badge={`${displayCount} Active`}
         description="Manage scheduled, in-progress, and completed grooming appointments across all locations and groomers."
         actions={
           <>
@@ -861,7 +984,26 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
             />
             <button
               type="button"
-              onClick={() => showToast("Exporting appointment schedule CSV...")}
+              onClick={() => {
+                // Real CSV export of the currently filtered real set.
+                const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                const header = ['Date', 'Time', 'Customer', 'Pet', 'Service', 'Groomer', 'Location', 'Status', 'Total', 'Amount Paid', 'Outstanding'];
+                const lines = filteredAppointments.map((a) => [
+                  a.date, a.time, a.customerName || '', a.petName || '', a.serviceName || '',
+                  a.staffName || '', a.location || '', a.status,
+                  a.price != null ? a.price.toFixed(2) : '',
+                  a.amountPaid != null ? a.amountPaid.toFixed(2) : '',
+                  a.outstandingAmount != null ? a.outstandingAmount.toFixed(2) : '',
+                ].map(esc).join(','));
+                const blob = new Blob([[header.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `appointments-${activeTab.toLowerCase().replace(/\s+/g, '-')}.csv`;
+                link.click();
+                URL.revokeObjectURL(url);
+                showToast(`Exported ${filteredAppointments.length} appointments to CSV.`);
+              }}
               className="hidden lg:inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground h-8 px-3 text-[12px] font-medium text-foreground transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <Download className="size-3.5" />
@@ -942,7 +1084,9 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 onChange={(v) => setLocationFilter(v)}
               >
                 <option>All Locations</option>
-                <option>Main Location</option>
+                {locationOptions.map((loc) => (
+                  <option key={loc} value={loc}>{loc}</option>
+                ))}
               </FilterSelect>
 
               {/* Groomer Select */}
@@ -965,10 +1109,9 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 onChange={(v) => setServiceFilter(v)}
               >
                 <option>All Services</option>
-                <option>Full Groom</option>
-                <option>Bath &amp; Brush</option>
-                <option>Deluxe Spa</option>
-                <option>Nail Trim</option>
+                {serviceOptions.map((svc) => (
+                  <option key={svc} value={svc}>{svc}</option>
+                ))}
               </FilterSelect>
 
               {/* Status Select */}
@@ -983,8 +1126,8 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 <option>Checked In</option>
                 <option>In Progress</option>
                 <option>Completed</option>
-                <option>Waitlisted</option>
                 <option>Canceled</option>
+                <option>No Show</option>
               </FilterSelect>
 
               {hasActiveFilters && (
@@ -1014,7 +1157,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
           <div className="flex items-center justify-between text-[12px] px-1 flex-shrink-0">
             <div className="flex items-center gap-2 font-semibold text-foreground">
               <span>
-                {filteredAppointments.length}{' '}
+                {displayCount}{' '}
                 {activeTab === 'Waitlist'
                   ? 'Pets on Waitlist'
                   : activeTab === 'Past'
@@ -1034,7 +1177,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                   : 'Appointments'}
               </span>
               <button
-                onClick={() => showToast('Refreshing appointment list...')}
+                onClick={() => { loadAppointments(); loadWaitlist(); showToast('Appointment list refreshed from the server.'); }}
                 className="p-1.5 rounded-md hover:bg-accent text-muted-foreground hover:text-accent-foreground transition-colors cursor-pointer border border-transparent hover:border-border"
                 title="Refresh"
                 aria-label="Refresh appointment list"
@@ -1043,7 +1186,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
               </button>
             </div>
 
-            {viewMode === 'list' && (
+            {effectiveViewMode === 'list' && (
               <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
                 <span>Sort:</span>
                 <span className="font-semibold text-foreground">{sortBy}</span>
@@ -1052,14 +1195,16 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
           </div>
 
           {/* Main View Mode Switch: Calendar / Kanban / Timeline / Grid / List */}
-          {viewMode === 'calendar' ? (
-            /* FullCalendar Interactive Engine */
+          {effectiveViewMode === 'calendar' ? (
+            /* FullCalendar Interactive Engine — SAME filtered set as the
+               table/kanban/hourly/grid views (was the unfiltered list,
+               so its counts could never agree with the other views). */
             <FullCalendarView
-              appointments={appointmentsList}
+              appointments={filteredAppointments}
               onSelectAppointment={(appt) => handleActionClick('view-details', appt)}
               onAddAppointment={(dateStr) => handleAddNewAppointment(dateStr)}
             />
-          ) : viewMode === 'kanban' ? (
+          ) : effectiveViewMode === 'kanban' ? (
             /* Kanban Board by Stage */
             <KanbanView
               appointments={filteredAppointments}
@@ -1068,7 +1213,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
               onAddAppointment={(status) => handleAddNewAppointment(undefined, undefined, undefined, status)}
               onActionClick={handleActionClick}
             />
-          ) : viewMode === 'timeline' ? (
+          ) : effectiveViewMode === 'timeline' ? (
             /* Hourly Timeline by Groomer (Collision-Free) */
             <HourlyTimelineView
               appointments={filteredAppointments}
@@ -1077,7 +1222,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
               onUpdateStatus={updateAppointmentStatus}
               onActionClick={handleActionClick}
             />
-          ) : viewMode === 'grid' ? (
+          ) : effectiveViewMode === 'grid' ? (
             /* Grid View */
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {filteredAppointments.map((appt) => (
@@ -1130,7 +1275,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground uppercase tabular-nums">Price:</span>
-                      <span className="font-semibold text-foreground tabular-nums">${appt.price?.toFixed(2) || '85.00'}</span>
+                      <span className="font-semibold text-foreground tabular-nums">{appt.price != null ? `$${appt.price.toFixed(2)}` : '—'}</span>
                     </div>
                   </div>
 
@@ -1203,7 +1348,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                               </div>
                             </td>
                             <td className="py-3.5 px-4 whitespace-nowrap text-foreground font-medium">{appt.serviceName}</td>
-                            <td className="py-3.5 px-4 whitespace-nowrap text-foreground">{appt.staffName || 'Sarah M.'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap text-foreground">{appt.staffName || 'Unassigned'}</td>
                             <td className="py-3.5 px-4 whitespace-nowrap">
                               <span className={`inline-flex items-center px-1.5 py-0.5 border border-border text-[9px] font-semibold uppercase tracking-wider ${
                                 appt.cancellationReason === 'Canceled by Salon'
@@ -1215,7 +1360,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                 {appt.cancellationReason || (appt.status === 'No Show' ? 'No Show' : 'Canceled by Customer')}
                               </span>
                             </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap text-muted-foreground tabular-nums text-[11px]">{appt.canceledAt || 'May 13, 2025 2:30 PM'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap text-muted-foreground tabular-nums text-[11px]">{appt.canceledAt || '—'}</td>
                             <td className="py-3.5 px-4 text-muted-foreground text-[11px]">{appt.notes || '—'}</td>
                           </tr>
                         ))
@@ -1229,73 +1374,62 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                         <th className="py-3.5 px-5">Customer / Pet</th>
                         <th className="py-3.5 px-4">Service</th>
                         <th className="py-3.5 px-4">Preferred Date</th>
+                        <th className="py-3.5 px-4">Priority</th>
                         <th className="py-3.5 px-4">Notes</th>
                         <th className="py-3.5 px-4">Added On</th>
                         <th className="py-3.5 px-4 text-right">Row Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/10 text-foreground text-[13px]">
-                      {filteredAppointments.length === 0 ? (
+                      {waitlistRows.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-12 text-center text-muted-foreground">
+                          <td colSpan={7} className="py-12 text-center text-muted-foreground">
                             <p className="font-semibold uppercase text-sm">No pets on waitlist</p>
-                            <p className="text-[13px] mt-1">Try clearing filters or search query.</p>
+                            <p className="text-[13px] mt-1">The waitlist queue is empty — add a customer from any appointment&apos;s row menu.</p>
                           </td>
                         </tr>
                       ) : (
-                        filteredAppointments.map((appt) => (
-                          <tr key={appt.id} className="hover:bg-accent/50 transition-colors">
+                        waitlistRows.map((row) => (
+                          <tr key={row.id} className="hover:bg-accent/50 transition-colors">
                             <td className="py-3.5 px-5 whitespace-nowrap">
                               <div className="flex items-center gap-3">
                                 <div className="w-8 h-8 border border-border bg-background overflow-hidden flex items-center justify-center shrink-0 text-foreground font-semibold text-[13px]">
-                                  {appt.petAvatar ? (
-                                    <img alt={appt.petName} className="w-full h-full object-cover" src={appt.petAvatar} />
-                                  ) : (
-                                    <span>{appt.customerInitials || appt.petEmoji}</span>
-                                  )}
+                                  <span>{(row.customer_name || '?').split(' ').map((x) => x[0]).join('').slice(0, 2).toUpperCase()}</span>
                                 </div>
                                 <div>
-                                  <div className="font-semibold text-foreground leading-tight">{appt.customerName}</div>
-                                  <div className="text-[11px] text-muted-foreground leading-tight">{appt.petName}</div>
+                                  <div className="font-semibold text-foreground leading-tight">{row.customer_name || '—'}</div>
+                                  <div className="text-[11px] text-muted-foreground leading-tight">{row.pet_name || 'No pet recorded'}{row.pet_breed ? ` • ${row.pet_breed}` : ''}</div>
                                 </div>
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap font-semibold text-foreground">{appt.serviceName}</td>
-                            <td className="py-3.5 px-4 whitespace-nowrap text-foreground tabular-nums">{appt.preferredDate || 'Anytime'}</td>
-                            <td className="py-3.5 px-4 text-muted-foreground">{appt.notes || '—'}</td>
-                            <td className="py-3.5 px-4 whitespace-nowrap text-muted-foreground tabular-nums text-[11px]">{appt.addedOn || 'May 16, 2025'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap font-semibold text-foreground">{row.service_name || '—'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap text-foreground tabular-nums">{row.requested_start_at ? new Date(row.requested_start_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'No preference recorded'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap text-foreground tabular-nums">{row.priority} · {row.status}</td>
+                            <td className="py-3.5 px-4 text-muted-foreground">{row.notes || '—'}</td>
+                            <td className="py-3.5 px-4 whitespace-nowrap text-muted-foreground tabular-nums text-[11px]">{new Date(row.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
                             <td className="py-3.5 px-4 whitespace-nowrap text-right relative">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => handleAddNewAppointment(undefined, undefined, undefined, 'Scheduled')}
+                                  onClick={() => convertWaitlistRow(row)}
                                   className="px-2.5 py-1 bg-primary text-primary-foreground hover:bg-primary/90 border border-border font-semibold uppercase text-[10px] transition-colors cursor-pointer"
                                 >
                                   Book Slot
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleActionClick('view-details', appt)}
+                                  onClick={() => contactWaitlistRow(row)}
                                   className="text-[11px] text-foreground font-semibold uppercase px-2 py-1 border border-border hover:bg-black hover:text-white transition-colors cursor-pointer"
                                 >
-                                  Details
+                                  Contact
                                 </button>
-                                <div className="relative">
-                                  <button
-                                    type="button"
-                                    onClick={() => setActiveActionMenuId(activeActionMenuId === appt.id ? null : appt.id)}
-                                    className="w-7 h-7 border border-border flex items-center justify-center hover:bg-black hover:text-white transition-colors text-foreground cursor-pointer"
-                                  >
-                                    <MoreHorizontal className="w-3.5 h-3.5" />
-                                  </button>
-                                  {activeActionMenuId === appt.id && (
-                                    <AppointmentActionMenu
-                                      appointment={appt}
-                                      onClose={() => setActiveActionMenuId(null)}
-                                      onAction={handleActionClick}
-                                    />
-                                  )}
-                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => removeFromWaitlist(row)}
+                                  className="text-[11px] text-destructive font-semibold uppercase px-2 py-1 border border-border hover:bg-destructive hover:text-white transition-colors cursor-pointer"
+                                >
+                                  Remove
+                                </button>
                               </div>
                             </td>
                           </tr>
@@ -1355,7 +1489,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                 )}
                                 <div>
                                   <div className="font-semibold text-foreground leading-tight">
-                                    {appt.customerName || 'Sarah Johnson'}
+                                    {appt.customerName || '—'}
                                   </div>
                                   <div className="text-[11px] text-muted-foreground leading-tight">
                                     {appt.petName}
@@ -1384,14 +1518,14 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                   </div>
                                 )}
                                 <span className="text-foreground font-medium">
-                                  {appt.staffName || 'Sarah M.'}
+                                  {appt.staffName || 'Unassigned'}
                                 </span>
                               </div>
                             </td>
 
                             {/* Location */}
                             <td className="py-3 px-4 text-foreground whitespace-nowrap">
-                              {appt.location || 'Main Location'}
+                              {appt.location || '—'}
                             </td>
 
                             {/* Status Badge */}
@@ -1416,7 +1550,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                                     {appt.paymentStatus || 'Deposit Paid'}
                                   </div>
                                   <div className="font-semibold text-foreground tabular-nums text-[13px]">
-                                    ${appt.depositAmount ? appt.depositAmount.toFixed(2) : appt.price ? appt.price.toFixed(2) : '25.00'}
+                                    {appt.depositAmount ? `$${appt.depositAmount.toFixed(2)}` : appt.price ? `$${appt.price.toFixed(2)}` : '—'}
                                   </div>
                                 </>
                               )}
@@ -1540,6 +1674,11 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 </div>
               </div>
             </div>
+          )}
+
+          {/* B.1.5.3 Needs Attention — real derived signals, list view only */}
+          {effectiveViewMode === 'list' && activeTab !== 'Waitlist' && (
+            <NeedsAttentionPanel />
           )}
         </main>
       </div>
