@@ -29,10 +29,11 @@ export async function POST(req: NextRequest) {
 
   const tenantId = ADMIN_TENANT_ID()
 
-  // 1. Primary store: contact_messages (must succeed)
-  let rec: any
+  // 1. Primary store: contact_messages (must succeed).
+  // repo.create throws on HTTP error; if we get here the row was written.
+  // (PostgREST doesn't always return the representation, so we don't rely on rec.id.)
   try {
-    rec = await repo.create("messages", {
+    await repo.create("messages", {
       tenant_id: tenantId,
       name,
       email,
@@ -44,9 +45,6 @@ export async function POST(req: NextRequest) {
     const msg = (e as Error).message
     console.error("[cms/messages] contact_messages insert failed:", msg)
     return NextResponse.json({ error: "Could not save message", detail: msg }, { status: 500 })
-  }
-  if (!rec?.id) {
-    return NextResponse.json({ error: "Could not save message" }, { status: 500 })
   }
 
   // 2. CRM lead (best-effort — visible in /admin CRM leads pipeline).
@@ -82,5 +80,5 @@ export async function POST(req: NextRequest) {
     console.error("[cms/messages] crm_leads insert failed (non-fatal):", (e as Error).message)
   }
 
-  return NextResponse.json({ ok: true, id: rec.id, leadId })
+  return NextResponse.json({ ok: true, leadId })
 }
