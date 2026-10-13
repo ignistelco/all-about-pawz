@@ -22,13 +22,16 @@ export type ModuleCode =
   // "support" gates the Support Desk (ticket queue for every user type) —
   // added by migration 20261024_support_module_code.sql.
   | "support"
+  // "ai_ops" gates AI Ops (Master Tree B.11: models, prompts, evals,
+  // incidents, cost) — added by migration 20261031_ai_ops_module_code.sql.
+  | "ai_ops"
 
 /** Runtime list of every grantable module code — must stay in lockstep with
  * the ModuleCode union above AND the platform_module_permissions
  * module_code CHECK (widened to this full set by migration
  * 20261024_platform_module_permission_codes.sql). */
 export const MODULE_CODES: ModuleCode[] = [
-  "accounting", "administration", "analytics", "appointments", "cms",
+  "accounting", "administration", "ai_ops", "analytics", "appointments", "cms",
   "communications", "customers", "deposits", "docs", "gift_cards_credits",
   "inventory", "invoices", "lms", "marketing", "orders", "payments",
   "policies", "products_services", "purchasing", "refunds_disputes",

@@ -1,28 +1,71 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
+import { AlertTriangle, Plus, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 
 type AiIncident = {
   id: string;
-  title: string;
+  title: string | null;
+  description: string | null;
   severity: 'critical' | 'high' | 'medium' | 'low';
-  model: string | null;
+  model_name: string | null;
   status: 'open' | 'investigating' | 'resolved';
-  openedAt: string | null;
+  created_at: string;
 };
+type Opt = { id: string; name: string };
+
+const inputCls = 'w-full border border-border rounded-lg px-3 py-2 text-[13px] bg-background';
 
 export default function AiIncidentsPage() {
   const [incidents, setIncidents] = useState<AiIncident[]>([]);
+  const [models, setModels] = useState<Opt[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ title: '', description: '', severity: 'medium', model_id: '' });
+  const [expanded, setExpanded] = useState<string | null>(null);
 
-  useEffect(() => {
-    // TODO(fetch): fetch from the `ai_incidents` table once it exists.
-    // Table `ai_incidents` does not exist yet — render the empty state until then.
-    setIncidents([]);
-    setLoading(false);
-  }, []);
+  const load = () =>
+    Promise.all([
+      fetch('/api/admin/ai-ops/incidents').then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || `HTTP ${r.status}`); return r.json(); }),
+      fetch('/api/admin/ai-ops/models').then(r => r.ok ? r.json() : { models: [] }),
+    ])
+      .then(([i, m]) => { setIncidents(i.incidents || []); setModels(m.models || []); })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+
+  useEffect(() => { load(); }, []);
+
+  const report = async () => {
+    if (!form.title.trim()) { setError('Incident title is required.'); return; }
+    setSaving(true); setError(null);
+    try {
+      const res = await fetch('/api/admin/ai-ops/incidents', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...form, model_id: form.model_id || null }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+      setForm({ title: '', description: '', severity: 'medium', model_id: '' });
+      setShowForm(false);
+      await load();
+    } catch (e: any) { setError(e.message); } finally { setSaving(false); }
+  };
+
+  const setStatus = async (i: AiIncident, status: AiIncident['status']) => {
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/ai-ops/incidents/${i.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+      await load();
+    } catch (e: any) { setError(e.message); }
+  };
 
   const severityVariant = (s: AiIncident['severity']) =>
     s === 'critical' ? 'destructive' : s === 'high' ? 'destructive' : s === 'medium' ? 'secondary' : 'outline';
@@ -41,7 +84,34 @@ export default function AiIncidentsPage() {
             Track failures, degradations, and anomalous AI behavior.
           </p>
         </div>
+        <button onClick={() => setShowForm(v => !v)} className="px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
+          {showForm ? <X className="size-4" /> : <Plus className="size-4" />} Report Incident
+        </button>
       </div>
+
+      {error && <p className="text-[13px] text-destructive">{error}</p>}
+
+      {showForm && (
+        <div className="bg-card border border-border rounded-xl p-5 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input className={inputCls} placeholder="Title" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
+            <select className={inputCls} value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+              <option value="critical">critical</option>
+            </select>
+            <select className={inputCls} value={form.model_id} onChange={e => setForm({ ...form, model_id: e.target.value })}>
+              <option value="">No model</option>
+              {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </div>
+          <textarea className={inputCls} rows={3} placeholder="Description (optional)" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+          <button onClick={report} disabled={saving} className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-[13px] font-semibold cursor-pointer disabled:opacity-50">
+            {saving ? 'Saving…' : 'Report incident'}
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="text-muted-foreground text-[13px]">Loading…</div>
@@ -68,16 +138,26 @@ export default function AiIncidentsPage() {
             </thead>
             <tbody>
               {incidents.map(i => (
-                <tr key={i.id} className="border-t border-border hover:bg-muted/50">
-                  <td className="p-3 font-medium">{i.title}</td>
-                  <td className="p-3"><Badge variant={severityVariant(i.severity)}>{i.severity}</Badge></td>
-                  <td className="p-3 text-muted-foreground">{i.model ?? '—'}</td>
-                  <td className="p-3"><Badge variant={statusVariant(i.status)}>{i.status}</Badge></td>
-                  <td className="p-3 text-muted-foreground">{i.openedAt ?? '—'}</td>
-                  <td className="p-3 text-right">
-                    <button className="text-primary hover:underline text-[11px] cursor-pointer">View</button>
-                  </td>
-                </tr>
+                <Fragment key={i.id}>
+                  <tr className="border-t border-border hover:bg-muted/50">
+                    <td className="p-3 font-medium">{i.title ?? '—'}</td>
+                    <td className="p-3"><Badge variant={severityVariant(i.severity)}>{i.severity}</Badge></td>
+                    <td className="p-3 text-muted-foreground">{i.model_name ?? '—'}</td>
+                    <td className="p-3"><Badge variant={statusVariant(i.status)}>{i.status}</Badge></td>
+                    <td className="p-3 text-muted-foreground">{new Date(i.created_at).toLocaleString()}</td>
+                    <td className="p-3 text-right space-x-3">
+                      <button onClick={() => setExpanded(expanded === i.id ? null : i.id)} className="text-primary hover:underline text-[11px] cursor-pointer">View</button>
+                      {i.status === 'open' && <button onClick={() => setStatus(i, 'investigating')} className="text-primary hover:underline text-[11px] cursor-pointer">Investigate</button>}
+                      {i.status !== 'resolved' && <button onClick={() => setStatus(i, 'resolved')} className="text-primary hover:underline text-[11px] cursor-pointer">Resolve</button>}
+                      {i.status === 'resolved' && <button onClick={() => setStatus(i, 'open')} className="text-primary hover:underline text-[11px] cursor-pointer">Reopen</button>}
+                    </td>
+                  </tr>
+                  {expanded === i.id && (
+                    <tr className="border-t border-border bg-muted/30">
+                      <td colSpan={6} className="p-3 text-[12px] text-muted-foreground">{i.description || 'No description recorded for this incident.'}</td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>
