@@ -1,4 +1,5 @@
 import pg from "pg"
+import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions"
 
 // ---------------------------------------------------------------------------
 // enterprise.ts — the write paths for the owner's enterprise schema.
@@ -434,6 +435,20 @@ export async function syncCrmAppointment(booking: any): Promise<AppointmentSyncR
             [tenant, crmAppointmentId, serviceId, total],
           )
         }
+      }
+    }
+
+    // 6. Commission accrual — a booking that syncs INTO 'completed' earns
+    // the groomer's commission at their profile rate (service line above
+    // is already written, so per-service accrual sees it). Idempotent:
+    // re-syncs of an already-completed booking don't re-enter (statusChanged
+    // gate) and the ledger check blocks duplicates regardless. Best-effort —
+    // an accrual failure never fails the booking sync.
+    if (status === "completed" && statusChanged) {
+      try {
+        await accrueCommissionsForAppointment(runnerFromClient(client), tenant, crmAppointmentId, "booking_sync")
+      } catch (e) {
+        console.error("[syncCrmAppointment] commission accrual failed:", e instanceof Error ? e.message : e)
       }
     }
 

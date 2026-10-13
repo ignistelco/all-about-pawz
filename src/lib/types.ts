@@ -13,6 +13,7 @@ export type DawgNavSection =
   | "services"
   | "staff"
   | "schedule"
+  | "pay"
   | "orders"
   | "order-details"
   | "inventory"

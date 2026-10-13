@@ -51,9 +51,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
           baseWage: s.hourlyRate != null ? Number(s.hourlyRate) : 0,
           payType: s.payType || 'hourly',
           salaryAmount: s.salaryAmount != null ? Number(s.salaryAmount) : 0,
-          // Audit 3.11: commission rate is not configured in the DB — show
-          // null honestly instead of a fake 50%.
-          commissionRate: s.commissionRate == null ? null : Math.round(s.commissionRate * 100),
+          salaryPeriod: s.salaryPeriod || 'annual',
+          // Commission rate lives on the staff profile (a percent — 50 means
+          // 50%). Null until a manager sets it; the UI shows "Not set".
+          commissionRate: s.commissionRate == null ? null : Number(s.commissionRate),
           otMultiplier: 1.5,
           w4Status: '—',
           account: '—',
@@ -83,9 +84,19 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   const [newEmpForm, setNewEmpForm] = useState({
     first_name: '', last_name: '', email: '', phone: '', role: 'Canine Stylist',
     is_groomer: true, hire_date: '', pay_type: 'hourly', hourly_rate: '', salary_amount: '',
+    salary_period: 'annual', commission_rate: '',
     bank_routing_number: '', bank_account_number: '',
     bank_account_type: 'checking',
   });
+
+  // Edit Compensation modal state (pay profile on the staff record)
+  const [showEditComp, setShowEditComp] = useState(false);
+  const [compForm, setCompForm] = useState({
+    pay_type: 'hourly', hourly_rate: '', salary_amount: '',
+    salary_period: 'annual', commission_rate: '',
+  });
+  const [compSaving, setCompSaving] = useState(false);
+  const [compError, setCompError] = useState<string | null>(null);
   const [addEmpSaving, setAddEmpSaving] = useState(false);
   const [addEmpError, setAddEmpError] = useState<string | null>(null);
 
@@ -108,6 +119,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
       setNewEmpForm({
         first_name: '', last_name: '', email: '', phone: '', role: 'Canine Stylist',
         is_groomer: true, hire_date: '', pay_type: 'hourly', hourly_rate: '', salary_amount: '',
+        salary_period: 'annual', commission_rate: '',
         bank_routing_number: '', bank_account_number: '',
         bank_account_type: 'checking',
       });
@@ -117,6 +129,49 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
       setAddEmpError(e instanceof Error ? e.message : 'Failed to add employee');
     } finally {
       setAddEmpSaving(false);
+    }
+  };
+
+  const openEditComp = () => {
+    const e = selectedEmployee;
+    if (!e?.id) return;
+    setCompForm({
+      pay_type: e.payType || 'hourly',
+      hourly_rate: e.baseWage ? String(e.baseWage) : '',
+      salary_amount: e.salaryAmount ? String(e.salaryAmount) : '',
+      salary_period: e.salaryPeriod || 'annual',
+      commission_rate: e.commissionRate == null ? '' : String(e.commissionRate),
+    });
+    setCompError(null);
+    setShowEditComp(true);
+  };
+
+  const handleSaveComp = async () => {
+    if (!selectedEmployee?.id) return;
+    setCompSaving(true);
+    setCompError(null);
+    try {
+      const r = await fetch(`/api/admin/payroll/employees/${selectedEmployee.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(compForm),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Failed to save compensation');
+      const emp = d.employee;
+      setEmployeesList((list) => list.map((e) => e.id === emp.id ? {
+        ...e,
+        payType: emp.pay_type,
+        baseWage: emp.hourly_rate != null ? Number(emp.hourly_rate) : 0,
+        salaryAmount: emp.salary_amount != null ? Number(emp.salary_amount) : 0,
+        salaryPeriod: emp.salary_period || 'annual',
+        commissionRate: emp.commission_rate != null ? Number(emp.commission_rate) : null,
+      } : e));
+      setShowEditComp(false);
+    } catch (e) {
+      setCompError(e instanceof Error ? e.message : 'Failed to save compensation');
+    } finally {
+      setCompSaving(false);
     }
   };
 
@@ -162,7 +217,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   const [adjustedTime, setAdjustedTime] = useState<string>('17:00 EST');
 
   const selectedEmployee = employeesList.find(e => e.id === selectedEmpId) || employeesList[0] || {
-    id: '', name: '—', role: '—', class: '—', baseWage: 0, payType: 'hourly', salaryAmount: 0, commissionRate: 0,
+    id: '', name: '—', role: '—', class: '—', baseWage: 0, payType: 'hourly', salaryAmount: 0, salaryPeriod: 'annual', commissionRate: null,
     otMultiplier: 1, w4Status: '—', account: '—', routing: '—', status: '—',
     ytdGross: 0, ytdNet: 0, ytdTax: 0, regHours: 0, otHours: 0,
     commissionAmt: 0, tipsAmt: 0, appointmentCount: 0,
@@ -644,9 +699,11 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                         </td>
                         <td className="p-2 border-r border-border">{emp.class}</td>
                         <td className="p-2 border-r border-border text-right">
-                          {emp.payType === 'salary'
-                            ? <div className="font-semibold">${(emp.salaryAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}/yr</div>
-                            : <div className="font-semibold">${emp.baseWage.toFixed(2)}/hr</div>}
+                          {emp.payType === 'salary' || emp.payType === 'salary_plus_commission'
+                            ? <div className="font-semibold">${(emp.salaryAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}/{emp.salaryPeriod === 'monthly' ? 'mo' : emp.salaryPeriod === 'weekly' ? 'wk' : emp.salaryPeriod === 'biweekly' ? '2wk' : 'yr'}</div>
+                            : emp.payType === 'commission'
+                              ? <div className="font-semibold">Commission only</div>
+                              : <div className="font-semibold">${emp.baseWage.toFixed(2)}/hr</div>}
                           {emp.commissionRate > 0 && <div className="text-[9px] text-muted-foreground">+{emp.commissionRate}% Svc Comm</div>}
                         </td>
                         <td className="p-2 border-r border-border">{emp.w4Status}</td>
@@ -697,14 +754,15 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">PAY TYPE:</span>
-                    <span className="font-semibold">{selectedEmployee.payType === 'salary' ? 'SALARY' : 'HOURLY'}</span>
+                    <span className="font-semibold">{{ hourly: 'HOURLY', salary: 'SALARY', commission: 'COMMISSION', salary_plus_commission: 'SALARY + COMMISSION', hourly_plus_commission: 'HOURLY + COMMISSION' }[selectedEmployee.payType as string] || 'HOURLY'}</span>
                   </div>
-                  {selectedEmployee.payType === 'salary' ? (
+                  {(selectedEmployee.payType === 'salary' || selectedEmployee.payType === 'salary_plus_commission') && (
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">ANNUAL SALARY:</span>
-                      <span className="font-semibold">${(selectedEmployee.salaryAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} / YEAR</span>
+                      <span className="text-muted-foreground">SALARY:</span>
+                      <span className="font-semibold">${(selectedEmployee.salaryAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} / {(selectedEmployee.salaryPeriod || 'annual').toUpperCase()}</span>
                     </div>
-                  ) : (
+                  )}
+                  {(selectedEmployee.payType === 'hourly' || selectedEmployee.payType === 'hourly_plus_commission') && (
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">BASE HOURLY WAGE:</span>
                       <span className="font-semibold">${selectedEmployee.baseWage.toFixed(2)} / HOUR</span>
@@ -713,6 +771,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">COMMISSION ALLOCATION:</span>
                     <span className="font-semibold">{selectedEmployee.commissionRate == null ? 'Not set' : `${selectedEmployee.commissionRate}% SERVICE GROSS`}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">ACCRUED COMMISSION (30D):</span>
+                    <span className="font-semibold">${(selectedEmployee.commissionAmt || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">OVERTIME MULTIPLIER:</span>
@@ -763,8 +825,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
 
               {/* Action Buttons footer */}
               <div className="border-t border-border p-3.5 bg-muted/30 space-y-2">
-                <button 
-                  disabled title="Compensation editing is not built yet — wage rates are not configured on staff records"
+                <button
+                  onClick={openEditComp}
+                  title="Edit this employee's pay type, rates and commission — saved to their staff profile"
                   className="w-full border border-border bg-primary text-primary-foreground py-1.5 text-[13px] font-semibold hover:bg-muted tracking-wider cursor-pointer"
                 >
                   EDIT COMPENSATION &amp; COMMISSIONS
@@ -1086,7 +1149,6 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
             <div className="lg:col-span-7 border-b lg: lg:border-r border-border flex flex-col bg-card">
               <div className="p-2 border-b border-border flex items-center justify-between text-[11px] bg-muted/30 shrink-0">
                 <span className="font-semibold">HISTORICAL BATCH ARCHIVE</span>
-                <span className="text-[10px] text-muted-foreground tabular-nums">COMPLIANCE CODE: ASC-958</span>
               </div>
               <div className="overflow-x-auto w-full">
                 <table className="w-full text-left border-collapse text-[11px]">
@@ -1165,6 +1227,71 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
         </div>
       )}
 
+      {/* EDIT COMPENSATION MODAL — the pay profile on the staff record.
+          Commission accrues from the profile rate when an appointment
+          completes; payroll runs pay the accrued ledger out. */}
+      {showEditComp && selectedEmployee?.id && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-card border border-border w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <div className="p-3 border-b border-border bg-muted/30 flex justify-between items-center">
+              <span className="text-[10px] font-semibold uppercase tracking-wider">Edit Compensation — {selectedEmployee.name}</span>
+              <button onClick={() => setShowEditComp(false)} className="text-muted-foreground hover:text-foreground font-semibold cursor-pointer">✕</button>
+            </div>
+            <div className="p-4 grid grid-cols-2 gap-3 text-[11px]">
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase font-semibold text-muted-foreground">Pay Type</span>
+                <select value={compForm.pay_type} onChange={(e) => setCompForm({ ...compForm, pay_type: e.target.value })} className="border border-border bg-card px-2 py-1.5">
+                  <option value="hourly">Hourly</option>
+                  <option value="salary">Salary</option>
+                  <option value="commission">Commission</option>
+                  <option value="salary_plus_commission">Salary + Commission</option>
+                  <option value="hourly_plus_commission">Hourly + Commission</option>
+                </select>
+              </label>
+              {(compForm.pay_type === 'hourly' || compForm.pay_type === 'hourly_plus_commission') && (
+                <label className="flex flex-col gap-1">
+                  <span className="text-[9px] uppercase font-semibold text-muted-foreground">Hourly Rate ($ / hr)</span>
+                  <input type="number" min="0" step="0.01" value={compForm.hourly_rate} onChange={(e) => setCompForm({ ...compForm, hourly_rate: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="20.00" />
+                </label>
+              )}
+              {(compForm.pay_type === 'salary' || compForm.pay_type === 'salary_plus_commission') && (
+                <>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground">Salary Amount ($)</span>
+                    <input type="number" min="0" step="0.01" value={compForm.salary_amount} onChange={(e) => setCompForm({ ...compForm, salary_amount: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="52000" />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground">Salary Period</span>
+                    <select value={compForm.salary_period} onChange={(e) => setCompForm({ ...compForm, salary_period: e.target.value })} className="border border-border bg-card px-2 py-1.5">
+                      <option value="annual">Per Year</option>
+                      <option value="monthly">Per Month</option>
+                      <option value="biweekly">Every 2 Weeks</option>
+                      <option value="weekly">Per Week</option>
+                    </select>
+                  </label>
+                </>
+              )}
+              {compForm.pay_type.includes('commission') && (
+                <label className="flex flex-col gap-1">
+                  <span className="text-[9px] uppercase font-semibold text-muted-foreground">Commission Rate (% of service price)</span>
+                  <input type="number" min="0" max="100" step="0.5" value={compForm.commission_rate} onChange={(e) => setCompForm({ ...compForm, commission_rate: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="50" />
+                </label>
+              )}
+              <p className="col-span-2 text-muted-foreground">
+                Commission accrues automatically when this employee&apos;s appointments are completed, and is paid out in payroll runs. Leave a rate blank to clear it — no rate means no accrual.
+              </p>
+              {compError && <div className="col-span-2 text-red-600 font-semibold">{compError}</div>}
+            </div>
+            <div className="p-3 border-t border-border bg-muted/30 flex justify-end gap-2">
+              <button onClick={() => setShowEditComp(false)} className="border border-border px-3.5 py-1.5 font-semibold text-[10px] tracking-wide cursor-pointer bg-card">CANCEL</button>
+              <button onClick={handleSaveComp} disabled={compSaving} className="bg-primary text-primary-foreground hover:bg-primary/90 border border-border px-3.5 py-1.5 font-semibold text-[10px] tracking-wide cursor-pointer disabled:opacity-50">
+                {compSaving ? 'SAVING…' : 'SAVE COMPENSATION'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ADD EMPLOYEE MODAL — form state + submit handler existed but were
           never rendered; this is the form they drive (incl. wage setup). */}
       {showAddEmployee && (
@@ -1208,17 +1335,38 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                 <select value={newEmpForm.pay_type} onChange={(e) => setNewEmpForm({ ...newEmpForm, pay_type: e.target.value })} className="border border-border bg-card px-2 py-1.5">
                   <option value="hourly">Hourly</option>
                   <option value="salary">Salary</option>
+                  <option value="commission">Commission</option>
+                  <option value="salary_plus_commission">Salary + Commission</option>
+                  <option value="hourly_plus_commission">Hourly + Commission</option>
                 </select>
               </label>
-              {newEmpForm.pay_type === 'salary' ? (
-                <label className="flex flex-col gap-1">
-                  <span className="text-[9px] uppercase font-semibold text-muted-foreground">Salary Amount ($ / year)</span>
-                  <input type="number" min="0" step="0.01" value={newEmpForm.salary_amount} onChange={(e) => setNewEmpForm({ ...newEmpForm, salary_amount: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="52000" />
-                </label>
-              ) : (
+              {(newEmpForm.pay_type === 'hourly' || newEmpForm.pay_type === 'hourly_plus_commission') && (
                 <label className="flex flex-col gap-1">
                   <span className="text-[9px] uppercase font-semibold text-muted-foreground">Hourly Rate ($ / hr)</span>
                   <input type="number" min="0" step="0.01" value={newEmpForm.hourly_rate} onChange={(e) => setNewEmpForm({ ...newEmpForm, hourly_rate: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="20.00" />
+                </label>
+              )}
+              {(newEmpForm.pay_type === 'salary' || newEmpForm.pay_type === 'salary_plus_commission') && (
+                <>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground">Salary Amount ($)</span>
+                    <input type="number" min="0" step="0.01" value={newEmpForm.salary_amount} onChange={(e) => setNewEmpForm({ ...newEmpForm, salary_amount: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="52000" />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[9px] uppercase font-semibold text-muted-foreground">Salary Period</span>
+                    <select value={newEmpForm.salary_period} onChange={(e) => setNewEmpForm({ ...newEmpForm, salary_period: e.target.value })} className="border border-border bg-card px-2 py-1.5">
+                      <option value="annual">Per Year</option>
+                      <option value="monthly">Per Month</option>
+                      <option value="biweekly">Every 2 Weeks</option>
+                      <option value="weekly">Per Week</option>
+                    </select>
+                  </label>
+                </>
+              )}
+              {newEmpForm.pay_type.includes('commission') && (
+                <label className="flex flex-col gap-1">
+                  <span className="text-[9px] uppercase font-semibold text-muted-foreground">Commission Rate (% of service price)</span>
+                  <input type="number" min="0" max="100" step="0.5" value={newEmpForm.commission_rate} onChange={(e) => setNewEmpForm({ ...newEmpForm, commission_rate: e.target.value })} className="border border-border bg-card px-2 py-1.5" placeholder="50" />
                 </label>
               )}
               <label className="flex flex-col gap-1">
@@ -1248,22 +1396,6 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
         </div>
       )}
 
-      {/* FOOTER */}
-      <footer className="border-t border-border bg-muted/40 p-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 text-[10px] select-none">
-        <div className="flex items-center gap-4 tabular-nums">
-          <div className="flex items-center gap-1.5 font-semibold">
-            <span className="w-2 h-2 bg-black inline-block"></span>
-            <span>DOUBLE-ENTRY EQUILIBRIUM: BALANCED</span>
-          </div>
-          <span className="text-muted-foreground/70">|</span>
-          <span className="text-muted-foreground uppercase">ASC-958 GAAP Compliant</span>
-          <span className="text-muted-foreground/70">|</span>
-          <span className="text-muted-foreground uppercase">Immutable Ledger Vault Verified</span>
-        </div>
-        <div className="tabular-nums text-muted-foreground">
-          SHA-256 SEAL: <span className="font-semibold text-foreground tabular-nums">8FA4.PAYROLL.2025</span>
-        </div>
-      </footer>
     </div>
   );
 };

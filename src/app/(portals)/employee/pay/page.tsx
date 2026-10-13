@@ -1,0 +1,216 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Clock, Loader2, Wallet } from 'lucide-react';
+import { useAppStore } from '@/lib/store';
+
+// ============================================================================
+// My Pay — the signed-in employee's pay profile (from their crm_staff
+// record, read-only), today's clock-in status, and this month's accrued
+// commissions from the real ledger (crm_commission_entries via
+// GET /api/employee/pay). Honest empty states throughout — no rate on the
+// profile means "not set", never an invented number.
+// ============================================================================
+
+interface PayData {
+  staff: {
+    id: string; name: string; role: string; isGroomer: boolean;
+    payType: string; hourlyRate: number | null; salaryAmount: number | null;
+    salaryPeriod: string; commissionRate: number | null;
+  } | null;
+  clockToday: { id: string; clockIn: string; clockOut: string | null; source: string; open: boolean }[];
+  period: { pending: number; approved: number; paid: number; total: number; entryCount: number } | null;
+  lines: {
+    id: string; earnedOn: string; appointmentNumber: string | null;
+    appointmentStartsAt: string | null; serviceName: string | null;
+    basisAmount: number; ratePercent: number | null; commissionAmount: number; status: string;
+  }[];
+}
+
+const TZ = 'America/Chicago';
+
+const PAY_TYPE_LABELS: Record<string, string> = {
+  hourly: 'Hourly',
+  salary: 'Salary',
+  commission: 'Commission',
+  salary_plus_commission: 'Salary + Commission',
+  hourly_plus_commission: 'Hourly + Commission',
+};
+
+const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function fmtTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
+}
+
+function fmtDay(dateStr: string): string {
+  return new Date(`${dateStr}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+export default function EmployeePayPage() {
+  const currentUser = useAppStore((s) => s.currentUser);
+  const userId = currentUser?.id;
+
+  const [data, setData] = useState<PayData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    fetch(`/api/employee/pay?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => { if (alive) { if (d?.error) setError(d.error); else setData(d); } })
+      .catch((e) => { if (alive) setError(e instanceof Error ? e.message : 'Failed to load pay'); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [userId]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-24 text-muted-foreground">
+        <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading your pay…
+      </div>
+    );
+  }
+  if (error) {
+    return <div className="p-6 text-sm text-destructive">{error}</div>;
+  }
+  if (!data?.staff) {
+    return (
+      <div className="p-6">
+        <div className="border border-border bg-card p-6 text-sm text-muted-foreground">
+          No staff profile is linked to your login yet, so there is no pay record to show. Ask a manager to link your employee profile.
+        </div>
+      </div>
+    );
+  }
+
+  const { staff, clockToday, period, lines } = data;
+  const isCommission = staff.payType.includes('commission');
+  const openClock = clockToday.find((c) => c.open);
+
+  return (
+    <div className="p-4 sm:p-6 space-y-4 max-w-4xl">
+      <div className="flex items-center gap-2">
+        <Wallet className="h-5 w-5 text-primary" />
+        <h1 className="font-display text-lg font-semibold tracking-tight">My Pay</h1>
+      </div>
+
+      {/* Pay profile — set by management on the staff record */}
+      <div className="border border-border bg-card">
+        <div className="px-4 py-2.5 border-b border-border bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Pay Profile
+        </div>
+        <div className="p-4 grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+          <div>
+            <div className="text-[10px] uppercase text-muted-foreground font-medium">Pay Type</div>
+            <div className="font-semibold mt-0.5">{PAY_TYPE_LABELS[staff.payType] || staff.payType}</div>
+          </div>
+          {(staff.payType === 'hourly' || staff.payType === 'hourly_plus_commission') && (
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground font-medium">Hourly Rate</div>
+              <div className="font-semibold mt-0.5">{staff.hourlyRate != null ? `${money(staff.hourlyRate)}/hr` : 'Not set'}</div>
+            </div>
+          )}
+          {(staff.payType === 'salary' || staff.payType === 'salary_plus_commission') && (
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground font-medium">Salary</div>
+              <div className="font-semibold mt-0.5">
+                {staff.salaryAmount != null ? `${money(staff.salaryAmount)} / ${staff.salaryPeriod}` : 'Not set'}
+              </div>
+            </div>
+          )}
+          {isCommission && (
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground font-medium">Commission Rate</div>
+              <div className="font-semibold mt-0.5">{staff.commissionRate != null ? `${staff.commissionRate}% of service price` : 'Not set'}</div>
+            </div>
+          )}
+        </div>
+        {isCommission && staff.commissionRate == null && (
+          <div className="px-4 pb-4 text-xs text-muted-foreground">
+            No commission rate is set on your profile yet, so completed appointments are not accruing commission. Ask a manager to set your rate.
+          </div>
+        )}
+      </div>
+
+      {/* Today's clock */}
+      <div className="border border-border bg-card">
+        <div className="px-4 py-2.5 border-b border-border bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+          <Clock className="h-3.5 w-3.5" /> Today
+        </div>
+        <div className="p-4 text-sm">
+          {clockToday.length === 0 ? (
+            <span className="text-muted-foreground">You have not clocked in today.</span>
+          ) : (
+            <div className="space-y-1.5">
+              {clockToday.map((c) => (
+                <div key={c.id} className="flex justify-between">
+                  <span>Clocked in {fmtTime(c.clockIn)}</span>
+                  <span className="text-muted-foreground">{c.open ? 'Still on the clock' : `Out ${c.clockOut ? fmtTime(c.clockOut) : ''}`}</span>
+                </div>
+              ))}
+              {openClock && <div className="text-xs text-muted-foreground">Your commission accrues as your appointments are completed.</div>}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* This month's commissions */}
+      {isCommission && (
+        <div className="border border-border bg-card">
+          <div className="px-4 py-2.5 border-b border-border bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Commission — This Month
+          </div>
+          <div className="p-4 grid grid-cols-3 gap-4 text-sm border-b border-border">
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground font-medium">Accrued</div>
+              <div className="font-semibold mt-0.5">{money(period?.pending ?? 0)}</div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground font-medium">Approved</div>
+              <div className="font-semibold mt-0.5">{money(period?.approved ?? 0)}</div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase text-muted-foreground font-medium">Paid</div>
+              <div className="font-semibold mt-0.5">{money(period?.paid ?? 0)}</div>
+            </div>
+          </div>
+          {lines.length === 0 ? (
+            <div className="p-4 text-sm text-muted-foreground">
+              No commission has accrued yet this month. It lands here the moment one of your appointments is completed.
+            </div>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-[10px] uppercase text-muted-foreground border-b border-border">
+                  <th className="px-4 py-2 font-medium">Date</th>
+                  <th className="px-4 py-2 font-medium">Appointment</th>
+                  <th className="px-4 py-2 font-medium">Service</th>
+                  <th className="px-4 py-2 font-medium text-right">Service Price</th>
+                  <th className="px-4 py-2 font-medium text-right">Rate</th>
+                  <th className="px-4 py-2 font-medium text-right">Commission</th>
+                  <th className="px-4 py-2 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {lines.map((l) => (
+                  <tr key={l.id}>
+                    <td className="px-4 py-2">{fmtDay(l.earnedOn)}</td>
+                    <td className="px-4 py-2">{l.appointmentNumber || '—'}</td>
+                    <td className="px-4 py-2">{l.serviceName || 'Appointment'}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{money(l.basisAmount)}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{l.ratePercent != null ? `${l.ratePercent}%` : '—'}</td>
+                    <td className="px-4 py-2 text-right tabular-nums font-semibold">{money(l.commissionAmount)}</td>
+                    <td className="px-4 py-2 capitalize">{l.status === 'pending' ? 'Accrued' : l.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

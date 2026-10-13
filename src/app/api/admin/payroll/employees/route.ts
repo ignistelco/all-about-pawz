@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
+import { PAY_TYPES } from "@/lib/crm/commissions";
 
 // POST /api/admin/payroll/employees — add an employee to crm_staff
 // Body: { first_name, last_name, email, phone, role, is_groomer, hire_date,
-//         pay_type ('hourly'|'salary'), hourly_rate, salary_amount,
+//         pay_type ('hourly'|'salary'|'commission'|'salary_plus_commission'|
+//         'hourly_plus_commission'), hourly_rate, salary_amount, salary_period
+//         ('annual'|'monthly'|'biweekly'|'weekly'), commission_rate (percent),
 //         bank_routing_number, bank_account_number, bank_account_type }
 export async function POST(req: NextRequest) {
   const gate = await requireModuleApi("staff_groomer_management", "write");
@@ -24,10 +27,11 @@ export async function POST(req: NextRequest) {
   const hireDate = body.hire_date ? String(body.hire_date) : null;
   const displayName = `${firstName} ${lastName}`.trim();
 
-  // Wage setup (crm_staff.pay_type / hourly_rate / salary_amount)
+  // Wage setup on the staff profile (crm_staff.pay_type / hourly_rate /
+  // salary_amount / salary_period / commission_rate)
   const payType = body.pay_type ? String(body.pay_type).trim().toLowerCase() : "hourly";
-  if (payType !== "hourly" && payType !== "salary") {
-    return NextResponse.json({ ok: false, error: "pay_type must be 'hourly' or 'salary'" }, { status: 400 });
+  if (!(PAY_TYPES as readonly string[]).includes(payType)) {
+    return NextResponse.json({ ok: false, error: `pay_type must be one of: ${PAY_TYPES.join(", ")}` }, { status: 400 });
   }
   const parseRate = (v: any): { value: number | null; valid: boolean } => {
     if (v === null || v === undefined || String(v).trim() === "") return { value: null, valid: true };
@@ -38,6 +42,14 @@ export async function POST(req: NextRequest) {
   const salary = parseRate(body.salary_amount);
   if (!hourly.valid || !salary.valid) {
     return NextResponse.json({ ok: false, error: "hourly_rate and salary_amount must be non-negative numbers" }, { status: 400 });
+  }
+  const commission = parseRate(body.commission_rate);
+  if (!commission.valid || (commission.value != null && commission.value > 100)) {
+    return NextResponse.json({ ok: false, error: "commission_rate must be a percent between 0 and 100" }, { status: 400 });
+  }
+  const salaryPeriod = body.salary_period ? String(body.salary_period).trim().toLowerCase() : null;
+  if (salaryPeriod != null && !["annual", "monthly", "biweekly", "weekly"].includes(salaryPeriod)) {
+    return NextResponse.json({ ok: false, error: "salary_period must be 'annual', 'monthly', 'biweekly' or 'weekly'" }, { status: 400 });
   }
 
   return withPg(async (client) => {
@@ -56,26 +68,31 @@ export async function POST(req: NextRequest) {
         `INSERT INTO public.crm_staff
            (id, tenant_id, display_name, first_name, last_name, email, phone, role,
             is_groomer, is_active, hire_date, pay_type, hourly_rate, salary_amount,
-            bank_routing_number, bank_account_number, bank_account_type)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, true, $9::date, $10, $11, $12, $13, $14, $15)
+            bank_routing_number, bank_account_number, bank_account_type,
+            commission_rate, salary_period)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, true, $9::date, $10, $11, $12, $13, $14, $15, $16, $17)
          RETURNING id::text AS id, display_name, pay_type,
-                   hourly_rate::numeric AS hourly_rate, salary_amount::numeric AS salary_amount`,
+                   hourly_rate::numeric AS hourly_rate, salary_amount::numeric AS salary_amount,
+                   commission_rate::numeric AS commission_rate, salary_period`,
         [tenant, displayName, firstName, lastName, email, phone, role, isGroomer, hireDate,
          payType, hourly.value, salary.value,
          body.bank_routing_number ? String(body.bank_routing_number) : null,
          body.bank_account_number ? String(body.bank_account_number) : null,
-         body.bank_account_type ? String(body.bank_account_type) : "checking"],
+         body.bank_account_type ? String(body.bank_account_type) : "checking",
+         commission.value, salaryPeriod],
       );
     } else {
       r = await client.query(
         `INSERT INTO public.crm_staff
            (id, tenant_id, display_name, first_name, last_name, email, phone, role,
-            is_groomer, is_active, hire_date, pay_type, hourly_rate, salary_amount)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, true, $9::date, $10, $11, $12)
+            is_groomer, is_active, hire_date, pay_type, hourly_rate, salary_amount,
+            commission_rate, salary_period)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, true, $9::date, $10, $11, $12, $13, $14)
          RETURNING id::text AS id, display_name, pay_type,
-                   hourly_rate::numeric AS hourly_rate, salary_amount::numeric AS salary_amount`,
+                   hourly_rate::numeric AS hourly_rate, salary_amount::numeric AS salary_amount,
+                   commission_rate::numeric AS commission_rate, salary_period`,
         [tenant, displayName, firstName, lastName, email, phone, role, isGroomer, hireDate,
-         payType, hourly.value, salary.value],
+         payType, hourly.value, salary.value, commission.value, salaryPeriod],
       );
     }
     return NextResponse.json({

@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery, getPg } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { postBalancedJournalEntry, clientQuery } from "@/lib/accounting/journal";
+import { accrueCommissionsForAppointment, runnerFromPool } from "@/lib/crm/commissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,6 +58,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // 2b. Commission accrual for the groomer whose appointment just
+    // completed (profile rate → crm_commission_entries). Best-effort,
+    // same posture as the journal entry below.
+    let commissionAccrual: unknown = undefined;
+    if (appointment_id) {
+      try {
+        commissionAccrual = await accrueCommissionsForAppointment(runnerFromPool(), tenant, appointment_id, "admin_checkout");
+      } catch (ce) {
+        console.error("[crm/checkout] commission accrual failed (non-blocking):", ce instanceof Error ? ce.message : ce);
+      }
+    }
+
     // 3. Post a balanced journal entry (booking revenue → GL).
     // Debit: cash/checking (by payment method). Credit: service revenue.
     // Best-effort: a GL failure is logged but never blocks the checkout —
@@ -95,6 +108,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       receiptId,
       journalEntryId,
+      ...(commissionAccrual ? { commission: commissionAccrual } : {}),
       message: `Checkout complete: $${amount.toFixed(2)} via ${payment_method}`,
     });
   } catch (err: unknown) {

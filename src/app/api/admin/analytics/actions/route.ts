@@ -405,6 +405,66 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, groomerPerformance: result });
       }
 
+      case "commission":
+      case "commissions": {
+        // rpt-commission → "commission" (prefix-stripped). Groomer
+        // commission report from the REAL ledger — crm_commission_entries
+        // accrued on appointment completion at each groomer's profile rate
+        // (crm_staff.commission_rate). Same aggregates as
+        // v_groomer_commission_report, over the requested date range
+        // (earned_on). No entries in range → honest all-zero report.
+        const startDate = String(payload.start_date || payload.from_date || "");
+        const endDate = String(payload.end_date || payload.to_date || "");
+        const dateFilter = startDate && endDate
+          ? `AND e.earned_on BETWEEN $2::date AND $3::date`
+          : "";
+        const params: unknown[] = [resolveTenantId(req)];
+        if (startDate && endDate) params.push(startDate, endDate);
+        const rows = await pgQuery<{
+          staff_id: string; groomer_name: string;
+          transactions: string; basis_total: string; tips_total: string;
+          commission_pending: string; commission_paid: string; commission_total: string;
+        }>(
+          `SELECT e.staff_id::text AS staff_id,
+                  s.display_name AS groomer_name,
+                  COUNT(*) FILTER (WHERE e.entry_type = 'earned')::text AS transactions,
+                  COALESCE(SUM(e.basis_amount), 0)::text AS basis_total,
+                  COALESCE(SUM(e.tips_amount), 0)::text AS tips_total,
+                  COALESCE(SUM(e.commission_amount) FILTER (WHERE e.status = 'pending'), 0)::text AS commission_pending,
+                  COALESCE(SUM(e.commission_amount) FILTER (WHERE e.status = 'paid'), 0)::text AS commission_paid,
+                  COALESCE(SUM(e.commission_amount) FILTER (WHERE e.entry_type = 'earned'), 0)::text AS commission_total
+             FROM public.crm_commission_entries e
+             JOIN public.crm_staff s ON s.id = e.staff_id
+            WHERE e.tenant_id = $1 AND e.status <> 'void'
+            ${dateFilter}
+            GROUP BY e.staff_id, s.display_name
+            ORDER BY commission_total DESC`,
+          params,
+        );
+        const groomers = rows.map(r => ({
+          staffId: r.staff_id, groomerName: r.groomer_name,
+          transactions: Number(r.transactions),
+          basisTotal: Number(r.basis_total), tipsTotal: Number(r.tips_total),
+          commissionPending: Number(r.commission_pending),
+          commissionPaid: Number(r.commission_paid),
+          commissionTotal: Number(r.commission_total),
+        }));
+        const result = {
+          dateRange: { from: startDate || null, to: endDate || null },
+          groomers,
+          totals: {
+            groomerCount: groomers.length,
+            transactions: groomers.reduce((s, r) => s + r.transactions, 0),
+            basisTotal: groomers.reduce((s, r) => s + r.basisTotal, 0),
+            commissionPending: groomers.reduce((s, r) => s + r.commissionPending, 0),
+            commissionPaid: groomers.reduce((s, r) => s + r.commissionPaid, 0),
+            commissionTotal: groomers.reduce((s, r) => s + r.commissionTotal, 0),
+          },
+        };
+        await auditAction({ action, domain: "crm", tableName: "crm_commission_entries", recordId: null, afterData: { totals: result.totals }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, commissionReport: result });
+      }
+
       case "view_customer_acquisition":
       case "customer_acquisition":
       case "acquisition_report": {

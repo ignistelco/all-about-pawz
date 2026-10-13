@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { resolveTenantId } from "@/lib/admin-api";
+import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions";
 
 // GET /api/employee/appointments — appointments assigned to the logged-in groomer.
 // Resolves the groomer via crm_staff.user_id matched to the session user.
@@ -136,7 +137,21 @@ export async function PATCH(req: NextRequest) {
         [tenant, appointmentId, fromStatus, transition.to, staffUserId || resolvedStaffId, `Groomer portal: ${action}`]
       );
 
-      return NextResponse.json({ ok: true, appointment_id: appointmentId, status: transition.to });
+      // Commission accrual — completing the appointment earns commission
+      // for commission-paid groomers at the rate on their staff profile.
+      // Best-effort: an accrual failure never fails the completion itself.
+      let commission: unknown = undefined;
+      if (transition.to === "completed") {
+        try {
+          commission = await accrueCommissionsForAppointment(
+            runnerFromClient(client), tenant, appointmentId, "employee_portal_complete",
+          );
+        } catch (e) {
+          console.error("[employee/appointments] commission accrual failed:", e instanceof Error ? e.message : e);
+        }
+      }
+
+      return NextResponse.json({ ok: true, appointment_id: appointmentId, status: transition.to, ...(commission ? { commission } : {}) });
     });
     return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
   } catch (e: any) {

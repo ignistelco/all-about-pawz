@@ -1,6 +1,7 @@
 import "server-only"
 import pg from "pg"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions"
 
 // ============================================================================
 // enterprise/pos.ts — the Cloud POS data layer (enterprise-grade).
@@ -632,6 +633,14 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
               amount_paid = total, outstanding_amount = 0
           WHERE id = $1 AND tenant_id = $2
         `, [input.appointmentId, tenant])
+        // Commission accrual for the groomer (profile rate →
+        // crm_commission_entries). Best-effort: a commission failure must
+        // never abort a settled sale.
+        try {
+          await accrueCommissionsForAppointment(runnerFromClient(client), tenant, String(input.appointmentId), "pos_checkout")
+        } catch (commErr) {
+          console.warn(`[pos] sale ${saleNumber}: commission accrual failed:`, commErr instanceof Error ? commErr.message : commErr)
+        }
       }
 
       // ---- 9. JOURNAL ENTRY (balanced) ----

@@ -22,6 +22,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
 import { sendAppointmentCanceled, sendAppointmentRescheduled, sendAppointmentReminder } from "@/lib/email";
+import { accrueCommissionsForAppointment, runnerFromPool } from "@/lib/crm/commissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -244,6 +245,20 @@ export async function POST(req: NextRequest) {
           }
         } catch (e: any) {
           console.error("[appointments/actions] perks earn failed:", e?.message);
+        }
+      }
+
+      // Commission accrual — the same completion earns the groomer's
+      // commission into crm_commission_entries at their profile rate.
+      // Best-effort like perks: never blocks the status change.
+      if (shortAction === "complete" && newStatus === "completed") {
+        try {
+          const accrual = await accrueCommissionsForAppointment(runnerFromPool(), tenant, appointmentId, "admin_complete");
+          if (accrual.gaps.length > 0) {
+            console.warn(`[appointments/actions] commission gaps for ${appointmentId}:`, JSON.stringify(accrual.gaps));
+          }
+        } catch (e: any) {
+          console.error("[appointments/actions] commission accrual failed:", e?.message);
         }
       }
       return NextResponse.json({ ok: true, appointmentId, fromStatus, toStatus: newStatus });
