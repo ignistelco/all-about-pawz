@@ -31,6 +31,13 @@ import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
 import { sendEmail } from "@/lib/email";
 import { esc } from "@/lib/email/design";
+import { withPg } from "@/lib/crm/enterprise";
+import {
+  appendTicketMessage,
+  getOrCreateCustomerTicket,
+  logTicketEvent,
+} from "@/lib/support/tickets";
+import { resolveActingStaff } from "@/lib/support/actor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -307,6 +314,10 @@ export async function POST(req: NextRequest) {
         // key) and the crm_messages row records the honest outcome ('sent'
         // or 'failed'). SMS has NO provider in this platform — it returns
         // an honest 501 instead of queueing a message nothing delivers.
+        // SUPPORT CHAIN: a send_message row is written ON the customer's
+        // support-ticket conversation via lib/support (the same helpers
+        // the Support Desk and the profile Send Message modal use), so
+        // the desk works the same conversation the customer thread shows.
         // CHECK: channel IN ('email','sms','phone','chat','whatsapp','push','in_app','other')
         //        direction IN ('inbound','outbound')
         //        status IN ('queued','sent','delivered','failed','read','received')
@@ -323,8 +334,8 @@ export async function POST(req: NextRequest) {
         if (channel !== "email") {
           return NextResponse.json({ ok: false, error: `Unsupported channel "${channel}" — email is the connected channel` }, { status: 400 });
         }
-        const custRows = await pgQuery<{ email: string | null; first_name: string | null; source_customer_id: string | null }>(
-          `SELECT email, first_name, source_customer_id::text
+        const custRows = await pgQuery<{ email: string | null; first_name: string | null; last_name: string | null; source_customer_id: string | null }>(
+          `SELECT email, first_name, last_name, source_customer_id::text
              FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2`,
           [customerId, tenant],
         );
@@ -344,16 +355,62 @@ export async function POST(req: NextRequest) {
         if (!msgBody) {
           return NextResponse.json({ ok: false, error: "Message body is required" }, { status: 400 });
         }
-        const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.crm_messages
-             (id, tenant_id, customer_id, channel, direction, status, from_address,
-              to_address, subject, body, provider, sent_at, metadata, created_by, created_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, 'email', 'outbound', 'queued', NULL,
-                   $3, $4, $5, 'resend', now(), $6::jsonb, $7::uuid, now())
-           RETURNING id`,
-          [tenant, customerId, email, subject, msgBody, JSON.stringify({ source: "quick_action", action }), actorId],
-        );
-        const messageId = rows[0]?.id ?? null;
+        // The message row. For send_message it is written ON the
+        // customer's support-ticket conversation through the shared
+        // support library (getOrCreateCustomerTicket +
+        // appendTicketMessage — identical model to the Support Desk and
+        // the profile Send Message modal), so the row carries the
+        // ticket's conversation_id and the desk sees the same message
+        // the customer thread and the profile render. Rebooking sends
+        // stay off the ticket — they are not support replies (same gate
+        // as the bell below). Best-effort: if the thread write fails,
+        // the send falls back to the standalone insert so a support-
+        // table hiccup never loses (or fails) the message itself.
+        let messageId: string | null = null;
+        let thread: { ticketRef: string; messageId: string } | null = null;
+        let threadTicketId: string | null = null;
+        let actingStaff: Awaited<ReturnType<typeof resolveActingStaff>> = null;
+        if (!isRebooking) {
+          actingStaff = await resolveActingStaff().catch(() => null);
+          const appended = await withPg(async (c) => {
+            const name = [custRows[0].first_name, custRows[0].last_name].filter(Boolean).join(" ") || null;
+            const { ticket } = await getOrCreateCustomerTicket(
+              c, tenant,
+              { id: customerId, name, email },
+              subject,
+            );
+            const msg = await appendTicketMessage(c, tenant, ticket, {
+              customerId,
+              channel: "chat",
+              direction: "outbound",
+              status: "queued",
+              fromAddress: actingStaff?.email ?? null,
+              toAddress: email,
+              subject,
+              body: msgBody,
+              createdBy: actingStaff?.staffId ?? null,
+              metadata: { source: "quick_action", action },
+            });
+            return { ticketId: ticket.id, ticketRef: ticket.ticketRef, messageId: msg.id };
+          }).catch(() => null);
+          if (appended) {
+            messageId = appended.messageId;
+            threadTicketId = appended.ticketId;
+            thread = { ticketRef: appended.ticketRef, messageId: appended.messageId };
+          }
+        }
+        if (!messageId) {
+          const rows = await pgQuery<{ id: string }>(
+            `INSERT INTO public.crm_messages
+               (id, tenant_id, customer_id, channel, direction, status, from_address,
+                to_address, subject, body, provider, sent_at, metadata, created_by, created_at)
+             VALUES (gen_random_uuid(), $1, $2::uuid, 'email', 'outbound', 'queued', NULL,
+                     $3, $4, $5, 'resend', now(), $6::jsonb, $7::uuid, now())
+             RETURNING id`,
+            [tenant, customerId, email, subject, msgBody, JSON.stringify({ source: "quick_action", action }), actorId],
+          );
+          messageId = rows[0]?.id ?? null;
+        }
         if (!messageId) {
           return NextResponse.json({ ok: false, error: "Message could not be created — the message was not saved" }, { status: 500 });
         }
@@ -400,11 +457,37 @@ export async function POST(req: NextRequest) {
             [sent.error, messageId, tenant],
           );
         }
+        // Desk lifecycle for a delivered quick-action reply — the same
+        // stamps the Support Desk and the profile modal apply once a
+        // reply lands: first public reply recorded, an open ticket
+        // moves to pending (the ball is with the customer now), and a
+        // 'reply' event joins the ticket history. Best-effort: the
+        // email has already been delivered; a stamp failure must never
+        // fail (or duplicate) the send.
+        if (!isRebooking && sent.ok && threadTicketId) {
+          const tid = threadTicketId;
+          await withPg(async (c) => {
+            await c.query(
+              `UPDATE public.support_tickets
+                  SET first_public_reply_at = COALESCE(first_public_reply_at, now()),
+                      status = CASE WHEN status = 'open' THEN 'pending' ELSE status END,
+                      updated_at = now()
+                WHERE id = $1::uuid`,
+              [tid],
+            ).catch(() => {});
+            await logTicketEvent(c, tenant, tid, {
+              type: "reply",
+              actorStaffId: actingStaff?.staffId ?? null,
+              actorLabel: actingStaff?.name ?? null,
+              detail: { messageId, source: "quick_action" },
+            }).catch(() => {});
+          }).catch(() => null);
+        }
         await auditAction({ action, domain: "crm", tableName: "crm_messages", recordId: messageId, afterData: { customerId, channel: "email", subject, emailed: sent.ok }, actorUserId: actorId, ipAddress: ip });
         if (!sent.ok) {
-          return NextResponse.json({ ok: false, error: `Message recorded but the email could not be sent: ${sent.error || "unknown error"}`, messageId, customerId, channel: "email", status: "failed" }, { status: 502 });
+          return NextResponse.json({ ok: false, error: `Message recorded but the email could not be sent: ${sent.error || "unknown error"}`, messageId, customerId, channel: "email", status: "failed", thread }, { status: 502 });
         }
-        return NextResponse.json({ ok: true, messageId, customerId, channel: "email", status: "sent", emailed: true });
+        return NextResponse.json({ ok: true, messageId, customerId, channel: "email", status: "sent", emailed: true, thread });
       }
 
       // ───────────────────────────────────────────────────────────────────
