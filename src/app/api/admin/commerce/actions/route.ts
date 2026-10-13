@@ -29,7 +29,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
-import { pgExec, pgQuery } from "@/lib/pg";
+import { getPg, pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { existingOrderLabel, loadOrder, logOrderEvent, parseShipTo } from "@/lib/orders/lifecycle";
 import type { ShippoLabel } from "@/lib/shippo";
@@ -47,6 +47,81 @@ function isUuid(s: string): boolean {
 type LabelPurchaseResult =
   | { ok: true; status: 200; body: Record<string, unknown> }
   | { ok: false; status: number; body: Record<string, unknown> };
+
+// ── Per-location stock helpers (20261021_per_location_stock) ─────────────
+// Stock truth is the movement ledger, derivable per (sku, warehouse, bin)
+// via public.erp_stock_levels. Every inventory write names a warehouse
+// (default: the tenant's MAIN) and a bin (default: the warehouse's DEFAULT
+// location row). erp_inventory_balances is a projection of that view —
+// refreshed best-effort after writes; the view is always the truth.
+async function resolveTenantWarehouse(
+  tenant: string,
+  warehouseId?: string | null,
+): Promise<string | null> {
+  if (warehouseId) {
+    const rows = await pgQuery<{ id: string }>(
+      `SELECT id::text AS id FROM public.erp_warehouses
+        WHERE id = $1::uuid AND tenant_id = $2 AND is_active`,
+      [warehouseId, tenant],
+    );
+    return rows[0]?.id ?? null;
+  }
+  const rows = await pgQuery<{ id: string }>(
+    `SELECT id::text AS id FROM public.erp_warehouses
+      WHERE tenant_id = $1 AND is_active
+      ORDER BY (code = 'MAIN') DESC, created_at LIMIT 1`,
+    [tenant],
+  );
+  return rows[0]?.id ?? null;
+}
+
+async function resolveWarehouseBin(
+  tenant: string,
+  warehouseId: string,
+  locationId?: string | null,
+): Promise<string | null> {
+  if (locationId) {
+    const rows = await pgQuery<{ id: string }>(
+      `SELECT id::text AS id FROM public.erp_warehouse_locations
+        WHERE id = $1::uuid AND tenant_id = $2 AND warehouse_id = $3::uuid AND is_active`,
+      [locationId, tenant, warehouseId],
+    );
+    return rows[0]?.id ?? null;
+  }
+  const rows = await pgQuery<{ id: string }>(
+    `SELECT id::text AS id FROM public.erp_warehouse_locations
+      WHERE tenant_id = $1 AND warehouse_id = $2::uuid AND code = 'DEFAULT' AND is_active
+      LIMIT 1`,
+    [tenant, warehouseId],
+  );
+  return rows[0]?.id ?? null;
+}
+
+/** Derived on-hand for one SKU at one warehouse (all bins), from the view. */
+async function stockOnHandAt(
+  tenant: string,
+  skuId: string,
+  warehouseId: string,
+): Promise<number> {
+  const rows = await pgQuery<{ qty: string }>(
+    `SELECT COALESCE(SUM(on_hand), 0)::text AS qty FROM public.erp_stock_levels
+      WHERE tenant_id = $1 AND sku_id = $2::uuid AND warehouse_id = $3::uuid`,
+    [tenant, skuId, warehouseId],
+  );
+  return Number(rows[0]?.qty ?? 0) || 0;
+}
+
+/** Best-effort projection refresh for one (sku, warehouse) cell. */
+async function refreshStockProjection(
+  tenant: string,
+  skuId: string,
+  warehouseId: string,
+): Promise<void> {
+  await pgExec(
+    `SELECT public.erp_rebuild_stock_balances($1::uuid, $2::uuid, $3::uuid)`,
+    [tenant, skuId, warehouseId],
+  ).catch(() => 0);
+}
 
 // The orders lifecycle helpers (loadOrder / logOrderEvent) take a minimal
 // { query } client. pgQuery matches that contract — it never throws
@@ -326,7 +401,21 @@ export async function POST(req: NextRequest) {
         ]);
         let movementType = String(payload.movement_type || "purchase_receipt");
         if (!VALID_MOVEMENT.has(movementType)) movementType = "purchase_receipt";
-        const warehouseId = payload.warehouse_id ? String(payload.warehouse_id) : null;
+        // Per-location stock: every movement names a warehouse (default
+        // the tenant's MAIN) and a bin (default the warehouse's DEFAULT
+        // location), so the per-location derivation sees every write.
+        const warehouseId = await resolveTenantWarehouse(
+          tenant,
+          payload.warehouse_id ? String(payload.warehouse_id) : null,
+        );
+        if (!warehouseId) {
+          return NextResponse.json({ ok: false, error: "No active warehouse found for this store — a stock movement needs a warehouse" }, { status: 400 });
+        }
+        const binId = await resolveWarehouseBin(
+          tenant,
+          warehouseId,
+          payload.location_id ? String(payload.location_id) : null,
+        );
         const quantity = Number(payload.quantity || 0);
         const unitCost = Number(payload.unit_cost ?? payload.cost ?? 0);
         const reason = payload.reason ? String(payload.reason) : "manual_restock";
@@ -360,19 +449,25 @@ export async function POST(req: NextRequest) {
         if (!skuId) {
           return NextResponse.json({ ok: false, error: `No active SKU found for "${rawKey}" — restock needs a SKU from the catalog` }, { status: 400 });
         }
+        const outbound = ["sale", "damage", "scrap", "ship"].includes(movementType);
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.erp_inventory_movements
-             (id, tenant_id, movement_type, sku_id, warehouse_id, quantity,
+             (id, tenant_id, movement_type, sku_id, warehouse_id,
+              from_location_id, to_location_id, quantity,
               unit_cost, source_type, reference, reason, metadata, performed_by, occurred_at, created_at)
-           VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, $6,
-                   'manual', $7, $8, '{}'::jsonb, $9::uuid, now(), now())
+           VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid,
+                   $5::uuid, $6::uuid, $7, $8,
+                   'manual', $9, $10, '{}'::jsonb, $11::uuid, now(), now())
            RETURNING id`,
-          [tenant, movementType, skuId, warehouseId, quantity, unitCost, reference, reason, actorId],
+          [tenant, movementType, skuId, warehouseId,
+           outbound ? binId : null, outbound ? null : binId,
+           quantity, unitCost, reference, reason, actorId],
         );
         const movementId = rows[0]?.id ?? null;
         if (!movementId) {
           return NextResponse.json({ ok: false, error: "Inventory movement could not be recorded — the restock was not saved" }, { status: 500 });
         }
+        await refreshStockProjection(tenant, skuId, warehouseId);
         await auditAction({ action, domain: "erp", tableName: "erp_inventory_movements", recordId: movementId, afterData: { movementType, skuId, quantity, unitCost, reason }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, movementId, movementType, skuId, quantity, unitCost });
       }
@@ -463,17 +558,133 @@ export async function POST(req: NextRequest) {
       }
 
       case "transfer_stock": {
-        // Inventory-tab Transfer (B.2.4) — case did not exist. An honest
-        // gate, not a fake write: stock is tracked per-tenant in ONE
-        // warehouse (MAIN) and no per-location stock model exists, so a
-        // transfer between warehouses would move numbers between buckets
-        // nothing can read. Recording one anyway would be fiction. The
-        // per-location stock build is a decision for Sunny (flagged in
-        // the B.2 report) — until it lands, the action says so plainly.
+        // Inventory-tab Transfer — REAL since the per-location stock
+        // build (20261021): stock derives per (sku, warehouse, bin) from
+        // the movement ledger, so a transfer is ONE 'transfer' movement
+        // in ONE transaction: −qty at the source bin, +qty at the
+        // destination bin (the erp_stock_levels view reads the legs from
+        // from_location_id / to_location_id). Callers name warehouses
+        // (bins optional — each warehouse's DEFAULT bin is used); the
+        // payload's product resolves to its SKU (multi-SKU products must
+        // name sku_id — variants move separately).
+        const qty = Number(payload.quantity ?? 0);
+        const fromWhId = payload.from_warehouse_id ? String(payload.from_warehouse_id) : null;
+        const toWhId = payload.to_warehouse_id ? String(payload.to_warehouse_id) : null;
+        if (!qty || qty <= 0) {
+          return NextResponse.json({ ok: false, error: "A positive quantity is required to transfer stock" }, { status: 400 });
+        }
+        if (!fromWhId || !toWhId) {
+          return NextResponse.json({ ok: false, error: "from_warehouse_id and to_warehouse_id are required" }, { status: 400 });
+        }
+        if (fromWhId === toWhId && !payload.to_location_id) {
+          return NextResponse.json({ ok: false, error: "Source and destination are the same warehouse — name a destination bin (to_location_id) for a bin-to-bin move" }, { status: 400 });
+        }
+        const fromWh = await resolveTenantWarehouse(tenant, fromWhId);
+        const toWh = await resolveTenantWarehouse(tenant, toWhId);
+        if (!fromWh) return NextResponse.json({ ok: false, error: "Source warehouse not found for this store" }, { status: 404 });
+        if (!toWh) return NextResponse.json({ ok: false, error: "Destination warehouse not found for this store" }, { status: 404 });
+
+        // Resolve the SKU: explicit sku_id wins; a product_id resolves
+        // only when the product carries exactly one active SKU.
+        let skuId = payload.sku_id ? String(payload.sku_id) : null;
+        if (!skuId) {
+          const rawKey = String(payload.product_id || payload.sku || "").trim();
+          if (!rawKey) {
+            return NextResponse.json({ ok: false, error: "sku_id or product_id is required" }, { status: 400 });
+          }
+          const skuRows = await pgQuery<{ id: string; sku: string }>(
+            `SELECT id::text AS id, sku FROM public.erp_product_skus
+              WHERE tenant_id = $1 AND is_active IS NOT FALSE
+                AND (id::text = $2 OR product_id::text = $2 OR sku = $2)
+              ORDER BY (id::text = $2) DESC, (sku = $2) DESC`,
+            [tenant, rawKey],
+          );
+          if (!skuRows.length) {
+            return NextResponse.json({ ok: false, error: `No active SKU found for "${rawKey}"` }, { status: 404 });
+          }
+          const distinct = new Map(skuRows.map(r => [r.id, r.sku]));
+          if (distinct.size > 1 && !skuRows.some(r => r.id === rawKey || r.sku === rawKey)) {
+            return NextResponse.json({
+              ok: false,
+              error: `That product has ${distinct.size} SKUs — transfers move one SKU at a time. Name the SKU: ${[...distinct.values()].join(", ")}`,
+            }, { status: 400 });
+          }
+          skuId = skuRows[0].id;
+        } else {
+          const okRows = await pgQuery<{ id: string }>(
+            `SELECT id::text AS id FROM public.erp_product_skus WHERE id = $1::uuid AND tenant_id = $2`,
+            [skuId, tenant],
+          );
+          if (!okRows.length) {
+            return NextResponse.json({ ok: false, error: "SKU not found for this store" }, { status: 404 });
+          }
+        }
+
+        const fromBin = await resolveWarehouseBin(tenant, fromWh, payload.from_location_id ? String(payload.from_location_id) : null);
+        const toBin = await resolveWarehouseBin(tenant, toWh, payload.to_location_id ? String(payload.to_location_id) : null);
+        if (!fromBin || !toBin) {
+          return NextResponse.json({ ok: false, error: "A named bin was not found in its warehouse" }, { status: 404 });
+        }
+        if (fromBin === toBin) {
+          return NextResponse.json({ ok: false, error: "Source and destination bins are the same — nothing to move" }, { status: 400 });
+        }
+
+        const available = await stockOnHandAt(tenant, skuId, fromWh);
+        if (available < qty) {
+          return NextResponse.json({
+            ok: false,
+            error: `Insufficient stock at the source warehouse: ${available} on hand, ${qty} requested. Transfers cannot move stock that isn't there (sales can oversell with a warning — transfers cannot).`,
+          }, { status: 422 });
+        }
+
+        // One transaction: the transfer movement + both projection cells.
+        const client = await getPg();
+        let movementId: string | null = null;
+        try {
+          await client.query("BEGIN");
+          const ins = await client.query(
+            `INSERT INTO public.erp_inventory_movements
+               (id, tenant_id, movement_type, sku_id, warehouse_id,
+                from_location_id, to_location_id, quantity, unit_cost,
+                source_type, reference, reason, metadata, performed_by, occurred_at, created_at)
+             VALUES (gen_random_uuid(), $1, 'transfer', $2::uuid, $3::uuid,
+                     $4::uuid, $5::uuid, $6, 0,
+                     'transfer', $7, $8, $9::jsonb, $10::uuid, now(), now())
+             RETURNING id`,
+            [tenant, skuId, fromWh, fromBin, toBin, qty,
+             `TRF-${Date.now().toString(36).toUpperCase()}`,
+             payload.reason ? String(payload.reason) : "Warehouse transfer",
+             JSON.stringify({ from_warehouse_id: fromWh, to_warehouse_id: toWh }),
+             actorId],
+          );
+          movementId = ins.rows[0]?.id ?? null;
+          if (!movementId) throw new Error("transfer movement insert returned no row");
+          await client.query(
+            `SELECT public.erp_rebuild_stock_balances($1::uuid, $2::uuid, $3::uuid)`,
+            [tenant, skuId, fromWh],
+          );
+          await client.query(
+            `SELECT public.erp_rebuild_stock_balances($1::uuid, $2::uuid, $3::uuid)`,
+            [tenant, skuId, toWh],
+          );
+          await client.query("COMMIT");
+        } catch (e) {
+          await client.query("ROLLBACK").catch(() => {});
+          return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "Transfer failed — no stock moved" }, { status: 500 });
+        } finally {
+          client.release();
+        }
+        const [fromOnHand, toOnHand] = await Promise.all([
+          stockOnHandAt(tenant, skuId, fromWh),
+          stockOnHandAt(tenant, skuId, toWh),
+        ]);
+        await auditAction({ action, domain: "erp", tableName: "erp_inventory_movements", recordId: movementId, afterData: { skuId, quantity: qty, fromWarehouseId: fromWh, toWarehouseId: toWh, fromBin, toBin }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({
-          ok: false,
-          error: "Stock transfers aren't available yet: this store tracks stock in a single warehouse (Main) and per-location stock hasn't been built. Quantities can be corrected with Restock or the On-hand editor; location-to-location transfers land with the per-location stock build.",
-        }, { status: 422 });
+          ok: true, movementId, skuId, quantity: qty,
+          fromWarehouseId: fromWh, toWarehouseId: toWh,
+          fromBinId: fromBin, toBinId: toBin,
+          sourceOnHand: fromOnHand, destinationOnHand: toOnHand,
+        });
       }
 
       // ───────────────────────────────────────────────────────────────────
@@ -585,6 +796,21 @@ export async function POST(req: NextRequest) {
         );
         const lineById = new Map(lineRows.map(l => [l.id, l]));
         const lineBySku = new Map(lineRows.map(l => [l.sku_id, l]));
+        // Receipts land in a named warehouse (default MAIN) at its
+        // receiving/default bin — per-location stock sees every receipt.
+        const receiveWh = await resolveTenantWarehouse(
+          tenant,
+          payload.warehouse_id ? String(payload.warehouse_id) : null,
+        );
+        if (!receiveWh) {
+          return NextResponse.json({ ok: false, error: "No active warehouse found for this store — receiving needs a warehouse" }, { status: 400 });
+        }
+        const receiveBin = await resolveWarehouseBin(
+          tenant,
+          receiveWh,
+          payload.location_id ? String(payload.location_id) : null,
+        );
+        const receivedSkuIds = new Set<string>();
         let movementCount = 0;
         let skippedOver = 0;
         for (const ri of usable) {
@@ -609,16 +835,20 @@ export async function POST(req: NextRequest) {
           const cost = Number(ri.unit_cost ?? (line ? Number(line.unit_cost) : 0) ?? 0);
           const moved = await pgExec(
             `INSERT INTO public.erp_inventory_movements
-               (id, tenant_id, movement_type, sku_id, quantity, unit_cost, source_type,
+               (id, tenant_id, movement_type, sku_id, warehouse_id, to_location_id,
+                quantity, unit_cost, source_type,
                 reference, reason, metadata, performed_by, occurred_at, created_at)
-             VALUES (gen_random_uuid(), $1, 'purchase_receipt', $2::uuid, $3, $4,
-                     'purchase_order', $5, 'PO receipt', '{}'::jsonb, $6::uuid, now(), now())`,
-            [tenant, skuId, appliedQty, cost, poId, actorId],
+             VALUES (gen_random_uuid(), $1, 'purchase_receipt', $2::uuid, $3::uuid, $4::uuid, $5, $6,
+                     'purchase_order', $7, 'PO receipt', '{}'::jsonb, $8::uuid, now(), now())`,
+            [tenant, skuId, receiveWh, receiveBin, appliedQty, cost, poId, actorId],
           );
-          if (moved) movementCount++;
+          if (moved) { movementCount++; receivedSkuIds.add(skuId); }
         }
         if (movementCount === 0) {
           return NextResponse.json({ ok: false, error: skippedOver > 0 ? "Nothing was received — every requested line is already fully received on this PO" : "Nothing was received — the receipt could not be recorded" }, { status: 400 });
+        }
+        for (const sid of receivedSkuIds) {
+          await refreshStockProjection(tenant, sid, receiveWh);
         }
         // Status from the lines themselves; never regress an advanced PO.
         let newStatus = currentStatus;
