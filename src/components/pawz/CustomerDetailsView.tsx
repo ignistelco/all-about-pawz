@@ -772,11 +772,29 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   };
 
   /* ------------------- ACTIONS: 6. DOCUMENTS ------------------- */
-  const handleVerifyDocument = (docId: string) => {
-    setDocumentsList(prev =>
-      prev.map(d => (d.id === docId ? { ...d, status: 'Valid (Verified)' } : d))
-    );
-    showToast('Document marked as verified by staff.');
+  const handleVerifyDocument = async (docId: string) => {
+    // Real PATCH (was local-state only): PATCH /api/admin/crm/documents/[id]
+    // accepts { status } from the crm_documents vocabulary; verification is
+    // status 'approved'. Local state updates ONLY on a confirmed 2xx, using
+    // the status the server returns; failures leave the row unchanged.
+    try {
+      const res = await fetch(`/api/admin/crm/documents/${docId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'approved' }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        showToast(j.error || 'Document could not be verified.');
+        return;
+      }
+      setDocumentsList(prev =>
+        prev.map(d => (d.id === docId ? { ...d, status: j.status || 'approved' } : d))
+      );
+      showToast('Document marked as verified by staff.');
+    } catch {
+      showToast('Document could not be verified.');
+    }
   };
 
   /* ------------------- ACTIONS: 7. NOTES & ACTIVITY ------------------- */
