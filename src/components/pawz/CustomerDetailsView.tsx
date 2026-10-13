@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CustomerFullProfile, CustomerPetDetail, CustomerAppointmentItem } from '@/lib/types';
 import { ChevronRight, MoreHorizontal, Pencil, Plus, ChevronDown, Phone, Mail, MapPin, Wallet, BadgeDollarSign, DollarSign, Star, Calendar, CheckCircle, ShieldCheck, AlertCircle, CalendarPlus, PawPrint, CreditCard, MessageSquare, FileEdit, FileCheck, ArrowRight, Scissors, X, Send, Upload, Check, Search, FileText, Dog, Camera, Pin, History, Tag, UserCheck, Clock, BellRing, RotateCcw, Eye, Printer, CheckCheck } from 'lucide-react';
 import Image from 'next/image';
@@ -127,64 +127,17 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [apptToUpdateAddons, setApptToUpdateAddons] = useState<any | null>(null);
   const [apptToViewDetails, setApptToViewDetails] = useState<any | null>(null);
 
-  // Grooming History State & Modals
-  const [groomingRecords, setGroomingRecords] = useState([
-    {
-      id: 'gh-1',
-      date: 'Apr 20, 2025',
-      pet: 'Luna',
-      petColor: 'bg-warning',
-      service: 'Full Groom + Add-ons',
-      groomer: 'Mike R.',
-      duration: '2.5 hrs',
-      notes: 'Did great! Used hypoallergenic shampoo and blueberry facial.',
-      photosCount: 3,
-    },
-    {
-      id: 'gh-2',
-      date: 'Apr 16, 2025',
-      pet: 'Buddy',
-      petColor: 'bg-primary',
-      service: 'Full Groom',
-      groomer: 'Sarah M.',
-      duration: '2.25 hrs',
-      notes: 'Beautiful coat. Light shedding around neck.',
-      photosCount: 2,
-    },
-    {
-      id: 'gh-3',
-      date: 'Mar 18, 2025',
-      pet: 'Buddy',
-      petColor: 'bg-primary',
-      service: 'Bath & Brush',
-      groomer: 'Jessica L.',
-      duration: '1.25 hrs',
-      notes: 'Nails trimmed. Ears cleaned and flushed.',
-      photosCount: 2,
-    },
-    {
-      id: 'gh-4',
-      date: 'Feb 14, 2025',
-      pet: 'Luna',
-      petColor: 'bg-warning',
-      service: 'Full Groom',
-      groomer: 'Sarah M.',
-      duration: '2.25 hrs',
-      notes: 'Matting behind ears. Used detangler conditioning spray.',
-      photosCount: 3,
-    },
-    {
-      id: 'gh-5',
-      date: 'Jan 17, 2025',
-      pet: 'Buddy',
-      petColor: 'bg-primary',
-      service: 'Full Groom + Add-ons',
-      groomer: 'Mike R.',
-      duration: '2.5 hrs',
-      notes: 'Added blueberry facial and teeth brushing.',
-      photosCount: 2,
-    },
-  ]);
+  // Grooming History - real data from API
+  const [groomingRecords, setGroomingRecords] = useState<any[]>([]);
+
+  useEffect(() => {
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) return;
+    fetch(`/api/admin/crm/grooming-records?customer_id=${customerId}`)
+      .then(r => r.ok ? r.json() : { data: [] })
+      .then(d => setGroomingRecords(d.data || []))
+      .catch(() => {});
+  }, [(initialProfile as any)?.id]);
   const [recordToView, setRecordToView] = useState<any | null>(null);
   const [photosPetName, setPhotosPetName] = useState<string | null>(null);
   const [recommendPetName, setRecommendPetName] = useState<string | null>(null);
@@ -194,99 +147,29 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [paymentToRefund, setPaymentToRefund] = useState<any | null>(null);
   const [paymentSearch, setPaymentSearch] = useState('');
 
-  // Documents State
-  const [documentsList, setDocumentsList] = useState([
-    {
-      id: 'doc-1',
-      name: 'Rabies Certificate',
-      type: 'Vaccination',
-      pet: 'Buddy',
-      uploaded: 'May 2, 2025',
-      expires: 'May 2, 2026',
-      status: 'Valid',
-      isWaiver: false,
-    },
-    {
-      id: 'doc-2',
-      name: 'DHPP Vaccine',
-      type: 'Vaccination',
-      pet: 'Buddy',
-      uploaded: 'May 2, 2025',
-      expires: 'May 2, 2026',
-      status: 'Valid',
-      isWaiver: false,
-    },
-    {
-      id: 'doc-3',
-      name: 'Bordetella Vaccine',
-      type: 'Vaccination',
-      pet: 'Buddy',
-      uploaded: 'May 2, 2025',
-      expires: 'May 2, 2026',
-      status: 'Valid',
-      isWaiver: false,
-    },
-    {
-      id: 'doc-4',
-      name: 'Grooming Waiver',
-      type: 'Waiver',
-      pet: 'Household',
-      uploaded: 'Apr 12, 2023',
-      expires: '-',
-      status: 'On File',
-      isWaiver: true,
-    },
-    {
-      id: 'doc-5',
-      name: 'Rabies Certificate',
-      type: 'Vaccination',
-      pet: 'Luna',
-      uploaded: 'May 5, 2025',
-      expires: 'May 5, 2026',
-      status: 'Valid',
-      isWaiver: false,
-    },
-  ]);
+  // Documents - real data from API
+  const [documentsList, setDocumentsList] = useState<any[]>([]);
+
+  useEffect(() => {
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) return;
+    fetch(`/api/admin/crm/documents?customer_id=${customerId}`)
+      .then(r => r.ok ? r.json() : { data: [] })
+      .then(d => setDocumentsList(d.data || []))
+      .catch(() => {});
+  }, [(initialProfile as any)?.id]);
 
   // Notes & Timeline State
-  const [notesList, setNotesList] = useState([
-    {
-      id: 'note-1',
-      date: 'May 9, 2025',
-      time: '10:30 AM',
-      actor: 'System',
-      actorType: 'System',
-      description: 'Appointment Confirmed for Buddy on May 16, 2025',
-      isPinned: false,
-    },
-    {
-      id: 'note-2',
-      date: 'May 2, 2025',
-      time: '2:15 PM',
-      actor: 'Sarah M.',
-      actorType: 'Staff',
-      description: 'Checked out – Buddy (Full Groom). Client mentioned light allergy on paws.',
-      isPinned: true,
-    },
-    {
-      id: 'note-3',
-      date: 'Apr 18, 2025',
-      time: '9:05 AM',
-      actor: 'System',
-      actorType: 'System',
-      description: 'Deposit Paid – Buddy (May 16, 2025)',
-      isPinned: false,
-    },
-    {
-      id: 'note-4',
-      date: 'Apr 10, 2025',
-      time: '11:20 AM',
-      actor: 'Sarah M.',
-      actorType: 'Staff',
-      description: 'Intake Form Updated for Luna. Sensitive skin shampoo specified.',
-      isPinned: true,
-    },
-  ]);
+  const [notesList, setNotesList] = useState<any[]>([]);
+
+  useEffect(() => {
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) return;
+    fetch(`/api/admin/crm/notes?customer_id=${customerId}`)
+      .then(r => r.ok ? r.json() : { data: [] })
+      .then(d => setNotesList(d.data || []))
+      .catch(() => {});
+  }, [(initialProfile as any)?.id]);
   const [noteContent, setNoteContent] = useState('');
   const [notePetSelection, setNotePetSelection] = useState('');
   const [activityFilter, setActivityFilter] = useState<'All' | 'Notes' | 'Activity' | 'System'>('All');

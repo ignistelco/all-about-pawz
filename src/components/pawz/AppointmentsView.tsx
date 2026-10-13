@@ -89,18 +89,36 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
 
   React.useEffect(() => {
     let isMounted = true;
-    fetch('/api/bookings')
+    // Use the new admin API (snake_case) and map to UI shape (camelCase)
+    fetch('/api/admin/crm/appointments?limit=200')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!isMounted || !data?.appointments || !Array.isArray(data.appointments) || data.appointments.length === 0) return;
-        const liveIds = new Set(data.appointments.map((a: any) => a.id));
-        const mockFiltered = RICH_APPOINTMENTS_DATA.filter(a => !liveIds.has(a.id));
-        if (isMounted) {
-          setAppointmentsList([...data.appointments, ...mockFiltered]);
-        }
+        if (!isMounted) return;
+        const raw = data?.data || data?.appointments || [];
+        if (!Array.isArray(raw) || raw.length === 0) return;
+        // Map snake_case API fields to camelCase UI fields
+        const mapped = raw.map((a: any) => ({
+          id: a.id,
+          date: a.start_at ? new Date(a.start_at).toLocaleDateString() : (a.date || ''),
+          time: a.start_at ? new Date(a.start_at).toLocaleTimeString() : (a.time || ''),
+          startAt: a.start_at || a.startAt,
+          customerName: a.customer_name || a.customerName || '',
+          customerId: a.customer_id || a.customerId,
+          petName: a.pet_name || a.petName || '',
+          breed: a.breed || '',
+          petEmoji: '',
+          service: a.service_name || a.service || '',
+          serviceName: a.service_name || a.service || '',
+          groomer: a.staff_name || a.groomer || '',
+          status: a.status
+            ? a.status.charAt(0).toUpperCase() + a.status.slice(1)
+            : 'Scheduled',
+          notes: a.notes || '',
+        }));
+        setAppointmentsList(mapped);
       })
       .catch((err) => {
-        console.log('Using local cached appointments:', err);
+        console.log('Failed to load appointments:', err);
       });
 
     return () => {
