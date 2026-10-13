@@ -25,9 +25,11 @@ export const BRAND = {
   bookingEmail: "booking@aapawz.com",
   url: SITE_URL,
   pawImg: `${SITE_URL}/brand/email-paw.png`,
+  logoImg: `${SITE_URL}/brand/email-logo.png`,
   bookUrl: `${SITE_URL}/book/appointment`,
   servicesUrl: `${SITE_URL}/services`,
   shopUrl: `${SITE_URL}/shop`,
+  loginUrl: `${SITE_URL}/login`,
   learnUrl: `${SITE_URL}/learn`,
   portalUrl: `${SITE_URL}/access-customer`,
   helpUrl: `${SITE_URL}/contact`,
@@ -332,7 +334,7 @@ ${preheader}
         <!-- Footer -->
         <tr>
           <td bgcolor="${C.soft}" align="center" style="padding:28px 24px 24px;border-top:1px solid ${C.border};">
-            <img src="${BRAND.pawImg}" width="18" height="18" alt="" style="display:block;margin:0 auto 8px;"/>
+            <a href="${BRAND.url}" style="text-decoration:none;"><img src="${BRAND.logoImg}" width="140" height="78" alt="All About Pawz" style="display:block;margin:0 auto 8px;border:0;"/></a>
             <div style="font-family:${SANS};font-size:11px;font-weight:800;letter-spacing:0.18em;color:${C.ink};">ALL ABOUT PAWZ</div>
             <div style="margin:10px 0 0;font-family:${SANS};font-size:11px;line-height:1.8;color:${C.muted};">
               ${esc(BRAND.legalName)} · ${esc(BRAND.city)}<br/>
@@ -340,7 +342,7 @@ ${preheader}
               Tue–Sat ${BRAND.hours.tueSat} · Sun ${BRAND.hours.sun} · Mon ${BRAND.hours.mon}
             </div>
             <div style="margin:12px 0 0;font-family:${SANS};font-size:11px;letter-spacing:0.06em;">
-              <a href="${BRAND.url}" style="color:${C.primary};text-decoration:none;">AAPAWZ.COM</a><span style="color:${C.faint};padding:0 8px;">·</span><a href="${BRAND.bookUrl}" style="color:${C.primary};text-decoration:none;">BOOK</a><span style="color:${C.faint};padding:0 8px;">·</span><a href="${BRAND.helpUrl}" style="color:${C.primary};text-decoration:none;">CONTACT</a>
+              <a href="${BRAND.shopUrl}" style="color:${C.primary};text-decoration:none;">SHOP</a><span style="color:${C.faint};padding:0 8px;">·</span><a href="${BRAND.loginUrl}" style="color:${C.primary};text-decoration:none;">LOGIN</a><span style="color:${C.faint};padding:0 8px;">·</span><a href="${BRAND.bookUrl}" style="color:${C.primary};text-decoration:none;">BOOK</a><span style="color:${C.faint};padding:0 8px;">·</span><a href="${BRAND.helpUrl}" style="color:${C.primary};text-decoration:none;">CONTACT</a>
             </div>
             <div style="margin:14px 0 0;border-top:1px solid ${C.border};padding-top:14px;font-family:${SANS};font-size:10px;line-height:1.7;color:${C.faint};">
               ${esc(reason)}<br/>${esc(BRAND.legalName)} · ${esc(BRAND.city)} · <a href="${BRAND.url}" style="color:${C.faint};text-decoration:none;">aapawz.com</a>
