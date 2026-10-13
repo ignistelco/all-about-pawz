@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 
 interface ScreenProps {
   systemSettings?: any;
@@ -10,37 +10,144 @@ interface ScreenProps {
   onSelectLocation?: (loc: string) => void;
 }
 
+// ---------------------------------------------------------------------------
+// Service Master Catalog & Add-On Editor — wired to the REAL catalog.
+//   Read:  GET  /api/admin/crm/services (crm_services)
+//   Add:   sys_add_service / cms_add_addon / cms_add_package
+//   Edit:  cms_edit_service
+// Every card below is a live crm_services row — no sample data.
+// ---------------------------------------------------------------------------
+
+interface CatalogItem {
+  id: string;
+  code: string | null;
+  name: string;
+  price: number;
+  duration: number;
+  description: string;
+  category: string;
+  isAddOn: boolean;
+}
+
+async function postAction(endpoint: string, action: string, payload: Record<string, unknown>) {
+  const r = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, payload }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j as { error?: string }).error || `Action failed (${r.status})`);
+  return j as Record<string, any>;
+}
+
 export const ServicesAddonCatalogScreen: React.FC<ScreenProps> = ({
   onNavigateScreen,
 }) => {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toastError, setToastError] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('ALL');
+  const [items, setItems] = useState<CatalogItem[] | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const showToast = (msg: string) => {
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [fName, setFName] = useState('');
+  const [fKind, setFKind] = useState<'service' | 'addon' | 'package'>('service');
+  const [fPrice, setFPrice] = useState('');
+  const [fDuration, setFDuration] = useState('');
+  const [fDesc, setFDesc] = useState('');
+
+  const showToast = (msg: string, isError = false) => {
     setToastMsg(msg);
+    setToastError(isError);
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  const catalogItems = [
-    { code: 'SVC-FG01', type: 'CORE SERVICE', name: 'Full Canine Styling & Bath', price: '$75.00', time: '90m', cat: 'GROOMING' },
-    { code: 'SVC-BB02', type: 'CORE SERVICE', name: 'Hydro-Surge Bath & Brush', price: '$45.00', time: '45m', cat: 'BATH' },
-    { code: 'SVC-DSP03', type: 'CORE SERVICE', name: 'Deluxe Holistic Spa Experience', price: '$95.00', time: '105m', cat: 'SPA' },
-    { code: 'ADD-BLUE01', type: 'ADD-ON SPA', name: 'Organic Blueberry Facial Scrub', price: '$15.00', time: '+10m', cat: 'SPA' },
-    { code: 'ADD-PAW02', type: 'ADD-ON SPA', name: 'Deep Moisture Paw Pad Wax', price: '$12.00', time: '+5m', cat: 'SPA' },
-    { code: 'ADD-TEETH03', type: 'ADD-ON HYGIENE', name: 'Enzymatic Toothbrushing & Foam', price: '$14.00', time: '+10m', cat: 'HYGIENE' },
-    { code: 'ADD-DESHED04', type: 'ADD-ON SERVICE', name: 'Undercoat Carding & Deshedding', price: '$25.00', time: '+20m', cat: 'GROOMING' },
-    { code: 'ADD-FLEA05', type: 'ADD-ON MEDICATED', name: 'Botanical Flea & Tick Soak', price: '$28.00', time: '+20m', cat: 'MEDICATED' },
-  ];
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch('/api/admin/crm/services?limit=500');
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      const rows: any[] = d.services || [];
+      setItems(rows.map((s) => ({
+        id: String(s.id),
+        code: s.code ?? null,
+        name: s.name ?? '—',
+        price: Number(s.defaultPrice ?? 0),
+        duration: Number(s.defaultDurationMinutes ?? 0),
+        description: s.description ?? '',
+        category: (s.serviceCategory || s.category || (s.isAddOn ? 'add_on' : 'general')).toUpperCase(),
+        isAddOn: !!s.isAddOn,
+      })));
+    } catch (e) {
+      setItems([]);
+      showToast(`CATALOG LOAD FAILED — ${e instanceof Error ? e.message : 'unknown'}`, true);
+    }
+  }, []);
 
-  const filteredItems = selectedCategory === 'ALL'
-    ? catalogItems
-    : catalogItems.filter((i) => i.cat === selectedCategory);
+  useEffect(() => { load(); }, [load]);
+
+  const categories = ['ALL', ...Array.from(new Set((items ?? []).map((i) => i.category)))];
+  const filteredItems = (items ?? []).filter((i) => selectedCategory === 'ALL' || i.category === selectedCategory);
+
+  const openCreate = () => {
+    setEditingId(null);
+    setFName(''); setFKind('service'); setFPrice(''); setFDuration(''); setFDesc('');
+    setShowForm(true);
+  };
+  const openEdit = (item: CatalogItem) => {
+    setEditingId(item.id);
+    setFName(item.name);
+    setFKind(item.isAddOn ? 'addon' : item.category === 'PACKAGE' ? 'package' : 'service');
+    setFPrice(String(item.price)); setFDuration(String(item.duration)); setFDesc(item.description);
+    setShowForm(true);
+  };
+
+  const submit = async () => {
+    if (!fName.trim() || !fPrice) return;
+    setBusy(true);
+    try {
+      if (editingId) {
+        await postAction('/api/admin/cms/actions', 'cms_edit_service', {
+          service_id: editingId, name: fName.trim(),
+          default_price: Number(fPrice), default_duration_minutes: Number(fDuration) || 60,
+          description: fDesc,
+        });
+        showToast(`UPDATED IN CRM_SERVICES // ${fName.trim().toUpperCase()}`);
+      } else if (fKind === 'addon') {
+        await postAction('/api/admin/cms/actions', 'cms_add_addon', {
+          name: fName.trim(), default_price: Number(fPrice),
+          default_duration_minutes: Number(fDuration) || 15, description: fDesc || undefined,
+        });
+        showToast(`ADD-ON CREATED IN CRM_SERVICES // ${fName.trim().toUpperCase()}`);
+      } else if (fKind === 'package') {
+        await postAction('/api/admin/cms/actions', 'cms_add_package', {
+          name: fName.trim(), default_price: Number(fPrice),
+          default_duration_minutes: Number(fDuration) || 60, description: fDesc || undefined,
+        });
+        showToast(`PACKAGE CREATED IN CRM_SERVICES // ${fName.trim().toUpperCase()}`);
+      } else {
+        await postAction('/api/admin/system/actions', 'sys_add_service', {
+          name: fName.trim(), default_price: Number(fPrice),
+          default_duration_minutes: Number(fDuration) || 60, description: fDesc || undefined,
+        });
+        showToast(`SERVICE CREATED IN CRM_SERVICES // ${fName.trim().toUpperCase()}`);
+      }
+      setShowForm(false);
+      await load();
+    } catch (e) {
+      showToast(`SAVE FAILED — ${e instanceof Error ? e.message : 'unknown'}`, true);
+    } finally { setBusy(false); }
+  };
+
+  const typeLabel = (item: CatalogItem) =>
+    item.isAddOn ? 'ADD-ON' : item.category === 'PACKAGE' ? 'PACKAGE' : 'CORE SERVICE';
 
   return (
     <div className="w-full bg-card text-foreground font-sans antialiased text-[13px]">
       {/* Toast */}
       {toastMsg && (
-        <div className="fixed bottom-4 right-4 bg-primary text-primary-foreground px-4 py-3 border border-white z-50 flex items-center gap-3 tabular-nums text-[13px] shadow-2xl">
+        <div className={`fixed bottom-4 right-4 ${toastError ? 'bg-destructive text-destructive-foreground' : 'bg-primary text-primary-foreground'} px-4 py-3 border border-white z-50 flex items-center gap-3 tabular-nums text-[13px] shadow-2xl`}>
           <span className="w-2 h-2 bg-card animate-pulse"></span>
           <span className="uppercase font-semibold tracking-wider">{toastMsg}</span>
           <button onClick={() => setToastMsg(null)} className="ml-2 text-white hover:opacity-70 cursor-pointer">✕</button>
@@ -92,13 +199,13 @@ export const ServicesAddonCatalogScreen: React.FC<ScreenProps> = ({
               Service Master Catalog &amp; Add-On Treatment Editor
             </h1>
             <p className="text-[13px] tabular-nums text-muted-foreground">
-              Create and manage grooming services, luxury spa treatments, pricing overrides, and automated duration extensions.
+              The live crm_services catalog — create and manage grooming services, spa add-ons, and packages. Every change writes to the same catalog the booking wizard and register sell from.
             </p>
           </div>
 
           <div className="flex items-center gap-2 tabular-nums text-[13px]">
             <button
-              onClick={() => showToast('NEW SERVICE MODAL OPEN')}
+              onClick={openCreate}
               className="h-8 px-4 bg-primary text-primary-foreground border border-border uppercase font-semibold hover:bg-muted cursor-pointer"
             >
               + Create Service / Add-On
@@ -107,10 +214,35 @@ export const ServicesAddonCatalogScreen: React.FC<ScreenProps> = ({
         </div>
       </div>
 
+      {/* CREATE / EDIT FORM */}
+      {showForm && (
+        <div className="p-4 lg:p-6 border-b border-border bg-muted/20 space-y-3 tabular-nums">
+          <p className="text-[11px] uppercase tracking-wider font-semibold text-foreground">{editingId ? 'Edit catalog entry' : 'New catalog entry'}</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <input type="text" value={fName} onChange={(e) => setFName(e.target.value)} placeholder="Name *" className="h-9 border border-border bg-card px-3 text-[13px] focus:outline-none" />
+            <select value={fKind} onChange={(e) => setFKind(e.target.value as typeof fKind)} disabled={!!editingId} className="h-9 border border-border bg-card px-3 text-[13px] cursor-pointer focus:outline-none">
+              <option value="service">Core service</option>
+              <option value="addon">Add-on</option>
+              <option value="package">Package</option>
+            </select>
+            <input type="text" value={fDesc} onChange={(e) => setFDesc(e.target.value)} placeholder="Description" className="h-9 border border-border bg-card px-3 text-[13px] focus:outline-none" />
+            <input type="number" step="0.01" min="0" value={fPrice} onChange={(e) => setFPrice(e.target.value)} placeholder="Price ($) *" className="h-9 border border-border bg-card px-3 text-[13px] focus:outline-none" />
+            <input type="number" min="0" value={fDuration} onChange={(e) => setFDuration(e.target.value)} placeholder="Duration (minutes)" className="h-9 border border-border bg-card px-3 text-[13px] focus:outline-none" />
+            <div className="flex items-center gap-2">
+              <button onClick={submit} disabled={busy || !fName.trim() || !fPrice} className="h-9 px-4 bg-primary text-primary-foreground uppercase font-semibold text-[12px] hover:bg-muted cursor-pointer disabled:opacity-50">
+                {editingId ? 'Save' : 'Create'}
+              </button>
+              <button onClick={() => setShowForm(false)} className="h-9 px-4 border border-border bg-card uppercase font-semibold text-[12px] hover:bg-muted/40 cursor-pointer">Cancel</button>
+            </div>
+          </div>
+          {editingId && <p className="text-[11px] text-muted-foreground">Kind is fixed for existing entries — editing updates name, price, duration, and description on the live row.</p>}
+        </div>
+      )}
+
       {/* FILTER BAR */}
       <div className="p-3 bg-muted/30 border-b border-border flex flex-wrap items-center justify-between gap-2 tabular-nums text-[13px] select-none">
         <div className="flex items-center gap-1 overflow-x-auto">
-          {['ALL', 'GROOMING', 'BATH', 'SPA', 'HYGIENE', 'MEDICATED'].map((cat) => (
+          {categories.map((cat) => (
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
@@ -118,7 +250,7 @@ export const ServicesAddonCatalogScreen: React.FC<ScreenProps> = ({
                 selectedCategory === cat ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground hover:bg-muted'
               }`}
             >
-              {cat}
+              {cat.replace(/_/g, ' ')}
             </button>
           ))}
         </div>
@@ -126,40 +258,47 @@ export const ServicesAddonCatalogScreen: React.FC<ScreenProps> = ({
       </div>
 
       {/* CATALOG GRID */}
-      <div className="p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 tabular-nums text-[13px]">
-        {filteredItems.map((item) => (
-          <div key={item.code} className="border-2-black bg-card p-4 flex flex-col justify-between space-y-3">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground text-[10px]">{item.code}</span>
-                <span className="bg-primary text-primary-foreground text-[9px] px-1.5 py-0.2 font-semibold uppercase">{item.type}</span>
+      {items === null ? (
+        <div className="p-10 text-center text-muted-foreground tabular-nums text-[13px]">LOADING LIVE CATALOG…</div>
+      ) : filteredItems.length === 0 ? (
+        <div className="p-10 text-center text-muted-foreground tabular-nums text-[13px]">NO CATALOG ENTRIES IN THIS CATEGORY — CREATE THE FIRST ONE ABOVE.</div>
+      ) : (
+        <div className="p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 tabular-nums text-[13px]">
+          {filteredItems.map((item) => (
+            <div key={item.id} className="border-2-black bg-card p-4 flex flex-col justify-between space-y-3">
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground text-[10px]">{item.code || item.category}</span>
+                  <span className="bg-primary text-primary-foreground text-[9px] px-1.5 py-0.2 font-semibold uppercase">{typeLabel(item)}</span>
+                </div>
+                <div className="font-sans font-semibold text-sm text-foreground mt-2 leading-tight">{item.name}</div>
+                {item.description && <p className="text-[11px] text-muted-foreground mt-1 leading-snug">{item.description}</p>}
               </div>
-              <div className="font-sans font-semibold text-sm text-foreground mt-2 leading-tight">{item.name}</div>
-            </div>
 
-            <div className="pt-3 border-t border-border flex items-center justify-between">
-              <div className="flex items-baseline gap-2">
-                <span className="font-sans font-semibold text-base">{item.price}</span>
-                <span className="text-[10px] text-muted-foreground">{item.time}</span>
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => showToast(`EDITING ${item.name}`)}
-                  className="px-2 py-1 border border-border text-[9px] uppercase font-semibold hover:bg-black hover:text-white cursor-pointer"
-                >
-                  Edit
-                </button>
-                <button
-                  onClick={() => onNavigateScreen?.('services-pricing')}
-                  className="px-2 py-1 border border-border text-[9px] uppercase font-semibold hover:bg-black hover:text-white cursor-pointer"
-                >
-                  Matrix
-                </button>
+              <div className="pt-3 border-t border-border flex items-center justify-between">
+                <div className="flex items-baseline gap-2">
+                  <span className="font-sans font-semibold text-base">${item.price.toFixed(2)}</span>
+                  <span className="text-[10px] text-muted-foreground">{item.duration}m</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => openEdit(item)}
+                    className="px-2 py-1 border border-border text-[9px] uppercase font-semibold hover:bg-black hover:text-white cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => onNavigateScreen?.('services-pricing')}
+                    className="px-2 py-1 border border-border text-[9px] uppercase font-semibold hover:bg-black hover:text-white cursor-pointer"
+                  >
+                    Matrix
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
