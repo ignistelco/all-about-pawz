@@ -10,6 +10,32 @@ import {
   useRunGeneralLedger,
 } from '@/hooks/admin/useActions';
 
+// Convert report data to CSV string
+function toCsv(data: unknown): string {
+  if (!data) return '';
+  const rows: unknown[] = Array.isArray(data) ? data : [data];
+  // Flatten: if object has nested arrays, use the first array found
+  let flat: Record<string, unknown>[] = [];
+  for (const r of rows) {
+    if (r && typeof r === 'object' && !Array.isArray(r)) {
+      const vals = Object.values(r as Record<string, unknown>);
+      const arr = vals.find(v => Array.isArray(v));
+      if (arr) {
+        flat.push(...(arr as Record<string, unknown>[]));
+        continue;
+      }
+    }
+    flat.push(r as Record<string, unknown>);
+  }
+  if (flat.length === 0) return '';
+  const headers = [...new Set(flat.flatMap(r => Object.keys(r || {})))];
+  const esc = (v: unknown) => {
+    const s = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [headers.join(','), ...flat.map(r => headers.map(h => esc(r?.[h])).join(','))].join('\n');
+}
+
 interface ReportsViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
 }
@@ -208,14 +234,38 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
                 <Play className="w-3 h-3" /> {reportBusy === 'profit-loss' ? 'RUNNING…' : 'RUN REPORT'}
               </button>
               <button
-                onClick={() => alert('Exporting GAAP-compliant PDF ledger summary... Generated.')}
-                className="bg-card hover:bg-muted/40 text-foreground border border-border px-3 py-1 text-[11px] text-muted-foreground font-semibold cursor-pointer rounded-md flex items-center gap-1.5"
+                onClick={async () => {
+                  if (!reportData) return;
+                  try {
+                    const res = await fetch('/api/admin/reports/pdf', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ title: 'Statement of Revenue & Operating Income (P&L)', data: reportData }),
+                    });
+                    const html = await res.text();
+                    const w = window.open('', '_blank');
+                    if (w) { w.document.write(html); w.document.close(); }
+                  } catch (e) { console.error('PDF export failed:', e); }
+                }}
+                disabled={!reportData}
+                className="bg-card hover:bg-muted/40 text-foreground border border-border px-3 py-1 text-[11px] text-muted-foreground font-semibold cursor-pointer rounded-md flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Download className="w-3 h-3" /> EXPORT PDF
               </button>
               <button
-                onClick={() => alert('Transmitting accounting spreadsheet CSV... Downloaded.')}
-                className="bg-black hover:bg-muted text-white border border-border px-3 py-1 text-[11px] text-muted-foreground font-semibold cursor-pointer rounded-md flex items-center gap-1.5"
+                onClick={() => {
+                  if (!reportData) return;
+                  const csv = toCsv(reportData);
+                  const blob = new Blob([csv], { type: 'text/csv' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `pl-report-${new Date().toISOString().slice(0, 10)}.csv`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                disabled={!reportData}
+                className="bg-black hover:bg-muted text-white border border-border px-3 py-1 text-[11px] text-muted-foreground font-semibold cursor-pointer rounded-md flex items-center gap-1.5 disabled:opacity-50"
               >
                 <FileSpreadsheet className="w-3 h-3" /> EXPORT CSV
               </button>

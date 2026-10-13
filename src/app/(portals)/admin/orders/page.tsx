@@ -107,15 +107,6 @@ export default function OrdersPage() {
     loadOrders();
   }
 
-  const doCreateOrder = () => {
-    const email = prompt('Customer email:');
-    if (!email) return;
-    createOrder.mutate({ customer_email: email, line_items: [] } as any, {
-      onSuccess: () => { setMsg('Order created.'); loadOrders(); },
-      onError: (e) => setMsg(e.message),
-    });
-  };
-
   const doCreatePo = () => {
     const vendorId = prompt('Vendor ID for the purchase order:');
     if (!vendorId) return;
@@ -137,16 +128,86 @@ export default function OrdersPage() {
   };
 
   const doExportCsv = () => {
-    exportCsv.mutate({ action: 'com_export_csv', payload: {} } as any, {
-      onSuccess: () => setMsg('Export started.'),
-      onError: (e) => setMsg(e.message),
-    });
+    // Direct download from the export API (returns CSV file)
+    const url = `/api/admin/orders/export${filter !== 'all' ? `?status=${filter}` : ''}`;
+    window.open(url, '_blank');
+    setMsg('Export downloading.');
   };
 
   const doSlip = (id: string) => {
-    printSlip.mutate({ order_id: id }, {
-      onError: (e) => setMsg(e.message),
-    });
+    // Open printable packing slip in new window (auto-prints)
+    window.open(`/api/admin/orders/${id}/packing-slip`, '_blank');
+  };
+
+  const doPickList = () => {
+    // Open printable pick list for unfulfilled orders
+    window.open('/api/admin/orders/pick-list', '_blank');
+  };
+
+  const doHandoff = async (id: string) => {
+    if (!confirm('Mark this pickup order as handed off to the customer?')) return;
+    try {
+      const res = await fetch(`/api/admin/orders/${id}/handoff`, { method: 'POST' });
+      const data = await res.json();
+      if (data.ok) {
+        setMsg('Pickup handed off.');
+        loadOrders();
+      } else {
+        setMsg(data.error || 'Handoff failed.');
+      }
+    } catch (e: any) {
+      setMsg(e.message);
+    }
+  };
+
+  // Create Retail Order modal state
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createForm, setCreateForm] = useState({ email: '', notes: '' });
+  const [createItems, setCreateItems] = useState<Array<{ name: string; quantity: number; unitPrice: number }>>([]);
+  const [newItem, setNewItem] = useState({ name: '', quantity: 1, unitPrice: 0 });
+
+  const doCreateOrder = () => {
+    setShowCreateModal(true);
+    setCreateForm({ email: '', notes: '' });
+    setCreateItems([]);
+  };
+
+  const addCreateItem = () => {
+    if (!newItem.name || newItem.quantity <= 0) return;
+    setCreateItems([...createItems, { ...newItem }]);
+    setNewItem({ name: '', quantity: 1, unitPrice: 0 });
+  };
+
+  const submitCreateOrder = async () => {
+    if (!createForm.email || createItems.length === 0) {
+      setMsg('Email and at least one item are required.');
+      return;
+    }
+    try {
+      const res = await fetch('/api/admin/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_email: createForm.email,
+          notes: createForm.notes,
+          line_items: createItems.map(i => ({
+            name: i.name,
+            quantity: i.quantity,
+            unit_price: i.unitPrice,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setMsg('Retail order created.');
+        setShowCreateModal(false);
+        loadOrders();
+      } else {
+        setMsg(data.error || 'Failed to create order.');
+      }
+    } catch (e: any) {
+      setMsg(e.message);
+    }
   };
 
   const doLabel = (id: string) => {
@@ -189,8 +250,73 @@ export default function OrdersPage() {
         <button onClick={doRestock} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Restock</button>
         <button onClick={doBatchSlips} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Batch Slips</button>
         <button onClick={doExportCsv} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Export CSV</button>
+        <button onClick={doPickList} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Pick List</button>
       </div>
       {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
+
+      {/* Create Retail Order Modal */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setShowCreateModal(false)}>
+          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-xl" onClick={e => e.stopPropagation()}>
+            <h2 className="text-lg font-semibold mb-4">Create Retail Order</h2>
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-semibold">Customer Email</label>
+                <input
+                  value={createForm.email}
+                  onChange={e => setCreateForm({ ...createForm, email: e.target.value })}
+                  placeholder="customer@example.com"
+                  className="mt-1 w-full rounded border border-border p-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold">Notes</label>
+                <input
+                  value={createForm.notes}
+                  onChange={e => setCreateForm({ ...createForm, notes: e.target.value })}
+                  placeholder="Order notes (optional)"
+                  className="mt-1 w-full rounded border border-border p-2 text-sm"
+                />
+              </div>
+              <div className="border-t pt-3">
+                <label className="text-xs font-semibold">Items</label>
+                {createItems.map((it, i) => (
+                  <div key={i} className="mt-2 flex items-center justify-between rounded bg-muted p-2 text-sm">
+                    <span>{it.quantity}× {it.name} — ${it.unitPrice.toFixed(2)}</span>
+                    <button onClick={() => setCreateItems(createItems.filter((_, j) => j !== i))} className="text-red-600 text-xs">Remove</button>
+                  </div>
+                ))}
+                <div className="mt-3 flex gap-2">
+                  <input
+                    value={newItem.name}
+                    onChange={e => setNewItem({ ...newItem, name: e.target.value })}
+                    placeholder="Product name"
+                    className="flex-1 rounded border border-border p-2 text-sm"
+                  />
+                  <input
+                    type="number" min="1"
+                    value={newItem.quantity}
+                    onChange={e => setNewItem({ ...newItem, quantity: Number(e.target.value) })}
+                    className="w-16 rounded border border-border p-2 text-sm"
+                  />
+                  <input
+                    type="number" min="0" step="0.01"
+                    value={newItem.unitPrice}
+                    onChange={e => setNewItem({ ...newItem, unitPrice: Number(e.target.value) })}
+                    placeholder="$"
+                    className="w-20 rounded border border-border p-2 text-sm"
+                  />
+                  <button onClick={addCreateItem} className="rounded bg-muted px-3 py-2 text-xs font-semibold">Add</button>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-4">
+                <button onClick={() => setShowCreateModal(false)} className="rounded border border-border px-4 py-2 text-sm">Cancel</button>
+                <button onClick={submitCreateOrder} className="rounded bg-black px-4 py-2 text-sm font-semibold text-white">Create Order</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Order view filters — tree §2.1 Order Views */}
       <div className="flex items-center gap-1 overflow-x-auto border-b border-border">
@@ -297,6 +423,9 @@ export default function OrdersPage() {
                         <button onClick={() => doSlip(o.id)} className="text-xs underline" title="Packing slip">Slip</button>
                         <button onClick={() => doLabel(o.id)} className="text-xs underline" title="Shipping label">Label</button>
                         <button onClick={() => doResendAlert(o.id)} className="text-xs underline" title="Resend alert">Alert</button>
+                        {(o.fulfillmentMethod || '').toLowerCase().includes('pickup') && o.fulfillmentStatus !== 'delivered' && (
+                          <button onClick={() => doHandoff(o.id)} className="text-xs underline text-green-600" title="Mark as handed off">Handoff</button>
+                        )}
                       </div>
                     )}
                   </td>

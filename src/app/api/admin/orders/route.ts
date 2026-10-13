@@ -155,3 +155,78 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({ orders: rows || [] })
 }
+
+// ============================================================================
+// POST /api/admin/orders — Create a manual retail order.
+// Body: { customer_email, notes?, line_items: [{ name, quantity, unit_price }] }
+// ============================================================================
+
+export async function POST(req: NextRequest) {
+  const gate = await requireModuleApi("orders", "write");
+  if (gate) return gate;
+
+  const tenant = resolveTenantId(req);
+  const body = await req.json();
+  const email = String(body.customer_email || "").trim();
+  const notes = String(body.notes || "");
+  const lineItems: Array<{ name: string; quantity: number; unit_price: number }> = body.line_items || [];
+
+  if (!email || lineItems.length === 0) {
+    return NextResponse.json({ error: "customer_email and line_items are required" }, { status: 400 });
+  }
+
+  const subtotal = lineItems.reduce((s, i) => s + Number(i.quantity) * Number(i.unit_price), 0);
+
+  const orderId = await withPg(async (client) => {
+    // Find or create customer by email
+    let customerId: string | null = null;
+    const { rows: cust } = await client.query(
+      `SELECT id::text AS id FROM public.crm_customers WHERE lower(email) = lower($1) AND tenant_id = $2 LIMIT 1`,
+      [email, tenant]
+    );
+    if (cust.length) {
+      customerId = cust[0].id;
+    } else {
+      const { rows: nc } = await client.query(
+        `INSERT INTO public.crm_customers (tenant_id, email, first_name, created_at)
+         VALUES ($1, $2, $3, now()) RETURNING id::text AS id`,
+        [tenant, email, email.split("@")[0]]
+      );
+      customerId = nc[0]?.id || null;
+    }
+
+    // Create order
+    const { rows: ord } = await client.query(
+      `INSERT INTO public.commerce_orders
+         (tenant_id, customer_id, customer_email, email, subtotal, total_amount,
+          status, payment_status, fulfillment_status, fulfillment_method, notes, created_at, updated_at)
+       VALUES ($1, $2::uuid, $3, $3, $4, $4, 'pending', 'unpaid', 'pending', 'in_store', $5, now(), now())
+       RETURNING id::text AS id`,
+      [tenant, customerId, email, subtotal, notes]
+    );
+    const oid = ord[0].id;
+
+    // Create line items (product-agnostic — name stored directly)
+    for (const li of lineItems) {
+      const qty = Number(li.quantity) || 0;
+      const up = Number(li.unit_price) || 0;
+      await client.query(
+        `INSERT INTO public.commerce_order_items
+           (order_id, quantity, unit_price, total_price, created_at)
+         VALUES ($1::uuid, $2, $3, $4, now())`,
+        [oid, qty, up, qty * up]
+      );
+      // Note: product name stored in metadata since order_items may not have a name column
+      await client.query(
+        `UPDATE public.commerce_order_items SET metadata = jsonb_build_object('product_name', $1)
+         WHERE order_id = $2::uuid AND quantity = $3 AND unit_price = $4
+           AND metadata IS NULL`,
+        [String(li.name), oid, qty, up]
+      );
+    }
+
+    return oid;
+  });
+
+  return NextResponse.json({ ok: true, orderId, subtotal });
+}

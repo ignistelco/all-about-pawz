@@ -9,6 +9,9 @@ export default function DashboardPage() {
   const router = useRouter();
   const [metrics, setMetrics] = useState<KPIMetric[]>([]);
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
+  const [staffSchedules, setStaffSchedules] = useState<any[]>([]);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [groomingRecords, setGroomingRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -36,6 +39,15 @@ export default function DashboardPage() {
           customerName: a.customer_name || a.customerName || '',
           status: a.status || 'Scheduled',
         })));
+
+        // Dashboard widgets: staff schedules, alerts, grooming records
+        const widgetsRes = await fetch('/api/admin/dashboard/widgets');
+        if (widgetsRes.ok) {
+          const w = await widgetsRes.json();
+          setStaffSchedules(w.staffSchedules || []);
+          setAlerts(w.alerts || []);
+          setGroomingRecords(w.groomingRecords || []);
+        }
       } catch {}
       setLoading(false);
     })();
@@ -51,10 +63,10 @@ export default function DashboardPage() {
     <DashboardView
       metrics={metrics}
       appointments={appointments}
-      staffSchedules={[]}
+      staffSchedules={staffSchedules}
       bookingFunnel={[]}
-      groomingRecords={[]}
-      alerts={[]}
+      groomingRecords={groomingRecords}
+      alerts={alerts}
       onNavigateSection={navigate}
       onOpenQuickAction={() => {}}
       onToggleAppointmentStatus={(id) => {
