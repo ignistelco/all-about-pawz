@@ -49,8 +49,8 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'sex', label: 'Sex', type: 'select', options: ['male', 'female', 'unknown'], defaultValue: 'unknown' },
     { name: 'weight', label: 'Weight (lbs)', type: 'number', placeholder: '25.5' },
   ] },
-  { id: 'crm-send-message', domain: 'crm', label: 'Send Message', icon: 'MessageSquare', actionType: 'mutation', mutationKey: 'crm:actions' },
-  { id: 'crm-add-note', domain: 'crm', label: 'Add Note', icon: 'StickyNote', actionType: 'mutation', mutationKey: 'crm:actions' },
+  { id: 'crm-send-message', domain: 'crm', label: 'Send Message', icon: 'MessageSquare', actionType: 'mutation', mutationKey: 'crm:actions', requiresPayload: true, payloadFields: [ { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'body', label: 'Message', type: 'textarea', required: true, placeholder: 'Message text' } ] },
+  { id: 'crm-add-note', domain: 'crm', label: 'Add Note', icon: 'StickyNote', actionType: 'mutation', mutationKey: 'crm:actions', requiresPayload: true, payloadFields: [ { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'body', label: 'Note', type: 'textarea', required: true, placeholder: 'Note text' } ] },
   // 2. Customer
   { id: 'cust-take-payment', domain: 'customer', label: 'Take Payment', icon: 'CreditCard', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
@@ -64,9 +64,9 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
   ] },
   { id: 'cust-checkout', domain: 'customer', label: 'Checkout', icon: 'ShoppingCart', actionType: 'route', targetPath: '/admin/pos' },
   { id: 'cust-book-next', domain: 'customer', label: 'Book Next Visit', icon: 'Calendar', actionType: 'route', targetPath: '/admin/appointments' },
-  { id: 'cust-rebooking-link', domain: 'customer', label: 'Send Rebooking Link', icon: 'Link2', actionType: 'mutation', mutationKey: 'crm:actions' },
-  { id: 'cust-magic-link', domain: 'customer', label: 'Send Magic Link', icon: 'Link', actionType: 'mutation', mutationKey: 'system:actions' },
-  { id: 'cust-merge', domain: 'customer', label: 'Merge Customer', icon: 'GitMerge', actionType: 'mutation', mutationKey: 'crm:actions' },
+  { id: 'cust-rebooking-link', domain: 'customer', label: 'Send Rebooking Link', icon: 'Link2', actionType: 'mutation', mutationKey: 'crm:actions', requiresPayload: true, payloadFields: [ { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' } ] },
+  { id: 'cust-magic-link', domain: 'customer', label: 'Send Magic Link', icon: 'Link', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'email', label: 'Email', type: 'email', required: true, placeholder: 'customer@example.com' } ] },
+  { id: 'cust-merge', domain: 'customer', label: 'Merge Customer', icon: 'GitMerge', actionType: 'mutation', mutationKey: 'crm:actions', requiresPayload: true, payloadFields: [ { name: 'source_id', label: 'Source Customer ID (merged away)', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'target_id', label: 'Target Customer ID (kept)', type: 'uuid', required: true, placeholder: '00000000-0000-...' } ] },
   { id: 'cust-merge-household', domain: 'customer', label: 'Merge Household', icon: 'Users', actionType: 'mutation', mutationKey: 'crm:actions', requiresPayload: true, payloadFields: [
     { name: 'customer_ids', label: 'Customer IDs (comma-separated)', type: 'textarea', required: true, placeholder: 'uuid1, uuid2' },
     { name: 'name', label: 'Household Name', type: 'text', placeholder: 'Smith Household' },
@@ -134,15 +134,15 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'service_id', label: 'Service ID (optional)', type: 'uuid' },
     { name: 'preferred_date', label: 'Preferred Date/Time', type: 'date' },
   ] },
-  { id: 'apt-issue-refund', domain: 'appointment', label: 'Issue Refund', icon: 'RotateCcw', actionType: 'mutation', mutationKey: 'finance:actions' },
+  { id: 'apt-issue-refund', domain: 'appointment', label: 'Issue Refund', icon: 'RotateCcw', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [ { name: 'order_id', label: 'Order ID', type: 'text', required: true, placeholder: 'order-abc123' }, { name: 'amount', label: 'Amount (USD)', type: 'number', required: true, placeholder: '25.00' }, { name: 'reason', label: 'Reason', type: 'select', options: ['customer_request', 'service_issue', 'overcharge', 'other'], defaultValue: 'customer_request' } ] },
   { id: 'apt-view-customer', domain: 'appointment', label: 'View Customer', icon: 'Eye', actionType: 'route', targetPath: '/admin/customers' },
-  { id: 'apt-send-magic-link', domain: 'appointment', label: 'Send Magic Link', icon: 'Link', actionType: 'mutation', mutationKey: 'system:actions' },
-  { id: 'apt-take-payment', domain: 'appointment', label: 'Take Payment', icon: 'CreditCard', actionType: 'mutation', mutationKey: 'finance:actions' },
-  { id: 'apt-create-invoice', domain: 'appointment', label: 'Create Invoice', icon: 'FileText', actionType: 'mutation', mutationKey: 'finance:actions' },
+  { id: 'apt-send-magic-link', domain: 'appointment', label: 'Send Magic Link', icon: 'Link', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'email', label: 'Email', type: 'email', required: true, placeholder: 'customer@example.com' } ] },
+  { id: 'apt-take-payment', domain: 'appointment', label: 'Take Payment', icon: 'CreditCard', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [ { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'amount', label: 'Amount (USD)', type: 'number', required: true, placeholder: '50.00' }, { name: 'reference', label: 'Reference (optional)', type: 'text', placeholder: 'Stripe PI ID' } ] },
+  { id: 'apt-create-invoice', domain: 'appointment', label: 'Create Invoice', icon: 'FileText', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [ { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'due_date', label: 'Due Date', type: 'date' }, { name: 'notes', label: 'Notes', type: 'textarea', placeholder: 'Invoice notes' } ] },
   // 4. Orders & Inventory
-  { id: 'order-create', domain: 'orders', label: 'Create Order', icon: 'Plus', actionType: 'mutation', mutationKey: 'commerce:actions' },
+  { id: 'order-create', domain: 'orders', label: 'Create Order', icon: 'Plus', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true },
   { id: 'order-view', domain: 'orders', label: 'View Order Details', icon: 'Eye', actionType: 'route', targetPath: '/admin/orders' },
-  { id: 'order-create-po', domain: 'orders', label: 'Create PO', icon: 'Inbox', actionType: 'mutation', mutationKey: 'commerce:actions' },
+  { id: 'order-create-po', domain: 'orders', label: 'Create PO', icon: 'Inbox', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true },
   { id: 'order-packing-slip', domain: 'orders', label: 'Packing Slip', icon: 'FileText', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true, payloadFields: [
     { name: 'order_id', label: 'Order ID', type: 'text', required: true, placeholder: 'order-id' },
   ] },
@@ -173,7 +173,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'rma_id', label: 'RMA / Return ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
   ] },
   // 5. Fulfillment
-  { id: 'fulfill-advance', domain: 'fulfillment', label: 'Advance Fulfillment Stage', icon: 'ArrowRight', actionType: 'mutation', mutationKey: 'commerce:actions' },
+  { id: 'fulfill-advance', domain: 'fulfillment', label: 'Advance Fulfillment Stage', icon: 'ArrowRight', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true, payloadFields: [ { name: 'order_id', label: 'Order ID', type: 'text', required: true, placeholder: 'order-id' }, { name: 'status', label: 'New Stage', type: 'select', options: ['released', 'picking', 'packed', 'shipped', 'completed'], defaultValue: 'released' } ] },
   { id: 'fulfill-batch-slips', domain: 'fulfillment', label: 'Batch Slips', icon: 'Files', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true, payloadFields: [
     { name: 'order_ids', label: 'Order IDs (optional — leave empty for auto)', type: 'text', placeholder: 'uuid1,uuid2' },
   ] },
@@ -181,8 +181,8 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'order_id', label: 'Order ID', type: 'text', required: true, placeholder: 'order-id' },
   ] },
   // 6. Purchasing
-  { id: 'po-create', domain: 'purchasing', label: 'Create PO', icon: 'Inbox', actionType: 'mutation', mutationKey: 'commerce:actions' },
-  { id: 'po-receive', domain: 'purchasing', label: 'Receive Order', icon: 'PackageCheck', actionType: 'mutation', mutationKey: 'commerce:actions' },
+  { id: 'po-create', domain: 'purchasing', label: 'Create PO', icon: 'Inbox', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true },
+  { id: 'po-receive', domain: 'purchasing', label: 'Receive Order', icon: 'PackageCheck', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true },
   { id: 'po-view-vendor', domain: 'purchasing', label: 'View Vendor', icon: 'Building2', actionType: 'route', targetPath: '/admin/settings' },
   { id: 'po-edit-vendor', domain: 'purchasing', label: 'Edit Vendor', icon: 'Pencil', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true, payloadFields: [
     { name: 'vendor_id', label: 'Vendor ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
@@ -233,7 +233,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'amount', label: 'Amount (USD)', type: 'number', required: true, placeholder: '25.00' },
     { name: 'reason', label: 'Reason', type: 'select', options: ['customer_request', 'service_issue', 'overcharge', 'other'], defaultValue: 'customer_request' },
   ] },
-  { id: 'accts-register-refunds', domain: 'accounting', subCategory: 'Refunds', label: 'Register Refunds (Batch)', icon: 'ListPlus', actionType: 'mutation', mutationKey: 'finance:actions' },
+  { id: 'accts-register-refunds', domain: 'accounting', subCategory: 'Refunds', label: 'Register Refunds (Batch)', icon: 'ListPlus', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true },
   { id: 'accts-issue-gift-card', domain: 'accounting', subCategory: 'Gift Cards', label: 'Issue Gift Card', icon: 'Gift', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
     { name: 'initial_balance', label: 'Initial Balance (USD)', type: 'number', required: true, placeholder: '100.00' },
@@ -297,7 +297,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'amount', label: 'Amount (USD)', type: 'number', required: true, placeholder: '25.00' },
     { name: 'reason', label: 'Reason', type: 'text', placeholder: 'manual_adjustment' },
   ] },
-  { id: 'accts-register-credits', domain: 'accounting', subCategory: 'Store Credit', label: 'Register Credits (Batch)', icon: 'ListPlus', actionType: 'mutation', mutationKey: 'finance:actions' },
+  { id: 'accts-register-credits', domain: 'accounting', subCategory: 'Store Credit', label: 'Register Credits (Batch)', icon: 'ListPlus', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true },
   { id: 'accts-run-payroll', domain: 'accounting', subCategory: 'Payroll', label: 'Run Payroll', icon: 'Wallet', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'period_start', label: 'Period Start', type: 'date', required: true },
     { name: 'period_end', label: 'Period End', type: 'date', required: true },
@@ -413,18 +413,29 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
   { id: 'reg-print-receipts', domain: 'accounting', subCategory: 'Register', label: 'Register: Print Receipt', icon: 'Printer', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'payment_id', label: 'Payment ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
   ] },
-  { id: 'reg-refunds', domain: 'accounting', subCategory: 'Register', label: 'Register: Process Refund', icon: 'RotateCcw', actionType: 'mutation', mutationKey: 'finance:actions' },
-  { id: 'reg-credits', domain: 'accounting', subCategory: 'Register', label: 'Register: Issue Credit', icon: 'Ticket', actionType: 'mutation', mutationKey: 'finance:actions' },
-  { id: 'reg-discounts', domain: 'accounting', subCategory: 'Register', label: 'Register: Apply Discount', icon: 'Percent', actionType: 'mutation', mutationKey: 'commerce:actions' },
-  { id: 'reg-gift-card', domain: 'accounting', subCategory: 'Register', label: 'Register: Sell Gift Card', icon: 'Gift', actionType: 'mutation', mutationKey: 'finance:actions' },
-  { id: 'reg-coupons', domain: 'accounting', subCategory: 'Register', label: 'Register: Accept Coupon', icon: 'Ticket', actionType: 'mutation', mutationKey: 'commerce:actions' },
+  { id: 'reg-refunds', domain: 'accounting', subCategory: 'Register', label: 'Register: Process Refund', icon: 'RotateCcw', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true },
+  { id: 'reg-credits', domain: 'accounting', subCategory: 'Register', label: 'Register: Issue Credit', icon: 'Ticket', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true },
+  { id: 'reg-discounts', domain: 'accounting', subCategory: 'Register', label: 'Register: Apply Discount', icon: 'Percent', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true, payloadFields: [
+    { name: 'code', label: 'Discount Code', type: 'text', required: true, placeholder: 'WELCOME10' },
+    { name: 'name', label: 'Name', type: 'text', placeholder: 'Welcome discount' },
+    { name: 'promotion_type', label: 'Type', type: 'select', options: ['fixed_amount', 'percentage'], defaultValue: 'fixed_amount' },
+    { name: 'value', label: 'Value', type: 'number', required: true, placeholder: '10.00' },
+  ] },
+  { id: 'reg-gift-card', domain: 'accounting', subCategory: 'Register', label: 'Register: Sell Gift Card', icon: 'Gift', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
+    { name: 'customer_id', label: 'Customer ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
+    { name: 'initial_balance', label: 'Initial Balance (USD)', type: 'number', required: true, placeholder: '50.00' },
+    { name: 'recipient_email', label: 'Recipient Email', type: 'email', placeholder: 'recipient@example.com' },
+  ] },
+  { id: 'reg-coupons', domain: 'accounting', subCategory: 'Register', label: 'Register: Accept Coupon', icon: 'Ticket', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true, payloadFields: [
+    { name: 'code', label: 'Coupon Code', type: 'text', required: true, placeholder: 'SAVE20' },
+  ] },
   // 8. Settings
-  { id: 'set-add-location', domain: 'settings', subCategory: 'Organization', label: 'Add Location', icon: 'MapPin', actionType: 'mutation', mutationKey: 'system:actions' },
-  { id: 'set-switch-location', domain: 'settings', subCategory: 'Organization', label: 'Switch Location', icon: 'ArrowLeftRight', actionType: 'mutation', mutationKey: 'system:actions' },
-  { id: 'set-add-user', domain: 'settings', subCategory: 'Admin Users', label: 'Add User', icon: 'UserPlus', actionType: 'mutation', mutationKey: 'system:actions' },
-  { id: 'set-toggle-booking', domain: 'settings', subCategory: 'Booking', label: 'Toggle Online Self-Booking', icon: 'ToggleLeft', actionType: 'mutation', mutationKey: 'system:actions' },
+  { id: 'set-add-location', domain: 'settings', subCategory: 'Organization', label: 'Add Location', icon: 'MapPin', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'name', label: 'Location Name', type: 'text', required: true, placeholder: 'All About Pawz – Midtown' }, { name: 'city', label: 'City', type: 'text' }, { name: 'state', label: 'State', type: 'text' } ] },
+  { id: 'set-switch-location', domain: 'settings', subCategory: 'Organization', label: 'Switch Location', icon: 'ArrowLeftRight', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'location_id', label: 'Location ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' } ] },
+  { id: 'set-add-user', domain: 'settings', subCategory: 'Admin Users', label: 'Add User', icon: 'UserPlus', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'first_name', label: 'First Name', type: 'text', required: true }, { name: 'last_name', label: 'Last Name', type: 'text', required: true }, { name: 'email', label: 'Email', type: 'email', placeholder: 'staff@example.com' }, { name: 'role', label: 'Role', type: 'text', placeholder: 'groomer' } ] },
+  { id: 'set-toggle-booking', domain: 'settings', subCategory: 'Booking', label: 'Toggle Online Self-Booking', icon: 'ToggleLeft', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'location_id', label: 'Location ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'enabled', label: 'Online Booking Enabled', type: 'select', options: ['true', 'false'], defaultValue: 'true' } ] },
   { id: 'set-edit-hours', domain: 'settings', subCategory: 'Booking', label: 'Edit Operating Hours', icon: 'Clock', actionType: 'route', targetPath: '/admin/settings' },
-  { id: 'set-add-blackout', domain: 'settings', subCategory: 'Booking', label: 'Add Holiday Blackout', icon: 'CalendarX', actionType: 'mutation', mutationKey: 'system:actions' },
+  { id: 'set-add-blackout', domain: 'settings', subCategory: 'Booking', label: 'Add Holiday Blackout', icon: 'CalendarX', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'name', label: 'Blackout Name', type: 'text', placeholder: 'Christmas Day' }, { name: 'blackout_date', label: 'Date', type: 'date', required: true } ] },
   // Module 8 remaining nodes
   { id: 'set-edit-business-profile', domain: 'settings', subCategory: 'Organization', label: 'Edit Business Profile', icon: 'Building', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [
     { name: 'name', label: 'Business Name', type: 'text' },
@@ -471,9 +482,9 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
   ] },
   { id: 'set-view-quick-links', domain: 'settings', subCategory: 'System', label: 'View Quick Links', icon: 'Link', actionType: 'mutation', mutationKey: 'system:actions' },
   // 9. CMS
-  { id: 'cms-add-service', domain: 'cms', subCategory: 'Services', label: 'Add New Service', icon: 'Plus', actionType: 'mutation', mutationKey: 'system:actions' },
-  { id: 'cms-edit-pricing', domain: 'cms', subCategory: 'Services', label: 'Edit Pricing Rules', icon: 'DollarSign', actionType: 'mutation', mutationKey: 'system:actions' },
-  { id: 'cms-add-surcharge', domain: 'cms', subCategory: 'Services', label: 'Add Surcharge', icon: 'Percent', actionType: 'mutation', mutationKey: 'system:actions' },
+  { id: 'cms-add-service', domain: 'cms', subCategory: 'Services', label: 'Add New Service', icon: 'Plus', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'name', label: 'Service Name', type: 'text', required: true, placeholder: 'Full Groom' }, { name: 'default_price', label: 'Default Price', type: 'number', placeholder: '65.00' }, { name: 'default_duration_minutes', label: 'Duration (minutes)', type: 'number', placeholder: '90' } ] },
+  { id: 'cms-edit-pricing', domain: 'cms', subCategory: 'Services', label: 'Edit Pricing Rules', icon: 'DollarSign', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'service_id', label: 'Service ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'default_price', label: 'Default Price', type: 'number', required: true, placeholder: '65.00' } ] },
+  { id: 'cms-add-surcharge', domain: 'cms', subCategory: 'Services', label: 'Add Surcharge', icon: 'Percent', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'name', label: 'Surcharge Name', type: 'text', required: true, placeholder: 'Weekend surcharge' }, { name: 'surcharge_type', label: 'Type', type: 'select', options: ['weekend', 'holiday', 'severe_matting', 'senior_pet', 'aggressive_pet', 'late_pickup', 'no_show', 'express', 'de_shedding', 'flea_treatment', 'special_handling', 'travel', 'other'], defaultValue: 'other' }, { name: 'amount', label: 'Amount (USD)', type: 'number', placeholder: '10.00' } ] },
   { id: 'cms-edit-page', domain: 'cms', subCategory: 'Website', label: 'Edit Page', icon: 'FileEdit', actionType: 'route', targetPath: '/admin/settings' },
   { id: 'cms-edit-nav', domain: 'cms', subCategory: 'Website', label: 'Edit Navigation', icon: 'Menu', actionType: 'route', targetPath: '/admin/settings' },
   // 10 new CMS sub-actions
@@ -568,17 +579,17 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'body', label: 'Page Body (Markdown)', type: 'textarea' },
   ] },
   // 10. Staff
-  { id: 'staff-add-member', domain: 'staff', label: 'Add Team Member', icon: 'UserPlus', actionType: 'mutation', mutationKey: 'system:actions' },
+  { id: 'staff-add-member', domain: 'staff', label: 'Add Team Member', icon: 'UserPlus', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'first_name', label: 'First Name', type: 'text', required: true }, { name: 'last_name', label: 'Last Name', type: 'text', required: true }, { name: 'email', label: 'Email', type: 'email', placeholder: 'staff@example.com' }, { name: 'role', label: 'Role', type: 'text', placeholder: 'groomer' } ] },
   { id: 'staff-build-schedule', domain: 'staff', label: 'Build Schedule', icon: 'Calendar', actionType: 'route', targetPath: '/admin/schedule' },
-  { id: 'staff-assign-shifts', domain: 'staff', label: 'Assign Shifts', icon: 'Clock', actionType: 'mutation', mutationKey: 'system:actions' },
+  { id: 'staff-assign-shifts', domain: 'staff', label: 'Assign Shifts', icon: 'Clock', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'staff_id', label: 'Staff ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'shift_date', label: 'Shift Date', type: 'date', required: true }, { name: 'starts_at', label: 'Start Time', type: 'text', required: true, placeholder: '09:00' }, { name: 'ends_at', label: 'End Time', type: 'text', required: true, placeholder: '17:00' } ] },
   // 11. Employee Portal
-  { id: 'emp-clock-in', domain: 'employee_portal', subCategory: 'HR', label: 'Clock In', icon: 'LogIn', actionType: 'mutation', mutationKey: 'system:actions' },
-  { id: 'emp-clock-out', domain: 'employee_portal', subCategory: 'HR', label: 'Clock Out', icon: 'LogOut', actionType: 'mutation', mutationKey: 'system:actions' },
-  { id: 'emp-add-incident', domain: 'employee_portal', subCategory: 'Notes', label: 'Add Incident Report', icon: 'AlertTriangle', actionType: 'mutation', mutationKey: 'system:actions' },
+  { id: 'emp-clock-in', domain: 'employee_portal', subCategory: 'HR', label: 'Clock In', icon: 'LogIn', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'staff_id', label: 'Staff ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' } ] },
+  { id: 'emp-clock-out', domain: 'employee_portal', subCategory: 'HR', label: 'Clock Out', icon: 'LogOut', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'entry_id', label: 'Time Clock Entry ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' } ] },
+  { id: 'emp-add-incident', domain: 'employee_portal', subCategory: 'Notes', label: 'Add Incident Report', icon: 'AlertTriangle', actionType: 'mutation', mutationKey: 'system:actions', requiresPayload: true, payloadFields: [ { name: 'staff_id', label: 'Staff ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' }, { name: 'severity', label: 'Severity', type: 'select', options: ['low', 'medium', 'high', 'critical'], defaultValue: 'low' }, { name: 'description', label: 'Description', type: 'textarea', required: true, placeholder: 'What happened?' } ] },
   // 12. Customer Portal
-  { id: 'cp-schedule', domain: 'customer_portal', subCategory: 'Appointments', label: 'Schedule Appointment', icon: 'Calendar', actionType: 'route' },
-  { id: 'cp-view-orders', domain: 'customer_portal', subCategory: 'Orders', label: 'View Orders', icon: 'ShoppingBag', actionType: 'route' },
-  { id: 'cp-view-receipts', domain: 'customer_portal', subCategory: 'Receipts', label: 'View Receipts', icon: 'Receipt', actionType: 'route' },
+  { id: 'cp-schedule', domain: 'customer_portal', subCategory: 'Appointments', label: 'Schedule Appointment', icon: 'Calendar', actionType: 'route', targetPath: '/customer/appointments' },
+  { id: 'cp-view-orders', domain: 'customer_portal', subCategory: 'Orders', label: 'View Orders', icon: 'ShoppingBag', actionType: 'route', targetPath: '/customer/orders' },
+  { id: 'cp-view-receipts', domain: 'customer_portal', subCategory: 'Receipts', label: 'View Receipts', icon: 'Receipt', actionType: 'route', targetPath: '/customer/receipts' },
   // 13. Analytics
   { id: 'rpt-pnl', domain: 'analytics', subCategory: 'Financial', label: 'Run Profit & Loss', icon: 'BarChart3', actionType: 'mutation', mutationKey: 'finance:actions', requiresPayload: true, payloadFields: [
     { name: 'start_date', label: 'Start Date', type: 'date', required: true },
@@ -644,7 +655,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
   { id: 'sys-run-vaccine', domain: 'system', subCategory: 'Automation', label: 'Run Vaccine Reminders', icon: 'Syringe', actionType: 'mutation', mutationKey: 'system:actions' },
   { id: 'sys-run-birthday', domain: 'system', subCategory: 'Automation', label: 'Run Birthday Messages', icon: 'Cake', actionType: 'mutation', mutationKey: 'system:actions' },
   { id: 'sys-run-duplicate', domain: 'system', subCategory: 'Automation', label: 'Run Duplicate Detection', icon: 'Copy', actionType: 'mutation', mutationKey: 'system:actions' },
-  { id: 'sys-export-ledger', domain: 'system', subCategory: 'Export', label: 'Export Ledger', icon: 'Download', actionType: 'export' },
+  { id: 'sys-export-ledger', domain: 'system', subCategory: 'Export', label: 'Export Ledger', icon: 'Download', actionType: 'mutation', mutationKey: 'finance:actions' },
 ];
 
 export const DOMAIN_LABELS: Record<QuickActionDomain, string> = {

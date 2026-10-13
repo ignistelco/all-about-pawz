@@ -43,17 +43,43 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
   const numericPaid = parseFloat(amountPaid) || 0;
   const balanceDue = Math.max(0, total - numericPaid);
 
-  const handleProcessPayment = (e: React.FormEvent) => {
+  const handleProcessPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!(numericPaid > 0)) {
+      alert('Enter an amount greater than zero.');
+      return;
+    }
     setIsProcessing(true);
-    setTimeout(() => {
-      setIsProcessing(false);
-      onSuccess(`Payment of $${numericPaid.toFixed(2)} processed successfully for ${customer.name}. Receipt sent to ${customer.email}.`, {
+    try {
+      // Real write: POST finance take_payment records a commerce_payments row
+      // for this customer (manual tender — card-on-file charging is not wired
+      // to a processor here). Success is only reported after the server
+      // confirms the row.
+      const res = await fetch('/api/admin/finance/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'fin_take_payment',
+          customer_id: customer.id,
+          amount: numericPaid,
+          reference: paymentTarget === 'invoice' ? selectedInvoice : undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        alert(j.error || 'Payment could not be recorded. Please try again.');
+        return;
+      }
+      onSuccess(`Payment of $${numericPaid.toFixed(2)} recorded for ${customer.name} (ref ${j.paymentNumber}).`, {
         type: 'payment',
         amount: numericPaid,
-        method: paymentMethod === 'visa_4242' ? 'Visa •••• 4242' : 'Mastercard •••• 5555',
+        method: 'Recorded payment',
       });
-    }, 600);
+    } catch {
+      alert('Payment could not be recorded — network error.');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   return (
@@ -807,15 +833,51 @@ export const QuickActionAddPetView: React.FC<CustomerQuickActionsProps> = ({
   const [preferredGroomer, setPreferredGroomer] = useState('No Preference');
   const [generalNotes, setGeneralNotes] = useState('Likes blueberry facial!');
 
-  const handleSavePet = (e: React.FormEvent) => {
+  const handleSavePet = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!petName.trim()) {
       alert('Please enter a pet name');
       return;
     }
 
+    // Real write: POST crm add_pet inserts the crm_pets row for this
+    // customer. The detail object below is only built (and success only
+    // reported) after the server confirms the insert and returns the id.
+    const dobIso = (() => {
+      const m = dob.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if (m) return `${m[3]}-${m[1]}-${m[2]}`;
+      return /^\d{4}-\d{2}-\d{2}$/.test(dob.trim()) ? dob.trim() : undefined;
+    })();
+    let petId = `pet-${Date.now()}`;
+    try {
+      const res = await fetch('/api/admin/crm/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'crm_add_pet',
+          customer_id: customer.id,
+          name: petName.trim(),
+          species,
+          breed: breed || undefined,
+          sex: gender.toLowerCase(),
+          date_of_birth: dobIso,
+          microchip_number: microchip || undefined,
+          medical_alert: medicalConditions !== 'None' ? true : undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        alert(j.error || 'Pet could not be saved. Please try again.');
+        return;
+      }
+      petId = j.petId || petId;
+    } catch {
+      alert('Pet could not be saved — network error.');
+      return;
+    }
+
     const newPetDetail: CustomerPetDetail = {
-      id: `pet-${Date.now()}`,
+      id: petId,
       name: petName,
       breed,
       gender,
@@ -1716,9 +1778,32 @@ export const QuickActionAddNoteView: React.FC<CustomerQuickActionsProps> = ({
   );
   const [visibility, setVisibility] = useState<'private' | 'customer'>('private');
 
-  const handleSaveNote = (e: React.FormEvent) => {
+  const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!noteBody.trim()) return;
+
+    // Real write: POST crm add_note inserts the crm_notes row for this
+    // customer. Success is only reported after the server confirms.
+    try {
+      const res = await fetch('/api/admin/crm/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'crm_add_note',
+          customer_id: customer.id,
+          body: noteBody.trim(),
+          note_type: visibility === 'customer' ? 'customer_visible' : 'internal',
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        alert(j.error || 'Note could not be saved. Please try again.');
+        return;
+      }
+    } catch {
+      alert('Note could not be saved — network error.');
+      return;
+    }
 
     onSuccess(`Note added to ${customer.name}'s profile (${visibility === 'private' ? 'Internal Only' : 'Visible to Customer'})!`, {
       type: 'note',

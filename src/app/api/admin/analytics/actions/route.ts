@@ -44,7 +44,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Invalid request body: ${e instanceof Error ? e.message : "unknown"}` }, { status: 400 });
   }
 
-  const shortAction = action.replace(/^[a-z]+_/, "");
+  // Palette alias: registry rpt-revenue → "revenue"; the handler below is
+  // daily_revenue (daily revenue summary).
+  const strippedAction = action.replace(/^[a-z]+_/, "");
+  const shortAction = strippedAction === "revenue" ? "daily_revenue" : strippedAction;
 
   try {
     switch (shortAction) {

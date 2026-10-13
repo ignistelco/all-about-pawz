@@ -58,6 +58,10 @@ export function GlobalCommandPalette() {
   }, [filteredActions]);
 
   const handleAction = (action: QuickActionItem) => {
+    // 'modal' actions (e.g. sys-global-search "Search Customers") ARE this
+    // palette — its search box already runs the global search. Keep the
+    // palette open instead of closing it with no effect.
+    if (action.actionType === 'modal') return;
     close();
     if (action.actionType === 'route' && action.targetPath) {
       router.push(action.targetPath);

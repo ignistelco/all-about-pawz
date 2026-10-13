@@ -94,32 +94,103 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
     onClose();
   };
 
-  const handleCreateCustomer = (e: React.FormEvent) => {
+  const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Real write: POST crm add_customer inserts the crm_customers row.
+    // No fabricated contact defaults — empty fields stay empty server-side.
+    const parts = custName.trim().split(/\s+/).filter(Boolean);
+    const firstName = parts[0] || '';
+    const lastName = parts.slice(1).join(' ');
+    if (!firstName) {
+      alert('Enter the customer name.');
+      return;
+    }
+    try {
+      const res = await fetch('/api/admin/crm/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'crm_add_customer',
+          first_name: firstName,
+          last_name: lastName || undefined,
+          email: custEmail.trim() || undefined,
+          phone: custPhone.trim() || undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        alert(j.error || 'Customer could not be saved. Please try again.');
+        return;
+      }
+    } catch {
+      alert('Customer could not be saved — network error.');
+      return;
+    }
     onSaveCustomer({
-      name: custName || 'New Client',
-      email: custEmail || 'client@example.com',
-      phone: custPhone || '(555) 000-1122',
-      pets: [custPet || 'Milo (Labrador)'],
+      name: custName.trim(),
+      email: custEmail.trim(),
+      phone: custPhone.trim(),
+      pets: custPet ? [custPet] : [],
       totalSpent: 0,
       lastVisit: 'Today',
-      preferredGroomer: 'Sarah M.',
     });
     onClose();
   };
 
-  const handleCreatePet = (e: React.FormEvent) => {
+  const handleCreatePet = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newPetName.trim() || !newPetOwner.trim()) {
+      alert('Enter the pet name and the owner name.');
+      return;
+    }
+    // Real write: crm add_pet needs the owner's customer_id. Resolve the
+    // owner by exact full-name match against the live customer list; if
+    // there isn't exactly one match, refuse honestly instead of guessing.
+    let customerId: string | null = null;
+    try {
+      const res = await fetch(`/api/admin/crm/customers?search=${encodeURIComponent(newPetOwner.trim())}&limit=10`);
+      const j = await res.json().catch(() => ({}));
+      const rows: any[] = j.data || j.customers || [];
+      const wanted = newPetOwner.trim().toLowerCase();
+      const matches = rows.filter((r) => `${r.first_name || ''} ${r.last_name || ''}`.trim().toLowerCase() === wanted);
+      if (matches.length === 1) customerId = matches[0].id;
+    } catch { /* fall through to the honest refusal below */ }
+    if (!customerId) {
+      alert(`Could not find exactly one customer named "${newPetOwner}". Add the pet from the customer's profile instead.`);
+      return;
+    }
+    const weightNum = parseFloat(newPetWeight);
+    try {
+      const res = await fetch('/api/admin/crm/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'crm_add_pet',
+          customer_id: customerId,
+          name: newPetName.trim(),
+          species: 'Dog',
+          breed: newPetBreed.trim() || undefined,
+          weight: Number.isFinite(weightNum) ? weightNum : undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        alert(j.error || 'Pet could not be saved. Please try again.');
+        return;
+      }
+    } catch {
+      alert('Pet could not be saved — network error.');
+      return;
+    }
     onSavePet({
-      name: newPetName || 'Cooper',
-      breed: newPetBreed || 'Aussie Shepherd',
-      ownerName: newPetOwner || 'Emily Watson',
+      name: newPetName,
+      breed: newPetBreed || 'Mixed',
+      ownerName: newPetOwner,
       age: newPetAge,
       weight: newPetWeight,
       emoji: '🐕',
       vaccinationStatus: 'Up to date',
-      specialNotes: newPetNotes || 'Friendly, loves treats',
-      lastGroomDate: 'May 12, 2025',
+      specialNotes: newPetNotes,
     });
     onClose();
   };

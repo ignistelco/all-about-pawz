@@ -84,7 +84,9 @@ export async function POST(req: NextRequest) {
         // org_toggle_booking / org_toggle_online_booking → toggle_booking
         // (toggle_online_booking is the legacy alias — same handler)
         const locationId = String(payload.location_id || "");
-        const enabled = Boolean(payload.enabled ?? true);
+        // Payload forms send select values as strings — Boolean("false")
+        // is true, so compare explicitly or "disable" would enable.
+        const enabled = payload.enabled === undefined ? true : payload.enabled === true || payload.enabled === "true";
         const updated = await pgExec(
           `UPDATE public.crm_operating_hours
               SET accepts_online_booking = $1, updated_at = now()

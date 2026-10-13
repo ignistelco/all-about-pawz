@@ -239,7 +239,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Invalid request body: ${e instanceof Error ? e.message : "unknown"}` }, { status: 400 });
   }
 
-  const shortAction = action.replace(/^[a-z]+_/, "");
+  // Palette alias: registry reg-discounts → "discounts"; the handler below is
+  // register_discounts (the name the useActions hooks send).
+  const strippedAction = action.replace(/^[a-z]+_/, "");
+  const shortAction = strippedAction === "discounts" ? "register_discounts" : strippedAction;
 
   try {
     switch (shortAction) {
