@@ -30,29 +30,31 @@ export default function AccountPage() {
 
   useEffect(() => {
     let alive = true
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (!alive) return
       if (!session) { router.push("/access-customer?redirect=/account"); return }
       setUser(session.user)
 
-      // Find customer by email
-      fetch("/api/cms/customers").then(r => r.json()).then((all: any[]) => {
-        const c = all.find(c => c.email === session.user.email)
-        if (!c) { setLoading(false); return }
-        setCustomer(c)
-
-        Promise.all([
-          fetch("/api/cms/dogs").then(r => r.json()).catch(() => []),
-          fetch("/api/cms/bookings").then(r => r.json()).catch(() => []),
-          fetch("/api/cms/payments").then(r => r.json()).catch(() => []),
-        ]).then(([allDogs, allBookings, allPays]) => {
-          if (!alive) return
-          setDogs((allDogs as Dog[]).filter(d => d.customerId === c.id))
-          setBookings((allBookings as Booking[]).filter((b: any) => b.customerId === c.id))
-          setPayments((allPays as Payment[]).filter((p: any) => p.customerId === c.id))
-          setLoading(false)
-        })
-      }).catch(() => { if (alive) setLoading(false) })
+      // Scoped read: the server resolves THIS session's customer and
+      // returns only their own record, dogs, bookings, and payments.
+      // (This page used to download the full customer/dog/booking lists
+      // and filter by email in the browser — that shipped every
+      // customer's data to every signed-in customer.)
+      try {
+        const res = await fetch("/api/account")
+        if (!alive) return
+        if (res.status === 401) { router.push("/access-customer?redirect=/account"); return }
+        if (res.ok) {
+          const data = await res.json()
+          setCustomer(data.customer ?? null)
+          setDogs((data.dogs ?? []) as Dog[])
+          setBookings((data.bookings ?? []) as Booking[])
+          setPayments((data.payments ?? []) as Payment[])
+        }
+        // 404 = signed in but no linked shop record yet: the page
+        // renders its honest empty state (greeting by email, no rows).
+      } catch { /* network failure: fall through to the empty state */ }
+      if (alive) setLoading(false)
     })
     return () => { alive = false }
   }, [])
