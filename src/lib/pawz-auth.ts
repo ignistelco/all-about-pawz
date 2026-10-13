@@ -458,6 +458,18 @@ export function autoDestination(user: ResolvedPortalUser): string {
 export function validatePortalAccess(portal: PortalId, user: ResolvedPortalUser): PortalValidationResult {
   const def = PORTALS[portal];
 
+  // The owner bypasses door matching: a platform admin / admin-scope user
+  // is admitted at EVERY door of their own salon, landing on that door's
+  // destination. Without this, the owner's successful sign-in resolves to
+  // scope "admin" (platform_admins resolves first), the staff-door cases
+  // below deny anyone who is not scope "employee", and the callback drops
+  // the owner back on the sign-in page with a live session already set.
+  // Unknown or unauthorized people never resolve to scope "admin", so the
+  // salon gate is untouched.
+  if (user.scope === "admin") {
+    return { ok: true, user, redirectTo: def.destination };
+  }
+
   switch (portal) {
     case "admin": {
       if (user.scope === "admin" && user.role === "admin" && user.membershipRole !== "seller") {
