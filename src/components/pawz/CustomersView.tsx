@@ -6,10 +6,12 @@ import { Customer, CustomerFullProfile } from '@/lib/types';
 import { CustomerDetailsView } from './CustomerDetailsView';
 import { QuickActionsModal, UnifiedQuickActionType } from './QuickActionsModal';
 import { QuickActionTakePaymentView, QuickActionNewAppointmentView, QuickActionAddPetView, QuickActionSendMessageView, QuickActionUpdateDocumentsView, QuickActionAddNoteView } from './customer/CustomerQuickActionsViews';
+import { DataManagementPanel } from './customer/DataManagementPanel';
 import { Users, Search, Plus, Phone, Mail, MapPin, Dog, Calendar, DollarSign, ChevronDown, X, CreditCard, MessageSquare, FileText, FileCheck, CalendarPlus, Scissors, ArrowRight, Filter, Check, MoreHorizontal, Pencil, AlertTriangle, Clock, PawPrint, ChevronRight, SlidersHorizontal, Bookmark, Zap, CheckCircle2, ShieldCheck, Activity, AlertCircle, RotateCw, User, MoreVertical } from 'lucide-react';
 import { PageHeader, PageTabs, PageToolbar, FilterSelect } from './_shared/PageHeader';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
+import { useSendMagicLink } from '@/hooks/admin/useActions';
 
 interface CustomersViewProps {
   customers: Customer[];
@@ -669,6 +671,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   };
 
   const setActiveModal = useAppStore((s) => s.setActiveModal);
+  const sendMagicLink = useSendMagicLink();
 
   // Deep link from appointment surfaces: /admin/customers?customer_id=<crm id>
   // opens that customer's full profile once the directory has loaded.
@@ -778,6 +781,26 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
       }
     } else if (action === 'create-invoice') {
       setActiveModal('invoice');
+    } else if (action === 'send-magic-link') {
+      // Same SA the profile fires (sys_send_magic_link): hashed token row
+      // + real Resend email; the toast keys off the server's `emailed`.
+      const cust = selectedCustomerForRail;
+      const crmId = cust?.crmCustomerId || cust?.id;
+      if (!cust || !crmId) {
+        showToast('Select a customer first.');
+      } else {
+        sendMagicLink.mutate(
+          { customer_id: crmId, email: cust.email || '' } as never,
+          {
+            onSuccess: (data: any) => showToast(
+              data?.emailed
+                ? `Magic link emailed to ${cust.email}.`
+                : 'Magic link created, but the email could not be sent.',
+            ),
+            onError: (err: any) => showToast(err?.message || 'Failed to send magic link — nothing was sent.'),
+          },
+        );
+      }
     } else if (action === 'issue-refund') {
       showToast('Refunds are issued from the payment record — open Payments and pick the payment to refund.');
     } else if (action === 'add-custom-action') {
@@ -1005,6 +1028,9 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
 
         {/* Content Container */}
         <div className="p-6 space-y-6">
+
+          {/* Data Management (1.22): duplicate detection + merge, missing contact info */}
+          <DataManagementPanel />
 
           {/* 1. KPI Tiles Row */}
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">

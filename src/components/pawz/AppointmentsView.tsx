@@ -19,6 +19,7 @@ import {
   useFollowUpAppointment,
   useCreateInvoiceAction,
   useAddInventory,
+  useSendMagicLink,
 } from '@/hooks/admin/useActions';
 import { fetchEnrichedAppointments } from '@/lib/appointments-map';
 import { NeedsAttentionPanel } from './NeedsAttentionPanel';
@@ -401,6 +402,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   // Real API mutations for appointment actions (TanStack Query).
   // These POST to /api/admin/crm/appointments/actions and invalidate
   // the appointment list queries on success.
+  const sendMagicLinkMut = useSendMagicLink();
   const checkInMut = useCheckInAppointment();
   const startServiceMut = useStartAppointmentService();
   const completeMut = useCompleteAppointment();
@@ -566,6 +568,23 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       }
     } else if (action === 'issue-refund') {
       showToast('Refunds are issued from the payment record — open Payments and pick the payment to refund.');
+    } else if (action === 'send-magic-link') {
+      // Same SA the customer profile fires (sys_send_magic_link).
+      if (!targetAppt.customerId) {
+        showToast(`This appointment isn't linked to a customer record — no link sent.`);
+      } else {
+        sendMagicLinkMut.mutate(
+          { customer_id: targetAppt.customerId, email: targetAppt.customerEmail || '' } as never,
+          {
+            onSuccess: (d: any) => showToast(
+              d?.emailed
+                ? `Magic link emailed to ${targetAppt.customerName || 'the customer'}.`
+                : 'Magic link created, but the email could not be sent.',
+            ),
+            onError: (err: any) => showToast(err?.message || 'Failed to send magic link — nothing was sent.'),
+          },
+        );
+      }
     } else if (action === 'update-documents') {
       if (targetAppt.customerId) {
         window.location.href = `/admin/customers?customer_id=${targetAppt.customerId}`;
