@@ -753,10 +753,43 @@ export async function POST(req: NextRequest) {
         // invoice ids are TEXT and cannot be stored in the uuid
         // applied_invoice_id column — the apply still completes and the
         // link is carried by the audit record + response.
+        // SA-57 guard: only a HELD deposit can be applied. Re-applying an
+        // already applied/released/forfeited/refunded deposit would flip
+        // its state again and double-post the Dr 2300 / Cr 1200 entry.
+        const depStatus = await pgQuery<{ status: string }>(
+          `SELECT status FROM public.commerce_deposits
+            WHERE id = $1::uuid AND tenant_id = $2 LIMIT 1`,
+          [depositId, tenant],
+        );
+        if (!depStatus[0]) {
+          return NextResponse.json({ ok: false, error: `Deposit ${rawDeposit} not found` }, { status: 400 });
+        }
+        if (depStatus[0].status !== "held") {
+          return NextResponse.json({ ok: false, error: `Deposit is '${depStatus[0].status}' — only held deposits can be applied to an invoice` }, { status: 400 });
+        }
         let invoiceUuid: string | null = null;
         let invoiceRef = rawInvoice;
         if (UUID_RE.test(rawInvoice)) {
-          invoiceUuid = rawInvoice;
+          // A bare UUID is only usable if it is a real AR invoice — writing
+          // an unverified UUID into applied_invoice_id died on the FK.
+          const arCheck = await pgQuery<{ id: string }>(
+            `SELECT id::text AS id FROM public.acct_ar_invoices
+              WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
+            [tenant, rawInvoice],
+          );
+          if (arCheck[0]?.id) {
+            invoiceUuid = rawInvoice;
+          } else {
+            const legacyUuid = await pgQuery<{ id: string }>(
+              `SELECT id FROM public.invoices
+                WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
+              [tenant, rawInvoice],
+            );
+            if (!legacyUuid[0]?.id) {
+              return NextResponse.json({ ok: false, error: `Invoice ${rawInvoice} not found` }, { status: 400 });
+            }
+            invoiceRef = legacyUuid[0].id;
+          }
         } else if (rawInvoice) {
           const arRows = await pgQuery<{ id: string }>(
             `SELECT id::text AS id FROM public.acct_ar_invoices
@@ -780,7 +813,7 @@ export async function POST(req: NextRequest) {
         const updated = await pgExec(
           `UPDATE public.commerce_deposits
               SET status = 'applied', applied_invoice_id = $1::uuid, updated_at = now()
-            WHERE id = $2::uuid AND tenant_id = $3`,
+            WHERE id = $2::uuid AND tenant_id = $3 AND status = 'held'`,
           [invoiceUuid, depositId, tenant],
         );
         if (!updated) {
@@ -1176,6 +1209,27 @@ export async function POST(req: NextRequest) {
         const creditId = payload.credit_id ? String(payload.credit_id) : null;
         const giftCardId = payload.gift_card_id ? String(payload.gift_card_id) : null;
         const amount = Number(payload.amount || 0);
+        // Pre-validate the deposit / store-credit legs BEFORE any money
+        // moves, so a failed leg can't leave the gift card decremented
+        // with nothing applied to the invoice.
+        if (depositId) {
+          const depCheck = await pgQuery<{ status: string }>(
+            `SELECT status FROM public.commerce_deposits WHERE id = $1::uuid AND tenant_id = $2`,
+            [depositId, resolveTenantId(req)],
+          );
+          if (!depCheck[0] || depCheck[0].status !== "held") {
+            return NextResponse.json({ ok: false, error: "Deposit not found or not held — nothing was applied" }, { status: 422 });
+          }
+        }
+        if (creditId) {
+          const creditCheck = await pgQuery<{ balance: string }>(
+            `SELECT balance::text FROM public.commerce_store_credits WHERE id = $1::uuid AND tenant_id = $2`,
+            [creditId, resolveTenantId(req)],
+          );
+          if (!creditCheck[0] || Number(creditCheck[0].balance || 0) < amount) {
+            return NextResponse.json({ ok: false, error: "Store credit not found or balance insufficient — nothing was applied" }, { status: 422 });
+          }
+        }
         if (giftCardId) {
           // Gift-card leg (SA-74 at the invoice): decrement the card first —
           // if the card can't cover it, nothing else moves.
@@ -1191,18 +1245,27 @@ export async function POST(req: NextRequest) {
           }
         }
         if (depositId) {
-          await pgExec(
+          // Only a held deposit can be applied — and if the deposit leg
+          // cannot land, the invoice must NOT be credited for money that
+          // never moved (previously the result was ignored).
+          const depApplied = await pgExec(
             `UPDATE public.commerce_deposits SET status = 'applied', applied_invoice_id = $1::uuid, updated_at = now()
-              WHERE id = $2::uuid AND tenant_id = $3`,
+              WHERE id = $2::uuid AND tenant_id = $3 AND status = 'held'`,
             [invoiceId, depositId, resolveTenantId(req)],
           );
+          if (!depApplied) {
+            return NextResponse.json({ ok: false, error: "Deposit not found or not held — nothing was applied" }, { status: 422 });
+          }
         }
         if (creditId) {
-          await pgExec(
+          const creditApplied = await pgExec(
             `UPDATE public.commerce_store_credits SET balance = balance - $1
               WHERE id = $2::uuid AND tenant_id = $3 AND balance >= $1`,
             [amount, creditId, resolveTenantId(req)],
           );
+          if (!creditApplied) {
+            return NextResponse.json({ ok: false, error: "Store credit not found or balance insufficient — nothing was applied" }, { status: 422 });
+          }
         }
         // Update the camelCase invoices table (depositPaid / balanceDue).
         // NOTE: both columns are TEXT in the live schema — the previous

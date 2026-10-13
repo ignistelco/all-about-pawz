@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
             id: r.deposit_number || r.id,
             uuid: r.id,
             bookingId: notes.bookingId || null,
-            customerId: null,
+            customerId: r.customer_id || null,
             customer: `${r.first_name || ""} ${r.last_name || ""}`.trim() || r.email || "—",
             phone: r.phone || b?.phone || customerMap.get(String(r.customer_id))?.phone || "—",
             pet: notes.dogName || b?.dogName || "—",
@@ -134,6 +134,7 @@ export async function GET(req: NextRequest) {
           const amount = parseFloat(String(r.amount || "0")) || 0;
           rows.push({
             id: r.payment_number,
+            uuid: null,
             bookingId: b.id,
             customerId: null,
             customer: `${r.first_name || ""} ${r.last_name || ""}`.trim() || r.email || b.ownerName || "—",
@@ -149,6 +150,8 @@ export async function GET(req: NextRequest) {
             method: "CARD (STRIPE)",
             auth: "PENDING",
             status: "PENDING",
+            depositType: "booking",
+            locationId: null as string | null,
           });
         }
       } finally {
