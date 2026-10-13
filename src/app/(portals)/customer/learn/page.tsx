@@ -50,6 +50,11 @@ import {
   type ReadingProgressData,
   type StreakData,
 } from '@/components/pawz/LmsDeliverySurfaces';
+import {
+  AssignmentsPortalPanel,
+  QuizzesPortalPanel,
+  ReviewsPortalPanel,
+} from '@/components/pawz/LmsAssessmentSurfaces';
 
 interface CourseInfo {
   id: string;
@@ -502,6 +507,13 @@ export default function LearnPage() {
           <LibraryPortalPanel readingProgress={data?.readingProgress ?? []} />
 
           <CommunityPortalPanel />
+
+          {/* ------- Quizzes, assignments, reviews (Cluster 4 portal) ------- */}
+          <QuizzesPortalPanel />
+
+          <AssignmentsPortalPanel />
+
+          <ReviewsPortalPanel />
 
           {/* ------------------------- Catalog ------------------------- */}
           <section aria-label="Course catalog" className="space-y-4">

@@ -9,6 +9,7 @@ import { LearnerTrackingSurface, QuizReportingSurface, LearnerFeedbackSurface } 
 import { PathwaysSurface, CourseAuthoringSurface, LessonsContentSurface, PublishingSurface, MediaLibrarySurface, DeliveryModesSurface } from '@/components/pawz/LmsCurriculumSurfaces';
 import { CohortsSurface, EnrollmentsAdminSurface, PacingSurface, LearnerRecordsSurface } from '@/components/pawz/LmsEnrollmentSurfaces';
 import { LiveCommunitySurface } from '@/components/pawz/LmsDeliverySurfaces';
+import { GradingQueueSurface, QuizAuthoringSurface, RubricsSurface, SubmissionsSurface } from '@/components/pawz/LmsAssessmentSurfaces';
 
 // ============================================================================
 // LMS Admin Portal — tabbed layout matching the Settings page design.
@@ -288,15 +289,15 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
 
     // 7. Assessment & 8. Credentials
     case 'grading-queue':
-      return <GradingQueueTab />;
+      return <GradingQueueSurface />;
     case 'quizzes':
-      return <QuizzesTab />;
+      return <QuizAuthoringSurface />;
     case 'quiz-reporting':
       return <QuizReportingSurface />;
     case 'rubrics':
-      return <RubricsTab />;
+      return <RubricsSurface />;
     case 'submissions':
-      return <SubmissionsTab />;
+      return <SubmissionsSurface />;
     case 'skills':
       return <SkillsTab />;
     case 'credentials':
@@ -436,18 +437,14 @@ function ClockHoursTab() {
 }
 
 // --- 7. Assessment & 8. Credentials ---
-function GradingQueueTab() {
-  return <DomainTabShell title="Grading Queue" description="Pending submissions awaiting instructor review." columns={['Learner', 'Assignment', 'Submitted', 'Status']} tables={['lms.submission_reviews', 'lms.artifact_submissions']} />;
-}
-function QuizzesTab() {
-  return <DomainTabShell title="Quiz Bank" description="Manage quiz questions and settings." columns={['Quiz', 'Course', 'Questions', 'Status']} tables={['lms.quizzes', 'lms.question_bank', 'lms.quiz_questions']} />;
-}
-function RubricsTab() {
-  return <DomainTabShell title="Rubrics" description="Manage grading rubrics." columns={['Rubric', 'Criteria', 'Max Score', 'Status']} tables={['lms.rubrics', 'lms.rubric_criteria']} />;
-}
-function SubmissionsTab() {
-  return <DomainTabShell title="Artifact Submissions" description="Learner-submitted work awaiting review." columns={['Learner', 'Assignment', 'File', 'Submitted']} tables={['lms.artifact_submissions', 'lms.submission_attachments', 'lms.submission_storage']} />;
-}
+// Real per-table surfaces for the Grading Queue, Quiz Bank (authoring),
+// Rubrics, and Artifact Submissions tabs live in
+// @/components/pawz/LmsAssessmentSurfaces (Cluster 4: submission reviews,
+// grading workflow, grading scales, grade book categories, assignments,
+// question variants, oral/practical assessments, rubrics + criteria,
+// artifact submissions + attachments + storage) and are mounted by the
+// router above. Quiz definitions/questions/settings and attempt reporting
+// stand in Quiz Reporting (LmsReportingSurfaces) — not rebuilt here.
 function SkillsTab() {
   return <DomainTabShell title="Skills Registry" description="Manage skill domains and individual skills." columns={['Skill', 'Domain', 'Level', 'Signoffs']} tables={['lms.skills', 'lms.skill_domains', 'lms.skill_signoffs', 'lms.skill_progress']} />;
 }
