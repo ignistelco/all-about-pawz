@@ -41,8 +41,9 @@ export async function POST(req: NextRequest) {
       status: "UNREAD",
     })
   } catch (e) {
-    console.error("[cms/messages] contact_messages insert failed:", (e as Error).message)
-    return NextResponse.json({ error: "Could not save message" }, { status: 500 })
+    const msg = (e as Error).message
+    console.error("[cms/messages] contact_messages insert failed:", msg)
+    return NextResponse.json({ error: "Could not save message", detail: msg }, { status: 500 })
   }
   if (!rec?.id) {
     return NextResponse.json({ error: "Could not save message" }, { status: 500 })
