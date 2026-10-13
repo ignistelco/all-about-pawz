@@ -520,7 +520,29 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
       // released|forfeited|refunded. A register deposit is 'other'/'held',
       // numbered DEP-<base36> like every other deposit path, with the sale
       // linkage carried in notes JSON (the booking-deposit convention).
-      if (input.depositAmount && input.depositAmount > 0 && input.customerId) {
+      // BOOKING DEPOSIT APPLICATION — when a booking is attached, the
+      // deposit was collected earlier and is HELD (the GL 2300 liability,
+      // plus a 'held' commerce_deposits row keyed by customer + amount).
+      // Applying it flips that row to 'applied'; the GL movement posts as
+      // the Dr 2300 line in the journal entry below. Best-effort
+      // bookkeeping only — a miss here must never fail the sale.
+      if (input.depositAmount && input.depositAmount > 0 && input.customerId && input.appointmentId) {
+        try {
+          await client.query(`
+            UPDATE public.commerce_deposits
+            SET status = 'applied', updated_at = now()
+            WHERE id = (
+              SELECT id FROM public.commerce_deposits
+              WHERE tenant_id = $1 AND customer_id = $2 AND status = 'held' AND amount = $3
+              ORDER BY created_at ASC LIMIT 1
+            )
+          `, [tenant, input.customerId, input.depositAmount])
+        } catch (depErr) {
+          console.warn(`[pos] sale ${saleNumber}: deposit application bookkeeping failed:`, depErr instanceof Error ? depErr.message : depErr)
+        }
+      }
+
+      if (input.depositAmount && input.depositAmount > 0 && input.customerId && !input.appointmentId) {
         const depNum = `DEP-${Date.now().toString(36).toUpperCase()}`
         const depCreatedBy = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.createdBy || "")
           ? input.createdBy
@@ -598,6 +620,20 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         console.warn(`[pos] sale ${saleNumber}: inventory decrement skipped:`, invErr instanceof Error ? invErr.message : invErr)
       }
 
+      // ---- 8c. APPOINTMENT COMPLETION ----
+      // Checking a booking out at the register completes the appointment:
+      // its price is now fully settled (deposit applied + the amount
+      // tendered here), so amount_paid becomes the booking total and
+      // nothing remains outstanding.
+      if (input.appointmentId) {
+        await client.query(`
+          UPDATE public.crm_appointments
+          SET status = 'completed', completed_at = now(), updated_at = now(),
+              amount_paid = total, outstanding_amount = 0
+          WHERE id = $1 AND tenant_id = $2
+        `, [input.appointmentId, tenant])
+      }
+
       // ---- 9. JOURNAL ENTRY (balanced) ----
       // The guardrail: Σ Debits − Σ Credits must == 0.
       // Debits: Cash/Checking/AR (the payment) + COGS + Discounts
@@ -605,6 +641,7 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
       const journalEntryId = await postJournalEntry(client, tenant, saleId, saleNumber, {
         subtotal, discountTotal, taxTotal, total, totalCost,
         payments: input.payments,
+        depositAmount: input.depositAmount || 0,
       })
       if (!journalEntryId) {
         // Journal didn't balance — abort the entire sale.
@@ -648,6 +685,7 @@ async function postJournalEntry(
     total: number
     totalCost: number
     payments: { paymentMethodId: string; amount: number }[]
+    depositAmount?: number
   },
 ): Promise<string | null> {
   // Get GL account IDs for the mapping
@@ -700,6 +738,13 @@ async function postJournalEntry(
   let totalDebit = 0
   let totalCredit = 0
 
+  // When a booking deposit is applied, the tender only has to settle
+  // (total − deposit) — the deposit line below settles the rest. Every
+  // method is capped at what's left of that target so a tip folded into
+  // the tendered amount can't unbalance the entry.
+  const depositApplied = totals.depositAmount || 0
+  let tenderTarget: number | null = depositApplied > 0 ? Math.max(0, totals.total - depositApplied) : null
+
   // Debit: Payment method accounts (cash → Cash Drawer, card → Checking)
   // IMPORTANT: debit only the SALE TOTAL, not the tendered amount.
   // The change_due is a separate cash-out (the drawer gives back cash),
@@ -714,10 +759,26 @@ async function postJournalEntry(
       // the net debit = min(amount, total) — the change goes back out.
       // total = subtotal - discountTotal + taxTotal, so this includes tax.
       const isCash = mt === "cash" || mt === "check"
-      const debitAmount = isCash ? Math.min(pmt.amount, totals.total) : pmt.amount
+      let debitAmount: number
+      if (tenderTarget !== null) {
+        debitAmount = Math.min(pmt.amount, tenderTarget)
+        tenderTarget = Math.max(0, tenderTarget - debitAmount)
+      } else {
+        debitAmount = isCash ? Math.min(pmt.amount, totals.total) : pmt.amount
+      }
       lines.push({ accountId: acctId, debit: debitAmount, credit: 0, memo: `Payment (${mt})` })
       totalDebit += debitAmount
     }
+  }
+
+  // Debit: Deposit applied — the booking deposit was collected earlier and
+  // has been sitting in the 2300 customer-deposits liability. Applying it
+  // to this sale relieves the liability against the revenue credited below
+  // (Dr 2300 → Cr 4000). Without this line the entry is short by exactly
+  // the deposit amount and the guardrail aborts the sale.
+  if (depositApplied > 0 && glByCode.get("2300")) {
+    lines.push({ accountId: glByCode.get("2300")!, debit: depositApplied, credit: 0, memo: "Booking deposit applied" })
+    totalDebit += depositApplied
   }
 
   // Debit: COGS

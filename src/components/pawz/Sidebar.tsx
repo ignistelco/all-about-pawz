@@ -320,6 +320,7 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
     category: 'My Orders',
     items: [
       { label: 'Order History', icon: Receipt, href: '/customer/orders' },
+      { label: 'Receipts', icon: Receipt, href: '/customer/receipts' },
       { label: 'Buy Again', icon: RotateCcw, href: '/customer/orders/buy-again' },
       { label: 'Wish List', icon: Heart, href: '/customer/orders/wish-list' },
       { label: 'Reship', icon: Repeat, href: '/customer/orders/reship' },

@@ -29,6 +29,7 @@ const SECTION_BY_PATH: [string, DawgNavSection][] = [
   ['/customer/appointments', 'appointments'],
   ['/customer/pets', 'pets'],
   ['/customer/invoices', 'invoices'],
+  ['/customer/receipts', 'invoices'],
   ['/customer/messages', 'messages'],
 ];
 

@@ -31,6 +31,8 @@ export type CmsResource =
   | "product_reviews"
   | "pet_product_categories" | "pet_product_filters" | "pet_product_filter_values" | "pet_category_filters"
   | "serviceItems"
+  | "crm_customers" | "commerce_payments" | "commerce_sales" | "commerce_receipts"
+  | "acct_ar_receipts" | "commerce_payment_methods"
 
 const TABLE: Record<CmsResource, string> = {
   services: "services",
@@ -81,6 +83,12 @@ const TABLE: Record<CmsResource, string> = {
   pet_product_filter_values: "pet_product_filter_values",
   pet_category_filters: "pet_category_filters",
   serviceItems: "service_items",
+  crm_customers: "crm_customers",
+  commerce_payments: "commerce_payments",
+  commerce_sales: "commerce_sales",
+  commerce_receipts: "commerce_receipts",
+  acct_ar_receipts: "acct_ar_receipts",
+  commerce_payment_methods: "commerce_payment_methods",
 }
 
 // Explicit PostgREST order overrides for tables that have no createdAt column.
@@ -100,6 +108,14 @@ const CUSTOM_ORDER: Partial<Record<CmsResource, string>> = {
   pet_product_filter_values: "display_order.asc,id.asc",
   pet_category_filters: "display_order.asc",
   commerce_brands: "sort_order.asc,name.asc",
+  // Customer receipts feed — snake_case tables; acct_ar_receipts and
+  // commerce_receipts have no created_at, order by their own date columns.
+  crm_customers: "created_at.desc",
+  commerce_payments: "created_at.desc",
+  commerce_sales: "created_at.desc",
+  commerce_receipts: "issued_at.desc",
+  acct_ar_receipts: "receipt_date.desc",
+  commerce_payment_methods: "name.asc",
   // Legacy camelCase tables — order by their actual camelCase column.
   orders: '"createdAt".desc',
   order_items: '"createdAt".asc',

@@ -27,6 +27,24 @@ type CartLine = {
   key: string; catalogItemId?: string; serviceId?: string; subscriptionPlanId?: string;
   description: string; quantity: number; unitPrice: number; discountAmount: number;
   itemType: 'product' | 'service' | 'subscription';
+  // Booking lines carry the booking's final total (tax already inside the
+  // booking price) — excluded from the register's own tax computation.
+  taxExempt?: boolean;
+};
+
+type PosCustomer = {
+  id: string; first_name: string; last_name: string;
+  email: string; phone: string | null;
+};
+
+type OpenBooking = {
+  id: string; appointment_number: string; starts_at: string; status: string;
+  total: number; deposit_amount: number;
+};
+
+const fmtAppt = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 };
 
 type TodaySummary = {
@@ -49,6 +67,13 @@ export default function PosPage() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [heldCarts, setHeldCarts] = useState<CartLine[][]>([]);
   const [customerEmail, setCustomerEmail] = useState('');
+  // ---- Customer attach + open bookings (register → CRM data graph) ----
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [customerResults, setCustomerResults] = useState<PosCustomer[]>([]);
+  const [attachedCustomer, setAttachedCustomer] = useState<PosCustomer | null>(null);
+  const [openBookings, setOpenBookings] = useState<OpenBooking[]>([]);
+  const [bookingsLoading, setBookingsLoading] = useState(false);
+  const [attachedBooking, setAttachedBooking] = useState<OpenBooking | null>(null);
   const [showPayment, setShowPayment] = useState(false);
   const [showOpenDrawer, setShowOpenDrawer] = useState(false);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
@@ -122,6 +147,23 @@ export default function PosPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Customer search (debounced) — real CRM customers via the admin API.
+  useEffect(() => {
+    if (attachedCustomer || customerQuery.trim().length < 2) { setCustomerResults([]); return; }
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/admin/crm/customers?search=${encodeURIComponent(customerQuery.trim())}&limit=8`);
+        if (!res.ok) { setCustomerResults([]); return; }
+        const data = await res.json();
+        setCustomerResults(((data.data || []) as any[]).map((c) => ({
+          id: c.id, first_name: c.first_name || '', last_name: c.last_name || '',
+          email: c.email || '', phone: c.phone || c.mobile_phone || null,
+        })));
+      } catch { setCustomerResults([]); }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [customerQuery, attachedCustomer]);
 
   // ---- localStorage cart backup ----
   // Mirror the active cart to localStorage keyed by register_session_id.
@@ -199,19 +241,79 @@ export default function PosPage() {
       return { ...l, discountAmount: Math.min(Math.max(0, discount), maxDisc) };
     }));
   };
-  const removeLine = (key: string) => setCart((prev) => prev.filter((l) => l.key !== key));
-  const clearCart = () => { setCart([]); setError(null); };
+  const removeLine = (key: string) => {
+    if (attachedBooking && key === `booking-${attachedBooking.id}`) setAttachedBooking(null);
+    setCart((prev) => prev.filter((l) => l.key !== key));
+  };
+  const clearCart = () => { setCart([]); setError(null); setAttachedBooking(null); };
+
+  // ---- Customer attach + open bookings ----
+  // Attaching a customer links the sale to their CRM record. Their open
+  // bookings can be checked out here: the booking's price comes from the
+  // booking itself, any deposit already paid is applied, and staff pick
+  // the tender for the remainder — a card on file is NEVER auto-charged.
+  const attachCustomer = async (c: PosCustomer) => {
+    setAttachedCustomer(c);
+    setCustomerEmail(c.email || '');
+    setCustomerResults([]);
+    setCustomerQuery('');
+    setAttachedBooking(null);
+    setBookingsLoading(true);
+    try {
+      const res = await fetch(`/api/admin/crm/appointments?customer_id=${c.id}&limit=100`);
+      const data = await res.json();
+      const rows = (data.data || []) as any[];
+      setOpenBookings(rows
+        .filter((a) => ['scheduled', 'confirmed', 'in_service', 'checked_in'].includes(a.status))
+        .map((a) => ({
+          id: a.id, appointment_number: a.appointment_number || 'Appointment',
+          starts_at: a.starts_at, status: a.status,
+          total: Number(a.total) || 0, deposit_amount: Number(a.deposit_amount) || 0,
+        })));
+    } catch { setOpenBookings([]); } finally { setBookingsLoading(false); }
+  };
+
+  const detachCustomer = () => {
+    setAttachedCustomer(null); setAttachedBooking(null); setOpenBookings([]);
+    setCustomerQuery(''); setCustomerEmail('');
+    setCart((prev) => prev.filter((l) => !l.key.startsWith('booking-')));
+  };
+
+  const addBookingToCart = (b: OpenBooking) => {
+    // One booking per sale: replace any previously attached booking line.
+    setCart((prev) => [
+      ...prev.filter((l) => !l.key.startsWith('booking-')),
+      {
+        key: `booking-${b.id}`,
+        description: `Appointment ${b.appointment_number} · ${fmtAppt(b.starts_at)}`,
+        quantity: 1, unitPrice: Number(b.total) || 0, discountAmount: 0,
+        itemType: 'service' as const, taxExempt: true,
+      },
+    ]);
+    setAttachedBooking(b);
+  };
   const holdCart = () => { if (cart.length > 0) { setHeldCarts([...heldCarts, cart]); setCart([]); } };
   const resumeCart = (idx: number) => { setCart(heldCarts[idx]); setHeldCarts(heldCarts.filter((_, i) => i !== idx)); };
 
   const subtotal = cart.reduce((s, l) => s + (l.unitPrice * l.quantity) - l.discountAmount, 0);
   const discountTotal = cart.reduce((s, l) => s + l.discountAmount, 0);
   const taxRate = 0.0925;
-  const taxTotal = Math.round((subtotal - discountTotal) * taxRate * 100) / 100;
+  // Booking lines are tax-exempt here — the booking total is the final
+  // price (its tax is already inside it), so the register must not tax it
+  // a second time. All other lines keep the historic computation.
+  const exemptNet = cart.filter((l) => l.taxExempt).reduce((s, l) => s + (l.unitPrice * l.quantity) - l.discountAmount, 0);
+  const taxTotal = Math.round(Math.max(0, subtotal - discountTotal - exemptNet) * taxRate * 100) / 100;
   const total = subtotal - discountTotal + taxTotal;
   // Audit 3.8: tip is part of the amount due.
   const tipAmount = Number(orderTip) || 0;
   const grandTotal = total + tipAmount;
+  // Deposit already paid on the attached booking settles part of the
+  // total — only the remainder is due at the register.
+  const bookingAttached = !!(attachedBooking && cart.some((l) => l.key === `booking-${attachedBooking.id}`));
+  const depositApplied = bookingAttached && attachedBooking
+    ? Math.min(Math.max(0, Number(attachedBooking.deposit_amount) || 0), Math.max(0, Number(attachedBooking.total) || 0))
+    : 0;
+  const amountDue = Math.max(0, grandTotal - depositApplied);
 
   const openDrawer = async () => {
     if (!activeRegister || busy) return;
@@ -245,6 +347,9 @@ export default function PosPage() {
             itemType: l.itemType,
           })),
           discountTotal, taxTotal, payments,
+          customerId: attachedCustomer?.id || null,
+          appointmentId: bookingAttached && attachedBooking ? attachedBooking.id : null,
+          depositAmount: depositApplied,
           notes: orderNotes,
         }),
       });
@@ -252,6 +357,8 @@ export default function PosPage() {
       if (!res.ok) { setError(data.error || 'Sale failed'); setBusy(false); return; }
       setLastSale(data.sale);
       setCart([]); setOrderNotes(''); setOrderTip('0.00');
+      setAttachedCustomer(null); setAttachedBooking(null); setOpenBookings([]);
+      setCustomerQuery(''); setCustomerEmail('');
       if (activeSession?.id) localStorage.removeItem(CART_STORAGE_KEY(activeSession.id));
       setShowPayment(false); load();
     } catch { setError('Sale failed'); } finally { setBusy(false); }
@@ -514,13 +621,68 @@ export default function PosPage() {
               </button>
             </div>
           )}
-          {/* Customer */}
+          {/* Customer — real CRM search. Attaching a customer links the
+              sale; their open bookings can be checked out from here. */}
           <div className="relative">
-            <User className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
-            <input type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)}
-              placeholder="Customer email (optional)…"
+            <User className="absolute left-2.5 top-2 size-3.5 text-muted-foreground" />
+            <input type="text" readOnly={!!attachedCustomer}
+              value={attachedCustomer ? `${attachedCustomer.first_name} ${attachedCustomer.last_name}`.trim() || attachedCustomer.email : customerQuery}
+              onChange={(e) => setCustomerQuery(e.target.value)}
+              placeholder="Search customer — name, email, or phone…"
               className="w-full border border-border rounded-lg pl-8 pr-3 py-1.5 text-[12px] focus:outline-none focus:border-ink" />
+            {!attachedCustomer && customerQuery.trim().length >= 2 && (
+              <div className="absolute left-0 right-0 top-full mt-1 z-20 bg-card border border-border rounded-lg shadow-xl overflow-hidden">
+                {customerResults.length === 0 ? (
+                  <p className="px-3 py-2 text-[11px] text-muted-foreground">No customers found — this sale will be unlinked.</p>
+                ) : customerResults.map((c) => (
+                  <button key={c.id} onClick={() => attachCustomer(c)}
+                    className="w-full text-left px-3 py-2 hover:bg-muted cursor-pointer border-b border-border last:border-0">
+                    <span className="block text-[12px] font-medium">{`${c.first_name} ${c.last_name}`.trim() || c.email}</span>
+                    <span className="block text-[10px] text-muted-foreground">{c.email}{c.phone ? ` · ${c.phone}` : ''}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
+          {attachedCustomer && (
+            <div className="mt-2 border border-border rounded-lg p-2 bg-muted/30">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-[11px] font-semibold">{`${attachedCustomer.first_name} ${attachedCustomer.last_name}`.trim() || attachedCustomer.email}</p>
+                  <p className="text-[10px] text-muted-foreground">{attachedCustomer.email}{attachedCustomer.phone ? ` · ${attachedCustomer.phone}` : ''}</p>
+                </div>
+                <button onClick={detachCustomer} className="text-muted-foreground hover:text-destructive cursor-pointer" title="Detach customer">
+                  <X className="size-3.5" />
+                </button>
+              </div>
+              {bookingsLoading ? (
+                <p className="text-[10px] text-muted-foreground mt-1.5">Loading open bookings…</p>
+              ) : openBookings.length === 0 ? (
+                <p className="text-[10px] text-muted-foreground mt-1.5">No open bookings for this customer.</p>
+              ) : (
+                <div className="mt-1.5 space-y-1 max-h-36 overflow-y-auto custom-scrollbar">
+                  {openBookings.map((b) => {
+                    const isAttached = attachedBooking?.id === b.id;
+                    return (
+                      <button key={b.id} onClick={() => addBookingToCart(b)} disabled={isAttached}
+                        className={cn('w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md border text-left cursor-pointer',
+                          isAttached ? 'border-success bg-success/10' : 'border-border bg-card hover:bg-muted')}>
+                        <span className="text-[11px] font-medium">{b.appointment_number} · {fmtAppt(b.starts_at)}</span>
+                        <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                          ${Number(b.total).toFixed(2)}{Number(b.deposit_amount) > 0 ? ` · $${Number(b.deposit_amount).toFixed(2)} paid` : ''}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {attachedBooking && depositApplied > 0 && (
+                <p className="text-[10px] text-success mt-1.5">
+                  Deposit of ${depositApplied.toFixed(2)} will be applied — ${amountDue.toFixed(2)} due today. Tender for the amount due is chosen at payment — never auto-charged.
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Held carts */}
@@ -599,6 +761,12 @@ export default function PosPage() {
                 </div>
               </div>
               <div className="flex justify-between text-[16px] font-bold pt-1 border-t border-border"><span>Total</span><span>${grandTotal.toFixed(2)}</span></div>
+              {depositApplied > 0 && (
+                <>
+                  <div className="flex justify-between text-success"><span>Deposit applied</span><span>−${depositApplied.toFixed(2)}</span></div>
+                  <div className="flex justify-between text-[14px] font-bold"><span>Due today</span><span>${amountDue.toFixed(2)}</span></div>
+                </>
+              )}
             </div>
             {/* Audit 3.8: order notes */}
             <div className="relative">
@@ -619,7 +787,7 @@ export default function PosPage() {
             <button onClick={() => setShowPayment(true)} disabled={!isOnline}
               title={!isOnline ? 'Reconnect to complete sales' : undefined}
               className="w-full py-3 bg-ink text-white rounded-lg text-[14px] font-semibold tracking-wider uppercase hover:opacity-90 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2">
-              <Wallet className="size-4" /> Charge ${grandTotal.toFixed(2)}
+              <Wallet className="size-4" /> Charge ${amountDue.toFixed(2)}
             </button>
           </div>
         )}
@@ -639,7 +807,8 @@ export default function PosPage() {
       {/* Payment drawer */}
       {showPayment && (
         <PaymentDrawer
-          total={grandTotal} subtotal={subtotal} taxTotal={taxTotal} discountTotal={discountTotal}
+          total={amountDue} subtotal={subtotal} taxTotal={taxTotal} discountTotal={discountTotal}
+          depositApplied={depositApplied}
           initialTip={orderTip}
           paymentMethods={paymentMethods} onComplete={completeSale} onClose={() => setShowPayment(false)}
           busy={busy} error={error}
@@ -766,9 +935,9 @@ function CashMoveModal({ onClose, onSubmit, busy }: {
 
 // ---- Payment Drawer (cash/change, check, gift card, card) ----
 function PaymentDrawer({
-  total, subtotal, taxTotal, discountTotal, initialTip, paymentMethods, onComplete, onClose, busy, error,
+  total, subtotal, taxTotal, discountTotal, depositApplied, initialTip, paymentMethods, onComplete, onClose, busy, error,
 }: {
-  total: number; subtotal: number; taxTotal: number; discountTotal: number; initialTip?: string;
+  total: number; subtotal: number; taxTotal: number; discountTotal: number; depositApplied?: number; initialTip?: string;
   paymentMethods: PaymentMethod[];
   onComplete: (payments: any[]) => void;
   onClose: () => void; busy: boolean; error: string | null;
@@ -856,6 +1025,7 @@ function PaymentDrawer({
             <div className="flex justify-between text-muted-foreground"><span>Subtotal</span><span>${subtotal.toFixed(2)}</span></div>
             {discountTotal > 0 && <div className="flex justify-between text-muted-foreground"><span>Discounts</span><span>−${discountTotal.toFixed(2)}</span></div>}
             <div className="flex justify-between text-muted-foreground"><span>Tax</span><span>${taxTotal.toFixed(2)}</span></div>
+            {depositApplied ? <div className="flex justify-between text-success"><span>Deposit applied</span><span>−${depositApplied.toFixed(2)}</span></div> : null}
             <div className="flex justify-between text-[17px] font-bold pt-1 border-t border-border"><span>Total Due</span><span>${total.toFixed(2)}</span></div>
           </div>
 
