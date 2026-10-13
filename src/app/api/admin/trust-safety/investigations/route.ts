@@ -22,7 +22,8 @@ export async function GET(req: NextRequest) {
         conds.push(`i.status = $${params.length}`);
       }
       const { rows } = await c.query(
-        `SELECT i.id, i.tenant_id, i.seller_id, i.status, i.findings, i.created_at,
+        `SELECT i.id, i.tenant_id, i.seller_id, i.status, i.priority, i.findings, i.notes,
+                i.violation_id, i.investigator_id, i.created_at, i.updated_at,
                 s.display_name AS seller_name
            FROM public.seller_investigations i
            LEFT JOIN public.sellers s ON s.id = i.seller_id AND s.tenant_id = i.tenant_id
@@ -53,16 +54,25 @@ export async function PATCH(req: NextRequest) {
     sets.push(`status = $${params.length}`);
   }
   if (body.findings !== undefined) {
-    params.push(String(body.findings));
+    params.push(body.findings === null ? null : String(body.findings));
     sets.push(`findings = $${params.length}`);
   }
+  if (body.priority !== undefined) {
+    params.push(body.priority === null ? null : String(body.priority));
+    sets.push(`priority = $${params.length}`);
+  }
+  if (body.notes !== undefined) {
+    params.push(body.notes === null ? null : String(body.notes));
+    sets.push(`notes = $${params.length}`);
+  }
   if (!sets.length) return NextResponse.json({ error: "nothing to update" }, { status: 400 });
+  sets.push("updated_at = now()");
 
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(
         `UPDATE public.seller_investigations SET ${sets.join(", ")}
-          WHERE tenant_id = $1 AND id = $2::uuid RETURNING id, status`,
+          WHERE tenant_id = $1 AND id = $2::uuid RETURNING id, status, priority, updated_at`,
         params
       );
       return { updated: rows.length > 0, investigation: rows[0] || null };
