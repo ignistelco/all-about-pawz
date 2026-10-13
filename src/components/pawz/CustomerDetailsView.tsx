@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { CustomerFullProfile, CustomerPetDetail, CustomerAppointmentItem } from '@/lib/types';
 import { ChevronRight, MoreHorizontal, Pencil, Plus, ChevronDown, Phone, Mail, MapPin, Wallet, BadgeDollarSign, DollarSign, Star, Calendar, CheckCircle, ShieldCheck, AlertCircle, CalendarPlus, PawPrint, CreditCard, MessageSquare, FileEdit, FileCheck, ArrowRight, Scissors, X, Send, Upload, Check, Search, FileText, Dog, Camera, Pin, History, Tag, UserCheck, Clock, BellRing, RotateCcw, Eye, Printer, CheckCheck } from 'lucide-react';
 import Image from 'next/image';
@@ -158,6 +158,33 @@ interface CustomerApptRow {
   status: string;
   location: string;
   startsAt: string;
+}
+
+// One row of the Communication tab — the normalized shape returned by
+// GET /api/admin/crm/customers/[id]/communications.
+interface CustomerCommRow {
+  id: string;
+  source: string;
+  channel: string;
+  type: string;
+  direction: string;
+  subject: string;
+  preview: string;
+  status: string;
+  timestamp: string;
+}
+
+function commStatusBadgeClass(status: string): string {
+  if (status === 'Sent' || status === 'Delivered' || status === 'Read') {
+    return 'bg-success/10 text-success border-success/20';
+  }
+  if (status === 'Failed') {
+    return 'bg-destructive/10 text-destructive border-destructive/20';
+  }
+  if (status === 'Queued') {
+    return 'bg-primary/5 text-primary border-primary/20';
+  }
+  return 'bg-muted text-muted-foreground border-border';
 }
 
 const APPT_STATUS_LABELS: Record<string, string> = {
@@ -436,60 +463,49 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     }
   };
 
-  // Communication Tab State
+  // Communication Tab State — real history from
+  // GET /api/admin/crm/customers/[id]/communications (merges the
+  // `communications` send log with `crm_messages` for the linked CRM record).
   const [commSubTab, setCommSubTab] = useState<'Messages' | 'Email History' | 'SMS History' | 'Templates'>('Messages');
   const [commChannelFilter, setCommChannelFilter] = useState<string>('All Channels');
   const [commTypeFilter, setCommTypeFilter] = useState<string>('All Types');
-  const [communicationsList, setCommunicationsList] = useState([
-    {
-      id: 'comm-1',
-      date: 'May 9, 2025',
-      time: '10:31 AM',
-      channel: 'SMS',
-      type: 'Appointment Reminder',
-      direction: 'Outgoing',
-      subject: "Reminder: Buddy's appointment on May 16 at 8:30 AM",
-      pet: 'Buddy',
-      status: 'Delivered',
-    },
-    {
-      id: 'comm-2',
-      date: 'May 2, 2025',
-      time: '2:16 PM',
-      channel: 'Email',
-      type: 'Receipt',
-      direction: 'Outgoing',
-      subject: 'Your receipt from All About Pawz ($95.00)',
-      pet: 'Buddy',
-      status: 'Delivered',
-    },
-    {
-      id: 'comm-3',
-      date: 'Apr 18, 2025',
-      time: '9:06 AM',
-      channel: 'SMS',
-      type: 'Payment Confirmation',
-      direction: 'Outgoing',
-      subject: "Deposit of $25 received for Buddy's appointment",
-      pet: 'Buddy',
-      status: 'Delivered',
-    },
-    {
-      id: 'comm-4',
-      date: 'Apr 12, 2025',
-      time: '11:21 AM',
-      channel: 'Email',
-      type: 'Welcome',
-      direction: 'Outgoing',
-      subject: 'Welcome to All About Pawz!',
-      pet: 'Household',
-      status: 'Delivered',
-    },
-  ]);
+  const [communicationsList, setCommunicationsList] = useState<CustomerCommRow[]>([]);
+  const [commsLoading, setCommsLoading] = useState(false);
+
+  const loadCommunications = useCallback(async () => {
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) return;
+    setCommsLoading(true);
+    try {
+      const qs = crmId ? `?crm_id=${encodeURIComponent(crmId)}` : '';
+      const res = await fetch(`/api/admin/crm/customers/${customerId}/communications${qs}`, { cache: 'no-store' });
+      const j = res.ok ? await res.json().catch(() => ({})) : {};
+      setCommunicationsList(Array.isArray(j.data) ? j.data : []);
+    } catch {
+      setCommunicationsList([]);
+    } finally {
+      setCommsLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [(initialProfile as any)?.id, crmId]);
+
+  useEffect(() => {
+    loadCommunications();
+  }, [loadCommunications]);
+
+  // Sub-tabs act as a channel filter on top of the dropdown filters.
+  const commSubTabChannel =
+    commSubTab === 'Email History' ? 'Email' : commSubTab === 'SMS History' ? 'SMS' : 'All Channels';
+  const visibleComms = communicationsList
+    .filter((c) => (commSubTabChannel === 'All Channels' ? true : c.channel === commSubTabChannel))
+    .filter((c) => (commChannelFilter === 'All Channels' ? true : c.channel === commChannelFilter))
+    .filter((c) => (commTypeFilter === 'All Types' ? true : c.type === commTypeFilter));
+  const commTypeOptions = Array.from(new Set(communicationsList.map((c) => c.type)));
 
   // Message Form State
   const [messageChannel, setMessageChannel] = useState<'SMS' | 'Email'>('SMS');
   const [messageText, setMessageText] = useState('');
+  const [messageSending, setMessageSending] = useState(false);
 
   // Edit Customer Form State
   const [editName, setEditName] = useState(profile.name);
@@ -553,39 +569,43 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     );
   };
 
-  const handleSendMessageSubmit = (e: React.FormEvent) => {
+  // Sends through POST /api/admin/crm/customers/[id]/communications.
+  // Email is a real Resend send (and lands in the history log); SMS has no
+  // provider configured yet, so the API refuses it and we surface that
+  // instead of pretending the message went out.
+  const handleSendMessageSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!messageText.trim()) return;
-
-    const newComm = {
-      id: `comm-${Date.now()}`,
-      date: 'Today',
-      time: 'Just Now',
-      channel: messageChannel,
-      type: 'Direct Communication',
-      direction: 'Outgoing',
-      subject: messageText,
-      pet: 'Household',
-      status: 'Delivered',
-    };
-
-    setCommunicationsList(prev => [newComm, ...prev]);
-    setNotesList(prev => [
-      {
-        id: `note-${Date.now()}`,
-        date: 'Today',
-        time: 'Just Now',
-        actor: 'Staff',
-        actorType: 'Staff',
-        description: `${messageChannel} sent: "${messageText.slice(0, 50)}..."`,
-        isPinned: false,
-      },
-      ...prev,
-    ]);
-
-    setMessageText('');
-    setIsSendMessageOpen(false);
-    showToast(`${messageChannel} sent to ${profile.name}`);
+    if (!messageText.trim() || messageSending) return;
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) {
+      showToast('Customer record unavailable.');
+      return;
+    }
+    setMessageSending(true);
+    try {
+      const res = await fetch(`/api/admin/crm/customers/${customerId}/communications`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: messageChannel.toLowerCase(),
+          body: messageText,
+          crm_id: crmId || undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        showToast(j.error || `${messageChannel} could not be sent.`);
+        return;
+      }
+      setMessageText('');
+      setIsSendMessageOpen(false);
+      showToast(`${messageChannel} sent to ${profile.name}`);
+      loadCommunications();
+    } catch {
+      showToast(`${messageChannel} could not be sent.`);
+    } finally {
+      setMessageSending(false);
+    }
   };
 
   /* ------------------- ACTIONS: 2. PETS ------------------- */
@@ -855,35 +875,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
         <QuickActionSendMessageView
           customer={profile}
           onCancel={() => setActiveQuickAction(null)}
-          onSuccess={(msg, comm) => {
-            if (comm) {
-              setCommunicationsList(prev => [
-                {
-                  id: `comm-${Date.now()}`,
-                  date: 'Today',
-                  time: 'Just Now',
-                  channel: comm.channel,
-                  type: 'Direct Communication',
-                  direction: 'Outgoing',
-                  subject: comm.text,
-                  pet: 'Household',
-                  status: 'Delivered',
-                },
-                ...prev,
-              ]);
-              setNotesList(prev => [
-                {
-                  id: `note-${Date.now()}`,
-                  date: 'Today',
-                  time: 'Just Now',
-                  actor: 'Staff',
-                  actorType: 'Staff',
-                  description: `${comm.channel} sent to ${profile.name}: "${comm.text.slice(0, 50)}..."`,
-                  isPinned: false,
-                },
-                ...prev,
-              ]);
-            }
+          onSuccess={(msg) => {
+            // Don't fabricate a "Delivered" history entry — refresh the
+            // real communication log so the tab shows only actual records.
+            loadCommunications();
             showToast(msg);
             setActiveQuickAction(null);
           }}
@@ -2825,10 +2820,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     className="appearance-none bg-muted/40 hover:bg-muted/40 border border-border rounded-lg pl-3 pr-8 py-1.5 font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
                   >
                     <option>All Types</option>
-                    <option>Appointment Reminder</option>
-                    <option>Receipt</option>
-                    <option>Payment Confirmation</option>
-                    <option>Welcome</option>
+                    {commTypeOptions.map((t) => (
+                      <option key={t}>{t}</option>
+                    ))}
                   </select>
                   <ChevronDown className="w-3.5 h-3.5 text-muted-foreground/70 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
@@ -2869,19 +2863,20 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     <th className="py-3 px-4">Type</th>
                     <th className="py-3 px-4">Direction</th>
                     <th className="py-3 px-4">Subject / Message</th>
-                    <th className="py-3 px-4">Pet</th>
                     <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {communicationsList
-                    .filter((c) => (commChannelFilter === 'All Channels' ? true : c.channel === commChannelFilter))
-                    .filter((c) => (commTypeFilter === 'All Types' ? true : c.type === commTypeFilter))
-                    .map((comm) => (
+                  {visibleComms.map((comm) => {
+                    const when = new Date(comm.timestamp);
+                    const validDate = !Number.isNaN(when.getTime());
+                    return (
                       <tr key={comm.id} className="hover:bg-muted/40/75 transition-colors">
                         <td className="py-3.5 px-4 font-medium text-foreground whitespace-nowrap">
-                          {comm.date} <span className="text-muted-foreground/70 text-[11px] block font-normal">{comm.time}</span>
+                          {validDate ? when.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}
+                          <span className="text-muted-foreground/70 text-[11px] block font-normal">
+                            {validDate ? when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''}
+                          </span>
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1.5 text-foreground font-medium">
@@ -2895,30 +2890,33 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap text-foreground">{comm.type}</td>
                         <td className="py-3.5 px-4 whitespace-nowrap text-muted-foreground">{comm.direction}</td>
-                        <td className="py-3.5 px-4 max-w-xs truncate text-foreground font-medium" title={comm.subject}>
-                          {comm.subject}
+                        <td className="py-3.5 px-4 max-w-xs text-foreground font-medium" title={comm.subject}>
+                          <span className="block truncate">{comm.subject}</span>
+                          {comm.preview && comm.preview !== comm.subject && (
+                            <span className="block truncate text-[12px] font-normal text-muted-foreground">{comm.preview}</span>
+                          )}
                         </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap text-foreground">{comm.pet}</td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-success/10 text-success border border-success/20">
+                          <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${commStatusBadgeClass(comm.status)}`}>
                             {comm.status}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap text-right text-muted-foreground/70 hover:text-muted-foreground">
-                          <button
-                            onClick={() => {
-                              showToast(`Resent ${comm.channel} to ${profile.name}.`);
-                            }}
-                            className="px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/5 rounded cursor-pointer"
-                          >
-                            Resend
-                          </button>
-                        </td>
                       </tr>
-                    ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
+            {commsLoading && (
+              <div className="p-6 text-center text-[13px] text-muted-foreground">Loading communications…</div>
+            )}
+            {!commsLoading && visibleComms.length === 0 && (
+              <div className="p-6 text-center text-[13px] text-muted-foreground">
+                {communicationsList.length === 0
+                  ? 'No communications with this customer yet.'
+                  : 'No communications match these filters.'}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -3044,6 +3042,12 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </button>
               </div>
 
+              {messageChannel === 'SMS' && (
+                <p className="text-[12px] text-muted-foreground bg-muted/40 border border-border rounded-lg px-3 py-2">
+                  SMS sending isn&apos;t available from this view yet — no SMS provider is configured. Please use Email.
+                </p>
+              )}
+
               <div>
                 <label className="block text-foreground font-semibold mb-1">Message Content</label>
                 <textarea
@@ -3060,8 +3064,12 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 <button type="button" onClick={() => setIsSendMessageOpen(false)} className="px-4 py-2 border rounded-xl">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold">
-                  Send {messageChannel}
+                <button
+                  type="submit"
+                  disabled={messageSending || messageChannel === 'SMS'}
+                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {messageSending ? 'Sending…' : `Send ${messageChannel}`}
                 </button>
               </div>
             </form>
