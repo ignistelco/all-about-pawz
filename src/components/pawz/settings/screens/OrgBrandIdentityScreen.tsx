@@ -7,7 +7,7 @@ interface ScreenProps {
   selectedLocation?: string;
   onSelectLocation?: (loc: string) => void;
   systemSettings?: any;
-  saveSettingsToDb?: (updates: any) => Promise<void>;
+  saveSettingsToDb?: (updates: any) => Promise<boolean>;
 }
 
 export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
@@ -16,21 +16,52 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
   saveSettingsToDb,
 }) => {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [tagline, setTagline] = useState('Luxury Pet Care & Dedicated Canine Styling');
-  const [smsHeader, setSmsHeader] = useState('[ALL ABOUT PAWZ]');
-  const [receiptFooter, setReceiptFooter] = useState(
-    'Thank you for trusting us with your furry family! Texas Rabies Reg #826 compliant.'
-  );
+  const [tagline, setTagline] = useState('');
+  const [smsHeader, setSmsHeader] = useState('');
+  const [receiptFooter, setReceiptFooter] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
+  const [darkPreview, setDarkPreview] = useState(false);
+  // Real counts for the header chips + replication panel — fetched from
+  // the same live endpoints the Overview uses, never hardcoded.
+  const [locNames, setLocNames] = useState<string[]>([]);
+  const [staffCount, setStaffCount] = useState<number | null>(null);
 
   /* eslint-disable react-hooks/set-state-in-effect */
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (systemSettings) {
       if (systemSettings.org_tagline) setTagline(systemSettings.org_tagline);
-      if (systemSettings.org_business_name) setSmsHeader(`[${systemSettings.org_business_name.toUpperCase()}]`);
+      if (systemSettings.org_logo_url) setLogoUrl(systemSettings.org_logo_url);
+      if (systemSettings.org_receipt_footer) setReceiptFooter(systemSettings.org_receipt_footer);
+      if (systemSettings.org_sms_header) setSmsHeader(systemSettings.org_sms_header);
+      else if (systemSettings.org_business_name) setSmsHeader(`[${systemSettings.org_business_name.toUpperCase()}]`);
     }
   }, [systemSettings]);
   /* eslint-enable react-hooks/set-state-in-effect */
+
+  const loadCounts = React.useCallback(async () => {
+    try {
+      const [locRes, usersRes] = await Promise.all([
+        fetch('/api/admin/locations?tenant_id=active', { cache: 'no-store' }),
+        fetch('/api/admin/users'),
+      ]);
+      if (locRes.ok) {
+        const d = await locRes.json();
+        setLocNames((d.data || []).map((r: any) => r.name));
+      }
+      if (usersRes.ok) {
+        const u = await usersRes.json();
+        setStaffCount((u.admins?.length || 0) + (u.staff?.length || 0));
+      }
+    } catch {
+      /* counts stay unknown (—) rather than invented */
+    }
+  }, []);
+
+  React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadCounts();
+  }, [loadCounts]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -70,13 +101,18 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
           </button>
           <button
             onClick={async () => {
-              if (saveSettingsToDb) {
-                await saveSettingsToDb({
-                  org_tagline: tagline,
-                  org_business_name: smsHeader.replace('[', '').replace(']', ''),
-                });
-              }
-              showToast('BRAND & VISUAL IDENTITY CONFIGURATION COMMITTED AND SAVED TO SUPABASE');
+              // Brand fields persist under their OWN settings keys — the
+              // SMS header used to be written back into org_business_name,
+              // silently renaming the business on every brand save.
+              const ok = saveSettingsToDb
+                ? await saveSettingsToDb({
+                    org_tagline: tagline,
+                    org_logo_url: logoUrl,
+                    org_sms_header: smsHeader,
+                    org_receipt_footer: receiptFooter,
+                  })
+                : false;
+              showToast(ok ? 'BRAND SETTINGS SAVED' : 'SAVE NOT CONFIRMED BY THE SERVER — CHANGES ARE NOT PERSISTED');
             }}
             className="bg-primary text-primary-foreground px-3 py-1 hover:bg-muted font-semibold text-[13px] uppercase cursor-pointer"
           >
@@ -96,21 +132,21 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
               ORGANIZATION, MULTI-LOCATION &amp; BRAND SETTINGS
             </h2>
             <p className="text-[13px] tabular-nums text-muted-foreground mt-1 max-w-3xl">
-              Configure enterprise brand identities, manage multi-facility tax &amp; merchant bindings, configure physical salon operating hours, and govern global salon holidays across North Texas facilities.
+              Configure enterprise brand identities, manage multi-facility tax &amp; merchant bindings, configure physical salon operating hours, and govern global salon holidays across every location.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <div className="border border-border p-2.5 bg-muted/30 text-right min-w-[120px]">
               <div className="text-[10px] tabular-nums text-muted-foreground uppercase">ACTIVE LOCATIONS</div>
-              <div className="text-xl font-semibold tabular-nums">03 SALONS</div>
+              <div className="text-xl font-semibold tabular-nums">{locNames.length ? `${locNames.length} LOCATION${locNames.length === 1 ? '' : 'S'}` : '—'}</div>
             </div>
             <div className="border border-border p-2.5 bg-muted/30 text-right min-w-[120px]">
               <div className="text-[10px] tabular-nums text-muted-foreground uppercase">ACTIVE STAFF</div>
-              <div className="text-xl font-semibold tabular-nums">24 TEAM</div>
+              <div className="text-xl font-semibold tabular-nums">{staffCount !== null ? `${staffCount} TEAM` : '—'}</div>
             </div>
             <div className="border border-border p-2.5 bg-muted/30 text-right min-w-[140px]">
               <div className="text-[10px] tabular-nums text-muted-foreground uppercase">ENTERPRISE ENTITY</div>
-              <div className="text-sm font-semibold tabular-nums truncate">All About Pawz Holdings</div>
+              <div className="text-sm font-semibold tabular-nums truncate">{systemSettings?.org_business_name || '—'}</div>
             </div>
           </div>
         </div>
@@ -121,7 +157,7 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
             onClick={() => onNavigateScreen?.('org-multiloc')}
             className="px-4 py-2 bg-muted/40 hover:bg-muted text-foreground tabular-nums text-[13px] font-semibold border-t border-l border-r border-border uppercase whitespace-nowrap cursor-pointer"
           >
-            LOCATIONS &amp; SALONS (3)
+            LOCATIONS &amp; SALONS ({locNames.length})
           </button>
           <button
             className="px-4 py-2 bg-primary text-primary-foreground tabular-nums text-[13px] font-semibold border-t border-l border-r border-border uppercase whitespace-nowrap cursor-pointer"
@@ -167,40 +203,42 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
               <div className="border border-border p-4 bg-muted/30 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-[13px] uppercase tabular-nums">PRIMARY LOGO MARK (VECTOR)</span>
-                  <span className="bg-success/10 border border-border text-[10px] tabular-nums px-1.5 py-0.2 uppercase font-semibold">ONLINE &amp; SYNCED</span>
+                  <span className="bg-success/10 border border-border text-[10px] tabular-nums px-1.5 py-0.2 uppercase font-semibold">{logoUrl ? 'URL SET' : 'NOT SET'}</span>
                 </div>
                 <div className="border border-border p-4 bg-card flex items-center justify-center">
-                  <div className="w-20 h-20 bg-primary text-primary-foreground flex flex-col items-center justify-center font-semibold text-2xl tracking-tighter">
-                    <span className="text-2xl">🐾</span>
-                    <span className="text-[9px] tabular-nums tracking-wider mt-0.5">PAWZ</span>
-                  </div>
+                  {logoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={logoUrl} alt="Primary logo" className="max-h-20 object-contain" />
+                  ) : (
+                    <div className="w-20 h-20 bg-primary text-primary-foreground flex flex-col items-center justify-center font-semibold text-2xl tracking-tighter">
+                      <span className="text-2xl">🐾</span>
+                      <span className="text-[9px] tabular-nums tracking-wider mt-0.5">PAWZ</span>
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-1 text-[13px] tabular-nums">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground text-[10px] uppercase">CURRENT FILE:</span>
-                    <span className="font-semibold text-[11px]">BRAND_LOGO_V2.SVG</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground text-[10px] uppercase">ASPECT RATIO / RES:</span>
-                    <span className="text-[11px]">1:1 // MIN 512x512 (TRANSPARENT)</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground text-[10px] uppercase">GLYPH ICONOGRAPHY:</span>
-                    <span className="text-[11px]">CANINE PAW + SCISSORS EMBED</span>
-                  </div>
+                  <label className="text-muted-foreground uppercase text-[10px] block">LOGO IMAGE URL (SAVED AS org_logo_url)</label>
+                  <input
+                    value={logoUrl}
+                    onChange={(e) => setLogoUrl(e.target.value)}
+                    placeholder="https://…/logo.svg"
+                    className="w-full border border-border p-2 font-semibold bg-card focus:outline-none text-[13px]"
+                    type="url"
+                  />
+                  <div className="text-[10px] text-muted-foreground">The public site and booking wizard read the logo from this saved URL. File upload is not wired — host the asset and paste its URL.</div>
                 </div>
                 <div className="flex gap-2 pt-2 border-t border-border">
                   <button
-                    onClick={() => showToast('SVG UPLOAD DIALOG READY')}
+                    onClick={() => { if (logoUrl) { navigator.clipboard.writeText(logoUrl); showToast('LOGO URL COPIED'); } else showToast('NO LOGO URL SET'); }}
                     className="flex-1 bg-primary text-primary-foreground py-1.5 text-[13px] tabular-nums font-semibold uppercase hover:bg-muted cursor-pointer"
                   >
-                    [UPLOAD NEW SVG]
+                    [COPY LOGO URL]
                   </button>
                   <button
-                    onClick={() => showToast('EXPORTING BRAND_LOGO_V2.SVG')}
+                    onClick={() => { if (logoUrl) window.open(logoUrl, '_blank'); else showToast('NO LOGO URL SET'); }}
                     className="border border-border px-3 py-1.5 text-[13px] tabular-nums font-semibold uppercase hover:bg-muted cursor-pointer"
                   >
-                    EXPORT
+                    OPEN
                   </button>
                 </div>
               </div>
@@ -211,9 +249,9 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
                   <span className="font-semibold text-[13px] uppercase tabular-nums">SECONDARY HORIZONTAL WORDMARK</span>
                   <span className="border border-border bg-card text-[10px] tabular-nums px-1.5 py-0.2 uppercase font-semibold">PROD APPROVED</span>
                 </div>
-                <div className="border border-border p-4 bg-card flex flex-col items-center justify-center space-y-2">
-                  <div className="text-lg font-semibold tracking-tight tabular-nums uppercase border-b border-border pb-1">ALL ABOUT PAWZ</div>
-                  <div className="text-[10px] tabular-nums text-muted-foreground tracking-wider">CANINE SPA &amp; BOUTIQUE STYLISTS</div>
+                <div className={`border border-border p-4 flex flex-col items-center justify-center space-y-2 ${darkPreview ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground'}`}>
+                  <div className="text-lg font-semibold tracking-tight tabular-nums uppercase border-b border-border pb-1">{(systemSettings?.org_business_name || 'ALL ABOUT PAWZ').toUpperCase()}</div>
+                  <div className={`text-[10px] tabular-nums tracking-wider ${darkPreview ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>{tagline || 'BRAND TAGLINE APPEARS HERE'}</div>
                 </div>
                 <div className="space-y-1 text-[13px] tabular-nums">
                   <div className="flex justify-between">
@@ -231,16 +269,17 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
                 </div>
                 <div className="flex gap-2 pt-2 border-t border-border">
                   <button
-                    onClick={() => showToast('PREVIEWING LIGHT / DARK WORDMARK VARIANTS')}
+                    onClick={() => setDarkPreview((v) => !v)}
                     className="flex-1 border border-border bg-card py-1.5 text-[13px] tabular-nums font-semibold uppercase hover:bg-muted cursor-pointer"
                   >
-                    [PREVIEW LIGHT/DARK]
+                    [PREVIEW {darkPreview ? 'LIGHT' : 'DARK'}]
                   </button>
                   <button
-                    onClick={() => showToast('REPLACE WORDMARK DIALOG OPEN')}
+                    onClick={() => onNavigateScreen?.('business-profile')}
                     className="border border-border px-3 py-1.5 text-[13px] tabular-nums font-semibold uppercase hover:bg-black hover:text-white cursor-pointer"
+                    title="The wordmark is the business name — edit it in Business Profile"
                   >
-                    REPLACE
+                    EDIT NAME
                   </button>
                 </div>
               </div>
@@ -256,7 +295,7 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
                     <div className="text-[10px] text-muted-foreground">32x32 / 180x180 PWA ICON</div>
                   </div>
                 </div>
-                <span className="bg-primary text-primary-foreground text-[10px] px-2 py-0.5 font-semibold uppercase">GENERATED &amp; SYNCED</span>
+                <span className="bg-primary text-primary-foreground text-[10px] px-2 py-0.5 font-semibold uppercase">SITE ASSET</span>
               </div>
               <div className="border border-border p-3 bg-muted/30 flex items-center justify-between tabular-nums text-[13px]">
                 <div className="flex items-center gap-3">
@@ -266,7 +305,7 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
                     <div className="text-[10px] text-muted-foreground">THERMAL RECEIPT &amp; PDF SEAL</div>
                   </div>
                 </div>
-                <span className="border border-border bg-card text-[10px] px-2 py-0.5 font-semibold uppercase">ACTIVE ATTACHED</span>
+                <span className="border border-border bg-card text-[10px] px-2 py-0.5 font-semibold uppercase">NOT CONFIGURED</span>
               </div>
             </div>
           </div>
@@ -388,8 +427,8 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
               <div>
                 <label className="text-muted-foreground uppercase text-[10px] block mb-1">CUSTOMER PORTAL HERO BANNER</label>
                 <div className="border border-border p-2 bg-muted/30 flex items-center justify-between">
-                  <span className="text-[13px]">BANNER_PAWZ_MONO_DARK.PNG</span>
-                  <button onClick={() => showToast('BANNER CONFIGURED')} className="border border-border px-2 py-0.5 text-[10px] uppercase font-semibold hover:bg-black hover:text-white cursor-pointer">CONFIGURE</button>
+                  <span className="text-[13px]">Managed in the CMS booking wizard</span>
+                  <button onClick={() => onNavigateScreen?.('cms-wizard')} className="border border-border px-2 py-0.5 text-[10px] uppercase font-semibold hover:bg-black hover:text-white cursor-pointer">CONFIGURE</button>
                 </div>
               </div>
               <div>
@@ -436,55 +475,59 @@ export const OrgBrandIdentityScreen: React.FC<ScreenProps> = ({
                 <textarea
                   value={receiptFooter}
                   onChange={(e) => setReceiptFooter(e.target.value)}
+                  placeholder="Thank you for trusting us with your furry family!"
                   className="w-full border border-border p-2 bg-muted/30 focus:bg-card focus:outline-none text-[13px] tabular-nums"
                   rows={2}
                 />
+                <div className="text-[10px] text-muted-foreground">Saved as tenant brand config (org_receipt_footer). The POS receipt renderer does not consume this key yet.</div>
               </div>
               <div className="border border-border p-2.5 bg-muted/30 flex items-center justify-between">
                 <div className="space-y-0.5">
                   <div className="font-semibold text-[13px] uppercase">DOG COLLAR TAG BRANDING PRINT</div>
                   <div className="text-[10px] text-muted-foreground">DIRECT THERMAL PRINT TEMPLATE</div>
                 </div>
-                <span className="bg-primary text-primary-foreground text-[10px] px-2 py-0.5 font-semibold uppercase">ACTIVE</span>
+                <span className="bg-primary text-primary-foreground text-[10px] px-2 py-0.5 font-semibold uppercase">NOT CONFIGURED</span>
               </div>
             </div>
           </div>
 
-          {/* SYNC & AUDIT TRAIL MINI-PANEL */}
+          {/* SYNC & AUDIT TRAIL MINI-PANEL — brand settings are stored per
+              tenant and read by every surface from the settings store;
+              there are no per-location brand copies to replicate. The list
+              below is this tenant's real locations. */}
           <div className="border-2-black p-4 bg-muted/30 tabular-nums text-[13px] space-y-2">
             <div className="flex items-center justify-between border-b border-border pb-1.5">
-              <span className="font-semibold text-[11px] uppercase">BRAND REPLICATION STATUS</span>
-              <span className="bg-primary text-primary-foreground text-[9px] px-1 py-0.2 font-semibold">3/3 NODES</span>
+              <span className="font-semibold text-[11px] uppercase">BRAND COVERAGE</span>
+              <span className="bg-primary text-primary-foreground text-[9px] px-1 py-0.2 font-semibold">{locNames.length} LOCATION{locNames.length === 1 ? '' : 'S'}</span>
             </div>
             <div className="text-[10px] text-muted-foreground space-y-1">
-              <div className="flex justify-between"><span>FRISCO HQ:</span><span className="font-semibold text-foreground">CURRENT (V2.4)</span></div>
-              <div className="flex justify-between"><span>PLANO WEST:</span><span className="font-semibold text-foreground">SYNCED</span></div>
-              <div className="flex justify-between"><span>VAN FLEET POD:</span><span className="font-semibold text-foreground">SYNCED</span></div>
+              {locNames.length === 0 ? (
+                <div>No locations on record for this tenant yet.</div>
+              ) : (
+                locNames.map((n) => (
+                  <div key={n} className="flex justify-between"><span>{n.toUpperCase()}:</span><span className="font-semibold text-foreground">TENANT SETTINGS APPLY</span></div>
+                ))
+              )}
             </div>
             <div className="pt-2 border-t border-border flex gap-2">
               <button
-                onClick={() => showToast('ALL NODES SYNCHRONIZED WITH BRAND ASSETS')}
+                onClick={() => { loadCounts(); showToast('LOCATION LIST REFRESHED'); }}
                 className="flex-1 bg-primary text-primary-foreground py-1 text-[13px] font-semibold uppercase hover:bg-muted cursor-pointer"
               >
-                [FORCE SYNC ALL]
+                [REFRESH]
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      {/* BOTTOM TELEMETRY FOOTER BAR */}
+      {/* BOTTOM FOOTER BAR */}
       <div className="mt-auto -black bg-muted/30 px-6 py-2.5 flex flex-wrap items-center justify-between text-[13px] tabular-nums gap-2">
         <div className="flex items-center gap-4 text-muted-foreground">
-          <span>HOST: US-CENTRAL-NODE-01</span>
-          <span>{'//'}</span>
-          <span>LATENCY: 12ms</span>
-          <span>{'//'}</span>
-          <span>MULTI_LOC_STATUS: PASS (ALL NODES HEALTHY)</span>
+          <span>Brand settings are stored per tenant in the settings store and served to the public site from there.</span>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-muted-foreground">DB: SUPABASE_POSTGRES_CORE</span>
-          <span className="bg-primary text-primary-foreground px-2 py-0.5 font-semibold">[V2.4 COMMIT]</span>
+          <span className="text-muted-foreground">STORE: CMS_GLOBAL_CONTENT (LOCALE EN-US)</span>
         </div>
       </div>
     </div>
