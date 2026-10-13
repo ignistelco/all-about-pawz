@@ -323,6 +323,23 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Global search lands here with ?appointment_id=<id> — open that
+  // appointment's detail once the list has loaded.
+  const apptDeepLinkHandledRef = useRef(false);
+  React.useEffect(() => {
+    if (apptDeepLinkHandledRef.current) return;
+    if (typeof window === 'undefined') return;
+    const param = new URLSearchParams(window.location.search).get('appointment_id');
+    if (!param || appointmentsList.length === 0) return;
+    const appt = appointmentsList.find((a) => a.id === param);
+    if (appt) {
+      apptDeepLinkHandledRef.current = true;
+      setActiveTaskAppointment(appt);
+      setActiveTaskAction('view-details');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appointmentsList]);
+
   // Navigation Horizon Tabs matching designs
   const [activeTab, setActiveTab] = useState<HorizonTab>('All Appointments');
   
@@ -847,6 +864,10 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       } else {
         showToast(`No phone number on file for ${appt.customerName || 'this customer'}.`);
       }
+    } else if (actionKey === 'issue-refund') {
+      // A.3.17 pattern: refunds issue from the payment record (SA-29,
+      // commerce_refunds + GL) — route to Payments, never fake one here.
+      window.location.href = '/admin/payments';
     } else if (actionKey === 'add-inventory') {
       // SA-30 restock path: a real erp_inventory_movements row via the
       // commerce actions route (com_add_inventory), keyed by a real SKU.
@@ -1746,6 +1767,20 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
             });
           }}
           onShowToast={showToast}
+          onRequestAction={(actionKey, appt) => {
+            // Detail-modal operations: modal-type actions swap the open
+            // modal for the same appointment; everything else dispatches
+            // through the real row-action handler.
+            const modalActions: AppointmentActionType[] = ['send-message', 'add-note', 'take-payment', 'reschedule'];
+            if ((modalActions as string[]).includes(actionKey)) {
+              setActiveTaskAppointment(appt);
+              setActiveTaskAction(actionKey as AppointmentActionType);
+            } else {
+              setActiveTaskAction(null);
+              setActiveTaskAppointment(null);
+              handleActionClick(actionKey, appt);
+            }
+          }}
         />
       )}
     </div>

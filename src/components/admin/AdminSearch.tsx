@@ -68,7 +68,7 @@ function hitSubtitle(type: string, hit: SearchHit): string {
   }
 }
 
-export function AdminSearch({ query, onNavigate }: { query: string; onNavigate?: (type: string, id: string) => void }) {
+export function AdminSearch({ query, onNavigate }: { query: string; onNavigate?: (type: string, id: string, hit: SearchHit) => void }) {
   const [results, setResults] = useState<TypeResult[]>([]);
   const [loading, setLoading] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -116,7 +116,7 @@ export function AdminSearch({ query, onNavigate }: { query: string; onNavigate?:
           {group.data.map((hit) => (
             <button
               key={hit.id}
-              onClick={() => onNavigate?.(group.type, hit.id)}
+              onClick={() => onNavigate?.(group.type, hit.id, hit)}
               className="w-full text-left px-2.5 py-2 rounded-md hover:bg-accent hover:text-accent-foreground text-foreground transition-colors border border-transparent hover:border-border cursor-pointer"
             >
               <div className="text-[13px] font-medium truncate">{hitTitle(group.type, hit)}</div>

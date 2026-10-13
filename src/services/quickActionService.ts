@@ -52,7 +52,7 @@ export const quickActionService = {
         default: return '';
       }
     };
-    const flat: Array<{ type: string; id: string; label: string; sub: string }> = [];
+    const flat: Array<{ type: string; id: string; label: string; sub: string; customerId: string | null }> = [];
     for (const group of j.results || []) {
       for (const hit of group.data || []) {
         flat.push({
@@ -60,6 +60,10 @@ export const quickActionService = {
           id: hit.id,
           label: label(group.type, hit),
           sub: sub(group.type, hit),
+          // Owning customer, when the hit row carries one (pets →
+          // primary_customer_id; messages/documents → customer_id) so a
+          // click can land on that customer's profile, not just a section.
+          customerId: hit.primary_customer_id || hit.customer_id || null,
         });
       }
     }
