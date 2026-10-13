@@ -177,14 +177,14 @@ export default function PawzslyChat() {
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.products?.length) {
-          const rec: Message = {
-            role: "pawzly",
-            content: data.greeting || "Here are some picks to get you started:",
-            products: data.products,
-          };
-          setMessages((m) => [...m, rec]);
-        }
+        const products = (data?.products || []) as Product[];
+        if (!products.length) return;
+        const rec: Message = {
+          role: "pawzly" as "user" | "pawzsly",
+          content: String(data?.greeting || "Here are some picks to get you started:"),
+          products,
+        };
+        setMessages((m) => [...m, rec]);
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
