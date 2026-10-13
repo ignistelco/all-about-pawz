@@ -71,6 +71,241 @@ function ServiceProfileTab({ customerId }: { customerId: string }) {
   );
 }
 
+// ---- Customer Intelligence (B.1.6 metrics, B.1.7 health, B.1.8 stages,
+// B.1.9 behavioral, B.1.10 operational, B.1.11 marketing) — real data from
+// GET /api/admin/crm/customers/[crmId]/metrics (customer-metrics +
+// lifecycle-scoring libs over live tables). Stage apply persists through
+// the same PATCH the directory uses. ----
+const INTEL_STAGE_LABELS: Record<string, string> = {
+  new_lead: 'New Lead',
+  new_customer: 'New Customer',
+  active: 'Active',
+  vip: 'VIP',
+  returning: 'Returning',
+  lapsed: 'Lapsed',
+  at_risk: 'At Risk',
+  lost: 'Lost',
+};
+
+function CustomerIntelligencePanel({ crmId }: { crmId: string }) {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [currentStage, setCurrentStage] = useState<string | null>(null);
+  const [applyMsg, setApplyMsg] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    if (!crmId) { setLoading(false); return; }
+    setLoading(true);
+    fetch(`/api/admin/crm/customers/${crmId}/metrics`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('metrics failed'))))
+      .then((d) => {
+        setData(d?.data || null);
+        setCurrentStage(d?.data?.metrics?.lifecycleStage || null);
+        setFailed(!d?.data);
+      })
+      .catch(() => setFailed(true))
+      .finally(() => setLoading(false));
+  }, [crmId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const applySuggested = async () => {
+    const suggested = data?.lifecycle?.suggestedStage;
+    if (!crmId || !suggested || applying) return;
+    setApplying(true);
+    setApplyMsg(null);
+    try {
+      const res = await fetch(`/api/admin/crm/customers/${crmId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lifecycle_stage: suggested }),
+      });
+      if (res.ok) {
+        setCurrentStage(suggested);
+        setApplyMsg(`Stage updated to ${INTEL_STAGE_LABELS[suggested] || suggested}.`);
+      } else {
+        setApplyMsg('Stage could not be saved.');
+      }
+    } catch {
+      setApplyMsg('Stage could not be saved.');
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const fmtMoney = (v: any) => `$${(Number(v) || 0).toFixed(2)}`;
+  const fmtPct = (v: any) => `${Math.round((Number(v) || 0) * 100)}%`;
+  const fmtDate = (v: any) => (v ? new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
+
+  if (!crmId) {
+    return (
+      <section data-purpose="customer-intelligence">
+        <h2 className="text-sm font-semibold text-foreground mb-3">Customer Intelligence</h2>
+        <div className="bg-card border border-border rounded-xl p-4 shadow-2xs text-[12px] text-muted-foreground">
+          This profile is not linked to a CRM record, so lifecycle intelligence is unavailable.
+        </div>
+      </section>
+    );
+  }
+  if (loading) {
+    return (
+      <section data-purpose="customer-intelligence">
+        <h2 className="text-sm font-semibold text-foreground mb-3">Customer Intelligence</h2>
+        <div className="bg-card border border-border rounded-xl p-4 shadow-2xs text-[12px] text-muted-foreground">Loading metrics, lifecycle health, and flags…</div>
+      </section>
+    );
+  }
+  if (failed || !data) {
+    return (
+      <section data-purpose="customer-intelligence">
+        <h2 className="text-sm font-semibold text-foreground mb-3">Customer Intelligence</h2>
+        <div className="bg-card border border-border rounded-xl p-4 shadow-2xs text-[12px] text-muted-foreground">Intelligence unavailable for this customer right now.</div>
+      </section>
+    );
+  }
+
+  const m = data.metrics || {};
+  const lc = data.lifecycle || {};
+  const beh = data.behavioral || {};
+  const op = data.operational || {};
+  const mkt = data.marketing || {};
+  const suggested: string | null = lc.suggestedStage || null;
+  const health = String(lc.health || 'healthy');
+  const healthClass = health === 'at_risk'
+    ? 'bg-red-100 text-red-700 border-red-300'
+    : health === 'needs_attention'
+      ? 'bg-amber-100 text-amber-700 border-amber-300'
+      : 'bg-green-100 text-green-700 border-green-300';
+  const healthLabel = health === 'at_risk' ? 'At Risk' : health === 'needs_attention' ? 'Needs Attention' : 'Healthy';
+
+  const metricCells: [string, string][] = [
+    ['Lifetime Value', fmtMoney(m.lifetimeValue)],
+    ['Total Visits', String(m.totalVisits ?? 0)],
+    ['Average Ticket', fmtMoney(m.averageTicket)],
+    ['Last Visit', fmtDate(m.lastVisitAt)],
+    ['Avg Frequency', m.averageVisitFrequencyDays ? `Every ${m.averageVisitFrequencyDays}d` : '—'],
+    ['No-Show Rate', fmtPct(m.noShowRate)],
+    ['Cancellation Rate', fmtPct(m.cancellationRate)],
+    ['Rebook Rate', fmtPct(m.rebookRate)],
+    ['Outstanding Balance', fmtMoney(m.outstandingBalance)],
+    ['Customer Since', fmtDate(m.customerSince)],
+    ['Total Appointments', String(m.totalAppointments ?? 0)],
+  ];
+
+  const behavioralChips: [string, boolean][] = [
+    ['Frequent Visitor', !!beh.isFrequentVisitor],
+    ['High LTV', !!beh.isHighLifetimeValue],
+    ['Frequent No-Show', !!beh.isFrequentNoShow],
+    ['Cancellation Risk', !!beh.isCancellationRisk],
+    ['Price Sensitive', !!beh.isPriceSensitive],
+    ['Online Booking Only', !!beh.isOnlineBookingOnly],
+  ];
+  const operationalFlags: [string, boolean][] = [
+    ['Missing Documents', !!op.hasMissingDocuments],
+    ['Vaccine Expiring', !!op.hasVaccineExpiring],
+    ['Outstanding Balance', !!op.hasOutstandingBalance],
+    ['No Upcoming Appointment', !!op.hasNoUpcomingAppointment],
+    ['Intake Incomplete', !!op.hasIntakeIncomplete],
+  ];
+  const marketingChips: [string, boolean][] = [
+    ['Birthday This Month', !!mkt.isBirthdayThisMonth],
+    ['Rebooking Eligible', !!mkt.isEligibleForRebookingCampaign],
+    ['Win-Back Candidate', !!mkt.isWinBackCandidate],
+    ['New Customer Nurture', !!mkt.isNewCustomerNurture],
+    ['Inactive 90+ Days', !!mkt.isInactive90Days],
+  ];
+  const chipCls = (on: boolean, tone: 'blue' | 'red' | 'violet') =>
+    on
+      ? tone === 'red'
+        ? 'bg-red-50 text-red-700 border-red-300'
+        : tone === 'violet'
+          ? 'bg-violet-50 text-violet-700 border-violet-300'
+          : 'bg-blue-50 text-blue-700 border-blue-300'
+      : 'bg-muted/40 text-muted-foreground/60 border-border';
+
+  return (
+    <section data-purpose="customer-intelligence">
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <h2 className="text-sm font-semibold text-foreground">Customer Intelligence</h2>
+        <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-full border ${healthClass}`}>{healthLabel}</span>
+        <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-full border bg-muted/40 text-foreground border-border">
+          Stage: {INTEL_STAGE_LABELS[currentStage || ''] || currentStage || '—'}
+        </span>
+        {suggested && suggested !== currentStage && (
+          <>
+            <span className="text-[11px] text-muted-foreground">Suggested: <span className="font-semibold text-foreground">{INTEL_STAGE_LABELS[suggested] || suggested}</span></span>
+            <button
+              onClick={applySuggested}
+              disabled={applying}
+              className="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-foreground text-background hover:opacity-90 disabled:opacity-40 cursor-pointer"
+            >
+              {applying ? 'Applying…' : 'Apply Suggested Stage'}
+            </button>
+          </>
+        )}
+        {applyMsg && <span className="text-[11px] text-muted-foreground">{applyMsg}</span>}
+      </div>
+
+      {Array.isArray(lc.reasons) && lc.reasons.length > 0 && (
+        <div className="bg-card border border-border rounded-xl px-4 py-2.5 shadow-2xs mb-3">
+          <ul className="list-disc pl-4 space-y-0.5">
+            {lc.reasons.map((r: string, i: number) => (
+              <li key={i} className="text-[12px] text-muted-foreground">{r}</li>
+            ))}
+          </ul>
+          {lc.daysSinceLastVisit != null && (
+            <div className="text-[11px] text-muted-foreground/70 mt-1">{lc.daysSinceLastVisit} days since last visit · expected cycle ~{lc.expectedCycleDays} days</div>
+          )}
+        </div>
+      )}
+
+      {/* 1.6 Metrics strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 mb-3">
+        {metricCells.map(([label, value]) => (
+          <div key={label} className="bg-card border border-border rounded-xl px-3 py-2.5 shadow-2xs">
+            <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">{label}</div>
+            <div className="text-[14px] tabular-nums font-semibold text-foreground mt-0.5">{value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        {/* 1.9 Behavioral */}
+        <div className="bg-card border border-border rounded-xl p-3 shadow-2xs">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Behavioral</div>
+          <div className="flex flex-wrap gap-1.5">
+            {behavioralChips.map(([label, on]) => (
+              <span key={label} className={`inline-flex px-2 py-0.5 text-[11px] font-medium rounded-full border ${chipCls(on, 'blue')}`}>{label}</span>
+            ))}
+          </div>
+        </div>
+        {/* 1.10 Operational */}
+        <div className="bg-card border border-border rounded-xl p-3 shadow-2xs">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Operational Flags</div>
+          <div className="flex flex-wrap gap-1.5">
+            {operationalFlags.map(([label, on]) => (
+              <span key={label} className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-full border ${chipCls(on, 'red')}`}>
+                {on && <AlertCircle className="w-3 h-3" />}{label}
+              </span>
+            ))}
+          </div>
+        </div>
+        {/* 1.11 Marketing */}
+        <div className="bg-card border border-border rounded-xl p-3 shadow-2xs">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Marketing Segments</div>
+          <div className="flex flex-wrap gap-1.5">
+            {marketingChips.map(([label, on]) => (
+              <span key={label} className={`inline-flex px-2 py-0.5 text-[11px] font-medium rounded-full border ${chipCls(on, 'violet')}`}>{label}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 // Pet tags row (1.13) — badges + add/remove, wired to /api/admin/crm/pets/[id]/tags
 function PetTagRow({ petId }: { petId: string }) {
   const [tags, setTags] = useState<{ id: string; name: string; color: string }[]>([]);
@@ -426,20 +661,58 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       .catch(() => {});
   }, [(initialProfile as any)?.crmCustomerId]);
 
-  // Notes & Timeline State
+  // Notes & Timeline State (1.18) — real crm_notes rows, keyed by the CRM
+  // customer id (the old load used the profile id and rendered the raw
+  // rows against timeline fields they don't have, so real notes showed
+  // blank). Rows are mapped to the timeline shape here; note_type is the
+  // stored vocabulary: internal | customer_visible | appointment |
+  // pet_handling | system.
   const [notesList, setNotesList] = useState<any[]>([]);
 
-  useEffect(() => {
-    const customerId = (initialProfile as any)?.id;
+  const NOTE_TYPE_LABELS: Record<string, string> = {
+    internal: 'Internal Note',
+    customer_visible: 'Customer Note',
+    appointment: 'Appointment Note',
+    pet_handling: 'Pet Handling',
+    system: 'System',
+  };
+
+  const loadNotes = () => {
+    const customerId = (initialProfile as any)?.crmCustomerId || '';
     if (!customerId) return;
-    fetch(`/api/admin/crm/notes?customer_id=${customerId}`)
+    fetch(`/api/admin/crm/notes?customer_id=${customerId}&order=created_at.desc&limit=100`)
       .then(r => r.ok ? r.json() : { data: [] })
-      .then(d => setNotesList(d.data || []))
+      .then(d => {
+        const rows = (d.data || []).map((row: any) => {
+          const created = row.created_at ? new Date(row.created_at) : null;
+          return {
+            id: row.id,
+            date: created ? created.toLocaleDateString() : '',
+            time: created ? created.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '',
+            actor: NOTE_TYPE_LABELS[row.note_type] || row.note_type || 'Note',
+            actorType: row.note_type === 'system' ? 'System' : 'Staff',
+            noteType: row.note_type || 'internal',
+            petId: row.pet_id || null,
+            description: row.body || '',
+            isPinned: !!row.is_pinned,
+          };
+        });
+        // Keep in-session entries (payments etc.) that were prepended
+        // locally with non-UUID ids; server rows replace the rest.
+        setNotesList(prev => [...prev.filter((n: any) => !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(n.id))), ...rows]);
+      })
       .catch(() => {});
-  }, [(initialProfile as any)?.id]);
+  };
+
+  useEffect(() => {
+    loadNotes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [(initialProfile as any)?.crmCustomerId]);
   const [noteContent, setNoteContent] = useState('');
   const [notePetSelection, setNotePetSelection] = useState('');
-  const [activityFilter, setActivityFilter] = useState<'All' | 'Notes' | 'Activity' | 'System'>('All');
+  const [noteTypeSelection, setNoteTypeSelection] = useState('internal');
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [activityFilter, setActivityFilter] = useState<'All' | 'internal' | 'customer_visible' | 'appointment' | 'pet_handling' | 'system'>('All');
 
   // ---- Tags & Lead Info (1.12, 1.14, 1.15) — real data from API ----
   const crmId = (initialProfile as any)?.crmCustomerId || '';
@@ -458,6 +731,21 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   });
   const [leadSaving, setLeadSaving] = useState(false);
   const [leadSavedTick, setLeadSavedTick] = useState(false);
+  // Lead Owner picker (1.15) — real staff from crm_staff via the staff
+  // route. lead_owner_id is an FK to crm_staff; the old free-text input
+  // could only write values the FK rejects.
+  const [staffOptions, setStaffOptions] = useState<{ id: string; name: string }[]>([]);
+  // Permanent alerts for this customer (1.18 pet handling) — real rows
+  // from /api/admin/crm/permanent_alerts, grouped per pet in the pet cards.
+  const [petAlerts, setPetAlerts] = useState<any[]>([]);
+
+  const loadPetAlerts = () => {
+    if (!crmId) return;
+    fetch(`/api/admin/crm/permanent_alerts?customerId=${crmId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setPetAlerts((d?.alerts || []).filter((a: any) => a.is_active)))
+      .catch(() => {});
+  };
 
   const loadCustomerTags = () => {
     if (!crmId) return;
@@ -473,9 +761,14 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
 
   useEffect(() => {
     loadCustomerTags();
+    loadPetAlerts();
     fetch('/api/admin/crm/lead-sources')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setLeadSources(d?.data || []))
+      .catch(() => {});
+    fetch('/api/admin/crm/staff')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setStaffOptions((d?.staff || []).map((s: any) => ({ id: s.id, name: s.displayName || [s.firstName, s.lastName].filter(Boolean).join(' ') || s.id }))))
       .catch(() => {});
     if (crmId) {
       fetch(`/api/admin/crm/customers/${crmId}`)
@@ -486,7 +779,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             lead_source_id: row.lead_source_id || '',
             lead_owner_id: row.lead_owner_id || '',
             first_contact_at: row.first_contact_at ? String(row.first_contact_at).slice(0, 10) : '',
-            last_activity_at: row.last_activity_at ? String(row.last_activity_at).slice(0, 10) : '',
+            // Last activity: the stored column when set; otherwise the
+            // customer's updated_at — every real write to the record
+            // touches it, so it is the honest activity signal on file.
+            last_activity_at: row.last_activity_at ? String(row.last_activity_at).slice(0, 10) : (row.updated_at ? String(row.updated_at).slice(0, 10) : ''),
             next_follow_up_at: row.next_follow_up_at ? String(row.next_follow_up_at).slice(0, 10) : '',
             lead_status: row.lead_status || '',
             conversion_date: row.conversion_date ? String(row.conversion_date).slice(0, 10) : '',
@@ -588,6 +884,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       setFetchedPayments(
         rows.map((r: any) => ({
           id: r.id,
+          kind: r.kind,
           date: r.timestamp
             ? new Date(r.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
             : '—',
@@ -810,8 +1107,42 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     showToast('Payment method saved and set as default.');
   };
 
-  const handleConfirmRefund = (amount: number, reason: string) => {
-    showToast(`Refund of $${amount.toFixed(2)} processed successfully (${reason}).`);
+  const handleConfirmRefund = async (amount: number, reason: string) => {
+    // REAL refund (was fiction: a success toast with no API call at all).
+    // Posts to the existing accounting refund handler — it writes the
+    // acct_ar_refunds ledger row and the balanced GL reversal
+    // (Dr 4000 / Cr 1000). Only uuid-shaped ids are passed: payment rows
+    // here are a merged feed (commerce payments, shop invoices, AR
+    // receipts) and acct_ar_refunds.payment_id/customer_id are uuid
+    // columns, so non-uuid references stay out instead of dying on a cast.
+    const isUuid = (v: unknown) =>
+      typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+    const item: any = paymentToRefund || {};
+    try {
+      const res = await fetch('/api/admin/accounting/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'refund_issue',
+          payload: {
+            payment_id: item.kind === 'payment' && isUuid(item.id) ? item.id : null,
+            customer_id: isUuid(profile.id) ? profile.id : null,
+            amount_cents: Math.round(amount * 100),
+            reason,
+          },
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j?.error) {
+        showToast(j?.error || 'Refund could not be issued — nothing was recorded.');
+        return;
+      }
+      showToast(`Refund of $${amount.toFixed(2)} issued (${reason}).`);
+      setPaymentToRefund(null);
+      loadPaymentHistory();
+    } catch {
+      showToast('Refund could not be issued — nothing was recorded.');
+    }
   };
 
   /* ------------------- ACTIONS: 6. DOCUMENTS ------------------- */
@@ -1461,6 +1792,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </div>
               </section>
 
+          {/* Customer Intelligence — B.1.6 metrics, B.1.7 health, B.1.8 stage,
+              B.1.9 behavioral, B.1.10 operational, B.1.11 marketing */}
+          <CustomerIntelligencePanel crmId={crmId} />
+
           {/* Tags & Lead Info (1.12, 1.14, 1.15) */}
           <section className="grid grid-cols-12 gap-5" data-purpose="tags-and-lead-info">
             {/* Customer Tags */}
@@ -1775,6 +2110,24 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 >
                   <MessageSquare className="w-4 h-4 text-primary" />
                   <span>Send Message</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    // Honest call action: no telephony provider exists, so
+                    // this hands the real number to the device's dialer
+                    // (tel:) — never a simulated "calling…" state.
+                    const phone = profile.phone;
+                    if (phone && phone !== '—') {
+                      window.location.href = `tel:${phone}`;
+                    } else {
+                      showToast('No phone number on file for this customer.');
+                    }
+                  }}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <Phone className="w-4 h-4 text-primary" />
+                  <span>Call Customer</span>
                 </button>
 
                 <button
@@ -3704,7 +4057,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                       return;
                     }
                     mergeCustomer.mutate(
-                      { source_customer_id: profile.id, target_customer_id: mergeTargetId.trim() } as never,
+                      { source_id: profile.id, target_id: mergeTargetId.trim() } as never,
                       {
                         onSuccess: () => {
                           setIsMergeOpen(false);
@@ -3741,15 +4094,15 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             </div>
             <div className="p-6 space-y-4 text-[13px]">
               <p className="text-muted-foreground">
-                Merge <strong className="text-foreground">{profile.name}</strong>&apos;s household into another household.
+                Link <strong className="text-foreground">{profile.name}</strong> and another customer into one shared household. Both customers and their pets are linked to the household.
               </p>
               <div>
-                <label className="block text-foreground font-semibold mb-1">Target Household / Customer ID</label>
+                <label className="block text-foreground font-semibold mb-1">Other Customer ID</label>
                 <input
                   type="text"
                   value={mergeTargetId}
                   onChange={(e) => setMergeTargetId(e.target.value)}
-                  placeholder="Enter target household UUID"
+                  placeholder="Enter the other customer's UUID"
                   className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
                 />
               </div>
@@ -3764,11 +4117,11 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 <button
                   onClick={() => {
                     if (!mergeTargetId.trim()) {
-                      showToast('Enter a target household ID.');
+                      showToast('Enter the other customer ID.');
                       return;
                     }
                     mergeHousehold.mutate(
-                      { source_customer_id: profile.id, target_household_id: mergeTargetId.trim() } as never,
+                      { customer_ids: [profile.id, mergeTargetId.trim()] } as never,
                       {
                         onSuccess: () => {
                           setIsMergeHouseholdOpen(false);
