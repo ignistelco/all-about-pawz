@@ -6,8 +6,9 @@ import {
   Search, ShoppingCart, User, Package, Scissors, Repeat, RefreshCw,
   Plus, Minus, X, DollarSign, Receipt, Lock, Tag, Percent, Wallet,
   Gift, Check, Pause, Trash2, CreditCard, Barcode, Clock, WifiOff,
-  RotateCcw, Printer, MessageSquare, StickyNote,
+  RotateCcw, Printer, MessageSquare, StickyNote, Link2, Copy, Mail, Loader2,
 } from 'lucide-react';
+import StripeCardForm from '@/components/pawz/StripeCardForm';
 
 type CatalogItem = {
   id: string; sku: string; name: string;
@@ -362,6 +363,18 @@ export default function PosPage() {
       if (activeSession?.id) localStorage.removeItem(CART_STORAGE_KEY(activeSession.id));
       setShowPayment(false); load();
     } catch { setError('Sale failed'); } finally { setBusy(false); }
+  };
+
+  // Card payments (keyed / link / card on file) complete server-side through
+  // finalizePendingCharge → completePosSale; the drawer hands us the same
+  // sale summary shape the success screen already renders.
+  const handleCardSaleCompleted = (sale: any) => {
+    setLastSale(sale);
+    setCart([]); setOrderNotes(''); setOrderTip('0.00');
+    setAttachedCustomer(null); setAttachedBooking(null); setOpenBookings([]);
+    setCustomerQuery(''); setCustomerEmail('');
+    if (activeSession?.id) localStorage.removeItem(CART_STORAGE_KEY(activeSession.id));
+    setShowPayment(false); load();
   };
 
   // P0-8: Close register — was server-only, drawer couldn't be closed from UI.
@@ -812,6 +825,23 @@ export default function PosPage() {
           initialTip={orderTip}
           paymentMethods={paymentMethods} onComplete={completeSale} onClose={() => setShowPayment(false)}
           busy={busy} error={error}
+          saleContext={activeSession ? {
+            registerSessionId: activeSession.id,
+            customerId: attachedCustomer?.id || null,
+            customerName: attachedCustomer ? `${attachedCustomer.first_name} ${attachedCustomer.last_name}`.trim() : null,
+            petId: null,
+            appointmentId: bookingAttached && attachedBooking ? attachedBooking.id : null,
+            lines: cart.map((l) => ({
+              catalogItemId: l.catalogItemId, serviceId: l.serviceId,
+              subscriptionPlanId: l.subscriptionPlanId, description: l.description,
+              quantity: l.quantity, unitPrice: l.unitPrice, discountAmount: l.discountAmount,
+              itemType: l.itemType,
+            })),
+            discountTotal, taxTotal,
+            depositAmount: depositApplied,
+            notes: orderNotes,
+          } : null}
+          onCardSaleCompleted={handleCardSaleCompleted}
         />
       )}
 
@@ -934,13 +964,23 @@ function CashMoveModal({ onClose, onSubmit, busy }: {
 }
 
 // ---- Payment Drawer (cash/change, check, gift card, card) ----
+// Card is charged through Stripe (lib/card-payments.ts), never recorded
+// blind: staff can type the card (keyed), send a payment link, or charge a
+// card on file. Recording a card payment WITHOUT charging stays available
+// as the manual "Card" tender (method_type 'other') in the selector below.
 function PaymentDrawer({
-  total, subtotal, taxTotal, discountTotal, depositApplied, initialTip, paymentMethods, onComplete, onClose, busy, error,
+  total, subtotal, taxTotal, discountTotal, depositApplied, initialTip, paymentMethods, onComplete, onClose, busy, error, saleContext, onCardSaleCompleted,
 }: {
   total: number; subtotal: number; taxTotal: number; discountTotal: number; depositApplied?: number; initialTip?: string;
   paymentMethods: PaymentMethod[];
   onComplete: (payments: any[]) => void;
   onClose: () => void; busy: boolean; error: string | null;
+  saleContext: {
+    registerSessionId: string; customerId: string | null; customerName: string | null;
+    petId: string | null; appointmentId: string | null; lines: any[];
+    discountTotal: number; taxTotal: number; depositAmount: number; notes: string;
+  } | null;
+  onCardSaleCompleted: (sale: any) => void;
 }) {
   const [selectedMethod, setSelectedMethod] = useState<string>('');
   const [amount, setAmount] = useState(total.toFixed(2));
@@ -950,6 +990,183 @@ function PaymentDrawer({
   const [giftCardBalance, setGiftCardBalance] = useState<number | null>(null);
   const [checkRef, setCheckRef] = useState('');
   const [showKeypad, setShowKeypad] = useState(false);
+
+  // ---- Stripe card paths ----
+  const [cardOptions, setCardOptions] = useState<any | null>(null);
+  const [cardMode, setCardMode] = useState<null | 'keyed' | 'link' | 'onfile'>(null);
+  const [cardBusy, setCardBusy] = useState(false);
+  const [cardError, setCardError] = useState<string | null>(null);
+  const [cardNotice, setCardNotice] = useState<string | null>(null);
+  const [saveCard, setSaveCard] = useState(false);
+  const [keyed, setKeyed] = useState<{ pendingId: string; clientSecret: string; amount: number } | null>(null);
+  const [linkState, setLinkState] = useState<{ pendingId: string; url: string; emailed: boolean; emailError?: string } | null>(null);
+  const [savedCardId, setSavedCardId] = useState<string>('');
+  const [pollId, setPollId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/admin/card-payments', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'options', customerId: saleContext?.customerId || null }),
+        });
+        const data = await res.json();
+        if (!cancelled && res.ok && data.ok) {
+          setCardOptions(data);
+          if (data.savedCards?.length) setSavedCardId(data.savedCards[0].id);
+        }
+      } catch { /* options stay null — card section shows its checking state */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Poll a pending charge (payment link out with the customer, or a keyed
+  // charge the bank is still processing) until the server completes the sale.
+  useEffect(() => {
+    if (!pollId) return;
+    let stopped = false;
+    const tick = async () => {
+      try {
+        const res = await fetch('/api/admin/card-payments', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'status', pendingId: pollId }),
+        });
+        const data = await res.json();
+        if (stopped || !res.ok || !data.ok) return;
+        if (data.status === 'completed' && data.sale) {
+          setPollId(null);
+          onCardSaleCompleted(data.sale);
+        } else if (data.status === 'expired' || data.status === 'cancelled' || data.status === 'failed') {
+          setPollId(null);
+          setCardNotice(`The payment link is no longer active (${data.status}). The sale was not completed.`);
+          setLinkState(null);
+          setCardMode(null);
+        }
+      } catch { /* next tick retries */ }
+    };
+    const iv = setInterval(tick, 4000);
+    tick();
+    return () => { stopped = true; clearInterval(iv); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pollId]);
+
+  const cardSnapshot = () => ({
+    kind: 'pos_sale',
+    customerId: saleContext?.customerId || null,
+    amount: remaining,
+    sale: {
+      registerSessionId: saleContext?.registerSessionId,
+      customerId: saleContext?.customerId || null,
+      petId: saleContext?.petId || null,
+      appointmentId: saleContext?.appointmentId || null,
+      lines: saleContext?.lines || [],
+      discountTotal: saleContext?.discountTotal || 0,
+      taxTotal: saleContext?.taxTotal || 0,
+      depositAmount: saleContext?.depositAmount || 0,
+      notes: saleContext?.notes || '',
+    },
+    priorPayments: payments,
+    tipAmount: payments.reduce((s, p) => s + (Number(p.tipAmount) || 0), 0) + (Number(tip) || 0),
+  });
+
+  const postCard = async (payload: any) => {
+    const res = await fetch('/api/admin/card-payments', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  };
+
+  const backToTenders = () => {
+    setCardMode(null); setKeyed(null); setCardError(null); setCardNotice(null);
+  };
+
+  const startKeyed = async () => {
+    if (cardBusy || remaining <= 0) return;
+    setCardBusy(true); setCardError(null); setCardNotice(null);
+    try {
+      const { res, data } = await postCard({ action: 'keyed_intent', ...cardSnapshot(), saveCard });
+      if (!res.ok || !data.ok) { setCardError(data.error || 'Could not start the card payment.'); return; }
+      setKeyed({ pendingId: data.pendingId, clientSecret: data.clientSecret, amount: remaining });
+      setCardMode('keyed');
+    } catch { setCardError('Could not start the card payment — network error.'); }
+    finally { setCardBusy(false); }
+  };
+
+  const onKeyedConfirmed = async (paymentIntentId: string) => {
+    if (!keyed) return;
+    setCardBusy(true); setCardError(null);
+    try {
+      const { res, data } = await postCard({ action: 'confirm', pendingId: keyed.pendingId, paymentIntentId });
+      if (res.ok && data.ok && data.status === 'completed' && data.sale) {
+        onCardSaleCompleted(data.sale);
+        return;
+      }
+      if (res.ok && data.ok && data.status === 'processing') {
+        setCardNotice('The bank is still processing this charge — the sale completes here automatically when it clears. Don\'t re-charge the card.');
+        setPollId(keyed.pendingId);
+        return;
+      }
+      setCardError(data.error || 'The charge did not complete. Nothing was recorded.');
+    } catch { setCardError('Could not verify the charge — network error. Check Payments before re-charging.'); }
+    finally { setCardBusy(false); }
+  };
+
+  const startLink = async () => {
+    if (cardBusy || remaining <= 0) return;
+    setCardBusy(true); setCardError(null); setCardNotice(null);
+    try {
+      const { res, data } = await postCard({ action: 'link', ...cardSnapshot(), saveCard });
+      if (!res.ok || !data.ok) { setCardError(data.error || 'Could not create the payment link.'); return; }
+      setLinkState({ pendingId: data.pendingId, url: data.url, emailed: false });
+      setCardMode('link');
+      setPollId(data.pendingId);
+    } catch { setCardError('Could not create the payment link — network error.'); }
+    finally { setCardBusy(false); }
+  };
+
+  const sendLinkEmail = async () => {
+    if (!linkState || cardBusy) return;
+    setCardBusy(true);
+    try {
+      const { res, data } = await postCard({ action: 'link_send', pendingId: linkState.pendingId });
+      if (res.ok && data.ok && data.emailed) setLinkState({ ...linkState, emailed: true });
+      else setLinkState({ ...linkState, emailError: data.error || 'Email could not be sent — show or copy the link instead.' });
+    } catch { setLinkState({ ...linkState, emailError: 'Email could not be sent — network error.' }); }
+    finally { setCardBusy(false); }
+  };
+
+  const cancelLink = async () => {
+    if (!linkState) return;
+    setCardBusy(true);
+    try { await postCard({ action: 'cancel', pendingId: linkState.pendingId }); } catch { /* local state still resets */ }
+    setPollId(null); setLinkState(null); setCardMode(null);
+    setCardNotice('Payment link cancelled — this sale will not complete from that link. If the customer already paid, the money still appears in Payments for reconcile/refund.');
+    setCardBusy(false);
+  };
+
+  const chargeOnFile = async () => {
+    if (cardBusy || remaining <= 0) return;
+    setCardBusy(true); setCardError(null); setCardNotice(null);
+    try {
+      const { res, data } = await postCard({ action: 'on_file_charge', ...cardSnapshot(), paymentMethodId: savedCardId || undefined });
+      if (!res.ok || !data.ok) { setCardError(data.error || 'The card on file could not be charged.'); return; }
+      if (data.outcome === 'completed' && data.sale) { onCardSaleCompleted(data.sale); return; }
+      if (data.outcome === 'completed') {
+        // Completed without an inline sale summary — fetch it via status.
+        const s = await postCard({ action: 'status', pendingId: data.pendingId });
+        if (s.data?.sale) { onCardSaleCompleted(s.data.sale); return; }
+        setCardError('The card was charged but the sale summary could not be loaded. Check Payments before re-charging.');
+        return;
+      }
+      if (data.outcome === 'authentication_required') { setCardNotice(data.message); return; }
+      setCardError(data.message || 'The card on file was declined.');
+    } catch { setCardError('Could not charge the card on file — network error.'); }
+    finally { setCardBusy(false); }
+  };
 
   // Numeric keypad input for the amount field (audit 3.8).
   const keypadPress = (key: string) => {
@@ -1002,10 +1219,13 @@ function PaymentDrawer({
   };
 
   const grouped = paymentMethods.reduce((acc, m) => {
-    // P0-5: Card tender disabled — no Stripe capture wired. Recording card
-    // payments as 'succeeded' without capture creates phantom GL revenue.
-    // Cash, check, and gift card still work. Re-enable when Stripe
-    // PaymentIntent capture is wired.
+    // P0-5 (superseded, not removed): brand card methods (Visa/MC/Amex/…)
+    // stay OUT of the plain tender grid — recording them as 'succeeded'
+    // without capture would create phantom GL revenue. Cards are instead
+    // CHARGED through the Stripe card panel below (keyed / link / on file),
+    // which records them under the 'stripe_card' method only after Stripe
+    // confirms. Manual recording stays available as its own tender
+    // (manual_card, method_type 'other'). Cash, check, gift card unchanged.
     if (m.methodType === 'card') return acc;
     (acc[m.methodType] = acc[m.methodType] || []).push(m);
     return acc;
@@ -1045,14 +1265,22 @@ function PaymentDrawer({
 
           {/* Payment method selector */}
           <div className="space-y-2">
-            <p className="text-[11px] text-warning bg-warning/10 border border-warning/20 rounded px-2 py-1">
-              Card payments can&apos;t be charged at this register — use cash, check, or gift card.
-            </p>
-            {/* Audit 3.8: honest reader status */}
-            <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-              <span className="size-1.5 rounded-full bg-destructive inline-block" />
-              Card charging at the register: not enabled
-            </p>
+            {/* Honest Stripe status — drives the card panel below */}
+            {cardOptions === null ? (
+              <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                <span className="size-1.5 rounded-full bg-muted-foreground inline-block" />
+                Checking card options…
+              </p>
+            ) : cardOptions.configured ? (
+              <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                <span className="size-1.5 rounded-full bg-success inline-block" />
+                Card charging: enabled — type the card, send a link, or charge a card on file.
+              </p>
+            ) : (
+              <p className="text-[11px] text-warning bg-warning/10 border border-warning/20 rounded px-2 py-1">
+                {cardOptions.reason}
+              </p>
+            )}
             {Object.entries(grouped).map(([type, methods]) => (
               <div key={type}>
                 <p className="text-[10px] text-muted-foreground/70 capitalize mb-1">{type}</p>
@@ -1067,6 +1295,115 @@ function PaymentDrawer({
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* Card — charged through Stripe (keyed / link / on file) */}
+          <div className="space-y-2 border-t border-border pt-3">
+            <p className="text-[10px] text-muted-foreground/70 mb-1">Card — charged with Stripe</p>
+
+            {cardMode === null && (
+              <>
+                <div className="grid grid-cols-3 gap-2">
+                  <button onClick={startKeyed} disabled={!cardOptions?.configured || remaining <= 0 || cardBusy}
+                    className="py-2 px-2 rounded-lg text-[12px] font-medium border border-border hover:bg-muted cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5">
+                    <CreditCard className="size-3.5" /> Type card
+                  </button>
+                  <button onClick={startLink} disabled={!cardOptions?.configured || remaining <= 0 || cardBusy}
+                    className="py-2 px-2 rounded-lg text-[12px] font-medium border border-border hover:bg-muted cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5">
+                    <Link2 className="size-3.5" /> Payment link
+                  </button>
+                  <button onClick={() => { setCardMode('onfile'); setCardError(null); setCardNotice(null); }}
+                    disabled={!cardOptions?.configured || remaining <= 0 || cardBusy || !(cardOptions?.savedCards?.length > 0)}
+                    className="py-2 px-2 rounded-lg text-[12px] font-medium border border-border hover:bg-muted cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                    Card on file{cardOptions?.savedCards?.length ? ` •••• ${cardOptions.savedCards[0].last4}` : ''}
+                  </button>
+                </div>
+                {cardOptions?.configured && !saleContext?.customerId && (
+                  <p className="text-[10px] text-muted-foreground">Walk-in sale: typed cards and payment links work. Attach a customer to charge or save a card on file.</p>
+                )}
+                {cardOptions?.configured && saleContext?.customerId && cardOptions.savedCards?.length === 0 && (
+                  <p className="text-[10px] text-muted-foreground">No card on file for {saleContext.customerName || 'this customer'} yet — a typed card or a payment link can save one for next time.</p>
+                )}
+                {cardOptions?.configured && saleContext?.customerId && cardOptions.canSaveCard && (
+                  <label className="flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer">
+                    <input type="checkbox" checked={saveCard} onChange={(e) => setSaveCard(e.target.checked)} className="rounded border-border" />
+                    Save the card for next time (typed card / link)
+                  </label>
+                )}
+                <p className="text-[10px] text-muted-foreground">Taking a card another way? Use the “Card” tender above to record it manually — that records only, it doesn&apos;t charge.</p>
+              </>
+            )}
+
+            {cardMode === 'keyed' && keyed && (
+              <div className="space-y-2 border border-border rounded-lg p-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-[12px] font-semibold">Type the customer&apos;s card — ${keyed.amount.toFixed(2)}</p>
+                  <button onClick={backToTenders} className="text-[11px] underline text-muted-foreground cursor-pointer">Back</button>
+                </div>
+                <StripeCardForm clientSecret={keyed.clientSecret} amount={keyed.amount} onConfirmed={onKeyedConfirmed} />
+              </div>
+            )}
+
+            {cardMode === 'link' && linkState && (
+              <div className="space-y-2 border border-border rounded-lg p-3">
+                <p className="text-[12px] font-semibold flex items-center gap-2">
+                  <Loader2 className="size-3.5 animate-spin" /> Waiting for the customer to pay…
+                </p>
+                <div className="flex gap-2">
+                  <input readOnly value={linkState.url} onFocus={(e) => e.target.select()}
+                    className="flex-1 border border-border rounded-lg px-2 py-1.5 text-[11px] bg-muted/40 focus:outline-none" />
+                  <button onClick={() => { try { navigator.clipboard.writeText(linkState.url); } catch { /* select-to-copy fallback above */ } }}
+                    className="px-2.5 py-1.5 border border-border rounded-lg text-[11px] font-medium hover:bg-muted cursor-pointer flex items-center gap-1">
+                    <Copy className="size-3" /> Copy
+                  </button>
+                </div>
+                {cardOptions?.customerEmail ? (
+                  <button onClick={sendLinkEmail} disabled={linkState.emailed || cardBusy}
+                    className="w-full py-2 border border-border rounded-lg text-[12px] font-medium hover:bg-muted cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5">
+                    <Mail className="size-3.5" /> {linkState.emailed ? `Sent to ${cardOptions.customerEmail}` : `Email the link to ${cardOptions.customerEmail}`}
+                  </button>
+                ) : (
+                  <p className="text-[10px] text-muted-foreground">No email on file for this customer — show them the link or copy it to text it to them.</p>
+                )}
+                {linkState.emailError && <p className="text-[11px] text-destructive">{linkState.emailError}</p>}
+                <p className="text-[10px] text-muted-foreground">This sale completes itself the moment they pay — don&apos;t ring these items again. Closing the drawer doesn&apos;t cancel the link.</p>
+                <div className="flex gap-2">
+                  <button onClick={backToTenders} className="flex-1 py-1.5 border border-border rounded-lg text-[11px] font-medium hover:bg-muted cursor-pointer">Back to tenders (link stays live)</button>
+                  <button onClick={cancelLink} disabled={cardBusy} className="flex-1 py-1.5 border border-destructive/50 text-destructive rounded-lg text-[11px] font-semibold hover:bg-destructive/10 cursor-pointer disabled:opacity-50">Cancel link</button>
+                </div>
+              </div>
+            )}
+
+            {cardMode === 'onfile' && (
+              <div className="space-y-2 border border-border rounded-lg p-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-[12px] font-semibold">Charge card on file</p>
+                  <button onClick={backToTenders} className="text-[11px] underline text-muted-foreground cursor-pointer">Back</button>
+                </div>
+                {cardOptions?.savedCards?.length > 1 && (
+                  <select value={savedCardId} onChange={(e) => setSavedCardId(e.target.value)}
+                    className="w-full border border-border rounded-lg px-2 py-2 text-[12px] bg-background focus:outline-none">
+                    {cardOptions.savedCards.map((c: any) => (
+                      <option key={c.id} value={c.id}>{c.brand} •••• {c.last4} — exp {c.expMonth}/{c.expYear}</option>
+                    ))}
+                  </select>
+                )}
+                <button onClick={chargeOnFile} disabled={cardBusy || remaining <= 0}
+                  className="w-full py-2.5 bg-ink text-white rounded-lg text-[13px] font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer">
+                  {cardBusy ? 'Charging…' : (() => {
+                    const c = cardOptions?.savedCards?.find((x: any) => x.id === savedCardId) || cardOptions?.savedCards?.[0];
+                    return c ? `Charge ${c.brand} •••• ${c.last4} — $${remaining.toFixed(2)}` : 'Charge card on file';
+                  })()}
+                </button>
+              </div>
+            )}
+
+            {cardNotice && (
+              <p className="text-[11px] text-warning bg-warning/10 border border-warning/20 rounded px-2 py-1.5">{cardNotice}</p>
+            )}
+            {cardError && (
+              <p className="text-[11px] font-medium text-destructive bg-destructive/10 border border-destructive/20 rounded px-2 py-1.5">{cardError}</p>
+            )}
           </div>
 
           {/* Gift card input */}
@@ -1158,7 +1495,8 @@ function PaymentDrawer({
           {error && <p className="text-[12px] text-destructive text-center">{error}</p>}
         </div>
 
-        {/* Actions */}
+        {/* Actions — hidden while a Stripe card flow owns the drawer */}
+        {!cardMode && (
         <div className="border-t border-border p-4 flex gap-2">
           {remaining > 0.01 && (
             <button onClick={addPayment} className="flex-1 py-2.5 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">Add Payment</button>
@@ -1170,6 +1508,7 @@ function PaymentDrawer({
             {busy ? 'Processing…' : remaining > 0.01 ? 'Complete (Split)' : 'Complete Sale'}
           </button>
         </div>
+        )}
       </div>
     </div>
   );

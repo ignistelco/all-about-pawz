@@ -364,6 +364,58 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
     // payment_transactions row), then skip the shop-only branches.
   }
 
+  // ---- COUNTER CARD PAYMENTS (POS register / Process Payment modal) ----
+  // Checkout sessions created by src/lib/card-payments.ts carry
+  // metadata.type='card_payment' + pending_charge_id. The pending charge
+  // finalizes through the SAME code as a counter-paid sale (completePosSale
+  // for register sales; the take_payment-shaped insert for manual payments)
+  // — then we return BEFORE the shop branches and the generic GL posting,
+  // which would double-post the revenue completePosSale already booked.
+  // A 'skipped' finalize (staff cancelled the pending charge) falls through
+  // to the generic handling below so the money stays visible for refund /
+  // reconcile. A finalize ERROR throws → 500 → Stripe retries (claim-safe).
+  if (stripeMetaType === "card_payment" && session?.metadata?.pending_charge_id) {
+    const pendingChargeId = String(session.metadata.pending_charge_id)
+    const piId = typeof session?.payment_intent === "string"
+      ? session.payment_intent
+      : (session?.payment_intent as any)?.id ?? null
+    let handled = false
+    if (piId && session?.amount_total) {
+      const { finalizePendingCharge } = await import("@/lib/card-payments")
+      const fin = await finalizePendingCharge(pendingChargeId, {
+        paymentIntentId: piId,
+        amountCents: Number(session.amount_total),
+      })
+      handled = fin.status !== "skipped"
+      console.log(`[stripe/webhook] counter card payment (link): pending=${pendingChargeId} finalize=${fin.status} sale=${fin.saleId || ""} payment=${fin.paymentId || ""}`)
+    }
+    if (handled) {
+      try {
+        await supabase.from("payment_transactions").upsert({
+          provider: "stripe",
+          provider_transaction_id: piId,
+          transaction_type: "payment",
+          status: "completed",
+          amount: amountTotal,
+          currency: (session?.currency || "usd").toUpperCase(),
+          customer_id: session?.metadata?.customer_id || null,
+          order_id: null,
+          metadata: {
+            stripe_session_id: session?.id,
+            type: "card_payment",
+            pending_charge_id: pendingChargeId,
+            customer_email: customerEmail,
+          },
+          processed_at: new Date().toISOString(),
+          tenant_id: TENANT_ID(),
+        }, { onConflict: "provider_transaction_id" })
+      } catch (e: any) {
+        console.error("[stripe/webhook] counter card payment ledger write failed:", e?.message)
+      }
+      return
+    }
+  }
+
   // 1. Write to the unified payment ledger
   try {
     await supabase.from("payment_transactions").upsert({
@@ -535,6 +587,47 @@ async function handlePaymentIntentSucceeded(supabase: any, event: Stripe.Event) 
   const customerEmail = pi?.metadata?.customer_email || pi?.receipt_email
 
   console.log(`[stripe/webhook] payment_intent.succeeded: id=${pi?.id} amount=$${amount} email=${customerEmail}`)
+
+  // ---- COUNTER CARD PAYMENTS (keyed entry / card on file) ----
+  // PaymentIntents created by src/lib/card-payments.ts carry
+  // metadata.type='card_payment' + pending_charge_id. Finalize through the
+  // same path as a counter-paid sale, then return before the generic ledger
+  // mirror — completePosSale already wrote the commerce_payments row (the
+  // mirror would duplicate it). Keyed/on-file charges usually finalize
+  // synchronously in the API route first; this is the backstop (browser
+  // closed, route failure) and the claim in finalizePendingCharge makes the
+  // race safe. 'skipped' (cancelled pending) falls through to generic
+  // handling so the money stays visible. Errors throw → Stripe retries.
+  if (pi?.metadata?.type === "card_payment" && pi?.metadata?.pending_charge_id) {
+    const { finalizePendingCharge } = await import("@/lib/card-payments")
+    const fin = await finalizePendingCharge(String(pi.metadata.pending_charge_id), {
+      paymentIntentId: pi.id,
+      amountCents: pi.amount_received || pi.amount,
+    })
+    console.log(`[stripe/webhook] counter card payment (intent): pending=${pi.metadata.pending_charge_id} finalize=${fin.status} sale=${fin.saleId || ""} payment=${fin.paymentId || ""}`)
+    if (fin.status !== "skipped") {
+      try {
+        await supabase.from("payment_transactions").upsert({
+          provider: "stripe",
+          provider_transaction_id: pi?.id,
+          transaction_type: "payment",
+          status: "completed",
+          amount,
+          currency: (pi?.currency || "usd").toUpperCase(),
+          metadata: {
+            payment_intent_id: pi?.id,
+            customer_email: customerEmail,
+            metadata: pi?.metadata,
+          },
+          processed_at: new Date().toISOString(),
+          tenant_id: TENANT_ID(),
+        }, { onConflict: "provider_transaction_id" })
+      } catch (e: any) {
+        console.error("[stripe/webhook] ledger write failed:", e?.message)
+      }
+      return
+    }
+  }
 
   // ---- EXPRESS CHECKOUT (PDP wallet buttons) ----
   // Express checkout creates a PaymentIntent (not a Checkout Session) with
