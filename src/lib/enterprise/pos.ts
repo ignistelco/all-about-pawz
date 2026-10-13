@@ -3,6 +3,11 @@ import pg from "pg"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions"
 import { verifyStaffPin } from "@/lib/enterprise/register-pin"
+import {
+  loadPromotionTargets,
+  resolveEligibleLines,
+  computePromotionDiscount,
+} from "@/lib/enterprise/promotions"
 
 // ============================================================================
 // enterprise/pos.ts — the Cloud POS data layer (enterprise-grade).
@@ -526,22 +531,33 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         if (c.start_at && new Date(c.start_at).getTime() > now) fail("promotion has not started yet")
         if (c.end_at && new Date(c.end_at).getTime() < now) fail("promotion has ended")
         if (c.p_usage_limit != null && Number(c.p_usage_count || 0) >= Number(c.p_usage_limit)) fail("promotion usage limit reached")
-        if (c.minimum_subtotal != null && Number(c.minimum_subtotal) > 0 && subtotal < Number(c.minimum_subtotal)) {
+        // Scope (Sunny 2026-10-13): when the promotion carries targets,
+        // the discount basis is the ELIGIBLE lines only (products named
+        // directly + products under targeted taxonomy nodes) and the
+        // minimum is checked against that basis. Cart-wide promotions
+        // (no targets) keep the whole-subtotal basis. Math is the shared
+        // computePromotionDiscount — the same function the SA-83
+        // pre-check runs, so the quoted and charged discounts agree.
+        const promoTargets = await loadPromotionTargets(client, tenant, c.promotion_id)
+        const cartLines = input.lines.map((l) => ({ catalogItemId: l.catalogItemId ?? null, quantity: l.quantity, unitPrice: l.unitPrice }))
+        const eligibleLines = await resolveEligibleLines(client, tenant, promoTargets, cartLines)
+        const eligibleSubtotal = eligibleLines.reduce((s, l) => s + l.unitPrice * l.quantity, 0)
+        if (c.minimum_subtotal != null && Number(c.minimum_subtotal) > 0 && eligibleSubtotal < Number(c.minimum_subtotal)) {
           fail(`requires a $${Number(c.minimum_subtotal).toFixed(2)} minimum subtotal`)
         }
-        const value = Number(c.value || 0)
         const ptype = String(c.promotion_type || "").toLowerCase()
-        if (ptype === "percent_off" || ptype === "percentage") {
-          couponDiscount = (subtotal * value) / 100
-        } else if (ptype === "amount_off" || ptype === "fixed" || ptype === "fixed_amount") {
-          couponDiscount = Math.min(value, subtotal)
-        } else if (ptype === "bogo") {
+        if (ptype === "bogo") {
           fail("buy-one-get-one coupons are not redeemable at the register")
         }
-        if (c.maximum_discount != null && couponDiscount > 0 && couponDiscount > Number(c.maximum_discount)) {
-          couponDiscount = Number(c.maximum_discount)
-        }
-        couponDiscount = Math.round(Math.max(0, couponDiscount) * 100) / 100
+        couponDiscount = computePromotionDiscount(
+          {
+            promotionType: String(c.promotion_type || ""),
+            value: c.value != null ? Number(c.value) : null,
+            maximumDiscount: c.maximum_discount != null ? Number(c.maximum_discount) : null,
+          },
+          eligibleSubtotal,
+          eligibleLines,
+        )
         if (!(couponDiscount > 0)) fail("no discount could be computed for this coupon")
         couponId = c.id
         couponPromotionId = c.promotion_id
@@ -549,6 +565,54 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         await client.query(`UPDATE public.commerce_coupons SET usage_count = usage_count + 1 WHERE id = $1`, [couponId])
         if (couponPromotionId) {
           await client.query(`UPDATE public.commerce_promotions SET usage_count = usage_count + 1 WHERE id = $1`, [couponPromotionId])
+        }
+      }
+
+      // ---- 2c. AUTOMATIC PROMOTIONS ----
+      // No code claimed: the single best active automatic promotion
+      // applies on its own — same scope resolution, minimum, and cap
+      // rules as a coded redemption. Usage is counted on the promotion
+      // and the ledger row lands in commerce_sale_discounts below.
+      let autoPromotionId: string | null = null
+      let autoPromotionName: string | null = null
+      if (!couponId) {
+        const { rows: autoRows } = await client.query(`
+          SELECT id, name, promotion_type, value, maximum_discount, minimum_subtotal
+            FROM public.commerce_promotions
+           WHERE tenant_id = $1 AND active = true AND is_automatic = true
+             AND (start_at IS NULL OR start_at <= now())
+             AND (end_at IS NULL OR end_at >= now())
+             AND (usage_limit IS NULL OR usage_count < usage_limit)
+           ORDER BY created_at ASC
+        `, [tenant])
+        if (autoRows.length > 0) {
+          const cartLines = input.lines.map((l) => ({ catalogItemId: l.catalogItemId ?? null, quantity: l.quantity, unitPrice: l.unitPrice }))
+          let best = 0
+          for (const ar of autoRows) {
+            const targets = await loadPromotionTargets(client, tenant, ar.id)
+            const eligible = await resolveEligibleLines(client, tenant, targets, cartLines)
+            const basis = eligible.reduce((s, l) => s + l.unitPrice * l.quantity, 0)
+            if (ar.minimum_subtotal != null && Number(ar.minimum_subtotal) > 0 && basis < Number(ar.minimum_subtotal)) continue
+            const d = computePromotionDiscount(
+              {
+                promotionType: String(ar.promotion_type || ""),
+                value: ar.value != null ? Number(ar.value) : null,
+                maximumDiscount: ar.maximum_discount != null ? Number(ar.maximum_discount) : null,
+              },
+              basis,
+              eligible,
+            )
+            if (d > best) {
+              best = d
+              autoPromotionId = String(ar.id)
+              autoPromotionName = ar.name ? String(ar.name) : null
+            }
+          }
+          if (autoPromotionId && best > 0) {
+            couponDiscount = best
+            discountTotal += couponDiscount
+            await client.query(`UPDATE public.commerce_promotions SET usage_count = usage_count + 1 WHERE id = $1`, [autoPromotionId])
+          }
         }
       }
 
@@ -687,6 +751,12 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
         await client.query(
           `INSERT INTO public.commerce_sale_discounts (sale_id, promotion_id, coupon_id, description, amount) VALUES ($1, $2, $3, $4, $5)`,
           [saleId, couponPromotionId, couponId, `Coupon ${String(input.couponCode).trim().toUpperCase()}`, couponDiscount],
+        )
+      }
+      if (couponDiscount > 0 && !couponId && autoPromotionId) {
+        await client.query(
+          `INSERT INTO public.commerce_sale_discounts (sale_id, promotion_id, description, amount) VALUES ($1, $2, $3, $4)`,
+          [saleId, autoPromotionId, `Automatic promotion ${autoPromotionName || ""}`.trim(), couponDiscount],
         )
       }
 

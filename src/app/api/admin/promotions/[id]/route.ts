@@ -17,7 +17,23 @@ import {
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-const VALID_TYPES: PromotionType[] = ["percent_off", "amount_off", "bogo"]
+const VALID_TYPES: PromotionType[] = ["percent_off", "amount_off", "bogo", "set_price"]
+
+function toTargets(v: any): Array<{ kind: "product" | "taxonomy"; id: string; label: string | null }> | undefined {
+  if (!Array.isArray(v)) return undefined
+  const out: Array<{ kind: "product" | "taxonomy"; id: string; label: string | null }> = []
+  for (const t of v) {
+    if (!t || typeof t !== "object") continue
+    const id = String((t as any).id || "").trim()
+    if (!id) continue
+    out.push({
+      kind: (t as any).kind === "taxonomy" ? "taxonomy" : "product",
+      id,
+      label: (t as any).label ? String((t as any).label) : null,
+    })
+  }
+  return out
+}
 
 function toNumber(v: any): number | null {
   if (v == null || v === "") return null
@@ -79,6 +95,13 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     patch.usageLimit = v == null || v === "" ? null : Number(v)
   }
   if (body.active !== undefined) patch.active = body.active === true
+  if (body.is_automatic !== undefined || body.isAutomatic !== undefined) {
+    patch.isAutomatic = (body.is_automatic ?? body.isAutomatic) === true
+  }
+  if (body.targets !== undefined) {
+    const t = toTargets(body.targets)
+    if (t) patch.targets = t
+  }
   if (body.rules !== undefined && typeof body.rules === "object") patch.rules = body.rules
   if (body.actions !== undefined && typeof body.actions === "object") patch.actions = body.actions
 

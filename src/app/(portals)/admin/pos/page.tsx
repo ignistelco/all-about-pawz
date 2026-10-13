@@ -423,7 +423,12 @@ export default function PosPage() {
     try {
       const res = await fetch('/api/admin/pos', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'validate_coupon', code, subtotal }),
+        body: JSON.stringify({
+          action: 'validate_coupon', code, subtotal,
+          // Lines make the pre-check scope-aware (targeted promotions
+          // price only eligible lines — same math the sale will charge).
+          lines: cart.map((l) => ({ catalogItemId: l.catalogItemId ?? null, quantity: l.quantity, unitPrice: l.unitPrice })),
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.valid) {

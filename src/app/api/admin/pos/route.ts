@@ -185,7 +185,17 @@ export async function POST(req: NextRequest) {
       // transaction — this call only prices the discount for display.
       const { code, subtotal } = body
       if (!code) return NextResponse.json({ error: "code required" }, { status: 400 })
-      const v = await validateCoupon(String(code).trim(), Number(subtotal) || 0)
+      // Cart lines (when the register sends them) make the pre-check
+      // scope-aware: targeted promotions price only their eligible lines,
+      // exactly as the sale transaction will charge.
+      const lines = Array.isArray(body.lines)
+        ? body.lines.map((l: any) => ({
+            catalogItemId: l?.catalogItemId ?? null,
+            quantity: Number(l?.quantity) || 0,
+            unitPrice: Number(l?.unitPrice) || 0,
+          }))
+        : undefined
+      const v = await validateCoupon(String(code).trim(), Number(subtotal) || 0, lines)
       if (!v.valid) return NextResponse.json({ ok: false, valid: false, message: v.message || "Coupon is not valid" }, { status: 422 })
       return NextResponse.json({ ok: true, valid: true, discount: v.discount, message: v.message || "Coupon applied" })
     }
