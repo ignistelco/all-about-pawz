@@ -53,18 +53,32 @@ import {
 } from "./email/templates/internal"
 import { getTemplateDef } from "./email/templates"
 import { isCustomerFacingTemplate, recordCustomerNotification } from "./customer-notifications"
+import { getEmailProviderSettings } from "./email/provider-settings"
 
 // ---------------------------------------------------------------------------
 // Email via Resend npm package, called from Next.js server routes.
-// RESEND_API_KEY is in the server environment. No Edge Function. No secrets panel.
+// Sender resolution: getEmailProviderSettings() reads the per-tenant
+// franchise_email_settings row (a franchisee's own Resend key + from address),
+// falling back to RESEND_API_KEY in the server environment for the master
+// tenant. No Edge Function. No secrets panel.
 //
 // Every template renders through src/lib/email/design.ts — the All About Pawz
 // branded frame — so nothing plain-text or "single box" ever leaves the salon.
 // ---------------------------------------------------------------------------
 
-const apiKey = process.env.RESEND_API_KEY || ""
-const resend = apiKey ? new Resend(apiKey) : null
-const FROM = "All About Pawz <notifications@confirmation.aapawz.com>"
+// Per-key Resend client cache: one client per configured Resend key, so the
+// master env key and each franchise key each reuse their own instance.
+const resendClients = new Map<string, Resend>()
+function resendForKey(apiKey: string): Resend {
+  let c = resendClients.get(apiKey)
+  if (!c) {
+    c = new Resend(apiKey)
+    resendClients.set(apiKey, c)
+  }
+  return c
+}
+
+const DEFAULT_FROM = "All About Pawz <notifications@confirmation.aapawz.com>"
 
 // Where every salon alert lands (booking requests with the exact services,
 // subscription events, shop orders — the owner's inbox ruling). The
@@ -127,12 +141,17 @@ export async function sendEmail(opts: {
   relatedBookingId?: string
   relatedInvoiceId?: string
   relatedOrderId?: string
+  /** Tenant whose Resend key + from address should send this. Defaults to the
+   *  master tenant (env key). Franchise sends pass the franchise tenant_id. */
+  tenantId?: string
   /** Attachments (Resend: base64 content). The booking-confirmed email
    *  carries the .ics so Google/Apple/Outlook recognize the appointment
    *  as a calendar event. */
   attachments?: { filename: string; content: string }[]
 }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
   if (!opts.to) return { ok: false, error: "No recipient" }
+
+  const tid = opts.tenantId || TENANT_ID
 
   // 1. Audit trail
   let emailRecord: any = null
@@ -147,7 +166,7 @@ export async function sendEmail(opts: {
       relatedBookingId: opts.relatedBookingId || null,
       relatedInvoiceId: opts.relatedInvoiceId || null,
       relatedOrderId: opts.relatedOrderId || null,
-      tenant_id: TENANT_ID,
+      tenant_id: tid,
     })
   } catch (e: any) {
     console.error("[email] outbox failed:", e.message)
@@ -169,23 +188,28 @@ export async function sendEmail(opts: {
     }).catch(() => {})
   }
 
-  // 2. Check if Resend is configured
-  if (!resend) {
-    const errMsg = "RESEND_API_KEY not set in environment"
+  // 2. Resolve the tenant's email provider — franchise key (their domain)
+  // or the master env key. Templates are shared/brand-controlled either way.
+  const provider = await getEmailProviderSettings(tid)
+  if (!provider.resendApiKey) {
+    const errMsg = provider.tableExists
+      ? "No Resend API key configured for this tenant — set one at Admin → Settings → Email"
+      : "RESEND_API_KEY not set in environment"
     if (emailRecord?.id) {
       await repo.update("email_messages", emailRecord.id, { status: "FAILED", errorMessage: errMsg })
     }
     return { ok: false, error: errMsg }
   }
 
-  // 3. Send via Resend SDK
+  // 3. Send via this tenant's Resend client
+  const resend = resendForKey(provider.resendApiKey)
   try {
     if (emailRecord?.id) {
       await repo.update("email_messages", emailRecord.id, { status: "SENDING" })
     }
 
     const { data, error } = await resend.emails.send({
-      from: FROM,
+      from: provider.from,
       to: opts.to,
       subject: opts.subject,
       html: opts.html,
@@ -222,7 +246,7 @@ export async function sendEmail(opts: {
           status: "SENT",
           relatedBookingId: opts.relatedBookingId || null,
           sentAt: new Date().toISOString(),
-          tenant_id: TENANT_ID,
+          tenant_id: tid,
         })
       } catch { /* ignore */ }
     }
