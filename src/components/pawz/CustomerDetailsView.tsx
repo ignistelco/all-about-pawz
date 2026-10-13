@@ -189,8 +189,25 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [checkoutAmount, setCheckoutAmount] = useState('');
   const [checkoutMethod, setCheckoutMethod] = useState('cash');
+  const [checkoutApptId, setCheckoutApptId] = useState('');
+  const [checkoutAppts, setCheckoutAppts] = useState<Array<{id: string; date: string; service: string; pet: string; status: string}>>([]);
   const checkout = useCheckout();
   const { bookNextVisit } = useBookNextVisit();
+
+  // Load the customer's open appointments when the checkout modal opens
+  const openCheckout = async () => {
+    setIsCheckoutOpen(true);
+    setCheckoutApptId('');
+    try {
+      const res = await fetch(`/api/admin/crm/appointments?customer_id=${profile.id}`, { cache: 'no-store' });
+      const j = await res.json().catch(() => ({}));
+      const list = Array.isArray(j.appointments) ? j.appointments : Array.isArray(j.data) ? j.data : [];
+      setCheckoutAppts(list.filter((a: any) => ['scheduled', 'confirmed', 'in_service', 'checked_in'].includes(String(a.status || '').toLowerCase())).map((a: any) => ({
+        id: String(a.id), date: String(a.date || a.starts_at || ''), service: String(a.service || a.service_name || 'Service'),
+        pet: String(a.pet || a.pet_name || ''), status: String(a.status || ''),
+      })));
+    } catch { setCheckoutAppts([]); }
+  };
 
   // Appointment Modals & Data State
   const [appointmentsList, setAppointmentsList] = useState([
@@ -1717,7 +1734,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </button>
 
                 <button
-                  onClick={() => setIsCheckoutOpen(true)}
+                  onClick={() => openCheckout()}
                   className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
                 >
                   <DollarSign className="w-4 h-4 text-primary" />
@@ -3474,6 +3491,21 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             </div>
             <div className="p-6 space-y-4 text-[13px]">
               <div>
+                <label className="block text-foreground font-semibold mb-1">Appointment (optional)</label>
+                <select
+                  value={checkoutApptId}
+                  onChange={(e) => setCheckoutApptId(e.target.value)}
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                >
+                  <option value="">No appointment — walk-in / manual charge</option>
+                  {checkoutAppts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.date} — {a.service}{a.pet ? ` (${a.pet})` : ''} [{a.status}]
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
                 <label className="block text-foreground font-semibold mb-1">Amount ($)</label>
                 <input
                   type="number"
@@ -3515,7 +3547,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                       return;
                     }
                     checkout.mutate(
-                      { customer_id: profile.id, payment_method: checkoutMethod, amount },
+                      { customer_id: profile.id, payment_method: checkoutMethod, amount, appointment_id: checkoutApptId || undefined },
                       {
                         onSuccess: (data) => {
                           setIsCheckoutOpen(false);
@@ -3550,6 +3582,21 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             </div>
             <div className="p-6 space-y-4 text-[13px]">
               <div>
+                <label className="block text-foreground font-semibold mb-1">Appointment (optional)</label>
+                <select
+                  value={checkoutApptId}
+                  onChange={(e) => setCheckoutApptId(e.target.value)}
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                >
+                  <option value="">No appointment — walk-in / manual charge</option>
+                  {checkoutAppts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.date} — {a.service}{a.pet ? ` (${a.pet})` : ''} [{a.status}]
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
                 <label className="block text-foreground font-semibold mb-1">Amount ($)</label>
                 <input
                   type="number"
@@ -3591,7 +3638,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                       return;
                     }
                     checkout.mutate(
-                      { customer_id: profile.id, payment_method: checkoutMethod, amount },
+                      { customer_id: profile.id, payment_method: checkoutMethod, amount, appointment_id: checkoutApptId || undefined },
                       {
                         onSuccess: (data) => {
                           setIsCheckoutOpen(false);
