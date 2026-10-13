@@ -23,6 +23,30 @@ const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 export const ADMIN_TENANT_ID = () =>
   process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd";
 
+/** Cookie set by the tenant switcher (POST /api/admin/tenants/active). */
+export const ACTIVE_TENANT_COOKIE = "pawz_active_tenant";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Resolve the tenant for an admin API request.
+ * The tenant switcher stores the admin's chosen tenant in a cookie;
+ * fall back to the env master tenant when unset. Authorization of the
+ * chosen tenant happens at set-time (POST /api/admin/tenants/active
+ * validates against the caller's switchable set).
+ */
+export function resolveTenantId(req?: Request): string {
+  try {
+    const cookie = req?.headers.get("cookie") || "";
+    const m = cookie.match(new RegExp(`${ACTIVE_TENANT_COOKIE}=([^;]+)`));
+    const v = m ? decodeURIComponent(m[1]).trim() : "";
+    if (v && UUID_RE.test(v)) return v;
+  } catch {
+    /* fall through */
+  }
+  return ADMIN_TENANT_ID();
+}
+
 export interface AdminListOpts {
   schema?: string;
   search?: string;

@@ -37,6 +37,42 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     deleteLocation,
   } = useAppStore();
 
+  // Tenant switcher — real tenants from the API, replacing the mock
+  // zustand locations (INITIAL_LOCATIONS, Frisco TX) in the header dropdown.
+  const [switchableTenants, setSwitchableTenants] = useState<{ id: string; name: string; tenant_type: string; is_master: boolean }[]>([]);
+  const [activeTenantId, setActiveTenantId] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/admin/tenants/switchable', { cache: 'no-store' });
+        const json = await res.json().catch(() => ({}));
+        if (cancelled || !res.ok) return;
+        setSwitchableTenants(json.data || []);
+        setActiveTenantId(json.current_tenant_id || null);
+      } catch { /* header degrades to no switcher */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const switchTenant = async (name: string) => {
+    const t = switchableTenants.find((x) => x.name === name);
+    if (!t) return;
+    try {
+      const res = await fetch('/api/admin/tenants/active', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tenant_id: t.id }),
+      });
+      if (!res.ok) return;
+      window.location.reload();
+    } catch { /* ignore */ }
+  };
+
+  const activeTenantName =
+    switchableTenants.find((t) => t.id === activeTenantId)?.name ||
+    (switchableTenants.length === 1 ? switchableTenants[0].name : selectedLocation);
+
   // Navigate to a section — updates state AND routes to the URL
   const navigate = (section: DawgNavSection) => {
     setActiveSection(section);
@@ -207,9 +243,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             router.replace('/admin-login');
           }}
           currentUser={currentUser}
-          selectedLocation={selectedLocation}
-          onSelectLocation={setSelectedLocation}
-          locationsList={locations.map((l) => l.name)}
+          selectedLocation={activeTenantName}
+          onSelectLocation={switchTenant}
+          locationsList={switchableTenants.length > 0 ? switchableTenants.map((t) => t.name) : locations.map((l) => l.name)}
         />
 
         <div className="flex-1 overflow-y-auto custom-scrollbar bg-background">
