@@ -9,6 +9,7 @@ import { QuickActionTakePaymentView, QuickActionNewAppointmentView, QuickActionA
 import { Users, Search, Plus, Phone, Mail, MapPin, Dog, Calendar, DollarSign, ChevronDown, X, CreditCard, MessageSquare, FileText, FileCheck, CalendarPlus, Scissors, ArrowRight, Filter, Check, MoreHorizontal, Pencil, AlertTriangle, Clock, PawPrint, ChevronRight, SlidersHorizontal, Bookmark, Zap, CheckCircle2, ShieldCheck, Activity, AlertCircle, RotateCw, User, MoreVertical } from 'lucide-react';
 import { PageHeader, PageTabs, PageToolbar, FilterSelect } from './_shared/PageHeader';
 import { cn } from '@/lib/utils';
+import { useAppStore } from '@/lib/store';
 
 interface CustomersViewProps {
   customers: Customer[];
@@ -628,13 +629,87 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     setViewMode('detail');
   };
 
+  const setActiveModal = useAppStore((s) => s.setActiveModal);
+
+  // Deep link from appointment surfaces: /admin/customers?customer_id=<crm id>
+  // opens that customer's full profile once the directory has loaded.
+  const deepLinkHandledRef = React.useRef(false);
+  React.useEffect(() => {
+    if (deepLinkHandledRef.current || typeof window === 'undefined') return;
+    const param = new URLSearchParams(window.location.search).get('customer_id');
+    if (!param || liveDbCustomers.length === 0) return;
+    const rec = liveDbCustomers.find((c) => c.crmCustomerId === param || c.id === param);
+    if (rec) {
+      deepLinkHandledRef.current = true;
+      handleOpenFullProfile(rec);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveDbCustomers]);
+
   // Click on row selects the customer into the Quick View Rail
   const handleRowClick = (cust: ExtendedCustomerRecord) => {
     setSelectedCustomerForRail(cust);
     setIsRailOpen(true);
   };
 
-  // Handler for actions from the Unified Quick Actions Modal
+  // Run an appointment-scoped action against the customer's NEXT upcoming
+  // appointment (real POST to the appointments actions route). Appointment
+  // verbs need an appointment — when the customer has none upcoming, the
+  // toast says exactly that instead of pretending something happened.
+  const runNextAppointmentAction = async (verb: string, successMsg: (name: string) => string) => {
+    const cust = selectedCustomerForRail;
+    const crmId = cust?.crmCustomerId || cust?.id;
+    if (!cust || !crmId) {
+      showToast('Select a customer first.');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/admin/crm/appointments?customer_id=${crmId}&limit=50`);
+      const data = await res.json().catch(() => ({}));
+      const rows: any[] = data?.data || data?.appointments || [];
+      const upcoming = rows
+        .filter((a) => !['completed', 'cancelled', 'no_show'].includes(String(a.status)))
+        .sort((x, y) => String(x.starts_at || '').localeCompare(String(y.starts_at || '')))[0];
+      if (!upcoming) {
+        showToast(`No upcoming appointment for ${cust.name} — book one first.`);
+        return;
+      }
+      if (verb === 'add_to_waitlist') {
+        const wRes = await fetch('/api/admin/crm/appointments/actions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'add_to_waitlist', payload: { customer_id: crmId, notes: 'Waitlist from customer quick actions' } }),
+        });
+        const wData = await wRes.json().catch(() => ({}));
+        if (!wRes.ok || !wData?.ok) {
+          showToast(wData?.error || 'Waitlist add failed — nothing was queued.');
+          return;
+        }
+        showToast(`${cust.name} added to the waitlist.`);
+        return;
+      }
+      const aRes = await fetch('/api/admin/crm/appointments/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: verb, payload: { appointment_id: upcoming.id } }),
+      });
+      const aData = await aRes.json().catch(() => ({}));
+      if (!aRes.ok || !aData?.ok) {
+        showToast(aData?.error || 'That action could not be saved — nothing changed.');
+        return;
+      }
+      if (verb === 'send_reminder') {
+        showToast(aData?.reminderSent ? `Reminder email sent to ${cust.name}.` : `Reminder logged — no email on file for ${cust.name}.`);
+        return;
+      }
+      showToast(successMsg(cust.name));
+    } catch (e: any) {
+      showToast(e?.message || 'That action could not be completed.');
+    }
+  };
+
+  // Handler for actions from the Unified Quick Actions Modal — every
+  // branch does something real or says honestly why it can't.
   const handleUnifiedQuickAction = (action: UnifiedQuickActionType) => {
     setIsQuickActionsModalOpen(false);
     if (action === 'new-appointment') {
@@ -649,33 +724,47 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
       setActiveQuickActionSubView('add-note');
     } else if (action === 'update-documents') {
       setActiveQuickActionSubView('update-documents');
-    } else if (action === 'view-customer') {
+    } else if (action === 'view-customer' || action === 'payment-history') {
       if (selectedCustomerForRail) {
         handleOpenFullProfile(selectedCustomerForRail);
       } else {
         showToast('Select a customer first.');
       }
     } else if (action === 'call-customer') {
-      const targetPhone = selectedCustomerForRail?.phone || '';
-      showToast(`Initiating direct call to ${targetPhone}...`);
+      const targetPhone = selectedCustomerForRail?.phone;
+      if (targetPhone && targetPhone !== '—') {
+        window.location.href = `tel:${targetPhone}`;
+      } else {
+        showToast('No phone number on file for this customer.');
+      }
     } else if (action === 'create-invoice') {
-      showToast('Billing invoice drafted and ready for review.');
+      setActiveModal('invoice');
     } else if (action === 'issue-refund') {
-      showToast('Opening refund & chargeback portal...');
-    } else if (action === 'payment-history') {
-      showToast('Loading full ledger and receipts history...');
+      showToast('Refunds are issued from the payment record — open Payments and pick the payment to refund.');
     } else if (action === 'add-custom-action') {
-      showToast('Custom quick action wizard opened.');
+      showToast('Custom quick actions aren\'t configurable yet.');
     } else if (action === 'waitlist') {
-      showToast('Customer queued on opening waitlist.');
+      runNextAppointmentAction('add_to_waitlist', () => '');
     } else if (action === 'confirm-appointment') {
-      showToast('Appointment confirmation sent to customer.');
+      runNextAppointmentAction('confirm', (n) => `Next appointment confirmed for ${n}.`);
     } else if (action === 'send-reminder') {
-      showToast('SMS & email reminders dispatched.');
+      runNextAppointmentAction('send_reminder', () => '');
     } else if (action === 'follow-up') {
-      showToast('Post-groom follow up logged.');
+      runNextAppointmentAction('follow_up', (n) => `Follow-up note recorded for ${n}.`);
+    } else if (action === 'status-check-in') {
+      runNextAppointmentAction('check_in', (n) => `${n}'s next appointment checked in.`);
+    } else if (action === 'status-in-service') {
+      runNextAppointmentAction('in_service', (n) => `${n}'s next appointment is in service.`);
+    } else if (action === 'status-complete') {
+      runNextAppointmentAction('complete', (n) => `${n}'s next appointment completed.`);
+    } else if (action === 'status-hold') {
+      runNextAppointmentAction('hold', (n) => `${n}'s next appointment placed on hold.`);
+    } else if (action === 'status-no-show') {
+      runNextAppointmentAction('no_show', (n) => `${n}'s next appointment marked no-show.`);
+    } else if (action === 'reschedule' || action === 'duplicate' || action === 'cancel') {
+      showToast('Open the appointment from the Appointments page to reschedule, duplicate, or cancel it.');
     } else {
-      showToast(`Action "${action}" processed successfully.`);
+      showToast(`"${action}" isn't wired yet.`);
     }
   };
 

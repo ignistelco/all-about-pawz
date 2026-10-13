@@ -15,6 +15,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminGet, adminCreate, adminUpdate, adminList, resolveTenantId} from "@/lib/admin-api";
+import { pgExec, pgQuery } from "@/lib/pg";
+import { sendEmail } from "@/lib/email";
+import { esc } from "@/lib/email/design";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,27 +78,97 @@ export async function POST(req: NextRequest) {
       }
       case "send_magic_link":
       case "send_rebooking_link": {
+        // REAL delivery (was fiction: a base64 "token" pointing at a
+        // /auth/magic route that does not exist, queued into crm_messages
+        // that nothing drains). Now: magic link = hashed token row in
+        // portal_magic_links + a real Resend email (same flow as
+        // /api/admin/system/actions send_magic_link); rebooking = a real
+        // Resend email with the booking link. crm_messages records the
+        // honest outcome.
         const customerId = String(p.customer_id || "");
         if (!customerId) return NextResponse.json({ error: "customer_id required" }, { status: 400 });
-        const c = await adminGet(T.customers, customerId, { tenantId: resolveTenantId(req) });
+        const tenantId = resolveTenantId(req);
+        const c = await adminGet(T.customers, customerId, { tenantId });
         const cj = await c.json().catch(() => null);
         if (!cj?.data) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
-        const token = Buffer.from(`${customerId}:${Date.now()}`).toString("base64url");
-        const kind = action === "send_magic_link" ? "magic_login" : "rebooking";
+        const email = String(cj.data.email || "").trim();
+        if (!email || !email.includes("@")) {
+          return NextResponse.json({ error: "Customer has no email on file — nothing was sent" }, { status: 400 });
+        }
+        const firstName = String(cj.data.first_name || "there");
+        const isMagic = action === "send_magic_link";
+        let subject: string;
+        let body: string;
+        let html: string;
+        if (isMagic) {
+          const crypto = await import("crypto");
+          const rawToken = crypto.randomBytes(32).toString("hex");
+          const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+          const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+          // portal_magic_links_open_idx allows only ONE unused link per
+          // (customer, purpose) — supersede any prior unused link first,
+          // or every repeat send dies on the unique index (23505).
+          await pgExec(
+            `UPDATE public.portal_magic_links
+                SET used_at = now()
+              WHERE tenant_id = $1 AND customer_id = $2::uuid
+                AND purpose = 'magic_link' AND used_at IS NULL`,
+            [tenantId, customerId],
+          );
+          const linkRows = await pgQuery<{ id: string }>(
+            `INSERT INTO public.portal_magic_links
+               (id, tenant_id, customer_id, purpose, token_hash, expires_at, requested_by, created_at)
+             VALUES (gen_random_uuid(), $1, $2::uuid, 'magic_link', $3, $4, NULL, now())
+             RETURNING id`,
+            [tenantId, customerId, tokenHash, expiresAt],
+          );
+          if (!linkRows[0]?.id) {
+            return NextResponse.json({ error: "Magic link could not be created — no email was sent" }, { status: 500 });
+          }
+          const linkUrl = `https://www.aapawz.com/magic?token=${rawToken}`;
+          subject = "Your sign-in link for All About Pawz";
+          body = `Sign-in link sent by email (expires ${expiresAt}).`;
+          html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#1a1a1a">` +
+            `<p>Hi ${esc(firstName)}, here's your one-time sign-in link for All About Pawz. It expires in 24 hours.</p>` +
+            `<p><a href="${linkUrl}" style="display:inline-block;background:#ea580c;color:#ffffff;padding:10px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Sign in to All About Pawz</a></p>` +
+            `<p style="color:#666;font-size:12px">If you didn't request this link, you can ignore this email.<br>All About Pawz · 699 Waring Rd, Memphis, TN 38122 · 901-722-1114</p></div>`;
+        } else {
+          subject = "Book your next visit to All About Pawz";
+          body = `Hi ${firstName}, we'd love to see you and your pet again soon. You can book your next visit online any time: https://aapawz.com/book`;
+          html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#1a1a1a">` +
+            `<p>Hi ${esc(firstName)}, we'd love to see you and your pet again soon. You can book your next visit online any time:</p>` +
+            `<p><a href="https://aapawz.com/book" style="display:inline-block;background:#ea580c;color:#ffffff;padding:10px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Book your next visit</a></p>` +
+            `<p style="color:#666;font-size:12px">All About Pawz · 699 Waring Rd, Memphis, TN 38122 · 901-722-1114</p></div>`;
+        }
         const msgRes = await adminCreate(T.messages, {
           customer_id: customerId,
           channel: "email",
           direction: "outbound",
-          subject: kind === "magic_login" ? "Your login link" : "Book your next visit",
-          body: `Link: /auth/magic?token=${token}`,
+          to_address: email,
+          subject,
+          body,
           status: "queued",
-          metadata: { kind, token },
-        }, { tenantId: resolveTenantId(req) }).catch(() => null);
+          provider: "resend",
+          metadata: { kind: isMagic ? "magic_login" : "rebooking", source: "customers_actions" },
+        }, { tenantId }).catch(() => null);
         const msgJ = msgRes ? await msgRes.clone().json().catch(() => null) : null;
-        if (!msgRes || !msgRes.ok || msgJ?.error || msgJ?._empty || !msgJ?.data) {
-          return NextResponse.json({ error: "The message could not be queued — the link was not sent" }, { status: 502 });
+        const msgId = Array.isArray(msgJ?.data) ? msgJ.data[0]?.id : msgJ?.data?.id;
+        if (!msgRes || !msgRes.ok || msgJ?.error || !msgId) {
+          return NextResponse.json({ error: "The message record could not be saved — the email was not sent" }, { status: 502 });
         }
-        return NextResponse.json({ ok: true, customer_id: customerId, kind, token });
+        const sent = await sendEmail({
+          customerId: cj.data.source_customer_id || undefined,
+          to: email,
+          template: isMagic ? "magic_link" : "crm_rebooking_link",
+          subject,
+          html,
+          tenantId,
+        });
+        await adminUpdate(T.messages, msgId, { status: sent.ok ? "sent" : "failed" }, { tenantId }).catch(() => null);
+        if (!sent.ok) {
+          return NextResponse.json({ ok: false, error: `Message recorded but the email could not be sent: ${sent.error || "unknown error"}`, customer_id: customerId, emailed: false }, { status: 502 });
+        }
+        return NextResponse.json({ ok: true, customer_id: customerId, kind: isMagic ? "magic_login" : "rebooking", emailed: true, status: "sent" });
       }
       case "add_to_campaign": {
         const customerId = String(p.customer_id || "");
@@ -112,7 +185,10 @@ export async function POST(req: NextRequest) {
         if (!customerId) return NextResponse.json({ error: "customer_id required" }, { status: 400 });
         return adminCreate(T.appointments, {
           customer_id: customerId,
-          pet_id: p.pet_id || null,
+          // NOTE: crm_appointments has NO pet_id column (pets live in the
+          // crm_appointment_pets join table) — sending pet_id made
+          // PostgREST reject the insert. Pet attachment happens through
+          // POST /api/admin/crm/appointments (E1 join-row create).
           starts_at: p.starts_at || null,
           status: "precheck",
           source_channel: "admin_rebook",

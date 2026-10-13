@@ -7,6 +7,7 @@ import {
   useTakeAppointmentPayment,
   useCancelAppointment,
   useMarkNoShow,
+  useRescheduleAppointment,
 } from '@/hooks/admin/useActions';
 
 export type AppointmentActionType = 
@@ -81,20 +82,24 @@ export const AppointmentTaskModals: React.FC<AppointmentTaskModalsProps> = ({
         )}
 
         {actionType === 'edit' && (
-          <EditAppointmentModalContent 
-            appointment={appointment} 
+          <EditAppointmentModalContent
+            appointment={appointment}
             onClose={onClose}
             onUpdate={onUpdateAppointment}
             onShowToast={onShowToast}
+            groomerList={groomerList}
+            onAssignGroomer={onAssignGroomer}
           />
         )}
 
         {actionType === 'reschedule' && (
-          <RescheduleModalContent 
-            appointment={appointment} 
+          <RescheduleModalContent
+            appointment={appointment}
             onClose={onClose}
             onUpdate={onUpdateAppointment}
             onShowToast={onShowToast}
+            groomerList={groomerList}
+            onAssignGroomer={onAssignGroomer}
           />
         )}
 
@@ -190,12 +195,32 @@ const ViewDetailsModalContent: React.FC<{
 }> = ({ appointment, onClose, onUpdate, onShowToast }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'notes' | 'history'>('overview');
 
-  const handleQuickStatusChange = (newStatus: AppointmentStatus) => {
-    onUpdate({
-      ...appointment,
-      status: newStatus,
-    });
-    onShowToast(`Status updated to "${newStatus}" for ${appointment.petName}`);
+  // Quick status buttons hit the REAL appointments actions route (status
+  // history + timestamps server-side). Local state changes only after the
+  // server confirms — a failed write says so instead of faking success.
+  const handleQuickStatusChange = async (newStatus: AppointmentStatus) => {
+    const verb: Record<string, string> = {
+      'Checked In': 'check_in',
+      'In Progress': 'in_service',
+      'Completed': 'complete',
+    }[newStatus];
+    if (!verb) return;
+    try {
+      const res = await fetch('/api/admin/crm/appointments/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: `apt_${verb}`, payload: { appointment_id: appointment.id } }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        onShowToast(data?.error || `Status change to "${newStatus}" could not be saved — nothing changed.`);
+        return;
+      }
+      onUpdate({ ...appointment, status: newStatus });
+      onShowToast(`Status updated to "${newStatus}" for ${appointment.petName}`);
+    } catch (e: any) {
+      onShowToast(e?.message || `Status change to "${newStatus}" could not be saved — nothing changed.`);
+    }
   };
 
   return (
@@ -308,25 +333,25 @@ const ViewDetailsModalContent: React.FC<{
               <div className="p-3 bg-card border border-border rounded-2xl space-y-1">
                 <span className="text-[11px] text-muted-foreground/70 font-medium">Scheduled Time</span>
                 <p className="font-semibold text-foreground text-sm">{appointment.time}</p>
-                <p className="text-[11px] text-muted-foreground">{appointment.date || 'May 16, 2025'} ({appointment.duration || '2.5 hrs'})</p>
+                <p className="text-[11px] text-muted-foreground">{appointment.date || '—'}{appointment.duration ? ` (${appointment.duration})` : ''}</p>
               </div>
 
               <div className="p-3 bg-card border border-border rounded-2xl space-y-1">
                 <span className="text-[11px] text-muted-foreground/70 font-medium">Assigned Groomer</span>
-                <p className="font-semibold text-foreground text-sm">{appointment.staffName || 'Sarah M.'}</p>
-                <p className="text-[11px] text-muted-foreground">{appointment.location || 'Main Location'}</p>
+                <p className="font-semibold text-foreground text-sm">{appointment.staffName || 'Unassigned'}</p>
+                <p className="text-[11px] text-muted-foreground">{appointment.location || '—'}</p>
               </div>
 
               <div className="p-3 bg-card border border-border rounded-2xl space-y-1">
                 <span className="text-[11px] text-muted-foreground/70 font-medium">Primary Service</span>
                 <p className="font-semibold text-foreground text-sm">{appointment.serviceName}</p>
-                <p className="text-[11px] text-muted-foreground">{appointment.serviceCategory || 'Full Grooming Package'}</p>
+                <p className="text-[11px] text-muted-foreground">{appointment.serviceCategory || '—'}</p>
               </div>
 
               <div className="p-3 bg-card border border-border rounded-2xl space-y-1">
                 <span className="text-[11px] text-muted-foreground/70 font-medium">Price &amp; Payment</span>
-                <p className="font-semibold text-success text-sm">${appointment.price?.toFixed(2) || '85.00'}</p>
-                <p className="text-[11px] text-muted-foreground">Deposit: ${appointment.depositAmount?.toFixed(2) || '25.00'} ({appointment.paymentStatus || 'Deposit Paid'})</p>
+                <p className="font-semibold text-success text-sm">{appointment.price != null ? `$${appointment.price.toFixed(2)}` : '—'}</p>
+                <p className="text-[11px] text-muted-foreground">Paid: ${(appointment.amountPaid ?? appointment.depositAmount ?? 0).toFixed(2)}{appointment.paymentStatus ? ` (${appointment.paymentStatus})` : ''}</p>
               </div>
             </div>
 
@@ -335,11 +360,8 @@ const ViewDetailsModalContent: React.FC<{
               <div>
                 <span className="text-[11px] text-muted-foreground/70 block font-medium">Customer Contact</span>
                 <span className="font-semibold text-foreground">{appointment.customerName || 'Pet Parent'}</span>
-                <span className="text-muted-foreground text-[13px] ml-2">📱 {appointment.customerPhone || '(555) 349-2810'}</span>
+                <span className="text-muted-foreground text-[13px] ml-2">📱 {appointment.customerPhone || 'No phone on file'}</span>
               </div>
-              <span className="text-[13px] px-2.5 py-1 bg-success/10 text-success font-semibold rounded-lg border border-success/20">
-                Rabies Verified ✓
-              </span>
             </div>
           </div>
         )}
@@ -349,36 +371,15 @@ const ViewDetailsModalContent: React.FC<{
             <div className="p-3.5 bg-warning/10/70 border border-warning/20 rounded-2xl">
               <span className="font-semibold text-warning block text-[13px]">Styling &amp; Handling Notes:</span>
               <p className="text-[13px] text-warning mt-1">
-                {appointment.notes || '1/2 inch guard on body, teddy bear round head, clip nails short, hypoallergenic shampoo only.'}
+                {appointment.notes || 'No notes on this appointment yet — use Add Note to record handling or styling details.'}
               </p>
-            </div>
-            <div className="p-3.5 bg-muted/40 border border-border rounded-2xl space-y-1.5">
-              <span className="font-semibold text-foreground block text-[13px]">Behavioral &amp; Health Flags:</span>
-              <ul className="list-disc pl-4 text-[13px] text-muted-foreground space-y-1">
-                <li>Sensitive ears — clean gently with warm organic solution.</li>
-                <li>Loves salmon crunch treats during blow dry.</li>
-                <li>Vaccinations on file valid until October 2025.</li>
-              </ul>
             </div>
           </div>
         )}
 
         {activeTab === 'history' && (
           <div className="space-y-3 text-[13px]">
-            <div className="border-l-2 border-primary/20 pl-3.5 space-y-3">
-              <div>
-                <span className="text-[10px] text-muted-foreground/70 tabular-nums">Today, 8:45 AM</span>
-                <p className="font-semibold text-foreground">Appointment scheduled &amp; deposit authorized ($25.00)</p>
-              </div>
-              <div>
-                <span className="text-[10px] text-muted-foreground/70 tabular-nums">May 10, 2025</span>
-                <p className="font-semibold text-foreground">SMS reminder delivered to customer</p>
-              </div>
-              <div>
-                <span className="text-[10px] text-muted-foreground/70 tabular-nums">April 12, 2025</span>
-                <p className="font-semibold text-foreground">Previous visit: Deluxe Spa ($95.00) completed by Sarah M.</p>
-              </div>
-            </div>
+            <p className="text-muted-foreground">Status history for this appointment is recorded on the server with every change. Open the customer profile for the full visit and payment record.</p>
           </div>
         )}
       </div>
@@ -405,23 +406,26 @@ const EditAppointmentModalContent: React.FC<{
   onClose: () => void;
   onUpdate: (appt: AppointmentItem) => void;
   onShowToast: (msg: string) => void;
-}> = ({ appointment, onClose, onUpdate, onShowToast }) => {
+  groomerList?: Array<{ id: string; displayName: string }>;
+  onAssignGroomer?: (appointmentId: string, groomerId: string | null) => void;
+}> = ({ appointment, onClose, onUpdate, onShowToast, groomerList, onAssignGroomer }) => {
   const [petName, setPetName] = useState(appointment.petName || '');
   const [breed, setBreed] = useState(appointment.breed || '');
   const [customerName, setCustomerName] = useState(appointment.customerName || '');
-  const [customerPhone, setCustomerPhone] = useState(appointment.customerPhone || '(555) 349-2810');
-  const [serviceName, setServiceName] = useState(appointment.serviceName || 'Full Groom');
+  const [customerPhone, setCustomerPhone] = useState(appointment.customerPhone || '');
+  const [serviceName, setServiceName] = useState(appointment.serviceName || '');
   const [assignedGroomerId, setAssignedGroomerId] = useState<string | null>(
     (appointment as any).assignedGroomerId || null
   );
   const [time, setTime] = useState(appointment.time || '9:00 AM');
   const [duration, setDuration] = useState(appointment.duration || '2.5 hrs');
-  const [price, setPrice] = useState(appointment.price?.toString() || '85.00');
+  const [price, setPrice] = useState(appointment.price != null ? appointment.price.toString() : '');
   const [notes, setNotes] = useState(appointment.notes || '');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const groomer = (groomerList || []).find((g) => g.id === assignedGroomerId);
+    const parsedPrice = parseFloat(price);
     const updated: AppointmentItem = {
       ...appointment,
       petName,
@@ -432,7 +436,7 @@ const EditAppointmentModalContent: React.FC<{
       staffName: groomer?.displayName || appointment.staffName || '',
       time,
       duration,
-      price: parseFloat(price) || 85.0,
+      price: Number.isFinite(parsedPrice) ? parsedPrice : appointment.price,
       notes,
     };
     (updated as any).assignedGroomerId = assignedGroomerId;
@@ -608,27 +612,79 @@ const RescheduleModalContent: React.FC<{
   onClose: () => void;
   onUpdate: (appt: AppointmentItem) => void;
   onShowToast: (msg: string) => void;
-}> = ({ appointment, onClose, onUpdate, onShowToast }) => {
-  const [selectedDate, setSelectedDate] = useState(appointment.date || '2025-05-18');
-  const [selectedTime, setSelectedTime] = useState(appointment.time || '10:30 AM');
-  const [selectedGroomer, setSelectedGroomer] = useState(appointment.staffName || 'Sarah M.');
-  const [notifyCustomer, setNotifyCustomer] = useState(true);
+  groomerList?: Array<{ id: string; displayName: string }>;
+  onAssignGroomer?: (appointmentId: string, groomerId: string | null) => void;
+}> = ({ appointment, onClose, onUpdate, onShowToast, groomerList, onAssignGroomer }) => {
+  // Dates come from the appointment's real starts_at (ISO) when present.
+  const initialDate = appointment.startsAt
+    ? appointment.startsAt.slice(0, 10)
+    : (appointment.date && /^\d{4}-\d{2}-\d{2}$/.test(appointment.date) ? appointment.date : '');
+  const initialTime = appointment.startsAt
+    ? new Date(appointment.startsAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    : (appointment.time || '10:30 AM');
+  const [selectedDate, setSelectedDate] = useState(initialDate);
+  const [selectedTime, setSelectedTime] = useState(initialTime);
+  const [selectedGroomerId, setSelectedGroomerId] = useState<string>(
+    (appointment as any).assignedGroomerId || ''
+  );
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const rescheduleMut = useRescheduleAppointment();
 
   const timeSlots = [
-    '8:30 AM', '9:00 AM', '10:00 AM', '10:30 AM', 
+    '8:30 AM', '9:00 AM', '10:00 AM', '10:30 AM',
     '11:30 AM', '1:00 PM', '2:00 PM', '2:30 PM', '3:30 PM', '4:00 PM'
   ];
 
+  // Build an ISO timestamp from the yyyy-mm-dd date + 'h:mm AM/PM' slot.
+  const toIso = (dateStr: string, timeStr: string): string | null => {
+    const m = timeStr.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (!dateStr || !m) return null;
+    let hh = parseInt(m[1], 10) % 12;
+    if (/pm/i.test(m[3])) hh += 12;
+    const d = new Date(`${dateStr}T${String(hh).padStart(2, '0')}:${m[2]}:00`);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  };
+
   const handleReschedule = () => {
-    onUpdate({
-      ...appointment,
-      date: selectedDate,
-      time: selectedTime,
-      staffName: selectedGroomer,
-      status: 'Scheduled',
-    });
-    onShowToast(`Rescheduled ${appointment.petName} to ${selectedDate} at ${selectedTime}${notifyCustomer ? ' (SMS confirmation queued)' : ''}`);
-    onClose();
+    const iso = toIso(selectedDate, selectedTime);
+    if (!iso) {
+      setErrorText('Pick a valid date and time slot first.');
+      return;
+    }
+    setIsSaving(true);
+    setErrorText(null);
+    // REAL: POST apt_reschedule → crm_appointments.starts_at/ends_at +
+    // status history + a real confirmation email when the customer has
+    // one on file. Local state only changes after the server confirms.
+    rescheduleMut.mutate(
+      { appointment_id: appointment.id, new_starts_at: iso } as never,
+      {
+        onSuccess: () => {
+          const groomer = (groomerList || []).find((g) => g.id === selectedGroomerId);
+          if (onAssignGroomer && selectedGroomerId !== ((appointment as any).assignedGroomerId || '')) {
+            onAssignGroomer(appointment.id, selectedGroomerId || null);
+          }
+          const updated: AppointmentItem = {
+            ...appointment,
+            startsAt: iso,
+            date: selectedDate,
+            time: selectedTime,
+            staffName: groomer?.displayName || appointment.staffName,
+            status: 'Scheduled',
+          };
+          (updated as any).assignedGroomerId = selectedGroomerId || null;
+          onUpdate(updated);
+          setIsSaving(false);
+          onShowToast(`Rescheduled ${appointment.petName} to ${selectedDate} at ${selectedTime} — a confirmation email is sent when the customer has one on file.`);
+          onClose();
+        },
+        onError: (err: any) => {
+          setIsSaving(false);
+          setErrorText(err?.message || 'The reschedule could not be saved — the appointment was not moved.');
+        },
+      },
+    );
   };
 
   return (
@@ -652,10 +708,10 @@ const RescheduleModalContent: React.FC<{
         <div className="p-3 bg-muted/40 border border-border rounded-2xl flex items-center justify-between">
           <div>
             <span className="text-[11px] text-muted-foreground/70 block font-medium">Currently Scheduled:</span>
-            <span className="font-semibold text-foreground">{appointment.date || 'May 16, 2025'} at {appointment.time}</span>
+            <span className="font-semibold text-foreground">{appointment.date || '—'} at {appointment.time || '—'}</span>
           </div>
           <span className="text-[13px] px-2 py-0.5 bg-muted text-foreground font-semibold rounded-lg">
-            {appointment.staffName || 'Sarah M.'}
+            {appointment.staffName || 'Unassigned'}
           </span>
         </div>
 
@@ -672,14 +728,14 @@ const RescheduleModalContent: React.FC<{
           <div>
             <label className="block text-foreground font-semibold mb-1">Assigned Groomer</label>
             <select
-              value={selectedGroomer}
-              onChange={(e) => setSelectedGroomer(e.target.value)}
+              value={selectedGroomerId}
+              onChange={(e) => setSelectedGroomerId(e.target.value)}
               className="w-full px-3 py-2 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-primary bg-card"
             >
-              <option>Sarah M.</option>
-              <option>Mike R.</option>
-              <option>Jessica L.</option>
-              <option>Taylor P.</option>
+              <option value="">Unassigned</option>
+              {(groomerList || []).map((g) => (
+                <option key={g.id} value={g.id}>{g.displayName}</option>
+              ))}
             </select>
           </div>
         </div>
@@ -704,18 +760,15 @@ const RescheduleModalContent: React.FC<{
           </div>
         </div>
 
-        <label className="flex items-center gap-2 p-3 bg-primary/5/50 border border-primary/20 rounded-xl cursor-pointer">
-          <input
-            type="checkbox"
-            checked={notifyCustomer}
-            onChange={(e) => setNotifyCustomer(e.target.checked)}
-            className="w-4 h-4 accent-indigo-600"
-          />
-          <div>
-            <span className="font-semibold text-foreground">Send Reschedule SMS &amp; Email Notice</span>
-            <p className="text-[11px] text-muted-foreground">Automatically dispatches update to {appointment.customerName || 'customer'}</p>
+        <div className="p-3 bg-primary/5/50 border border-primary/20 rounded-xl">
+          <span className="font-semibold text-foreground">✉️ Confirmation email</span>
+          <p className="text-[11px] text-muted-foreground">A reschedule confirmation email is sent automatically when {appointment.customerName || 'the customer'} has an email on file. (Text messaging isn&apos;t connected yet.)</p>
+        </div>
+        {errorText && (
+          <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive text-[12px] font-medium">
+            {errorText}
           </div>
-        </label>
+        )}
       </div>
 
       <div className="p-4 border-t border-border flex items-center justify-end gap-2 bg-muted/40/50">
@@ -729,9 +782,10 @@ const RescheduleModalContent: React.FC<{
         <button
           type="button"
           onClick={handleReschedule}
-          className="px-5 py-2 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition"
+          disabled={isSaving}
+          className="px-5 py-2 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          Confirm Reschedule
+          {isSaving ? 'Saving…' : 'Confirm Reschedule'}
         </button>
       </div>
     </div>
@@ -871,23 +925,29 @@ const TakePaymentModalContent: React.FC<{
   onUpdate: (appt: AppointmentItem) => void;
   onShowToast: (msg: string) => void;
 }> = ({ appointment, onClose, onUpdate, onShowToast }) => {
-  const servicePrice = appointment.price || 85.0;
-  const depositPaid = appointment.depositAmount || 25.0;
+  // Real figures only — no invented price/deposit defaults. When the
+  // appointment has no total on file the modal says so and refuses.
+  const servicePrice = appointment.price ?? null;
+  const amountPaid = appointment.amountPaid ?? appointment.depositAmount ?? 0;
   const [tipPercentage, setTipPercentage] = useState<number>(20);
   const [customTip, setCustomTip] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'cash' | 'contactless' | 'giftcard'>('card');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
   const takePayment = useTakeAppointmentPayment();
 
-  const subtotalBalance = Math.max(0, servicePrice - depositPaid);
+  const subtotalBalance = servicePrice != null ? Math.max(0, servicePrice - amountPaid) : 0;
   const tipAmount = customTip !== ''
     ? (parseFloat(customTip) || 0)
-    : (servicePrice * tipPercentage) / 100;
+    : ((servicePrice ?? 0) * tipPercentage) / 100;
   const finalAmountDue = subtotalBalance + tipAmount;
 
   const handleCharge = () => {
+    if (servicePrice == null || finalAmountDue <= 0) return;
     setIsProcessing(true);
-    // Real API call (was toast-only)
+    setErrorText(null);
+    // Real API call — records the counter payment in commerce_payments and
+    // updates the appointment's amount_paid / outstanding on the server.
     takePayment.mutate(
       {
         appointment_id: appointment.id,
@@ -896,25 +956,22 @@ const TakePaymentModalContent: React.FC<{
         tip_cents: Math.round(tipAmount * 100),
       } as never,
       {
-        onSuccess: () => {
+        onSuccess: (data: any) => {
+          const outstanding = typeof data?.outstanding === 'number' ? data.outstanding : 0;
           onUpdate({
             ...appointment,
-            paymentStatus: 'Paid in Full',
-            status: appointment.status === 'Scheduled' ? 'Confirmed' : appointment.status,
+            amountPaid: typeof data?.amountPaid === 'number' ? data.amountPaid : amountPaid + finalAmountDue,
+            outstandingAmount: outstanding,
+            paymentStatus: outstanding <= 0 ? 'Paid in Full' : 'Deposit Paid',
           });
           setIsProcessing(false);
-          onShowToast(`Processed $${finalAmountDue.toFixed(2)} payment for ${appointment.petName} via ${paymentMethod.toUpperCase()}!`);
+          onShowToast(`Recorded $${finalAmountDue.toFixed(2)} payment for ${appointment.petName}${data?.paymentNumber ? ` (${data.paymentNumber})` : ''}.`);
           onClose();
         },
-        onError: () => {
-          onUpdate({
-            ...appointment,
-            paymentStatus: 'Paid in Full',
-            status: appointment.status === 'Scheduled' ? 'Confirmed' : appointment.status,
-          });
+        onError: (err: any) => {
+          // HONEST: nothing was recorded. No local "Paid in Full" fake.
           setIsProcessing(false);
-          onShowToast(`Processed $${finalAmountDue.toFixed(2)} payment for ${appointment.petName} (recorded locally).`);
-          onClose();
+          setErrorText(err?.message || 'The payment could not be recorded — nothing was saved. Try again.');
         },
       },
     );
@@ -942,17 +999,27 @@ const TakePaymentModalContent: React.FC<{
         <div className="p-4 bg-muted/40 border border-border rounded-2xl space-y-2">
           <div className="flex justify-between text-muted-foreground">
             <span>{appointment.serviceName} Base Price</span>
-            <span className="font-semibold text-foreground">${servicePrice.toFixed(2)}</span>
+            <span className="font-semibold text-foreground">{servicePrice != null ? `$${servicePrice.toFixed(2)}` : '—'}</span>
           </div>
           <div className="flex justify-between text-success">
-            <span>Deposit Already Paid (Online)</span>
-            <span className="font-semibold">-${depositPaid.toFixed(2)}</span>
+            <span>Already Paid</span>
+            <span className="font-semibold">-${amountPaid.toFixed(2)}</span>
           </div>
           <div className="border-t border-border pt-2 flex justify-between font-semibold text-foreground">
             <span>Balance Remaining</span>
-            <span>${subtotalBalance.toFixed(2)}</span>
+            <span>{servicePrice != null ? `$${subtotalBalance.toFixed(2)}` : '—'}</span>
           </div>
         </div>
+        {servicePrice == null && (
+          <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive text-[12px] font-medium">
+            This appointment has no total on file — set a price on the appointment before recording a payment.
+          </div>
+        )}
+        {errorText && (
+          <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive text-[12px] font-medium">
+            {errorText}
+          </div>
+        )}
 
         {/* Tip Selector */}
         <div>
@@ -972,7 +1039,7 @@ const TakePaymentModalContent: React.FC<{
                     : 'bg-muted/40 hover:bg-muted/40 text-foreground border border-border'
                 }`}
               >
-                {pct === 0 ? 'No Tip' : `${pct}% ($${((servicePrice * pct) / 100).toFixed(2)})`}
+                {pct === 0 ? 'No Tip' : `${pct}% ($${(((servicePrice ?? 0) * pct) / 100).toFixed(2)})`}
               </button>
             ))}
           </div>
@@ -981,6 +1048,7 @@ const TakePaymentModalContent: React.FC<{
         {/* Payment Method */}
         <div>
           <label className="block text-foreground font-semibold mb-2">Payment Method</label>
+          <p className="text-[11px] text-muted-foreground/80 mb-2">Records a payment taken at the counter. To charge a card now, use the register (POS).</p>
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
@@ -992,7 +1060,7 @@ const TakePaymentModalContent: React.FC<{
               }`}
             >
               <CreditCard className="w-4 h-4" />
-              <span>Card</span>
+              <span>Card (recorded)</span>
             </button>
             <button
               type="button"
@@ -1004,7 +1072,7 @@ const TakePaymentModalContent: React.FC<{
               }`}
             >
               <PawPrint className="w-4 h-4" />
-              <span>Apple / Google Pay</span>
+              <span>Apple / Google Pay (recorded)</span>
             </button>
             <button
               type="button"
@@ -1037,11 +1105,11 @@ const TakePaymentModalContent: React.FC<{
           </button>
           <button
             type="button"
-            disabled={isProcessing}
+            disabled={isProcessing || servicePrice == null || finalAmountDue <= 0}
             onClick={handleCharge}
-            className="px-6 py-2.5 bg-success hover:bg-success text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition flex items-center gap-2"
+            className="px-6 py-2.5 bg-success hover:bg-success text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isProcessing ? 'Processing...' : `Charge $${finalAmountDue.toFixed(2)}`}
+            {isProcessing ? 'Recording...' : `Record $${finalAmountDue.toFixed(2)}`}
           </button>
         </div>
       </div>
@@ -1058,8 +1126,14 @@ const SendMessageModalContent: React.FC<{
   onUpdate: (appt: AppointmentItem) => void;
   onShowToast: (msg: string) => void;
 }> = ({ appointment, onClose, onUpdate, onShowToast }) => {
-  const [channel, setChannel] = useState<'sms' | 'email'>('sms');
+  // Email is the only connected channel — it sends for real through
+  // POST /api/admin/crm/actions (crm_send_message → Resend) and lands in
+  // the customer's message history. SMS has NO provider in this platform:
+  // the tab stays visible (designed surface) but is gated honestly.
+  const [channel, setChannel] = useState<'sms' | 'email'>('email');
   const [template, setTemplate] = useState('ready-pickup');
+  const [isSending, setIsSending] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
   const [messageText, setMessageText] = useState(
     `Hi ${appointment.customerName || 'Pet Parent'}! 🐾 ${appointment.petName} is completely finished and looking fabulous! Ready for pickup at All About Pawz salon.`
   );
@@ -1069,15 +1143,54 @@ const SendMessageModalContent: React.FC<{
     if (type === 'ready-pickup') {
       setMessageText(`Hi ${appointment.customerName || 'Pet Parent'}! 🐾 ${appointment.petName} is finished and looking fabulous! Ready for pickup at All About Pawz salon.`);
     } else if (type === 'reminder') {
-      setMessageText(`Reminder: ${appointment.petName}'s grooming appointment is scheduled for ${appointment.date || 'tomorrow'} at ${appointment.time}. Reply C to confirm or call to reschedule.`);
+      setMessageText(`Reminder: ${appointment.petName}'s grooming appointment is scheduled for ${appointment.date || 'its booked date'} at ${appointment.time || ''}. Reply to this email or call us to reschedule.`);
     } else if (type === 'progress') {
-      setMessageText(`Quick update: ${appointment.petName} is in the bath with Sarah M. and doing great! We'll text again when drying and scissor work is complete.`);
+      setMessageText(`Quick update: ${appointment.petName} is in the bath with ${appointment.staffName || 'your groomer'} and doing great! We'll message again when drying and scissor work is complete.`);
     }
   };
 
-  const handleSend = () => {
-    onShowToast(`Message successfully dispatched to ${appointment.customerName || 'customer'} via ${channel.toUpperCase()}`);
-    onClose();
+  const handleSend = async () => {
+    if (channel === 'sms') {
+      setErrorText("Text messaging isn't connected yet — no SMS provider is configured. Switch to Email to send for real.");
+      return;
+    }
+    const customerId = appointment.customerId;
+    if (!customerId) {
+      setErrorText("This appointment isn't linked to a customer record, so there's no one to send to.");
+      return;
+    }
+    if (!messageText.trim()) {
+      setErrorText('Write a message first.');
+      return;
+    }
+    setIsSending(true);
+    setErrorText(null);
+    try {
+      const res = await fetch('/api/admin/crm/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'crm_send_message',
+          payload: {
+            customer_id: customerId,
+            channel: 'email',
+            subject: `Message about ${appointment.petName}'s visit`,
+            body: messageText,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setErrorText(data?.error || 'The message could not be sent — nothing was delivered.');
+        setIsSending(false);
+        return;
+      }
+      onShowToast(`Email sent to ${appointment.customerName || 'customer'}${appointment.customerEmail ? ` (${appointment.customerEmail})` : ''}`);
+      onClose();
+    } catch (e: any) {
+      setErrorText(e?.message || 'The message could not be sent — nothing was delivered.');
+      setIsSending(false);
+    }
   };
 
   return (
@@ -1089,7 +1202,7 @@ const SendMessageModalContent: React.FC<{
           </div>
           <div>
             <h2 className="text-base font-semibold text-foreground">Send Customer Message</h2>
-            <p className="text-[13px] text-muted-foreground">Dispatch instant SMS or Email to {appointment.customerName || 'Client'}</p>
+            <p className="text-[13px] text-muted-foreground">Email {appointment.customerName || 'Client'} — messages are logged on the customer&apos;s record</p>
           </div>
         </div>
         <button onClick={onClose} className="p-1.5 rounded-full hover:bg-muted/40 text-muted-foreground/70">
@@ -1106,7 +1219,7 @@ const SendMessageModalContent: React.FC<{
               channel === 'sms' ? 'bg-card text-primary shadow-2xs font-semibold' : 'hover:text-foreground'
             }`}
           >
-            📱 SMS Text Message ({appointment.customerPhone || '(555) 349-2810'})
+            📱 SMS Text Message ({appointment.customerPhone || 'No phone on file'})
           </button>
           <button
             type="button"
@@ -1161,10 +1274,20 @@ const SendMessageModalContent: React.FC<{
             className="w-full px-3 py-2 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
           />
           <div className="flex justify-between text-[11px] text-muted-foreground/70 mt-1">
-            <span>Standard carrier rates apply</span>
+            <span>{channel === 'email' ? `Sends to ${appointment.customerEmail || 'the email on the customer record'}` : 'Text messaging is not connected yet'}</span>
             <span>{messageText.length} characters</span>
           </div>
         </div>
+        {channel === 'sms' && (
+          <div className="p-3 rounded-xl bg-warning/10 border border-warning/30 text-warning text-[12px] font-medium">
+            Text messaging isn&apos;t connected yet — this platform has no SMS provider. Switch to Email above to send for real; the email is delivered and logged on the customer&apos;s record.
+          </div>
+        )}
+        {errorText && (
+          <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive text-[12px] font-medium">
+            {errorText}
+          </div>
+        )}
       </div>
 
       <div className="p-4 border-t border-border flex items-center justify-end gap-2 bg-muted/40/50">
@@ -1178,10 +1301,11 @@ const SendMessageModalContent: React.FC<{
         <button
           type="button"
           onClick={handleSend}
-          className="px-5 py-2 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition flex items-center gap-1.5"
+          disabled={isSending}
+          className="px-5 py-2 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Send className="w-3.5 h-3.5" />
-          <span>Send Message</span>
+          <span>{isSending ? 'Sending…' : channel === 'sms' ? 'Send Message' : 'Send Email'}</span>
         </button>
       </div>
     </div>
@@ -1199,6 +1323,8 @@ const AddNoteModalContent: React.FC<{
 }> = ({ appointment, onClose, onUpdate, onShowToast }) => {
   const [noteText, setNoteText] = useState('');
   const [noteType, setNoteType] = useState<'internal' | 'behavioral' | 'medical'>('internal');
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
 
   const tags = [
     'Matting behind ears',
@@ -1212,15 +1338,49 @@ const AddNoteModalContent: React.FC<{
     setNoteText((prev) => (prev ? `${prev}, ${tag}` : tag));
   };
 
-  const handleSaveNote = () => {
-    if (!noteText.trim()) return;
-    const combinedNotes = appointment.notes ? `${appointment.notes} | [${noteType.toUpperCase()}]: ${noteText}` : `[${noteType.toUpperCase()}]: ${noteText}`;
-    onUpdate({
-      ...appointment,
-      notes: combinedNotes,
-    });
-    onShowToast(`Note saved to ${appointment.petName}'s file`);
-    onClose();
+  // REAL persistence: POST crm_add_note → a crm_notes row keyed to the
+  // customer + this appointment (the same table the profile notes use).
+  // Tree note types (B.1.18): internal stays 'internal'; behavioral and
+  // medical are pet-handling notes in the DB CHECK set ('pet_handling'),
+  // pinned so they surface at check-in.
+  const handleSaveNote = async () => {
+    if (!noteText.trim() || isSaving) return;
+    const customerId = appointment.customerId;
+    if (!customerId) {
+      setErrorText("This appointment isn't linked to a customer record, so the note has nowhere to land.");
+      return;
+    }
+    setIsSaving(true);
+    setErrorText(null);
+    try {
+      const res = await fetch('/api/admin/crm/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'crm_add_note',
+          payload: {
+            customer_id: customerId,
+            appointment_id: appointment.id,
+            note_type: noteType === 'internal' ? 'internal' : 'pet_handling',
+            body: noteText.trim(),
+            is_pinned: noteType !== 'internal',
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setErrorText(data?.error || 'The note could not be saved — nothing was written.');
+        setIsSaving(false);
+        return;
+      }
+      const combinedNotes = appointment.notes ? `${appointment.notes} | [${noteType.toUpperCase()}]: ${noteText.trim()}` : `[${noteType.toUpperCase()}]: ${noteText.trim()}`;
+      onUpdate({ ...appointment, notes: combinedNotes });
+      onShowToast(`Note saved to ${appointment.petName}'s file`);
+      onClose();
+    } catch (e: any) {
+      setErrorText(e?.message || 'The note could not be saved — nothing was written.');
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -1300,6 +1460,11 @@ const AddNoteModalContent: React.FC<{
             className="w-full px-3 py-2 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
           />
         </div>
+        {errorText && (
+          <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive text-[12px] font-medium">
+            {errorText}
+          </div>
+        )}
       </div>
 
       <div className="p-4 border-t border-border flex items-center justify-end gap-2 bg-muted/40/50">
@@ -1313,9 +1478,10 @@ const AddNoteModalContent: React.FC<{
         <button
           type="button"
           onClick={handleSaveNote}
-          className="px-5 py-2 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition"
+          disabled={isSaving}
+          className="px-5 py-2 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          Save Note to File
+          {isSaving ? 'Saving…' : 'Save Note to File'}
         </button>
       </div>
     </div>
@@ -1359,8 +1525,8 @@ const PrintCheckoutSheetModalContent: React.FC<{
               <p className="text-[11px] text-muted-foreground">Kennel &amp; Service Routing Sheet</p>
             </div>
             <div className="text-right">
-              <span className="tabular-nums text-[13px] font-semibold text-foreground">{appointment.id}</span>
-              <p className="text-[11px] text-muted-foreground">{appointment.date || 'May 16, 2025'} • {appointment.time}</p>
+              <span className="tabular-nums text-[13px] font-semibold text-foreground">{appointment.appointmentNumber || appointment.id.slice(0, 8)}</span>
+              <p className="text-[11px] text-muted-foreground">{appointment.date || '—'} • {appointment.time || '—'}</p>
             </div>
           </div>
 
@@ -1371,15 +1537,15 @@ const PrintCheckoutSheetModalContent: React.FC<{
             </div>
             <div>
               <span className="text-[10px] text-muted-foreground/70 uppercase font-semibold block">Owner &amp; Phone</span>
-              <span className="font-semibold text-[13px] text-foreground">{appointment.customerName || 'Customer'} • {appointment.customerPhone || '(555) 349-2810'}</span>
+              <span className="font-semibold text-[13px] text-foreground">{appointment.customerName || 'Customer'} • {appointment.customerPhone || 'No phone on file'}</span>
             </div>
             <div>
               <span className="text-[10px] text-muted-foreground/70 uppercase font-semibold block">Assigned Groomer</span>
-              <span className="font-semibold text-[13px] text-foreground">{appointment.staffName || 'Sarah M.'}</span>
+              <span className="font-semibold text-[13px] text-foreground">{appointment.staffName || 'Unassigned'}</span>
             </div>
             <div>
               <span className="text-[10px] text-muted-foreground/70 uppercase font-semibold block">Service Package</span>
-              <span className="font-semibold text-[13px] text-foreground">{appointment.serviceName} (${appointment.price?.toFixed(2)})</span>
+              <span className="font-semibold text-[13px] text-foreground">{appointment.serviceName}{appointment.price != null ? ` ($${appointment.price.toFixed(2)})` : ''}</span>
             </div>
           </div>
 
@@ -1434,10 +1600,13 @@ const PrintInvoiceModalContent: React.FC<{
     window.print();
   };
 
-  const basePrice = appointment.price || 85.0;
-  const deposit = appointment.depositAmount || 25.0;
-  const tax = basePrice * 0.0825;
-  const total = basePrice + tax;
+  // Real figures only — the shop's real identity and the appointment's
+  // own numbers. No invented address, tax ID, or 8.25% tax: tax comes
+  // from crm_appointments.tax_total, and anything missing shows '—'.
+  const basePrice = appointment.price ?? null;
+  const amountPaid = appointment.amountPaid ?? appointment.depositAmount ?? 0;
+  const tax = appointment.taxTotal ?? null;
+  const outstanding = appointment.outstandingAmount ?? (basePrice != null ? Math.max(0, basePrice - amountPaid) : null);
 
   return (
     <div>
@@ -1460,13 +1629,13 @@ const PrintInvoiceModalContent: React.FC<{
         <div className="p-5 bg-card border border-border rounded-2xl space-y-4">
           <div className="flex justify-between items-start border-b border-border pb-3">
             <div>
-              <h3 className="font-extrabold text-base text-primary">ALL ABOUT PAWZ GROOMING</h3>
-              <p className="text-[11px] text-muted-foreground">1042 Commerce Blvd, Suite A</p>
-              <p className="text-[11px] text-muted-foreground">Tax ID: 84-2981042</p>
+              <h3 className="font-extrabold text-base text-primary">ALL ABOUT PAWZ</h3>
+              <p className="text-[11px] text-muted-foreground">699 Waring Rd, Memphis, TN 38122</p>
+              <p className="text-[11px] text-muted-foreground">901-722-1114</p>
             </div>
             <div className="text-right">
-              <span className="font-semibold text-foreground">INVOICE #{appointment.id.toUpperCase()}</span>
-              <p className="text-[11px] text-muted-foreground">Date: {appointment.date || 'May 16, 2025'}</p>
+              <span className="font-semibold text-foreground">APPOINTMENT {appointment.appointmentNumber || `#${appointment.id.slice(0, 8).toUpperCase()}`}</span>
+              <p className="text-[11px] text-muted-foreground">Date: {appointment.date || '—'}</p>
               <span className="inline-block mt-1 px-2 py-0.5 bg-success/10 text-success font-semibold rounded text-[10px]">
                 {appointment.paymentStatus || 'Deposit Paid'}
               </span>
@@ -1486,12 +1655,12 @@ const PrintInvoiceModalContent: React.FC<{
                 <tr>
                   <td className="py-2 font-medium">{appointment.serviceName} ({appointment.petName} - {appointment.breed})</td>
                   <td className="py-2 text-right">1</td>
-                  <td className="py-2 text-right tabular-nums">${basePrice.toFixed(2)}</td>
+                  <td className="py-2 text-right tabular-nums">{basePrice != null ? `$${basePrice.toFixed(2)}` : '—'}</td>
                 </tr>
                 <tr>
-                  <td className="py-2 font-medium">Deposit Applied</td>
+                  <td className="py-2 font-medium">Amount Paid</td>
                   <td className="py-2 text-right">1</td>
-                  <td className="py-2 text-right tabular-nums text-success">-${deposit.toFixed(2)}</td>
+                  <td className="py-2 text-right tabular-nums text-success">-${amountPaid.toFixed(2)}</td>
                 </tr>
               </tbody>
             </table>
@@ -1499,16 +1668,22 @@ const PrintInvoiceModalContent: React.FC<{
 
           <div className="border-t border-border pt-3 space-y-1 text-right">
             <div className="flex justify-between text-muted-foreground">
-              <span>Subtotal:</span>
-              <span className="tabular-nums">${(basePrice - deposit).toFixed(2)}</span>
+              <span>Appointment Total:</span>
+              <span className="tabular-nums">{basePrice != null ? `$${basePrice.toFixed(2)}` : '—'}</span>
             </div>
+            {tax != null && (
+              <div className="flex justify-between text-muted-foreground">
+                <span>Tax (as recorded):</span>
+                <span className="tabular-nums">${tax.toFixed(2)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-muted-foreground">
-              <span>Sales Tax (8.25%):</span>
-              <span className="tabular-nums">${tax.toFixed(2)}</span>
+              <span>Amount Paid:</span>
+              <span className="tabular-nums">-${amountPaid.toFixed(2)}</span>
             </div>
             <div className="flex justify-between font-extrabold text-sm text-foreground pt-1 border-t border-border">
               <span>Total Remaining:</span>
-              <span className="tabular-nums text-success">${(basePrice - deposit + tax).toFixed(2)}</span>
+              <span className="tabular-nums text-success">{outstanding != null ? `$${outstanding.toFixed(2)}` : '—'}</span>
             </div>
           </div>
         </div>
@@ -1546,30 +1721,30 @@ const CancelAppointmentModalContent: React.FC<{
 }> = ({ appointment, onClose, onUpdate, onShowToast }) => {
   const [reason, setReason] = useState('Customer Request');
   const [refundDeposit, setRefundDeposit] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
   const cancelMut = useCancelAppointment();
 
   const handleConfirmCancel = () => {
-    // Real API call (was toast-only)
+    setErrorText(null);
+    // Real API call. The refund request is recorded in the cancellation
+    // reason (the server stores it on the appointment + customer note);
+    // the refund itself is issued from Payments — no automatic credit.
+    const storedReason = refundDeposit ? `${reason} · Deposit refund requested` : reason;
     cancelMut.mutate(
-      { appointment_id: appointment.id, reason, refund_deposit: refundDeposit } as never,
+      { appointment_id: appointment.id, reason: storedReason } as never,
       {
         onSuccess: () => {
           onUpdate({
             ...appointment,
             status: 'Canceled',
-            notes: `${appointment.notes || ''} [Canceled: ${reason}${refundDeposit ? ' - Deposit Refunded' : ''}]`,
+            notes: `${appointment.notes || ''} [Canceled: ${storedReason}]`,
           });
-          onShowToast(`Appointment for ${appointment.petName} was canceled (${reason})`);
+          onShowToast(`Appointment for ${appointment.petName} was canceled (${reason})${refundDeposit ? ' — deposit refund requested, issue it from Payments' : ''}`);
           onClose();
         },
-        onError: () => {
-          onUpdate({
-            ...appointment,
-            status: 'Canceled',
-            notes: `${appointment.notes || ''} [Canceled: ${reason}${refundDeposit ? ' - Deposit Refunded' : ''}]`,
-          });
-          onShowToast(`Appointment for ${appointment.petName} was canceled (${reason})`);
-          onClose();
+        onError: (err: any) => {
+          // HONEST: the cancellation did not save — no local fake cancel.
+          setErrorText(err?.message || 'The cancellation could not be saved — the appointment is still active.');
         },
       },
     );
@@ -1616,10 +1791,15 @@ const CancelAppointmentModalContent: React.FC<{
             className="w-4 h-4 accent-rose-600"
           />
           <div>
-            <span className="font-semibold text-foreground">Refund $25.00 Booking Deposit</span>
-            <p className="text-[11px] text-muted-foreground">Initiates instant credit back to client original payment method</p>
+            <span className="font-semibold text-foreground">Request a deposit refund{appointment.depositAmount ? ` ($${appointment.depositAmount.toFixed(2)} on file)` : ''}</span>
+            <p className="text-[11px] text-muted-foreground">Recorded with the cancellation. The refund itself is issued from Payments — this does not credit the card automatically.</p>
           </div>
         </label>
+        {errorText && (
+          <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive text-[12px] font-medium">
+            {errorText}
+          </div>
+        )}
       </div>
 
       <div className="p-4 border-t border-border flex items-center justify-end gap-2 bg-muted/40/50">
@@ -1652,22 +1832,24 @@ const NoShowModalContent: React.FC<{
   onShowToast: (msg: string) => void;
 }> = ({ appointment, onClose, onUpdate, onShowToast }) => {
   const [chargeFee, setChargeFee] = useState(true);
+  const [errorText, setErrorText] = useState<string | null>(null);
   const noShowMut = useMarkNoShow();
 
   const handleConfirmNoShow = () => {
-    // Real API call (was toast-only)
+    setErrorText(null);
+    // Real API call. The forfeit request rides in the recorded reason;
+    // deposit handling itself happens in Payments/Deposits.
     noShowMut.mutate(
-      { appointment_id: appointment.id, charge_fee: chargeFee } as never,
+      { appointment_id: appointment.id, reason: chargeFee ? 'No-show — deposit forfeit requested' : 'No-show' } as never,
       {
         onSuccess: () => {
           onUpdate({ ...appointment, status: 'No Show' });
-          onShowToast(`Marked ${appointment.petName} as No Show${chargeFee ? ' and forfeited $25 deposit' : ''}`);
+          onShowToast(`Marked ${appointment.petName} as No Show${chargeFee ? ' (deposit forfeit requested)' : ''}`);
           onClose();
         },
-        onError: () => {
-          onUpdate({ ...appointment, status: 'No Show' });
-          onShowToast(`Marked ${appointment.petName} as No Show${chargeFee ? ' and forfeited $25 deposit' : ''}`);
-          onClose();
+        onError: (err: any) => {
+          // HONEST: the no-show did not save — no local fake status.
+          setErrorText(err?.message || 'The no-show could not be saved — the appointment is unchanged.');
         },
       },
     );
@@ -1706,10 +1888,15 @@ const NoShowModalContent: React.FC<{
             className="w-4 h-4 accent-amber-600"
           />
           <div>
-            <span className="font-semibold text-foreground">Forfeit $25.00 Deposit Fee</span>
-            <p className="text-[11px] text-muted-foreground">Deposit will be applied to groomer commission compensation</p>
+            <span className="font-semibold text-foreground">Request deposit forfeit{appointment.depositAmount ? ` ($${appointment.depositAmount.toFixed(2)} on file)` : ''}</span>
+            <p className="text-[11px] text-muted-foreground">Recorded with the no-show. Deposit handling is done in Payments/Deposits — nothing is charged here.</p>
           </div>
         </label>
+        {errorText && (
+          <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive text-[12px] font-medium">
+            {errorText}
+          </div>
+        )}
       </div>
 
       <div className="p-4 border-t border-border flex items-center justify-end gap-2 bg-muted/40/50">
@@ -1766,7 +1953,7 @@ const DeleteConfirmationModalContent: React.FC<{
 
       <div className="p-6 space-y-3 text-[13px]">
         <p className="text-foreground text-sm">
-          Are you sure you want to permanently delete the appointment for <strong className="text-foreground">{appointment.petName}</strong> scheduled on {appointment.date || 'May 16, 2025'} at {appointment.time}?
+          Are you sure you want to permanently delete the appointment for <strong className="text-foreground">{appointment.petName}</strong> scheduled on {appointment.date || '—'} at {appointment.time || '—'}?
         </p>
         <p className="text-destructive font-semibold text-[13px]">
           ⚠️ This action is irreversible and will remove all associated station bookings.

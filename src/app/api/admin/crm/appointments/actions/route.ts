@@ -472,6 +472,79 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, waitlistId, customerId, message: "Added to waitlist" });
       }
 
+      case "take_payment": {
+        // Record a counter payment against this appointment — the same
+        // money record the finance take_payment action writes
+        // (commerce_payments, manual tender), plus the appointment's real
+        // amount_paid / outstanding_amount math. This records a payment
+        // taken at the counter; live card charging lives in the POS
+        // register (the four-tender build), never here.
+        const appointmentId = String(payload.appointment_id || "");
+        const amountCents = Number(payload.amount_cents || 0);
+        const tipCents = Number(payload.tip_cents || 0);
+        const tender = String(payload.payment_method || "cash");
+        if (!appointmentId || amountCents <= 0) {
+          return NextResponse.json({ ok: false, error: "appointment_id and a positive amount are required" }, { status: 400 });
+        }
+        const apptRows = await pgQuery<{ customer_id: string; total: string; amount_paid: string; appointment_number: string | null }>(
+          `SELECT customer_id::text, total::text, amount_paid::text, appointment_number
+             FROM public.crm_appointments WHERE id = $1::uuid AND tenant_id = $2`,
+          [appointmentId, tenant],
+        );
+        if (apptRows.length === 0) {
+          return NextResponse.json({ ok: false, error: "Appointment not found" }, { status: 404 });
+        }
+        const appt = apptRows[0];
+        // commerce_payments.payment_method_id is NOT NULL — same fallback
+        // chain as finance take_payment: caller's method, else the tenant's
+        // manual_cash method, else any active method.
+        let methodId = payload.payment_method_id ? String(payload.payment_method_id) : null;
+        if (!methodId) {
+          const fallback = await pgQuery<{ id: string }>(
+            `SELECT id FROM public.commerce_payment_methods
+              WHERE tenant_id = $1 AND active = true
+              ORDER BY (code = 'manual_cash') DESC,
+                       (method_type = 'cash') DESC,
+                       id
+              LIMIT 1`,
+            [tenant],
+          );
+          methodId = fallback[0]?.id ?? null;
+        }
+        if (!methodId) {
+          return NextResponse.json({ ok: false, error: "No payment method available — configure one in /admin/financial-settings" }, { status: 400 });
+        }
+        const amount = amountCents / 100;
+        const payNum = `PAY-${Date.now().toString(36).toUpperCase()}`;
+        const tenderLabel: Record<string, string> = {
+          card: "Card (recorded manually)",
+          contactless: "Apple / Google Pay (recorded manually)",
+          cash: "Cash",
+          giftcard: "Gift Card (recorded manually)",
+          check: "Check",
+        };
+        const reference = `Appointment ${appt.appointment_number || appointmentId.slice(0, 8)} · ${tenderLabel[tender] || tender}${tipCents > 0 ? ` · tip $${(tipCents / 100).toFixed(2)}` : ""}`;
+        const inserted = await pgExec(
+          `INSERT INTO public.commerce_payments
+             (id, tenant_id, payment_number, customer_id, payment_method_id, amount, currency, status, external_reference, created_at)
+           VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, 'USD', 'succeeded', $6, now())`,
+          [tenant, payNum, appt.customer_id, methodId, amount, reference],
+        );
+        if (!inserted) {
+          return NextResponse.json({ ok: false, error: `Payment ${payNum} could not be recorded — the payment was not saved` }, { status: 500 });
+        }
+        const newPaid = Number(appt.amount_paid || 0) + amount;
+        const newOutstanding = Math.max(0, Number(appt.total || 0) - newPaid);
+        await pgExec(
+          `UPDATE public.crm_appointments
+              SET amount_paid = $1, outstanding_amount = $2, updated_at = now()
+            WHERE id = $3::uuid AND tenant_id = $4`,
+          [newPaid, newOutstanding, appointmentId, tenant],
+        );
+        await auditAction({ action, domain: "commerce", tableName: "commerce_payments", recordId: payNum, afterData: { amount, appointmentId, customerId: appt.customer_id, tender, tipCents }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, paymentNumber: payNum, amount, amountPaid: newPaid, outstanding: newOutstanding, appointmentId });
+      }
+
       default:
         return NextResponse.json({ error: `Unknown action: ${action} (short: ${shortAction})` }, { status: 400 });
     }

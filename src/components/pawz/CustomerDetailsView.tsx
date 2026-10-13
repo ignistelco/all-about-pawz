@@ -18,6 +18,7 @@ import {
   useBookNextVisit,
 } from '@/hooks/admin/useActions';
 import { useCheckout } from '@/hooks/admin/useCheckout';
+import { useAppStore } from '@/lib/store';
 
 interface CustomerDetailsViewProps {
   customerProfile: CustomerFullProfile;
@@ -280,7 +281,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const addToCampaign = useAddToCampaign();
   const printHistory = usePrintCustomerHistory();
   const sendMagicLink = useSendMagicLink();
-  const createInvoice = useCreateInvoiceAction();
+  // Create Invoice opens the global invoice modal (SA-06) — the old
+  // fin_create_invoice fire with only a customer_id created a $0.00
+  // line-less invoice and toasted success.
+  const setActiveModal = useAppStore((s) => s.setActiveModal);
   const [mergeTargetId, setMergeTargetId] = useState('');
   const [isMergeOpen, setIsMergeOpen] = useState(false);
   const [isMergeHouseholdOpen, setIsMergeHouseholdOpen] = useState(false);
@@ -1810,8 +1814,8 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     sendRebookingLink.mutate(
                       { customer_id: profile.id } as never,
                       {
-                        onSuccess: () => showToast(`Rebooking link sent to ${profile.name}.`),
-                        onError: () => showToast('Failed to send rebooking link.'),
+                        onSuccess: () => showToast(`Rebooking email sent to ${profile.email || profile.name}.`),
+                        onError: (err: any) => showToast(err?.message || 'Failed to send rebooking link — nothing was sent.'),
                       },
                     );
                   }}
@@ -1824,11 +1828,20 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
 
                 <button
                   onClick={() => {
+                    // The system handler needs the customer's email AND crm
+                    // id — the old payload sent only {user_id}, so the link
+                    // row was created with no customer and the email went
+                    // nowhere. The server now delivers via Resend and the
+                    // toast keys off the real `emailed` outcome.
                     sendMagicLink.mutate(
-                      { user_id: profile.id } as never,
+                      { customer_id: profile.id, email: profile.email || '' } as never,
                       {
-                        onSuccess: () => showToast(`Magic link sent to ${profile.email || profile.name}.`),
-                        onError: () => showToast('Failed to send magic link.'),
+                        onSuccess: (data: any) => showToast(
+                          data?.emailed
+                            ? `Magic link emailed to ${profile.email}.`
+                            : 'Magic link created, but the email could not be sent.',
+                        ),
+                        onError: (err: any) => showToast(err?.message || 'Failed to send magic link — nothing was sent.'),
                       },
                     );
                   }}
@@ -1884,8 +1897,31 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     printHistory.mutate(
                       { customer_id: profile.id } as never,
                       {
-                        onSuccess: () => showToast('Customer history sent to printer.'),
-                        onError: () => showToast('Failed to print history.'),
+                        onSuccess: (data: any) => {
+                          // The route compiles the customer's real history —
+                          // actually print it instead of discarding the data
+                          // behind a fake "sent to printer" toast.
+                          const ph = data?.printHistory;
+                          if (!ph) {
+                            showToast('No history data came back — nothing to print.');
+                            return;
+                          }
+                          const rows = (ph.appointments || []).map((a: any) => {
+                            const when = a.date ? new Date(a.date).toLocaleString() : '—';
+                            return `<tr><td style="padding:4px 8px;border-bottom:1px solid #ddd">${when}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${a.status || ''}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd;text-align:right">$${Number(a.total || 0).toFixed(2)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd;text-align:right">$${Number(a.amountPaid || 0).toFixed(2)}</td></tr>`;
+                          }).join('');
+                          const w = window.open('', '_blank');
+                          if (!w) {
+                            showToast('History compiled — allow pop-ups to print it.');
+                            return;
+                          }
+                          w.document.write(`<html><head><title>Customer History — ${profile.name}</title></head><body style="font-family:Arial,sans-serif;padding:24px"><h2>All About Pawz — Customer History</h2><p><strong>${profile.name}</strong>${profile.email ? ` · ${profile.email}` : ''}</p><table style="border-collapse:collapse;width:100%"><thead><tr><th style="text-align:left;padding:4px 8px">Appointment</th><th style="text-align:left;padding:4px 8px">Status</th><th style="text-align:right;padding:4px 8px">Total</th><th style="text-align:right;padding:4px 8px">Paid</th></tr></thead><tbody>${rows || '<tr><td colspan="4" style="padding:8px">No appointments on record.</td></tr>'}</tbody></table><p style="margin-top:16px">Visits: ${ph.totals?.totalVisits ?? 0} · Total paid: $${Number(ph.totals?.totalSpend || 0).toFixed(2)} · Outstanding: $${Number(ph.totals?.totalOutstanding || 0).toFixed(2)}</p><p style="color:#666;font-size:12px">699 Waring Rd, Memphis, TN 38122 · 901-722-1114</p></body></html>`);
+                          w.document.close();
+                          w.focus();
+                          w.print();
+                          showToast('Customer history opened for printing.');
+                        },
+                        onError: (err: any) => showToast(err?.message || 'Failed to compile customer history.'),
                       },
                     );
                   }}
@@ -1897,20 +1933,11 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </button>
 
                 <button
-                  onClick={() => {
-                    createInvoice.mutate(
-                      { customer_id: profile.id } as never,
-                      {
-                        onSuccess: () => showToast(`Invoice created for ${profile.name}.`),
-                        onError: () => showToast('Failed to create invoice.'),
-                      },
-                    );
-                  }}
-                  disabled={createInvoice.isPending}
-                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer disabled:opacity-50"
+                  onClick={() => setActiveModal('invoice')}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
                 >
                   <BadgeDollarSign className="w-4 h-4 text-primary" />
-                  <span>{createInvoice.isPending ? 'Creating…' : 'Create Invoice'}</span>
+                  <span>Create Invoice</span>
                 </button>
 
                 <button

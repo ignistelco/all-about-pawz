@@ -2,7 +2,7 @@
 
 import React, { useState, useRef } from 'react';
 import { AppointmentItem, AppointmentStatus } from '@/lib/types';
-import { RICH_APPOINTMENTS_DATA } from '@/lib/appointments-rich-data';
+import { useAppStore } from '@/lib/store';
 // Admin quick-action hooks — real API mutations (no toasts pretending to work)
 import {
   useCheckInAppointment,
@@ -187,54 +187,101 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
 }) => {
   const nextIdRef = useRef(1000);
 
-  // State for appointments
-  const [appointmentsList, setAppointmentsList] = useState<AppointmentItem[]>(
-    initialPropAppointments && initialPropAppointments.length > 0 
-      ? initialPropAppointments 
-      : RICH_APPOINTMENTS_DATA
-  );
+  // State for appointments — REAL data only. The list loads from the
+  // enriched admin API; an empty result is an honest empty list (the old
+  // RICH_APPOINTMENTS_DATA fake dataset fallback is gone).
+  // Always start empty and fill from the API — the prop list comes from
+  // the zustand store, which is still seeded with the legacy demo dataset;
+  // painting it would flash fabricated appointments before the fetch lands.
+  void initialPropAppointments;
+  const [appointmentsList, setAppointmentsList] = useState<AppointmentItem[]>([]);
+  const setActiveModal = useAppStore((s) => s.setActiveModal);
+
+  // DB status → UI status. 'hold' has no dedicated UI status — it renders
+  // as Scheduled (the server keeps the real 'hold' state + history).
+  const STATUS_DISPLAY: Record<string, AppointmentStatus> = {
+    precheck: 'Scheduled',
+    deposit_paid: 'Scheduled',
+    scheduled: 'Scheduled',
+    assigned: 'Scheduled',
+    waiting_checkin: 'Scheduled',
+    confirmed: 'Confirmed',
+    checked_in: 'Checked In',
+    in_service: 'In Progress',
+    hold: 'Scheduled',
+    completed: 'Completed',
+    cancelled: 'Canceled',
+    rescheduled: 'Scheduled',
+    no_show: 'No Show',
+  };
+
+  const loadAppointments = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/crm/appointments?enrich=1&limit=200');
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      const raw = data?.data || data?.appointments || [];
+      if (!Array.isArray(raw)) return;
+      const mapped: AppointmentItem[] = raw.map((a: any) => {
+        const total = a.total != null ? Number(a.total) : undefined;
+        const amountPaid = Number(a.amount_paid || 0);
+        const outstanding = a.outstanding_amount != null ? Number(a.outstanding_amount) : (total != null ? Math.max(0, total - amountPaid) : undefined);
+        const startsAt = a.starts_at || undefined;
+        const startDate = startsAt ? new Date(startsAt) : null;
+        return {
+          id: a.id,
+          date: startDate ? startDate.toLocaleDateString() : '',
+          time: startDate ? startDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '',
+          startsAt,
+          appointmentNumber: a.appointment_number || undefined,
+          customerName: a.customer_name || '',
+          customerId: a.customer_id || undefined,
+          customerEmail: a.customer_email || undefined,
+          customerPhone: a.customer_phone || undefined,
+          petName: a.pet_names || '',
+          petId: a.pet_id || undefined,
+          breed: a.pet_breed || '',
+          petEmoji: '',
+          serviceName: a.service_names || a.service_type_confirmed || '',
+          staffName: a.groomer_name || '',
+          assignedGroomerId: a.assigned_groomer_id || null,
+          location: a.location_name || '',
+          status: STATUS_DISPLAY[String(a.status || 'scheduled')] || 'Scheduled',
+          price: total,
+          amountPaid,
+          depositAmount: a.deposit_amount != null ? Number(a.deposit_amount) : undefined,
+          taxTotal: a.tax_total != null ? Number(a.tax_total) : undefined,
+          outstandingAmount: outstanding,
+          paymentStatus: total != null && total > 0 && amountPaid >= total ? 'Paid in Full' : amountPaid > 0 ? 'Deposit Paid' : 'Unpaid',
+          bookingOutcome: a.booking_outcome || null,
+          lostReasonId: a.lost_reason_id || null,
+          notes: a.customer_notes || a.internal_notes || '',
+        } as AppointmentItem;
+      });
+      setAppointmentsList(mapped);
+    } catch (err) {
+      console.log('Failed to load appointments:', err);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   React.useEffect(() => {
-    let isMounted = true;
-    // Use the new admin API (snake_case) and map to UI shape (camelCase)
-    fetch('/api/admin/crm/appointments?limit=200')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!isMounted) return;
-        const raw = data?.data || data?.appointments || [];
-        if (!Array.isArray(raw) || raw.length === 0) return;
-        // Map snake_case API fields to camelCase UI fields
-        const mapped = raw.map((a: any) => ({
-          id: a.id,
-          date: a.start_at ? new Date(a.start_at).toLocaleDateString() : (a.date || ''),
-          time: a.start_at ? new Date(a.start_at).toLocaleTimeString() : (a.time || ''),
-          startAt: a.start_at || a.startAt,
-          customerName: a.customer_name || a.customerName || '',
-          customerId: a.customer_id || a.customerId,
-          petName: a.pet_name || a.petName || '',
-          breed: a.breed || '',
-          petEmoji: '',
-          service: a.service_name || a.service || '',
-          serviceName: a.service_name || a.service || '',
-          groomer: a.staff_name || a.groomer || '',
-          staffName: a.staff_name || a.groomer || '',
-          assignedGroomerId: a.assigned_groomer_id || null,
-          status: a.status
-            ? a.status.charAt(0).toUpperCase() + a.status.slice(1)
-            : 'Scheduled',
-          bookingOutcome: a.booking_outcome || a.bookingOutcome || null,
-          lostReasonId: a.lost_reason_id || a.lostReasonId || null,
-          notes: a.notes || '',
-        }));
-        setAppointmentsList(mapped);
-      })
-      .catch((err) => {
-        console.log('Failed to load appointments:', err);
-      });
+    loadAppointments();
+  }, [loadAppointments]);
 
-    return () => {
-      isMounted = false;
-    };
+  // Book Next Visit (customer profile) lands here with ?action=new —
+  // open the real booking modal once.
+  const bookNewHandledRef = useRef(false);
+  React.useEffect(() => {
+    if (bookNewHandledRef.current) return;
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('action') === 'new') {
+      bookNewHandledRef.current = true;
+      if (propOnAddAppointment) propOnAddAppointment();
+      else setActiveModal('appointment');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Navigation Horizon Tabs matching designs
@@ -334,37 +381,70 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  // Local-only status set (optimistic paint). Persistence is the caller's
+  // job via exactly ONE mutation — the old code fired updateAppointmentStatus
+  // (its own POST) AND a TanStack mutation for the same transition, writing
+  // duplicate status-history rows.
+  const setLocalStatus = (id: string, status: AppointmentStatus) => {
+    setAppointmentsList((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
+    if (propOnUpdateStatus) propOnUpdateStatus(id, status as any);
+  };
+
+  // One real status transition: optimistic local paint + ONE mutation,
+  // reverting honestly on failure.
+  const runStatusAction = (
+    appt: AppointmentItem,
+    uiStatus: AppointmentStatus,
+    mut: { mutate: (vars: any, opts?: any) => void },
+    successMsg: string,
+  ) => {
+    const prevStatus = appt.status;
+    setLocalStatus(appt.id, uiStatus);
+    mut.mutate({ appointment_id: appt.id } as never, {
+      onSuccess: () => showToast(successMsg),
+      onError: (err: any) => {
+        setLocalStatus(appt.id, prevStatus);
+        showToast(err?.message || `That change could not be saved for ${appt.petName} — nothing changed.`);
+      },
+    });
+  };
+
   const handleUnifiedQuickAction = (action: UnifiedQuickActionType) => {
     setIsGlobalQuickActionsOpen(false);
     const targetAppt = selectedAppointmentForQuickActions || appointmentsList[0];
     if (!targetAppt) return;
 
     if (action === 'status-check-in') {
-      updateAppointmentStatus(targetAppt.id, 'Checked In');
-      checkInMut.mutate({ appointment_id: targetAppt.id });
+      runStatusAction(targetAppt, 'Checked In', checkInMut, `✓ ${targetAppt.petName} checked in.`);
     } else if (action === 'status-in-service') {
-      updateAppointmentStatus(targetAppt.id, 'In Progress');
-      startServiceMut.mutate({ appointment_id: targetAppt.id });
+      runStatusAction(targetAppt, 'In Progress', startServiceMut, `⏱ Grooming in progress for ${targetAppt.petName}.`);
     } else if (action === 'status-complete') {
-      updateAppointmentStatus(targetAppt.id, 'Completed');
-      completeMut.mutate({ appointment_id: targetAppt.id });
+      runStatusAction(targetAppt, 'Completed', completeMut, `🎉 Appointment completed for ${targetAppt.petName}.`);
     } else if (action === 'status-no-show') {
-      updateAppointmentStatus(targetAppt.id, 'No Show');
-      noShowMut.mutate({ appointment_id: targetAppt.id });
+      runStatusAction(targetAppt, 'No Show', noShowMut, `${targetAppt.petName} marked as no-show.`);
     } else if (action === 'status-hold') {
-      updateAppointmentStatus(targetAppt.id, 'Scheduled');
-      holdMut.mutate({ appointment_id: targetAppt.id });
-      showToast(`Appointment for ${targetAppt.petName} placed on hold.`);
+      // No dedicated UI 'Hold' status — the server records hold + history;
+      // the local row keeps its current status.
+      holdMut.mutate({ appointment_id: targetAppt.id } as never, {
+        onSuccess: () => showToast(`Appointment for ${targetAppt.petName} placed on hold.`),
+        onError: (err: any) => showToast(err?.message || `Hold could not be saved for ${targetAppt.petName}.`),
+      });
     } else if (
       action === 'reschedule' ||
       action === 'duplicate' ||
       action === 'cancel'
     ) {
-      setActiveTaskAppointment(targetAppt);
-      setActiveTaskAction(action as AppointmentActionType);
+      if (action === 'duplicate') {
+        duplicateMut.mutate({ appointment_id: targetAppt.id } as never, {
+          onSuccess: () => { loadAppointments(); showToast(`Duplicated appointment for ${targetAppt.petName}.`); },
+          onError: (err: any) => showToast(err?.message || `Duplicate failed for ${targetAppt.petName} — nothing was created.`),
+        });
+      } else {
+        setActiveTaskAppointment(targetAppt);
+        setActiveTaskAction(action as AppointmentActionType);
+      }
     } else if (action === 'confirm-appointment') {
-      updateAppointmentStatus(targetAppt.id, 'Confirmed');
-      confirmMut.mutate({ appointment_id: targetAppt.id });
+      runStatusAction(targetAppt, 'Confirmed', confirmMut, `Appointment confirmed for ${targetAppt.petName}.`);
     } else if (action === 'send-reminder') {
       // Real API call — sends the branded reminder email via Resend.
       // The API returns { reminderSent: true } only if the email actually went out.
@@ -382,24 +462,62 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
         }
       );
     } else if (action === 'follow-up') {
-      showToast(`Follow-up reminder set for ${targetAppt.customerName}`);
+      followUpMut.mutate({ appointment_id: targetAppt.id } as never, {
+        onSuccess: () => showToast(`Follow-up note recorded for ${targetAppt.customerName || targetAppt.petName}.`),
+        onError: (err: any) => showToast(err?.message || `Follow-up could not be recorded for ${targetAppt.petName}.`),
+      });
     } else if (action === 'waitlist') {
-      updateAppointmentStatus(targetAppt.id, 'Waitlisted');
+      if (!targetAppt.customerId) {
+        showToast(`Can't add to the waitlist — this appointment isn't linked to a customer record.`);
+      } else {
+        waitlistMut.mutate(
+          { customer_id: targetAppt.customerId, pet_id: targetAppt.petId || null, notes: `Waitlist from appointment ${targetAppt.appointmentNumber || targetAppt.id}` } as never,
+          {
+            onSuccess: () => showToast(`${targetAppt.customerName || targetAppt.petName} added to the waitlist.`),
+            onError: (err: any) => showToast(err?.message || `Waitlist add failed for ${targetAppt.petName}.`),
+          },
+        );
+      }
     } else if (action === 'new-appointment') {
       if (propOnAddAppointment) propOnAddAppointment();
-      else showToast('Opening new appointment booking flow...');
+      else setActiveModal('appointment');
     } else if (action === 'take-payment') {
-      showToast(`Payment portal loaded for ${targetAppt.customerName} ($${(targetAppt.price || 0).toFixed(2)})`);
+      setActiveTaskAppointment(targetAppt);
+      setActiveTaskAction('take-payment');
     } else if (action === 'send-message') {
-      showToast(`Messaging channel opened with ${targetAppt.customerName}`);
+      setActiveTaskAppointment(targetAppt);
+      setActiveTaskAction('send-message');
     } else if (action === 'add-note') {
-      showToast(`Grooming note modal opened for ${targetAppt.petName}`);
+      setActiveTaskAppointment(targetAppt);
+      setActiveTaskAction('add-note');
     } else if (action === 'add-pet') {
-      showToast(`Add pet flow started for ${targetAppt.customerName}`);
+      setActiveModal('pet');
     } else if (action === 'call-customer') {
-      showToast(`Calling ${targetAppt.customerName}...`);
+      if (targetAppt.customerPhone) {
+        window.location.href = `tel:${targetAppt.customerPhone}`;
+      } else {
+        showToast(`No phone number on file for ${targetAppt.customerName || 'this customer'}.`);
+      }
+    } else if (action === 'view-customer') {
+      if (targetAppt.customerId) {
+        window.location.href = `/admin/customers?customer_id=${targetAppt.customerId}`;
+      } else {
+        showToast(`This appointment isn't linked to a customer record.`);
+      }
+    } else if (action === 'create-invoice') {
+      setActiveModal('invoice');
+    } else if (action === 'issue-refund') {
+      showToast('Refunds are issued from the payment record — open Payments and pick the payment to refund.');
+    } else if (action === 'update-documents') {
+      if (targetAppt.customerId) {
+        window.location.href = `/admin/customers?customer_id=${targetAppt.customerId}`;
+      } else {
+        showToast(`This appointment isn't linked to a customer record.`);
+      }
+    } else if (action === 'add-custom-action') {
+      showToast('Custom quick actions aren\'t configurable yet.');
     } else {
-      showToast(`Action "${action}" processed.`);
+      showToast(`"${action}" isn't wired yet.`);
     }
   };
 
@@ -457,70 +575,52 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   };
 
   const formatDateHeader = (dateStr?: string, tab?: HorizonTab) => {
-    if (!dateStr) return 'May 16, 2025';
-    if (tab === 'Next 7 Days') {
-      if (dateStr === '2025-05-18') return 'Sun, May 18, 2025';
-      if (dateStr === '2025-05-19') return 'Mon, May 19, 2025';
-      if (dateStr === '2025-05-20') return 'Tue, May 20, 2025';
-      if (dateStr === '2025-05-21') return 'Wed, May 21, 2025';
-      if (dateStr === '2025-05-22') return 'Thu, May 22, 2025';
-      if (dateStr === '2025-05-23') return 'Fri, May 23, 2025';
-    }
-    if (dateStr === '2025-05-16') return 'May 16, 2025';
-    if (dateStr === '2025-05-17') return 'May 17, 2025';
-    if (dateStr === '2025-05-15') return 'May 15, 2025';
-    if (dateStr === '2025-05-14') return 'May 14, 2025';
-    if (dateStr === '2025-05-13') return 'May 13, 2025';
-    if (dateStr === '2025-05-12') return 'May 12, 2025';
-    return dateStr;
+    void tab;
+    if (!dateStr) return '—';
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
   };
 
-  // Filter logic based on active horizon tab
+  // Filter logic based on active horizon tab — REAL date math against
+  // each appointment's starts_at (the old version compared against the
+  // fake dataset's hardcoded 2025-05 dates and appt-1xx ids, so real
+  // appointments could never appear on these tabs).
+  const startOfDay = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+  const itemDay = (item: AppointmentItem): Date | null => {
+    const raw = item.startsAt || item.date;
+    if (!raw) return null;
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : startOfDay(d);
+  };
   const filteredAppointments = appointmentsList.filter((item) => {
     // 1. Tab filter
+    const today = startOfDay(new Date());
+    const day = itemDay(item);
     if (activeTab === 'Today') {
-      const isToday =
-        item.date === '2025-05-16' ||
-        ['appt-101', 'appt-102', 'appt-103', 'appt-104', 'appt-105', 'appt-106'].includes(item.id);
-      if (!isToday) return false;
+      if (!day || day.getTime() !== today.getTime()) return false;
     } else if (activeTab === 'Tomorrow') {
-      const isTomorrow =
-        item.date === '2025-05-17' ||
-        ['appt-107', 'appt-108', 'appt-109', 'appt-110', 'appt-111'].includes(item.id);
-      if (!isTomorrow) return false;
+      const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
+      if (!day || day.getTime() !== tomorrow.getTime()) return false;
     } else if (activeTab === 'Next 7 Days') {
-      const isNext7 =
-        ['appt-113', 'appt-114', 'appt-115', 'appt-116', 'appt-117', 'appt-112'].includes(item.id) ||
-        (item.date && item.date >= '2025-05-18' && item.date <= '2025-05-24' && item.status !== 'Completed' && item.status !== 'Canceled');
-      if (!isNext7) return false;
+      const end = new Date(today); end.setDate(end.getDate() + 7);
+      if (!day || day < today || day >= end) return false;
+      if (item.status === 'Completed' || item.status === 'Canceled') return false;
     } else if (activeTab === 'This Week') {
-      const isThisWeek =
-        ['appt-101', 'appt-102', 'appt-103', 'appt-104', 'appt-105', 'appt-106', 'appt-107', 'appt-108', 'appt-110', 'appt-111', 'appt-112', 'appt-113', 'appt-114', 'appt-115', 'appt-116', 'appt-117'].includes(item.id) ||
-        (item.date && item.date >= '2025-05-16' && item.date <= '2025-05-23' && item.status !== 'Completed' && item.status !== 'Canceled' && item.status !== 'Waitlisted');
-      if (!isThisWeek) return false;
+      const weekStart = new Date(today); weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+      const weekEnd = new Date(weekStart); weekEnd.setDate(weekEnd.getDate() + 7);
+      if (!day || day < weekStart || day >= weekEnd) return false;
+      if (item.status === 'Completed' || item.status === 'Canceled' || item.status === 'Waitlisted') return false;
     } else if (activeTab === 'This Month') {
-      const isThisMonth =
-        (item.date && item.date.startsWith('2025-05') && item.status !== 'Canceled') ||
-        (!item.id.includes('canc') && !item.id.includes('wait'));
-      if (!isThisMonth) return false;
+      if (!day || day.getFullYear() !== today.getFullYear() || day.getMonth() !== today.getMonth()) return false;
+      if (item.status === 'Canceled') return false;
     } else if (activeTab === 'Waitlist') {
-      const isWaitlist =
-        item.status === 'Waitlisted' ||
-        item.id.startsWith('appt-wait') ||
-        item.id === 'appt-109';
-      if (!isWaitlist) return false;
+      if (item.status !== 'Waitlisted') return false;
     } else if (activeTab === 'Past') {
-      const isPast =
-        item.status === 'Completed' ||
-        item.id.startsWith('appt-past') ||
-        (item.date && item.date < '2025-05-16' && item.status !== 'Canceled');
+      const isPast = item.status === 'Completed' || (day !== null && day < today && item.status !== 'Canceled');
       if (!isPast) return false;
     } else if (activeTab === 'Canceled') {
-      const isCanceled =
-        item.status === 'Canceled' ||
-        item.status === 'No Show' ||
-        item.id.startsWith('appt-canc');
-      if (!isCanceled) return false;
+      if (item.status !== 'Canceled' && item.status !== 'No Show') return false;
     }
 
     // 2. Search filter
@@ -577,21 +677,27 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
     };
     const action = ACTION_MAP[newStatus];
     if (!action) {
-      console.log('Status update stored in local session (no API action):', newStatus);
+      // No server verb for this UI status (e.g. 'Waitlisted') — say so
+      // instead of silently keeping a local-only change.
+      showToast(`"${newStatus}" isn't a status the schedule can save — use Add to Waitlist from the row menu instead.`);
       return;
     }
     try {
       const res = await fetch('/api/admin/crm/appointments/actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, payload: { appointment_id: id } }),
+        body: JSON.stringify({ action: `apt_${action}`, payload: { appointment_id: id } }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || d?.error) {
-        console.error('Status transition failed:', d?.error || res.status);
+        // The server did not take it — resync the list from the server
+        // instead of leaving the optimistic paint standing.
+        loadAppointments();
+        showToast(d?.error || `Status change to "${newStatus}" could not be saved.`);
       }
-    } catch (e) {
-      console.log('Status update stored in local session:', e);
+    } catch (e: any) {
+      loadAppointments();
+      showToast(e?.message || `Status change to "${newStatus}" could not be saved.`);
     }
   };
 
@@ -619,47 +725,63 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
     }
   };
 
-  // Action Menu Dispatcher
+  // Action Menu Dispatcher — every branch performs exactly ONE real
+  // server write (or opens the modal that does), with honest toasts.
   const handleActionClick = (actionKey: string, appt: AppointmentItem) => {
     setActiveActionMenuId(null);
     if (actionKey === 'check-in') {
-      updateAppointmentStatus(appt.id, 'Checked In');
-      checkInMut.mutate({ appointment_id: appt.id });
-      showToast(`✓ ${appt.petName} checked in successfully!`);
+      runStatusAction(appt, 'Checked In', checkInMut, `✓ ${appt.petName} checked in successfully!`);
     } else if (actionKey === 'mark-in-progress') {
-      updateAppointmentStatus(appt.id, 'In Progress');
-      startServiceMut.mutate({ appointment_id: appt.id });
-      showToast(`⏱ Grooming marked in progress for ${appt.petName}.`);
+      runStatusAction(appt, 'In Progress', startServiceMut, `⏱ Grooming marked in progress for ${appt.petName}.`);
     } else if (actionKey === 'mark-complete') {
-      updateAppointmentStatus(appt.id, 'Completed');
-      completeMut.mutate({ appointment_id: appt.id });
-      showToast(`🎉 Appointment completed for ${appt.petName}! Ready for pickup.`);
+      runStatusAction(appt, 'Completed', completeMut, `🎉 Appointment completed for ${appt.petName}! Ready for pickup.`);
+    } else if (actionKey === 'confirm') {
+      runStatusAction(appt, 'Confirmed', confirmMut, `Appointment confirmed for ${appt.petName}.`);
+    } else if (actionKey === 'hold') {
+      holdMut.mutate({ appointment_id: appt.id } as never, {
+        onSuccess: () => showToast(`Appointment for ${appt.petName} placed on hold.`),
+        onError: (err: any) => showToast(err?.message || `Hold could not be saved for ${appt.petName}.`),
+      });
+    } else if (actionKey === 'send-reminder') {
+      sendReminderMut.mutate({ appointment_id: appt.id } as never, {
+        onSuccess: (d: any) => showToast(
+          d?.reminderSent
+            ? `Reminder email sent to ${appt.customerName}`
+            : `Reminder logged — no email on file for ${appt.customerName}`,
+        ),
+        onError: (err: any) => showToast(err?.message || `Reminder failed for ${appt.customerName}.`),
+      });
+    } else if (actionKey === 'view-customer') {
+      if (appt.customerId) {
+        window.location.href = `/admin/customers?customer_id=${appt.customerId}`;
+      } else {
+        showToast(`This appointment isn't linked to a customer record.`);
+      }
+    } else if (actionKey === 'create-invoice') {
+      setActiveModal('invoice');
     } else if (actionKey === 'duplicate') {
-      nextIdRef.current += 1;
-      const copy: AppointmentItem = {
-        ...appt,
-        id: `appt-dup-${nextIdRef.current}`,
-        time: '10:00 AM',
-        status: 'Scheduled',
-      };
-      setAppointmentsList((prev) => [copy, ...prev]);
-      // Real API call (was local-only)
+      // Real API call. No fabricated local row — the list refetches and
+      // shows the server's actual clone.
       duplicateMut.mutate({ appointment_id: appt.id } as never, {
-        onError: () => console.log('Duplicate recorded locally (API unavailable).'),
+        onSuccess: () => { loadAppointments(); showToast(`Duplicated appointment for ${appt.petName}.`); },
+        onError: (err: any) => showToast(err?.message || `Duplicate failed for ${appt.petName} — nothing was created.`),
       });
-      showToast(`Duplicated appointment for ${appt.petName}.`);
     } else if (actionKey === 'add-waitlist') {
-      updateAppointmentStatus(appt.id, 'Waitlisted');
-      // Real API call (was local-only)
-      waitlistMut.mutate({ appointment_id: appt.id } as never, {
-        onError: () => console.log('Waitlist recorded locally (API unavailable).'),
-      });
-      showToast(`Added ${appt.petName} to waitlist queue.`);
+      if (!appt.customerId) {
+        showToast(`Can't add to the waitlist — this appointment isn't linked to a customer record.`);
+        return;
+      }
+      waitlistMut.mutate(
+        { customer_id: appt.customerId, pet_id: appt.petId || null, notes: `Waitlist from appointment ${appt.appointmentNumber || appt.id}` } as never,
+        {
+          onSuccess: () => showToast(`Added ${appt.customerName || appt.petName} to the waitlist.`),
+          onError: (err: any) => showToast(err?.message || `Waitlist add failed for ${appt.petName}.`),
+        },
+      );
     } else if (actionKey === 'follow-up' || actionKey === 'follow_up') {
-      // Real API call (was toast-only)
       followUpMut.mutate({ appointment_id: appt.id } as never, {
-        onSuccess: () => showToast(`Follow-up scheduled for ${appt.customerName || appt.petName}.`),
-        onError: () => showToast(`Follow-up reminder set for ${appt.customerName || appt.petName}.`),
+        onSuccess: () => showToast(`Follow-up note recorded for ${appt.customerName || appt.petName}.`),
+        onError: (err: any) => showToast(err?.message || `Follow-up could not be recorded for ${appt.petName}.`),
       });
     } else {
       // Direct task modal handlers: view-details, edit, reschedule, add-on, take-payment, send-message, add-note, print-sheet, print-invoice, cancel, no-show, delete
@@ -669,33 +791,14 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   };
 
   const handleAddNewAppointment = (prefilledDate?: string, time?: string, groomer?: string, status?: AppointmentStatus) => {
+    // The real booking flow is the global appointment modal (SA-01) —
+    // never fabricate a local appointment row.
+    void prefilledDate; void time; void groomer; void status;
     if (propOnAddAppointment) {
       propOnAddAppointment();
       return;
     }
-    nextIdRef.current += 1;
-    const newAppt: AppointmentItem = {
-      id: `appt-new-${nextIdRef.current}`,
-      date: prefilledDate ? prefilledDate.split('T')[0] : '2025-05-16',
-      time: time || '9:00 AM',
-      duration: '2.5 hrs',
-      customerName: 'New Client',
-      customerInitials: 'NC',
-      petName: 'Bella',
-      breed: 'Poodle',
-      petEmoji: '🐩',
-      serviceName: 'Full Groom',
-      staffName: groomer || 'Sarah M.',
-      staffInitials: groomer ? groomer[0] : 'SM',
-      location: 'Main Location',
-      status: status || 'Scheduled',
-      price: 85.0,
-      paymentStatus: 'Deposit Paid',
-      depositAmount: 25.0,
-      notes: 'New intake appointment.',
-    };
-    setAppointmentsList([newAppt, ...appointmentsList]);
-    showToast(`New appointment booked for ${newAppt.petName}!`);
+    setActiveModal('appointment');
   };
 
   const hasActiveFilters = 
@@ -1459,32 +1562,23 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
             setActiveTaskAppointment(null);
           }}
           onUpdateAppointment={(updated) => {
-            setAppointmentsList((prev) => 
+            // Local paint ONLY. Each task modal performs its own real
+            // server write before calling onUpdate (cancel, no-show,
+            // reschedule, take-payment, notes…) — firing mutations here
+            // too double-wrote status history (and re-fired reschedule
+            // without a date, which the route rejects).
+            setAppointmentsList((prev) =>
               prev.map((a) => (a.id === updated.id ? updated : a))
             );
-            // Fire the real API for modal-driven actions. The modal collects
-            // user input (reason, new date/time) first, then we persist here.
-            // activeTaskAction is still set at this point (cleared onClose after).
-            if (updated.status === 'Canceled') {
-              cancelMut.mutate({ appointment_id: updated.id });
-            } else if (updated.status === 'No Show') {
-              noShowMut.mutate({ appointment_id: updated.id });
-            } else if (activeTaskAction === 'reschedule') {
-              rescheduleMut.mutate({ appointment_id: updated.id });
-            }
           }}
           onDeleteAppointment={(id) => {
             setAppointmentsList((prev) => prev.filter((a) => a.id !== id));
           }}
           onDuplicateAppointment={(appt) => {
-            nextIdRef.current += 1;
-            const copy: AppointmentItem = {
-              ...appt,
-              id: `appt-dup-${nextIdRef.current}`,
-              time: '10:00 AM',
-              status: 'Scheduled',
-            };
-            setAppointmentsList((prev) => [copy, ...prev]);
+            duplicateMut.mutate({ appointment_id: appt.id } as never, {
+              onSuccess: () => { loadAppointments(); showToast(`Duplicated appointment for ${appt.petName}.`); },
+              onError: (err: any) => showToast(err?.message || `Duplicate failed for ${appt.petName} — nothing was created.`),
+            });
           }}
           onShowToast={showToast}
         />

@@ -29,6 +29,8 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest, logCustomerNote } from "@/lib/quick-actions/audit";
+import { sendEmail } from "@/lib/email";
+import { esc } from "@/lib/email/design";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -270,36 +272,92 @@ export async function POST(req: NextRequest) {
       case "send_message":
       case "send_rebooking_link":
       case "rebooking_link": {
-        // crm_send_message → send_message
-        // cust_send_rebooking_link → send_rebooking_link (alias send_message
-        // because they share the same INSERT path; the body differs)
-        // ALSO accept "rebooking_link" (frontend registry ID `cust-rebooking-link`
-        // prefix-strips `cust_` → `rebooking_link`).
+        // crm_send_message → send_message; cust_send_rebooking_link →
+        // send_rebooking_link; ALSO accept "rebooking_link" (frontend registry
+        // ID `cust-rebooking-link` prefix-strips `cust_` → `rebooking_link`).
+        // REAL DELIVERY: email goes out through sendEmail (Resend, tenant
+        // key) and the crm_messages row records the honest outcome ('sent'
+        // or 'failed'). SMS has NO provider in this platform — it returns
+        // an honest 501 instead of queueing a message nothing delivers.
         // CHECK: channel IN ('email','sms','phone','chat','whatsapp','push','in_app','other')
         //        direction IN ('inbound','outbound')
         //        status IN ('queued','sent','delivered','failed','read','received')
+        const tenant = resolveTenantId(req);
         const customerId = payload.customer_id ? String(payload.customer_id) : null;
-        const channel = String(payload.channel || "sms");
-        const msgBody = String(payload.body || payload.message || ((shortAction === "send_rebooking_link" || shortAction === "rebooking_link") ? "Book your next grooming at aapawz.com/book" : ""));
-        const toAddress = payload.to_address ? String(payload.to_address) : null;
-        const fromAddress = payload.from_address ? String(payload.from_address) : null;
-        const subject = payload.subject ? String(payload.subject) : null;
-        const provider = payload.provider ? String(payload.provider) : "twilio";
+        if (!customerId) {
+          return NextResponse.json({ ok: false, error: "customer_id is required" }, { status: 400 });
+        }
+        const isRebooking = shortAction !== "send_message";
+        const channel = isRebooking ? "email" : String(payload.channel || "email").toLowerCase();
+        if (channel === "sms") {
+          return NextResponse.json({ ok: false, error: "Text messaging isn't connected yet — no SMS provider is configured for this platform. Send by email instead." }, { status: 501 });
+        }
+        if (channel !== "email") {
+          return NextResponse.json({ ok: false, error: `Unsupported channel "${channel}" — email is the connected channel` }, { status: 400 });
+        }
+        const custRows = await pgQuery<{ email: string | null; first_name: string | null; source_customer_id: string | null }>(
+          `SELECT email, first_name, source_customer_id::text
+             FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2`,
+          [customerId, tenant],
+        );
+        if (custRows.length === 0) {
+          return NextResponse.json({ ok: false, error: "Customer not found" }, { status: 404 });
+        }
+        const email = custRows[0].email;
+        if (!email) {
+          return NextResponse.json({ ok: false, error: "Customer has no email on file — the message was not sent. Add an email to the profile first." }, { status: 400 });
+        }
+        const firstName = custRows[0].first_name || "there";
+        const subject = String(payload.subject || (isRebooking ? "Book your next visit to All About Pawz" : "A message from All About Pawz"));
+        const msgBody = String(
+          payload.body || payload.message ||
+          (isRebooking ? `Hi ${firstName}, we'd love to see you and your pet again soon. You can book your next visit online any time:` : ""),
+        );
+        if (!msgBody) {
+          return NextResponse.json({ ok: false, error: "Message body is required" }, { status: 400 });
+        }
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.crm_messages
              (id, tenant_id, customer_id, channel, direction, status, from_address,
               to_address, subject, body, provider, sent_at, metadata, created_by, created_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3, 'outbound', 'queued', $4,
-                   $5, $6, $7, $8, now(), $9::jsonb, $10::uuid, now())
+           VALUES (gen_random_uuid(), $1, $2::uuid, 'email', 'outbound', 'queued', NULL,
+                   $3, $4, $5, 'resend', now(), $6::jsonb, $7::uuid, now())
            RETURNING id`,
-          [resolveTenantId(req), customerId, channel, fromAddress, toAddress, subject, msgBody, provider, JSON.stringify({ source: "quick_action", action }), actorId],
+          [tenant, customerId, email, subject, msgBody, JSON.stringify({ source: "quick_action", action }), actorId],
         );
         const messageId = rows[0]?.id ?? null;
         if (!messageId) {
-          return NextResponse.json({ ok: false, error: "Message could not be queued — the message was not saved" }, { status: 500 });
+          return NextResponse.json({ ok: false, error: "Message could not be created — the message was not saved" }, { status: 500 });
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_messages", recordId: messageId, afterData: { customerId, channel, subject: subject || msgBody.slice(0, 50) }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, messageId, customerId, channel, status: "queued" });
+        const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#1a1a1a">` +
+          `<p>${esc(msgBody).replace(/\n/g, "<br>")}</p>` +
+          (isRebooking ? `<p><a href="https://aapawz.com/book" style="display:inline-block;background:#ea580c;color:#ffffff;padding:10px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Book your next visit</a></p>` : "") +
+          `<p style="color:#666;font-size:12px">All About Pawz · 699 Waring Rd, Memphis, TN 38122 · 901-722-1114</p></div>`;
+        const sent = await sendEmail({
+          customerId: custRows[0].source_customer_id || undefined,
+          to: email,
+          template: isRebooking ? "crm_rebooking_link" : "crm_message",
+          subject,
+          html,
+          tenantId: tenant,
+        });
+        await pgExec(
+          `UPDATE public.crm_messages SET status = $1 WHERE id = $2::uuid AND tenant_id = $3`,
+          [sent.ok ? "sent" : "failed", messageId, tenant],
+        );
+        if (!sent.ok && sent.error) {
+          await pgExec(
+            `UPDATE public.crm_messages
+                SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('delivery_error', $1::text)
+              WHERE id = $2::uuid AND tenant_id = $3`,
+            [sent.error, messageId, tenant],
+          );
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_messages", recordId: messageId, afterData: { customerId, channel: "email", subject, emailed: sent.ok }, actorUserId: actorId, ipAddress: ip });
+        if (!sent.ok) {
+          return NextResponse.json({ ok: false, error: `Message recorded but the email could not be sent: ${sent.error || "unknown error"}`, messageId, customerId, channel: "email", status: "failed" }, { status: 502 });
+        }
+        return NextResponse.json({ ok: true, messageId, customerId, channel: "email", status: "sent", emailed: true });
       }
 
       // ───────────────────────────────────────────────────────────────────

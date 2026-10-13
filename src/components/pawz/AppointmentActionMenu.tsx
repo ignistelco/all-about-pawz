@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { AppointmentItem } from '@/lib/types';
-import { Eye, Edit3, Calendar as CalendarIcon, PawPrint, Check, Clock, CheckCircle2, CreditCard, Send, FileText, Printer, Receipt, Copy, XCircle, UserMinus, UserPlus, Trash2, Zap, UserCheck } from 'lucide-react';
+import { Eye, Edit3, Calendar as CalendarIcon, PawPrint, Check, Clock, CheckCircle2, CreditCard, Send, FileText, Printer, Receipt, Copy, XCircle, UserMinus, UserPlus, Trash2, Zap, UserCheck, Bell, User, PauseCircle, CheckCheck } from 'lucide-react';
 
 interface AppointmentActionMenuProps {
   appointment: AppointmentItem;
@@ -96,11 +96,29 @@ export const AppointmentActionMenu: React.FC<AppointmentActionMenuProps> = ({
 
           <button
             type="button"
+            onClick={() => onAction('view-customer', appointment)}
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted/40 hover:text-primary transition text-left cursor-pointer"
+          >
+            <User className="w-3.5 h-3.5 text-muted-foreground/70" />
+            <span>View Customer</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onAction('edit', appointment)}
             className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted/40 hover:text-primary transition text-left cursor-pointer"
           >
             <Edit3 className="w-3.5 h-3.5 text-muted-foreground/70" />
             <span>Edit Appointment</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onAction('confirm', appointment)}
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted/40 hover:text-primary transition text-left cursor-pointer"
+          >
+            <CheckCheck className="w-3.5 h-3.5 text-muted-foreground/70" />
+            <span>Confirm Appointment</span>
           </button>
 
           <button
@@ -150,11 +168,38 @@ export const AppointmentActionMenu: React.FC<AppointmentActionMenuProps> = ({
 
           <button
             type="button"
+            onClick={() => onAction('hold', appointment)}
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted/40 hover:text-primary transition text-left cursor-pointer"
+          >
+            <PauseCircle className="w-3.5 h-3.5 text-muted-foreground/70" />
+            <span>Hold</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onAction('send-reminder', appointment)}
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted/40 hover:text-primary transition text-left cursor-pointer"
+          >
+            <Bell className="w-3.5 h-3.5 text-muted-foreground/70" />
+            <span>Send Reminder</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onAction('take-payment', appointment)}
             className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted/40 hover:text-primary transition text-left cursor-pointer"
           >
             <CreditCard className="w-3.5 h-3.5 text-muted-foreground/70" />
             <span>Take Payment</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onAction('create-invoice', appointment)}
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted/40 hover:text-primary transition text-left cursor-pointer"
+          >
+            <Receipt className="w-3.5 h-3.5 text-muted-foreground/70" />
+            <span>Create Invoice</span>
           </button>
 
           <button
