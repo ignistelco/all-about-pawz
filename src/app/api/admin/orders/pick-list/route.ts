@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
+import { buildPrintDocument } from "@/lib/printing/document";
+import { getPrinterSettings } from "@/lib/printing/settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,15 +11,25 @@ export const dynamic = "force-dynamic";
 // ============================================================================
 // GET /api/admin/orders/pick-list — Pick list for unfulfilled orders.
 // Returns HTML printable pick list: products + quantities + bin locations.
+// Renders through the shared print document shell (tenant printer
+// settings geometry + auto-print; device print dialog).
 // ============================================================================
+
+const PICK_LIST_CSS = `
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .meta { color: #666; font-size: 13px; margin-bottom: 24px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; padding: 10px; background: #f5f5f5; font-size: 12px; text-transform: uppercase; }
+`;
 
 export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("orders", "read");
   if (gate) return gate;
 
   const tenant = resolveTenantId(req);
+  const settings = await getPrinterSettings(tenant);
 
-  const html = await withPg(async (client) => {
+  const bodyHtml = await withPg(async (client) => {
     // Aggregate unfulfilled order items by product
     const { rows } = await client.query(
       `SELECT COALESCE(ci.name, oi.name) AS product_name, ci.sku AS sku,
@@ -47,23 +59,19 @@ export async function GET(req: NextRequest) {
         <td style="padding:10px;border-bottom:1px solid #eee;text-align:center;color:#666;">${r.order_count}</td>
       </tr>`).join("");
 
-    return `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Pick List ${date}</title>
-<style>
-  body { font-family: -apple-system, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 20px; color: #111; }
-  h1 { font-size: 22px; margin-bottom: 4px; }
-  .meta { color: #666; font-size: 13px; margin-bottom: 24px; }
-  table { width: 100%; border-collapse: collapse; }
-  th { text-align: left; padding: 10px; background: #f5f5f5; font-size: 12px; text-transform: uppercase; }
-  @media print { body { margin: 0; } .no-print { display: none; } }
-</style></head><body>
-  <div class="no-print" style="margin-bottom:16px;"><button onclick="window.print()" style="padding:8px 16px;background:#111;color:#fff;border:none;border-radius:6px;cursor:pointer;">Print</button></div>
+    return `
   <h1>Pick List</h1>
   <div class="meta">${date} &bull; ${rows.length} SKUs to pick &bull; Unfulfilled orders</div>
   <table><thead><tr><th></th><th>Product</th><th>SKU</th><th>Bin</th><th style="text-align:center;">Qty</th><th style="text-align:center;">Orders</th></tr></thead>
-  <tbody>${rowsHtml || '<tr><td colspan="6" style="padding:24px;text-align:center;color:#999;">No unfulfilled orders — nothing to pick.</td></tr>'}</tbody></table>
-  <script>window.onload = () => window.print();</script>
-</body></html>`;
+  <tbody>${rowsHtml || '<tr><td colspan="6" style="padding:24px;text-align:center;color:#999;">No unfulfilled orders — nothing to pick.</td></tr>'}</tbody></table>`;
+  });
+
+  const html = buildPrintDocument({
+    title: `Pick List`,
+    docType: "document",
+    settings,
+    bodyHtml: bodyHtml ?? "",
+    extraCss: PICK_LIST_CSS,
   });
 
   return new NextResponse(html, {

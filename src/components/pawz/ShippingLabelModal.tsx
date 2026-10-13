@@ -168,8 +168,8 @@ export default function ShippingLabelModal({
               <div className="flex justify-between"><span className="text-muted-foreground">Cost</span><span className="font-medium">${(result.rateCents / 100).toFixed(2)}</span></div>
             )}
             {result.labelUrl && (
-              <a href={result.labelUrl} target="_blank" rel="noopener noreferrer" className="inline-block mt-2 text-primary underline text-sm">
-                Open label PDF
+              <a href={`/api/admin/orders/${orderId}/label-print?tracking=${encodeURIComponent(result.trackingNumber || '')}`} target="_blank" rel="noopener noreferrer" className="inline-block mt-2 text-primary underline text-sm">
+                Print carrier label
               </a>
             )}
           </div>

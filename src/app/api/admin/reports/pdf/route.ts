@@ -1,13 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
+import { buildPrintDocument } from "@/lib/printing/document";
+import { getPrinterSettings } from "@/lib/printing/settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // ============================================================================
 // POST /api/admin/reports/pdf — Generate printable HTML for PDF export.
-// Body: { title, data } — returns HTML that auto-prints (user saves as PDF).
+// Body: { title, data } — returns a print document through the shared
+// shell (tenant printer settings geometry + auto-print; the device print
+// dialog is also where "Save as PDF" lives).
 // ============================================================================
+
+const REPORT_CSS = `
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .meta { color: #666; font-size: 13px; margin-bottom: 24px; border-bottom: 2px solid #111; padding-bottom: 16px; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+  th { text-align: left; padding: 10px; background: #f5f5f5; font-size: 12px; text-transform: uppercase; border-bottom: 2px solid #ddd; }
+  td { padding: 10px; border-bottom: 1px solid #eee; font-size: 14px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  pre { background: #f9f9f9; padding: 16px; border-radius: 6px; font-size: 12px; overflow-x: auto; }
+`;
 
 export async function POST(req: NextRequest) {
   const gate = await requireModuleApi("reports", "read");
@@ -19,29 +34,18 @@ export async function POST(req: NextRequest) {
 
   const date = new Date().toLocaleDateString();
   const dataHtml = renderData(data);
+  const settings = await getPrinterSettings(resolveTenantId(req));
 
-  const html = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
-<style>
-  body { font-family: -apple-system, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 20px; color: #111; }
-  h1 { font-size: 24px; margin-bottom: 4px; }
-  .meta { color: #666; font-size: 13px; margin-bottom: 24px; border-bottom: 2px solid #111; padding-bottom: 16px; }
-  table { width: 100%; border-collapse: collapse; margin: 16px 0; }
-  th { text-align: left; padding: 10px; background: #f5f5f5; font-size: 12px; text-transform: uppercase; border-bottom: 2px solid #ddd; }
-  td { padding: 10px; border-bottom: 1px solid #eee; font-size: 14px; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
-  pre { background: #f9f9f9; padding: 16px; border-radius: 6px; font-size: 12px; overflow-x: auto; }
-  @media print { body { margin: 0; } .no-print { display: none; } }
-</style></head><body>
-  <div class="no-print" style="margin-bottom:16px;">
-    <button onclick="window.print()" style="padding:10px 20px;background:#111;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:14px;">Print / Save as PDF</button>
-    <p style="color:#666;font-size:13px;margin-top:8px;">Use your browser's print dialog and select "Save as PDF" as the destination.</p>
-  </div>
+  const html = buildPrintDocument({
+    title,
+    docType: "document",
+    settings,
+    bodyHtml: `
   <h1>${escapeHtml(title)}</h1>
   <div class="meta">All About Pawz &bull; Generated ${date}</div>
-  ${dataHtml}
-  <script>window.onload = () => window.print();</script>
-</body></html>`;
+  ${dataHtml}`,
+    extraCss: REPORT_CSS,
+  });
 
   return new NextResponse(html, {
     headers: { "Content-Type": "text/html" },
