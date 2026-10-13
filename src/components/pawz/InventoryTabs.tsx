@@ -92,7 +92,24 @@ export function InventoryTabs() {
   const doExport = (kind: 'csv' | 'ledger') => {
     const hook = kind === 'csv' ? exportCsv : exportLedger;
     hook.mutate({} as any, {
-      onSuccess: () => setMsg('Export started — check downloads.'),
+      onSuccess: (res: any) => {
+        // Both exports return a real CSV payload — download it. (The old
+        // handler announced "Export started" and delivered nothing.)
+        const csv = res?.csv;
+        if (csv) {
+          const blob = new Blob([csv], { type: 'text/csv' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = kind === 'csv' ? 'inventory-stock.csv' : 'inventory-movements.csv';
+          a.click();
+          URL.revokeObjectURL(url);
+          const n = kind === 'csv' ? (res?.csvData?.totalSkus ?? 0) : (res?.ledgerData?.totalMovements ?? 0);
+          setMsg(`Downloaded ${kind === 'csv' ? 'stock levels' : 'movement ledger'} — ${n} row${n === 1 ? '' : 's'}.`);
+        } else {
+          setMsg('Export returned no data.');
+        }
+      },
       onError: (e) => setMsg(e.message),
     });
   };

@@ -5,8 +5,6 @@ import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import {
   useAdvanceFulfillment,
-  usePrintPackingSlip,
-  usePrintBatchSlips,
   useResendFulfillmentAlert,
 } from '@/hooks/admin/useActions';
 import {
@@ -57,8 +55,6 @@ export default function FulfillmentPage() {
 
   // Quick action hooks — tree §5 fulfillment actions
   const advanceStage = useAdvanceFulfillment();
-  const printSlip = usePrintPackingSlip();
-  const printBatch = usePrintBatchSlips();
   const resendAlert = useResendFulfillmentAlert();
 
   const doAdvance = (orderId: string) => {
@@ -71,9 +67,10 @@ export default function FulfillmentPage() {
   };
 
   const doSlip = (orderId: string) => {
-    printSlip.mutate({ order_id: orderId }, {
-      onError: (e) => setMsg(e.message),
-    });
+    // Printable packing slip (HTML endpoint, auto-prints) — the same one
+    // the Orders list and order detail open. The old handler fired the
+    // data action and discarded the result, so nothing ever printed.
+    window.open(`/api/admin/orders/${orderId}/packing-slip`, '_blank');
   };
 
   const doLabel = (orderId: string) => {
@@ -119,12 +116,15 @@ export default function FulfillmentPage() {
   };
 
   const doBatchSlips = () => {
+    // Open each order's printable slip (capped — browsers block mass
+    // popups). The old handler announced "queued" while printing nothing.
     const ids = activeOrders.map(o => o.id);
     if (!ids.length) return;
-    printBatch.mutate({ order_ids: ids }, {
-      onSuccess: () => setMsg(`Batch slips queued for ${ids.length} orders.`),
-      onError: (e) => setMsg(e.message),
-    });
+    const cap = 20;
+    ids.slice(0, cap).forEach(id => window.open(`/api/admin/orders/${id}/packing-slip`, '_blank'));
+    setMsg(ids.length > cap
+      ? `Opened packing slips for the first ${cap} of ${ids.length} orders — print or save each tab.`
+      : `Opened packing slips for ${ids.length} order${ids.length === 1 ? '' : 's'} — print or save each tab.`);
   };
 
   const doPostage = () => {

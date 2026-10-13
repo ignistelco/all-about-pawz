@@ -195,33 +195,31 @@ export async function POST(req: NextRequest) {
       customerId = nc[0]?.id || null;
     }
 
-    // Create order
-    const { rows: ord } = await client.query(
+    // Create order. commerce_orders.id is TEXT, NOT NULL, with NO default —
+    // the old insert omitted it and died 23502 on every call. Money is
+    // TEXT in the "$25.27" format the rest of the orders system reads.
+    const oid = crypto.randomUUID();
+    const money = (n: number) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
+    await client.query(
       `INSERT INTO public.commerce_orders
-         (tenant_id, customer_id, customer_email, email, subtotal, total_amount,
+         (id, tenant_id, customer_id, customer_email, email, subtotal, total_amount,
           status, payment_status, fulfillment_status, fulfillment_method, notes, created_at, updated_at)
-       VALUES ($1, $2::uuid, $3, $3, $4, $4, 'pending', 'unpaid', 'pending', 'in_store', $5, now(), now())
-       RETURNING id::text AS id`,
-      [tenant, customerId, email, subtotal, notes]
+       VALUES ($1, $2, $3, $4, $4, $5, $5, 'pending', 'unpaid', 'pending', 'in_store', $6, now(), now())`,
+      [oid, tenant, customerId, email, money(subtotal), notes]
     );
-    const oid = ord[0].id;
 
-    // Create line items (product-agnostic — name stored directly)
+    // Create line items with the table's real columns (id, tenant_id,
+    // order_id TEXT, product_id, name, quantity, unit_price TEXT). The old
+    // insert named total_price / metadata columns that do not exist.
     for (const li of lineItems) {
       const qty = Number(li.quantity) || 0;
       const up = Number(li.unit_price) || 0;
+      if (qty <= 0) continue;
       await client.query(
         `INSERT INTO public.commerce_order_items
-           (order_id, quantity, unit_price, total_price, created_at)
-         VALUES ($1::uuid, $2, $3, $4, now())`,
-        [oid, qty, up, qty * up]
-      );
-      // Note: product name stored in metadata since order_items may not have a name column
-      await client.query(
-        `UPDATE public.commerce_order_items SET metadata = jsonb_build_object('product_name', $1)
-         WHERE order_id = $2::uuid AND quantity = $3 AND unit_price = $4
-           AND metadata IS NULL`,
-        [String(li.name), oid, qty, up]
+           (id, tenant_id, order_id, product_id, name, quantity, unit_price, created_at)
+         VALUES (gen_random_uuid()::text, $1, $2, NULL, $3, $4, $5, now())`,
+        [tenant, oid, String(li.name || "Item"), qty, money(up)]
       );
     }
 

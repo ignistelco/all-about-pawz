@@ -264,7 +264,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
 
   const handleSend = () => {
     if (!message.trim() || !order) return;
-    resendAlert.mutate({ action: 'com_resend_alert', payload: { order_id: order.id, message } } as any, {
+    resendAlert.mutate({ order_id: order.id, message }, {
       onSuccess: () => { setSentNotice(true); setTimeout(() => { setMessage(''); setSentNotice(false); }, 2500); },
       onError: (e) => setMsg(e.message),
     });
@@ -310,7 +310,7 @@ export const OrderDetailsView: React.FC<OrderDetailsViewProps> = ({ onNavigateSe
   try { shipAddr = typeof order.shipping_address === 'string' ? JSON.parse(order.shipping_address) : order.shipping_address; } catch { /* keep null */ }
 
   const handleResendAlert = () => {
-    resendAlert.mutate({ action: 'com_resend_alert', payload: { order_id: order.id } } as any, {
+    resendAlert.mutate({ order_id: order.id }, {
       onSuccess: () => setMsg('Alert resent.'),
       onError: (e) => setMsg(e.message),
     });

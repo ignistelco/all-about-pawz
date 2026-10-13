@@ -58,53 +58,97 @@ export async function POST(req: NextRequest) {
     switch (action) {
       // ── ORDERS ────────────────────────────────────────────────────
       case "create_order": {
-        const order = await adminCreate(T.orders, {
-          customer_id: p.customer_id || null,
-          status: p.status || "pending",
-          subtotal_cents: Number(p.subtotal_cents ?? 0),
-          tax_cents: Number(p.tax_cents ?? 0),
-          shipping_cents: Number(p.shipping_cents ?? 0),
-          total_cents: Number(p.total_cents ?? 0),
-          currency: p.currency || "USD",
-          shipping_address: p.shipping_address || null,
-          notes: p.notes || null,
-          source: "admin",
-        }, { tenantId: resolveTenantId(req) });
-        const oj = await order.json().catch(() => null);
-        if (oj?.error || oj?._empty) return order;
-        const orderId = oj?.data?.id;
-        // Line items
-        const items = Array.isArray(p.items) ? p.items : [];
+        // SA-31 — create a manual order with its line items. The old body
+        // wrote subtotal_cents / total_cents / currency columns that do
+        // not exist on commerce_orders (money is TEXT: subtotal /
+        // total_amount, "$25.27" format), so the create failed on every
+        // call; the item inserts named catalog_item_id / sku /
+        // unit_price_cents columns that commerce_order_items does not
+        // have either, and their failures were swallowed. Written now
+        // with the real schema, via pg, with checked results.
+        const tenant = resolveTenantId(req);
+        const money = (n: number) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
+        const rawItems = (Array.isArray(p.items) ? p.items : Array.isArray(p.line_items) ? p.line_items : []) as Array<Record<string, any>>;
+        type NewItem = { productId: string | null; name: string; quantity: number; unitPrice: number };
+        const items: NewItem[] = [];
+        for (const it of rawItems) {
+          const qty = Number(it.quantity ?? 1);
+          if (!qty || qty <= 0) continue;
+          const unitPrice = it.unit_price_cents !== undefined ? Number(it.unit_price_cents) / 100 : Number(it.unit_price ?? 0);
+          items.push({
+            productId: it.catalog_item_id || it.product_id || null,
+            name: it.name ? String(it.name) : "Item",
+            quantity: qty,
+            unitPrice,
+          });
+        }
+        const itemsTotal = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+        const subtotal = p.subtotal_cents !== undefined ? Number(p.subtotal_cents) / 100 : itemsTotal;
+        const total = p.total_cents !== undefined ? Number(p.total_cents) / 100 : subtotal
+          + (p.tax_cents !== undefined ? Number(p.tax_cents) / 100 : 0)
+          + (p.shipping_cents !== undefined ? Number(p.shipping_cents) / 100 : 0);
+        const orderId = crypto.randomUUID();
+        const orderRows = await pgQuery<{ id: string }>(
+          `INSERT INTO public.commerce_orders
+             (id, tenant_id, customer_id, customer_email, email, subtotal, total_amount,
+              status, payment_status, fulfillment_status, fulfillment_method,
+              shipping_address, notes, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $4, $5, $6, $7, 'unpaid', 'pending', 'in_store', $8, $9, now(), now())
+           RETURNING id`,
+          [orderId, tenant, p.customer_id || null, p.customer_email || null,
+           money(subtotal), money(total), p.status || "pending",
+           typeof p.shipping_address === "string" ? p.shipping_address : (p.shipping_address ? JSON.stringify(p.shipping_address) : null),
+           p.notes || null],
+        );
+        if (!orderRows.length) {
+          return NextResponse.json({ error: "Order could not be created — the order was not saved" }, { status: 500 });
+        }
         const createdItems: any[] = [];
         for (const it of items) {
-          const r = await adminCreate(T.orderItems, {
-            order_id: orderId,
-            catalog_item_id: it.catalog_item_id || null,
-            sku: it.sku || null,
-            name: it.name || null,
-            quantity: Number(it.quantity ?? 1),
-            unit_price_cents: Number(it.unit_price_cents ?? 0),
-          }, { tenantId: resolveTenantId(req) });
-          const rj = await r.json().catch(() => null);
-          if (rj?.data) createdItems.push(rj.data);
+          const landed = await pgExec(
+            `INSERT INTO public.commerce_order_items
+               (id, tenant_id, order_id, product_id, name, quantity, unit_price, created_at)
+             VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, now())`,
+            [tenant, orderId, it.productId, it.name, it.quantity, money(it.unitPrice)],
+          );
+          if (landed) createdItems.push(it);
         }
-        return NextResponse.json({ data: oj?.data, items: createdItems }, { status: 201 });
+        if (items.length > 0 && createdItems.length === 0) {
+          return NextResponse.json({ error: `Order ${orderId} was created but none of its line items could be saved`, order_id: orderId }, { status: 500 });
+        }
+        return NextResponse.json({
+          data: { id: orderId, status: p.status || "pending", subtotal: money(subtotal), total_amount: money(total) },
+          items: createdItems,
+        }, { status: 201 });
       }
       case "resend_alert": {
+        // SA-36 — actually email the customer (shared deliverOrderAlert).
+        // The old body stamped an `alert_resent_at` column that does not
+        // exist on commerce_orders, so the update failed on every call —
+        // and even a stamped row would not have sent anything.
         const orderId = String(p.order_id || "");
         if (!orderId) return NextResponse.json({ error: "order_id required" }, { status: 400 });
-        const r = await adminUpdate(T.orders, orderId, { alert_resent_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
-        const rj = await r.clone().json().catch(() => null);
-        if (!r.ok || rj?.error || rj?._empty || !rj?.data) return r;
-        return NextResponse.json({ ok: true, order_id: orderId, alert_resent: true });
+        const { deliverOrderAlert } = await import("@/lib/orders/resend-alert");
+        const result = await deliverOrderAlert({
+          tenant: resolveTenantId(req),
+          orderId,
+          message: p.message ? String(p.message) : null,
+        });
+        if (!result.ok) {
+          return NextResponse.json({ error: result.error, message: result.message }, { status: result.status });
+        }
+        return NextResponse.json({ ok: true, order_id: orderId, alert_resent: true, emailed: true, to: result.to });
       }
       case "export_csv": {
         const q = adminQuery(req);
         const list = await adminList(T.orders, { tenantId: resolveTenantId(req),  limit: 1000, offset: 0, filters: q.filters });
         const lj = await list.json().catch(() => ({ data: [] }));
         const rows: any[] = lj?.data || [];
-        const header = "id,status,total_cents,currency,created_at";
-        const lines = rows.map((r: any) => [r.id, r.status, r.total_cents, r.currency, r.created_at].map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","));
+        // Real commerce_orders columns — the old header named total_cents
+        // and currency, which the table does not have, so those columns
+        // exported blank for every row.
+        const header = "id,status,payment_status,fulfillment_status,total_amount,customer_email,created_at";
+        const lines = rows.map((r: any) => [r.id, r.status, r.payment_status, r.fulfillment_status, r.total_amount, r.customer_email, r.created_at].map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","));
         const csv = [header, ...lines].join("\n");
         return new NextResponse(csv, { headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=orders-export.csv" } });
       }
@@ -121,7 +165,29 @@ export async function POST(req: NextRequest) {
         }
         const id = String(p.return_id || "");
         if (!id) return NextResponse.json({ error: "return_id required" }, { status: 400 });
-        return adminGet(T.returns, id, { tenantId: resolveTenantId(req) });
+        // With a decision, review WRITES the outcome (SA-39 approve/deny);
+        // the old case only fetched the row, so "review" changed nothing.
+        // Without one, it returns the request (view behavior).
+        const decisionRaw = p.decision || p.status;
+        if (!decisionRaw) {
+          return adminGet(T.returns, id, { tenantId: resolveTenantId(req) });
+        }
+        const DECISIONS: Record<string, string> = {
+          approve: "approved", approved: "approved",
+          reject: "rejected", rejected: "rejected",
+          requested: "requested", completed: "completed",
+          cancelled: "cancelled", refunded: "refunded",
+        };
+        const newStatus = DECISIONS[String(decisionRaw).toLowerCase()];
+        if (!newStatus) {
+          return NextResponse.json({ error: `Unknown review decision "${decisionRaw}" — use approve or reject` }, { status: 400 });
+        }
+        const existing = await adminGet(T.returns, id, { tenantId: resolveTenantId(req) });
+        const ej = await existing.clone().json().catch(() => null);
+        if (!existing.ok || ej?.error || !ej?.data) return existing;
+        const patch: Record<string, any> = { status: newStatus, handled_by: "admin" };
+        if (p.notes || p.admin_notes) patch.admin_notes = String(p.notes || p.admin_notes);
+        return adminUpdate(T.returns, id, patch, { tenantId: resolveTenantId(req) });
       }
       case "track_return":
       case "view_return": {
@@ -136,17 +202,23 @@ export async function POST(req: NextRequest) {
         if (!id) return NextResponse.json({ error: "fulfillment_id required" }, { status: 400 });
         const cur = await adminGet(T.fulfillment, id, { tenantId: resolveTenantId(req) });
         const cj = await cur.json().catch(() => null);
+        // Legacy rows carry UPPERCASE "UNFULFILLED" — normalize before
+        // stepping, or indexOf misses (-1) and the stage jumps wrong.
+        const normalizeStage = (s: string) => {
+          const v = s.toLowerCase();
+          return v === "unfulfilled" ? "pending" : v;
+        };
         if (cj?._empty) {
           // Fall back to advancing the order itself
           const o = await adminGet(T.orders, id, { tenantId: resolveTenantId(req) });
           const oj = await o.json().catch(() => null);
           if (!oj?.data) return NextResponse.json({ error: "Fulfillment/order not found" }, { status: 404 });
-          const curStage = String(oj.data.fulfillment_status || oj.data.status || "pending");
+          const curStage = normalizeStage(String(oj.data.fulfillment_status || oj.data.status || "pending"));
           const next = FULFILLMENT_STAGES[FULFILLMENT_STAGES.indexOf(curStage) + 1] || curStage;
           return adminUpdate(T.orders, id, { fulfillment_status: next }, { tenantId: resolveTenantId(req) });
         }
         if (!cj?.data) return NextResponse.json({ error: "Fulfillment not found" }, { status: 404 });
-        const curStage = String(cj.data.stage || "pending");
+        const curStage = normalizeStage(String(cj.data.stage || "pending"));
         const next = FULFILLMENT_STAGES[FULFILLMENT_STAGES.indexOf(curStage) + 1] || curStage;
         return adminUpdate(T.fulfillment, id, { stage: next, [`${next}_at`]: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
       }
@@ -167,7 +239,14 @@ export async function POST(req: NextRequest) {
         for (const oid of ids.slice(0, 50)) {
           const o = await adminGet(T.orders, oid, { tenantId: resolveTenantId(req) });
           const oj = await o.json().catch(() => null);
-          if (oj?.data) slips.push({ order: oj.data });
+          if (!oj?.data) continue;
+          // A packing slip without its line items is a blank sheet — the
+          // old body returned the order row alone. Include the items.
+          const ij = await adminList(T.orderItems, {
+            tenantId: resolveTenantId(req), limit: 200, offset: 0,
+            filters: { order_id: oid },
+          }).then(r => r.json().catch(() => null)).catch(() => null);
+          slips.push({ order: oj.data, items: ij?.data || [] });
         }
         return NextResponse.json({ data: slips, count: slips.length });
       }

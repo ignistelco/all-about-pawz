@@ -236,7 +236,13 @@ export default function OrdersPage() {
     const ids = visibleOrders.slice(0, 20).map(o => o.id);
     if (!ids.length) return;
     commerce.mutate({ action: 'com_batch_slips', payload: { order_ids: ids } }, {
-      onSuccess: () => setMsg(`Batch slips queued for ${ids.length} orders.`),
+      onSuccess: (res: any) => {
+        const n = res?.batchSlips?.slipCount ?? 0;
+        const lines = res?.batchSlips?.totalLines ?? 0;
+        setMsg(n > 0
+          ? `Batch slips ready: ${n} order${n === 1 ? '' : 's'}, ${lines} line item${lines === 1 ? '' : 's'} — open each order to print its slip.`
+          : 'No packing slips could be built for those orders.');
+      },
       onError: (e) => setMsg(e.message),
     });
   };

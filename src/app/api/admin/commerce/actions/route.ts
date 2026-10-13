@@ -326,12 +326,40 @@ export async function POST(req: NextRequest) {
         ]);
         let movementType = String(payload.movement_type || "purchase_receipt");
         if (!VALID_MOVEMENT.has(movementType)) movementType = "purchase_receipt";
-        const skuId = String(payload.sku_id || "");
         const warehouseId = payload.warehouse_id ? String(payload.warehouse_id) : null;
         const quantity = Number(payload.quantity || 0);
         const unitCost = Number(payload.unit_cost ?? payload.cost ?? 0);
         const reason = payload.reason ? String(payload.reason) : "manual_restock";
         const reference = payload.reference ? String(payload.reference) : null;
+        if (!quantity) {
+          return NextResponse.json({ ok: false, error: "A quantity is required to record an inventory movement" }, { status: 400 });
+        }
+        if (movementType === "purchase_receipt" && quantity < 0) {
+          return NextResponse.json({ ok: false, error: "Restock quantity must be positive — use an adjustment movement to remove stock" }, { status: 400 });
+        }
+        // Resolve the SKU. Callers send different keys: the palette hooks
+        // send sku_id; the Inventory tabs and the Orders page prompt send
+        // product_id (a catalog item id) or a typed SKU code. All three
+        // resolve against erp_product_skus — the movement's sku_id is a
+        // FK-shaped uuid into that table, and an unresolved key used to
+        // die on the ::uuid cast and surface as a generic 500.
+        const rawKey = String(payload.sku_id || payload.product_id || payload.sku || "").trim();
+        if (!rawKey) {
+          return NextResponse.json({ ok: false, error: "sku_id or product_id is required" }, { status: 400 });
+        }
+        const skuRows = await pgQuery<{ sku_id: string }>(
+          `SELECT id::text AS sku_id
+             FROM public.erp_product_skus
+            WHERE tenant_id = $1 AND is_active IS NOT FALSE
+              AND (id::text = $2 OR product_id::text = $2 OR sku = $2)
+            ORDER BY (id::text = $2) DESC
+            LIMIT 1`,
+          [tenant, rawKey],
+        );
+        const skuId = skuRows[0]?.sku_id ?? null;
+        if (!skuId) {
+          return NextResponse.json({ ok: false, error: `No active SKU found for "${rawKey}" — restock needs a SKU from the catalog` }, { status: 400 });
+        }
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.erp_inventory_movements
              (id, tenant_id, movement_type, sku_id, warehouse_id, quantity,
@@ -359,6 +387,16 @@ export async function POST(req: NextRequest) {
         // 'sent','partially_received','received','closed','cancelled')
         // POs are created as pending_approval — must be approved before sending to vendor.
         const vendorId = String(payload.vendor_id || "");
+        if (!vendorId) {
+          return NextResponse.json({ ok: false, error: "vendor_id is required to create a purchase order" }, { status: 400 });
+        }
+        const vendorRows = await pgQuery<{ id: string }>(
+          `SELECT id FROM public.erp_vendors WHERE id = $1::uuid AND tenant_id = $2`,
+          [vendorId, tenant],
+        );
+        if (!vendorRows.length) {
+          return NextResponse.json({ ok: false, error: "Vendor not found — pick a vendor from the vendor list" }, { status: 400 });
+        }
         const warehouseId = payload.warehouse_id ? String(payload.warehouse_id) : null;
         const poNumber = String(payload.po_number || `PO-${Date.now().toString(36).toUpperCase()}`);
         const currency = String(payload.currency || "USD");
@@ -396,14 +434,14 @@ export async function POST(req: NextRequest) {
             if (!skuId || qty <= 0) continue;
             const lineTotal = Number(li.subtotal ?? (qty * unitCost));
             const taxAmt = Number(li.tax_amount || 0);
-            await pgExec(
+            const landed = await pgExec(
               `INSERT INTO public.erp_purchase_order_lines
                  (id, tenant_id, purchase_order_id, sku_id, description,
                   quantity_ordered, quantity_received, unit_cost, tax_amount, line_total, created_at)
                VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, 0, $6, $7, $8, now())`,
               [tenant, poId, skuId, li.description ? String(li.description) : null, qty, unitCost, taxAmt, lineTotal],
             );
-            lineCount++;
+            if (landed) lineCount++;
           }
         }
         await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { poNumber, vendorId, total, lineCount }, actorUserId: actorId, ipAddress: ip });
@@ -412,65 +450,98 @@ export async function POST(req: NextRequest) {
 
       case "receive_po":
       case "receive": {
-        // po_receive → receive (legacy alias receive_po)
+        // po_receive → receive (legacy alias receive_po) — SA-45.
         // received_items: [{ line_id?, sku_id, quantity, unit_cost }]
-        // Updates quantity_received on lines, inserts inventory movements,
-        // sets PO status to partially_received or received.
+        // Updates quantity_received on lines, inserts inventory movements
+        // into erp_inventory_movements (the live stock system), and sets
+        // PO status from what the lines actually show.
+        //
+        // The old body had three live defects: an EMPTY received_items
+        // still rewrote the PO status to "sent" (approving a
+        // pending_approval PO by accident, or regressing a
+        // partially_received one); the full requested quantity went into
+        // stock even past what was ordered (line was capped, movement was
+        // not — over-receive inflated inventory); and a nonexistent PO
+        // reported success.
         const poId = String(payload.po_id || "");
+        if (!poId) return NextResponse.json({ ok: false, error: "po_id required" }, { status: 400 });
         const receivedItems = (payload.received_items as Array<{ line_id?: string; sku_id?: string; quantity?: number; unit_cost?: number }>) || [];
+        const usable = receivedItems.filter(ri => ri.sku_id && Number(ri.quantity || 0) > 0);
+        if (!usable.length) {
+          return NextResponse.json({ ok: false, error: "No items to receive — receiving needs line quantities; receive from the purchase order with per-line quantities" }, { status: 400 });
+        }
+        const poRows = await pgQuery<{ status: string }>(
+          `SELECT status::text AS status FROM public.erp_purchase_orders WHERE id = $1::uuid AND tenant_id = $2`,
+          [poId, tenant],
+        );
+        if (!poRows.length) {
+          return NextResponse.json({ ok: false, error: "Purchase order not found" }, { status: 404 });
+        }
+        const currentStatus = poRows[0].status;
+        const lineRows = await pgQuery<{ id: string; sku_id: string; quantity_ordered: string; quantity_received: string; unit_cost: string }>(
+          `SELECT id, sku_id, quantity_ordered::text, quantity_received::text, unit_cost::text
+             FROM public.erp_purchase_order_lines
+            WHERE purchase_order_id = $1::uuid AND tenant_id = $2`,
+          [poId, tenant],
+        );
+        const lineById = new Map(lineRows.map(l => [l.id, l]));
+        const lineBySku = new Map(lineRows.map(l => [l.sku_id, l]));
         let movementCount = 0;
-        for (const ri of receivedItems) {
-          const skuId = ri.sku_id ? String(ri.sku_id) : null;
+        let skippedOver = 0;
+        for (const ri of usable) {
+          const skuId = String(ri.sku_id);
           const qty = Number(ri.quantity || 0);
-          const cost = Number(ri.unit_cost || 0);
-          const lineId = ri.line_id ? String(ri.line_id) : null;
-          if (!skuId || qty <= 0) continue;
-          // Update quantity_received on the PO line (capped by CHECK constraint)
-          if (lineId) {
-            await pgExec(
+          const line = (ri.line_id ? lineById.get(String(ri.line_id)) : undefined) || lineBySku.get(skuId);
+          let appliedQty = qty;
+          if (line) {
+            const remaining = Number(line.quantity_ordered) - Number(line.quantity_received);
+            appliedQty = Math.min(qty, Math.max(remaining, 0));
+            if (appliedQty <= 0) { skippedOver++; continue; }
+            const lineUpdated = await pgExec(
               `UPDATE public.erp_purchase_order_lines
-                  SET quantity_received = LEAST(quantity_ordered, quantity_received + $1)
+                  SET quantity_received = quantity_received + $1
                 WHERE id = $2::uuid AND tenant_id = $3 AND purchase_order_id = $4::uuid`,
-              [qty, lineId, tenant, poId],
+              [appliedQty, line.id, tenant, poId],
             );
-          } else {
-            // Fallback: match by sku_id on this PO
-            await pgExec(
-              `UPDATE public.erp_purchase_order_lines
-                  SET quantity_received = LEAST(quantity_ordered, quantity_received + $1)
-                WHERE purchase_order_id = $2::uuid AND tenant_id = $3 AND sku_id = $4::uuid`,
-              [qty, poId, tenant, skuId],
-            );
+            if (!lineUpdated) { skippedOver++; continue; }
+            // Keep the in-memory line current for repeat items on one call.
+            line.quantity_received = String(Number(line.quantity_received) + appliedQty);
           }
+          const cost = Number(ri.unit_cost ?? (line ? Number(line.unit_cost) : 0) ?? 0);
           const moved = await pgExec(
             `INSERT INTO public.erp_inventory_movements
                (id, tenant_id, movement_type, sku_id, quantity, unit_cost, source_type,
                 reference, reason, metadata, performed_by, occurred_at, created_at)
              VALUES (gen_random_uuid(), $1, 'purchase_receipt', $2::uuid, $3, $4,
                      'purchase_order', $5, 'PO receipt', '{}'::jsonb, $6::uuid, now(), now())`,
-            [tenant, skuId, qty, cost, poId, actorId],
+            [tenant, skuId, appliedQty, cost, poId, actorId],
           );
           if (moved) movementCount++;
         }
-        // Determine status: received if all lines fully received, else partially_received
-        const lineTotals = await pgQuery<{ ordered: string; received: string }>(
-          `SELECT COALESCE(SUM(quantity_ordered),0)::text AS ordered,
-                  COALESCE(SUM(quantity_received),0)::text AS received
-             FROM public.erp_purchase_order_lines
-            WHERE purchase_order_id = $1::uuid AND tenant_id = $2`,
-          [poId, tenant],
-        );
-        const ordered = Number(lineTotals[0]?.ordered || 0);
-        const received = Number(lineTotals[0]?.received || 0);
-        const newStatus = ordered > 0 && received >= ordered ? "received" : movementCount > 0 ? "partially_received" : "sent";
-        const updated = await pgExec(
-          `UPDATE public.erp_purchase_orders
-              SET status = $1, updated_at = now()
-            WHERE id = $2::uuid AND tenant_id = $3`,
-          [newStatus, poId, tenant],
-        );
-        await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { status: newStatus, movementCount }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, poId, updated, status: newStatus, movementCount });
+        if (movementCount === 0) {
+          return NextResponse.json({ ok: false, error: skippedOver > 0 ? "Nothing was received — every requested line is already fully received on this PO" : "Nothing was received — the receipt could not be recorded" }, { status: 400 });
+        }
+        // Status from the lines themselves; never regress an advanced PO.
+        let newStatus = currentStatus;
+        if (lineRows.length > 0) {
+          const ordered = lineRows.reduce((s, l) => s + Number(l.quantity_ordered), 0);
+          const received = lineRows.reduce((s, l) => s + Number(l.quantity_received), 0);
+          if (ordered > 0 && received >= ordered) newStatus = "received";
+          else if (received > 0) newStatus = "partially_received";
+        } else {
+          newStatus = "received";
+        }
+        let updated = 0;
+        if (newStatus !== currentStatus) {
+          updated = await pgExec(
+            `UPDATE public.erp_purchase_orders
+                SET status = $1, updated_at = now()
+              WHERE id = $2::uuid AND tenant_id = $3`,
+            [newStatus, poId, tenant],
+          );
+        }
+        await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { status: newStatus, movementCount, skippedOver }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, poId, updated, status: newStatus, movementCount, skippedOverReceived: skippedOver });
       }
 
       case "create_po_status": {
@@ -561,10 +632,61 @@ export async function POST(req: NextRequest) {
           await auditAction({ action, domain: "erp", tableName: "erp_purchase_orders", recordId: poId, afterData: { poNumber, vendorId, total }, actorUserId: actorId, ipAddress: ip });
           return NextResponse.json({ ok: true, poId, poNumber, vendorId, total, status: "sent" });
         }
-        const customerEmail = String(payload.customer_email || "");
+        // Manual order creation (SA-31: cart, customer, save). Line items
+        // are part of the order — the previous version silently DROPPED
+        // them, creating an order whose detail showed zero items.
+        const rawItems = (payload.line_items ?? payload.items ?? []) as Array<{
+          sku_id?: string; catalog_item_id?: string; product_id?: string;
+          name?: string; quantity?: number; unit_price?: number; unit_price_cents?: number;
+        }>;
+        const money = (n: number) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
+        type ResolvedItem = { productId: string | null; name: string; quantity: number; unitPrice: number };
+        const items: ResolvedItem[] = [];
+        for (const li of rawItems) {
+          const qty = Number(li.quantity ?? 1);
+          if (!qty || qty <= 0) continue;
+          const unitPrice = li.unit_price_cents !== undefined
+            ? Number(li.unit_price_cents) / 100
+            : Number(li.unit_price ?? 0);
+          let productId = li.catalog_item_id || li.product_id || null;
+          let name = li.name ? String(li.name) : "";
+          if (li.sku_id && (!productId || !name)) {
+            const skuRows = await pgQuery<{ product_id: string; product_name: string | null }>(
+              `SELECT s.product_id::text AS product_id, ci.name AS product_name
+                 FROM public.erp_product_skus s
+                 LEFT JOIN public.commerce_catalog_items ci ON ci.id = s.product_id AND ci.tenant_id = s.tenant_id
+                WHERE s.id = $1::uuid AND s.tenant_id = $2`,
+              [String(li.sku_id), tenant],
+            );
+            if (skuRows[0]) {
+              productId = productId || skuRows[0].product_id;
+              name = name || skuRows[0].product_name || "";
+            }
+          }
+          if (!name && productId) {
+            const catRows = await pgQuery<{ name: string }>(
+              `SELECT name FROM public.commerce_catalog_items WHERE id::text = $1 AND tenant_id = $2`,
+              [productId, tenant],
+            );
+            name = catRows[0]?.name || "";
+          }
+          items.push({ productId, name: name || "Item", quantity: qty, unitPrice });
+        }
+        const itemsTotal = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+        let customerEmail = String(payload.customer_email || "");
         const customerId = payload.customer_id ? String(payload.customer_id) : null;
-        const totalAmount = Number(payload.total_amount ?? 0);
-        const subtotal = Number(payload.subtotal ?? totalAmount);
+        if (!customerEmail && customerId) {
+          const custRows = await pgQuery<{ email: string | null }>(
+            `SELECT email FROM public.customers WHERE id::text = $1
+             UNION ALL
+             SELECT email FROM public.crm_customers WHERE id::text = $1 OR source_customer_id::text = $1
+             LIMIT 1`,
+            [customerId],
+          );
+          customerEmail = custRows[0]?.email || "";
+        }
+        const totalAmount = Number(payload.total_amount ?? payload.total ?? (items.length ? itemsTotal : 0));
+        const subtotal = Number(payload.subtotal ?? (items.length ? itemsTotal : totalAmount));
         const fulfillmentMethod = payload.fulfillment_method ? String(payload.fulfillment_method) : "local_pickup";
         const fulfillmentStatus = payload.fulfillment_status ? String(payload.fulfillment_status) : "pending";
         const status = String(payload.status || "draft");
@@ -575,43 +697,77 @@ export async function POST(req: NextRequest) {
              (id, tenant_id, customer_email, customer_id, email, subtotal, total_amount,
               status, payment_status, fulfillment_status, fulfillment_method, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $3, $5, $6, $7, $8, $9, $10, now(), now())`,
-          [orderId, tenant, customerEmail, customerId, subtotal, totalAmount, status, paymentStatus, fulfillmentStatus, fulfillmentMethod],
+          [orderId, tenant, customerEmail || null, customerId, money(subtotal), money(totalAmount), status, paymentStatus, fulfillmentStatus, fulfillmentMethod],
         );
         if (!inserted) {
           return NextResponse.json({ ok: false, error: `Order ${orderId} could not be created — the order was not saved` }, { status: 500 });
         }
-        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { orderId, customerEmail, totalAmount, status }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, orderId, customerEmail, totalAmount, status });
+        let itemCount = 0;
+        for (const it of items) {
+          const landed = await pgExec(
+            `INSERT INTO public.commerce_order_items
+               (id, tenant_id, order_id, product_id, name, quantity, unit_price, created_at)
+             VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, now())`,
+            [tenant, orderId, it.productId, it.name, it.quantity, money(it.unitPrice)],
+          );
+          if (landed) itemCount++;
+        }
+        if (items.length > 0 && itemCount === 0) {
+          return NextResponse.json({ ok: false, error: `Order ${orderId} was created but none of its ${items.length} line items could be saved — check the order before fulfilling it`, orderId }, { status: 500 });
+        }
+        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { orderId, customerEmail, totalAmount, status, itemCount }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, orderId, customerEmail, totalAmount, status, itemCount });
       }
 
       case "advance_fulfillment_stage":
       case "advance": {
         // fulfill_advance → advance (legacy alias advance_fulfillment_stage)
-        // CHECK constraint: commerce_orders.fulfillment_status — text, no enum
-        // (per probe). Accept any reasonable value.
+        // SA-42: move the order through the fulfillment state machine.
+        // The fulfillment queue sends { stage } — the old handler only read
+        // status/fulfillment_status, so every advance silently wrote the
+        // default "released", a stage no queue filter matches (orders
+        // vanished from the board), and it reported success even for
+        // order ids that don't exist.
         const orderId = String(payload.order_id || "");
-        const status = String(payload.status || payload.fulfillment_status || "released");
+        if (!orderId) return NextResponse.json({ ok: false, error: "order_id required" }, { status: 400 });
+        const currentRows = await pgQuery<{ fulfillment_status: string | null }>(
+          `SELECT fulfillment_status FROM public.commerce_orders WHERE id::text = $1 AND tenant_id = $2`,
+          [orderId, tenant],
+        );
+        if (!currentRows.length) {
+          return NextResponse.json({ ok: false, error: "Order not found" }, { status: 404 });
+        }
+        const oldStatus = String(currentRows[0].fulfillment_status || "pending");
+        const STAGE_CHAIN = ["pending", "picking", "packing", "packed", "shipped", "delivered"];
+        const ALLOWED_TARGETS = new Set([...STAGE_CHAIN, "ready"]);
+        const normalize = (s: string) => {
+          const v = s.trim().toLowerCase();
+          return v === "unfulfilled" ? "pending" : v;
+        };
+        const requested = payload.stage || payload.status || payload.fulfillment_status;
+        let newStatus: string;
+        if (requested) {
+          newStatus = normalize(String(requested));
+          if (!ALLOWED_TARGETS.has(newStatus)) {
+            return NextResponse.json({ ok: false, error: `Unknown fulfillment stage "${requested}" — use one of: ${[...ALLOWED_TARGETS].join(", ")}` }, { status: 400 });
+          }
+        } else {
+          const cur = normalize(oldStatus);
+          const idx = STAGE_CHAIN.indexOf(cur);
+          newStatus = idx >= 0 && idx < STAGE_CHAIN.length - 1 ? STAGE_CHAIN[idx + 1] : cur;
+        }
         const updated = await pgExec(
           `UPDATE public.commerce_orders
               SET fulfillment_status = $1, updated_at = now()
-            WHERE id = $2 AND tenant_id = $3`,
-          [status, orderId, tenant],
+            WHERE id::text = $2 AND tenant_id = $3`,
+          [newStatus, orderId, tenant],
         );
-        // Also log a fulfillment event. Schema: commerce_fulfillment_events
-        // (id, tenant_id, fulfillment_id, order_id uuid, event_type NOT NULL,
-        //  old_status, new_status, payload jsonb NOT NULL, created_at).
-        // Note: NO occurred_at column; created_at defaults to now().
-        // order_id is UUID-typed — coerce non-UUIDs to NULL (the audit log
-        // still captures which business key was affected).
-        const orderIdUuid = isUuid(orderId) ? orderId : null;
-        await pgExec(
-          `INSERT INTO public.commerce_fulfillment_events
-             (id, tenant_id, order_id, event_type, new_status, payload, created_at)
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::jsonb, now())`,
-          [tenant, orderIdUuid, `fulfillment_${status}`, status, JSON.stringify({ orderId, status, at: new Date().toISOString() })],
-        );
-        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: isUuid(orderId) ? orderId : null, afterData: { fulfillmentStatus: status, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, orderId, fulfillmentStatus: status, updated });
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "Order not found" }, { status: 404 });
+        }
+        await logOrderEvent(pgLifecycleClient, tenant, orderId, "fulfillment_advanced", oldStatus, newStatus, { via: action });
+        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: isUuid(orderId) ? orderId : null, afterData: { fulfillmentStatus: newStatus, updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, orderId, fulfillmentStatus: newStatus, previousStatus: oldStatus, updated });
       }
 
       case "checkout": {
@@ -713,31 +869,23 @@ export async function POST(req: NextRequest) {
       case "resend_alert":
       case "alert": {
         // fulfill_resend_alert → resend_alert (legacy alias alert)
-        // crm_funnel_events.event_type has a CHECK constraint allowing only:
-        // website_visit | account_created | intake_started | intake_completed |
-        // booking_started | booking_completed.
-        // "alert_resent" is not allowed — instead, we log a system note
-        // against the customer (when customer_id is provided) and write
-        // a generic activity_log row.
+        // SA-36: resend the customer alert — an ACTUAL email through the
+        // Resend pipeline (shared deliverOrderAlert). The old handler only
+        // wrote log rows and claimed "Alert resent" while nothing was ever
+        // sent. Delivery failures now surface as real errors.
         const orderId = payload.order_id ? String(payload.order_id) : null;
-        const customerId = payload.customer_id ? String(payload.customer_id) : null;
-        // activity_log: id text default uuid, entity, entityId, action, summary,
-        // actor, createdAt, tenant_id (NOT NULL). No CHECK on action.
-        await pgExec(
-          `INSERT INTO public.activity_log
-             (entity, "entityId", action, summary, actor, "createdAt", tenant_id)
-           VALUES ('order', $1, 'alert_resent', $2, 'system', now(), $3)`,
-          [orderId, `Resent alert for order ${orderId}`, tenant],
-        );
-        if (customerId) {
-          await pgExec(
-            `INSERT INTO public.crm_notes (id, tenant_id, customer_id, note_type, body, is_pinned)
-             VALUES (gen_random_uuid(), $1, $2::uuid, 'system', $3, false)`,
-            [tenant, customerId, `Alert resent for order ${orderId}`],
-          );
+        if (!orderId) return NextResponse.json({ ok: false, error: "order_id required" }, { status: 400 });
+        const { deliverOrderAlert } = await import("@/lib/orders/resend-alert");
+        const result = await deliverOrderAlert({
+          tenant,
+          orderId,
+          message: payload.message ? String(payload.message) : null,
+        });
+        if (!result.ok) {
+          return NextResponse.json({ ok: false, error: result.error, message: result.message }, { status: result.status });
         }
-        await auditAction({ action, domain: "crm", tableName: "activity_log", recordId: null, afterData: { orderId, customerId }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, orderId, message: "Alert resent (logged to activity_log + crm_notes)" });
+        await auditAction({ action, domain: "crm", tableName: "activity_log", recordId: null, afterData: { orderId, emailedTo: result.to }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, orderId, emailed: true, to: result.to, message: `Alert emailed to ${result.to}` });
       }
 
       // ───────────────────────────────────────────────────────────────────
@@ -858,14 +1006,20 @@ export async function POST(req: NextRequest) {
           completed_at: string | null; notes: string | null;
           customer_name: string | null; order_number: string | null;
         }>(
+          // Join notes: r.order_id is uuid while commerce_orders.id is
+          // TEXT — the old `o.id = r.order_id` died with operator error
+          // 42883 (swallowed by pgQuery → the list ALWAYS returned empty),
+          // and commerce_orders has no order_number column at all. Order
+          // numbers live on erp_orders; commerce orders fall back to id.
           `SELECT r.id, r.rma_number, r.status::text, r.order_id, r.crm_customer_id,
                   r.reason_code, r.requested_at::text, r.approved_at::text,
                   r.received_at::text, r.completed_at::text, r.notes,
                   (c.first_name || ' ' || c.last_name) AS customer_name,
-                  o.order_number AS order_number
+                  COALESCE(eo.order_number, o.id) AS order_number
              FROM public.erp_return_authorizations r
              LEFT JOIN public.crm_customers c ON c.id = r.crm_customer_id AND c.tenant_id = r.tenant_id
-             LEFT JOIN public.commerce_orders o ON o.id = r.order_id AND o.tenant_id = r.tenant_id
+             LEFT JOIN public.commerce_orders o ON o.id = r.order_id::text AND o.tenant_id = r.tenant_id
+             LEFT JOIN public.erp_orders eo ON eo.id = r.order_id AND eo.tenant_id = r.tenant_id
             WHERE ${where.join(" AND ")}
             ORDER BY r.requested_at DESC NULLS LAST LIMIT $${pi}`,
           [...params, limit],
@@ -893,21 +1047,48 @@ export async function POST(req: NextRequest) {
         // in_transit, received, inspection, approved_for_refund,
         // rejected, restocked, refunded, exchanged, completed, cancelled
         const rmaId = String(payload.rma_id || payload.return_id || "");
-        const decision = String(payload.decision || "inspection");
         const notes = payload.notes ? String(payload.notes) : null;
-        // Validate the decision against the enum
-        const VALID_DECISIONS = new Set(["inspection", "approved_for_refund", "rejected", "restocked", "completed", "cancelled"]);
-        const newStatus = VALID_DECISIONS.has(decision) ? decision : "inspection";
+        // Decision mapping. The Returns screen sends "approve" / "reject";
+        // the old code recognized neither and silently defaulted BOTH to
+        // "inspection" — clicking Reject set the return to inspection
+        // while the screen announced "Return rejected." Map the UI verbs
+        // explicitly, pass real enum statuses through, and refuse anything
+        // else instead of guessing.
+        const DECISIONS: Record<string, string> = {
+          approve: "inspection", // approve the request → move to inspection
+          reject: "rejected",
+          approved: "approved",
+          inspection: "inspection",
+          awaiting_package: "awaiting_package",
+          in_transit: "in_transit",
+          received: "received",
+          approved_for_refund: "approved_for_refund",
+          rejected: "rejected",
+          restocked: "restocked",
+          refunded: "refunded",
+          exchanged: "exchanged",
+          completed: "completed",
+          cancelled: "cancelled",
+        };
+        const newStatus = DECISIONS[String(payload.decision || "inspection").toLowerCase()];
+        if (!newStatus) {
+          return NextResponse.json({ ok: false, error: `Unknown review decision "${payload.decision}" — use approve, reject, or a return status` }, { status: 400 });
+        }
         const updated = await pgExec(
           `UPDATE public.erp_return_authorizations
               SET status = $1::erp_return_status, notes = COALESCE($2, notes),
                   approved_at = CASE WHEN $1 IN ('approved_for_refund','restocked','completed') THEN now() ELSE approved_at END,
+                  received_at = CASE WHEN $1 = 'received' THEN now() ELSE received_at END,
+                  completed_at = CASE WHEN $1 IN ('completed','refunded','exchanged','restocked') THEN now() ELSE completed_at END,
                   updated_at = now()
             WHERE id = $3::uuid AND tenant_id = $4`,
           [newStatus, notes, rmaId, tenant],
         );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "Return not found" }, { status: 404 });
+        }
         await auditAction({ action, domain: "erp", tableName: "erp_return_authorizations", recordId: rmaId, afterData: { newStatus, notes, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, rmaId, newStatus, updated, message: updated ? `Return ${newStatus}` : "Return not found" });
+        return NextResponse.json({ ok: true, rmaId, newStatus, updated, message: `Return ${newStatus}` });
       }
 
       case "track_return": {
@@ -991,51 +1172,130 @@ export async function POST(req: NextRequest) {
       // INVENTORY EXPORTS — CSV stock levels + ledger movement log
       // ───────────────────────────────────────────────────────────────────
 
-      case "export_csv":
-      case "inv_export_csv": {
-        // inv_export_csv → export_csv
-        // Return current stock levels from erp_inventory_balances as a
-        // structured array (the frontend can render as a CSV download).
+      case "export_csv": {
+        // com_export_csv (Orders surface, SA-37) — export ORDERS. This case
+        // used to share a body with inv_export_csv and returned INVENTORY
+        // data, so the Orders "Export CSV" action produced stock rows
+        // (from a balances table that holds zero rows for this tenant).
         const rows = await pgQuery<{
-          id: string; sku_id: string; warehouse_id: string | null;
-          on_hand: string; reserved: string; allocated: string;
-          picked: string; packed: string; in_transit: string;
-          unit_cost: string; inventory_status: string;
+          id: string; customer_email: string | null; status: string;
+          payment_status: string | null; fulfillment_status: string | null;
+          total_amount: string | null; created_at: string;
         }>(
-          `SELECT id, sku_id, warehouse_id,
-                  on_hand::text, reserved::text, allocated::text,
-                  picked::text, packed::text, in_transit::text,
-                  unit_cost::text, inventory_status::text
-             FROM public.erp_inventory_balances
+          `SELECT id, customer_email, status, payment_status, fulfillment_status,
+                  total_amount::text, created_at::text
+             FROM public.commerce_orders
             WHERE tenant_id = $1
-            ORDER BY sku_id`,
+            ORDER BY created_at DESC
+            LIMIT 1000`,
+          [tenant],
+        );
+        const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const csv = [
+          "id,customer_email,status,payment_status,fulfillment_status,total_amount,created_at",
+          ...rows.map(r => [r.id, r.customer_email, r.status, r.payment_status, r.fulfillment_status, r.total_amount, r.created_at].map(esc).join(",")),
+        ].join("\n");
+        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: null, afterData: { totalOrders: rows.length }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, csv, totalOrders: rows.length, rows });
+      }
+
+      case "inv_export_csv": {
+        // inv_export_csv → inventory stock export (SA-37, Inventory surface)
+        // Stock is DERIVED from erp_inventory_movements — the live
+        // inventory system (SUM of signed movement quantities per SKU).
+        // The old body read erp_inventory_balances, which has zero rows
+        // for this tenant (its writer is dead code), so the export was
+        // always an empty file.
+        const rows = await pgQuery<{
+          sku_id: string; sku_code: string; product_id: string | null;
+          product_name: string | null; on_hand: string; last_unit_cost: string | null;
+        }>(
+          `SELECT s.id::text AS sku_id, s.sku AS sku_code, s.product_id::text AS product_id,
+                  ci.name AS product_name,
+                  COALESCE(SUM(m.quantity), 0)::text AS on_hand,
+                  (SELECT m2.unit_cost::text FROM public.erp_inventory_movements m2
+                    WHERE m2.sku_id = s.id AND m2.tenant_id = s.tenant_id
+                    ORDER BY m2.occurred_at DESC LIMIT 1) AS last_unit_cost
+             FROM public.erp_product_skus s
+             LEFT JOIN public.commerce_catalog_items ci ON ci.id = s.product_id AND ci.tenant_id = s.tenant_id
+             LEFT JOIN public.erp_inventory_movements m ON m.sku_id = s.id AND m.tenant_id = s.tenant_id
+            WHERE s.tenant_id = $1
+            GROUP BY s.id, s.sku, s.product_id, ci.name
+            ORDER BY s.sku`,
           [tenant],
         );
         const inventory = rows.map(r => ({
-          id: r.id, skuId: r.sku_id, warehouseId: r.warehouse_id,
-          onHand: Number(r.on_hand), reserved: Number(r.reserved),
-          allocated: Number(r.allocated), picked: Number(r.picked),
-          packed: Number(r.packed), inTransit: Number(r.in_transit),
-          available: Number(r.on_hand) - Number(r.reserved) - Number(r.allocated),
-          unitCost: Number(r.unit_cost),
-          inventoryValue: Number(r.on_hand) * Number(r.unit_cost),
-          inventoryStatus: r.inventory_status,
+          skuId: r.sku_id, skuCode: r.sku_code, productId: r.product_id,
+          productName: r.product_name,
+          onHand: Number(r.on_hand),
+          unitCost: Number(r.last_unit_cost || 0),
+          inventoryValue: Number(r.on_hand) * Number(r.last_unit_cost || 0),
         }));
+        const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const csv = [
+          "sku_code,product_name,on_hand,unit_cost,inventory_value",
+          ...inventory.map(r => [r.skuCode, r.productName, r.onHand, r.unitCost.toFixed(2), r.inventoryValue.toFixed(2)].map(esc).join(",")),
+        ].join("\n");
         const result = {
           totalSkus: inventory.length,
           totalOnHand: inventory.reduce((s, r) => s + r.onHand, 0),
           totalValue: inventory.reduce((s, r) => s + r.inventoryValue, 0),
           inventory,
         };
-        await auditAction({ action, domain: "erp", tableName: "erp_inventory_balances", recordId: null, afterData: { totalSkus: inventory.length, totalValue: result.totalValue }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, csvData: result });
+        await auditAction({ action, domain: "erp", tableName: "erp_inventory_movements", recordId: null, afterData: { totalSkus: inventory.length, totalValue: result.totalValue }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, csv, csvData: result });
       }
 
-      case "inv_export_ledger":
       case "export_ledger": {
-        // inv_export_ledger → export_ledger
-        // Return the full inventory movement history from erp_inventory_movements.
-        // This is the stock ledger — every receipt, sale, transfer, adjustment.
+        // com_export_ledger (SA-38, plugs B.3.2 Books) — the GENERAL
+        // LEDGER: journal entry lines with accounts, via the same
+        // rpc_get_general_ledger the Books/reports surfaces use, with the
+        // spec's date-range + account filters and a CSV payload. This case
+        // used to return the INVENTORY movement log — a different ledger
+        // entirely (that data now lives only under inv_export_ledger).
+        const fromDate = payload.from_date ? String(payload.from_date) : "2000-01-01";
+        const toDate = payload.to_date ? String(payload.to_date) : new Date().toISOString().slice(0, 10);
+        const accountFilter = payload.account_code ? String(payload.account_code) : (payload.account ? String(payload.account) : null);
+        const glRows = await pgQuery<{
+          entry_no: string; entry_date: string; posting_date: string; source: string;
+          memo: string | null; reference: string | null; line_no: string;
+          account_code: string; account_name: string; account_type: string;
+          line_description: string | null; debit: string; credit: string; running_balance: string;
+        }>(
+          `SELECT * FROM public.rpc_get_general_ledger($1, $2::date, $3::date)`,
+          [tenant, fromDate, toDate],
+        );
+        const glLines = glRows
+          .filter(r => !accountFilter || r.account_code === accountFilter)
+          .map(r => ({
+            entryNo: Number(r.entry_no), entryDate: r.entry_date, postingDate: r.posting_date,
+            source: r.source, memo: r.memo, reference: r.reference, lineNo: Number(r.line_no),
+            accountCode: r.account_code, accountName: r.account_name, accountType: r.account_type,
+            description: r.line_description, debit: Number(r.debit), credit: Number(r.credit),
+            runningBalance: Number(r.running_balance),
+          }));
+        const escGl = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const glCsv = [
+          "entry_no,entry_date,posting_date,source,reference,memo,line_no,account_code,account_name,account_type,description,debit,credit,running_balance",
+          ...glLines.map(l => [l.entryNo, l.entryDate, l.postingDate, l.source, l.reference, l.memo, l.lineNo, l.accountCode, l.accountName, l.accountType, l.description, l.debit.toFixed(2), l.credit.toFixed(2), l.runningBalance.toFixed(2)].map(escGl).join(",")),
+        ].join("\n");
+        const glResult = {
+          dateRange: { from: fromDate, to: toDate },
+          accountFilter,
+          lineCount: glLines.length,
+          totalDebit: glLines.reduce((s, l) => s + l.debit, 0),
+          totalCredit: glLines.reduce((s, l) => s + l.credit, 0),
+          lines: glLines,
+        };
+        await auditAction({ action, domain: "acct", tableName: "acct_journal_entries", recordId: null, afterData: { lineCount: glLines.length, dateRange: glResult.dateRange }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, csv: glCsv, ledgerData: glResult });
+      }
+
+      case "inv_export_ledger": {
+        // inv_export_ledger → the INVENTORY movement ledger (Inventory
+        // surface): the full movement history from erp_inventory_movements
+        // — every receipt, sale, transfer, adjustment. Not the general
+        // ledger; see export_ledger above.
         const rows = await pgQuery<{
           id: string; movement_type: string; sku_id: string; warehouse_id: string | null;
           quantity: string; unit_cost: string; total_cost: string | null;
@@ -1064,8 +1324,13 @@ export async function POST(req: NextRequest) {
           totalCost: movements.reduce((s, m) => s + Math.abs(m.totalCost), 0),
           movements,
         };
+        const escMv = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const mvCsv = [
+          "occurred_at,movement_type,sku_id,quantity,unit_cost,total_cost,source_type,reference,reason",
+          ...movements.map(m => [m.occurredAt, m.movementType, m.skuId, m.quantity, m.unitCost.toFixed(2), m.totalCost.toFixed(2), m.sourceType, m.reference, m.reason].map(escMv).join(",")),
+        ].join("\n");
         await auditAction({ action, domain: "erp", tableName: "erp_inventory_movements", recordId: null, afterData: { totalMovements: movements.length, totalQuantity: result.totalQuantity }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, ledgerData: result });
+        return NextResponse.json({ ok: true, csv: mvCsv, ledgerData: result });
       }
 
       // ───────────────────────────────────────────────────────────────────
@@ -1116,7 +1381,10 @@ export async function POST(req: NextRequest) {
             total: Number(o.total), lines, lineCount: lines.length,
           }});
         }
-        // Fallback to commerce_orders (text-based ID)
+        // Fallback to commerce_orders (text-based ID) — with the order's
+        // REAL line items from commerce_order_items. The old fallback
+        // hardcoded lines: [], so every packing slip for a real shop order
+        // printed with no items on it.
         const coRows = await pgQuery<{ id: string; customer_email: string | null; total_amount: string; status: string; fulfillment_status: string }>(
           `SELECT id, customer_email, total_amount::text, status, fulfillment_status
              FROM public.commerce_orders WHERE id = $1 AND tenant_id = $2`,
@@ -1126,62 +1394,76 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "Order not found" }, { status: 404 });
         }
         const co = coRows[0];
-        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { lineCount: 0 }, actorUserId: actorId, ipAddress: ip });
+        const { loadOrderItems } = await import("@/lib/orders/lifecycle");
+        const itemRows = await loadOrderItems(pgLifecycleClient, orderId).catch(() => []);
+        const lines = itemRows.map((i: any) => ({
+          lineId: i.id, skuId: i.sku ?? null, description: i.product_name,
+          quantity: Number(i.quantity), unitPrice: Number(i.unit_price),
+          lineTotal: Number(i.quantity) * Number(i.unit_price),
+        }));
+        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { lineCount: lines.length }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, packingSlip: {
           orderId: co.id, orderNumber: co.id, status: co.status,
           fulfillmentStatus: co.fulfillment_status, customerEmail: co.customer_email,
-          total: Number(co.total_amount), lines: [], lineCount: 0,
+          total: Number(String(co.total_amount || "0").replace(/[^0-9.]/g, "")) || 0, lines, lineCount: lines.length,
         }});
       }
 
       case "batch_slips": {
-        // fulfill_batch_slips → batch_slips
-        // Generate packing slips for multiple orders at once. If no
-        // order_ids provided, selects all orders in 'released' or
-        // 'picking' or 'packing' fulfillment status.
+        // fulfill_batch_slips → batch_slips (SA-43)
+        // Generate packing slips for multiple orders at once. Real orders
+        // live in commerce_orders (TEXT ids) — the old body only queried
+        // erp_orders with a uuid[] cast, so for every real shop order the
+        // batch came back empty while the UI announced slips "queued".
+        // If no order_ids are provided, selects commerce orders still
+        // needing fulfillment.
         const orderIds = (payload.order_ids as string[]) || null;
-        let orders: Array<{ id: string; order_number: string; status: string; customer_email: string | null; total: string }> = [];
-        if (orderIds && orderIds.length > 0) {
-          const rows = await pgQuery<{ id: string; order_number: string; status: string; customer_email: string | null; total: string }>(
-            `SELECT id, order_number, status::text, customer_email, total::text
-               FROM public.erp_orders
-              WHERE tenant_id = $1 AND id = ANY($2::uuid[])
-              ORDER BY order_date DESC`,
-            [tenant, orderIds],
-          );
-          orders = rows as any[];
-        } else {
-          // Auto-select orders needing fulfillment
-          const rows = await pgQuery<{ id: string; order_number: string; status: string; customer_email: string | null; total: string }>(
-            `SELECT id, order_number, status::text, customer_email, total::text
-               FROM public.erp_orders
-              WHERE tenant_id = $1 AND status IN ('released','picking','packing','partially_shipped')
-              ORDER BY order_date DESC LIMIT 50`,
-            [tenant],
-          );
-          orders = rows as any[];
-        }
-        // For each order, get its lines
+        const coWhere = orderIds && orderIds.length > 0
+          ? `tenant_id = $1 AND id::text = ANY($2::text[])`
+          : `tenant_id = $1 AND lower(COALESCE(fulfillment_status, 'pending')) IN ('pending','unfulfilled','processing','packing')`;
+        const coParams: unknown[] = orderIds && orderIds.length > 0 ? [tenant, orderIds] : [tenant];
+        const coRows = await pgQuery<{ id: string; status: string; customer_email: string | null; total_amount: string | null; fulfillment_status: string | null; created_at: string }>(
+          `SELECT id, status, customer_email, total_amount::text, fulfillment_status, created_at::text
+             FROM public.commerce_orders
+            WHERE ${coWhere}
+            ORDER BY created_at DESC
+            LIMIT 50`,
+          coParams,
+        );
         const slips: any[] = [];
-        for (const o of orders) {
-          const lineRows = await pgQuery<{ id: string; sku_id: string; description: string | null; quantity: string; unit_price: string }>(
-            `SELECT id, sku_id, description, quantity::text, unit_price::text
-               FROM public.erp_order_lines
-              WHERE order_id = $1::uuid AND tenant_id = $2 ORDER BY id`,
-            [o.id, tenant],
+        if (coRows.length > 0) {
+          const ids = coRows.map(r => r.id);
+          const itemRows = await pgQuery<{ id: string; order_id: string; name: string | null; quantity: string; unit_price: string | null; sku: string | null }>(
+            `SELECT oi.id, oi.order_id, oi.name, oi.quantity::text, oi.unit_price::text, ci.sku
+               FROM public.commerce_order_items oi
+               LEFT JOIN public.commerce_catalog_items ci ON ci.id::text = oi.product_id::text
+              WHERE oi.order_id::text = ANY($1::text[]) AND oi.tenant_id = $2
+              ORDER BY oi.id`,
+            [ids, tenant],
           );
-          slips.push({
-            orderId: o.id, orderNumber: o.order_number, status: o.status,
-            customerEmail: o.customer_email, total: Number(o.total),
-            lines: lineRows.map(l => ({
-              lineId: l.id, skuId: l.sku_id, description: l.description,
-              quantity: Number(l.quantity), unitPrice: Number(l.unit_price),
-            })),
-            lineCount: lineRows.length,
-          });
+          const byOrder = new Map<string, any[]>();
+          for (const l of itemRows) {
+            const arr = byOrder.get(l.order_id) || [];
+            arr.push({
+              lineId: l.id, skuId: l.sku ?? null, description: l.name,
+              quantity: Number(l.quantity),
+              unitPrice: Number(String(l.unit_price || "0").replace(/[^0-9.]/g, "")) || 0,
+            });
+            byOrder.set(l.order_id, arr);
+          }
+          for (const o of coRows) {
+            const lines = byOrder.get(o.id) || [];
+            slips.push({
+              orderId: o.id, orderNumber: o.id, status: o.status,
+              fulfillmentStatus: o.fulfillment_status,
+              customerEmail: o.customer_email,
+              total: Number(String(o.total_amount || "0").replace(/[^0-9.]/g, "")) || 0,
+              lines, lineCount: lines.length,
+            });
+          }
         }
         const result = { slipCount: slips.length, totalLines: slips.reduce((s, sl) => s + sl.lineCount, 0), slips };
-        await auditAction({ action, domain: "erp", tableName: "erp_orders", recordId: null, afterData: { slipCount: slips.length, totalLines: result.totalLines }, actorUserId: actorId, ipAddress: ip });
+        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: null, afterData: { slipCount: slips.length, totalLines: result.totalLines }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, batchSlips: result });
       }
 
@@ -1257,6 +1539,25 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      case "view_vendor": {
+        // po_view_vendor → view_vendor (SA-46 read half). The Purchasing
+        // screen fires com_view_vendor — this case did not exist, so the
+        // action died at the switch default with "Unknown action".
+        const vendorId = String(payload.vendor_id || "");
+        if (!vendorId) return NextResponse.json({ ok: false, error: "vendor_id required" }, { status: 400 });
+        const rows = await pgQuery<Record<string, unknown>>(
+          `SELECT id, vendor_number, name, email, phone, tax_identifier,
+                  payment_terms, currency, is_active, metadata, created_at::text, updated_at::text
+             FROM public.erp_vendors
+            WHERE id = $1::uuid AND tenant_id = $2`,
+          [vendorId, tenant],
+        );
+        if (!rows.length) {
+          return NextResponse.json({ ok: false, error: "Vendor not found" }, { status: 404 });
+        }
+        return NextResponse.json({ ok: true, data: rows[0], vendor: rows[0] });
+      }
+
       case "edit_vendor": {
         // po_edit_vendor → edit_vendor
         // Update a vendor's contact info, payment terms, or active status.
@@ -1281,8 +1582,11 @@ export async function POST(req: NextRequest) {
             WHERE id = $8::uuid AND tenant_id = $9`,
           [name, email, phone, taxIdentifier, paymentTerms, currency, isActive, vendorId, tenant],
         );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "Vendor not found" }, { status: 404 });
+        }
         await auditAction({ action, domain: "erp", tableName: "erp_vendors", recordId: vendorId, afterData: { name, email, phone, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, vendorId, updated, message: updated ? "Vendor updated" : "Vendor not found" });
+        return NextResponse.json({ ok: true, vendorId, updated, message: "Vendor updated" });
       }
 
       default:

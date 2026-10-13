@@ -295,7 +295,24 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({ onNaviga
 
   const doExportLedger = () => {
     commerce.mutate({ action: 'com_export_ledger', payload: {} }, {
-      onSuccess: () => setMsg('Ledger export started.'),
+      onSuccess: (res: any) => {
+        // The action returns the general ledger as CSV — download it.
+        // (It used to announce "export started" and deliver nothing.)
+        const csv = res?.csv;
+        const lineCount = res?.ledgerData?.lineCount ?? 0;
+        if (csv) {
+          const blob = new Blob([csv], { type: 'text/csv' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'general-ledger.csv';
+          a.click();
+          URL.revokeObjectURL(url);
+          setMsg(`General ledger downloaded — ${lineCount} journal line${lineCount === 1 ? '' : 's'}.`);
+        } else {
+          setMsg('Ledger export returned no data.');
+        }
+      },
       onError: (e) => setMsg(e.message),
     });
   };
