@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Eye, Edit3, Calendar as CalendarIcon, PawPrint, Check, Clock, CheckCircle2, CreditCard, Send, FileText, Printer, Receipt, Copy, XCircle, UserMinus, Trash2, Phone, Mail, User, DollarSign, AlertCircle, ShieldCheck, MessageSquare, Scissors, CheckSquare } from 'lucide-react';
 import { AppointmentItem, AppointmentStatus } from '@/lib/types';
 import {
@@ -38,17 +38,11 @@ interface AppointmentTaskModalsProps {
   onShowToast: (msg: string) => void;
   groomerList?: Array<{ id: string; displayName: string }>;
   onAssignGroomer?: (appointmentId: string, groomerId: string | null) => void;
+  /** B.1.5.2 operations that live outside this modal (message/note/payment
+   *  modals, tel:, customer record, finance invoice, payments page,
+   *  inventory restock) — the parent view dispatches them for real. */
+  onRequestAction?: (actionKey: string, appointment: AppointmentItem) => void;
 }
-
-const AVAILABLE_ADDONS = [
-  { id: 'blueberry-facial', name: 'Blueberry Facial & Tear Stain Treatment', price: 15.0, icon: '🫐' },
-  { id: 'paw-butter', name: 'Paw Butter & Pad Restoration', price: 10.0, icon: '🐾' },
-  { id: 'teeth-cleaning', name: 'Ultrasonic Teeth Brushing & Mint Breath', price: 18.0, icon: '🪥' },
-  { id: 'flea-tick', name: 'Medicated Flea & Tick Soak', price: 25.0, icon: '🛁' },
-  { id: 'deshedding', name: 'FURminator De-Shedding & Undercoat Blowout', price: 30.0, icon: '💦' },
-  { id: 'nail-grind', name: 'Dremel Nail Grinding & Polish', price: 15.0, icon: '💅' },
-  { id: 'specialty-cologne', name: 'Hypoallergenic Spa Cologne & Bandana', price: 8.0, icon: '🎀' },
-];
 
 export const AppointmentTaskModals: React.FC<AppointmentTaskModalsProps> = ({
   actionType,
@@ -60,6 +54,7 @@ export const AppointmentTaskModals: React.FC<AppointmentTaskModalsProps> = ({
   onShowToast,
   groomerList,
   onAssignGroomer,
+  onRequestAction,
 }) => {
   if (!actionType || !appointment) return null;
 
@@ -73,11 +68,12 @@ export const AppointmentTaskModals: React.FC<AppointmentTaskModalsProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {actionType === 'view-details' && (
-          <ViewDetailsModalContent 
-            appointment={appointment} 
+          <ViewDetailsModalContent
+            appointment={appointment}
             onClose={onClose}
             onUpdate={onUpdateAppointment}
             onShowToast={onShowToast}
+            onRequestAction={onRequestAction}
           />
         )}
 
@@ -192,35 +188,173 @@ const ViewDetailsModalContent: React.FC<{
   onClose: () => void;
   onUpdate: (appt: AppointmentItem) => void;
   onShowToast: (msg: string) => void;
-}> = ({ appointment, onClose, onUpdate, onShowToast }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'notes' | 'history'>('overview');
+  onRequestAction?: (actionKey: string, appointment: AppointmentItem) => void;
+}> = ({ appointment, onClose, onUpdate, onShowToast, onRequestAction }) => {
+  const [activeTab, setActiveTab] = useState<'overview' | 'notes' | 'history' | 'payments'>('overview');
+  const extras = appointment as any;
+  const rawStatus: string | undefined = extras.rawStatus;
 
-  // Quick status buttons hit the REAL appointments actions route (status
-  // history + timestamps server-side). Local state changes only after the
-  // server confirms — a failed write says so instead of faking success.
+  // One real action call to the appointments actions route. Local state
+  // changes only after the server confirms — a failed write says so
+  // instead of faking success.
+  const postAction = async (action: string, payload: Record<string, unknown> = {}): Promise<any | null> => {
+    try {
+      const res = await fetch('/api/admin/crm/appointments/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, payload: { appointment_id: appointment.id, ...payload } }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        onShowToast(data?.error || `"${action}" could not be saved — nothing changed.`);
+        return null;
+      }
+      return data;
+    } catch (e: any) {
+      onShowToast(e?.message || `"${action}" could not be saved — nothing changed.`);
+      return null;
+    }
+  };
+
   const handleQuickStatusChange = async (newStatus: AppointmentStatus) => {
     const verb: Record<string, string> = {
       'Checked In': 'check_in',
       'In Progress': 'in_service',
       'Completed': 'complete',
+      'Confirmed': 'confirm',
+      'No Show': 'no_show',
     }[newStatus];
     if (!verb) return;
-    try {
-      const res = await fetch('/api/admin/crm/appointments/actions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: `apt_${verb}`, payload: { appointment_id: appointment.id } }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.ok) {
-        onShowToast(data?.error || `Status change to "${newStatus}" could not be saved — nothing changed.`);
-        return;
-      }
-      onUpdate({ ...appointment, status: newStatus });
-      onShowToast(`Status updated to "${newStatus}" for ${appointment.petName}`);
-    } catch (e: any) {
-      onShowToast(e?.message || `Status change to "${newStatus}" could not be saved — nothing changed.`);
-    }
+    const data = await postAction(`apt_${verb}`);
+    if (!data) return;
+    onUpdate({ ...appointment, status: newStatus });
+    onShowToast(`Status updated to "${newStatus}" for ${appointment.petName}`);
+  };
+
+  const handleHold = async () => {
+    const data = await postAction('apt_hold');
+    if (!data) return;
+    onShowToast(`Appointment for ${appointment.petName} placed on hold (recorded on the server).`);
+  };
+
+  // ── B.1.4.5 Status Flow (18 leaves) ─────────────────────────────────
+  // Mapping to DB reality (crm_appointments CHECK + columns):
+  //  - 9 leaves are real statuses: precheck, deposit_paid, scheduled,
+  //    assigned, waiting_checkin, checked_in, cancelled, rescheduled,
+  //    in_service (Grooming Started).
+  //  - Service Type Confirmed / Payment Method Confirmed are the
+  //    service_type_confirmed / payment_method_confirmed BOOLEAN columns.
+  //  - Pick Up Notification Sent / Processed Payment Sent / Checkout +
+  //    Thank You Note are the *_sent_at TIMESTAMP columns.
+  //  - Wash Complete / Trimming In Progress / Nails Manicure Completed /
+  //    Groomer Notes Completed have NO status of their own — they record
+  //    as in_service transitions whose history reason names the step.
+  //  - Rescheduled needs a new time, so it routes to the reschedule
+  //    modal instead of firing blindly.
+  type FlowStep = {
+    label: string;
+    done: boolean;
+    run?: () => Promise<void>;
+    hint?: string;
+  };
+  const statusStep = (label: string, action: string, dbStatus: string, uiStatus?: AppointmentStatus): FlowStep => ({
+    label,
+    done: rawStatus === dbStatus,
+    run: async () => {
+      const data = await postAction(action);
+      if (!data) return;
+      onUpdate({ ...appointment, ...(uiStatus ? { status: uiStatus } : {}), rawStatus: dbStatus } as AppointmentItem);
+      onShowToast(`"${label}" recorded for ${appointment.petName}`);
+    },
+  });
+  const subStep = (label: string): FlowStep => ({
+    label,
+    done: false,
+    hint: 'Recorded as In Service with this step named in the status history',
+    run: async () => {
+      const data = await postAction('apt_in_service', { reason: label });
+      if (!data) return;
+      onUpdate({ ...appointment, status: 'In Progress', rawStatus: 'in_service' } as AppointmentItem);
+      onShowToast(`"${label}" recorded for ${appointment.petName} (In Service)`);
+    },
+  });
+  const milestoneStep = (label: string, action: string, done: boolean, field: string): FlowStep => ({
+    label,
+    done,
+    run: async () => {
+      const data = await postAction(action);
+      if (!data) return;
+      onUpdate({ ...appointment, [field]: field.endsWith('Confirmed') ? true : new Date().toISOString() } as AppointmentItem);
+      onShowToast(`"${label}" recorded for ${appointment.petName}`);
+    },
+  });
+  const flowSteps: FlowStep[] = [
+    statusStep('Precheck Completed', 'apt_precheck', 'precheck', 'Scheduled'),
+    statusStep('Deposit Paid', 'apt_deposit_paid', 'deposit_paid', 'Scheduled'),
+    statusStep('Scheduled', 'apt_scheduled', 'scheduled', 'Scheduled'),
+    {
+      label: 'Assigned to Groomer',
+      done: rawStatus === 'assigned',
+      run: async () => {
+        if (!(appointment as any).assignedGroomerId) {
+          onShowToast('Assign a groomer first (Edit Appointment) — an "assigned" state with no groomer would be fiction.');
+          return;
+        }
+        const data = await postAction('apt_assigned');
+        if (!data) return;
+        onUpdate({ ...appointment, rawStatus: 'assigned' } as AppointmentItem);
+        onShowToast(`"Assigned to Groomer" recorded for ${appointment.petName}`);
+      },
+    },
+    statusStep('Waiting To be Checked In', 'apt_waiting_checkin', 'waiting_checkin', 'Scheduled'),
+    milestoneStep('Service Type Confirmed', 'apt_confirm_service_type', !!extras.serviceTypeConfirmed, 'serviceTypeConfirmed'),
+    milestoneStep('Payment Method Confirmed', 'apt_confirm_payment_method', !!extras.paymentMethodConfirmed, 'paymentMethodConfirmed'),
+    statusStep('Checked In', 'apt_check_in', 'checked_in', 'Checked In'),
+    statusStep('Cancelled', 'apt_cancel', 'cancelled', 'Canceled'),
+    {
+      label: 'Rescheduled',
+      done: rawStatus === 'rescheduled',
+      hint: 'Pick the new time in the reschedule flow',
+      run: async () => {
+        if (onRequestAction) onRequestAction('reschedule', appointment);
+        else onShowToast('Use Reschedule from the row menu to pick the new time.');
+      },
+    },
+    statusStep('Grooming Started', 'apt_in_service', 'in_service', 'In Progress'),
+    subStep('Wash Complete'),
+    subStep('Trimming In Progress'),
+    subStep('Nails Manicure Completed'),
+    subStep('Groomer Notes Completed'),
+    milestoneStep('Pick Up Notification Sent', 'apt_pickup_notification', !!extras.pickupNotificationSentAt, 'pickupNotificationSentAt'),
+    milestoneStep('Processed Payment Sent', 'apt_payment_processed', !!extras.processedPaymentSentAt, 'processedPaymentSentAt'),
+    milestoneStep('Checkout + Thank You Note', 'apt_thank_you', !!extras.thankYouSentAt, 'thankYouSentAt'),
+  ];
+
+  // ── Service Timeline (real status history) ──────────────────────────
+  const [historyRows, setHistoryRows] = useState<any[] | null>(null);
+  useEffect(() => {
+    if (activeTab !== 'history' || historyRows !== null) return;
+    fetch(`/api/admin/crm/appointments/${appointment.id}/history`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setHistoryRows(Array.isArray(d?.data) ? d.data : []))
+      .catch(() => setHistoryRows([]));
+  }, [activeTab, appointment.id, historyRows]);
+
+  // ── Payment History (real money records for this customer) ─────────
+  const [paymentRows, setPaymentRows] = useState<any[] | null>(null);
+  useEffect(() => {
+    if (activeTab !== 'payments' || paymentRows !== null) return;
+    if (!appointment.customerId) { setPaymentRows([]); return; }
+    fetch(`/api/admin/crm/customers/${appointment.customerId}/payments`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setPaymentRows(Array.isArray(d?.data) ? d.data : []))
+      .catch(() => setPaymentRows([]));
+  }, [activeTab, appointment.customerId, paymentRows]);
+
+  const opBtn = "px-2.5 py-1.5 rounded-lg font-semibold text-[11px] transition cursor-pointer bg-card border border-border text-foreground hover:bg-muted/40";
+  const request = (key: string) => {
+    if (onRequestAction) onRequestAction(key, appointment);
+    else onShowToast(`"${key}" is available from the appointment row menu.`);
   };
 
   return (
@@ -243,7 +377,7 @@ const ViewDetailsModalContent: React.FC<{
             </p>
           </div>
         </div>
-        <button 
+        <button
           onClick={onClose}
           className="p-1.5 rounded-full hover:bg-muted/60 text-muted-foreground/70 hover:text-foreground transition cursor-pointer"
         >
@@ -277,55 +411,53 @@ const ViewDetailsModalContent: React.FC<{
         >
           Service Timeline
         </button>
+        <button
+          onClick={() => setActiveTab('payments')}
+          className={`py-2.5 px-3  cursor-pointer ${
+            activeTab === 'payments' ? 'border-primary text-primary' : 'border-transparent hover:text-foreground'
+          }`}
+        >
+          Payment History
+        </button>
       </div>
 
       {/* Body */}
       <div className="p-6 space-y-4 text-[13px] max-h-[65vh] overflow-y-auto custom-scrollbar">
         {activeTab === 'overview' && (
           <div className="space-y-4">
-            {/* Status & Quick Action Pipeline */}
+            {/* Status & Quick Action Pipeline — B.1.5.1 (all six) */}
             <div className="p-3.5 bg-muted/40 border border-border/80 rounded-2xl space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground font-medium">Current Status:</span>
                 <span className="px-2.5 py-1 rounded-full text-[13px] font-semibold text-primary">
-                  {appointment.status}
+                  {appointment.status}{rawStatus ? ` (${rawStatus})` : ''}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 pt-1 overflow-x-auto">
-                <button
-                  type="button"
-                  onClick={() => handleQuickStatusChange('Checked In')}
-                  className={`px-2.5 py-1 rounded-lg font-semibold text-[11px] transition cursor-pointer ${
-                    appointment.status === 'Checked In'
-                      ? 'bg-warning text-white'
-                      : 'bg-card border border-border text-foreground hover:bg-muted/40'
-                  }`}
-                >
-                  ✓ Check In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickStatusChange('In Progress')}
-                  className={`px-2.5 py-1 rounded-lg font-semibold text-[11px] transition cursor-pointer ${
-                    appointment.status === 'In Progress'
-                      ? 'bg-primary text-white'
-                      : 'bg-card border border-border text-foreground hover:bg-muted/40'
-                  }`}
-                >
-                  ⏱ In Progress
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickStatusChange('Completed')}
-                  className={`px-2.5 py-1 rounded-lg font-semibold text-[11px] transition cursor-pointer ${
-                    appointment.status === 'Completed'
-                      ? 'bg-primary text-white'
-                      : 'bg-card border border-border text-foreground hover:bg-muted/40'
-                  }`}
-                >
-                  🎉 Complete
-                </button>
+                <button type="button" onClick={() => handleQuickStatusChange('Confirmed')} className={opBtn}>Confirm</button>
+                <button type="button" onClick={() => handleQuickStatusChange('Checked In')} className={opBtn}>✓ Check In</button>
+                <button type="button" onClick={() => handleQuickStatusChange('In Progress')} className={opBtn}>⏱ In Service</button>
+                <button type="button" onClick={handleHold} className={opBtn}>Hold</button>
+                <button type="button" onClick={() => handleQuickStatusChange('Completed')} className={opBtn}>🎉 Complete</button>
+                <button type="button" onClick={() => handleQuickStatusChange('No Show')} className={opBtn}>No Show</button>
               </div>
+            </div>
+
+            {/* Operations / Communication / Billing — B.1.5.2 (all nine) */}
+            <div className="p-3.5 bg-muted/40 border border-border/80 rounded-2xl space-y-2">
+              <span className="text-muted-foreground font-medium block">Operations, Communication &amp; Billing:</span>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <button type="button" onClick={() => request('send-message')} className={opBtn}>Send Message</button>
+                <button type="button" onClick={() => request('call-customer')} className={opBtn}>Call Customer</button>
+                <button type="button" onClick={() => request('add-note')} className={opBtn}>Add Note</button>
+                <button type="button" onClick={() => request('view-customer')} className={opBtn}>View Customer</button>
+                <button type="button" onClick={() => request('take-payment')} className={opBtn}>Take Payment</button>
+                <button type="button" onClick={() => request('create-invoice')} className={opBtn}>Create Invoice</button>
+                <button type="button" onClick={() => request('issue-refund')} className={opBtn}>Issue Refund</button>
+                <button type="button" onClick={() => setActiveTab('payments')} className={opBtn}>Payment History</button>
+                <button type="button" onClick={() => request('add-inventory')} className={opBtn}>Add Inventory</button>
+              </div>
+              <p className="text-[11px] text-muted-foreground">Refunds are issued from the payment record — Issue Refund opens Payments, where the refund posts against the actual payment (SA-29).</p>
             </div>
 
             {/* Grid Information */}
@@ -363,6 +495,31 @@ const ViewDetailsModalContent: React.FC<{
                 <span className="text-muted-foreground text-[13px] ml-2">📱 {appointment.customerPhone || 'No phone on file'}</span>
               </div>
             </div>
+
+            {/* Status Flow — B.1.4.5 (18 leaves, mapped to DB reality) */}
+            <div className="p-3.5 bg-muted/40 border border-border/80 rounded-2xl space-y-2">
+              <span className="text-muted-foreground font-medium block">Status Flow:</span>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {flowSteps.map((step) => (
+                  <button
+                    key={step.label}
+                    type="button"
+                    title={step.hint || step.label}
+                    onClick={() => { void step.run?.(); }}
+                    className={`px-2.5 py-1 rounded-lg font-semibold text-[11px] transition cursor-pointer ${
+                      step.done
+                        ? 'bg-success/15 text-success border border-success/30'
+                        : 'bg-card border border-border text-foreground hover:bg-muted/40'
+                    }`}
+                  >
+                    {step.done ? '✓ ' : ''}{step.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Wash / Trimming / Nails / Groomer Notes steps record as In Service with the step named in the status history — the schedule has no separate status for them.
+              </p>
+            </div>
           </div>
         )}
 
@@ -378,8 +535,48 @@ const ViewDetailsModalContent: React.FC<{
         )}
 
         {activeTab === 'history' && (
-          <div className="space-y-3 text-[13px]">
-            <p className="text-muted-foreground">Status history for this appointment is recorded on the server with every change. Open the customer profile for the full visit and payment record.</p>
+          <div className="space-y-2 text-[13px]">
+            {historyRows === null ? (
+              <p className="text-muted-foreground">Loading status history…</p>
+            ) : historyRows.length === 0 ? (
+              <p className="text-muted-foreground">No status transitions have been recorded for this appointment yet — every change made from here or the row menu will appear in this timeline.</p>
+            ) : (
+              historyRows.map((h: any) => (
+                <div key={h.id} className="p-3 bg-card border border-border rounded-2xl flex items-center justify-between gap-3">
+                  <div>
+                    <span className="font-semibold text-foreground">{h.from_status || '—'} → {h.to_status}</span>
+                    {h.reason ? <span className="text-muted-foreground"> · {h.reason}</span> : null}
+                    <div className="text-[11px] text-muted-foreground">{h.changed_by_name || 'Staff'}{h.changed_at ? ` · ${new Date(h.changed_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'payments' && (
+          <div className="space-y-2 text-[13px]">
+            {paymentRows === null ? (
+              <p className="text-muted-foreground">Loading payment history…</p>
+            ) : paymentRows.length === 0 ? (
+              <p className="text-muted-foreground">No payments, invoices, or receipts are recorded for this customer yet — Take Payment records the first one here.</p>
+            ) : (
+              paymentRows.map((pmt: any) => (
+                <div key={pmt.id} className="p-3 bg-card border border-border rounded-2xl flex items-center justify-between gap-3">
+                  <div>
+                    <span className="font-semibold text-foreground">{pmt.description || pmt.type}</span>
+                    <div className="text-[11px] text-muted-foreground">
+                      {pmt.type}{pmt.method ? ` · ${pmt.method}` : ''}{pmt.reference ? ` · ${pmt.reference}` : ''}
+                      {pmt.timestamp ? ` · ${new Date(pmt.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-semibold text-foreground tabular-nums">${Number(pmt.amount || 0).toFixed(2)}</div>
+                    <div className="text-[11px] text-muted-foreground">{pmt.status}</div>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         )}
       </div>
@@ -413,7 +610,6 @@ const EditAppointmentModalContent: React.FC<{
   const [breed, setBreed] = useState(appointment.breed || '');
   const [customerName, setCustomerName] = useState(appointment.customerName || '');
   const [customerPhone, setCustomerPhone] = useState(appointment.customerPhone || '');
-  const [serviceName, setServiceName] = useState(appointment.serviceName || '');
   const [assignedGroomerId, setAssignedGroomerId] = useState<string | null>(
     (appointment as any).assignedGroomerId || null
   );
@@ -421,22 +617,139 @@ const EditAppointmentModalContent: React.FC<{
   const [duration, setDuration] = useState(appointment.duration || '2.5 hrs');
   const [price, setPrice] = useState(appointment.price != null ? appointment.price.toString() : '');
   const [notes, setNotes] = useState(appointment.notes || '');
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Real services for the service picker (crm_services via the admin API).
+  // The primary service is the first service name on the appointment.
+  const [services, setServices] = useState<Array<{ id: string; name: string; defaultPrice: number }>>([]);
+  const [serviceId, setServiceId] = useState<string>('');
+  useEffect(() => {
+    let mounted = true;
+    fetch('/api/admin/crm/services?limit=200')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!mounted) return;
+        const rows = Array.isArray(d?.services) ? d.services : [];
+        setServices(rows.map((x: any) => ({ id: String(x.id), name: String(x.name), defaultPrice: Number(x.defaultPrice) || 0 })));
+        const primary = (appointment.serviceName || '').split(',')[0]?.trim();
+        const match = rows.find((x: any) => String(x.name) === primary);
+        if (match) setServiceId(String(match.id));
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Every field on this form persists to its real home — the old save
+  // only painted local state (except groomer) while toasting "Updated".
+  //   pet name/breed  -> PATCH crm_pets/[petId]
+  //   customer/phone  -> PATCH crm_customers/[customerId]
+  //   service         -> apt_set_service (real service lines + totals)
+  //   price           -> PATCH crm_appointments total
+  //   time            -> PATCH crm_appointments starts_at (same day)
+  //   notes           -> PATCH crm_appointments internal_notes
+  //   groomer         -> onAssignGroomer (PATCH assigned_groomer_id)
+  // Any failure is reported and the modal stays open — no fake success.
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
+    setIsSaving(true);
+    setErrorText(null);
+    const failures: string[] = [];
+    const patchJson = async (url: string, body: Record<string, unknown>, label: string) => {
+      try {
+        const res = await fetch(url, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || d?.error) failures.push(`${label}: ${d?.error || res.status}`);
+      } catch (err: any) {
+        failures.push(`${label}: ${err?.message || 'request failed'}`);
+      }
+    };
+
     const groomer = (groomerList || []).find((g) => g.id === assignedGroomerId);
     const parsedPrice = parseFloat(price);
+    const priceChanged = Number.isFinite(parsedPrice) && parsedPrice !== appointment.price;
+    const selectedService = services.find((x) => x.id === serviceId);
+    const primaryServiceName = (appointment.serviceName || '').split(',')[0]?.trim();
+    const serviceChanged = !!selectedService && selectedService.name !== primaryServiceName;
+
+    // Appointment-row fields in one PATCH.
+    const apptPatch: Record<string, unknown> = {};
+    if (priceChanged && !serviceChanged) apptPatch.total = parsedPrice;
+    if (notes !== (appointment.notes || '')) apptPatch.internal_notes = notes;
+    if (time !== appointment.time && appointment.startsAt) {
+      const m = time.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+      if (!m) {
+        failures.push('time: use a time like 9:30 AM');
+      } else {
+        let hh = parseInt(m[1], 10) % 12;
+        if (/pm/i.test(m[3])) hh += 12;
+        const d = new Date(appointment.startsAt);
+        d.setHours(hh, parseInt(m[2], 10), 0, 0);
+        apptPatch.starts_at = d.toISOString();
+      }
+    }
+    if (Object.keys(apptPatch).length > 0) {
+      await patchJson(`/api/admin/crm/appointments/${appointment.id}`, apptPatch, 'appointment');
+    }
+    if ((petName !== appointment.petName || breed !== appointment.breed)) {
+      if (appointment.petId) {
+        await patchJson(`/api/admin/crm/pets/${appointment.petId}`, { name: petName, breed }, 'pet');
+      } else {
+        failures.push('pet: this appointment has no linked pet record to update');
+      }
+    }
+    if (customerName !== (appointment.customerName || '') || customerPhone !== (appointment.customerPhone || '')) {
+      if (appointment.customerId) {
+        const parts = customerName.trim().split(/\s+/);
+        await patchJson(`/api/admin/crm/customers/${appointment.customerId}`, {
+          first_name: parts[0] || '',
+          last_name: parts.slice(1).join(' '),
+          phone: customerPhone,
+        }, 'customer');
+      } else {
+        failures.push('customer: this appointment has no linked customer record to update');
+      }
+    }
+    let finalPrice = Number.isFinite(parsedPrice) ? parsedPrice : appointment.price;
+    let finalServiceName = appointment.serviceName;
+    if (serviceChanged && selectedService) {
+      try {
+        const res = await fetch('/api/admin/crm/appointments/actions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'apt_set_service', payload: { appointment_id: appointment.id, service_id: selectedService.id } }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d?.ok) failures.push(`service: ${d?.error || res.status}`);
+        else { finalPrice = Number(d.total); finalServiceName = selectedService.name; }
+      } catch (err: any) {
+        failures.push(`service: ${err?.message || 'request failed'}`);
+      }
+    }
+
+    if (failures.length > 0) {
+      setIsSaving(false);
+      setErrorText(`Some changes could not be saved — ${failures.join('; ')}`);
+      return;
+    }
+
     const updated: AppointmentItem = {
       ...appointment,
       petName,
       breed,
       customerName,
       customerPhone,
-      serviceName,
+      serviceName: finalServiceName,
       staffName: groomer?.displayName || appointment.staffName || '',
       time,
       duration,
-      price: Number.isFinite(parsedPrice) ? parsedPrice : appointment.price,
+      price: finalPrice,
       notes,
     };
     (updated as any).assignedGroomerId = assignedGroomerId;
@@ -516,16 +829,16 @@ const EditAppointmentModalContent: React.FC<{
           <div>
             <label className="block text-foreground font-semibold mb-1">Service</label>
             <select
-              value={serviceName}
-              onChange={(e) => setServiceName(e.target.value)}
+              value={serviceId}
+              onChange={(e) => setServiceId(e.target.value)}
               className="w-full px-3 py-2 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-primary bg-card"
             >
-              <option>Full Groom</option>
-              <option>Deluxe Spa</option>
-              <option>Bath & Brush</option>
-              <option>Nail Trim</option>
-              <option>Puppy Intro Groom</option>
-              <option>Deshedding Treatment</option>
+              {serviceId === '' && (
+                <option value="">{(appointment.serviceName || '—').split(',')[0]} (current)</option>
+              )}
+              {services.map((svc) => (
+                <option key={svc.id} value={svc.id}>{svc.name}{svc.defaultPrice ? ` — $${svc.defaultPrice.toFixed(2)}` : ''}</option>
+              ))}
             </select>
           </div>
           <div>
@@ -583,6 +896,11 @@ const EditAppointmentModalContent: React.FC<{
             className="w-full px-3 py-2 border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-primary"
           />
         </div>
+        {errorText && (
+          <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive text-[12px] font-medium">
+            {errorText}
+          </div>
+        )}
       </div>
 
       <div className="p-4 border-t border-border flex items-center justify-end gap-2 bg-muted/40/50">
@@ -595,9 +913,10 @@ const EditAppointmentModalContent: React.FC<{
         </button>
         <button
           type="submit"
-          className="px-5 py-2 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition"
+          disabled={isSaving}
+          className="px-5 py-2 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          Save Changes
+          {isSaving ? 'Saving…' : 'Save Changes'}
         </button>
       </div>
     </form>
@@ -614,6 +933,10 @@ const RescheduleModalContent: React.FC<{
   onShowToast: (msg: string) => void;
   groomerList?: Array<{ id: string; displayName: string }>;
   onAssignGroomer?: (appointmentId: string, groomerId: string | null) => void;
+  /** B.1.5.2 operations that live outside this modal (message/note/payment
+   *  modals, tel:, customer record, finance invoice, payments page,
+   *  inventory restock) — the parent view dispatches them for real. */
+  onRequestAction?: (actionKey: string, appointment: AppointmentItem) => void;
 }> = ({ appointment, onClose, onUpdate, onShowToast, groomerList, onAssignGroomer }) => {
   // Dates come from the appointment's real starts_at (ISO) when present.
   const initialDate = appointment.startsAt
@@ -801,31 +1124,75 @@ const AddonServiceModalContent: React.FC<{
   onUpdate: (appt: AppointmentItem) => void;
   onShowToast: (msg: string) => void;
 }> = ({ appointment, onClose, onUpdate, onShowToast }) => {
-  const [selectedAddons, setSelectedAddons] = useState<string[]>([
-    'blueberry-facial'
-  ]);
-  const basePrice = 85.0;
+  // REAL add-on catalog: crm_services rows flagged is_add_on, priced from
+  // default_price. The old modal listed seven invented spa add-ons with
+  // invented prices on a hardcoded $85 base and saved nothing.
+  const [addons, setAddons] = useState<Array<{ id: string; name: string; price: number }>>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const basePrice = appointment.price ?? 0;
+
+  useEffect(() => {
+    let mounted = true;
+    fetch('/api/admin/crm/services?limit=200')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!mounted) return;
+        const rows = Array.isArray(d?.services) ? d.services : [];
+        const onlyAddons = rows.filter((x: any) => x.isAddOn);
+        setAddons(onlyAddons.map((x: any) => ({ id: String(x.id), name: String(x.name), price: Number(x.defaultPrice) || 0 })));
+      })
+      .catch(() => { if (mounted) setLoadFailed(true); });
+    return () => { mounted = false; };
+  }, []);
 
   const toggleAddon = (id: string) => {
-    setSelectedAddons((prev) => 
+    setSelectedAddons((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
   };
 
   const addonsTotal = selectedAddons.reduce((sum, id) => {
-    const addon = AVAILABLE_ADDONS.find((a) => a.id === id);
+    const addon = addons.find((a) => a.id === id);
     return sum + (addon ? addon.price : 0);
   }, 0);
 
   const finalTotal = basePrice + addonsTotal;
 
-  const handleSave = () => {
-    onUpdate({
-      ...appointment,
-      price: finalTotal,
-      notes: `${appointment.notes || ''} [Add-ons: ${selectedAddons.join(', ')}]`,
-    });
-    onShowToast(`Services & Add-ons updated for ${appointment.petName} ($${finalTotal.toFixed(2)})`);
+  // Each selected add-on becomes a real crm_appointment_services line via
+  // apt_add_service (server snapshots the price and raises the total).
+  const handleSave = async () => {
+    if (isSaving || selectedAddons.length === 0) return;
+    setIsSaving(true);
+    setErrorText(null);
+    let lastTotal = finalTotal;
+    let lastNames = appointment.serviceName;
+    for (const id of selectedAddons) {
+      try {
+        const res = await fetch('/api/admin/crm/appointments/actions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'apt_add_service', payload: { appointment_id: appointment.id, service_id: id } }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d?.ok) {
+          setIsSaving(false);
+          setErrorText(d?.error || 'An add-on could not be saved — check the appointment before retrying.');
+          return;
+        }
+        lastTotal = Number(d.total);
+        const addon = addons.find((a) => a.id === id);
+        if (addon) lastNames = lastNames ? `${lastNames}, ${addon.name}` : addon.name;
+      } catch (e: any) {
+        setIsSaving(false);
+        setErrorText(e?.message || 'An add-on could not be saved — check the appointment before retrying.');
+        return;
+      }
+    }
+    onUpdate({ ...appointment, price: lastTotal, serviceName: lastNames });
+    onShowToast(`Add-ons saved for ${appointment.petName} — new total $${lastTotal.toFixed(2)}`);
     onClose();
   };
 
@@ -838,7 +1205,7 @@ const AddonServiceModalContent: React.FC<{
           </div>
           <div>
             <h2 className="text-base font-semibold text-foreground">Add-on / Service Upgrades</h2>
-            <p className="text-[13px] text-muted-foreground">Select premium spa treatments &amp; services for {appointment.petName}</p>
+            <p className="text-[13px] text-muted-foreground">Select add-on services for {appointment.petName} — saved as real service lines</p>
           </div>
         </div>
         <button onClick={onClose} className="p-1.5 rounded-full hover:bg-muted/40 text-muted-foreground/70">
@@ -856,38 +1223,48 @@ const AddonServiceModalContent: React.FC<{
         </div>
 
         <div className="space-y-2">
-          <span className="font-semibold text-foreground block text-[13px]">Select Spa Add-ons:</span>
-          {AVAILABLE_ADDONS.map((addon) => {
-            const isChecked = selectedAddons.includes(addon.id);
-            return (
-              <div
-                key={addon.id}
-                onClick={() => toggleAddon(addon.id)}
-                className={`p-3 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
-                  isChecked
-                    ? 'bg-primary/5/70 border-primary/20 text-primary'
-                    : 'bg-card border-border hover:bg-muted/40 text-foreground'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-lg">{addon.icon}</span>
-                  <div>
-                    <span className="font-semibold block text-[13px]">{addon.name}</span>
+          <span className="font-semibold text-foreground block text-[13px]">Select Add-ons:</span>
+          {loadFailed ? (
+            <p className="text-destructive">The add-on catalog could not be loaded — nothing can be added right now.</p>
+          ) : addons.length === 0 ? (
+            <p className="text-muted-foreground">No add-on services are configured in the service catalog yet. Add one under Services with the add-on flag and it will appear here.</p>
+          ) : (
+            addons.map((addon) => {
+              const isChecked = selectedAddons.includes(addon.id);
+              return (
+                <div
+                  key={addon.id}
+                  onClick={() => toggleAddon(addon.id)}
+                  className={`p-3 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
+                    isChecked
+                      ? 'bg-primary/5/70 border-primary/20 text-primary'
+                      : 'bg-card border-border hover:bg-muted/40 text-foreground'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div>
+                      <span className="font-semibold block text-[13px]">{addon.name}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-semibold text-[13px] text-foreground">+${addon.price.toFixed(2)}</span>
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => {}}
+                      className="w-4 h-4 accent-purple-600 pointer-events-none"
+                    />
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="font-semibold text-[13px] text-foreground">+${addon.price.toFixed(2)}</span>
-                  <input
-                    type="checkbox"
-                    checked={isChecked}
-                    onChange={() => {}}
-                    className="w-4 h-4 accent-purple-600 pointer-events-none"
-                  />
-                </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
+        {errorText && (
+          <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive text-[12px] font-medium">
+            {errorText}
+          </div>
+        )}
       </div>
 
       <div className="p-4 border-t border-border flex items-center justify-between bg-muted/40/50">
@@ -906,9 +1283,10 @@ const AddonServiceModalContent: React.FC<{
           <button
             type="button"
             onClick={handleSave}
-            className="px-5 py-2 bg-primary hover:bg-primary text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition"
+            disabled={isSaving || selectedAddons.length === 0}
+            className="px-5 py-2 bg-primary hover:bg-primary text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Apply Services
+            {isSaving ? 'Saving…' : 'Apply Services'}
           </button>
         </div>
       </div>
@@ -1928,10 +2306,30 @@ const DeleteConfirmationModalContent: React.FC<{
   onDelete: (id: string) => void;
   onShowToast: (msg: string) => void;
 }> = ({ appointment, onClose, onDelete, onShowToast }) => {
-  const handleDelete = () => {
-    onDelete(appointment.id);
-    onShowToast(`Permanently deleted appointment for ${appointment.petName}`);
-    onClose();
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  // REAL delete: DELETE /api/admin/crm/appointments/[id] removes the row
+  // server-side first; the local list updates only on success. (The old
+  // handler only filtered local state and claimed a permanent delete.)
+  const handleDelete = async () => {
+    if (isDeleting) return;
+    setIsDeleting(true);
+    setErrorText(null);
+    try {
+      const res = await fetch(`/api/admin/crm/appointments/${appointment.id}`, { method: 'DELETE' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d?.error) {
+        setIsDeleting(false);
+        setErrorText(d?.error || 'The appointment could not be deleted — it is still on the schedule.');
+        return;
+      }
+      onDelete(appointment.id);
+      onShowToast(`Deleted appointment for ${appointment.petName}`);
+      onClose();
+    } catch (e: any) {
+      setIsDeleting(false);
+      setErrorText(e?.message || 'The appointment could not be deleted — it is still on the schedule.');
+    }
   };
 
   return (
@@ -1960,6 +2358,11 @@ const DeleteConfirmationModalContent: React.FC<{
         </p>
       </div>
 
+      {errorText && (
+        <div className="px-6 pb-2">
+          <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 text-destructive text-[12px] font-medium">{errorText}</div>
+        </div>
+      )}
       <div className="p-4 border-t border-border flex items-center justify-end gap-2 bg-muted/40/50">
         <button
           type="button"
@@ -1971,9 +2374,10 @@ const DeleteConfirmationModalContent: React.FC<{
         <button
           type="button"
           onClick={handleDelete}
-          className="px-5 py-2 bg-destructive hover:bg-destructive text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition"
+          disabled={isDeleting}
+          className="px-5 py-2 bg-destructive hover:bg-destructive text-white font-semibold rounded-xl shadow-2xs cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          Delete Appointment
+          {isDeleting ? 'Deleting…' : 'Delete Appointment'}
         </button>
       </div>
     </div>

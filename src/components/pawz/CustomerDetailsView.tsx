@@ -1172,32 +1172,123 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   };
 
   /* ------------------- ACTIONS: 7. NOTES & ACTIVITY ------------------- */
-  const handleAddNoteSubmit = (e: React.FormEvent) => {
+  // Add Note (1.18) — REAL write to crm_notes via POST /api/admin/crm/notes
+  // with the stored note_type. (The old handler only prepended a local
+  // object — the note vanished on reload.) Pet-handling notes also create
+  // a permanent alert on the pet, which is how they surface on the pet
+  // card and stay visible across appointments.
+  const handleAddNoteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!noteContent.trim()) return;
-
-    const petText = notePetSelection ? ` (${notePetSelection})` : '';
-    const newNote = {
-      id: `note-${Date.now()}`,
-      date: 'Today',
-      time: 'Just Now',
-      actor: 'Groomer Note',
-      actorType: 'Staff',
-      description: `Note${petText}: ${noteContent}`,
-      isPinned: false,
-    };
-
-    setNotesList(prev => [newNote, ...prev]);
-    setNoteContent('');
-    setNotePetSelection('');
-    showToast('Note added to client timeline.');
+    if (!noteContent.trim() || noteSaving) return;
+    if (!crmId) {
+      showToast('Link this profile to a CRM record to add notes.');
+      return;
+    }
+    setNoteSaving(true);
+    try {
+      const petId = notePetSelection && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(notePetSelection) ? notePetSelection : null;
+      const res = await fetch('/api/admin/crm/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_id: crmId,
+          pet_id: petId,
+          note_type: noteTypeSelection,
+          body: noteContent.trim(),
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j?.error || !j?.data) {
+        showToast(j?.error || 'Note could not be saved — nothing was added.');
+        return;
+      }
+      if (noteTypeSelection === 'pet_handling') {
+        const pet = profile.pets.find((p) => p.id === petId);
+        const alertRes = await fetch('/api/admin/crm/permanent_alerts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customer_id: crmId,
+            pet_id: petId,
+            severity: 'warning',
+            title: `Pet handling${pet ? ` — ${pet.name}` : ''}`,
+            body: noteContent.trim(),
+          }),
+        }).catch(() => null);
+        if (alertRes && alertRes.ok) loadPetAlerts();
+        else showToast('Note saved, but the permanent pet alert could not be created.');
+      }
+      setNoteContent('');
+      setNotePetSelection('');
+      loadNotes();
+      showToast('Note saved to client timeline.');
+    } catch {
+      showToast('Note could not be saved — network error.');
+    } finally {
+      setNoteSaving(false);
+    }
   };
 
-  const togglePinNote = (noteId: string) => {
+  // Pin toggle (1.18) — persists is_pinned through PATCH /api/admin/crm/notes
+  // for real note rows; in-session entries (non-UUID ids) stay local.
+  const togglePinNote = async (noteId: string) => {
+    const note = notesList.find((n) => n.id === noteId);
+    if (!note) return;
+    const next = !note.isPinned;
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(noteId))) {
+      try {
+        const res = await fetch('/api/admin/crm/notes', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: noteId, is_pinned: next }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || j?.error) {
+          showToast(j?.error || 'Pin could not be saved.');
+          return;
+        }
+      } catch {
+        showToast('Pin could not be saved — network error.');
+        return;
+      }
+    }
     setNotesList(prev =>
-      prev.map(n => (n.id === noteId ? { ...n, isPinned: !n.isPinned } : n))
+      prev.map(n => (n.id === noteId ? { ...n, isPinned: next } : n))
     );
-    showToast('Note pinned status updated.');
+    showToast(next ? 'Note pinned.' : 'Note unpinned.');
+  };
+
+  // Snooze rebooking (1.19) — writes crm_rebooking_recommendations
+  // (status 'snoozed' + snoozed_until) via the crm_snooze_rebooking
+  // action; the crm_needs_rebooking candidate view excludes actively
+  // snoozed customers, so the snooze is respected, not just toasted.
+  const snoozeRebooking = async () => {
+    if (!crmId) {
+      showToast('Link this profile to a CRM record to snooze rebooking.');
+      return;
+    }
+    const input = window.prompt('Snooze rebooking reminders for how many days?', '30');
+    if (input === null) return;
+    const days = parseInt(input, 10);
+    if (!days || days < 1 || days > 365) {
+      showToast('Enter a number of days between 1 and 365.');
+      return;
+    }
+    try {
+      const res = await fetch('/api/admin/crm/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'crm_snooze_rebooking', payload: { customer_id: crmId, days } }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j?.ok) {
+        showToast(j?.error || 'Snooze could not be saved.');
+        return;
+      }
+      showToast(`Rebooking snoozed until ${j.snoozedUntil || 'the selected date'}.`);
+    } catch {
+      showToast('Snooze could not be saved — network error.');
+    }
   };
 
   const tabsList = [
@@ -1893,13 +1984,19 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </label>
                 <label className="block">
                   <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Lead Owner</span>
-                  <input
-                    type="text"
+                  <select
                     value={leadInfo.lead_owner_id}
                     onChange={(e) => setLeadInfo({ ...leadInfo, lead_owner_id: e.target.value })}
-                    placeholder="Staff name or ID"
                     className="mt-1 w-full h-9 rounded-md border border-border bg-background px-2 text-[13px] text-foreground"
-                  />
+                  >
+                    <option value="">— Unassigned —</option>
+                    {staffOptions.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                    {leadInfo.lead_owner_id && !staffOptions.some((s) => s.id === leadInfo.lead_owner_id) && (
+                      <option value={leadInfo.lead_owner_id}>Current owner (inactive)</option>
+                    )}
+                  </select>
                 </label>
                 <label className="block">
                   <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Next Follow-Up</span>
@@ -1998,6 +2095,14 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                             <span>{pet.medicalAlert}</span>
                           </div>
                         )}
+                        {/* Permanent handling alerts (1.18) — real rows from
+                            crm_permanent_alerts for this pet. */}
+                        {petAlerts.filter((a) => a.pet_id === pet.id).map((a) => (
+                          <div key={a.id} className={`flex items-start gap-1.5 text-[13px] ${a.severity === 'critical' ? 'text-destructive' : 'text-warning'}`}>
+                            <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                            <span><strong>{a.title}:</strong> {a.body}</span>
+                          </div>
+                        ))}
                         <PetTagRow petId={pet.id} />
                       </div>
                     </div>
@@ -2299,6 +2404,14 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 >
                   <Calendar className="w-4 h-4 text-primary" />
                   <span>Book Next Visit</span>
+                </button>
+
+                <button
+                  onClick={snoozeRebooking}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <BellRing className="w-4 h-4 text-primary" />
+                  <span>Snooze Rebooking</span>
                 </button>
 
                 <button
@@ -3200,7 +3313,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             {/* Left Column: Add Note Card (4 cols) */}
             <section className="lg:col-span-4 bg-card rounded-xl border border-border shadow-2xs p-5" data-purpose="add-note-card">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-sm font-semibold text-foreground">Add Internal Note</h2>
+                <h2 className="text-sm font-semibold text-foreground">Add Note</h2>
                 <button
                   onClick={() => setIsAuditLogOpen(true)}
                   className="text-[13px] text-primary hover:text-primary font-semibold flex items-center gap-1 cursor-pointer"
@@ -3211,6 +3324,22 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
               </div>
 
               <form onSubmit={handleAddNoteSubmit} className="space-y-4">
+                <div>
+                  <div className="relative">
+                    <select
+                      value={noteTypeSelection}
+                      onChange={(e) => setNoteTypeSelection(e.target.value)}
+                      aria-label="Note type"
+                      className="w-full text-[13px] rounded-lg border border-border text-foreground focus:border-primary focus:ring-1 focus:ring-primary appearance-none bg-card py-2 pl-3 pr-8"
+                    >
+                      <option value="internal">Internal (staff only)</option>
+                      <option value="customer_visible">Customer Note</option>
+                      <option value="appointment">Appointment Note</option>
+                      <option value="pet_handling">Pet Handling (permanent alert)</option>
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-muted-foreground/70 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+                </div>
                 <div>
                   <textarea
                     required
@@ -3229,8 +3358,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                       className="w-full text-[13px] rounded-lg border border-border text-foreground focus:border-primary focus:ring-1 focus:ring-primary appearance-none bg-card py-2 pl-3 pr-8"
                     >
                       <option value="">Select Pet (optional)</option>
-                      <option value="Buddy (Golden Retriever)">Buddy (Golden Retriever)</option>
-                      <option value="Luna (Poodle)">Luna (Poodle)</option>
+                      {profile.pets.map((pet) => (
+                        <option key={pet.id} value={pet.id}>{pet.name}{pet.breed ? ` (${pet.breed})` : ''}</option>
+                      ))}
                     </select>
                     <ChevronDown className="w-3.5 h-3.5 text-muted-foreground/70 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   </div>
@@ -3238,9 +3368,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 <div>
                   <button
                     type="submit"
-                    className="w-full py-2.5 px-4 bg-primary hover:bg-primary/90 text-white font-semibold rounded-lg text-[13px] shadow-2xs transition-colors flex justify-center items-center cursor-pointer"
+                    disabled={noteSaving}
+                    className="w-full py-2.5 px-4 bg-primary hover:bg-primary/90 text-white font-semibold rounded-lg text-[13px] shadow-2xs transition-colors flex justify-center items-center cursor-pointer disabled:opacity-50"
                   >
-                    Add Note
+                    {noteSaving ? 'Saving…' : 'Add Note'}
                   </button>
                 </div>
               </form>
@@ -3249,18 +3380,25 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             {/* Right Column: Activity Timeline & Feed (8 cols) */}
             <section className="lg:col-span-8 bg-card rounded-xl border border-border shadow-2xs p-6" data-purpose="activity-feed-card">
               <div className="flex items-center justify-between pb-5 border-b border-border">
-                <div className="flex items-center space-x-2">
-                  {(['All', 'Notes', 'Activity', 'System'] as const).map((fil) => (
+                <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                  {([
+                    { value: 'All', label: 'All' },
+                    { value: 'internal', label: 'Internal' },
+                    { value: 'customer_visible', label: 'Customer' },
+                    { value: 'appointment', label: 'Appointment' },
+                    { value: 'pet_handling', label: 'Pet Handling' },
+                    { value: 'system', label: 'System' },
+                  ] as const).map((fil) => (
                     <button
-                      key={fil}
-                      onClick={() => setActivityFilter(fil)}
+                      key={fil.value}
+                      onClick={() => setActivityFilter(fil.value as typeof activityFilter)}
                       className={`px-3 py-1 rounded-full text-[13px] transition-colors cursor-pointer ${
-                        activityFilter === fil
+                        activityFilter === fil.value
                           ? 'font-semibold bg-primary/5 text-primary border border-primary/20'
                           : 'font-medium text-muted-foreground hover:text-foreground hover:bg-muted/40'
                       }`}
                     >
-                      {fil}
+                      {fil.label}
                     </button>
                   ))}
                 </div>
@@ -3281,9 +3419,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   {notesList
                     .filter((act) => {
                       if (activityFilter === 'All') return true;
-                      if (activityFilter === 'System') return act.actorType === 'System';
-                      if (activityFilter === 'Notes') return act.actor.toLowerCase().includes('note') || act.isPinned;
-                      return act.actorType === 'Staff';
+                      // Filter by the stored note_type (1.18). In-session
+                      // entries without a noteType only show under All.
+                      return act.noteType === activityFilter;
                     })
                     .map((act) => (
                       <div key={act.id} className="relative flex items-start space-x-3 text-[13px]">
