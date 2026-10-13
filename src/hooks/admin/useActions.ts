@@ -243,7 +243,7 @@ export const useRefundDeposit = () =>
 export const useForfeitDeposit = () =>
   finHook<{ deposit_id: string; reason: string }>("fin_forfeit_deposit");
 export const useTransferDeposit = () =>
-  finHook<{ deposit_id: string; to_customer_id: string }>("fin_transfer_deposit");
+  finHook<{ deposit_id: string; new_customer_id: string }>("fin_transfer_deposit");
 export const useEditDeposit = () =>
   finHook<{ deposit_id: string } & Record<string, unknown>>("fin_edit_deposit");
 
@@ -256,14 +256,20 @@ export const useRejectRefund = () =>
 export const useEditRefund = () =>
   finHook<{ refund_id: string } & Record<string, unknown>>("fin_edit_refund");
 export const useVoidRefund = () =>
-  finHook<{ refund_id: string; reason?: string }>("fin_void_cancel");
+  finHook<{ refund_id: string; reason?: string }>("fin_void_refund");
 export const useDisputeRefund = () =>
   finHook<{ refund_id: string; notes: string }>("fin_dispute_refund");
+export const useRespondDispute = () =>
+  finHook<{ dispute_id: string; notes?: string }>("fin_respond_dispute");
+export const useAcceptDispute = () =>
+  finHook<{ dispute_id: string }>("fin_accept_dispute");
+export const useReceiptDeposit = () =>
+  finHook<{ deposit_id: string }>("fin_receipt_deposit");
 
 // ---- Gift cards & store credit (tree §7 → Gift Cards & Credits) ----
 export const useIssueGiftCard = () => finHook<GiftCardPayload>("fin_issue_gift_card");
 export const useRedeemGiftCard = () =>
-  finHook<{ card_code: string; amount_cents: number; order_id?: string }>(
+  finHook<{ card_number: string; amount: number }>(
     "fin_redeem_gift_card",
   );
 export const useCheckGiftCardBalance = () =>
@@ -271,7 +277,7 @@ export const useCheckGiftCardBalance = () =>
 export const useAddGiftCardValue = () =>
   finHook<{ card_id: string; amount_cents: number }>("fin_add_value");
 export const useTransferGiftCard = () =>
-  finHook<{ card_id: string; to_email: string }>("fin_transfer_gift_card");
+  finHook<{ card_id: string; new_customer_id: string }>("fin_transfer_gift_card");
 export const useDeactivateGiftCard = () =>
   finHook<{ card_id: string; reason?: string }>("fin_void_gift_card");
 export const useReactivateGiftCard = () =>
@@ -283,9 +289,11 @@ export const useReplaceGiftCard = () =>
 export const useConvertGiftCardToCredit = () =>
   finHook<{ card_id: string }>("fin_convert_gc");
 export const useIssueStoreCredit = () =>
-  finHook<{ customer_id: string; amount_cents: number; reason: string }>(
+  finHook<{ customer_id: string; amount: number; expires_at?: string }>(
     "fin_issue_store_credit",
   );
+export const useSendGiftCardReminder = () =>
+  finHook<{ card_id?: string; older_than_days?: number }>("fin_send_reminder_gc");
 
 // ---- Register (tree §7 → Register) ----
 export const useOpenRegister = () =>

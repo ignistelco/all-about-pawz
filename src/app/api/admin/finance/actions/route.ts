@@ -1420,54 +1420,88 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
 
       case "approve_refund": {
         const paymentId = String(payload.payment_id || "");
-        const updated = await pgExec(
-          `UPDATE public.commerce_payments SET status = 'succeeded' WHERE id = $1::uuid AND tenant_id = $2 AND status IN ('pending','processing')`,
-          [paymentId, resolveTenantId(req)],
-        );
-        await auditAction({ action, domain: "commerce", tableName: "commerce_payments", recordId: paymentId, afterData: { status: "succeeded", updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, paymentId, status: "succeeded", updated });
+        const refundId = String(payload.refund_id || "");
+        let updated = 0;
+        if (refundId) {
+          updated = await pgExec(
+            `UPDATE public.commerce_refunds SET status = 'completed', approved_at = now(), processed_at = now()
+              WHERE id = $1::uuid AND tenant_id = $2`,
+            [refundId, resolveTenantId(req)],
+          );
+        } else {
+          updated = await pgExec(
+            `UPDATE public.commerce_payments SET status = 'succeeded' WHERE id = $1::uuid AND tenant_id = $2 AND status IN ('pending','processing')`,
+            [paymentId, resolveTenantId(req)],
+          );
+        }
+        await auditAction({ action, domain: "commerce", tableName: refundId ? "commerce_refunds" : "commerce_payments", recordId: refundId || paymentId, afterData: { status: refundId ? "completed" : "succeeded", updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, refundId: refundId || null, paymentId: paymentId || null, updated });
       }
 
       case "reject_refund": {
         const paymentId = String(payload.payment_id || "");
+        const refundId = String(payload.refund_id || "");
         const reason = payload.reason ? String(payload.reason) : null;
-        const updated = await pgExec(
-          `UPDATE public.commerce_payments SET status = 'cancelled' WHERE id = $1::uuid AND tenant_id = $2`,
-          [paymentId, resolveTenantId(req)],
-        );
-        if (reason) {
-          await pgExec(`UPDATE public.commerce_payments SET external_reference = COALESCE(external_reference || ' | ', '') || $1 WHERE id = $2::uuid`, [`Rejected: ${reason}`, paymentId]);
+        let updated = 0;
+        if (refundId) {
+          updated = await pgExec(
+            `UPDATE public.commerce_refunds SET status = 'rejected', rejected_at = now(), rejection_reason = $1
+              WHERE id = $2::uuid AND tenant_id = $3`,
+            [reason, refundId, resolveTenantId(req)],
+          );
+        } else {
+          updated = await pgExec(
+            `UPDATE public.commerce_payments SET status = 'cancelled' WHERE id = $1::uuid AND tenant_id = $2`,
+            [paymentId, resolveTenantId(req)],
+          );
+          if (reason) {
+            await pgExec(`UPDATE public.commerce_payments SET external_reference = COALESCE(external_reference || ' | ', '') || $1 WHERE id = $2::uuid`, [`Rejected: ${reason}`, paymentId]);
+          }
         }
-        await auditAction({ action, domain: "commerce", tableName: "commerce_payments", recordId: paymentId, afterData: { status: "cancelled", reason, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, paymentId, status: "cancelled", updated });
+        await auditAction({ action, domain: "commerce", tableName: refundId ? "commerce_refunds" : "commerce_payments", recordId: refundId || paymentId, afterData: { status: refundId ? "rejected" : "cancelled", reason, updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, refundId: refundId || null, paymentId: paymentId || null, updated });
       }
 
       case "edit_refund": {
-        const orderId = String(payload.order_id || "");
+        const refundId = String(payload.refund_id || payload.order_id || "");
         const amount = payload.amount !== undefined ? Number(payload.amount) : null;
-        const reason = payload.reason ? String(payload.reason) : null;
+        const reason = payload.reason !== undefined ? String(payload.reason) : null;
+        const method = payload.refund_method !== undefined ? String(payload.refund_method) : null;
         const updated = await pgExec(
-          `UPDATE public.commerce_orders SET total_amount = COALESCE($1::text, total_amount), notes = COALESCE($2, notes), updated_at = now()
-            WHERE id = $3 AND tenant_id = $4`,
-          [amount, reason, orderId, resolveTenantId(req)],
+          `UPDATE public.commerce_refunds SET amount = COALESCE($1::numeric, amount),
+              reason = COALESCE($2, reason), refund_method = COALESCE($3, refund_method)
+            WHERE id = $4::uuid AND tenant_id = $5`,
+          [amount, reason, method, refundId, resolveTenantId(req)],
         );
-        await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { amount, reason, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, orderId, updated });
+        await auditAction({ action, domain: "commerce", tableName: "commerce_refunds", recordId: refundId, afterData: { amount, reason, updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, refundId, updated });
       }
 
       case "dispute_refund": {
         const paymentId = String(payload.payment_id || "");
-        const reason = String(payload.reason || "customer_dispute");
+        const refundId = String(payload.refund_id || "");
+        const reason = String(payload.reason || payload.notes || "customer_dispute");
         const amount = Number(payload.amount || 0);
+        // Resolve the payment when given a refund id.
+        let pid: string | null = paymentId || null;
+        if (!pid && refundId) {
+          const rRows = await pgQuery<{ payment_id: string | null; amount: string }>(
+            `SELECT payment_id::text, amount::text FROM public.commerce_refunds WHERE id = $1::uuid AND tenant_id = $2`,
+            [refundId, resolveTenantId(req)],
+          );
+          pid = rRows[0]?.payment_id ?? null;
+        }
         const rows = await pgQuery<{ id: string }>(
-          `INSERT INTO public.commerce_disputes (id, tenant_id, dispute_number, payment_id, reason, status, amount, opened_at, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4, 'open', $5, now(), now(), now()) RETURNING id`,
-          [resolveTenantId(req), `DIS-${Date.now().toString(36).toUpperCase()}`, paymentId, reason, amount],
+          `INSERT INTO public.commerce_disputes (id, tenant_id, dispute_number, refund_id, payment_id, reason, status, amount, opened_at, created_at, updated_at)
+           VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5, 'open', $6, now(), now(), now()) RETURNING id`,
+          [resolveTenantId(req), `DIS-${Date.now().toString(36).toUpperCase()}`, refundId || null, pid, reason, amount],
         );
         const disputeId = rows[0]?.id ?? null;
-        await pgExec(`UPDATE public.commerce_payments SET status = 'disputed' WHERE id = $1::uuid AND tenant_id = $2`, [paymentId, resolveTenantId(req)]);
-        await auditAction({ action, domain: "commerce", tableName: "commerce_disputes", recordId: disputeId, afterData: { paymentId, reason, amount }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, disputeId, paymentId, reason, amount, message: "Dispute opened" });
+        if (pid) {
+          await pgExec(`UPDATE public.commerce_payments SET status = 'disputed' WHERE id = $1::uuid AND tenant_id = $2`, [pid, resolveTenantId(req)]);
+        }
+        await auditAction({ action, domain: "commerce", tableName: "commerce_disputes", recordId: disputeId, afterData: { refundId: refundId || null, paymentId: pid, reason, amount }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, disputeId, refundId: refundId || null, paymentId: pid, reason, amount, message: "Dispute opened" });
       }
 
       case "void_refund": {
@@ -1475,7 +1509,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const refundId = String(payload.refund_id || "");
         const reason = payload.reason ? String(payload.reason) : null;
         const updated = await pgExec(
-          `UPDATE public.commerce_refunds SET status = 'voided', rejection_reason = COALESCE($1, rejection_reason), updated_at = now()
+          `UPDATE public.commerce_refunds SET status = 'voided', rejection_reason = COALESCE($1, rejection_reason)
             WHERE id = $2::uuid AND tenant_id = $3 AND status NOT IN ('completed', 'voided')`,
           [reason, refundId, resolveTenantId(req)],
         );
@@ -1525,13 +1559,27 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
 
       case "refund_notes": {
         const paymentId = String(payload.payment_id || "");
+        const refundId = String(payload.refund_id || "");
         const note = String(payload.note || "");
-        const custRows = await pgQuery<{ customer_id: string | null }>(`SELECT customer_id FROM public.commerce_payments WHERE id = $1::uuid AND tenant_id = $2`, [paymentId, resolveTenantId(req)]);
-        if (custRows[0]?.customer_id) {
-          await logCustomerNote({ customerId: custRows[0].customer_id, body: `Refund note for payment ${paymentId.slice(0,8)}: ${note}`, noteType: "internal" });
+        // Resolve the customer: direct payment id, or via the refund row.
+        let customerId: string | null = null;
+        if (paymentId) {
+          const custRows = await pgQuery<{ customer_id: string | null }>(`SELECT customer_id FROM public.commerce_payments WHERE id = $1::uuid AND tenant_id = $2`, [paymentId, resolveTenantId(req)]);
+          customerId = custRows[0]?.customer_id ?? null;
+        } else if (refundId) {
+          const rRows = await pgQuery<{ customer_id: string | null; payment_id: string | null }>(
+            `SELECT cp.customer_id, r.payment_id FROM public.commerce_refunds r
+               LEFT JOIN public.commerce_payments cp ON cp.id = r.payment_id
+              WHERE r.id = $1::uuid AND r.tenant_id = $2`,
+            [refundId, resolveTenantId(req)],
+          );
+          customerId = rRows[0]?.customer_id ?? null;
         }
-        await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: paymentId, afterData: { note: note.slice(0, 80) }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, paymentId, note, message: "Note added" });
+        if (customerId) {
+          await logCustomerNote({ customerId, body: `Refund note for ${refundId ? `refund ${refundId.slice(0, 8)}` : `payment ${paymentId.slice(0, 8)}`}: ${note}`, noteType: "internal" });
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_notes", recordId: refundId || paymentId, afterData: { note: note.slice(0, 80) }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, refundId: refundId || null, paymentId: paymentId || null, note, message: "Note added" });
       }
 
       case "view_original_refund": {

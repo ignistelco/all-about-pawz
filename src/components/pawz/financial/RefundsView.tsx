@@ -8,24 +8,61 @@ import {
   useApproveRefund,
   useRejectRefund,
   useDisputeRefund,
+  useEditRefund,
+  useVoidRefund,
+  useRespondDispute,
+  useAcceptDispute,
 } from '@/hooks/admin/useActions';
 
 interface RefundsViewProps {
   onNavigateSection?: (section: DawgNavSection) => void;
 }
 
+interface RefundSummary {
+  totalRefundedMtd: number;
+  refundTransactions: number;
+  allRefunds: number;
+  completed: number;
+  pendingApproval: number;
+  disputes: number;
+  disputeAmount: number;
+  storeCreditIssuedMtd: number;
+  storeCreditOutstanding: number;
+  refundRate: number;
+}
+
+interface RefundPolicy {
+  policy_mode: string;
+  no_show_window_hours: string;
+  chargeback_fee_cents: string;
+  approval_required_above_cents: string;
+}
+
 export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) => {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'all' | 'pending' | 'disputes' | 'credit' | 'policies'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [stageFilter, setStageFilter] = useState('ALL');
+  const [stageFilter, setStageFilter] = useState('all');
+  const [reasonFilter, setReasonFilter] = useState('all');
+  const [methodFilter, setMethodFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState('all');
   const [showIssueModal, setShowIssueModal] = useState(false);
   const [selectedDisputeId, setSelectedDisputeId] = useState<string | null>(null);
+  const [detailModal, setDetailModal] = useState<{ title: string; body: any } | null>(null);
+  const [evidenceNotes, setEvidenceNotes] = useState('');
 
   // Real data from /api/admin/refunds
   const [refunds, setRefunds] = useState<any[]>([]);
   const [disputes, setDisputes] = useState<any[]>([]);
+  const [summary, setSummary] = useState<RefundSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [policy, setPolicy] = useState<RefundPolicy>({
+    policy_mode: 'strict', no_show_window_hours: '24', chargeback_fee_cents: '1500', approval_required_above_cents: '10000',
+  });
+  const [policyPersisted, setPolicyPersisted] = useState(true);
+  const [policyBusy, setPolicyBusy] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
 
   // Issue-refund form state
   const [formTxn, setFormTxn] = useState('');
@@ -43,12 +80,54 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
         if (d?.error) { setError(d.error); return; }
         setRefunds(d.refunds || []);
         setDisputes(d.disputes || []);
+        setSummary(d.summary || null);
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load'))
       .finally(() => setLoading(false));
+    fetch('/api/admin/policy-settings?scope=refunds')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.settings) setPolicy((p) => ({ ...p, ...d.settings }));
+        if (d && d.persisted === false) setPolicyPersisted(false);
+      })
+      .catch(() => {});
   }, []);
 
   React.useEffect(() => { loadData(); }, [loadData]);
+
+  const savePolicy = async () => {
+    setPolicyBusy(true);
+    try {
+      const res = await fetch('/api/admin/policy-settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'refunds', settings: policy }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d?.error || 'Save failed');
+      setPolicyPersisted(true);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Policy save failed');
+    } finally {
+      setPolicyBusy(false);
+    }
+  };
+
+  const syncDisputes = async () => {
+    setSyncBusy(true);
+    setSyncMsg('');
+    try {
+      const res = await fetch('/api/admin/disputes/sync', { method: 'POST' });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d?.error || 'Sync failed');
+      setSyncMsg(`Synced ${d.synced} disputes from Stripe.`);
+      loadData();
+    } catch (e) {
+      setSyncMsg(e instanceof Error ? e.message : 'Sync failed');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
 
   const submitRefund = async () => {
     const amount = parseFloat(formAmount);
@@ -81,6 +160,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
   const refundsAndDisputes = [
     ...refunds.map((r: any) => ({
       id: r.refund_number || r.id,
+      uuid: r.id,
       customer: r.customer_email || '—',
       phone: '',
       email: r.customer_email || '',
@@ -90,6 +170,9 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
       origTxDate: (r.created_at || '').slice(0, 10),
       disputeDate: (r.created_at || '').slice(0, 10),
       reasonCode: r.reason || '',
+      reason: r.reason || '',
+      refundMethod: r.refund_method || '',
+      createdBy: r.created_by || '',
       acquirerRef: r.processor_reference || '',
       status: String(r.status || '').toUpperCase(),
       evidenceFile: '',
@@ -98,6 +181,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
     })),
     ...disputes.map((d: any) => ({
       id: d.dispute_number || d.id,
+      uuid: d.id,
       customer: '—',
       phone: '',
       email: '',
@@ -107,6 +191,9 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
       origTxDate: (d.created_at || '').slice(0, 10),
       disputeDate: (d.created_at || '').slice(0, 10),
       reasonCode: d.reason || '',
+      reason: d.reason || '',
+      refundMethod: '',
+      createdBy: '',
       acquirerRef: d.processor_dispute_id || '',
       status: String(d.status || '').toUpperCase(),
       evidenceFile: '',
@@ -115,11 +202,36 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
     })),
   ];
 
+  const inDateRange = (dateStr: string) => {
+    if (dateFilter === 'all' || !dateStr) return true;
+    const t = new Date(dateStr).getTime();
+    if (isNaN(t)) return false;
+    const now = Date.now();
+    const day = 24 * 3600 * 1000;
+    if (dateFilter === 'today') return t >= now - day;
+    if (dateFilter === '7d') return t >= now - 7 * day;
+    if (dateFilter === '30d') return t >= now - 30 * day;
+    if (dateFilter === 'mtd') return dateStr.slice(0, 7) === new Date().toISOString().slice(0, 7);
+    return true;
+  };
+
   const filteredItems = refundsAndDisputes.filter((item) => {
     // Tab filter
     if (activeTab === 'disputes' && item.kind !== 'dispute') return false;
-    if (activeTab === 'pending' && item.status !== 'DISPUTE_UNDER_REVIEW') return false;
+    if (activeTab === 'pending' && !['PENDING', 'PENDING_APPROVAL', 'OPEN'].includes(item.status)) return false;
     if (activeTab === 'credit' && item.refundStatus !== 'STORE_CREDIT_CONVERTED') return false;
+
+    // Stage filter (real — maps to dispute/refund statuses)
+    if (stageFilter !== 'all') {
+      if (stageFilter === 'open' && !['OPEN', 'NEEDS_RESPONSE'].includes(item.status)) return false;
+      if (stageFilter === 'review' && !['UNDER_REVIEW', 'DISPUTE_UNDER_REVIEW'].includes(item.status)) return false;
+      if (stageFilter === 'closed' && !['WON', 'LOST', 'CLOSED', 'COMPLETED', 'REFUNDED'].includes(item.status)) return false;
+    }
+
+    // Reason / method / date filters
+    if (reasonFilter !== 'all' && item.reason !== reasonFilter) return false;
+    if (methodFilter !== 'all' && item.refundMethod !== methodFilter) return false;
+    if (!inDateRange(item.disputeDate)) return false;
 
     // Search query
     if (searchQuery.trim()) {
@@ -135,14 +247,16 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
   });
 
   const selectedDispute = refundsAndDisputes.find(d => d.id === selectedDisputeId);
-
-  const handleUploadEvidence = () => {
-    alert('SYSTEM DIALOG: File selector opened. Select evidence document to bind (PDF/PNG/JPEG).');
-  };
+  const reasonOptions = Array.from(new Set(refundsAndDisputes.map((i) => i.reason).filter(Boolean)));
+  const methodOptions = Array.from(new Set(refundsAndDisputes.map((i) => i.refundMethod).filter(Boolean)));
 
   const approveRefund = useApproveRefund();
   const rejectRefund = useRejectRefund();
   const disputeRefund = useDisputeRefund();
+  const editRefund = useEditRefund();
+  const voidRefund = useVoidRefund();
+  const respondDispute = useRespondDispute();
+  const acceptDispute = useAcceptDispute();
   const [actionBusy, setActionBusy] = useState<string | null>(null);
 
   const runRefundAction = async (
@@ -162,31 +276,63 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
   };
 
   const handleRebut = () => {
-    alert('SYSTEM TRANSACTION: Evidence bundle compiled. Rebuttal package uploaded and sent to card issuer network.');
-    if (selectedDisputeId) {
-      setRefunds(prev => prev.map(item => {
-        if (item.id === selectedDisputeId) {
-          return { ...item, status: 'DISPUTE_UNDER_REVIEW', refundStatus: 'EVIDENCE_SUBMITTED' };
-        }
-        return item;
-      }));
-    }
+    if (!selectedDispute) return;
+    runDisputeAction('Rebuttal', () =>
+      respondDispute.mutateAsync({ dispute_id: selectedDispute.uuid, notes: evidenceNotes || undefined } as any),
+    );
   };
 
   const handleAcceptDispute = () => {
-    const conf = window.confirm('Are you sure you want to ACCEPT this dispute? This will forfeit the funds to the cardholder and incur a $15.00 chargeback fee.');
-    if (conf) {
-      alert('SYSTEM TRANSACTION: Dispute accepted. Ledger accounts adjusted.');
-      if (selectedDisputeId) {
-        setRefunds(prev => prev.map(item => {
-          if (item.id === selectedDisputeId) {
-            return { ...item, status: 'DISPUTE_LOST', refundStatus: 'CHARGEBACK_ENFORCED' };
-          }
-          return item;
-        }));
-      }
+    if (!selectedDispute) return;
+    const conf = window.confirm('Accept this dispute? Funds are forfeited to the cardholder and a chargeback fee may apply.');
+    if (!conf) return;
+    runDisputeAction('Accept', () => acceptDispute.mutateAsync({ dispute_id: selectedDispute.uuid }));
+  };
+
+  const runDisputeAction = async (label: string, fn: () => Promise<unknown>) => {
+    setActionBusy(label);
+    try {
+      await fn();
+      setEvidenceNotes('');
+      loadData();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : `${label} failed`);
+    } finally {
+      setActionBusy(null);
     }
   };
+
+  const handleEditRefund = (item: any) => {
+    const amount = window.prompt('New amount (USD):', String(item.amount));
+    if (amount == null) return;
+    const reason = window.prompt('Reason:', item.reason) || item.reason;
+    runRefundAction('Edit', item.id, () =>
+      editRefund.mutateAsync({ refund_id: item.uuid, amount: parseFloat(amount), reason } as any),
+    );
+  };
+
+  const handleVoidRefund = (item: any) => {
+    if (!window.confirm(`Void refund ${item.id}?`)) return;
+    const reason = window.prompt('Void reason:', 'Entered in error') || 'Voided';
+    runRefundAction('Void', item.id, () => voidRefund.mutateAsync({ refund_id: item.uuid, reason }));
+  };
+
+  const handleRefundNotes = (item: any) => {
+    const note = window.prompt('Add a note to this refund:');
+    if (!note) return;
+    runRefundAction('Note', item.id, () =>
+      fetch('/api/admin/finance/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'fin_refund_notes', refund_id: item.uuid, note }),
+      }).then(async (r) => {
+        const d = await r.json();
+        if (!r.ok) throw new Error(d?.error || 'Note failed');
+      }),
+    );
+  };
+
+  const showDetail = (title: string, body: any) => setDetailModal({ title, body });
 
   return (
     <div className="flex flex-col w-full text-foreground bg-background select-text">
@@ -198,7 +344,7 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
         </div>
         <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
           <span className="font-medium">Gateway: <span className="text-success font-semibold">Connected</span></span>
-          <span className="font-medium hidden sm:inline">Dispute Ratio: <span className="text-success font-semibold tabular-nums">0.12%</span> <span className="text-muted-foreground/60">(Good)</span></span>
+          <span className="font-medium hidden sm:inline">Dispute Ratio: <span className="text-success font-semibold tabular-nums">{summary ? `${summary.refundRate.toFixed(2)}%` : '—'}</span> <span className="text-muted-foreground/60">(MTD)</span></span>
         </div>
       </div>
 
@@ -207,38 +353,51 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
         activeId={activeTab}
         onSelect={(id) => setActiveTab(id as typeof activeTab)}
         tabs={[
-          { id: 'disputes', label: 'Refunds & Disputes Active', count: 2 },
-          { id: 'pending', label: 'Pending Approval' },
+          { id: 'disputes', label: 'Refunds & Disputes Active', count: disputes.length },
+          { id: 'pending', label: 'Pending Approval', count: summary?.pendingApproval || 0 },
           { id: 'credit', label: 'Store Credit Issued' },
+          { id: 'policies', label: 'Refund Policies' },
         ]}
       />
 
-      {/* KPI TILES */}
+      {/* KPI TILES — computed from live data */}
       <div className="p-6 border-b border-border">
         <KpiTiles
           tiles={[
             {
-              label: 'Active Disputes Outstanding',
-              value: '$395.00',
-              caption: 'Total disputed amount awaiting resolution',
+              label: 'Total Refunded (MTD)',
+              value: summary ? `$${summary.totalRefundedMtd.toFixed(2)}` : '—',
+              caption: 'Refunds processed this month',
               tone: 'destructive',
             },
             {
-              label: 'Dispute Win Ratio (MTD)',
-              value: '84.2%',
-              caption: 'Cases won in merchant favor this month',
-              tone: 'success',
+              label: 'Refund Transactions',
+              value: summary ? String(summary.refundTransactions) : '—',
+              caption: `${summary?.completed || 0} completed · ${summary?.pendingApproval || 0} pending approval`,
+              tone: 'primary',
             },
             {
-              label: 'Total Stripe Chargeback Fees',
-              value: '$30.00',
-              caption: 'Acquirer processing fees for active disputes',
+              label: 'Active Disputes',
+              value: summary ? String(summary.disputes) : '—',
+              caption: summary ? `$${summary.disputeAmount.toFixed(2)} under dispute` : '',
               tone: 'warning',
             },
             {
+              label: 'Refund Rate (MTD)',
+              value: summary ? `${summary.refundRate.toFixed(2)}%` : '—',
+              caption: 'Refunded vs gross payments',
+              tone: 'primary',
+            },
+            {
+              label: 'Store Credit Issued (MTD)',
+              value: summary ? `$${summary.storeCreditIssuedMtd.toFixed(2)}` : '—',
+              caption: summary ? `$${summary.storeCreditOutstanding.toFixed(2)} outstanding` : '',
+              tone: 'success',
+            },
+            {
               label: 'Refund Policy',
-              value: 'Strict',
-              caption: 'No refund on no-shows under 24h — stated reservation terms',
+              value: policy.policy_mode === 'strict' ? 'Strict' : 'Standard',
+              caption: `No refund on no-shows under ${policy.no_show_window_hours}h`,
               tone: 'primary',
             },
           ]}
@@ -262,17 +421,55 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
               />
             </div>
             <FilterSelect
-              aria-label="Filter by dispute stage"
+              aria-label="Filter by stage"
               value={stageFilter}
               onChange={(v) => setStageFilter(v)}
             >
-              <option>All Chargebacks &amp; Inquiries</option>
-              <option>Rebuttal Pending (Evidence Needed)</option>
-              <option>Under Cognizant Jurisdiction</option>
-              <option>Closed / Settled</option>
+              <option value="all">All stages</option>
+              <option value="open">Open / Needs response</option>
+              <option value="review">Under review</option>
+              <option value="closed">Closed / Settled</option>
+            </FilterSelect>
+            <FilterSelect
+              aria-label="Filter by reason"
+              value={reasonFilter}
+              onChange={(v) => setReasonFilter(v)}
+            >
+              <option value="all">Reason: All</option>
+              {reasonOptions.map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </FilterSelect>
+            <FilterSelect
+              aria-label="Filter by method"
+              value={methodFilter}
+              onChange={(v) => setMethodFilter(v)}
+            >
+              <option value="all">Method: All</option>
+              {methodOptions.map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </FilterSelect>
+            <FilterSelect
+              aria-label="Filter by date"
+              value={dateFilter}
+              onChange={(v) => setDateFilter(v)}
+            >
+              <option value="all">Date: All</option>
+              <option value="today">Today</option>
+              <option value="7d">Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+              <option value="mtd">This month</option>
             </FilterSelect>
           </div>
-          <div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={syncDisputes}
+              disabled={syncBusy}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <span>{syncBusy ? 'Syncing…' : 'Sync Stripe Disputes'}</span>
+            </button>
             <button
               onClick={() => {
                 setShowIssueModal(true);
@@ -283,9 +480,64 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
             </button>
           </div>
         </div>
+        {syncMsg && <p className="px-4 pb-2 text-[12px] text-muted-foreground">{syncMsg}</p>}
       </div>
 
-      {/* TWO-COLUMN LAYOUT: WORKLIST & DISPUTE RESOLVER */}
+      {activeTab === 'policies' ? (
+        /* REFUND POLICY SETTINGS — real, backed by policy_settings */
+        <div className="p-6 max-w-2xl">
+          <h3 className="text-[14px] font-semibold text-foreground uppercase">Refund Policy Settings</h3>
+          {!policyPersisted && (
+            <p className="mt-2 text-[12px] text-warning">Showing defaults — the policy_settings table is not migrated yet.</p>
+          )}
+          <div className="mt-4 space-y-4">
+            <div>
+              <label className="block text-[11px] text-muted-foreground mb-1 uppercase">Policy mode</label>
+              <select
+                value={policy.policy_mode}
+                onChange={(e) => setPolicy((p) => ({ ...p, policy_mode: e.target.value }))}
+                className="w-full max-w-xs bg-card border border-input rounded-md px-3 h-9 text-[13px]"
+              >
+                <option value="strict">Strict — no refunds on no-shows inside the window</option>
+                <option value="standard">Standard — manager approval for exceptions</option>
+                <option value="lenient">Lenient — refunds at staff discretion</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-muted-foreground mb-1 uppercase">No-show window (hours)</label>
+              <input
+                value={policy.no_show_window_hours}
+                onChange={(e) => setPolicy((p) => ({ ...p, no_show_window_hours: e.target.value.replace(/[^0-9]/g, '') }))}
+                className="w-28 bg-background border border-input rounded-md px-3 h-9 text-[13px] tabular-nums" inputMode="numeric"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-muted-foreground mb-1 uppercase">Chargeback fee (cents)</label>
+              <input
+                value={policy.chargeback_fee_cents}
+                onChange={(e) => setPolicy((p) => ({ ...p, chargeback_fee_cents: e.target.value.replace(/[^0-9]/g, '') }))}
+                className="w-28 bg-background border border-input rounded-md px-3 h-9 text-[13px] tabular-nums" inputMode="numeric"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-muted-foreground mb-1 uppercase">Approval required above (cents)</label>
+              <input
+                value={policy.approval_required_above_cents}
+                onChange={(e) => setPolicy((p) => ({ ...p, approval_required_above_cents: e.target.value.replace(/[^0-9]/g, '') }))}
+                className="w-28 bg-background border border-input rounded-md px-3 h-9 text-[13px] tabular-nums" inputMode="numeric"
+              />
+            </div>
+            <button
+              onClick={savePolicy}
+              disabled={policyBusy}
+              className="bg-primary text-primary-foreground px-4 py-2 text-[12px] uppercase tracking-wider rounded-md cursor-pointer disabled:opacity-50"
+            >
+              {policyBusy ? 'SAVING…' : 'SAVE REFUND POLICIES'}
+            </button>
+          </div>
+        </div>
+      ) : (
+      /* TWO-COLUMN LAYOUT: WORKLIST & DISPUTE RESOLVER */
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 lg:divide-x divide-border">
         {/* LEFT COL: MASTER WORKLIST REGISTRY (5 COLS) */}
         <div className="lg:col-span-5 bg-background p-4">
@@ -339,6 +591,40 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
                       <span>Disp Date: <span className="tabular-nums">{item.disputeDate}</span></span>
                       <span>Txn: <span className="tabular-nums">{item.origTxId}</span></span>
                     </div>
+                    {item.kind === 'refund' && (
+                      <div className="flex flex-wrap gap-1 mt-2" onClick={(e) => e.stopPropagation()}>
+                        {['Edit', 'Void', 'Notes', 'Receipt', 'Original'].map((a) => (
+                          <button
+                            key={a}
+                            disabled={!!actionBusy}
+                            onClick={() => {
+                              if (a === 'Edit') handleEditRefund(item);
+                              else if (a === 'Void') handleVoidRefund(item);
+                              else if (a === 'Notes') handleRefundNotes(item);
+                              else if (a === 'Receipt') showDetail(`Receipt — ${item.id}`, {
+                                'Refund #': item.id,
+                                Amount: `$${item.amount.toFixed(2)}`,
+                                Status: item.status,
+                                Reason: item.reason || '—',
+                                Method: item.refundMethod || '—',
+                                Date: item.disputeDate,
+                                'Original Txn': item.origTxId || '—',
+                              });
+                              else if (a === 'Original') showDetail(`Original transaction — ${item.id}`, {
+                                'Original Txn': item.origTxId || '—',
+                                'Txn Date': item.origTxDate,
+                                Customer: item.customer,
+                                Amount: `$${item.amount.toFixed(2)}`,
+                                Service: item.service,
+                              });
+                            }}
+                            className="h-6 px-2 rounded border border-border bg-background text-[10px] font-medium hover:bg-accent cursor-pointer disabled:opacity-50"
+                          >
+                            {a}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -377,95 +663,70 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
 
               {/* CORE ACTIONS */}
               <div className="space-y-4">
-                <h4 className="text-[12px] font-semibold text-foreground uppercase">STRIPE CHARGEBACK MITIGATION &amp; COMPLIANCE BUNDLE</h4>
+                <h4 className="text-[12px] font-semibold text-foreground uppercase">DISPUTE EVIDENCE &amp; RESOLUTION</h4>
                 <div className="p-4 border border-border bg-muted/30 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-semibold text-foreground uppercase">01. INTAKE REGISTRATION &amp; GPS SERVICE LOG</span>
-                    <span className="text-[10px] text-success font-semibold bg-success/10 border border-success/20 px-1">AUTO-BOUND</span>
+                    <span className="text-[12px] font-semibold text-foreground uppercase">EVIDENCE NOTES</span>
+                    <span className="text-[10px] text-muted-foreground border border-border px-1">SAVED TO DISPUTE RECORD</span>
                   </div>
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
-                    System binds GPS trace coordinates of groomer van arrival, appointment check-in, check-out timestamps and client signature.
+                  <p className="text-[11px] text-muted-foreground">
+                    Write the rebuttal summary (service records, timestamps, policy references). Saved to the dispute when you submit.
                   </p>
-                  <div className="text-[10px] tabular-nums font-semibold bg-card border border-border px-2 py-1 flex items-center justify-between text-foreground">
-                    <span>GPS_AUDIT_LOG_COORD.JSON // SHAWNEE_OK_UNIT_01</span>
-                    <button onClick={() => alert('Viewing bound GPS JSON file...')} className="text-muted-foreground hover:text-foreground hover:underline cursor-pointer">PREVIEW</button>
-                  </div>
+                  <textarea
+                    value={evidenceNotes}
+                    onChange={(e) => setEvidenceNotes(e.target.value)}
+                    rows={4}
+                    placeholder="e.g. Groom completed 2026-10-10 11:00, signed intake on file, 24h cancellation policy acknowledged at booking."
+                    className="w-full bg-card border border-input rounded-md px-3 py-2 text-[12px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
                 </div>
 
-                <div className="p-4 border border-border bg-muted/30 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-semibold text-foreground uppercase">02. BEFORE / AFTER PHOTOGRAPHIC EVIDENCE</span>
-                    <span className="text-[10px] text-muted-foreground border border-border px-1">OPTIONAL</span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
-                    Inject high-resolution visual proof of groom completion to verify matching service standards on the disputed pet.
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={handleUploadEvidence}
-                      className="bg-card hover:bg-black hover:text-white text-foreground border border-border px-3 py-1 text-[12px] font-semibold uppercase transition-colors rounded-md cursor-pointer"
-                    >
-                      CHOOSE FILE TO BIND
-                    </button>
-                    <span className="text-[11px] text-muted-foreground/70">EXHIBIT_B_BEFORE_AFTER.PNG // COMPLETED_OK</span>
-                  </div>
-                </div>
-
-                <div className="p-4 border border-border bg-muted/30 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-semibold text-foreground uppercase">03. DIGITAL REBATE OR ARBITRATION CONTRACT</span>
-                    <span className="text-[10px] text-warning font-semibold bg-warning/10 border border-warning/20 px-1">EVIDENCE_BIND_REQUIRED</span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
-                    Bind standard digital client service disclaimer signed during initial reservation flow acknowledging strict late policy.
-                  </p>
-                  <div className="text-[10px] tabular-nums font-semibold bg-card border border-border px-2 py-1 flex items-center justify-between text-foreground">
-                    <span>{selectedDispute.evidenceFile}</span>
-                    <span className="text-muted-foreground/70">0.9 MB // VERIFIED_PCI</span>
-                  </div>
-                </div>
-
-                {/* RESOLUTION BUTTONS */}
+                {/* RESOLUTION BUTTONS — real API calls */}
                 <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border">
                   <button
                     onClick={handleAcceptDispute}
-                    className="border border-border bg-card hover:bg-destructive/5 hover:text-destructive px-4 py-2.5 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-md cursor-pointer"
+                    disabled={!!actionBusy || selectedDispute.kind !== 'dispute'}
+                    className="border border-border bg-card hover:bg-destructive/5 hover:text-destructive px-4 py-2.5 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-md cursor-pointer disabled:opacity-50"
                   >
-                    ACCEPT DISPUTE (CONCEDE)
+                    {actionBusy === 'Accept' ? 'WORKING…' : 'ACCEPT DISPUTE (CONCEDE)'}
                   </button>
                   <button
                     onClick={handleRebut}
-                    className="border border-border bg-primary text-primary-foreground hover:bg-muted/40 hover:text-foreground px-4 py-2.5 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-md cursor-pointer"
+                    disabled={!!actionBusy || selectedDispute.kind !== 'dispute'}
+                    className="border border-border bg-primary text-primary-foreground hover:bg-muted/40 hover:text-foreground px-4 py-2.5 text-[12px] uppercase font-semibold tracking-wider transition-colors rounded-md cursor-pointer disabled:opacity-50"
                   >
-                    SUBMIT REBUTTAL SYSTEM
+                    {actionBusy === 'Rebuttal' ? 'WORKING…' : 'SUBMIT REBUTTAL'}
                   </button>
                 </div>
+                {selectedDispute.kind !== 'dispute' && (
+                  <p className="text-[11px] text-muted-foreground">Rebuttal actions apply to disputes. Select a dispute record to respond.</p>
+                )}
                 {/* REAL REFUND ACTIONS — wired to /api/admin/finance/actions */}
                 <div className="grid grid-cols-3 gap-2 pt-2">
                   <button
-                    disabled={!!actionBusy}
-                    onClick={() => selectedDisputeId && runRefundAction('Approve', selectedDisputeId, () => approveRefund.mutateAsync({ refund_id: selectedDisputeId }))}
+                    disabled={!!actionBusy || selectedDispute.kind !== 'refund'}
+                    onClick={() => selectedDispute && runRefundAction('Approve', selectedDispute.id, () => approveRefund.mutateAsync({ refund_id: selectedDispute.uuid }))}
                     className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-md cursor-pointer disabled:opacity-50"
                   >
                     {actionBusy === 'Approve' ? 'WORKING…' : 'APPROVE REFUND'}
                   </button>
                   <button
-                    disabled={!!actionBusy}
+                    disabled={!!actionBusy || selectedDispute.kind !== 'refund'}
                     onClick={() => {
-                      if (!selectedDisputeId) return;
+                      if (!selectedDispute) return;
                       const reason = window.prompt('Rejection reason:', 'Duplicate request') || 'Rejected';
-                      runRefundAction('Reject', selectedDisputeId, () => rejectRefund.mutateAsync({ refund_id: selectedDisputeId, reason }));
+                      runRefundAction('Reject', selectedDispute.id, () => rejectRefund.mutateAsync({ refund_id: selectedDispute.uuid, reason }));
                     }}
                     className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-md cursor-pointer disabled:opacity-50"
                   >
                     {actionBusy === 'Reject' ? 'WORKING…' : 'REJECT REFUND'}
                   </button>
                   <button
-                    disabled={!!actionBusy}
+                    disabled={!!actionBusy || selectedDispute.kind !== 'refund'}
                     onClick={() => {
-                      if (!selectedDisputeId) return;
+                      if (!selectedDispute) return;
                       const notes = window.prompt('Dispute notes:', '') || '';
-                      runRefundAction('Dispute', selectedDisputeId, () => disputeRefund.mutateAsync({ refund_id: selectedDisputeId, notes }));
+                      runRefundAction('Dispute', selectedDispute.id, () => disputeRefund.mutateAsync({ refund_id: selectedDispute.uuid, notes }));
                     }}
                     className="border border-border bg-card hover:bg-accent px-3 py-2 text-[11px] uppercase font-semibold tracking-wider rounded-md cursor-pointer disabled:opacity-50"
                   >
@@ -481,6 +742,32 @@ export const RefundsView: React.FC<RefundsViewProps> = ({ onNavigateSection }) =
           )}
         </div>
       </div>
+      )}
+
+      {/* DETAIL MODAL (receipt / original transaction) */}
+      {detailModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-card border border-border">
+            <div className="bg-muted/40 border-b border-border p-4 flex items-center justify-between">
+              <span className="text-[13px] font-semibold text-foreground">{detailModal.title}</span>
+              <button onClick={() => setDetailModal(null)} className="text-[12px] font-semibold px-2 py-0.5 border border-border cursor-pointer">[X]</button>
+            </div>
+            <div className="p-4 space-y-2 text-[13px]">
+              {Object.entries(detailModal.body).map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-4">
+                  <span className="text-muted-foreground">{k}</span>
+                  <span className="font-medium text-right break-all">{String(v)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="p-4 bg-muted/40 border-t border-border flex justify-end">
+              <button onClick={() => window.print()} className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer">Print</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* INTERNAL ISSUE REFUND MODAL */}
 
       {/* INTERNAL ISSUE REFUND MODAL */}
       {showIssueModal && (

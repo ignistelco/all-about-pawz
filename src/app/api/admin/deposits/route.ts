@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { repo } from "@/lib/repo";
 import pg from "pg";
@@ -12,9 +12,48 @@ import pg from "pg";
 //   checkout started but money hasn't cleared yet → shown as PENDING.
 // The booking reference rides in `notes` (JSON) and joins back to bookings
 // for pet/service/appt; the ledger row provides the auth code.
-export async function GET() {
+export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("deposits", "read");
   if (gate) return gate;
+
+  // ?audit=1 — recent deposit-related audit events from acct_audit_log (real, no fakes)
+  if (req.nextUrl.searchParams.get("audit") === "1") {
+    try {
+      const cs = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
+      if (!cs) return NextResponse.json({ audit: [] });
+      const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd";
+      const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } });
+      await client.connect();
+      try {
+        const res = await client.query(
+          `SELECT id::text, created_at::text AS created_at, action, table_name, record_id,
+                  after_data::text AS after_data
+             FROM public.acct_audit_log
+            WHERE tenant_id = $1 AND table_name = 'commerce_deposits'
+            ORDER BY created_at DESC LIMIT 20`,
+          [TENANT_ID],
+        );
+        const audit = res.rows.map((r: any) => {
+          let detail = "";
+          try {
+            const ad = JSON.parse(r.after_data || "{}");
+            detail = [r.record_id, ad.amount != null ? `$${Number(ad.amount).toFixed(2)}` : "", ad.status || ""].filter(Boolean).join(" — ");
+          } catch { /* ignore */ }
+          return {
+            id: r.id,
+            timestamp: r.created_at,
+            action: String(r.action || "").replace(/^fin_/, "").toUpperCase(),
+            details: detail || r.record_id || r.action,
+          };
+        });
+        return NextResponse.json({ audit });
+      } finally {
+        await client.end().catch(() => {});
+      }
+    } catch {
+      return NextResponse.json({ audit: [] });
+    }
+  }
 
   try {
     const [bookings, customers] = await Promise.all([
@@ -71,6 +110,8 @@ export async function GET() {
             method: r.method === "card" ? "CARD (STRIPE)" : String(r.method || "—").toUpperCase(),
             auth: r.pi_id ? `PI: ${String(r.pi_id).slice(0, 14)}…` : "—",
             status: String(r.status || "held").toUpperCase(),
+            depositType: r.deposit_type || "booking",
+            locationId: null as string | null,
           });
         }
 

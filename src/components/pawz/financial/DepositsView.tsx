@@ -11,6 +11,8 @@ import {
   useRefundDeposit,
   useForfeitDeposit,
   useTransferDeposit,
+  useEditDeposit,
+  useReceiptDeposit,
 } from '@/hooks/admin/useActions';
 
 interface DepositsViewProps {
@@ -19,6 +21,7 @@ interface DepositsViewProps {
 
 interface DepositRow {
   id: string;
+  uuid: string | null;
   customer: string;
   phone: string;
   pet: string;
@@ -32,31 +35,70 @@ interface DepositRow {
   method: string;
   auth: string;
   status: string;
+  depositType: string;
+  locationId: string | null;
+  bookingId: string | null;
+}
+
+interface PolicySettings {
+  enforce_24h: string;
+  auto_revenue_sweep: string;
+  vault_enabled: string;
+  default_deposit_cents: string;
 }
 
 export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection }) => {
   const [activeTab, setActiveTab] = useState<'all' | 'held' | 'applied' | 'released' | 'forfeited' | 'refunded'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [rangeFilter, setRangeFilter] = useState('Current Week (May 12 - 18, 2025)');
+  const [rangeFilter, setRangeFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [locationFilter, setLocationFilter] = useState('all');
   const [showCollectModal, setShowCollectModal] = useState(false);
+  const [receiptData, setReceiptData] = useState<any>(null);
 
-  // LIVE DATA — payments rows with type "deposit" (the escrow ledger
-  // entries written by the Stripe webhook on checkout.session.completed),
-  // joined to bookings + customers. No mock rows.
+  // LIVE DATA — deposits from /api/admin/deposits (commerce_deposits registry
+  // + pending Stripe payments). No mock rows.
   const [depositsList, setDepositsList] = useState<DepositRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
+  const [customers, setCustomers] = useState<{ id: string; label: string }[]>([]);
+  const [auditLog, setAuditLog] = useState<{ id: string; timestamp: string; action: string; details: string }[]>([]);
+  const [policies, setPolicies] = useState<PolicySettings>({
+    enforce_24h: 'true', auto_revenue_sweep: 'true', vault_enabled: 'true', default_deposit_cents: '2500',
+  });
+  const [policiesPersisted, setPoliciesPersisted] = useState(true);
+  const [policiesBusy, setPoliciesBusy] = useState(false);
 
-  useEffect(() => {
+  const loadDeposits = () => {
+    setLoading(true);
     fetch('/api/admin/deposits')
       .then((r) => (r.ok ? r.json() : { deposits: [] }))
       .then((d) => setDepositsList(d.deposits || []))
       .catch(() => setDepositsList([]))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadDeposits();
+    fetch('/api/locations').then((r) => r.json()).then((d) => setLocations(d.locations || [])).catch(() => {});
+    fetch('/api/admin/crm/customers?limit=200').then((r) => r.json()).then((d) => {
+      const rows = d.customers || d.data || [];
+      setCustomers(rows.map((c: any) => ({
+        id: c.id,
+        label: `${c.last_name || ''}, ${c.first_name || ''}`.trim() || c.email || c.id,
+      })));
+    }).catch(() => {});
+    fetch('/api/admin/policy-settings?scope=deposits').then((r) => r.json()).then((d) => {
+      if (d?.settings) setPolicies((p) => ({ ...p, ...d.settings }));
+      if (d && d.persisted === false) setPoliciesPersisted(false);
+    }).catch(() => {});
+    fetch('/api/admin/deposits?audit=1').then((r) => r.json()).then((d) => setAuditLog(d.audit || [])).catch(() => {});
   }, []);
 
   // KPI aggregates over the live rows
   const heldRows = depositsList.filter((d) => d.status === 'HELD');
   const forfeitedRows = depositsList.filter((d) => d.status === 'FORFEITED');
+  const refundedRows = depositsList.filter((d) => d.status === 'REFUNDED');
   const appliedThisMonth = depositsList.filter((d) => {
     if (d.status !== 'APPLIED' || !d.collectedDate) return false;
     return d.collectedDate.slice(0, 7) === new Date().toISOString().slice(0, 7);
@@ -68,6 +110,20 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
     return t >= Date.now() && t <= Date.now() + 48 * 3600 * 1000;
   });
   const sum = (rows: DepositRow[]) => rows.reduce((acc, d) => acc + (Number(d.amount) || 0), 0);
+  const defaultDepositDollars = (Number(policies.default_deposit_cents) || 2500) / 100;
+
+  const inRange = (dep: DepositRow) => {
+    if (rangeFilter === 'all' || !dep.targetApptDate) return rangeFilter === 'all' ? true : false;
+    const t = new Date(dep.targetApptDate).getTime();
+    if (isNaN(t)) return false;
+    const now = Date.now();
+    const day = 24 * 3600 * 1000;
+    if (rangeFilter === 'today') return t >= now - day && t <= now + day;
+    if (rangeFilter === '7d') return t >= now && t <= now + 7 * day;
+    if (rangeFilter === '30d') return t >= now && t <= now + 30 * day;
+    if (rangeFilter === 'past') return t < now;
+    return true;
+  };
 
   const filteredDeposits = depositsList.filter((dep) => {
     // Tab filter
@@ -76,6 +132,15 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
     if (activeTab === 'released' && dep.status !== 'RELEASED') return false;
     if (activeTab === 'forfeited' && dep.status !== 'FORFEITED') return false;
     if (activeTab === 'refunded' && dep.status !== 'REFUNDED') return false;
+
+    // Appointment-date range filter (real — was hardcoded before)
+    if (!inRange(dep)) return false;
+
+    // Type filter
+    if (typeFilter !== 'all' && (dep.depositType || 'booking') !== typeFilter) return false;
+
+    // Location filter (deposits carry no location yet — honest empty state)
+    if (locationFilter !== 'all' && dep.locationId !== locationFilter) return false;
 
     // Search query
     if (searchQuery.trim()) {
@@ -97,22 +162,36 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
   const refundDeposit = useRefundDeposit();
   const forfeitDeposit = useForfeitDeposit();
   const transferDeposit = useTransferDeposit();
+  const editDeposit = useEditDeposit();
+  const receiptDeposit = useReceiptDeposit();
   const [busyDepositId, setBusyDepositId] = useState<string | null>(null);
   const [collectAmount, setCollectAmount] = useState('50.00');
+  const [collectCustomerId, setCollectCustomerId] = useState('');
   const [collectBusy, setCollectBusy] = useState(false);
 
   const reload = () => {
-    setLoading(true);
-    fetch('/api/admin/deposits')
-      .then((r) => (r.ok ? r.json() : { deposits: [] }))
-      .then((d) => setDepositsList(d.deposits || []))
-      .catch(() => setDepositsList([]))
-      .finally(() => setLoading(false));
+    loadDeposits();
+    fetch('/api/admin/deposits?audit=1').then((r) => r.json()).then((d) => setAuditLog(d.audit || [])).catch(() => {});
   };
 
-  const handleActionChange = async (id: string, action: string) => {
+  const exportCsv = () => {
+    const header = ['Deposit ID', 'Customer', 'Phone', 'Pet', 'Service', 'Amount', 'Collected', 'Target Appt', 'Method', 'Status', 'Type'];
+    const lines = filteredDeposits.map((d) => [
+      d.id, d.customer, d.phone, d.pet, d.service, d.amount.toFixed(2),
+      d.collectedDate, d.targetApptDate, d.method, d.status, d.depositType,
+    ].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+    const blob = new Blob([[header.join(','), ...lines].join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `deposits-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const handleActionChange = async (dep: DepositRow, action: string) => {
     if (!action || action.includes('ACTION')) return;
-    setBusyDepositId(id);
+    const id = dep.uuid || dep.id;
+    setBusyDepositId(dep.id);
     try {
       if (action === 'APPLY TO BALANCE') {
         const invoiceId = window.prompt('Apply deposit to which invoice ID?');
@@ -125,12 +204,48 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
         await forfeitDeposit.mutateAsync({ deposit_id: id, reason });
       } else if (action === 'REFUND DEPOSIT') {
         await refundDeposit.mutateAsync({ deposit_id: id });
+      } else if (action === 'TRANSFER') {
+        const newCustomerId = window.prompt('Transfer to customer ID (UUID):');
+        if (!newCustomerId) return;
+        const reason = window.prompt('Transfer reason:', 'Customer request') || 'Transfer';
+        await transferDeposit.mutateAsync({ deposit_id: id, new_customer_id: newCustomerId, reason } as any);
+      } else if (action === 'EDIT') {
+        const amount = window.prompt('New amount (USD, blank to keep):', String(dep.amount));
+        const method = window.prompt('New method (blank to keep):', dep.method);
+        const notes = window.prompt('Notes (blank to keep):', '');
+        await editDeposit.mutateAsync({
+          deposit_id: id,
+          ...(amount?.trim() ? { amount: parseFloat(amount) } : {}),
+          ...(method?.trim() ? { method } : {}),
+          ...(notes?.trim() ? { notes } : {}),
+        });
+      } else if (action === 'PRINT RECEIPT') {
+        const res: any = await receiptDeposit.mutateAsync({ deposit_id: id });
+        setReceiptData(res?.receipt || res?.data?.receipt || null);
       }
       reload();
     } catch (e) {
       alert(e instanceof Error ? e.message : 'Deposit action failed');
     } finally {
       setBusyDepositId(null);
+    }
+  };
+
+  const savePolicies = async () => {
+    setPoliciesBusy(true);
+    try {
+      const res = await fetch('/api/admin/policy-settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'deposits', settings: policies }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d?.error || 'Save failed');
+      setPoliciesPersisted(true);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Policy save failed');
+    } finally {
+      setPoliciesBusy(false);
     }
   };
 
@@ -157,6 +272,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
           { id: 'applied', label: 'Applied to Invoice' },
           { id: 'released', label: 'Released' },
           { id: 'forfeited', label: 'Forfeited / Late Cancel', count: forfeitedRows.length },
+          { id: 'refunded', label: 'Refunded', count: refundedRows.length },
         ]}
       />
 
@@ -188,6 +304,18 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               caption: 'Penalty revenue from no-shows',
               tone: 'destructive',
             },
+            {
+              label: 'Refunded Deposits',
+              value: `$${sum(refundedRows).toFixed(2)}`,
+              caption: `${refundedRows.length} deposits refunded`,
+              tone: 'primary',
+            },
+            {
+              label: 'Default Deposit Req.',
+              value: `$${defaultDepositDollars.toFixed(2)}`,
+              caption: 'Standard booking deposit amount',
+              tone: 'primary',
+            },
           ]}
         />
       </div>
@@ -209,14 +337,34 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               />
             </div>
             <FilterSelect
-              aria-label="Filter by appointment range"
+              aria-label="Filter by appointment date"
               value={rangeFilter}
               onChange={(v) => setRangeFilter(v)}
             >
-              <option>Current Week (May 12 - 18, 2025)</option>
-              <option>Next 7 Days</option>
-              <option>Next 30 Days</option>
-              <option>Historical / Archive</option>
+              <option value="all">All dates</option>
+              <option value="today">Today</option>
+              <option value="7d">Next 7 days</option>
+              <option value="30d">Next 30 days</option>
+              <option value="past">Past / Archive</option>
+            </FilterSelect>
+            <FilterSelect
+              aria-label="Filter by deposit type"
+              value={typeFilter}
+              onChange={(v) => setTypeFilter(v)}
+            >
+              <option value="all">Type: All</option>
+              <option value="booking">Booking deposit</option>
+              <option value="manual">Manual</option>
+            </FilterSelect>
+            <FilterSelect
+              aria-label="Filter by location"
+              value={locationFilter}
+              onChange={(v) => setLocationFilter(v)}
+            >
+              <option value="all">Location: All</option>
+              {locations.map((l) => (
+                <option key={l.id} value={l.id}>{l.name}</option>
+              ))}
             </FilterSelect>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -227,7 +375,18 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               <span>Collect Deposit</span>
             </button>
             <button
-              onClick={() => alert('Batch applying selected deposits to active invoices...')}
+              onClick={() => {
+                const depId = window.prompt('Deposit ID (e.g. DEP-XXXX) to apply:');
+                if (!depId) return;
+                const dep = depositsList.find((d) => d.id === depId || d.uuid === depId);
+                const invoiceId = window.prompt('Apply to which invoice ID?');
+                if (!invoiceId) return;
+                setBusyDepositId(depId);
+                applyDeposit.mutateAsync({ deposit_id: dep?.uuid || depId, invoice_id: invoiceId })
+                  .then(() => reload())
+                  .catch((e) => alert(e instanceof Error ? e.message : 'Apply failed'))
+                  .finally(() => setBusyDepositId(null));
+              }}
               className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground h-9 px-3.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <span>Apply to Invoice</span>
@@ -310,7 +469,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                     </td>
                     <td className="p-3 text-center">
                       <select
-                        onChange={(e) => handleActionChange(dep.id, e.target.value)}
+                        onChange={(e) => { handleActionChange(dep, e.target.value); e.target.value = 'Action: Select'; }}
                         disabled={busyDepositId === dep.id}
                         className="bg-background text-foreground border border-input hover:border-primary/40 rounded-md h-7 px-2 text-[11px] font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                         aria-label={`Actions for deposit ${dep.id}`}
@@ -323,8 +482,10 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                             <option>Release / Refund</option>
                             <option>Forfeit to Revenue</option>
                             <option>Refund Deposit</option>
+                            <option>Transfer</option>
                           </>
                         )}
+                        <option>Edit</option>
                         <option>Print Receipt</option>
                       </select>
                     </td>
@@ -359,7 +520,7 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                   <span className="text-[11px] bg-primary text-primary-foreground px-1.5 py-0.5">CFG</span>
                   <span className="text-[12px] font-semibold text-foreground uppercase">DEPOSIT ESCROW POLICY SETTINGS</span>
                 </div>
-                <span className="text-[10px] text-muted-foreground">[SEC_ENFORCED]</span>
+                <span className="text-[10px] text-muted-foreground">{policiesPersisted ? '[SEC_ENFORCED]' : '[DEFAULTS — NOT SAVED YET]'}</span>
               </div>
               <div className="p-4 space-y-4 text-[13px] text-foreground">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
@@ -370,7 +531,10 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                     </div>
                   </div>
                   <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input defaultChecked className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer" type="checkbox" />
+                    <input
+                      checked={policies.enforce_24h === 'true'}
+                      onChange={(e) => setPolicies((p) => ({ ...p, enforce_24h: e.target.checked ? 'true' : 'false' }))}
+                      className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer" type="checkbox" />
                     <span className="tabular-nums font-semibold text-foreground">ENFORCE_24H</span>
                   </label>
                 </div>
@@ -382,11 +546,14 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                     </div>
                   </div>
                   <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input defaultChecked className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer" type="checkbox" />
+                    <input
+                      checked={policies.auto_revenue_sweep === 'true'}
+                      onChange={(e) => setPolicies((p) => ({ ...p, auto_revenue_sweep: e.target.checked ? 'true' : 'false' }))}
+                      className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer" type="checkbox" />
                     <span className="tabular-nums font-semibold text-foreground">AUTO_REVENUE_SWEEP</span>
                   </label>
                 </div>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
                   <div className="max-w-xl">
                     <div className="font-semibold text-foreground text-sm">PCI Card Tokenization &amp; Vaulting</div>
                     <div className="text-[12px] text-muted-foreground/70 mt-1">
@@ -394,19 +561,37 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                     </div>
                   </div>
                   <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input defaultChecked className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer" type="checkbox" />
+                    <input
+                      checked={policies.vault_enabled === 'true'}
+                      onChange={(e) => setPolicies((p) => ({ ...p, vault_enabled: e.target.checked ? 'true' : 'false' }))}
+                      className="w-4 h-4 rounded-md accent-black border border-border cursor-pointer" type="checkbox" />
                     <span className="tabular-nums font-semibold text-foreground">VAULT_ENABLED</span>
                   </label>
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="max-w-xl">
+                    <div className="font-semibold text-foreground text-sm">Default Deposit Amount (cents)</div>
+                    <div className="text-[12px] text-muted-foreground/70 mt-1">
+                      Standard amount collected for booking deposits when no service-specific amount applies.
+                    </div>
+                  </div>
+                  <input
+                    value={policies.default_deposit_cents}
+                    onChange={(e) => setPolicies((p) => ({ ...p, default_deposit_cents: e.target.value.replace(/[^0-9]/g, '') }))}
+                    className="w-28 bg-background border border-input rounded-md px-3 h-9 text-[13px] tabular-nums"
+                    inputMode="numeric"
+                  />
                 </div>
               </div>
             </div>
             <div className="p-3 bg-muted/40 border-t border-border flex items-center justify-between">
-              <span className="text-[11px] text-muted-foreground/70">POLICY_VERSION: 2025.2 // LAST UPDATED 03 MAY 2025 BY ROOT</span>
-              <button 
-                onClick={() => alert('Updated Deposit Escrow Policy Registry!')}
-                className="bg-primary text-primary-foreground hover:bg-muted hover:text-foreground border border-border px-4 py-1.5 text-[12px] uppercase tracking-wider transition-colors rounded-md cursor-pointer"
+              <span className="text-[11px] text-muted-foreground/70">POLICY SCOPE: DEPOSITS // SAVED TO policy_settings</span>
+              <button
+                onClick={savePolicies}
+                disabled={policiesBusy}
+                className="bg-primary text-primary-foreground hover:bg-muted hover:text-foreground border border-border px-4 py-1.5 text-[12px] uppercase tracking-wider transition-colors rounded-md cursor-pointer disabled:opacity-50"
               >
-                UPDATE POLICY REGISTRY
+                {policiesBusy ? 'SAVING…' : 'UPDATE POLICY REGISTRY'}
               </button>
             </div>
           </div>
@@ -415,39 +600,29 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
           <div className="border border-border bg-card flex flex-col justify-between">
             <div>
               <div className="bg-muted/40 border-b border-border px-4 py-2 flex items-center justify-between">
-                <span className="text-[12px] font-semibold text-foreground uppercase">AUDIT LOG // DISPUTES</span>
+                <span className="text-[12px] font-semibold text-foreground uppercase">AUDIT LOG // DEPOSITS</span>
                 <span className="text-[10px] text-muted-foreground">REALTIME_EVENT_BUS</span>
               </div>
-              <div className="p-4 divide-y divide-border text-[12px] text-foreground">
-                <div className="py-2.5">
-                  <div className="flex items-center justify-between text-muted-foreground/70 text-[10px]">
-                    <span>EVENT #9921</span>
-                    <span>13:58:12 UTC</span>
+              <div className="p-4 divide-y divide-border text-[12px] text-foreground max-h-[300px] overflow-y-auto">
+                {auditLog.length === 0 ? (
+                  <p className="py-4 text-center text-muted-foreground text-[12px]">No deposit events recorded yet.</p>
+                ) : auditLog.map((ev) => (
+                  <div key={ev.id} className="py-2.5">
+                    <div className="flex items-center justify-between text-muted-foreground/70 text-[10px]">
+                      <span>{ev.action}</span>
+                      <span>{new Date(ev.timestamp).toLocaleString()}</span>
+                    </div>
+                    <div className="font-semibold text-foreground mt-1">{ev.details}</div>
                   </div>
-                  <div className="font-semibold text-foreground mt-1">FORFEIT: DEP-0439-K allocated to REV_ACCT_4100 ($50.00)</div>
-                </div>
-                <div className="py-2.5">
-                  <div className="flex items-center justify-between text-muted-foreground/70 text-[10px]">
-                    <span>EVENT #9920</span>
-                    <span>11:22:04 UTC</span>
-                  </div>
-                  <div className="font-semibold text-foreground mt-1">APPLIED: DEP-0442-X settled against INV-891 ($75.00)</div>
-                </div>
-                <div className="py-2.5">
-                  <div className="flex items-center justify-between text-muted-foreground/70 text-[10px]">
-                    <span>EVENT #9919</span>
-                    <span>08:22:15 UTC</span>
-                  </div>
-                  <div className="font-semibold text-foreground mt-1">INTAKE: DEP-0460-Z collected via ApplePay ($100.00)</div>
-                </div>
+                ))}
               </div>
             </div>
             <div className="p-3 bg-muted/40 border-t border-border text-center">
-              <button 
-                onClick={() => alert('Downloading deposit audit log CSV...')}
-                className="text-[12px] font-semibold text-foreground hover:underline uppercase block w-full text-center"
+              <button
+                onClick={exportCsv}
+                className="text-[12px] font-semibold text-foreground hover:underline uppercase block w-full text-center cursor-pointer"
               >
-                DOWNLOAD AUDIT MANIFEST (CSV) →
+                DOWNLOAD DEPOSIT REGISTRY (CSV) →
               </button>
             </div>
           </div>
@@ -473,12 +648,19 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
             <div className="p-4 space-y-4">
               <div>
                 <label className="block text-[11px] text-muted-foreground mb-1 uppercase">SELECT CUSTOMER &amp; PET RECORD //*</label>
-                <select className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md">
-                  <option>Vance, Evelyn (Max Doodle // Golden Doodle)</option>
-                  <option>Chen, Marcus (Bella // Shih Tzu)</option>
-                  <option>Alvarez, Julian (Rocky // Boxer)</option>
-                  <option>Nakamura, Kenji (Hana // Akita)</option>
+                <select
+                  value={collectCustomerId}
+                  onChange={(e) => setCollectCustomerId(e.target.value)}
+                  className="w-full bg-card border border-border px-3 py-2 text-[13px] text-foreground focus:outline-none rounded-md"
+                >
+                  <option value="">— Select a customer —</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>{c.label}</option>
+                  ))}
                 </select>
+                {customers.length === 0 && (
+                  <p className="text-[11px] text-muted-foreground mt-1">No customers found. Add one in the CRM first.</p>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -513,12 +695,12 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
                 onClick={async () => {
                   const cents = Math.round(parseFloat(collectAmount || '0') * 100);
                   if (!cents || cents <= 0) { alert('Enter a valid deposit amount'); return; }
-                  const customerId = window.prompt('Customer ID for this deposit:');
-                  if (!customerId) return;
+                  if (!collectCustomerId) { alert('Select a customer for this deposit'); return; }
                   setCollectBusy(true);
                   try {
-                    await collectDeposit.mutateAsync({ customer_id: customerId, amount_cents: cents });
+                    await collectDeposit.mutateAsync({ customer_id: collectCustomerId, amount_cents: cents });
                     setShowCollectModal(false);
+                    setCollectCustomerId('');
                     reload();
                   } catch (e) {
                     alert(e instanceof Error ? e.message : 'Collect deposit failed');
@@ -531,6 +713,28 @@ export const DepositsView: React.FC<DepositsViewProps> = ({ onNavigateSection })
               >
                 {collectBusy ? 'PROCESSING…' : 'CONFIRM ESCROW HOLD'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DEPOSIT RECEIPT MODAL */}
+      {receiptData && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-card border border-border">
+            <div className="bg-muted/40 border-b border-border p-4 flex items-center justify-between">
+              <span className="text-[13px] font-semibold text-foreground">Deposit Receipt</span>
+              <button onClick={() => setReceiptData(null)} className="text-[12px] font-semibold px-2 py-0.5 border border-border cursor-pointer">[X]</button>
+            </div>
+            <div className="p-4 space-y-2 text-[13px]">
+              <div className="flex justify-between"><span className="text-muted-foreground">Deposit #</span><span className="font-semibold tabular-nums">{receiptData.depositNumber}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Amount</span><span className="font-semibold tabular-nums">${Number(receiptData.amount || 0).toFixed(2)}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Status</span><span className="font-semibold">{String(receiptData.status || '').toUpperCase()}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Method</span><span>{receiptData.method || '—'}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Collected</span><span className="tabular-nums">{receiptData.collectedAt ? new Date(receiptData.collectedAt).toLocaleString() : '—'}</span></div>
+            </div>
+            <div className="p-4 bg-muted/40 border-t border-border flex justify-end">
+              <button onClick={() => window.print()} className="border border-border bg-primary text-primary-foreground px-4 py-1.5 text-[12px] uppercase rounded-md cursor-pointer">Print</button>
             </div>
           </div>
         </div>
