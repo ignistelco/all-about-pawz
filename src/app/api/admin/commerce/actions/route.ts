@@ -651,7 +651,12 @@ export async function POST(req: NextRequest) {
         let zip = toZip;
         if (!zip && orderId) {
           const rows = await pgQuery<{ shipping_address: string | null }>(
-            `SELECT shipping_address::text FROM public.commerce_orders WHERE id = $1::uuid AND tenant_id = $2`,
+            // commerce_orders.id is TEXT (slug ids exist) — compare as text,
+            // the same treatment the label purchase above uses. The old
+            // id = $1::uuid comparison errored against the TEXT id, pgQuery
+            // swallowed it, and the ZIP stayed null → honest-but-wrong 400
+            // "No destination ZIP" on orders that have one.
+            `SELECT shipping_address::text FROM public.commerce_orders WHERE id::text = $1 AND tenant_id = $2`,
             [orderId, tenant]
           );
           try {
