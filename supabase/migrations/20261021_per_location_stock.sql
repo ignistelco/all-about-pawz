@@ -177,3 +177,14 @@ $$;
 
 COMMENT ON FUNCTION public.erp_rebuild_stock_balances(uuid, uuid, uuid) IS
   'Rebuilds the erp_inventory_balances projection from erp_stock_levels (the movement-ledger derivation). NULL sku/warehouse = whole tenant.';
+
+-- 6. The projection must mirror the ledger EXACTLY — including negative
+--    on-hand. Sunny's zero-stock policy (2026-10-13) lets the register
+--    sell past proper stock (warn + flag, never block), so a cell's true
+--    derived on-hand can be negative; the legacy on_hand >= 0 CHECK
+--    would make the rebuild fail precisely on the oversold cells that
+--    most need reporting. The workflow quantities (reserved, allocated,
+--    picked, packed, in_transit) keep their >= 0 checks — they cannot
+--    go negative by construction.
+ALTER TABLE public.erp_inventory_balances
+  DROP CONSTRAINT IF EXISTS erp_inventory_balances_on_hand_check;

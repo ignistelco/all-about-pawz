@@ -77,6 +77,16 @@ export type PosSaleResult = {
   changeDue: number
   receiptRaw: string  // ESC/POS raw text for thermal printers
   journalEntryId: string | null  // the GL posting (balanced)
+  // Lines sold beyond proper stock at the sale warehouse (Sunny's
+  // zero-stock ruling: warn, never block — and flag for the daily
+  // report; one pos_stock_alerts row per entry here).
+  oversoldLines: {
+    productName: string
+    skuCode: string | null
+    quantitySold: number
+    quantityAvailable: number
+    quantityShort: number
+  }[]
 }
 
 export type GiftCardBalance = {
@@ -136,6 +146,18 @@ export async function getPosCatalog(): Promise<{ items: PosCatalogItem[]; catego
   return (await withPg(async (client) => {
     const tenant = DEFAULT_TENANT()
 
+    // Stock shown at the register is the SALE warehouse's stock (the
+    // tenant's MAIN — where completePosSale decrements), derived per
+    // (sku, warehouse) from erp_stock_levels. Every movement resolves to
+    // MAIN today, so these numbers match the old global derivation; when
+    // other warehouses hold stock, the register still reads its own.
+    const { rows: whRows } = await client.query(
+      `SELECT id FROM public.erp_warehouses WHERE tenant_id = $1 AND is_active
+        ORDER BY (code = 'MAIN') DESC, created_at LIMIT 1`,
+      [tenant],
+    ).catch(() => ({ rows: [] as { id: string }[] }))
+    const saleWarehouseId = whRows[0]?.id ?? null
+
     // Products with their category (from commerce_catalog_items + commerce_categories)
     const { rows: products } = await client.query(`
       SELECT ci.id, ci.sku, ci.name, ci.item_type, ci.pos_enabled,
@@ -147,12 +169,12 @@ export async function getPosCatalog(): Promise<{ items: PosCatalogItem[]; catego
       LEFT JOIN public.commerce_prices cp
         ON cp.catalog_item_id = ci.id
         AND cp.price_list_id = (SELECT id FROM public.commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active = true LIMIT 1)
-      LEFT JOIN (SELECT sku_id, SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship') THEN -quantity ELSE quantity END) AS qty FROM public.erp_inventory_movements GROUP BY sku_id) stock
+      LEFT JOIN (SELECT sku_id, SUM(on_hand) AS qty FROM public.erp_stock_levels WHERE ($2::uuid IS NULL OR warehouse_id = $2) GROUP BY sku_id) stock
         ON stock.sku_id = ci.sku_id
       LEFT JOIN public.commerce_categories cc ON cc.id::text = ci.metadata->>'category_id'
       WHERE ci.tenant_id = $1 AND ci.active = true AND ci.pos_enabled = true
       ORDER BY ci.name
-    `, [tenant])
+    `, [tenant, saleWarehouseId])
 
     // Services come from crm_services — the priced service catalog the
     // booking system sells (default_price). The old source was the CMS
@@ -794,7 +816,7 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
             JSON.stringify({ saleId, saleNumber, source: "pos_sale" }), depCreatedBy])
       }
 
-      // ---- 8b. INVENTORY DECREMENT ----
+      // ---- 8b. INVENTORY DECREMENT + OVERSELL FLAGS ----
       // The register reads stock from erp_inventory_movements. The schema's
       // CHECK constraint requires quantity > 0 — direction is encoded in
       // movement_type, so sales are written as POSITIVE qty with
@@ -802,6 +824,12 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
       // types ('sale','damage','scrap','ship') via a CASE expression.
       // Service/subscription lines have no inventory — skipped.
       // NEVER fail the sale for inventory: log and continue.
+      //
+      // Zero-stock policy (Sunny, 2026-10-13): the register WARNS but
+      // never blocks. A line that sells past the proper stock at the
+      // sale warehouse still completes — and leaves one durable
+      // pos_stock_alerts row, which the admin's daily reporting reads.
+      const oversoldLines: PosSaleResult["oversoldLines"] = []
       try {
         const { rows: whRows } = await client.query(`
           INSERT INTO public.erp_warehouses (tenant_id, code, name, warehouse_type, is_active)
@@ -810,7 +838,7 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
           RETURNING id
         `, [tenant])
         const warehouseId = whRows[0].id
-        for (const line of input.lines) {
+        for (const [lineIdx, line] of input.lines.entries()) {
           if (line.itemType !== "product") continue
           try {
             let skuId: string | null = line.skuId || null
@@ -826,6 +854,16 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
               continue
             }
             const qty = Math.max(1, Math.round(Number(line.quantity) || 1))
+            // Proper stock at the sale warehouse BEFORE this line lands
+            // (own-transaction reads see earlier lines of this sale, so
+            // duplicate lines of one SKU deplete sequentially).
+            const { rows: availRows } = await client.query(
+              `SELECT COALESCE(SUM(on_hand), 0)::float8 AS qty
+                 FROM public.erp_stock_levels
+                WHERE tenant_id = $1 AND sku_id = $2 AND warehouse_id = $3`,
+              [tenant, skuId, warehouseId],
+            )
+            const available = Number(availRows[0]?.qty ?? 0) || 0
             // performed_by is a uuid column — only pass createdBy when it
             // actually looks like a uuid, otherwise the INSERT fails.
             const performedBy = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.createdBy || "")
@@ -842,6 +880,39 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
               `POS sale ${saleNumber} — ${line.description} x${qty}`,
               performedBy,
             ])
+            // Keep the per-location projection cell current (best-effort).
+            await client.query(
+              `SELECT public.erp_rebuild_stock_balances($1::uuid, $2::uuid, $3::uuid)`,
+              [tenant, skuId, warehouseId],
+            ).catch(() => null)
+            if (qty > available) {
+              const quantityShort = qty - available
+              const { rows: skuRows } = await client.query(
+                `SELECT sku FROM public.erp_product_skus WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
+                [skuId, tenant],
+              ).catch(() => ({ rows: [] as { sku: string }[] }))
+              const { rows: slRows } = await client.query(
+                `SELECT id FROM public.commerce_sale_lines WHERE sale_id = $1 AND line_no = $2 LIMIT 1`,
+                [saleId, lineIdx + 1],
+              ).catch(() => ({ rows: [] as { id: string }[] }))
+              await client.query(`
+                INSERT INTO public.pos_stock_alerts
+                  (tenant_id, sale_id, sale_line_id, sku_id, warehouse_id,
+                   product_name, sku_code, quantity_sold, quantity_available, quantity_short)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+              `, [
+                tenant, saleId, slRows[0]?.id ?? null, skuId, warehouseId,
+                line.description, skuRows[0]?.sku ?? null,
+                qty, available, quantityShort,
+              ])
+              oversoldLines.push({
+                productName: line.description,
+                skuCode: skuRows[0]?.sku ?? null,
+                quantitySold: qty,
+                quantityAvailable: available,
+                quantityShort,
+              })
+            }
           } catch (invErr) {
             console.warn(`[pos] sale ${saleNumber}: inventory decrement failed for "${line.description}":`, invErr instanceof Error ? invErr.message : invErr)
           }
@@ -890,6 +961,7 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
       const result: PosSaleResult = {
         saleId, saleNumber, receiptNumber,
         total, paidTotal, changeDue, receiptRaw, journalEntryId,
+        oversoldLines,
       }
       const { receiptRaw: _rr, ...cacheableResult } = result
       await client.query(`

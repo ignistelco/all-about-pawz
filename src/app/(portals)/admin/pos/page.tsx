@@ -7,6 +7,7 @@ import {
   Plus, Minus, X, DollarSign, Receipt, Lock, Tag, Percent, Wallet,
   Gift, Check, Pause, Trash2, CreditCard, Barcode, Clock, WifiOff,
   RotateCcw, Printer, MessageSquare, StickyNote, Link2, Copy, Mail, Loader2, FileText,
+  AlertTriangle,
 } from 'lucide-react';
 import StripeCardForm from '@/components/pawz/StripeCardForm';
 
@@ -28,6 +29,10 @@ type CartLine = {
   key: string; catalogItemId?: string; serviceId?: string; subscriptionPlanId?: string;
   description: string; quantity: number; unitPrice: number; discountAmount: number;
   itemType: 'product' | 'service' | 'subscription';
+  // Product lines carry the sale warehouse's on-hand from the catalog
+  // payload — the register warns (never blocks) when a line sells past
+  // it. Null/absent = stock unknown (services, restored carts).
+  stock?: number | null;
   // Booking lines carry the booking's final total (tax already inside the
   // booking price) — excluded from the register's own tax computation.
   taxExempt?: boolean;
@@ -240,12 +245,13 @@ export default function PosPage() {
     setCart((prev) => {
       const key = `${item.itemType}-${item.id}`;
       const existing = prev.find((l) => l.key === key);
-      if (existing) return prev.map((l) => l.key === key ? { ...l, quantity: l.quantity + 1 } : l);
+      if (existing) return prev.map((l) => l.key === key ? { ...l, quantity: l.quantity + 1, stock: item.itemType === 'product' ? item.stock : l.stock } : l);
       return [...prev, {
         key, catalogItemId: item.itemType === 'product' ? item.id : undefined,
         serviceId: item.itemType === 'service' ? item.id : undefined,
         subscriptionPlanId: item.itemType === 'subscription' ? item.id : undefined,
         description: item.name, quantity: 1, unitPrice: item.price, discountAmount: 0, itemType: item.itemType,
+        stock: item.itemType === 'product' ? item.stock : null,
       }];
     });
     setSearch('');
@@ -888,6 +894,19 @@ export default function PosPage() {
                     </div>
                     <span className="ml-auto text-[12px] font-semibold">${(line.unitPrice * line.quantity - line.discountAmount).toFixed(2)}</span>
                   </div>
+                  {/* Zero-stock policy: warn clearly, NEVER block the sale.
+                      Oversold lines are flagged server-side for the
+                      admin's daily report (pos_stock_alerts). */}
+                  {line.itemType === 'product' && line.stock != null && line.quantity > line.stock && (
+                    <p className="flex items-start gap-1 text-[11px] font-medium text-amber-600">
+                      <AlertTriangle className="mt-px size-3.5 shrink-0" />
+                      <span>
+                        {line.stock <= 0
+                          ? 'No stock on hand — this sale will be flagged in the daily report.'
+                          : `Only ${line.stock} in stock — selling ${line.quantity - line.stock} without stock. This sale will be flagged in the daily report.`}
+                      </span>
+                    </p>
+                  )}
                 </div>
               ))}
             </div>

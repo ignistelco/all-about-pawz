@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
     );
 
     // Alerts: low inventory, failed payments, unassigned appointments
-    const alerts: Array<{ id: string; type: string; severity: string; message: string; link: string; count?: number }> = [];
+    const alerts: Array<{ id: string; type: string; severity: string; message: string; link: string; count?: number; detail?: string }> = [];
 
     // Low inventory: catalog items whose SKU carries stock (≥1 movement)
     // with net on-hand ≤ 5 — the same definition as /dashboard/kpis.
@@ -74,6 +74,47 @@ export async function GET(req: NextRequest) {
         severity: "warning",
         message: `${lowStock[0].c} products are low on stock (≤5 units)`,
         count: lowStock[0].c,
+        link: "/admin/inventory",
+      });
+    }
+
+    // Sold without proper stock — TODAY (shop-local day). Sunny's
+    // zero-stock ruling: the register warns and completes the sale; the
+    // oversell is flagged here for the admin's daily report, one
+    // pos_stock_alerts row per oversold line, written by completePosSale.
+    const { rows: oversold } = await client.query(
+      `SELECT a.product_name, a.sku_code, a.quantity_sold::float8 AS quantity_sold,
+              a.quantity_available::float8 AS quantity_available,
+              a.quantity_short::float8 AS quantity_short,
+              a.created_at::text AS created_at,
+              s.sale_number
+         FROM public.pos_stock_alerts a
+         LEFT JOIN public.commerce_sales s ON s.id = a.sale_id
+        WHERE a.tenant_id = $1
+          AND (a.created_at AT TIME ZONE 'America/Chicago')::date
+              = (now() AT TIME ZONE 'America/Chicago')::date
+        ORDER BY a.created_at DESC LIMIT 50`,
+      [tenant]
+    );
+    const stockAlerts = oversold.map((r: any) => ({
+      productName: r.product_name,
+      skuCode: r.sku_code,
+      quantitySold: Number(r.quantity_sold) || 0,
+      quantityAvailable: Number(r.quantity_available) || 0,
+      quantityShort: Number(r.quantity_short) || 0,
+      saleNumber: r.sale_number || null,
+      createdAt: r.created_at,
+    }));
+    if (stockAlerts.length > 0) {
+      const totalShort = stockAlerts.reduce((s, a) => s + a.quantityShort, 0);
+      const first = stockAlerts[0];
+      alerts.push({
+        id: "oversold-today",
+        type: "inventory",
+        severity: "warning",
+        message: `${stockAlerts.length} item${stockAlerts.length === 1 ? "" : "s"} sold today without proper stock (${totalShort} short)`,
+        detail: `${first.productName}${first.skuCode ? ` (${first.skuCode})` : ""} — sold ${first.quantitySold}, ${first.quantityShort} short${first.saleNumber ? ` · Sale ${first.saleNumber}` : ""}${stockAlerts.length > 1 ? ` · +${stockAlerts.length - 1} more in today's stock alerts` : ""}`,
+        count: stockAlerts.length,
         link: "/admin/inventory",
       });
     }
@@ -161,6 +202,7 @@ export async function GET(req: NextRequest) {
         commissionAccrued: Number(s.commission_accrued || 0),
       })),
       alerts,
+      stockAlerts,
       groomingRecords,
     };
   });

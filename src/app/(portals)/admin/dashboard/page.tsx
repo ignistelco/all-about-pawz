@@ -110,7 +110,7 @@ export default function DashboardPage() {
             id: a.id,
             type: a.type === 'inventory' ? 'inventory' : 'document',
             title: a.message,
-            description: '',
+            description: a.detail || '',
             count: a.count ?? 0,
             iconName: a.type === 'inventory' ? 'package' : 'file-text',
             bgIconColor: '',
