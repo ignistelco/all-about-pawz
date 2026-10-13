@@ -47,7 +47,7 @@ async function postGl(
   },
 ): Promise<string | null> {
   try {
-    const client = await getPg();
+    const client = await getPgWithRetry();
     try {
       return await postBalancedJournalEntry(clientQuery(client), tenantId, input);
     } finally {
@@ -276,7 +276,7 @@ export async function POST(req: NextRequest) {
         // Copy the AR line items onto the duplicate.
         let copiedItems = 0;
         try {
-          const client = await getPg();
+          const client = await getPgWithRetry();
           try {
             const lines = await client.query(
               `SELECT line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_code_id, tax_amount, revenue_account_id, item_ref, service_date, dimensions
@@ -287,8 +287,8 @@ export async function POST(req: NextRequest) {
               await client.query(
                 `INSERT INTO public.acct_ar_invoice_lines
                    (id, invoice_id, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_code_id, tax_amount, revenue_account_id, item_ref, service_date, dimensions)
-                 VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-                [newId, l.line_no, l.description, l.quantity, l.unit_price, l.discount_amount, l.line_subtotal, l.tax_code_id, l.tax_amount, l.revenue_account_id, l.item_ref, l.service_date, l.dimensions],
+                 VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+                [newId, l.line_no, l.description, l.quantity, l.unit_price, l.discount_amount, l.line_subtotal, l.tax_code_id, l.tax_amount, l.revenue_account_id, l.item_ref, l.service_date],
               );
               copiedItems++;
             }
@@ -314,7 +314,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: `Only draft invoices can be deleted — this invoice is ${priorJson.data.status}. Use invoice_void instead.` }, { status: 422 });
         }
         try {
-          const client = await getPg();
+          const client = await getPgWithRetry();
           try {
             await client.query(`DELETE FROM public.acct_ar_invoice_lines WHERE invoice_id = $1::uuid`, [id]);
             const del = await client.query(`DELETE FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`, [id, tenantId]);
@@ -363,12 +363,14 @@ export async function POST(req: NextRequest) {
       }
       case "payment_batch_export": {
         // SA-49: real server-side CSV generation over commerce_payments
-        // (the payment ledger — the system of record for payments).
+        // (the same rows /api/admin/accounting/payments lists come from
+        // the AR receipts table, but a payments export is the payment
+        // ledger — commerce_payments is the system of record for it).
         const tenantId = resolveTenantId(req);
         const fromDate = p.from_date ? String(p.from_date) : null;
         const toDate = p.to_date ? String(p.to_date) : null;
         try {
-          const client = await getPg();
+          const client = await getPgWithRetry();
           try {
             const rows = await client.query(
               `SELECT cp.payment_number, cp.amount::text, cp.tip_amount::text, cp.currency, cp.status,

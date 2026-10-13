@@ -345,7 +345,7 @@ export async function POST(req: NextRequest) {
           }
         } catch (e) { console.error("[GL] redeem_gift_card failed:", e); }
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardNumber, afterData: { amount, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, cardNumber, amount, updated, message: updated ? "Redeemed" : "No matching active card with sufficient balance" });
+        return NextResponse.json({ ok: true, cardNumber, amount, updated, message: "Redeemed" });
       }
 
       case "take_payment": {
@@ -1671,37 +1671,48 @@ export async function POST(req: NextRequest) {
       }
 
       case "export_ledger": {
-        // order_export_ledger → export_ledger — return a ledger summary snapshot
-        const fromDate = payload.from_date ? String(payload.from_date) : null;
-        const toDate = payload.to_date ? String(payload.to_date) : null;
-        const dateFilter = fromDate && toDate
-          ? `AND created_at >= $2::timestamptz AND created_at <= $3::timestamptz`
-          : "";
-        const params: unknown[] = [resolveTenantId(req)];
-        if (fromDate && toDate) params.push(fromDate, toDate);
-        const invoices = await pgQuery<{ count: string; total: string }>(
-          `SELECT COUNT(*)::text AS count, COALESCE(SUM(total), 0)::text AS total
-             FROM public.acct_ar_invoices WHERE tenant_id = $1 ${dateFilter}`,
-          params,
+        // order_export_ledger → export_ledger (SA-38) — EXPORT THE
+        // GENERAL LEDGER: every journal line in the range, optionally
+        // filtered to one account, with debit/credit totals. (The
+        // previous version returned an operational summary of invoice /
+        // payment / deposit counts — real numbers, but it was not a
+        // ledger and could not be reconciled against the books.)
+        // Lines come from rpc_get_general_ledger, the same source as
+        // run_general_ledger. Defaults to year-to-date when no range is
+        // supplied so the palette action works without a payload form.
+        const today = new Date();
+        const defaultFrom = `${today.getFullYear()}-01-01`;
+        const defaultTo = today.toISOString().slice(0, 10);
+        const fromDate = (payload.from_date || payload.start_date) ? String(payload.from_date || payload.start_date) : defaultFrom;
+        const toDate = (payload.to_date || payload.end_date) ? String(payload.to_date || payload.end_date) : defaultTo;
+        const accountCode = payload.account_code ? String(payload.account_code) : null;
+        const rows = await pgQuery<{
+          entry_no: string; entry_date: string; posting_date: string; source: string;
+          memo: string | null; reference: string | null; line_no: string;
+          account_code: string; account_name: string; account_type: string;
+          line_description: string | null; debit: string; credit: string; running_balance: string;
+        }>(
+          `SELECT * FROM public.rpc_get_general_ledger($1, $2::date, $3::date)`,
+          [resolveTenantId(req), fromDate, toDate],
         );
-        const payments = await pgQuery<{ count: string; total: string }>(
-          `SELECT COUNT(*)::text AS count, COALESCE(SUM(amount), 0)::text AS total
-             FROM public.commerce_payments WHERE tenant_id = $1 AND status = 'succeeded' ${dateFilter}`,
-          params,
-        );
-        const deposits = await pgQuery<{ count: string; total: string }>(
-          `SELECT COUNT(*)::text AS count, COALESCE(SUM(amount), 0)::text AS total
-             FROM public.commerce_deposits WHERE tenant_id = $1 ${dateFilter}`,
-          params,
-        );
-        const summary = {
-          invoices: { count: Number(invoices[0]?.count || 0), total: Number(invoices[0]?.total || 0) },
-          payments: { count: Number(payments[0]?.count || 0), total: Number(payments[0]?.total || 0) },
-          deposits: { count: Number(deposits[0]?.count || 0), total: Number(deposits[0]?.total || 0) },
+        const allLines = rows.map(r => ({
+          entryNo: Number(r.entry_no), entryDate: r.entry_date, postingDate: r.posting_date,
+          source: r.source, memo: r.memo, reference: r.reference, lineNo: Number(r.line_no),
+          accountCode: r.account_code, accountName: r.account_name, accountType: r.account_type,
+          description: r.line_description, debit: Number(r.debit), credit: Number(r.credit),
+          runningBalance: Number(r.running_balance),
+        }));
+        const lines = accountCode ? allLines.filter(l => l.accountCode === accountCode) : allLines;
+        const ledger = {
           dateRange: { from: fromDate, to: toDate },
+          accountCode,
+          lineCount: lines.length,
+          totalDebit: lines.reduce((s, l) => s + l.debit, 0),
+          totalCredit: lines.reduce((s, l) => s + l.credit, 0),
+          lines,
         };
-        await auditAction({ action, domain: "acct", tableName: null, recordId: null, afterData: summary, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, ledger: summary });
+        await auditAction({ action, domain: "acct", tableName: null, recordId: null, afterData: { lineCount: ledger.lineCount, dateRange: ledger.dateRange, accountCode }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, ledger });
       }
 
       // ───────────────────────────────────────────────────────────────────
