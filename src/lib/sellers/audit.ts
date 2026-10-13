@@ -85,7 +85,7 @@ export async function writeSellerAudit(
       input.tenantId,
       asUuid(input.sellerId),
       asUuid(input.actorId),
-      input.actorType ?? (input.actorId ? "staff" : "system"),
+      input.actorType ?? (asUuid(input.actorId) ? "staff" : "system"),
       input.action,
       input.entityType ?? null,
       asUuid(input.entityId),
