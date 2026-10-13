@@ -14,6 +14,8 @@ import { sessionForPortal } from "@/lib/portal-session-scope";
 //
 // Returns, all from real rows:
 //   learnerName  — lms.learner_profiles.preferred_name, when a profile exists
+//   profile      — the person's full lms.learner_profiles row (the portal
+//                  learner-profile panel renders it), or null when none
 //   enrollments  — the person's enrollments joined to their courses, with
 //                  per-course modules and the person's module/lesson progress
 //   catalog      — every PUBLISHED course (lms.courses.is_published), with an
@@ -56,8 +58,11 @@ export async function GET() {
 
     const [profileRows, enrollmentRows, moduleProgressRows, lessonCounts, catalogRows] =
       await Promise.all([
-        pgQuery<{ preferred_name: string | null }>(
-          `SELECT preferred_name FROM lms.learner_profiles
+        pgQuery<Record<string, any>>(
+          `SELECT preferred_name, pronouns, bio, avatar_url, timezone,
+                  language_preference, education_level, employment_status,
+                  career_goals, marketing_opt_in, updated_at
+             FROM lms.learner_profiles
             WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1`,
           [userId],
         ).catch(() => []),
@@ -197,8 +202,28 @@ export async function GET() {
       enrollable: Boolean(c.enrollable),
     }));
 
+    const profileRow = profileRows[0] ?? null;
+
     return noStore({
-      learnerName: profileRows[0]?.preferred_name ?? null,
+      learnerName: profileRow?.preferred_name ?? null,
+      profile: profileRow
+        ? {
+            preferredName: profileRow.preferred_name ?? null,
+            pronouns: profileRow.pronouns ?? null,
+            bio: profileRow.bio ?? null,
+            avatarUrl: profileRow.avatar_url ?? null,
+            timezone: profileRow.timezone ?? null,
+            languagePreference: profileRow.language_preference ?? null,
+            educationLevel: profileRow.education_level ?? null,
+            employmentStatus: profileRow.employment_status ?? null,
+            careerGoals: profileRow.career_goals ?? null,
+            marketingOptIn:
+              profileRow.marketing_opt_in === null || profileRow.marketing_opt_in === undefined
+                ? null
+                : Boolean(profileRow.marketing_opt_in),
+            updatedAt: iso(profileRow.updated_at),
+          }
+        : null,
       enrollments,
       catalog,
     });

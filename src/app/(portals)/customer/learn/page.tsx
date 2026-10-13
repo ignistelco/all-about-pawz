@@ -37,6 +37,10 @@ import {
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  LearnerProfilePortalPanel,
+  type LearnerProfileData,
+} from '@/components/pawz/LmsEnrollmentSurfaces';
 
 interface CourseInfo {
   id: string;
@@ -90,6 +94,7 @@ interface CatalogCourse extends CourseInfo {
 
 interface LearnPayload {
   learnerName: string | null;
+  profile: LearnerProfileData | null;
   enrollments: Enrollment[];
   catalog: CatalogCourse[];
 }
@@ -159,6 +164,7 @@ export default function LearnPage() {
         if (!d) return;
         setData({
           learnerName: d.learnerName ?? null,
+          profile: d.profile ?? null,
           enrollments: Array.isArray(d.enrollments) ? d.enrollments : [],
           catalog: Array.isArray(d.catalog) ? d.catalog : [],
         });
@@ -273,6 +279,9 @@ export default function LearnPage() {
         </div>
       ) : (
         <>
+          {/* ---------------------- Learner profile ---------------------- */}
+          <LearnerProfilePortalPanel profile={data?.profile ?? null} />
+
           {/* ------------------------- My courses ------------------------- */}
           <section aria-label="My courses" className="space-y-4">
             <h2 className="flex items-center gap-2 text-[15px] font-semibold text-foreground">
