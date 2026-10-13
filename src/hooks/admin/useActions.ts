@@ -227,6 +227,29 @@ export const useEditInvoice = () =>
 export const useSendInvoiceReminder = () =>
   finHook<{ invoice_id: string }>("fin_remind");
 
+// ---- Invoice email send (via Resend, real templates) ----
+function emailSendHook(endpoint: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: { invoice_id: string; is_reminder?: boolean }) => {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const j = await res.json();
+      if (!res.ok || !j.ok) {
+        throw new Error(j.error || j.detail || "Send failed");
+      }
+      return j;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["invoices"] });
+    },
+  });
+}
+export const useSendInvoiceEmail = () => emailSendHook("/api/admin/invoices/send");
+
 // ---- Deposits (tree §7 → Deposits) ----
 export const useCollectDeposit = () =>
   finHook<{ customer_id: string; amount_cents: number; appointment_id?: string }>(
@@ -292,8 +315,26 @@ export const useIssueStoreCredit = () =>
   finHook<{ customer_id: string; amount: number; expires_at?: string }>(
     "fin_issue_store_credit",
   );
-export const useSendGiftCardReminder = () =>
-  finHook<{ card_id?: string; older_than_days?: number }>("fin_send_reminder_gc");
+export const useSendGiftCardReminder = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: { card_id: string }) => {
+      const res = await fetch("/api/admin/gift-cards/remind", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const j = await res.json();
+      if (!res.ok || !j.ok) {
+        throw new Error(j.error || j.detail || "Send failed");
+      }
+      return j;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["gift-cards"] });
+    },
+  });
+};
 
 // ---- Register (tree §7 → Register) ----
 export const useOpenRegister = () =>

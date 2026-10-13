@@ -51,9 +51,15 @@ import {
 import {
   giftCardDeliveryHtml,
   giftCardPurchaseHtml,
+  giftCardReminderHtml,
   SAMPLE_GIFT_CARD_DELIVERY,
   SAMPLE_GIFT_CARD_PURCHASE,
+  SAMPLE_GIFT_CARD_REMINDER,
 } from "./gift-cards"
+import {
+  invoiceEmailHtml,
+  SAMPLE_INVOICE_EMAIL,
+} from "./invoices"
 import {
   customerWelcomeHtml,
   newAccountCreatedHtml,
@@ -374,6 +380,36 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     subject: "Your All About Pawz gift card is on its way",
     html: giftCardPurchaseHtml(SAMPLE_GIFT_CARD_PURCHASE),
     wired: "Sent automatically when a gift card is purchased for another person.",
+  },
+  {
+    id: "gift_card_reminder",
+    name: "Gift card — balance reminder",
+    group: "commerce",
+    channel: "resend",
+    description: "Reminder to a cardholder with remaining balance.",
+    subject: "Don't forget your All About Pawz gift card balance",
+    html: giftCardReminderHtml(SAMPLE_GIFT_CARD_REMINDER),
+    wired: "Sent manually from Admin → Gift Cards → Remind.",
+  },
+  {
+    id: "invoice_send",
+    name: "Invoice — send",
+    group: "commerce",
+    channel: "resend",
+    description: "Invoice delivery with line items and payment link.",
+    subject: "Your All About Pawz invoice is ready",
+    html: invoiceEmailHtml(SAMPLE_INVOICE_EMAIL),
+    wired: "Sent manually from Admin → Invoices → Send.",
+  },
+  {
+    id: "invoice_reminder",
+    name: "Invoice — payment reminder",
+    group: "commerce",
+    channel: "resend",
+    description: "Payment reminder for an outstanding invoice.",
+    subject: "Reminder: your All About Pawz invoice is due",
+    html: invoiceEmailHtml({ ...SAMPLE_INVOICE_EMAIL, isReminder: true }),
+    wired: "Sent manually from Admin → Invoices → Send Reminder.",
   },
   {
     id: "order_confirmation",

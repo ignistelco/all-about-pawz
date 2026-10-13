@@ -89,3 +89,36 @@ export const SAMPLE_GIFT_CARD_PURCHASE: GiftCardPurchaseData = {
   recipientEmail: "jamie@example.com",
   cardNumber: "AAP-7K3Q-9XMD-41ZP-WB8E",
 }
+
+export interface GiftCardReminderData {
+  recipientName?: string
+  cardNumber: string
+  balance: string
+  expiresAt?: string | null
+}
+
+export function giftCardReminderHtml(d: GiftCardReminderData): string {
+  return frame({
+    preheader: `You still have ${d.balance} on your All About Pawz gift card.`,
+    nav: true,
+    body: [
+      eyebrow("Gift card reminder"),
+      h1(`Don't forget your ${esc(d.balance)}`),
+      p(d.recipientName ? `Hi ${esc(d.recipientName)},` : `Hi there,`),
+      p(`You still have <strong>${esc(d.balance)}</strong> on your All About Pawz gift card. It never hurts to treat your pet.`),
+      cardBlock(d.cardNumber, d.balance),
+      ...(d.expiresAt ? [noteBox(`This card expires on <strong>${esc(d.expiresAt)}</strong>.`)] : []),
+      p(`Show this number at checkout in the salon, at 699 Waring Rd, Memphis, TN 38122.`),
+      button(GIFT_CARDS_PORTAL, "Check my balance"),
+      button(`${SITE_URL}/book/appointment`, "Book an appointment", { tone: "ink" }),
+    ].join(""),
+    reason: `You're receiving this because you have an All About Pawz gift card with a remaining balance.`,
+  })
+}
+
+export const SAMPLE_GIFT_CARD_REMINDER: GiftCardReminderData = {
+  recipientName: "Jamie",
+  cardNumber: "AAP-7K3Q-9XMD-41ZP-WB8E",
+  balance: "$32.50",
+  expiresAt: "2027-10-13",
+}

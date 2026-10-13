@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   useSendInvoiceReminder,
+  useSendInvoiceEmail,
   useMarkInvoicePaidAction,
   useVoidInvoice,
   useDuplicateInvoice,
@@ -122,6 +123,7 @@ const InvoiceRowActions: React.FC<{ inv: Invoice; onDone: () => void }> = ({ inv
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const sendReminder = useSendInvoiceReminder();
+  const sendEmail = useSendInvoiceEmail();
   const markPaid = useMarkInvoicePaidAction();
   const voidInv = useVoidInvoice();
   const dupInv = useDuplicateInvoice();
@@ -157,7 +159,7 @@ const InvoiceRowActions: React.FC<{ inv: Invoice; onDone: () => void }> = ({ inv
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div className="absolute right-0 z-50 mt-1 w-44 rounded-md border border-border bg-card py-1 shadow-lg">
             <button className={itemCls} disabled={!!busy}
-              onClick={() => run('Send', () => sendReminder.mutateAsync({ invoice_id: inv.id }))}>
+              onClick={() => run('Send', () => sendEmail.mutateAsync({ invoice_id: inv.id }))}>
               <Send className="h-3.5 w-3.5" /> {busy === 'Send' ? 'Sending…' : 'Send / Resend'}
             </button>
             {inv.balanceDue > 0 && (
@@ -167,7 +169,7 @@ const InvoiceRowActions: React.FC<{ inv: Invoice; onDone: () => void }> = ({ inv
               </button>
             )}
             <button className={itemCls} disabled={!!busy}
-              onClick={() => run('Remind', () => sendReminder.mutateAsync({ invoice_id: inv.id }))}>
+              onClick={() => run('Remind', () => sendEmail.mutateAsync({ invoice_id: inv.id, is_reminder: true }))}>
               <Bell className="h-3.5 w-3.5" /> {busy === 'Remind' ? 'Sending…' : 'Send Reminder'}
             </button>
             <button className={itemCls} disabled={!!busy}
