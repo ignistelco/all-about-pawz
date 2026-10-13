@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CustomerFullProfile, CustomerPetDetail, CustomerAppointmentItem } from '@/lib/types';
 import { X, Pencil, Plus, Trash2, Calendar, Clock, Scissors, CheckCircle, AlertCircle, Camera, FileText, DollarSign, Download, CreditCard, ShieldCheck, Send, PawPrint, RefreshCw, Mail, MessageSquare, History, Tag, UserCheck, Printer, ChevronRight } from 'lucide-react';
 import Image from 'next/image';
@@ -164,34 +164,95 @@ export const ManageVaccinesModal: React.FC<{
   onClose: () => void;
   onSave: (records: { name: string; expiry: string; status: string }[]) => void;
 }> = ({ pet, isOpen, onClose, onSave }) => {
-  // Seed from the pet's real vaccine record when one exists; otherwise the
-  // list starts empty and the groomer adds records with the form below.
-  const [vaccines, setVaccines] = useState<{ name: string; expiry: string; status: string; clinic: string }[]>(() => {
-    const v = pet.vaccines;
-    if (!v) return [];
-    const rows: { name: string; expiry: string; status: string; clinic: string }[] = [];
-    const toRow = (name: string, rec?: { status: string; expires: string }) => {
-      if (rec) rows.push({ name, expiry: rec.expires, status: rec.status === 'Up to date' ? 'Valid' : rec.status, clinic: '' });
-    };
-    toRow('Rabies', v.rabies);
-    toRow('DHPP / Distemper', v.dhpp);
-    toRow('Bordetella (Kennel Cough)', v.bordetella);
-    return rows;
-  });
+  // Real vaccination rows from GET /api/admin/crm/pets/[crmPetId]/vaccinations
+  // (crm_pet_vaccinations). The profile pet carries a shop dog id, so the
+  // CRM pet id is resolved first (direct id, then the source_pet_id link).
+  // Adds POST immediately — nothing is staged locally or fabricated
+  // (the old modal invented rows with clinic "Self Reported").
+  const [vaccines, setVaccines] = useState<{ id: string; name: string; expiry: string; status: string; clinic: string }[]>([]);
+  const [crmPetId, setCrmPetId] = useState<string | null>(null);
+  const [loadState, setLoadState] = useState<'idle' | 'loading' | 'ready' | 'unlinked' | 'error'>('idle');
   const [newVacName, setNewVacName] = useState('');
   const [newVacExpiry, setNewVacExpiry] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setLoadState('loading');
+    (async () => {
+      const rawId = String((pet as any)?.id || '');
+      let resolved: string | null = null;
+      try {
+        const byId = await fetch(`/api/admin/crm/pets?id=${rawId}&limit=1`, { cache: 'no-store' });
+        const bj = byId.ok ? await byId.json().catch(() => ({})) : {};
+        if (Array.isArray(bj.data) && bj.data.length > 0) resolved = String(bj.data[0].id);
+        if (!resolved) {
+          const bySource = await fetch(`/api/admin/crm/pets?source_pet_id=${rawId}&limit=1`, { cache: 'no-store' });
+          const sj = bySource.ok ? await bySource.json().catch(() => ({})) : {};
+          if (Array.isArray(sj.data) && sj.data.length > 0) resolved = String(sj.data[0].id);
+        }
+      } catch { /* falls through to unlinked */ }
+      if (cancelled) return;
+      if (!resolved) {
+        setLoadState('unlinked');
+        return;
+      }
+      setCrmPetId(resolved);
+      try {
+        const res = await fetch(`/api/admin/crm/pets/${resolved}/vaccinations`, { cache: 'no-store' });
+        const j = res.ok ? await res.json().catch(() => ({})) : {};
+        if (cancelled) return;
+        if (!res.ok) {
+          setLoadState('error');
+          return;
+        }
+        setVaccines((j.vaccinations || []).map((v: any) => ({
+          id: String(v.id),
+          name: v.vaccineName || 'Vaccine',
+          expiry: v.expiresOn || '',
+          status: v.status || 'current',
+          clinic: v.veterinarianName || '',
+        })));
+        setLoadState('ready');
+      } catch {
+        if (!cancelled) setLoadState('error');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isOpen, pet]);
 
   if (!isOpen) return null;
 
-  const handleAddVaccine = (e: React.FormEvent) => {
+  const handleAddVaccine = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newVacName || !newVacExpiry) return;
-    setVaccines(prev => [
-      ...prev,
-      { name: newVacName, expiry: newVacExpiry, status: 'Valid', clinic: 'Self Reported' },
-    ]);
-    setNewVacName('');
-    setNewVacExpiry('');
+    if (!newVacName.trim() || !newVacExpiry || !crmPetId) return;
+    setAdding(true);
+    setAddError('');
+    try {
+      const res = await fetch(`/api/admin/crm/pets/${crmPetId}/vaccinations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vaccineName: newVacName.trim(), expiresOn: newVacExpiry, status: 'current' }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j?.error) {
+        setAddError(j?.error || 'Vaccine record could not be saved.');
+        return;
+      }
+      const v = j.vaccination || {};
+      setVaccines(prev => [
+        { id: String(v.id || Date.now()), name: v.vaccineName || newVacName.trim(), expiry: v.expiresOn || newVacExpiry, status: v.status || 'current', clinic: '' },
+        ...prev,
+      ]);
+      setNewVacName('');
+      setNewVacExpiry('');
+    } catch {
+      setAddError('Vaccine record could not be saved — network error.');
+    } finally {
+      setAdding(false);
+    }
   };
 
   return (
@@ -208,56 +269,77 @@ export const ManageVaccinesModal: React.FC<{
         </div>
 
         <div className="p-6 space-y-4 text-[13px]">
+          {loadState === 'loading' && <div className="text-muted-foreground">Loading vaccination records…</div>}
+          {loadState === 'error' && <div className="text-destructive">Vaccination records could not be loaded.</div>}
+          {loadState === 'unlinked' && (
+            <div className="text-muted-foreground">
+              {pet.name} has no CRM pet record yet, so vaccination records can&apos;t be attached. Add the pet to the CRM first.
+            </div>
+          )}
+          {loadState === 'ready' && vaccines.length === 0 && (
+            <div className="text-muted-foreground">No vaccination records on file for {pet.name} yet.</div>
+          )}
           <div className="space-y-2 max-h-60 overflow-y-auto">
-            {vaccines.map((v, i) => (
-              <div key={i} className="p-3 bg-muted/40 rounded-xl border border-border flex items-center justify-between">
+            {vaccines.map((v) => (
+              <div key={v.id} className="p-3 bg-muted/40 rounded-xl border border-border flex items-center justify-between">
                 <div>
                   <div className="font-semibold text-foreground">{v.name}</div>
-                  <div className="text-muted-foreground/70 text-[11px]">Expires: {v.expiry} • {v.clinic}</div>
+                  <div className="text-muted-foreground/70 text-[11px]">
+                    {v.expiry ? `Expires: ${v.expiry}` : 'No expiry recorded'}{v.clinic ? ` • ${v.clinic}` : ''}
+                  </div>
                 </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-success/10 text-success border border-success/20">
+                <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border capitalize ${
+                  v.status === 'current'
+                    ? 'bg-success/10 text-success border-success/20'
+                    : v.status === 'expired'
+                      ? 'bg-destructive/10 text-destructive border-destructive/20'
+                      : 'bg-muted text-muted-foreground border-border'
+                }`}>
                   {v.status}
                 </span>
               </div>
             ))}
           </div>
 
-          <form onSubmit={handleAddVaccine} className="pt-3 border-t border-border space-y-3">
-            <div className="font-semibold text-foreground text-[13px]">Add / Update Vaccine Record</div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                placeholder="Vaccine Name (e.g. Lyme)"
-                value={newVacName}
-                onChange={(e) => setNewVacName(e.target.value)}
-                className="px-3 py-2 bg-muted/40 border border-border rounded-xl text-[13px]"
-              />
-              <input
-                type="text"
-                placeholder="Expiry Date (e.g. May 2026)"
-                value={newVacExpiry}
-                onChange={(e) => setNewVacExpiry(e.target.value)}
-                className="px-3 py-2 bg-muted/40 border border-border rounded-xl text-[13px]"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full py-2 bg-muted/40 hover:bg-muted text-foreground font-semibold rounded-xl text-[13px] flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Record</span>
-            </button>
-          </form>
+          {crmPetId && (
+            <form onSubmit={handleAddVaccine} className="pt-3 border-t border-border space-y-3">
+              <div className="font-semibold text-foreground text-[13px]">Add Vaccine Record</div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Vaccine Name (e.g. Rabies)"
+                  value={newVacName}
+                  onChange={(e) => setNewVacName(e.target.value)}
+                  className="px-3 py-2 bg-muted/40 border border-border rounded-xl text-[13px]"
+                />
+                <input
+                  type="date"
+                  value={newVacExpiry}
+                  onChange={(e) => setNewVacExpiry(e.target.value)}
+                  className="px-3 py-2 bg-muted/40 border border-border rounded-xl text-[13px]"
+                />
+              </div>
+              {addError && <div className="text-destructive text-[12px]">{addError}</div>}
+              <button
+                type="submit"
+                disabled={adding}
+                className="w-full py-2 bg-muted/40 hover:bg-muted text-foreground font-semibold rounded-xl text-[13px] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{adding ? 'Saving…' : 'Add Record'}</span>
+              </button>
+            </form>
+          )}
 
           <div className="pt-3 border-t border-border flex justify-end gap-2">
             <button
               onClick={() => {
-                onSave(vaccines);
+                onSave(vaccines.map(v => ({ name: v.name, expiry: v.expiry, status: v.status })));
                 onClose();
               }}
               className="px-4 py-2 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl cursor-pointer"
             >
-              Save Vaccine Profile
+              Done
             </button>
           </div>
         </div>
@@ -273,10 +355,19 @@ export const RescheduleModal: React.FC<{
   appointment: any;
   isOpen: boolean;
   onClose: () => void;
-  onReschedule: (newDate: string, newTime: string) => void;
+  onReschedule: (startsAtIso: string) => void;
 }> = ({ appointment, isOpen, onClose, onReschedule }) => {
-  const [date, setDate] = useState('2025-05-24');
-  const [time, setTime] = useState('09:30 AM');
+  // Seeded from the appointment's own start time — never a hardcoded
+  // date or invented groomer availability slots.
+  const seed = appointment?.startsAt ? new Date(appointment.startsAt) : null;
+  const seedDate = seed && !Number.isNaN(seed.getTime())
+    ? `${seed.getFullYear()}-${String(seed.getMonth() + 1).padStart(2, '0')}-${String(seed.getDate()).padStart(2, '0')}`
+    : '';
+  const seedTime = seed && !Number.isNaN(seed.getTime())
+    ? `${String(seed.getHours()).padStart(2, '0')}:${String(seed.getMinutes()).padStart(2, '0')}`
+    : '09:00';
+  const [date, setDate] = useState(seedDate);
+  const [time, setTime] = useState(seedTime);
 
   if (!isOpen || !appointment) return null;
 
@@ -310,18 +401,13 @@ export const RescheduleModal: React.FC<{
           </div>
 
           <div>
-            <label className="block text-foreground font-semibold mb-1">Select Time Slot</label>
-            <select
+            <label className="block text-foreground font-semibold mb-1">New Time</label>
+            <input
+              type="time"
               value={time}
               onChange={(e) => setTime(e.target.value)}
               className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
-            >
-              <option value="08:30 AM">08:30 AM (Available with Sarah M.)</option>
-              <option value="09:30 AM">09:30 AM (Available with Mike R.)</option>
-              <option value="11:00 AM">11:00 AM (Available with Jessica L.)</option>
-              <option value="01:30 PM">01:30 PM (Available with Sarah M.)</option>
-              <option value="03:00 PM">03:00 PM (Available with Mike R.)</option>
-            </select>
+            />
           </div>
 
           <div className="pt-4 border-t border-border flex justify-end gap-2">
@@ -332,11 +418,14 @@ export const RescheduleModal: React.FC<{
               Cancel
             </button>
             <button
+              disabled={!date || !time}
               onClick={() => {
-                onReschedule(date, time);
+                const when = new Date(`${date}T${time}:00`);
+                if (Number.isNaN(when.getTime())) return;
+                onReschedule(when.toISOString());
                 onClose();
               }}
-              className="px-4 py-2 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl cursor-pointer shadow-xs"
+              className="px-4 py-2 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl cursor-pointer shadow-xs disabled:opacity-50"
             >
               Confirm Reschedule
             </button>
@@ -354,27 +443,38 @@ export const AddonServiceModal: React.FC<{
   appointment: any;
   isOpen: boolean;
   onClose: () => void;
-  onUpdate: (addons: string[]) => void;
+  onUpdate: (serviceIds: string[]) => void;
 }> = ({ appointment, isOpen, onClose, onUpdate }) => {
-  const [selectedAddons, setSelectedAddons] = useState<string[]>([
-    'Blueberry Facial ($20)',
-    'Teeth Brushing & Polish ($15)',
-  ]);
+  // The catalog is the real crm_services list (GET /api/admin/crm/services)
+  // filtered to add-ons — never a hardcoded menu with invented prices,
+  // and nothing is pre-selected.
+  const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
+  const [addonOptions, setAddonOptions] = useState<{ id: string; name: string; price: number }[]>([]);
+  const [catalogState, setCatalogState] = useState<'loading' | 'ready' | 'error'>('loading');
 
-  const addonOptions = [
-    { name: 'Blueberry Facial ($20)', price: 20 },
-    { name: 'Teeth Brushing & Polish ($15)', price: 15 },
-    { name: 'De-Shedding Furminator Treatment ($25)', price: 25 },
-    { name: 'Oatmeal & Aloe Soothing Soak ($15)', price: 15 },
-    { name: 'Paw Pad Balm & Dremel Filing ($20)', price: 20 },
-    { name: 'Flea & Tick Botanical Dip ($30)', price: 30 },
-  ];
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setCatalogState('loading');
+    fetch('/api/admin/crm/services?limit=200', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error('services'))))
+      .then(d => {
+        if (cancelled) return;
+        const addons = (d.services || [])
+          .filter((s: any) => s.isAddOn)
+          .map((s: any) => ({ id: String(s.id), name: s.name, price: Number(s.defaultPrice) || 0 }));
+        setAddonOptions(addons);
+        setCatalogState('ready');
+      })
+      .catch(() => { if (!cancelled) setCatalogState('error'); });
+    return () => { cancelled = true; };
+  }, [isOpen]);
 
   if (!isOpen || !appointment) return null;
 
-  const toggleAddon = (name: string) => {
+  const toggleAddon = (id: string) => {
     setSelectedAddons(prev =>
-      prev.includes(name) ? prev.filter(x => x !== name) : [...prev, name]
+      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
     );
   };
 
@@ -393,20 +493,25 @@ export const AddonServiceModal: React.FC<{
 
         <div className="p-6 space-y-4 text-[13px]">
           <div className="font-semibold text-foreground">Select Add-on Upgrades for Grooming Session:</div>
+          {catalogState === 'loading' && <div className="text-muted-foreground">Loading add-on services…</div>}
+          {catalogState === 'error' && <div className="text-destructive">Add-on services could not be loaded.</div>}
+          {catalogState === 'ready' && addonOptions.length === 0 && (
+            <div className="text-muted-foreground">No add-on services are configured in the catalog.</div>
+          )}
           <div className="space-y-2">
             {addonOptions.map((opt) => {
-              const isChecked = selectedAddons.includes(opt.name);
+              const isChecked = selectedAddons.includes(opt.id);
               return (
                 <div
-                  key={opt.name}
-                  onClick={() => toggleAddon(opt.name)}
+                  key={opt.id}
+                  onClick={() => toggleAddon(opt.id)}
                   className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
                     isChecked
                       ? 'bg-primary/5 border-primary/20 text-primary font-semibold'
                       : 'bg-muted/40 border-border text-foreground hover:bg-muted/40'
                   }`}
                 >
-                  <span>{opt.name}</span>
+                  <span>{opt.name} (${opt.price.toFixed(2)})</span>
                   <input
                     type="checkbox"
                     checked={isChecked}
@@ -494,15 +599,26 @@ export const AppointmentDetailsModal: React.FC<{
             </div>
           </div>
 
-          <div className="p-3 bg-warning/10 rounded-xl border border-warning/20 text-warning">
-            <div className="font-semibold flex items-center gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 text-warning" />
-              <span>Grooming Intake Instructions:</span>
+          {appointment.internalNotes && (
+            <div className="p-3 bg-warning/10 rounded-xl border border-warning/20 text-warning">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 text-warning" />
+                <span>Internal Notes:</span>
+              </div>
+              <p className="text-[11px] mt-1 text-warning whitespace-pre-wrap">{appointment.internalNotes}</p>
             </div>
-            <p className="text-[11px] mt-1 text-warning">
-              Hand-scissored rounded teddy face, 5/8&quot; comb on body, sensitive hypoallergenic shampoo. Brush teeth and clip nails short.
-            </p>
-          </div>
+          )}
+
+          {appointment.customerNotes && (
+            <div className="p-3 bg-muted/40 rounded-xl border border-border">
+              <div className="font-semibold text-foreground">Customer Notes:</div>
+              <p className="text-[11px] mt-1 text-muted-foreground whitespace-pre-wrap">{appointment.customerNotes}</p>
+            </div>
+          )}
+
+          {!appointment.internalNotes && !appointment.customerNotes && (
+            <p className="text-[12px] text-muted-foreground">No notes were recorded for this appointment.</p>
+          )}
 
           <div className="pt-2 flex justify-end">
             <button
@@ -557,22 +673,42 @@ export const ViewGroomingRecordModal: React.FC<{
             </div>
           </div>
 
-          <div className="space-y-2 p-3.5 bg-muted/40 rounded-xl border border-border text-foreground">
-            <div className="font-semibold text-foreground text-[13px]">Technical Grooming Specifications:</div>
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div>• <strong>Blade Used:</strong> #7F Body / #10 Sanitary</div>
-              <div>• <strong>Comb Attachment:</strong> 1/2&quot; Guard Comb</div>
-              <div>• <strong>Ear Style:</strong> Rounded / Plucked &amp; Flushed</div>
-              <div>• <strong>Tail Style:</strong> Natural plume / Scissored</div>
-              <div>• <strong>Shampoo:</strong> Hypoallergenic Oatmeal</div>
-              <div>• <strong>Behavior:</strong> Very cooperative, loves dryer</div>
+          {(record.coatCondition || record.skinCondition || record.behaviorNotes) && (
+            <div className="space-y-2 p-3.5 bg-muted/40 rounded-xl border border-border text-foreground">
+              <div className="font-semibold text-foreground text-[13px]">Session Findings:</div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                {record.coatCondition && <div>• <strong>Coat:</strong> {record.coatCondition}</div>}
+                {record.skinCondition && <div>• <strong>Skin:</strong> {record.skinCondition}</div>}
+                {record.behaviorNotes && <div>• <strong>Behavior:</strong> {record.behaviorNotes}</div>}
+              </div>
             </div>
-          </div>
+          )}
+
+          {record.service && (
+            <div className="p-3 bg-muted/40 rounded-xl border border-border">
+              <span className="font-semibold block text-foreground">Services Performed:</span>
+              <p className="mt-1 text-muted-foreground text-[11px]">{record.service}</p>
+            </div>
+          )}
 
           <div className="p-3 bg-primary/5/60 rounded-xl border border-primary/20 text-primary">
             <span className="font-semibold block">Groomer Clinical Note:</span>
-            <p className="mt-1 text-foreground text-[11px]">{record.notes}</p>
+            <p className="mt-1 text-foreground text-[11px]">{record.notes || 'No notes recorded for this session.'}</p>
           </div>
+
+          {record.customerVisibleNotes && (
+            <div className="p-3 bg-muted/40 rounded-xl border border-border">
+              <span className="font-semibold block text-foreground">Note Shared With Customer:</span>
+              <p className="mt-1 text-muted-foreground text-[11px]">{record.customerVisibleNotes}</p>
+            </div>
+          )}
+
+          {record.recommendNextVisit && (
+            <div className="p-3 bg-muted/40 rounded-xl border border-border text-[11px] text-muted-foreground">
+              Next visit recommended{record.recommendedNextVisitDate ? ` on ${record.recommendedNextVisitDate}` : ''}
+              {record.recommendedNextService ? ` — ${record.recommendedNextService}` : ''}.
+            </div>
+          )}
 
           <div className="pt-2 flex justify-end">
             <button
@@ -593,10 +729,16 @@ export const ViewGroomingRecordModal: React.FC<{
  * ----------------------------------------------------------- */
 export const ViewPhotosModal: React.FC<{
   petName: string;
+  photos?: { id?: string; url?: string | null; photoType?: string | null }[];
+  recordDate?: string;
   isOpen: boolean;
   onClose: () => void;
-}> = ({ petName, isOpen, onClose }) => {
+}> = ({ petName, photos = [], recordDate, isOpen, onClose }) => {
   if (!isOpen) return null;
+
+  // Only the record's real photos (signed grooming-photos URLs from the
+  // grooming-records route) — never stock imagery.
+  const withUrls = photos.filter((p) => p.url);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-card/60 backdrop-blur-xs animate-in fade-in duration-150">
@@ -612,38 +754,29 @@ export const ViewPhotosModal: React.FC<{
         </div>
 
         <div className="p-6 space-y-4 text-[13px]">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <div className="text-[13px] font-semibold text-foreground">Before Session</div>
-              <div className="relative h-56 rounded-xl overflow-hidden bg-muted/40 border border-border">
-                <Image
-                  src="https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=600&q=80"
-                  alt="Before groom"
-                  fill
-                  className="object-cover"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-              <span className="text-[11px] text-muted-foreground/70 block">Intake Check-in • Light shedding coat</span>
+          {withUrls.length === 0 ? (
+            <p className="text-muted-foreground text-center py-8">No photos were attached to this grooming session.</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-4">
+              {withUrls.map((photo, i) => (
+                <div key={photo.id || i} className="space-y-2">
+                  <div className="text-[13px] font-semibold text-foreground capitalize">{photo.photoType || 'Session'} Photo</div>
+                  <div className="relative h-56 rounded-xl overflow-hidden bg-muted/40 border border-border">
+                    <Image
+                      src={photo.url as string}
+                      alt={`${photo.photoType || 'Grooming'} photo`}
+                      fill
+                      className="object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
-
-            <div className="space-y-2">
-              <div className="text-[13px] font-semibold text-foreground">After Full Groom</div>
-              <div className="relative h-56 rounded-xl overflow-hidden bg-muted/40 border border-border">
-                <Image
-                  src="https://images.unsplash.com/photo-1576201836106-db1758fd1c97?auto=format&fit=crop&w=600&q=80"
-                  alt="After groom"
-                  fill
-                  className="object-cover"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-              <span className="text-[11px] text-muted-foreground/70 block">Finished Result • Fresh bandana &amp; gloss spray</span>
-            </div>
-          </div>
+          )}
 
           <div className="pt-3 border-t border-border flex justify-between items-center">
-            <span className="text-muted-foreground text-[13px]">Session Date: Apr 20, 2025</span>
+            <span className="text-muted-foreground text-[13px]">{recordDate ? `Session Date: ${recordDate}` : ''}</span>
             <button
               onClick={onClose}
               className="px-4 py-2 bg-primary text-white font-semibold rounded-xl cursor-pointer"
@@ -664,9 +797,19 @@ export const RecommendNextVisitModal: React.FC<{
   petName: string;
   isOpen: boolean;
   onClose: () => void;
-  onSave: (interval: string, date: string) => void;
+  onSave: (intervalLabel: string, dateIso: string) => void;
 }> = ({ petName, isOpen, onClose, onSave }) => {
-  const [weeks, setWeeks] = useState('4 Weeks (May 18, 2025)');
+  // Intervals are real week counts; the recommended date is computed
+  // from today — never a hardcoded calendar date.
+  const INTERVALS = [
+    { weeks: 4, label: '4 Weeks' },
+    { weeks: 6, label: '6 Weeks' },
+    { weeks: 8, label: '8 Weeks' },
+  ];
+  const [weeks, setWeeks] = useState(4);
+  const target = new Date(Date.now() + weeks * 7 * 24 * 60 * 60 * 1000);
+  const targetIso = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(target.getDate()).padStart(2, '0')}`;
+  const targetLabel = target.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
   if (!isOpen) return null;
 
@@ -688,24 +831,30 @@ export const RecommendNextVisitModal: React.FC<{
             <label className="block text-foreground font-semibold mb-1">Recommended Rebook Interval</label>
             <select
               value={weeks}
-              onChange={(e) => setWeeks(e.target.value)}
+              onChange={(e) => setWeeks(Number(e.target.value))}
               className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
             >
-              <option value="4 Weeks (May 18, 2025)">4 Weeks – Ideal for Poodles &amp; Doodles</option>
-              <option value="6 Weeks (Jun 1, 2025)">6 Weeks – Standard Maintenance</option>
-              <option value="8 Weeks (Jun 15, 2025)">8 Weeks – Bath &amp; De-shed interval</option>
+              {INTERVALS.map((opt) => {
+                const d = new Date(Date.now() + opt.weeks * 7 * 24 * 60 * 60 * 1000);
+                return (
+                  <option key={opt.weeks} value={opt.weeks}>
+                    {opt.label} – {d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
           <div className="p-3 bg-primary/5 rounded-xl border border-primary/20 text-primary text-[11px]">
-            We will automatically send an automated SMS re-booking reminder to the client 1 week prior to this recommended return date.
+            Saving records a rebooking recommendation for {petName} on {targetLabel}. The customer is contacted through the
+            rebooking flow — no reminder is sent automatically by this action.
           </div>
 
           <div className="pt-3 border-t border-border flex justify-end gap-2">
             <button onClick={onClose} className="px-4 py-2 border rounded-xl text-muted-foreground">Cancel</button>
             <button
               onClick={() => {
-                onSave(weeks, 'May 18, 2025');
+                onSave(`${weeks} weeks`, targetIso);
                 onClose();
               }}
               className="px-4 py-2 bg-primary text-white font-semibold rounded-xl cursor-pointer"
@@ -955,15 +1104,17 @@ export const RefundModal: React.FC<{
 export const AuditLogModal: React.FC<{
   isOpen: boolean;
   onClose: () => void;
-}> = ({ isOpen, onClose }) => {
+  entries?: { id?: string; timestamp?: string; actor?: string | null; description?: string }[];
+}> = ({ isOpen, onClose, entries = [] }) => {
   if (!isOpen) return null;
 
-  const logs = [
-    { timestamp: 'May 9, 2025 10:30 AM', actor: 'Sarah Jenkins (Manager)', action: 'Updated customer phone and address' },
-    { timestamp: 'May 2, 2025 02:15 PM', actor: 'Mike R. (Groomer)', action: 'Added clinical grooming notes for Buddy' },
-    { timestamp: 'Apr 18, 2025 09:05 AM', actor: 'Stripe Gateway (System)', action: 'Processed card payment of $25.00 deposit' },
-    { timestamp: 'Apr 12, 2025 11:20 AM', actor: 'Sarah Jenkins (Manager)', action: 'Verified Rabies vaccination document' },
-  ];
+  // Real crm_audit_log entries for this customer (from the activity
+  // endpoint) — an empty list is an honest empty state, never sample rows.
+  const logs = entries.map((e) => ({
+    timestamp: e.timestamp ? new Date(e.timestamp).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '',
+    actor: e.actor || 'System',
+    action: e.description || '',
+  }));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-card/60 backdrop-blur-xs animate-in fade-in duration-150">
@@ -979,6 +1130,9 @@ export const AuditLogModal: React.FC<{
         </div>
 
         <div className="p-6 space-y-3 text-[13px] max-h-80 overflow-y-auto">
+          {logs.length === 0 && (
+            <p className="text-muted-foreground text-center py-4">No audit entries recorded for this customer yet.</p>
+          )}
           {logs.map((log, i) => (
             <div key={i} className="p-3 bg-muted/40 rounded-xl border border-border space-y-1">
               <div className="flex items-center justify-between text-muted-foreground/70 text-[11px]">
@@ -1005,11 +1159,18 @@ export const AuditLogModal: React.FC<{
  * ----------------------------------------------------------- */
 export const CampaignModal: React.FC<{
   customerName: string;
+  campaigns?: { id: string; name: string; status?: string | null }[];
   isOpen: boolean;
   onClose: () => void;
-  onAssign: (campaignName: string) => void;
-}> = ({ customerName, isOpen, onClose, onAssign }) => {
-  const [campaign, setCampaign] = useState('VIP Pawz Loyalty Club');
+  onAssign: (campaignId: string) => void;
+}> = ({ customerName, campaigns = [], isOpen, onClose, onAssign }) => {
+  // Options are the tenant's real crm_campaigns (id values) — never a
+  // hardcoded list of campaign names.
+  const [campaign, setCampaign] = useState('');
+
+  useEffect(() => {
+    if (isOpen && !campaign && campaigns.length > 0) setCampaign(campaigns[0].id);
+  }, [isOpen, campaigns, campaign]);
 
   if (!isOpen) return null;
 
@@ -1029,26 +1190,29 @@ export const CampaignModal: React.FC<{
         <div className="p-6 space-y-4 text-[13px]">
           <div>
             <label className="block text-foreground font-semibold mb-1">Select Marketing Segment / Campaign</label>
-            <select
-              value={campaign}
-              onChange={(e) => setCampaign(e.target.value)}
-              className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
-            >
-              <option value="VIP Pawz Loyalty Club">VIP Pawz Loyalty Club (10% discounts)</option>
-              <option value="Summer De-Shed Promotion">Summer De-Shed Promotion</option>
-              <option value="Puppy First-Year Milestone Sequence">Puppy First-Year Milestone Sequence</option>
-              <option value="Re-engagement &amp; Win-back">Re-engagement &amp; Win-back</option>
-            </select>
+            {campaigns.length === 0 ? (
+              <p className="text-muted-foreground">No campaigns exist for this business yet — create one in Marketing first.</p>
+            ) : (
+              <select
+                value={campaign}
+                onChange={(e) => setCampaign(e.target.value)}
+                className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+              >
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}{c.status ? ` (${c.status})` : ''}</option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="pt-3 border-t border-border flex justify-end gap-2">
             <button onClick={onClose} className="px-4 py-2 border rounded-xl text-muted-foreground">Cancel</button>
             <button
+              disabled={!campaign}
               onClick={() => {
                 onAssign(campaign);
-                onClose();
               }}
-              className="px-4 py-2 bg-primary text-white font-semibold rounded-xl cursor-pointer"
+              className="px-4 py-2 bg-primary text-white font-semibold rounded-xl cursor-pointer disabled:opacity-50"
             >
               Add {customerName}
             </button>
@@ -1065,11 +1229,25 @@ export const CampaignModal: React.FC<{
 export const OptInOutModal: React.FC<{
   isOpen: boolean;
   onClose: () => void;
-  onSave: (prefs: { sms: boolean; email: boolean; marketing: boolean }) => void;
-}> = ({ isOpen, onClose, onSave }) => {
-  const [sms, setSms] = useState(true);
-  const [email, setEmail] = useState(true);
-  const [marketing, setMarketing] = useState(true);
+  initialPrefs?: { sms: boolean; email: boolean; marketing: boolean } | null;
+  onSave: (prefs: { sms: boolean; email: boolean; marketing: boolean }) => boolean | Promise<boolean>;
+}> = ({ isOpen, onClose, initialPrefs, onSave }) => {
+  // Toggles seed from the customer's STORED opt-in columns (loaded by
+  // the parent when the modal opens) — the old all-true defaults
+  // misrepresented consent that was never given. Unloaded → all off
+  // with a loading note, never invented consent.
+  const [sms, setSms] = useState(false);
+  const [email, setEmail] = useState(false);
+  const [marketing, setMarketing] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && initialPrefs) {
+      setSms(initialPrefs.sms);
+      setEmail(initialPrefs.email);
+      setMarketing(initialPrefs.marketing);
+    }
+  }, [isOpen, initialPrefs]);
 
   if (!isOpen) return null;
 
@@ -1126,16 +1304,23 @@ export const OptInOutModal: React.FC<{
             />
           </label>
 
+          {!initialPrefs && (
+            <p className="text-muted-foreground text-[12px]">Stored preferences could not be loaded — toggles start off. Saving writes the values shown.</p>
+          )}
+
           <div className="pt-3 border-t border-border flex justify-end gap-2">
             <button onClick={onClose} className="px-4 py-2 border rounded-xl text-muted-foreground">Cancel</button>
             <button
-              onClick={() => {
-                onSave({ sms, email, marketing });
-                onClose();
+              disabled={saving}
+              onClick={async () => {
+                setSaving(true);
+                const ok = await onSave({ sms, email, marketing });
+                setSaving(false);
+                if (ok) onClose();
               }}
-              className="px-4 py-2 bg-primary text-white font-semibold rounded-xl cursor-pointer"
+              className="px-4 py-2 bg-primary text-white font-semibold rounded-xl cursor-pointer disabled:opacity-50"
             >
-              Save Preferences
+              {saving ? 'Saving…' : 'Save Preferences'}
             </button>
           </div>
         </div>

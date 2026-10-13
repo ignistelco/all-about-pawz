@@ -394,6 +394,8 @@ interface CustomerApptRow {
   status: string;
   location: string;
   startsAt: string;
+  internalNotes: string;
+  customerNotes: string;
 }
 
 // One row of the Communication tab — the normalized shape returned by
@@ -462,6 +464,8 @@ function mapCrmAppointmentRow(a: any): CustomerApptRow {
     status: APPT_STATUS_LABELS[statusKey] || (a.status || ''),
     location: a.location_name || '',
     startsAt,
+    internalNotes: a.internal_notes || '',
+    customerNotes: a.customer_notes || '',
   };
 }
 
@@ -502,6 +506,16 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
   const [isCampaignOpen, setIsCampaignOpen] = useState(false);
   const [isOptInOutOpen, setIsOptInOutOpen] = useState(false);
+  // Real campaigns (crm_campaigns) for the Campaign modal, and the
+  // customer's STORED opt-in state for the Opt In/Out modal — both are
+  // loaded when their modal opens, never defaulted or hardcoded.
+  const [campaignOptions, setCampaignOptions] = useState<any[]>([]);
+  const [optInPrefs, setOptInPrefs] = useState<{ sms: boolean; email: boolean; marketing: boolean } | null>(null);
+  // Upload Document modal form state (real file upload).
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadName, setUploadName] = useState('');
+  const [uploadPetId, setUploadPetId] = useState('');
+  const [uploadSaving, setUploadSaving] = useState(false);
 
   // Pet Modals State
   const [selectedPetDetail, setSelectedPetDetail] = useState<CustomerPetDetail | null>(null);
@@ -531,12 +545,15 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const checkout = useCheckout();
   const { bookNextVisit } = useBookNextVisit();
 
-  // Load the customer's open appointments when the checkout modal opens
+  // Load the customer's open appointments when the checkout modal opens.
+  // crm_appointments.customer_id is the CRM id — the shop profile id
+  // matches nothing there, so the CRM link keys this fetch.
   const openCheckout = async () => {
     setIsCheckoutOpen(true);
     setCheckoutApptId('');
+    const apptCustomerId = (profile as any)?.crmCustomerId || profile.id;
     try {
-      const res = await fetch(`/api/admin/crm/appointments?customer_id=${profile.id}`, { cache: 'no-store' });
+      const res = await fetch(`/api/admin/crm/appointments?customer_id=${apptCustomerId}`, { cache: 'no-store' });
       const j = await res.json().catch(() => ({}));
       const list = Array.isArray(j.appointments) ? j.appointments : Array.isArray(j.data) ? j.data : [];
       setCheckoutAppts(list.filter((a: any) => ['scheduled', 'confirmed', 'in_service', 'checked_in'].includes(String(a.status || '').toLowerCase())).map((a: any) => ({
@@ -551,12 +568,15 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [appointmentsList, setAppointmentsList] = useState<CustomerApptRow[]>([]);
   const [appointmentsLoading, setAppointmentsLoading] = useState(false);
 
-  useEffect(() => {
-    const customerId = (initialProfile as any)?.id;
-    if (!customerId) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+  // The enriched appointments list keys rows by crm_appointments.customer_id
+  // — the CRM customer id, NOT the shop profile id (the old fetch used the
+  // profile id and silently returned an empty list for every linked
+  // customer). Reloadable so appointment actions can refresh after a write.
+  const loadAppointments = useCallback(() => {
+    const apptCustomerId = (initialProfile as any)?.crmCustomerId || (initialProfile as any)?.id;
+    if (!apptCustomerId) return;
     setAppointmentsLoading(true);
-    fetch(`/api/admin/crm/appointments?customer_id=${customerId}&enrich=1`, { cache: 'no-store' })
+    fetch(`/api/admin/crm/appointments?customer_id=${apptCustomerId}&enrich=1`, { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : { data: [] }))
       .then(d => {
         const rows = Array.isArray(d.data) ? d.data : Array.isArray(d.appointments) ? d.appointments : [];
@@ -564,7 +584,11 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       })
       .catch(() => setAppointmentsList([]))
       .finally(() => setAppointmentsLoading(false));
-  }, [(initialProfile as any)?.id]);
+  }, [(initialProfile as any)?.crmCustomerId, (initialProfile as any)?.id]);
+
+  useEffect(() => {
+    loadAppointments();
+  }, [loadAppointments]);
   const [activeApptActionMenu, setActiveApptActionMenu] = useState<string | null>(null);
 
   // Order Cases — real rows from /api/admin/crm/customers/[id]/cases
@@ -612,12 +636,12 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   // Grooming History - real data from API
   const [groomingRecords, setGroomingRecords] = useState<any[]>([]);
 
-  useEffect(() => {
+  const loadGroomingRecords = useCallback(() => {
     // The grooming-records route keys rows by the CRM customer id
     // (crm_grooming_records.customer_id → crm_customers.id) and reads
     // the `customerId` param; it returns { records } with presented
-    // field names (petName / serviceName / cutDetails), mapped here
-    // to the field names this tab renders.
+    // field names (petName / serviceName / cutDetails / duration /
+    // photos), mapped here to the field names this tab renders.
     const crmCustomerId = (initialProfile as any)?.crmCustomerId;
     if (!crmCustomerId) return;
     fetch(`/api/admin/crm/grooming-records?customerId=${crmCustomerId}`)
@@ -625,14 +649,18 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       .then(d => setGroomingRecords((d.records || []).map((rec: any) => ({
         ...rec,
         pet: rec.petName ?? '',
-        service: rec.serviceName ?? '',
+        service: rec.servicesSummary || rec.serviceName || '',
         notes: rec.cutDetails ?? '',
       }))))
       .catch(() => {});
   }, [(initialProfile as any)?.crmCustomerId]);
+
+  useEffect(() => {
+    loadGroomingRecords();
+  }, [loadGroomingRecords]);
   const [recordToView, setRecordToView] = useState<any | null>(null);
-  const [photosPetName, setPhotosPetName] = useState<string | null>(null);
-  const [recommendPetName, setRecommendPetName] = useState<string | null>(null);
+  const [photosRecord, setPhotosRecord] = useState<any | null>(null);
+  const [recommendRecord, setRecommendRecord] = useState<any | null>(null);
 
   // Payments & Invoice State
   const [invoiceToView, setInvoiceToView] = useState<any | null>(null);
@@ -642,24 +670,31 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   // Documents - real data from API
   const [documentsList, setDocumentsList] = useState<any[]>([]);
 
-  useEffect(() => {
+  const loadDocuments = useCallback(() => {
     // The documents route keys rows by the CRM customer id
     // (crm_documents.customer_id → crm_customers.id) and reads the
     // `customerId` param; it returns { documents } with presented field
-    // names (uploadedAt / expiresAt / mimeType), mapped here to the
-    // field names this tab renders.
+    // names (petName / typeName / uploadedAt / expiresAt / storagePath),
+    // mapped here to the field names this tab renders. Type shows the
+    // document type's name when the row carries one, else its MIME type;
+    // status is the stored crm_documents status, shown as-is.
     const crmCustomerId = (initialProfile as any)?.crmCustomerId;
     if (!crmCustomerId) return;
     fetch(`/api/admin/crm/documents?customerId=${crmCustomerId}`)
       .then(r => r.ok ? r.json() : { documents: [] })
       .then(d => setDocumentsList((d.documents || []).map((doc: any) => ({
         ...doc,
-        type: doc.mimeType || '',
-        uploaded: doc.uploadedAt ? String(doc.uploadedAt).slice(0, 10) : '',
+        type: doc.typeName || doc.mimeType || '—',
+        pet: doc.petName || '—',
+        uploaded: doc.uploadedAt ? String(doc.uploadedAt).slice(0, 10) : '—',
         expires: doc.expiresAt || '',
       }))))
       .catch(() => {});
   }, [(initialProfile as any)?.crmCustomerId]);
+
+  useEffect(() => {
+    loadDocuments();
+  }, [loadDocuments]);
 
   // Notes & Timeline State (1.18) — real crm_notes rows, keyed by the CRM
   // customer id (the old load used the profile id and rendered the raw
@@ -687,6 +722,8 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           const created = row.created_at ? new Date(row.created_at) : null;
           return {
             id: row.id,
+            source: 'note',
+            ts: created ? created.getTime() : 0,
             date: created ? created.toLocaleDateString() : '',
             time: created ? created.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '',
             actor: NOTE_TYPE_LABELS[row.note_type] || row.note_type || 'Note',
@@ -708,6 +745,58 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     loadNotes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [(initialProfile as any)?.crmCustomerId]);
+
+  // Activity merge (B.1.3.7) — the timeline also carries REAL appointment
+  // status transitions and audit entries from
+  // GET /api/admin/crm/customers/[id]/activity (which merges crm_notes +
+  // crm_appointment_status_history + crm_audit_log server-side). Notes
+  // come from loadNotes above; here we keep only the activity + audit
+  // sources so nothing is duplicated or fabricated.
+  const [activityEntries, setActivityEntries] = useState<any[]>([]);
+  const [auditEntries, setAuditEntries] = useState<any[]>([]);
+
+  const loadActivity = useCallback(() => {
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) return;
+    const linkedCrmId = (initialProfile as any)?.crmCustomerId || '';
+    const qs = linkedCrmId ? `?crm_id=${encodeURIComponent(linkedCrmId)}` : '';
+    fetch(`/api/admin/crm/customers/${customerId}/activity${qs}`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : { data: [] }))
+      .then(d => {
+        const rows = Array.isArray(d.data) ? d.data : [];
+        const mapped = rows
+          .filter((r: any) => r.source !== 'note')
+          .map((r: any) => {
+            const when = r.timestamp ? new Date(r.timestamp) : null;
+            return {
+              id: r.id,
+              source: r.source,
+              ts: when ? when.getTime() : 0,
+              date: when ? when.toLocaleDateString() : '',
+              time: when ? when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '',
+              actor: r.source === 'audit' ? 'Audit' : 'Activity',
+              actorType: r.actorType || 'System',
+              noteType: r.source === 'audit' ? 'system' : '__activity',
+              description: r.description || '',
+              isPinned: false,
+            };
+          });
+        setActivityEntries(mapped);
+        setAuditEntries(rows.filter((r: any) => r.source === 'audit'));
+      })
+      .catch(() => {});
+  }, [(initialProfile as any)?.id, (initialProfile as any)?.crmCustomerId]);
+
+  useEffect(() => {
+    loadActivity();
+  }, [loadActivity]);
+
+  // The rendered timeline: real notes + real activity/audit entries,
+  // pinned notes first, then newest first.
+  const timelineEntries = [...notesList, ...activityEntries].sort((a: any, b: any) => {
+    if (!!a.isPinned !== !!b.isPinned) return a.isPinned ? -1 : 1;
+    return (b.ts || 0) - (a.ts || 0);
+  });
   const [noteContent, setNoteContent] = useState('');
   const [notePetSelection, setNotePetSelection] = useState('');
   const [noteTypeSelection, setNoteTypeSelection] = useState('internal');
@@ -716,6 +805,74 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
 
   // ---- Tags & Lead Info (1.12, 1.14, 1.15) — real data from API ----
   const crmId = (initialProfile as any)?.crmCustomerId || '';
+
+  // Load the real campaign list when the Campaign modal opens.
+  useEffect(() => {
+    if (!isCampaignOpen) return;
+    fetch('/api/admin/crm/campaigns', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : { campaigns: [] }))
+      .then(d => setCampaignOptions(Array.isArray(d.campaigns) ? d.campaigns : []))
+      .catch(() => setCampaignOptions([]));
+  }, [isCampaignOpen]);
+
+  // Load the customer's STORED opt-in columns when the Opt In/Out modal
+  // opens, so the toggles show the saved state (never invented defaults).
+  useEffect(() => {
+    if (!isOptInOutOpen || !crmId) return;
+    fetch(`/api/admin/crm/customers/${crmId}`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        const c = d?.customer || d?.data || d;
+        if (!c) return;
+        setOptInPrefs({
+          sms: !!c.transactional_sms_opt_in,
+          email: !!c.transactional_email_opt_in,
+          marketing: !!c.marketing_email_opt_in,
+        });
+      })
+      .catch(() => {});
+  }, [isOptInOutOpen, crmId]);
+
+  // Upload Document (Documents tab) — real multipart POST to the
+  // documents route (private bucket customer-documents + crm_documents
+  // row), keyed by the CRM customer id; the pet link resolves from the
+  // profile pet to its CRM pet id when one exists.
+  const handleUploadDocument = async () => {
+    if (!uploadFile) {
+      showToast('Choose a file to upload first.');
+      return;
+    }
+    if (!crmId) {
+      showToast('Link this profile to a CRM record to upload documents.');
+      return;
+    }
+    setUploadSaving(true);
+    try {
+      const selectedPet = (profile.pets || []).find((p: any) => p.id === uploadPetId);
+      const crmPetId = selectedPet ? await resolveCrmPetId(selectedPet) : null;
+      const fd = new FormData();
+      fd.append('file', uploadFile);
+      fd.append('customer_id', crmId);
+      if (crmPetId) fd.append('pet_id', crmPetId);
+      if (uploadName.trim()) fd.append('name', uploadName.trim());
+      const res = await fetch('/api/admin/crm/documents', { method: 'POST', body: fd });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j?.error) {
+        showToast(j?.error || 'Document upload failed.');
+        return;
+      }
+      setIsUploadDocOpen(false);
+      setUploadFile(null);
+      setUploadName('');
+      setUploadPetId('');
+      showToast('Document uploaded and saved to the customer record.');
+      loadDocuments();
+    } catch {
+      showToast('Document upload failed — network error.');
+    } finally {
+      setUploadSaving(false);
+    }
+  };
   const [customerTags, setCustomerTags] = useState<{ id: string; name: string; color: string }[]>([]);
   const [availableTags, setAvailableTags] = useState<{ id: string; name: string; color: string }[]>([]);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
@@ -840,6 +997,36 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   // GET /api/admin/crm/customers/[id]/communications (merges the
   // `communications` send log with `crm_messages` for the linked CRM record).
   const [commSubTab, setCommSubTab] = useState<'Messages' | 'Email History' | 'SMS History' | 'Templates'>('Messages');
+  // Real message templates from GET /api/admin/crm/message_templates
+  // (crm_message_templates rows, or the route's code defaults when the
+  // table is empty — the endpoint is the single source of truth).
+  const [messageTemplates, setMessageTemplates] = useState<any[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'Communication' || commSubTab !== 'Templates') return;
+    setTemplatesLoading(true);
+    fetch('/api/admin/crm/message_templates', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : { templates: [] }))
+      .then(d => setMessageTemplates(Array.isArray(d.templates) ? d.templates : []))
+      .catch(() => setMessageTemplates([]))
+      .finally(() => setTemplatesLoading(false));
+  }, [activeTab, commSubTab]);
+
+  // Open the send-message modal prefilled from a real template, with the
+  // documented placeholders substituted for this customer.
+  const applyTemplate = (tpl: any) => {
+    const firstName = (profile.name || '').split(' ')[0] || profile.name || '';
+    const petName = profile.pets?.[0]?.name || 'your pet';
+    const body = String(tpl.body || '')
+      .replaceAll('{customerName}', firstName)
+      .replaceAll('{petName}', petName)
+      .replaceAll('{date}', '')
+      .replaceAll('{time}', '');
+    setMessageText(body);
+    setMessageChannel(String(tpl.channel || '').toLowerCase() === 'email' ? 'Email' : 'SMS');
+    setIsSendMessageOpen(true);
+  };
   const [commChannelFilter, setCommChannelFilter] = useState<string>('All Channels');
   const [commTypeFilter, setCommTypeFilter] = useState<string>('All Types');
   const [communicationsList, setCommunicationsList] = useState<CustomerCommRow[]>([]);
@@ -936,52 +1123,57 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [groomingServiceFilter, setGroomingServiceFilter] = useState<string>('All Services');
   const [groomingGroomerFilter, setGroomingGroomerFilter] = useState<string>('All Groomers');
 
-  // Payment Method Form State
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpiry, setCardExpiry] = useState('');
-
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
 
   /* ------------------- ACTIONS: 1. OVERVIEW ------------------- */
-  const handleSaveCustomer = (e: React.FormEvent) => {
+  // Edit Customer (SA-15) — persists to the CRM record via
+  // PATCH /api/admin/crm/customers/[crmId] (crm_customers columns:
+  // first_name / last_name / phone / email / address_line1). Local state
+  // updates ONLY on a confirmed 2xx — the old handler applied the edit
+  // locally even when the API failed ("Saved locally"), which fabricated
+  // a save that never happened, and it targeted the shop id, which the
+  // crm_edit_customer handler silently no-ops on.
+  const handleSaveCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Real API call (was local-state only)
-    editCustomer.mutate(
-      {
-        customer_id: profile.id,
+    if (!crmId) {
+      showToast('Link this profile to a CRM record to edit customer details.');
+      return;
+    }
+    const parts = editName.trim().split(/\s+/);
+    const firstName = parts.shift() || '';
+    const lastName = parts.join(' ');
+    try {
+      const res = await fetch(`/api/admin/crm/customers/${crmId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          first_name: firstName,
+          last_name: lastName,
+          phone: editPhone,
+          email: editEmail,
+          address_line1: editAddress,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j?.error) {
+        showToast(j?.error || 'Customer could not be saved — nothing was changed.');
+        return;
+      }
+      setProfile(prev => ({
+        ...prev,
         name: editName,
         phone: editPhone,
         email: editEmail,
         address: editAddress,
-      } as never,
-      {
-        onSuccess: () => {
-          setProfile(prev => ({
-            ...prev,
-            name: editName,
-            phone: editPhone,
-            email: editEmail,
-            address: editAddress,
-          }));
-          setIsEditCustomerOpen(false);
-          showToast('Customer contact & account details saved.');
-        },
-        onError: () => {
-          setProfile(prev => ({
-            ...prev,
-            name: editName,
-            phone: editPhone,
-            email: editEmail,
-            address: editAddress,
-          }));
-          setIsEditCustomerOpen(false);
-          showToast('Saved locally (API unavailable).');
-        },
-      },
-    );
+      }));
+      setIsEditCustomerOpen(false);
+      showToast('Customer contact & account details saved.');
+    } catch {
+      showToast('Customer could not be saved — network error.');
+    }
   };
 
   // Sends through POST /api/admin/crm/customers/[id]/communications.
@@ -1024,87 +1216,290 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   };
 
   /* ------------------- ACTIONS: 2. PETS ------------------- */
-  const handleSetPrimaryPet = (petId: string) => {
-    setProfile(prev => ({
-      ...prev,
-      pets: (prev.pets || []).map(p => ({
-        ...p,
-        isPrimary: p.id === petId,
-      })),
-    }));
-    const targetPet = (profile.pets || []).find(p => p.id === petId);
-    showToast(`Marked ${targetPet?.name || 'Pet'} as primary/default for booking.`);
+  // Profile pets carry shop dog ids (or, for pets added this session, CRM
+  // pet ids). crm_pets rows link back to the shop dog via source_pet_id,
+  // so resolve the CRM pet id before any CRM write: try the id itself,
+  // then the source_pet_id link. Returns null when no CRM pet matches —
+  // callers then refuse honestly instead of writing to the wrong record.
+  const resolveCrmPetId = async (pet: any): Promise<string | null> => {
+    const rawId = String(pet?.id || '');
+    const isUuidShape = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId);
+    if (!isUuidShape) return null;
+    try {
+      const byId = await fetch(`/api/admin/crm/pets?id=${rawId}&limit=1`, { cache: 'no-store' });
+      const bj = byId.ok ? await byId.json().catch(() => ({})) : {};
+      if (Array.isArray(bj.data) && bj.data.length > 0) return String(bj.data[0].id);
+      const bySource = await fetch(`/api/admin/crm/pets?source_pet_id=${rawId}&limit=1`, { cache: 'no-store' });
+      const sj = bySource.ok ? await bySource.json().catch(() => ({})) : {};
+      if (Array.isArray(sj.data) && sj.data.length > 0) return String(sj.data[0].id);
+    } catch { /* unresolved — caller refuses honestly */ }
+    return null;
   };
 
-  const handleSavePetEdit = (updatedPet: CustomerPetDetail) => {
-    setProfile(prev => ({
-      ...prev,
-      pets: (prev.pets || []).map(p => (p.id === updatedPet.id ? updatedPet : p)),
-    }));
-    showToast(`Updated ${updatedPet.name}'s profile and health information.`);
+  // Set Primary persists via PATCH /api/admin/crm/pets/[id] { isPrimary }
+  // (the route demotes the customer's other primary pets and writes the
+  // crm_customer_pets link). Local state changes only on a confirmed 2xx.
+  const handleSetPrimaryPet = async (petId: string) => {
+    const targetPet = (profile.pets || []).find(p => p.id === petId);
+    const crmPetId = await resolveCrmPetId(targetPet);
+    if (!crmPetId) {
+      showToast('This pet has no CRM record yet — it cannot be marked primary.');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/admin/crm/pets/${crmPetId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isPrimary: true }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j?.error) {
+        showToast(j?.error || 'Primary pet could not be saved.');
+        return;
+      }
+      setProfile(prev => ({
+        ...prev,
+        pets: (prev.pets || []).map(p => ({ ...p, isPrimary: p.id === petId })),
+      }));
+      showToast(`Marked ${targetPet?.name || 'Pet'} as primary/default for booking.`);
+    } catch {
+      showToast('Primary pet could not be saved — network error.');
+    }
+  };
+
+  // Edit Pet persists via PATCH /api/admin/crm/pets/[id] (name / breed /
+  // sex / weight / date_of_birth / medical_notes). vaccinationsStatus is
+  // derived from crm_pet_vaccinations, not a pet column, so it is managed
+  // in the Vaccines modal, not written here.
+  const handleSavePetEdit = async (updatedPet: CustomerPetDetail) => {
+    const crmPetId = await resolveCrmPetId(updatedPet);
+    if (!crmPetId) {
+      showToast('This pet has no CRM record yet — its changes cannot be saved.');
+      return;
+    }
+    const weightNum = parseFloat(String(updatedPet.weight || '').replace(/[^0-9.]/g, ''));
+    try {
+      const res = await fetch(`/api/admin/crm/pets/${crmPetId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: updatedPet.name,
+          breed: updatedPet.breed || null,
+          sex: String(updatedPet.gender || '').toLowerCase() || undefined,
+          weight: Number.isFinite(weightNum) && weightNum > 0 ? weightNum : undefined,
+          dateOfBirth: updatedPet.birthDate || undefined,
+          medicalNotes: updatedPet.medicalAlert || undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j?.error) {
+        showToast(j?.error || 'Pet could not be saved — nothing was changed.');
+        return;
+      }
+      setProfile(prev => ({
+        ...prev,
+        pets: (prev.pets || []).map(p => (p.id === updatedPet.id ? updatedPet : p)),
+      }));
+      showToast(`Updated ${updatedPet.name}'s profile and health information.`);
+    } catch {
+      showToast('Pet could not be saved — network error.');
+    }
   };
 
   /* ------------------- ACTIONS: 3. APPOINTMENTS ------------------- */
-  const handleStatusCycle = (apptId: string) => {
-    setAppointmentsList(prev =>
-      prev.map(a => {
-        if (a.id !== apptId) return a;
-        const nextStatus =
-          a.status === 'Scheduled'
-            ? 'Checked In'
-            : a.status === 'Checked In'
-            ? 'In Progress'
-            : a.status === 'In Progress'
-            ? 'Checked Out'
-            : 'Scheduled';
-        showToast(`Marked ${a.pet}'s appointment as "${nextStatus}".`);
-        return { ...a, status: nextStatus };
-      })
-    );
+  // All appointment actions post to the real appointments actions API
+  // (status transitions + history rows + audit are written server-side)
+  // and the list reloads from the server afterwards. Nothing here
+  // mutates local state on faith.
+  const postApptAction = async (action: string, payload: Record<string, unknown>) => {
+    const res = await fetch('/api/admin/crm/appointments/actions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, payload }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || j?.error) throw new Error(j?.error || 'Action failed');
+    return j;
   };
 
-  const handleCancelAppointment = (apptId: string) => {
+  // Advance follows the stored status flow: Scheduled/Confirmed →
+  // check_in, Checked In → in_service, In Progress → complete.
+  const handleStatusCycle = async (apptId: string) => {
+    const appt = appointmentsList.find(a => a.id === apptId);
+    if (!appt) return;
+    const action =
+      appt.status === 'Checked In' ? 'apt_in_service'
+      : appt.status === 'In Progress' ? 'apt_complete'
+      : ['Scheduled', 'Confirmed', 'Requested', 'Pre-Check', 'Rescheduled'].includes(appt.status) ? 'apt_check_in'
+      : null;
+    if (!action) {
+      showToast(`"${appt.status}" is the final state for this appointment — nothing to advance.`);
+      return;
+    }
+    try {
+      await postApptAction(action, { appointment_id: apptId });
+      showToast(`Marked ${appt.pet}'s appointment as advanced.`);
+      loadAppointments();
+    } catch (err) {
+      showToast(`Status could not be updated: ${(err as Error).message}`);
+    }
+  };
+
+  const handleCancelAppointment = async (apptId: string) => {
     const target = appointmentsList.find(a => a.id === apptId);
-    setAppointmentsList(prev =>
-      prev.map(a => (a.id === apptId ? { ...a, status: 'Cancelled' } : a))
-    );
-    showToast(`Appointment for ${target?.pet || 'pet'} has been cancelled.`);
+    try {
+      await postApptAction('apt_cancel', { appointment_id: apptId });
+      showToast(`Appointment for ${target?.pet || 'pet'} has been cancelled.`);
+      loadAppointments();
+    } catch (err) {
+      showToast(`Appointment could not be cancelled: ${(err as Error).message}`);
+    }
   };
 
-  const handleSendApptReminder = (appt: any) => {
-    showToast(`Automated SMS reminder sent to ${profile.phone} for ${appt.pet}'s session on ${appt.date}.`);
+  // The actions API sends the branded reminder EMAIL (no SMS provider
+  // exists) and reports honestly whether it went out.
+  const handleSendApptReminder = async (appt: any) => {
+    try {
+      const j = await postApptAction('apt_send_reminder', { appointment_id: appt.id });
+      showToast(j?.reminderSent ? `Reminder email sent for ${appt.pet}'s session on ${appt.date}.` : 'Reminder logged — no email address on file for this customer.');
+    } catch (err) {
+      showToast(`Reminder could not be sent: ${(err as Error).message}`);
+    }
   };
 
-  const handleAddToWaitlist = () => {
-    showToast(`Added ${profile.name} to VIP priority grooming waitlist.`);
+  const handleAddToWaitlist = async () => {
+    if (!crmId) {
+      showToast('Link this profile to a CRM record to use the waitlist.');
+      return;
+    }
+    try {
+      await postApptAction('apt_add_to_waitlist', { customer_id: crmId });
+      showToast(`Added ${profile.name} to the grooming waitlist.`);
+    } catch (err) {
+      showToast(`Could not add to waitlist: ${(err as Error).message}`);
+    }
+  };
+
+  // Reschedule posts the new slot to the actions API (which also records
+  // the status-history row and emails the customer); the list reloads.
+  const handleRescheduleAppointment = async (appt: any, startsAtIso: string) => {
+    try {
+      await postApptAction('apt_reschedule', { appointment_id: appt.id, new_starts_at: startsAtIso });
+      showToast(`Rescheduled ${appt.pet}'s appointment.`);
+      loadAppointments();
+    } catch (err) {
+      showToast(`Reschedule failed: ${(err as Error).message}`);
+    }
+  };
+
+  // Add-on services post to POST /api/admin/crm/appointments/[id]/services
+  // (real crm_appointment_services rows at stored prices + totals update).
+  const handleAddApptServices = async (appt: any, serviceIds: string[]) => {
+    if (serviceIds.length === 0) return;
+    try {
+      for (const serviceId of serviceIds) {
+        const res = await fetch(`/api/admin/crm/appointments/${appt.id}/services`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ service_id: serviceId }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || j?.error) throw new Error(j?.error || 'Service could not be added');
+      }
+      showToast(`Added ${serviceIds.length} service${serviceIds.length === 1 ? '' : 's'} to ${appt.pet}'s appointment.`);
+      loadAppointments();
+    } catch (err) {
+      showToast(`Services could not be updated: ${(err as Error).message}`);
+    }
   };
 
   /* ------------------- ACTIONS: 4. GROOMING HISTORY ------------------- */
-  const handleAddGroomingNotePrompt = (recordId: string) => {
+  // Adds a real crm_notes row linked to the grooming record
+  // (grooming_record_id) instead of editing the displayed text locally.
+  const handleAddGroomingNotePrompt = async (recordId: string) => {
     const note = window.prompt('Enter clinical grooming note to add to this session:');
     if (!note) return;
-    setGroomingRecords(prev =>
-      prev.map(r => (r.id === recordId ? { ...r, notes: `${r.notes} • ${note}` } : r))
-    );
-    showToast('Grooming session note updated.');
+    if (!crmId) {
+      showToast('Link this profile to a CRM record to add grooming notes.');
+      return;
+    }
+    try {
+      const res = await fetch('/api/admin/crm/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_id: crmId,
+          grooming_record_id: recordId,
+          note_type: 'internal',
+          body: note,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j?.error) {
+        showToast(j?.error || 'Grooming note could not be saved.');
+        return;
+      }
+      showToast('Grooming note saved to the customer timeline.');
+      loadNotes();
+    } catch {
+      showToast('Grooming note could not be saved — network error.');
+    }
+  };
+
+  // Print History (grooming tab) — compiles the customer's REAL grooming
+  // records into a print window (the A.2.19 pattern), instead of printing
+  // the whole admin page with window.print().
+  const handlePrintGroomingHistory = () => {
+    const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const rows = groomingRecords.map((r: any) => `<tr><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.date)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.pet)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.service)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.groomer)}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.duration || '—')}</td><td style="padding:4px 8px;border-bottom:1px solid #ddd">${esc(r.notes)}</td></tr>`).join('');
+    const w = window.open('', '_blank');
+    if (!w) {
+      showToast('History compiled — allow pop-ups to print it.');
+      return;
+    }
+    w.document.write(`<html><head><title>Grooming History — ${esc(profile.name)}</title></head><body style="font-family:Arial,sans-serif;padding:24px"><h2>All About Pawz — Grooming History</h2><p><strong>${esc(profile.name)}</strong>${profile.email ? ` · ${esc(profile.email)}` : ''}</p><table style="border-collapse:collapse;width:100%"><thead><tr><th style="text-align:left;padding:4px 8px">Date</th><th style="text-align:left;padding:4px 8px">Pet</th><th style="text-align:left;padding:4px 8px">Service</th><th style="text-align:left;padding:4px 8px">Groomer</th><th style="text-align:left;padding:4px 8px">Duration</th><th style="text-align:left;padding:4px 8px">Notes</th></tr></thead><tbody>${rows || '<tr><td colspan="6" style="padding:8px">No grooming records on file.</td></tr>'}</tbody></table><p style="color:#666;font-size:12px;margin-top:16px">699 Waring Rd, Memphis, TN 38122 · 901-722-1114</p></body></html>`);
+    w.document.close();
+    w.focus();
+    w.print();
+  };
+
+  // Recommend Next Visit — persists a real crm_rebooking_recommendations
+  // row via POST /api/admin/crm/customers/[crmId]/rebooking.
+  const handleRecommendNextVisit = async (record: any, recommendedDate: string, intervalLabel: string) => {
+    if (!crmId) {
+      showToast('Link this profile to a CRM record to save a recommendation.');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/admin/crm/customers/${crmId}/rebooking`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pet_id: record?.petId || undefined,
+          recommended_date: recommendedDate,
+          reason: `Grooming history recommendation (${intervalLabel})`,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j?.error) {
+        showToast(j?.error || 'Recommendation could not be saved.');
+        return;
+      }
+      showToast(`Next visit for ${record?.pet || 'pet'} recommended on ${recommendedDate}.`);
+    } catch {
+      showToast('Recommendation could not be saved — network error.');
+    }
   };
 
   /* ------------------- ACTIONS: 5. PAYMENTS ------------------- */
+  // Cards on file live in Stripe (see /api/customer/payment-methods —
+  // SA-148): they are collected through Stripe at checkout or from the
+  // customer's own portal, never by typing a raw card number into the
+  // admin panel. The old handler fabricated a "saved" default method in
+  // local state only. This now says so instead of pretending to save.
   const handleAddCard = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cardNumber) return;
-    const last4 = cardNumber.replace(/\D/g, '').slice(-4);
-    setProfile(prev => ({
-      ...prev,
-      defaultPaymentMethod: {
-        cardBrand: 'Card',
-        last4,
-        expires: cardExpiry || '',
-      },
-    }));
     setIsAddPaymentMethodOpen(false);
-    setCardNumber('');
-    showToast('Payment method saved and set as default.');
   };
 
   const handleConfirmRefund = async (amount: number, reason: string) => {
@@ -1186,7 +1581,11 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     }
     setNoteSaving(true);
     try {
-      const petId = notePetSelection && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(notePetSelection) ? notePetSelection : null;
+      // The pet picker carries profile (shop dog) ids — resolve to the
+      // CRM pet id, since crm_notes.pet_id FKs to crm_pets. Unresolved
+      // pets attach no pet link rather than failing the whole note.
+      const selectedPet = profile.pets.find((p) => p.id === notePetSelection);
+      const petId = selectedPet ? await resolveCrmPetId(selectedPet) : null;
       const res = await fetch('/api/admin/crm/notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1237,10 +1636,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     const next = !note.isPinned;
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(noteId))) {
       try {
-        const res = await fetch('/api/admin/crm/notes', {
+        const res = await fetch(`/api/admin/crm/notes/${noteId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: noteId, is_pinned: next }),
+          body: JSON.stringify({ is_pinned: next }),
         });
         const j = await res.json().catch(() => ({}));
         if (!res.ok || j?.error) {
@@ -1315,39 +1714,11 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
         <QuickActionTakePaymentView
           customer={profile}
           onCancel={() => setActiveQuickAction(null)}
-          onSuccess={(msg, data) => {
-            if (data?.amount) {
-              const newPayment = {
-                id: `pay-${Date.now()}`,
-                date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-                type: 'Payment' as const,
-                description: data.notes || 'Counter Payment / Quick Action',
-                amount: data.amount,
-                status: 'Paid' as const,
-                method: data.method || 'Unspecified',
-              };
-              setProfile(prev => ({
-                ...prev,
-                totalSpent: prev.totalSpent + data.amount,
-                lifetimeValue: (prev.lifetimeValue || prev.totalSpent) + data.amount,
-                outstandingBalance: Math.max(0, (prev.outstandingBalance || 0) - data.amount),
-                paymentHistory: [newPayment, ...(prev.paymentHistory || [])],
-              }));
-              setNotesList(prev => [
-                {
-                  id: `note-${Date.now()}`,
-                  date: 'Today',
-                  time: 'Just Now',
-                  actor: 'Staff',
-                  actorType: 'Staff',
-                  description: data.method
-                    ? `Payment received: $${data.amount.toFixed(2)} via ${data.method}`
-                    : `Payment received: $${data.amount.toFixed(2)} (method not specified)`,
-                  isPinned: false,
-                },
-                ...prev,
-              ]);
-            }
+          onSuccess={(msg) => {
+            // The payment was recorded server-side by the QA view — reload
+            // the real history (and its computed totals) rather than
+            // fabricating an in-session row and fake timeline entry.
+            loadPaymentHistory();
             showToast(msg);
             setActiveQuickAction(null);
           }}
@@ -1369,24 +1740,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           customer={profile}
           onCancel={() => setActiveQuickAction(null)}
           onOpenAddPetModal={() => setActiveQuickAction('add_pet')}
-          onSuccess={(msg, appt) => {
-            if (appt) {
-              setAppointmentsList(prev => [
-                {
-                  id: `appt-${Date.now()}`,
-                  date: appt.date,
-                  time: appt.time,
-                  duration: appt.duration || '',
-                  pet: appt.pet,
-                  service: appt.service,
-                  groomer: appt.groomer,
-                  status: 'Scheduled',
-                  location: appt.location,
-                  startsAt: '',
-                },
-                ...prev,
-              ]);
-            }
+          onSuccess={(msg) => {
+            // The appointment was created server-side — reload the real
+            // list instead of fabricating a row with a fake id.
+            loadAppointments();
             showToast(msg);
             setActiveQuickAction(null);
           }}
@@ -1480,21 +1837,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
         <QuickActionAddNoteView
           customer={profile}
           onCancel={() => setActiveQuickAction(null)}
-          onSuccess={(msg, note) => {
-            if (note) {
-              setNotesList(prev => [
-                {
-                  id: `note-${Date.now()}`,
-                  date: 'Today',
-                  time: 'Just Now',
-                  actor: 'Staff',
-                  actorType: 'Staff',
-                  description: `${note.noteType} for ${note.noteFor}: ${note.description}`,
-                  isPinned: false,
-                },
-                ...prev,
-              ]);
-            }
+          onSuccess={(msg) => {
+            // The note was saved server-side — reload the real timeline.
+            loadNotes();
             showToast(msg);
             setActiveQuickAction(null);
           }}
@@ -2353,7 +2698,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 <button
                   onClick={() => {
                     printHistory.mutate(
-                      { customer_id: profile.id } as never,
+                      { customer_id: crmId || profile.id } as never,
                       {
                         onSuccess: (data: any) => {
                           // The route compiles the customer's real history —
@@ -2764,7 +3109,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   <option>Scheduled</option>
                   <option>Checked In</option>
                   <option>In Progress</option>
-                  <option>Checked Out</option>
+                  <option>Completed</option>
                   <option>Requested</option>
                   <option>Cancelled</option>
                 </select>
@@ -2807,6 +3152,16 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
               </thead>
               <tbody className="divide-y divide-border bg-card text-[13px] text-foreground">
                 {appointmentsList
+                  .filter((a) => {
+                    // Upcoming / Past / All — by the appointment's real
+                    // start time and terminal status (this filter was a
+                    // no-op before: the buttons set state nothing read).
+                    if (apptStatusFilter === 'All') return true;
+                    const starts = a.startsAt ? new Date(a.startsAt).getTime() : NaN;
+                    const terminal = ['Completed', 'Cancelled', 'No-Show'].includes(a.status);
+                    if (apptStatusFilter === 'Past') return terminal || (Number.isFinite(starts) && starts < Date.now());
+                    return !terminal && (!Number.isFinite(starts) || starts >= Date.now());
+                  })
                   .filter((a) => (apptPetFilter === 'All Pets' ? true : a.pet === apptPetFilter))
                   .filter((a) => (apptTypeFilter === 'All Statuses' ? true : a.status === apptTypeFilter))
                   .map((appt) => (
@@ -2839,7 +3194,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                               ? 'bg-warning/10 text-warning border-warning/20 hover:bg-warning/10'
                               : appt.status === 'In Progress'
                               ? 'bg-primary/5 text-primary border-primary/20 hover:bg-primary/10'
-                              : appt.status === 'Checked Out'
+                              : appt.status === 'Completed'
                               ? 'bg-success/10 text-success border-success/20 hover:bg-success/10'
                               : 'bg-muted/40 text-muted-foreground border-border'
                           }`}
@@ -2918,8 +3273,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   className="appearance-none bg-card border border-border rounded-lg pl-3.5 pr-8 py-1.5 text-[13px] text-foreground font-medium hover:border-border focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer shadow-2xs"
                 >
                   <option>All Pets</option>
-                  <option>Luna</option>
-                  <option>Buddy</option>
+                  {Array.from(new Set(groomingRecords.map((r: any) => r.pet).filter(Boolean))).map((name: any) => (
+                    <option key={name}>{name}</option>
+                  ))}
                 </select>
                 <ChevronDown className="w-3.5 h-3.5 text-muted-foreground/70 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
@@ -2931,9 +3287,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   className="appearance-none bg-card border border-border rounded-lg pl-3.5 pr-8 py-1.5 text-[13px] text-foreground font-medium hover:border-border focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer shadow-2xs"
                 >
                   <option>All Services</option>
-                  <option>Full Groom + Add-ons</option>
-                  <option>Full Groom</option>
-                  <option>Bath &amp; Brush</option>
+                  {Array.from(new Set(groomingRecords.map((r: any) => r.service).filter(Boolean))).map((name: any) => (
+                    <option key={name}>{name}</option>
+                  ))}
                 </select>
                 <ChevronDown className="w-3.5 h-3.5 text-muted-foreground/70 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
@@ -2945,9 +3301,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   className="appearance-none bg-card border border-border rounded-lg pl-3.5 pr-8 py-1.5 text-[13px] text-foreground font-medium hover:border-border focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer shadow-2xs"
                 >
                   <option>All Groomers</option>
-                  <option>Mike R.</option>
-                  <option>Sarah M.</option>
-                  <option>Jessica L.</option>
+                  {Array.from(new Set(groomingRecords.map((r: any) => r.groomer).filter(Boolean))).map((name: any) => (
+                    <option key={name}>{name}</option>
+                  ))}
                 </select>
                 <ChevronDown className="w-3.5 h-3.5 text-muted-foreground/70 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
@@ -2955,7 +3311,13 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
 
             <div className="flex items-center gap-2">
               <button
-                onClick={() => setRecommendPetName(profile.pets[0]?.name || 'Pet')}
+                onClick={() => {
+                  if (groomingRecords.length === 0) {
+                    showToast('No grooming record on file to base a recommendation on.');
+                    return;
+                  }
+                  setRecommendRecord(groomingRecords[0]);
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-card border border-border hover:bg-muted/40 text-[13px] font-semibold text-foreground rounded-lg shadow-2xs cursor-pointer"
               >
                 <Calendar className="w-3.5 h-3.5 text-primary" />
@@ -2963,7 +3325,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
               </button>
 
               <button
-                onClick={() => window.print()}
+                onClick={handlePrintGroomingHistory}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-card border border-border hover:bg-muted/40 text-[13px] font-semibold text-foreground rounded-lg shadow-2xs cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5 text-muted-foreground" />
@@ -2991,6 +3353,8 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 <tbody className="divide-y divide-border text-[13px] text-muted-foreground">
                   {groomingRecords
                     .filter((r) => (groomingPetFilter === 'All Pets' ? true : r.pet === groomingPetFilter))
+                    .filter((r) => (groomingServiceFilter === 'All Services' ? true : r.service === groomingServiceFilter))
+                    .filter((r) => (groomingGroomerFilter === 'All Groomers' ? true : r.groomer === groomingGroomerFilter))
                     .map((item) => (
                       <tr key={item.id} className="hover:bg-muted/40/70 transition-colors group">
                         <td className="py-4 px-4 font-medium text-foreground whitespace-nowrap">
@@ -2998,7 +3362,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                         </td>
                         <td className="py-4 px-4 font-medium text-foreground whitespace-nowrap">
                           <span className="inline-flex items-center gap-1.5">
-                            <span className={`w-2 h-2 rounded-full ${item.petColor}`} />
+                            <span className="w-2 h-2 rounded-full bg-primary/60" />
                             {item.pet}
                           </span>
                         </td>
@@ -3016,7 +3380,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                         </td>
                         <td className="py-4 px-4 text-center whitespace-nowrap">
                           <button
-                            onClick={() => setPhotosPetName(item.pet)}
+                            onClick={() => setPhotosRecord(item)}
                             className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted/40 text-foreground hover:bg-muted cursor-pointer"
                           >
                             <Camera className="w-3 h-3 mr-1 text-muted-foreground/70" />
@@ -3043,6 +3407,13 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                         </td>
                       </tr>
                     ))}
+                  {groomingRecords.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="py-8 px-4 text-center text-muted-foreground">
+                        No grooming records on file for this customer yet.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -3054,7 +3425,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
        * TAB: SERVICE PROFILE (1.20)
        * ----------------------------------------------------------- */}
       {activeTab === 'Service Profile' && (
-        <ServiceProfileTab customerId={profile.id} />
+        <ServiceProfileTab customerId={crmId || profile.id} />
       )}
 
       {/* -------------------------------------------------------------
@@ -3253,12 +3624,14 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                       <td className="py-4 px-4 text-muted-foreground">{doc.type}</td>
                       <td className="py-4 px-4 font-medium text-foreground">{doc.pet}</td>
                       <td className="py-4 px-4 text-muted-foreground">{doc.uploaded}</td>
-                      <td className="py-4 px-4 text-muted-foreground">{doc.expires}</td>
+                      <td className="py-4 px-4 text-muted-foreground">{doc.expires || '—'}</td>
                       <td className="py-4 px-4">
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border ${
-                          doc.status.includes('Valid')
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border capitalize ${
+                          ['approved', 'signed', 'verified'].includes(String(doc.status || '').toLowerCase())
                             ? 'bg-success/10 text-success border-success/20'
-                            : 'bg-primary/5 text-primary border-primary/20'
+                            : ['rejected', 'expired'].includes(String(doc.status || '').toLowerCase())
+                              ? 'bg-destructive/10 text-destructive border-destructive/20'
+                              : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
                         }`}>
                           {doc.status}
                         </span>
@@ -3267,20 +3640,41 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                         <div className="flex items-center justify-end gap-2">
                           <button
                             onClick={() => {
-                              showToast(`Opened document preview for ${doc.name}.`);
+                              // storagePath is the signed URL minted by the
+                              // documents route (private bucket) — open the
+                              // real file; documents without an uploaded
+                              // file say so instead of faking a preview.
+                              if (doc.storagePath) {
+                                window.open(doc.storagePath, '_blank', 'noopener');
+                              } else {
+                                showToast('No file has been uploaded for this document yet.');
+                              }
                             }}
                             className="px-2 py-1 bg-muted/40 hover:bg-muted text-foreground rounded text-[11px] font-medium cursor-pointer"
                           >
                             View
                           </button>
                           <button
-                            onClick={() => {
-                              const newExp = window.prompt(`Set new expiration date for ${doc.name}:`, doc.expires);
-                              if (newExp) {
+                            onClick={async () => {
+                              const newExp = window.prompt(`Set new expiration date (YYYY-MM-DD) for ${doc.name}:`, doc.expires || '');
+                              if (!newExp) return;
+                              try {
+                                const res = await fetch(`/api/admin/crm/documents/${doc.id}`, {
+                                  method: 'PATCH',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ expires_at: newExp.trim() }),
+                                });
+                                const j = await res.json().catch(() => ({}));
+                                if (!res.ok || j?.error) {
+                                  showToast(j?.error || 'Expiration date could not be saved.');
+                                  return;
+                                }
                                 setDocumentsList(prev =>
-                                  prev.map(d => (d.id === doc.id ? { ...d, expires: newExp } : d))
+                                  prev.map(d => (d.id === doc.id ? { ...d, expires: j.expires_at || '' } : d))
                                 );
-                                showToast('Expiration reminder date updated.');
+                                showToast('Expiration date saved.');
+                              } catch {
+                                showToast('Expiration date could not be saved — network error.');
                               }
                             }}
                             className="px-2 py-1 bg-muted/40 hover:bg-muted text-foreground rounded text-[11px] font-medium cursor-pointer"
@@ -3416,11 +3810,12 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
               <div className="mt-6 relative" data-purpose="timeline-list">
                 <div className="absolute left-[7px] top-3 bottom-3 w-[1.5px] bg-muted" />
                 <div className="space-y-6">
-                  {notesList
+                  {timelineEntries
                     .filter((act) => {
                       if (activityFilter === 'All') return true;
-                      // Filter by the stored note_type (1.18). In-session
-                      // entries without a noteType only show under All.
+                      // Filter by the stored note_type (1.18). Audit entries
+                      // carry noteType 'system'; appointment activity
+                      // entries only show under All.
                       return act.noteType === activityFilter;
                     })
                     .map((act) => (
@@ -3561,6 +3956,34 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
               </div>
             </div>
 
+            {commSubTab === 'Templates' ? (
+              <div className="p-4 space-y-3">
+                {templatesLoading && (
+                  <div className="p-6 text-center text-[13px] text-muted-foreground">Loading templates…</div>
+                )}
+                {!templatesLoading && messageTemplates.length === 0 && (
+                  <div className="p-6 text-center text-[13px] text-muted-foreground">No message templates are configured.</div>
+                )}
+                {messageTemplates.map((tpl: any) => (
+                  <button
+                    key={tpl.id}
+                    onClick={() => applyTemplate(tpl)}
+                    className="w-full text-left p-4 border border-border rounded-xl hover:bg-muted/40 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="font-semibold text-foreground text-[13px]">{tpl.name}</span>
+                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-muted/40 text-muted-foreground uppercase">
+                        {tpl.channel}
+                      </span>
+                    </div>
+                    {tpl.subject && <div className="text-[12px] font-medium text-foreground mt-1">{tpl.subject}</div>}
+                    <p className="text-[12px] text-muted-foreground mt-1 line-clamp-2">{tpl.body}</p>
+                    <span className="text-[11px] text-primary font-medium mt-2 inline-block">Use template →</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+            <>
             {/* Communication Log Data Table */}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[13px] text-muted-foreground">
@@ -3624,6 +4047,8 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   ? 'No communications with this customer yet.'
                   : 'No communications match these filters.'}
               </div>
+            )}
+            </>
             )}
           </div>
         </div>
@@ -3846,47 +4271,26 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             </div>
 
             <form onSubmit={handleAddCard} className="p-6 space-y-4 text-[13px]">
-              <div>
-                <label className="block text-foreground font-semibold mb-1">Card Number</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="4000 1234 5678 9010"
-                  value={cardNumber}
-                  onChange={(e) => setCardNumber(e.target.value)}
-                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-foreground font-semibold mb-1">Expiry (MM/YY)</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="06/28"
-                    value={cardExpiry}
-                    onChange={(e) => setCardExpiry(e.target.value)}
-                    className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl"
-                  />
+              <p className="text-muted-foreground leading-relaxed">
+                Cards on file are collected and stored by <strong className="text-foreground">Stripe</strong> — never typed
+                into the admin panel. A card is saved when the customer checks out online, pays a payment link, or adds
+                one from their own account portal. Once saved, it appears here as the default payment method and can be
+                charged from Take Payment.
+              </p>
+              {profile.defaultPaymentMethod ? (
+                <div className="p-3.5 bg-muted/40 rounded-xl border border-border flex items-center justify-between">
+                  <span className="font-semibold text-foreground">Current default</span>
+                  <span className="font-medium text-muted-foreground">
+                    {profile.defaultPaymentMethod.cardBrand} •••• {profile.defaultPaymentMethod.last4}
+                    {profile.defaultPaymentMethod.expires ? ` · exp ${profile.defaultPaymentMethod.expires}` : ''}
+                  </span>
                 </div>
-                <div>
-                  <label className="block text-foreground font-semibold mb-1">CVC / CVV</label>
-                  <input
-                    type="password"
-                    maxLength={4}
-                    placeholder="•••"
-                    className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl"
-                  />
-                </div>
-              </div>
-
+              ) : (
+                <p className="text-muted-foreground">No card is currently on file for this customer.</p>
+              )}
               <div className="pt-4 border-t border-border flex justify-end gap-3">
-                <button type="button" onClick={() => setIsAddPaymentMethodOpen(false)} className="px-4 py-2 border rounded-xl">
-                  Cancel
-                </button>
                 <button type="submit" className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold">
-                  Save as Default
+                  Got it
                 </button>
               </div>
             </form>
@@ -3910,29 +4314,39 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
 
             <div className="p-6 space-y-4 text-[13px]">
               <div>
-                <label className="block text-foreground font-semibold mb-1">Document Category</label>
-                <select className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl">
-                  <option>Rabies Certificate</option>
-                  <option>DHPP Vaccine</option>
-                  <option>Bordetella Vaccine</option>
-                  <option>Grooming Waiver</option>
-                  <option>Veterinary Clearance</option>
-                </select>
+                <label className="block text-foreground font-semibold mb-1">Document Name</label>
+                <input
+                  type="text"
+                  value={uploadName}
+                  onChange={(e) => setUploadName(e.target.value)}
+                  placeholder="e.g. Rabies Certificate"
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl"
+                />
               </div>
 
               <div>
                 <label className="block text-foreground font-semibold mb-1">Associated Pet</label>
-                <select className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl">
-                  <option>Buddy (Golden Retriever)</option>
-                  <option>Luna (Poodle)</option>
-                  <option>Household (All Pets)</option>
+                <select
+                  value={uploadPetId}
+                  onChange={(e) => setUploadPetId(e.target.value)}
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl"
+                >
+                  <option value="">Household (All Pets)</option>
+                  {(profile.pets || []).map((p: any) => (
+                    <option key={p.id} value={p.id}>{p.name}{p.breed ? ` (${p.breed})` : ''}</option>
+                  ))}
                 </select>
               </div>
 
-              <div className="p-6 border-2 border-dashed border-border rounded-xl text-center bg-muted/40">
-                <Upload className="w-8 h-8 text-primary mx-auto mb-2" />
-                <p className="font-semibold text-foreground">Drag &amp; drop document, or click to upload</p>
-                <p className="text-[11px] text-muted-foreground/70 mt-1">PDF, JPG, PNG up to 10MB</p>
+              <div>
+                <label className="block text-foreground font-semibold mb-1">File</label>
+                <input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                  onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl"
+                />
+                <p className="text-[11px] text-muted-foreground/70 mt-1">PDF, JPG, PNG up to 10MB — stored in the private customer-documents bucket.</p>
               </div>
 
               <div className="pt-4 border-t border-border flex justify-end gap-3">
@@ -3941,13 +4355,11 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsUploadDocOpen(false);
-                    showToast('Document uploaded and saved to pet record.');
-                  }}
-                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold"
+                  disabled={uploadSaving}
+                  onClick={handleUploadDocument}
+                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold disabled:opacity-50"
                 >
-                  Upload &amp; Save
+                  {uploadSaving ? 'Uploading…' : 'Upload & Save'}
                 </button>
               </div>
             </div>
@@ -4054,11 +4466,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           appointment={apptToReschedule}
           isOpen={true}
           onClose={() => setApptToReschedule(null)}
-          onReschedule={(newDate, newTime) => {
-            setAppointmentsList(prev =>
-              prev.map(a => (a.id === apptToReschedule.id ? { ...a, date: newDate, time: newTime } : a))
-            );
-            showToast(`Rescheduled appointment to ${newDate} at ${newTime}.`);
+          onReschedule={(startsAtIso) => {
+            const appt = apptToReschedule;
+            setApptToReschedule(null);
+            handleRescheduleAppointment(appt, startsAtIso);
           }}
         />
       )}
@@ -4068,8 +4479,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           appointment={apptToUpdateAddons}
           isOpen={true}
           onClose={() => setApptToUpdateAddons(null)}
-          onUpdate={(addons) => {
-            showToast(`Updated services: added ${addons.join(', ')}.`);
+          onUpdate={(serviceIds) => {
+            const appt = apptToUpdateAddons;
+            setApptToUpdateAddons(null);
+            handleAddApptServices(appt, serviceIds);
           }}
         />
       )}
@@ -4090,21 +4503,25 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
         />
       )}
 
-      {photosPetName && (
+      {photosRecord && (
         <ViewPhotosModal
-          petName={photosPetName}
+          petName={photosRecord.pet || 'Pet'}
+          photos={photosRecord.photos || []}
+          recordDate={photosRecord.date || ''}
           isOpen={true}
-          onClose={() => setPhotosPetName(null)}
+          onClose={() => setPhotosRecord(null)}
         />
       )}
 
-      {recommendPetName && (
+      {recommendRecord && (
         <RecommendNextVisitModal
-          petName={recommendPetName}
+          petName={recommendRecord.pet || 'Pet'}
           isOpen={true}
-          onClose={() => setRecommendPetName(null)}
-          onSave={(interval, date) => {
-            showToast(`Next visit recommendation set (${interval}). Automated booking reminder scheduled.`);
+          onClose={() => setRecommendRecord(null)}
+          onSave={(intervalLabel, dateIso) => {
+            const record = recommendRecord;
+            setRecommendRecord(null);
+            handleRecommendNextVisit(record, dateIso, intervalLabel);
           }}
         />
       )}
@@ -4126,19 +4543,35 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
         />
       )}
 
-      <AuditLogModal isOpen={isAuditLogOpen} onClose={() => setIsAuditLogOpen(false)} />
+      <AuditLogModal
+        isOpen={isAuditLogOpen}
+        onClose={() => setIsAuditLogOpen(false)}
+        entries={auditEntries}
+      />
 
       <CampaignModal
         customerName={profile.name}
+        campaigns={campaignOptions}
         isOpen={isCampaignOpen}
         onClose={() => setIsCampaignOpen(false)}
-        onAssign={(camp) => {
-          // Real API call (was toast-only)
+        onAssign={(campaignId) => {
+          // crm_add_to_campaign keys crm_campaign_members by the CRM
+          // customer id + the campaign's UUID. The old call passed the
+          // shop id and a campaign NAME string (FK-fails), and toasted
+          // success on error too.
+          if (!crmId) {
+            showToast('Link this profile to a CRM record to add them to a campaign.');
+            return;
+          }
+          const camp = campaignOptions.find((c: any) => c.id === campaignId);
           addToCampaign.mutate(
-            { customer_id: profile.id, campaign_id: camp } as never,
+            { customer_id: crmId, campaign_id: campaignId } as never,
             {
-              onSuccess: () => showToast(`Added ${profile.name} to marketing campaign "${camp}".`),
-              onError: () => showToast(`Added ${profile.name} to marketing campaign "${camp}".`),
+              onSuccess: () => {
+                setIsCampaignOpen(false);
+                showToast(`Added ${profile.name} to marketing campaign "${camp?.name || 'campaign'}".`);
+              },
+              onError: (err) => showToast(`Could not add to campaign: ${(err as Error).message}`),
             },
           );
         }}
@@ -4146,9 +4579,37 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
 
       <OptInOutModal
         isOpen={isOptInOutOpen}
+        initialPrefs={optInPrefs}
         onClose={() => setIsOptInOutOpen(false)}
-        onSave={() => {
-          showToast('Customer communication preferences updated.');
+        onSave={async (prefs) => {
+          // Persist to the stored crm_customers opt-in columns; the modal
+          // only closes (and this only toasts success) on a confirmed 2xx.
+          if (!crmId) {
+            showToast('Link this profile to a CRM record to save communication preferences.');
+            return false;
+          }
+          try {
+            const res = await fetch(`/api/admin/crm/customers/${crmId}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                transactional_sms_opt_in: prefs.sms,
+                transactional_email_opt_in: prefs.email,
+                marketing_email_opt_in: prefs.marketing,
+              }),
+            });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok || j?.error) {
+              showToast(j?.error || 'Communication preferences could not be saved.');
+              return false;
+            }
+            setOptInPrefs(prefs);
+            showToast('Customer communication preferences updated.');
+            return true;
+          } catch {
+            showToast('Communication preferences could not be saved — network error.');
+            return false;
+          }
         }}
       />
 
