@@ -211,15 +211,20 @@ export async function POST(req: NextRequest) {
       case "create_invoice": {
         const customerId = String(p.customer_id || "");
         if (!customerId) return NextResponse.json({ error: "customer_id required" }, { status: 400 });
-        return adminCreate(T.invoices, {
+        // HONEST GATE (was a silent zombie): this case used to adminCreate
+        // into acct_ar_invoices with *_cents columns that do not exist on
+        // that table — every call errored, and even a successful write would
+        // have landed in the AR table the Invoices UI never reads. Canonical
+        // invoice creation is fin_create_invoice in
+        // /api/admin/finance/actions (writes public.invoices, the store the
+        // UI/send/payments all run on). This bespoke shape carries no line
+        // items, so it cannot mint a faithful invoice — refuse honestly and
+        // point at the canonical path instead of pretending.
+        return NextResponse.json({
+          ok: false,
+          error: "Create invoices via the finance invoice action (fin_create_invoice) — it writes the canonical invoice store with line items. This quick action does not create invoices.",
           customer_id: customerId,
-          status: "draft",
-          subtotal_cents: Number(p.subtotal_cents ?? 0),
-          tax_cents: Number(p.tax_cents ?? 0),
-          total_cents: Number(p.total_cents ?? 0),
-          due_at: p.due_at || null,
-          notes: p.notes || null,
-        }, { tenantId: resolveTenantId(req) });
+        }, { status: 501 });
       }
       case "checkout": {
         const customerId = String(p.customer_id || "");

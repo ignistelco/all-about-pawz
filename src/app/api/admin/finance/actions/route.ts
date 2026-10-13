@@ -426,22 +426,11 @@ export async function POST(req: NextRequest) {
         if (!customerId) {
           return NextResponse.json({ ok: false, error: "customer_id is required to create an invoice" }, { status: 400 });
         }
-        // Write to BOTH invoice tables:
-        //   • `invoices` (camelCase) — legacy booking-flow table; kept in sync
-        //     so the booking dashboard continues to show the invoice.
-        //   • `acct_ar_invoices` — the canonical AR ledger table; this is
-        //     what `order_export_ledger` reads from, so the invoice shows
-        //     up in the analytics dashboard.
-        //
-        // The AR ledger requires:
-        //   • entity_id (NOT NULL — the issuing salon entity; looked up
-        //     from acct_entities)
-        //   • customer_id (NOT NULL — FK to acct_customers, NOT crm
-        //     customer; we find-or-create the acct_customers row by
-        //     external_customer_id = crm_customers.id)
-        //   • acct_customers.ar_account_id is NOT NULL — we look up
-        //     "Accounts Receivable" (chart-of-accounts code '1200') and
-        //     set it on the customer row.
+        // Canonical invoice store: `invoices` (camelCase) — the table the
+        // Invoices UI, send path, payments/mark-paid (with their GL
+        // postings) and statements all run on. This action writes ONLY
+        // here; see the note at the end of this case for why the former
+        // acct_ar_invoices dual-write was removed.
         const invIdLegacy = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
         const legacyInserted = await pgExec(
           `INSERT INTO public.invoices
@@ -450,7 +439,7 @@ export async function POST(req: NextRequest) {
            VALUES ($1, $2, $3, $4, $5, 0, $6, $6, 'UNPAID', $7, $8, now(), now(), 0)`,
           [invIdLegacy, resolveTenantId(req), invNum, customerId, subtotal, total, dueDate, notes],
         );
-        // Persist the line items on the legacy invoice so the Invoices UI,
+        // Persist the line items on the invoice so the Invoices UI,
         // the send-email template, and Duplicate all see the real lines
         // (previously finance-created invoices had totals but no lines).
         if (legacyInserted) {
@@ -471,75 +460,25 @@ export async function POST(req: NextRequest) {
             );
           }
         }
-        // Look up the tenant's default AR account (code='1200') and business entity
-        const [arAcctRows, entityRows] = await Promise.all([
-          pgQuery<{ id: string }>(
-            `SELECT id FROM public.acct_chart_of_accounts
-              WHERE tenant_id = $1 AND code = '1200' AND is_active = true
-              ORDER BY created_at LIMIT 1`,
-            [resolveTenantId(req)],
-          ),
-          pgQuery<{ id: string }>(
-            `SELECT id FROM public.acct_entities WHERE tenant_id = $1 AND is_active = true ORDER BY created_at LIMIT 1`,
-            [resolveTenantId(req)],
-          ),
-        ]);
-        const arAccountId = arAcctRows[0]?.id ?? null;
-        const acctEntityId = entityRows[0]?.id ?? null;
-        // Find-or-create the AR customer row linked to the crm customer
-        let acctCustomerId: string | null = null;
-        const existing = await pgQuery<{ id: string }>(
-          `SELECT id FROM public.acct_customers
-            WHERE tenant_id = $1 AND external_customer_id = $2
-            LIMIT 1`,
-          [resolveTenantId(req), customerId],
-        );
-        if (existing[0]?.id) {
-          acctCustomerId = existing[0].id;
-        } else {
-          // Pull the crm customer's name + email to seed the AR customer
-          const crmCust = await pgQuery<{ first_name: string | null; last_name: string | null; email: string | null }>(
-            `SELECT first_name, last_name, email FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2`,
-            [customerId, resolveTenantId(req)],
-          );
-          const legalName = crmCust[0]
-            ? `${crmCust[0].first_name || ""} ${crmCust[0].last_name || ""}`.trim() || "Walk-in Customer"
-            : "Walk-in Customer";
-          const email = crmCust[0]?.email ?? null;
-          const newAcct = await pgQuery<{ id: string }>(
-            `INSERT INTO public.acct_customers
-               (id, tenant_id, external_customer_id, customer_number, legal_name, email,
-                currency, payment_terms_days, ar_account_id, tax_exempt, is_active, metadata, created_at, updated_at)
-             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5,
-                     'USD', 30, $6::uuid, false, true, '{}'::jsonb, now(), now())
-             RETURNING id`,
-            [resolveTenantId(req), customerId, `CUST-${Date.now().toString(36).toUpperCase()}`, legalName, email, arAccountId],
-          );
-          acctCustomerId = newAcct[0]?.id ?? null;
+        // Canonical create path: the `invoices` row above is the ONLY
+        // invoice this action creates. Earlier versions dual-wrote an
+        // acct_ar_invoices twin in 'posted' status — but no canonical
+        // surface reads that table for invoices: the list, detail, send
+        // path, payments/mark-paid with their GL postings, and customer
+        // statements all run on `invoices`, and the ledger export reads
+        // journal entries (rpc_get_general_ledger). The twins were not
+        // harmless duplicates: customer-metrics' open-balance sums open
+        // acct_ar rows ALONGSIDE `invoices` balances (identity sets differ
+        // per table, so a twin under the acct id was not even visible
+        // compensation — it was a second, orphaned AR record). The dual
+        // write was removed 2026-10-13. The acct_ar_invoices table itself
+        // stays — it still has readers (generic accounting CRUD,
+        // customer-metrics) — flagged in the fix report for Sunny.
+        if (!legacyInserted) {
+          return NextResponse.json({ ok: false, error: `Invoice ${invNum} could not be created — the invoice was not saved` }, { status: 500 });
         }
-        // acct_ar_invoices columns: id uuid, tenant_id, entity_id (NOT NULL),
-        // customer_id (NOT NULL), invoice_number, invoice_date, due_date, etc.
-        // status enum allows: draft, pending_approval, approved, posted,
-        // partially_paid, paid, void, cancelled, rejected, closed
-        let arInvoiceId: string | null = null;
-        if (acctEntityId && acctCustomerId) {
-          const arRows = await pgQuery<{ id: string }>(
-            `INSERT INTO public.acct_ar_invoices
-               (id, tenant_id, entity_id, customer_id, invoice_number, invoice_date, due_date,
-                currency, subtotal, tax_total, discount_total, total, amount_paid,
-                amount_credited, status, notes, created_at, updated_at)
-             VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, CURRENT_DATE, $5,
-                     'USD', $6, $8, 0, $9, 0, 0, 'posted', $7, now(), now())
-             RETURNING id`,
-            [resolveTenantId(req), acctEntityId, acctCustomerId, invNum, dueDate, subtotal, notes, taxAmount, total],
-          );
-          arInvoiceId = arRows[0]?.id ?? null;
-        }
-        if (!legacyInserted && !arInvoiceId) {
-          return NextResponse.json({ ok: false, error: `Invoice ${invNum} could not be created — neither invoice write succeeded, so no invoice exists with that number` }, { status: 500 });
-        }
-        await auditAction({ action, domain: "acct", tableName: "acct_ar_invoices", recordId: arInvoiceId, afterData: { invoiceNumber: invNum, customerId, acctCustomerId, acctEntityId, arAccountId, total, lineItems: lineItems.length, legacyId: invIdLegacy }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, invoiceId: arInvoiceId || invIdLegacy, invoiceNumber: invNum, subtotal, tax: taxAmount, total, arInvoiceId, acctCustomerId, acctEntityId, arAccountId, legacyId: invIdLegacy });
+        await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invIdLegacy, afterData: { invoiceNumber: invNum, customerId, total, lineItems: lineItems.length, legacyId: invIdLegacy }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, invoiceId: invIdLegacy, invoiceNumber: invNum, subtotal, tax: taxAmount, total, legacyId: invIdLegacy });
       }
 
       case "send_reminder": {

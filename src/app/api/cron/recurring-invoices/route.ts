@@ -1,24 +1,43 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pgQuery, pgExec } from "@/lib/pg";
 import { requireAdminApi } from "@/lib/admin/gate";
+import { sendEmail } from "@/lib/email";
+import { invoiceEmailHtml } from "@/lib/email/templates/invoices";
+import { getEmailProviderSettings } from "@/lib/email/provider-settings";
 
 // ============================================================================
 // GET /api/cron/recurring-invoices — generate invoices from recurring templates.
 //
 // Every ACTIVE recurring invoice template whose next_run_on is today or
-// earlier gets one invoice in acct_ar_invoices. The template's next_run_on
-// advances by its frequency; occurrences_done increments; the template is
-// marked completed when occurrences_limit is reached.
+// earlier gets one invoice in the CANONICAL invoice store — public.invoices
+// (the table the Invoices UI, send path, payments and statements all run
+// on). Generated invoices are ordinary open invoices: status 'UNPAID',
+// balance due = total, due 30 days out.
+//
+// Templates whose customer_id is an acct_customers id are resolved to the
+// canonical identity set (acct_customers.external_customer_id → CRM id,
+// falling back to the salon customers row matched by email) — the same
+// mixed id space the invoices list already resolves.
+//
+// auto_send: after the invoice is created it is emailed through the SAME
+// Resend path as POST /api/admin/invoices/send, and "sentAt" is stamped
+// ONLY when delivery actually succeeds — the stamp-on-success rule the
+// manual send path follows. A failed send never fails generation; the
+// invoice stays an ordinary unsent open invoice and the error is reported.
+//
+// Failure isolation: a template that fails is recorded in the response and
+// its metadata.last_error, but it is NOT flipped to status 'failed' and it
+// does NOT stop the run — one bad template must not poison the others, and
+// a transient failure retries on the next scheduled run (next_run_on only
+// advances after a successful generation, so retries never double-generate).
 //
 // TRIGGERS:
 //   - Vercel Cron (vercel.json) — daily.
-//   - Manual: /api/cron/recurring-invoices?secret=$CRON_SECRET
+//   - Manual: Recurring Invoices → "Run Due Now", or
+//     /api/cron/recurring-invoices?secret=$CRON_SECRET
 //
-// Gate: CRON_SECRET (Authorization: Bearer <redacted> x-cron-secret / ?secret=) or an
+// Gate: CRON_SECRET (Authorization: Bearer / x-cron-secret / ?secret=) or an
 // authenticated admin session — same rule as /api/cron/subscription-reminders.
-//
-// Idempotency: next_run_on only advances after the invoice insert succeeds,
-// so a retry never double-generates.
 // ============================================================================
 
 export const runtime = "nodejs";
@@ -32,6 +51,93 @@ const FREQUENCY_INTERVALS: Record<string, string> = {
   semiannual: "6 months",
   annual: "1 year",
 };
+
+type Template = {
+  id: string; tenant_id: string; template_name: string; customer_id: string | null;
+  frequency: string; interval_count: number; next_run_on: string;
+  occurrences_limit: number | null; occurrences_done: number;
+  auto_send: boolean; currency: string; subtotal: number; total: number;
+  metadata: Record<string, unknown>;
+};
+
+const fmtMoney = (v: number) => `$${(Math.round(v * 100) / 100).toFixed(2)}`;
+
+/**
+ * Email a freshly generated invoice through the canonical send path.
+ * Returns true only when Resend accepted the message — the caller stamps
+ * "sentAt" exclusively on true, mirroring /api/admin/invoices/send.
+ */
+async function deliverGeneratedInvoice(
+  tenantId: string,
+  invoice: { id: string; number: string; customerId: string | null; subtotal: number; total: number; dueDate: string | null; notes: string | null },
+): Promise<{ sent: boolean; error?: string }> {
+  try {
+    const provider = await getEmailProviderSettings(tenantId);
+    if (!provider.resendApiKey) return { sent: false, error: "Email not configured" };
+    if (!invoice.customerId) return { sent: false, error: "Template has no customer to email" };
+
+    // Customer email + name across the mixed id space (CRM first, salon fallback)
+    let customerEmail: string | null = null;
+    let customerName = "there";
+    const crm = await pgQuery<{ email: string | null; first_name: string | null }>(
+      `SELECT email, first_name FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2`,
+      [invoice.customerId, tenantId],
+    ).catch(() => [] as { email: string | null; first_name: string | null }[]);
+    if (crm[0]?.email) {
+      customerEmail = crm[0].email;
+      if (crm[0].first_name) customerName = crm[0].first_name;
+    }
+    if (!customerEmail) {
+      const salon = await pgQuery<{ email: string | null; first_name: string | null }>(
+        `SELECT email, "firstName" AS first_name FROM public.customers WHERE id = $1 AND tenant_id = $2`,
+        [invoice.customerId, tenantId],
+      ).catch(() => [] as { email: string | null; first_name: string | null }[]);
+      if (salon[0]?.email) {
+        customerEmail = salon[0].email;
+        if (salon[0].first_name) customerName = salon[0].first_name;
+      }
+    }
+    if (!customerEmail) return { sent: false, error: "Customer has no email address" };
+
+    const items = await pgQuery<{ description: string; quantity: number; unitPrice: string; totalPrice: string }>(
+      `SELECT description, quantity, "unitPrice"::text, "totalPrice"::text
+       FROM public.invoice_items WHERE "invoiceId" = $1 AND tenant_id = $2 ORDER BY "createdAt"`,
+      [invoice.id, tenantId],
+    );
+
+    const html = invoiceEmailHtml({
+      invoiceNumber: invoice.number,
+      customerName,
+      amountDue: fmtMoney(invoice.total),
+      total: fmtMoney(invoice.total),
+      subtotal: fmtMoney(invoice.subtotal),
+      dueDate: invoice.dueDate,
+      notes: invoice.notes,
+      lineItems: items.map((r) => ({
+        description: r.description,
+        quantity: r.quantity,
+        unitPrice: fmtMoney(Number(r.unitPrice || 0)),
+        total: fmtMoney(Number(r.totalPrice || 0)),
+      })),
+      paymentUrl: `${process.env.NEXT_PUBLIC_SITE_URL || "https://www.aapawz.com"}/pay/invoice/${invoice.id}`,
+      isReminder: false,
+    });
+
+    const result = await sendEmail({
+      to: customerEmail,
+      template: "invoice_send",
+      subject: `Invoice ${invoice.number} — ${fmtMoney(invoice.total)} due`,
+      html,
+      relatedInvoiceId: invoice.id,
+      customerId: invoice.customerId,
+      tenantId,
+    });
+    if (!result.ok) return { sent: false, error: result.error || "Send failed" };
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
 
 export async function GET(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -50,13 +156,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const due = await pgQuery<{
-      id: string; tenant_id: string; template_name: string; customer_id: string | null;
-      frequency: string; interval_count: number; next_run_on: string;
-      occurrences_limit: number | null; occurrences_done: number;
-      auto_send: boolean; currency: string; subtotal: number; total: number;
-      metadata: Record<string, unknown>;
-    }>(
+    const due = await pgQuery<Template>(
       `SELECT id, tenant_id, template_name, customer_id, frequency, interval_count,
               next_run_on, occurrences_limit, occurrences_done, auto_send, currency,
               subtotal, total, metadata
@@ -69,38 +169,124 @@ export async function GET(req: NextRequest) {
     );
 
     let generated = 0;
+    let sent = 0;
     const errors: string[] = [];
 
     for (const t of due) {
       try {
-        const entityRows = await pgQuery<{ id: string }>(
-          `SELECT id FROM public.acct_entities WHERE tenant_id = $1 LIMIT 1`,
-          [t.tenant_id],
-        );
-        const entityId = entityRows[0]?.id;
-        if (!entityId) throw new Error(`no acct_entities row for tenant ${t.tenant_id}`);
-
         const meta = t.metadata || {};
         const interval = FREQUENCY_INTERVALS[t.frequency] || "1 month";
-        const invoiceNumber = `INV-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`;
+        const subtotal = Math.round(Number(t.subtotal || 0) * 100) / 100;
+        const total = Math.round(Number(t.total || t.subtotal || 0) * 100) / 100;
 
-        // Create the invoice
-        await pgExec(
-          `INSERT INTO public.acct_ar_invoices
-             (tenant_id, entity_id, customer_id, invoice_number, invoice_date, due_date,
-              currency, subtotal, total, status, terms, notes, source_system)
-           VALUES ($1, $2, $3, $4, CURRENT_DATE, CURRENT_DATE + interval '30 days',
-                   $5, $6, $7, $8, $9, $10, 'recurring')`,
-          [
-            t.tenant_id, entityId, t.customer_id, invoiceNumber,
-            t.currency || "USD", t.subtotal || 0, t.total || 0,
-            t.auto_send ? "sent" : "draft",
-            (meta.terms as string) || null,
-            `Generated from recurring template "${t.template_name}"`,
-          ],
+        // ── Resolve the customer into the canonical invoice id space ──
+        // Template customer_id values were historically acct_customers ids.
+        // Resolve acct → external (CRM) id; if that yields nothing, try the
+        // id as-is (CRM or salon). Fail closed: never mint an invoice whose
+        // customer nothing else can resolve.
+        let customerId: string | null = null;
+        if (t.customer_id) {
+          const acct = await pgQuery<{ external_customer_id: string | null }>(
+            `SELECT external_customer_id FROM public.acct_customers WHERE id = $1::uuid AND tenant_id = $2`,
+            [t.customer_id, t.tenant_id],
+          );
+          const candidate = acct[0]?.external_customer_id || t.customer_id;
+          const crm = await pgQuery<{ id: string }>(
+            `SELECT id::text AS id FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2`,
+            [candidate, t.tenant_id],
+          ).catch(() => [] as { id: string }[]);
+          if (crm[0]?.id) {
+            customerId = crm[0].id;
+          } else {
+            const salon = await pgQuery<{ id: string }>(
+              `SELECT id::text AS id FROM public.customers WHERE id::text = $1 AND tenant_id = $2`,
+              [candidate, t.tenant_id],
+            );
+            if (salon[0]?.id) customerId = salon[0].id;
+          }
+          if (!customerId) {
+            // Last resort: an acct customer matched by email to a salon row.
+            const byEmail = await pgQuery<{ id: string }>(
+              `SELECT c.id::text AS id FROM public.acct_customers a
+                 JOIN public.customers c
+                   ON c.tenant_id = a.tenant_id AND lower(c.email) = lower(a.email)
+                WHERE a.id = $1::uuid AND a.tenant_id = $2 AND a.email IS NOT NULL
+                LIMIT 1`,
+              [t.customer_id, t.tenant_id],
+            );
+            if (byEmail[0]?.id) customerId = byEmail[0].id;
+          }
+        }
+        if (!customerId) {
+          throw new Error(`template customer ${t.customer_id ?? "(none)"} does not resolve to a CRM or salon customer`);
+        }
+
+        // ── Canonical invoice number: next INV-#### for the tenant ──
+        const seq = await pgQuery<{ next: string }>(
+          `SELECT (COALESCE(MAX(NULLIF(regexp_replace(number, '\\D', '', 'g'), '')::bigint), 0) + 1)::text AS next
+             FROM public.invoices WHERE tenant_id = $1 AND number LIKE 'INV-%'`,
+          [t.tenant_id],
         );
+        const number = `INV-${String(seq[0]?.next ?? "1").padStart(4, "0")}`;
 
-        // Advance the template
+        const idSuffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        const notes = `Generated from recurring template "${t.template_name}"`;
+        const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+        const inserted = await pgExec(
+          `INSERT INTO public.invoices
+             (id, tenant_id, "customerId", number, status, subtotal, total,
+              "depositPaid", "balanceDue", amount_paid, currency, "dueDate", notes,
+              "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, $4, 'UNPAID', $5, $6, 0, $6, 0, $7, $8::date, $9, now(), now())`,
+          [idSuffix, t.tenant_id, customerId, number, subtotal, total, t.currency || "USD", dueDate, notes],
+        );
+        if (!inserted) throw new Error(`invoice ${number} could not be saved`);
+
+        // Line detail: templates carry header totals; metadata.line_items
+        // (when the template was authored with lines) becomes real lines,
+        // otherwise a single summary line for the template total — the same
+        // shape the send template and detail view render.
+        const metaLines = Array.isArray((meta as { line_items?: unknown }).line_items)
+          ? ((meta as { line_items: Array<Record<string, unknown>> }).line_items)
+          : [];
+        const lines = metaLines
+          .map((i) => {
+            const qty = Math.max(1, Number(i.quantity ?? 1) || 1);
+            const unit = i.unit_price != null ? Number(i.unit_price) : i.amount != null ? Number(i.amount) / qty : 0;
+            return { description: String(i.description || t.template_name), quantity: qty, unitPrice: Math.round(unit * 100) / 100 };
+          })
+          .filter((i) => i.unitPrice > 0);
+        const finalLines = lines.length > 0
+          ? lines
+          : [{ description: t.template_name, quantity: 1, unitPrice: total }];
+        for (const li of finalLines) {
+          await pgExec(
+            `INSERT INTO public.invoice_items
+               (id, tenant_id, "invoiceId", description, quantity, "unitPrice", "totalPrice", "createdAt")
+             VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, now())`,
+            [t.tenant_id, idSuffix, li.description, li.quantity, li.unitPrice, Math.round(li.quantity * li.unitPrice * 100) / 100],
+          );
+        }
+
+        // ── auto_send: real Resend delivery, stamp only on success ──
+        let sendError: string | null = null;
+        if (t.auto_send) {
+          const delivery = await deliverGeneratedInvoice(t.tenant_id, {
+            id: idSuffix, number, customerId, subtotal, total, dueDate, notes,
+          });
+          if (delivery.sent) {
+            await pgExec(
+              `UPDATE public.invoices SET "sentAt" = now(), "updatedAt" = now() WHERE id = $1 AND tenant_id = $2`,
+              [idSuffix, t.tenant_id],
+            );
+            sent += 1;
+          } else {
+            sendError = delivery.error || "send failed";
+          }
+        }
+
+        // Advance the template (only after the invoice insert succeeded)
         const newDone = (t.occurrences_done || 0) + 1;
         const completed = t.occurrences_limit != null && newDone >= t.occurrences_limit;
         await pgExec(
@@ -109,23 +295,30 @@ export async function GET(req: NextRequest) {
                next_run_on = (COALESCE(next_run_on, CURRENT_DATE) + ($1::interval * $2))::date,
                occurrences_done = $3,
                status = CASE WHEN $4 THEN 'completed' ELSE status END,
+               metadata = metadata - 'last_error',
                updated_at = NOW()
            WHERE id = $5`,
           [interval, t.interval_count || 1, newDone, completed, t.id],
         );
         generated += 1;
+        if (sendError) errors.push(`${t.template_name}: invoice ${number} generated but email not sent (${sendError})`);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         errors.push(`${t.template_name}: ${msg}`);
-        // Mark failed so it doesn't silently retry forever without visibility
+        // Record the failure on the template for visibility, but keep it
+        // 'active' so the next run retries it — a transient failure must
+        // not permanently kill a subscription template, and one failure
+        // never stops the remaining templates in this run.
         await pgExec(
-          `UPDATE public.acct_recurring_invoices SET status = 'failed', updated_at = NOW() WHERE id = $1`,
-          [t.id],
-        );
+          `UPDATE public.acct_recurring_invoices
+           SET metadata = metadata || $1::jsonb, updated_at = NOW()
+           WHERE id = $2`,
+          [JSON.stringify({ last_error: msg, last_error_at: new Date().toISOString() }), t.id],
+        ).catch(() => null);
       }
     }
 
-    return NextResponse.json({ ok: true, due: due.length, generated, errors });
+    return NextResponse.json({ ok: true, due: due.length, generated, sent, errors });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[cron/recurring-invoices] failed:", msg);
