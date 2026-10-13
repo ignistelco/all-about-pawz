@@ -103,7 +103,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Invalid request body: ${e instanceof Error ? e.message : "unknown"}` }, { status: 400 });
   }
 
-  const shortAction = action.replace(/^[a-z]+_/, "");
+  // Normalize action names: hooks send prefixed actions ("apt_check_in"),
+  // older UI code sends unprefixed ("check_in"). Only strip KNOWN prefixes —
+  // the old greedy /^[a-z]+_/ stripped "check_" from "check_in" → "in",
+  // silently breaking every unprefixed status transition.
+  const shortAction = action.replace(/^(apt|appt|appointment|crm)_/, "");
 
   try {
     // ───────────────────────────────────────────────────────────────────
