@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CustomerFullProfile, CustomerPetDetail } from '@/lib/types';
-import { Calendar, Clock, Check, ChevronRight, Plus, PawPrint, Upload, MoreHorizontal, ArrowRight, Phone, Mail, X, FileText, ShieldCheck, CheckCircle } from 'lucide-react';
-import Image from 'next/image';
+import { Calendar, Check, ChevronRight, Plus, PawPrint, Upload, ArrowRight, Phone, Mail, X, FileText, ShieldCheck, CheckCircle } from 'lucide-react';
 
 interface CustomerQuickActionsProps {
   customer: CustomerFullProfile;
@@ -420,60 +419,241 @@ export const QuickActionTakePaymentView: React.FC<CustomerQuickActionsProps> = (
 /* =========================================================================
  * 2. NEW APPOINTMENT QUICK ACTION
  * ========================================================================= */
+type BookingPet = { id: string; name: string; breed: string; sex: string; weight: string };
+type BookingService = { id: string; name: string; price: number; durationMinutes: number; isAddOn: boolean };
+type BookingStaff = { id: string; name: string };
+type BookingLocation = { id: string; name: string };
+
+const apptTime12h = (t: string): string => {
+  const [hRaw, mRaw] = t.split(':');
+  const h = parseInt(hRaw || '0', 10);
+  if (Number.isNaN(h)) return t;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${mRaw || '00'} ${suffix}`;
+};
+
 export const QuickActionNewAppointmentView: React.FC<CustomerQuickActionsProps> = ({
   customer,
   onCancel,
   onSuccess,
   onOpenAddPetModal,
 }) => {
-  const [selectedPetName, setSelectedPetName] = useState<string>('Buddy');
-  const [service, setService] = useState('Full Groom');
-  const [duration, setDuration] = useState('2.5 hrs');
-  const [price, setPrice] = useState('$85.00');
-  const [date, setDate] = useState('05/16/2025');
-  const [time, setTime] = useState('10:30 AM');
-  const [groomer, setGroomer] = useState('with Sarah M.');
-  const [location, setLocation] = useState('Main Location');
+  // The customer is known and locked. Appointments live in the CRM, so
+  // resolve the customer's crm_customers.id (prop when the directory merged
+  // it in; otherwise an exact-email match against the CRM customer list).
+  const [crmId, setCrmId] = useState<string | null>(customer.crmCustomerId || null);
+  const [crmChecked, setCrmChecked] = useState<boolean>(!!customer.crmCustomerId);
+
+  const [pets, setPets] = useState<BookingPet[]>([]);
+  const [petsLoaded, setPetsLoaded] = useState(false);
+  const [selectedPetId, setSelectedPetId] = useState('');
+
+  const [services, setServices] = useState<BookingService[]>([]);
+  const [serviceId, setServiceId] = useState('');
+  const [durationMin, setDurationMin] = useState(60);
+  const [price, setPrice] = useState('');
+  const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
+
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [time, setTime] = useState('10:00');
+  const [staff, setStaff] = useState<BookingStaff[]>([]);
+  const [groomerId, setGroomerId] = useState('');
+  const [locations, setLocations] = useState<BookingLocation[]>([]);
+  const [locationId, setLocationId] = useState('');
   const [notes, setNotes] = useState('');
-  const [showAddons, setShowAddons] = useState(false);
-  const [selectedAddons, setSelectedAddons] = useState<string[]>(['Blueberry Facial']);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (crmId) {
+      setCrmChecked(true);
+      return;
+    }
+    const email = (customer.email || '').trim();
+    if (!email) {
+      setCrmChecked(true);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/admin/crm/customers?search=${encodeURIComponent(email)}&limit=10`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled) return;
+        const rows: any[] = j?.data || j?.customers || [];
+        const match = rows.find((r) => String(r.email || '').toLowerCase() === email.toLowerCase());
+        if (match) setCrmId(String(match.id));
+        setCrmChecked(true);
+      })
+      .catch(() => {
+        if (!cancelled) setCrmChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [crmId, customer.email]);
+
+  useEffect(() => {
+    if (!crmId) return;
+    let cancelled = false;
+    // The customer's real pets.
+    fetch(`/api/admin/crm/pets?primary_customer_id=${crmId}&limit=100`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled) return;
+        const rows: any[] = j?.data || j?.pets || [];
+        const mapped = rows.map((p) => ({
+          id: String(p.id),
+          name: p.name || 'Pet',
+          breed: p.breed || '',
+          sex: p.sex || '',
+          weight: p.weight ? `${p.weight} lbs` : '',
+        }));
+        setPets(mapped);
+        setSelectedPetId(mapped[0]?.id || '');
+        setPetsLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setPetsLoaded(true);
+      });
+    // Real services (main services + add-ons).
+    fetch('/api/admin/crm/services?limit=200')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled) return;
+        const rows: any[] = j?.services || [];
+        const mapped = rows.map((s) => ({
+          id: String(s.id),
+          name: s.name || 'Service',
+          price: Number(s.defaultPrice || 0),
+          durationMinutes: Number(s.defaultDurationMinutes || 60),
+          isAddOn: !!s.isAddOn,
+        }));
+        setServices(mapped);
+        const firstMain = mapped.find((s) => !s.isAddOn);
+        if (firstMain) {
+          setServiceId(firstMain.id);
+          setPrice(firstMain.price ? firstMain.price.toFixed(2) : '');
+          setDurationMin(firstMain.durationMinutes);
+        }
+      })
+      .catch(() => {});
+    // Real staff for the groomer picker.
+    fetch('/api/admin/crm/staff?limit=200')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled) return;
+        const rows: any[] = j?.staff || [];
+        setStaff(rows.map((s) => ({ id: String(s.id), name: s.displayName || 'Staff' })));
+      })
+      .catch(() => {});
+    // Real locations (the picker hides itself if locations can't load).
+    fetch('/api/admin/crm/locations')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled) return;
+        const rows: any[] = (j?.locations || []).filter((l: any) => l.is_active !== false);
+        const mapped = rows.map((l) => ({ id: String(l.id), name: l.name || 'Location' }));
+        setLocations(mapped);
+        if (mapped.length > 0) setLocationId(mapped[0].id);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [crmId]);
+
+  const mainServices = services.filter((s) => !s.isAddOn);
+  const addonServices = services.filter((s) => s.isAddOn);
+  const selectedService = services.find((s) => s.id === serviceId) || null;
+  const addonsTotal = addonServices
+    .filter((a) => selectedAddons.includes(a.id))
+    .reduce((sum, a) => sum + a.price, 0);
+  const totalPrice = (parseFloat(price) || 0) + addonsTotal;
 
   const handleServiceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const s = e.target.value;
-    setService(s);
-    if (s === 'Full Groom') {
-      setDuration('2.5 hrs');
-      setPrice('$85.00');
-    } else if (s === 'Bath & Brush') {
-      setDuration('1.5 hrs');
-      setPrice('$55.00');
-    } else if (s === 'Puppy Trim') {
-      setDuration('1.0 hr');
-      setPrice('$45.00');
-    } else if (s === 'De-Shedding Treatment') {
-      setDuration('2.0 hrs');
-      setPrice('$75.00');
+    const svc = services.find((s) => s.id === e.target.value);
+    setServiceId(e.target.value);
+    if (svc) {
+      setPrice(svc.price ? svc.price.toFixed(2) : '');
+      setDurationMin(svc.durationMinutes);
     }
   };
 
-  const handleToggleAddon = (addon: string) => {
-    setSelectedAddons(prev =>
-      prev.includes(addon) ? prev.filter(a => a !== addon) : [...prev, addon]
+  const handleToggleAddon = (addonId: string) => {
+    setSelectedAddons((prev) =>
+      prev.includes(addonId) ? prev.filter((a) => a !== addonId) : [...prev, addonId],
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSuccess(`Appointment booked for ${selectedPetName} on ${date} at ${time} (${service})!`, {
-      type: 'appointment',
-      pet: selectedPetName,
-      service,
-      date,
-      time,
-      groomer: groomer.replace('with ', ''),
-      location,
-      notes,
-    });
+    setSubmitError(null);
+    if (!crmId) {
+      setSubmitError("This customer doesn't have a CRM record, so an appointment can't be booked for them yet.");
+      return;
+    }
+    const pet = pets.find((p) => p.id === selectedPetId) || null;
+    if (!pet) {
+      setSubmitError('Pick the pet this appointment is for.');
+      return;
+    }
+    if (!selectedService) {
+      setSubmitError('Pick a service.');
+      return;
+    }
+    const starts = new Date(`${date}T${time}`);
+    if (Number.isNaN(starts.getTime())) {
+      setSubmitError('Pick a valid date and time.');
+      return;
+    }
+    const ends = new Date(starts.getTime() + Math.max(15, durationMin || 60) * 60000);
+    const chosenAddons = addonServices.filter((a) => selectedAddons.includes(a.id));
+    setSubmitting(true);
+    try {
+      // Real write: POST /api/admin/crm/appointments inserts the
+      // crm_appointments row with the real customer / groomer / location
+      // IDs. (The endpoint persists the appointment row itself; the picked
+      // pet, service, and add-ons are recorded in internal_notes.)
+      const res = await fetch('/api/admin/crm/appointments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_id: crmId,
+          location_id: locationId || undefined,
+          assigned_groomer_id: groomerId || undefined,
+          starts_at: starts.toISOString(),
+          ends_at: ends.toISOString(),
+          status: 'scheduled',
+          subtotal: totalPrice,
+          total: totalPrice,
+          currency: 'USD',
+          source_channel: 'admin_quick_action',
+          customer_notes: notes.trim() || undefined,
+          internal_notes:
+            `Booked from customer profile — Pet: ${pet.name}; Service: ${selectedService.name}` +
+            (chosenAddons.length ? `; Add-ons: ${chosenAddons.map((a) => a.name).join(', ')}` : ''),
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.data?.id) {
+        setSubmitError(j.error || 'Appointment could not be booked. Please try again.');
+        return;
+      }
+      const dateLabel = starts.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      onSuccess(`Appointment booked for ${pet.name} on ${dateLabel} at ${apptTime12h(time)} (${selectedService.name}).`, {
+        type: 'appointment',
+        appointmentId: j.data.id,
+        pet: pet.name,
+        service: selectedService.name,
+        date,
+        time,
+      });
+    } catch {
+      setSubmitError('Appointment could not be booked — network error.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -519,294 +699,283 @@ export const QuickActionNewAppointmentView: React.FC<CustomerQuickActionsProps> 
           <h2 className="text-base font-semibold text-foreground">New Appointment</h2>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {/* STEP 1: Select Pet */}
-          <div className="space-y-3">
-            <label className="block text-[13px] font-semibold uppercase tracking-wider text-foreground">
-              1. Select Pet
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              {/* Pet 1: Buddy */}
-              <div
-                onClick={() => setSelectedPetName('Buddy')}
-                className={`relative rounded-xl p-3.5 flex items-center gap-3.5 cursor-pointer transition-all ${
-                  selectedPetName === 'Buddy'
-                    ? 'border-2 border-primary bg-primary/5/20 shadow-xs ring-2 ring-indigo-600/10'
-                    : 'border border-border bg-card hover:border-border hover:bg-muted/40/40'
-                }`}
-              >
-                <div className="relative w-12 h-12 rounded-lg overflow-hidden border border-primary/20 shrink-0">
-                  <Image
-                    src="https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=150&q=80"
-                    alt="Buddy"
-                    fill
-                    className="object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-sm font-semibold text-foreground leading-tight">Buddy</h3>
-                  <p className="text-[13px] text-muted-foreground truncate mt-0.5">Golden Retriever • Male</p>
-                  <p className="text-[13px] text-muted-foreground/70">4 yrs • 72 lbs</p>
-                  <div className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-success">
-                    <Check className="w-3 h-3 text-success stroke-[2.5]" />
-                    <span>Up to date</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Pet 2: Luna */}
-              <div
-                onClick={() => setSelectedPetName('Luna')}
-                className={`relative rounded-xl p-3.5 flex items-center gap-3.5 cursor-pointer transition-all ${
-                  selectedPetName === 'Luna'
-                    ? 'border-2 border-primary bg-primary/5/20 shadow-xs ring-2 ring-indigo-600/10'
-                    : 'border border-border bg-card hover:border-border hover:bg-muted/40/40'
-                }`}
-              >
-                <div className="relative w-12 h-12 rounded-lg overflow-hidden border border-border shrink-0">
-                  <Image
-                    src="https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&w=150&q=80"
-                    alt="Luna"
-                    fill
-                    className="object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-sm font-semibold text-foreground leading-tight">Luna</h3>
-                  <p className="text-[13px] text-muted-foreground truncate mt-0.5">Poodle • Female</p>
-                  <p className="text-[13px] text-muted-foreground/70">2 yrs • 18 lbs</p>
-                  <div className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-success">
-                    <Check className="w-3 h-3 text-success stroke-[2.5]" />
-                    <span>Up to date</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Add New Pet Card */}
-              <div
-                onClick={onOpenAddPetModal}
-                className="border-2 border-dashed border-border hover:border-primary/30 hover:bg-primary/5/20 rounded-xl p-3.5 flex flex-col items-center justify-center cursor-pointer text-primary transition-all min-h-[96px]"
-              >
-                <Plus className="w-5 h-5 mb-1 stroke-2" />
-                <span className="text-[13px] font-medium">Add New Pet</span>
-              </div>
-            </div>
+        {!crmChecked ? (
+          <p className="text-[13px] text-muted-foreground">Loading this customer&apos;s record…</p>
+        ) : !crmId ? (
+          <div className="rounded-xl border border-border bg-muted/40 p-5">
+            <h3 className="text-sm font-semibold text-foreground">Booking isn&apos;t available for this customer yet</h3>
+            <p className="text-[13px] text-muted-foreground mt-1 max-w-xl">
+              {customer.name} doesn&apos;t have a CRM record, and appointments are stored against the CRM record —
+              so a booking can&apos;t be created from here until one exists.
+            </p>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="mt-4 px-5 py-2.5 text-[13px] font-medium text-foreground bg-card hover:bg-muted/40 border border-border rounded-lg shadow-2xs transition-colors cursor-pointer"
+            >
+              Back to Customer
+            </button>
           </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-6">
+            {/* STEP 1: Select Pet — the customer's real pets */}
+            <div className="space-y-3">
+              <label className="block text-[13px] font-semibold uppercase tracking-wider text-foreground">
+                1. Select Pet
+              </label>
+              {!petsLoaded ? (
+                <p className="text-[13px] text-muted-foreground">Loading pets…</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  {pets.map((pet) => (
+                    <div
+                      key={pet.id}
+                      onClick={() => setSelectedPetId(pet.id)}
+                      className={`relative rounded-xl p-3.5 flex items-center gap-3.5 cursor-pointer transition-all ${
+                        selectedPetId === pet.id
+                          ? 'border-2 border-primary bg-primary/5/20 shadow-xs ring-2 ring-indigo-600/10'
+                          : 'border border-border bg-card hover:border-border hover:bg-muted/40/40'
+                      }`}
+                    >
+                      <div className="w-12 h-12 rounded-lg border border-primary/20 bg-muted/40 shrink-0 flex items-center justify-center">
+                        <PawPrint className="w-5 h-5 text-muted-foreground" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h3 className="text-sm font-semibold text-foreground leading-tight">{pet.name}</h3>
+                        {(pet.breed || pet.sex) && (
+                          <p className="text-[13px] text-muted-foreground truncate mt-0.5">
+                            {[pet.breed, pet.sex].filter(Boolean).join(' • ')}
+                          </p>
+                        )}
+                        {pet.weight && <p className="text-[13px] text-muted-foreground/70">{pet.weight}</p>}
+                      </div>
+                      {selectedPetId === pet.id && <Check className="w-4 h-4 text-primary shrink-0" />}
+                    </div>
+                  ))}
 
-          {/* STEP 2: Select Service */}
-          <div className="space-y-3">
-            <label className="block text-[13px] font-semibold uppercase tracking-wider text-foreground">
-              2. Select Service
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
-              <div className="sm:col-span-6">
-                <label className="block text-[13px] text-muted-foreground mb-1" htmlFor="service-select">
-                  Service
-                </label>
-                <select
-                  id="service-select"
-                  value={service}
-                  onChange={handleServiceChange}
-                  className="w-full text-[13px] rounded-lg border-border py-2.5 pl-3 pr-8 focus:border-primary focus:ring-1 focus:ring-primary bg-card font-medium text-foreground"
-                >
-                  <option>Full Groom</option>
-                  <option>Bath &amp; Brush</option>
-                  <option>Puppy Trim</option>
-                  <option>De-Shedding Treatment</option>
-                </select>
-              </div>
-
-              <div className="sm:col-span-3">
-                <label className="block text-[13px] text-muted-foreground mb-1" htmlFor="duration-select">
-                  Duration
-                </label>
-                <select
-                  id="duration-select"
-                  value={duration}
-                  onChange={(e) => setDuration(e.target.value)}
-                  className="w-full text-[13px] rounded-lg border-border py-2.5 pl-3 pr-8 focus:border-primary focus:ring-1 focus:ring-primary bg-card font-medium text-foreground"
-                >
-                  <option>1.0 hr</option>
-                  <option>1.5 hrs</option>
-                  <option>2.0 hrs</option>
-                  <option>2.5 hrs</option>
-                  <option>3.0 hrs</option>
-                </select>
-              </div>
-
-              <div className="sm:col-span-3">
-                <label className="block text-[13px] text-muted-foreground mb-1" htmlFor="price-input">
-                  Price
-                </label>
-                <input
-                  id="price-input"
-                  type="text"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  className="w-full text-[13px] rounded-lg border-border py-2.5 px-3 focus:border-primary focus:ring-1 focus:ring-primary bg-card font-medium text-foreground"
-                />
-              </div>
+                  {/* Add New Pet Card */}
+                  <div
+                    onClick={onOpenAddPetModal}
+                    className="border-2 border-dashed border-border hover:border-primary/30 hover:bg-primary/5/20 rounded-xl p-3.5 flex flex-col items-center justify-center cursor-pointer text-primary transition-all min-h-[96px]"
+                  >
+                    <Plus className="w-5 h-5 mb-1 stroke-2" />
+                    <span className="text-[13px] font-medium">Add New Pet</span>
+                  </div>
+                </div>
+              )}
+              {petsLoaded && pets.length === 0 && (
+                <p className="text-[13px] text-muted-foreground">
+                  No pets on file for {customer.name} yet — add a pet before booking.
+                </p>
+              )}
             </div>
 
-            {/* Add-ons Toggle */}
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setShowAddons(!showAddons)}
-                className="text-[13px] font-medium text-primary hover:text-primary inline-flex items-center gap-1 cursor-pointer"
-              >
-                <span>+</span> Add-ons / Extras
-              </button>
+            {/* STEP 2: Select Service — real crm_services */}
+            <div className="space-y-3">
+              <label className="block text-[13px] font-semibold uppercase tracking-wider text-foreground">
+                2. Select Service
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                <div className="sm:col-span-6">
+                  <label className="block text-[13px] text-muted-foreground mb-1" htmlFor="service-select">
+                    Service
+                  </label>
+                  <select
+                    id="service-select"
+                    value={serviceId}
+                    onChange={handleServiceChange}
+                    className="w-full text-[13px] rounded-lg border-border py-2.5 pl-3 pr-8 focus:border-primary focus:ring-1 focus:ring-primary bg-card font-medium text-foreground"
+                  >
+                    {mainServices.length === 0 && <option value="">No active services found</option>}
+                    {mainServices.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} — ${s.price.toFixed(2)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              {showAddons && (
-                <div className="mt-2.5 p-3 bg-muted/40 rounded-xl border border-border flex flex-wrap gap-2 text-[13px]">
-                  {[
-                    { name: 'Blueberry Facial', cost: '+$15' },
-                    { name: 'Teeth Brushing', cost: '+$10' },
-                    { name: 'De-Shedding Mud Bath', cost: '+$25' },
-                    { name: 'Nail Grinding', cost: '+$12' },
-                  ].map(addon => {
-                    const isSelected = selectedAddons.includes(addon.name);
-                    return (
-                      <button
-                        key={addon.name}
-                        type="button"
-                        onClick={() => handleToggleAddon(addon.name)}
-                        className={`px-3 py-1.5 rounded-lg border text-[13px] font-medium transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-primary text-white border-primary shadow-2xs'
-                            : 'bg-card text-foreground border-border hover:border-border'
-                        }`}
-                      >
-                        {addon.name} <span className="opacity-80">({addon.cost})</span>
-                      </button>
-                    );
-                  })}
+                <div className="sm:col-span-3">
+                  <label className="block text-[13px] text-muted-foreground mb-1" htmlFor="duration-select">
+                    Duration
+                  </label>
+                  <select
+                    id="duration-select"
+                    value={durationMin}
+                    onChange={(e) => setDurationMin(parseInt(e.target.value, 10))}
+                    className="w-full text-[13px] rounded-lg border-border py-2.5 pl-3 pr-8 focus:border-primary focus:ring-1 focus:ring-primary bg-card font-medium text-foreground"
+                  >
+                    {[30, 60, 90, 120, 150, 180, 210, 240].map((mins) => (
+                      <option key={mins} value={mins}>
+                        {mins % 60 === 0 ? `${mins / 60}.0 hr` : `${Math.floor(mins / 60)}.${mins % 60 === 30 ? '5' : '0'} hrs`} ({mins} min)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-3">
+                  <label className="block text-[13px] text-muted-foreground mb-1" htmlFor="price-input">
+                    Price
+                  </label>
+                  <input
+                    id="price-input"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    className="w-full text-[13px] rounded-lg border-border py-2.5 px-3 focus:border-primary focus:ring-1 focus:ring-primary bg-card font-medium text-foreground"
+                  />
+                </div>
+              </div>
+
+              {/* Add-ons — real add-on services from crm_services */}
+              {addonServices.length > 0 && (
+                <div className="pt-1">
+                  <p className="text-[13px] font-medium text-foreground mb-2">Add-ons / Extras</p>
+                  <div className="p-3 bg-muted/40 rounded-xl border border-border flex flex-wrap gap-2 text-[13px]">
+                    {addonServices.map((addon) => {
+                      const isSelected = selectedAddons.includes(addon.id);
+                      return (
+                        <button
+                          key={addon.id}
+                          type="button"
+                          onClick={() => handleToggleAddon(addon.id)}
+                          className={`px-3 py-1.5 rounded-lg border text-[13px] font-medium transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-primary text-white border-primary shadow-2xs'
+                              : 'bg-card text-foreground border-border hover:border-border'
+                          }`}
+                        >
+                          {addon.name} <span className="opacity-80">(+${addon.price.toFixed(2)})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {selectedAddons.length > 0 && (
+                    <p className="text-[13px] text-muted-foreground mt-2">
+                      Add-ons: +${addonsTotal.toFixed(2)} — Total ${totalPrice.toFixed(2)}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
-          </div>
 
-          {/* STEP 3: Date & Time */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            {/* STEP 3: Date & Time */}
+            <div className="space-y-3">
               <label className="block text-[13px] font-semibold uppercase tracking-wider text-foreground">
                 3. Date &amp; Time
               </label>
-              <div className="flex items-center gap-1.5 text-[13px] text-success font-medium mr-1">
-                <span className="w-2 h-2 rounded-full bg-success/100"></span>
-                <span>Available</span>
-              </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-4">
-                <div className="relative">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-4">
                   <input
-                    type="text"
+                    type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full text-[13px] rounded-lg border-border py-2.5 px-3 pr-9 focus:border-primary focus:ring-1 focus:ring-primary text-foreground font-medium bg-card"
+                    required
+                    className="w-full text-[13px] rounded-lg border-border py-2.5 px-3 focus:border-primary focus:ring-1 focus:ring-primary text-foreground font-medium bg-card"
                   />
-                  <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-muted-foreground/70">
-                    <Calendar className="w-4 h-4 stroke-2" />
-                  </div>
                 </div>
-              </div>
 
-              <div className="sm:col-span-4">
-                <div className="relative">
+                <div className="sm:col-span-4">
                   <input
-                    type="text"
+                    type="time"
                     value={time}
                     onChange={(e) => setTime(e.target.value)}
-                    className="w-full text-[13px] rounded-lg border-border py-2.5 px-3 pr-9 focus:border-primary focus:ring-1 focus:ring-primary text-foreground font-medium bg-card"
+                    required
+                    className="w-full text-[13px] rounded-lg border-border py-2.5 px-3 focus:border-primary focus:ring-1 focus:ring-primary text-foreground font-medium bg-card"
                   />
-                  <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-muted-foreground/70">
-                    <Clock className="w-4 h-4" />
-                  </div>
                 </div>
-              </div>
 
-              <div className="sm:col-span-4">
-                <div className="relative">
+                <div className="sm:col-span-4">
                   <select
-                    value={groomer}
-                    onChange={(e) => setGroomer(e.target.value)}
+                    value={groomerId}
+                    onChange={(e) => setGroomerId(e.target.value)}
                     className="w-full text-[13px] rounded-lg border-border py-2.5 pl-3 pr-8 focus:border-primary focus:ring-1 focus:ring-primary bg-card font-medium text-foreground"
                   >
-                    <option>with Sarah M.</option>
-                    <option>with Alex K.</option>
-                    <option>with Jessica L.</option>
-                    <option>with Any Available</option>
+                    <option value="">Any Available</option>
+                    {staff.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* STEP 4: Appointment Details */}
-          <div className="space-y-3">
-            <label className="block text-[13px] font-semibold uppercase tracking-wider text-foreground">
-              4. Appointment Details
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-4">
-                <label className="block text-[13px] text-muted-foreground mb-1" htmlFor="location-select">
-                  Location
-                </label>
-                <select
-                  id="location-select"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  className="w-full text-[13px] rounded-lg border-border py-2.5 pl-3 pr-8 focus:border-primary focus:ring-1 focus:ring-primary bg-card font-medium text-foreground"
-                >
-                  <option>Main Location</option>
-                  <option>North Branch</option>
-                  <option>Mobile Van 1</option>
-                </select>
-              </div>
+            {/* STEP 4: Appointment Details */}
+            <div className="space-y-3">
+              <label className="block text-[13px] font-semibold uppercase tracking-wider text-foreground">
+                4. Appointment Details
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                {locations.length > 0 && (
+                  <div className="sm:col-span-4">
+                    <label className="block text-[13px] text-muted-foreground mb-1" htmlFor="location-select">
+                      Location
+                    </label>
+                    <select
+                      id="location-select"
+                      value={locationId}
+                      onChange={(e) => setLocationId(e.target.value)}
+                      className="w-full text-[13px] rounded-lg border-border py-2.5 pl-3 pr-8 focus:border-primary focus:ring-1 focus:ring-primary bg-card font-medium text-foreground"
+                    >
+                      {locations.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
-              <div className="sm:col-span-8">
-                <label className="block text-[13px] text-muted-foreground mb-1" htmlFor="appointment-notes">
-                  Notes (optional)
-                </label>
-                <textarea
-                  id="appointment-notes"
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Add any notes about this appointment..."
-                  className="w-full text-[13px] rounded-lg border-border p-2.5 focus:border-primary focus:ring-1 focus:ring-primary text-foreground placeholder-slate-400 bg-card"
-                ></textarea>
+                <div className={locations.length > 0 ? 'sm:col-span-8' : 'sm:col-span-12'}>
+                  <label className="block text-[13px] text-muted-foreground mb-1" htmlFor="appointment-notes">
+                    Notes (optional)
+                  </label>
+                  <textarea
+                    id="appointment-notes"
+                    rows={2}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Add any notes about this appointment..."
+                    className="w-full text-[13px] rounded-lg border-border p-2.5 focus:border-primary focus:ring-1 focus:ring-primary text-foreground placeholder-slate-400 bg-card"
+                  ></textarea>
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Form Actions */}
-          <div className="pt-4 flex items-center justify-end gap-3 border-t border-border">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="px-5 py-2.5 text-[13px] font-medium text-foreground bg-card hover:bg-muted/40 border border-border rounded-lg shadow-2xs transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-6 py-2.5 text-[13px] font-medium text-white bg-primary hover:bg-primary/90 rounded-lg shadow-sm transition-colors cursor-pointer"
-            >
-              Review Appointment
-            </button>
-          </div>
-        </form>
+            {submitError && (
+              <p className="text-[13px] font-medium text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2.5">
+                {submitError}
+              </p>
+            )}
+
+            {/* Form Actions */}
+            <div className="pt-4 flex items-center justify-end gap-3 border-t border-border">
+              <button
+                type="button"
+                onClick={onCancel}
+                className="px-5 py-2.5 text-[13px] font-medium text-foreground bg-card hover:bg-muted/40 border border-border rounded-lg shadow-2xs transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-6 py-2.5 text-[13px] font-medium text-white bg-primary hover:bg-primary/90 rounded-lg shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {submitting ? 'Booking…' : 'Book Appointment'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );
 };
-
 /* =========================================================================
  * 3. ADD PET QUICK ACTION
  * ========================================================================= */
@@ -1469,86 +1638,122 @@ export const QuickActionSendMessageView: React.FC<CustomerQuickActionsProps> = (
 /* =========================================================================
  * 5. UPDATE DOCUMENTS QUICK ACTION
  * ========================================================================= */
+type RealDocument = {
+  id: string;
+  name: string;
+  status: string;
+  storagePath: string | null;
+  uploadedAt: string | null;
+  expiresAt: string | null;
+};
+
+const docBadgeClass = (status: string): string => {
+  const s = status.toLowerCase();
+  if (s === 'signed' || s === 'approved') return 'bg-success/10 text-success border border-success/20/70';
+  if (s === 'pending' || s === 'submitted') return 'bg-warning/10 text-warning border border-warning/30';
+  if (s === 'expired' || s === 'rejected') return 'bg-destructive/10 text-destructive border border-destructive/20';
+  return 'bg-muted text-muted-foreground border border-border';
+};
+
+const docStatusLabel = (status: string): string =>
+  status ? status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, ' ') : '—';
+
+const docDateLabel = (iso: string | null): string => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? String(iso).slice(0, 10) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
 export const QuickActionUpdateDocumentsView: React.FC<CustomerQuickActionsProps> = ({
   customer,
   onCancel,
-  onSuccess,
 }) => {
   const [docSubTab, setDocSubTab] = useState<'existing' | 'upload'>('existing');
-  const [docName, setDocName] = useState('Rabies Certificate Renewal');
-  const [docPet, setDocPet] = useState('Buddy');
-  const [docType, setDocType] = useState('Vaccination');
-  const [docExpires, setDocExpires] = useState('05/02/2027');
 
-  const [docsList, setDocsList] = useState([
-    {
-      id: 'doc-1',
-      name: 'Rabies Certificate',
-      pet: 'Buddy',
-      type: 'Vaccination',
-      uploaded: 'May 2, 2024',
-      expires: 'May 2, 2026',
-      status: 'Valid',
-      badgeClass: 'bg-success/10 text-success border border-success/20/70',
-    },
-    {
-      id: 'doc-2',
-      name: 'DHPP Vaccine',
-      pet: 'Buddy',
-      type: 'Vaccination',
-      uploaded: 'May 2, 2024',
-      expires: 'May 2, 2026',
-      status: 'Valid',
-      badgeClass: 'bg-success/10 text-success border border-success/20/70',
-    },
-    {
-      id: 'doc-3',
-      name: 'Bordetella Vaccine',
-      pet: 'Buddy',
-      type: 'Vaccination',
-      uploaded: 'May 2, 2024',
-      expires: 'May 2, 2026',
-      status: 'Valid',
-      badgeClass: 'bg-success/10 text-success border border-success/20/70',
-    },
-    {
-      id: 'doc-4',
-      name: 'Grooming Waiver',
-      pet: 'Household',
-      type: 'Waiver',
-      uploaded: 'Apr 12, 2025',
-      expires: '—',
-      status: 'On File',
-      badgeClass: 'bg-primary/5 text-primary border border-primary/20/70',
-    },
-    {
-      id: 'doc-5',
-      name: 'Photo Release Form',
-      pet: 'Household',
-      type: 'Release Form',
-      uploaded: 'Apr 12, 2025',
-      expires: '—',
-      status: 'On File',
-      badgeClass: 'bg-primary/5 text-primary border border-primary/20/70',
-    },
-  ]);
+  // Documents live in the CRM (crm_documents), keyed by crm_customers.id.
+  // Resolve it from the prop when the directory merged it in; otherwise
+  // fall back to an exact-email match against the CRM customer list.
+  const [crmId, setCrmId] = useState<string | null>(customer.crmCustomerId || null);
+  const [crmChecked, setCrmChecked] = useState<boolean>(!!customer.crmCustomerId);
 
-  const handleUploadSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const newDoc = {
-      id: `doc-${Date.now()}`,
-      name: docName,
-      pet: docPet,
-      type: docType,
-      uploaded: 'Today',
-      expires: docExpires,
-      status: 'Valid',
-      badgeClass: 'bg-success/10 text-success border border-success/20/70',
+  const [docs, setDocs] = useState<RealDocument[]>([]);
+  const [docsLoading, setDocsLoading] = useState(false);
+  const [docsError, setDocsError] = useState<string | null>(null);
+  const [showExpiringOnly, setShowExpiringOnly] = useState(false);
+
+  useEffect(() => {
+    if (crmId) {
+      setCrmChecked(true);
+      return;
+    }
+    const email = (customer.email || '').trim();
+    if (!email) {
+      setCrmChecked(true);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/admin/crm/customers?search=${encodeURIComponent(email)}&limit=10`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled) return;
+        const rows: any[] = j?.data || j?.customers || [];
+        const match = rows.find((r) => String(r.email || '').toLowerCase() === email.toLowerCase());
+        if (match) setCrmId(String(match.id));
+        setCrmChecked(true);
+      })
+      .catch(() => {
+        if (!cancelled) setCrmChecked(true);
+      });
+    return () => {
+      cancelled = true;
     };
-    setDocsList(prev => [newDoc, ...prev]);
-    setDocSubTab('existing');
-    onSuccess(`Uploaded "${docName}" for ${docPet}. Document verified and saved.`);
-  };
+  }, [crmId, customer.email]);
+
+  useEffect(() => {
+    if (!crmId) return;
+    let cancelled = false;
+    setDocsLoading(true);
+    setDocsError(null);
+    fetch(`/api/admin/crm/documents?customerId=${crmId}&limit=200`)
+      .then(async (r) => {
+        const j = await r.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!r.ok) {
+          setDocsError(j.error || 'Documents could not be loaded.');
+          return;
+        }
+        const rows: any[] = j.documents || [];
+        setDocs(
+          rows.map((d) => ({
+            id: String(d.id),
+            name: d.name || 'Document',
+            status: d.status || 'pending',
+            storagePath: d.storagePath ?? null,
+            uploadedAt: d.uploadedAt ?? null,
+            expiresAt: d.expiresAt ?? null,
+          })),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setDocsError('Documents could not be loaded — network error.');
+      })
+      .finally(() => {
+        if (!cancelled) setDocsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [crmId]);
+
+  // Real expiry math from the loaded rows — nothing is precomputed or faked.
+  const now = new Date();
+  const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const expiringDocs = docs.filter((d) => {
+    if (!d.expiresAt) return false;
+    const exp = new Date(`${d.expiresAt}T23:59:59`);
+    return !Number.isNaN(exp.getTime()) && exp <= in30Days;
+  });
+  const visibleDocs = showExpiringOnly ? expiringDocs : docs;
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto px-6 py-6 md:px-10 lg:px-12 max-w-7xl mx-auto w-full">
@@ -1621,147 +1826,127 @@ export const QuickActionUpdateDocumentsView: React.FC<CustomerQuickActionsProps>
 
         {docSubTab === 'existing' ? (
           <>
-            {/* Document Records Table */}
+            {/* Document Records Table — real crm_documents rows */}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[13px] border-collapse">
                 <thead>
                   <tr className="border-b border-border bg-muted/40/70 text-muted-foreground font-semibold uppercase tracking-wider text-[11px]">
                     <th className="py-3 px-6" scope="col">Document</th>
-                    <th className="py-3 px-4" scope="col">Pet</th>
-                    <th className="py-3 px-4" scope="col">Type</th>
                     <th className="py-3 px-4" scope="col">Uploaded</th>
                     <th className="py-3 px-4" scope="col">Expires</th>
                     <th className="py-3 px-4" scope="col">Status</th>
-                    <th className="py-3 px-6 text-right" scope="col">Actions</th>
+                    <th className="py-3 px-6 text-right" scope="col">File</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border font-medium text-foreground">
-                  {docsList.map((doc) => (
-                    <tr key={doc.id} className="hover:bg-muted/40/70 transition-colors">
-                      <td className="py-3.5 px-6 text-foreground font-semibold">{doc.name}</td>
-                      <td className="py-3.5 px-4 text-muted-foreground">{doc.pet}</td>
-                      <td className="py-3.5 px-4 text-muted-foreground">{doc.type}</td>
-                      <td className="py-3.5 px-4 text-muted-foreground">{doc.uploaded}</td>
-                      <td className="py-3.5 px-4 text-muted-foreground">{doc.expires}</td>
-                      <td className="py-3.5 px-4">
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${doc.badgeClass}`}>
-                          {doc.status}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-6 text-right">
-                        <button
-                          type="button"
-                          onClick={() => alert(`Options for ${doc.name}`)}
-                          className="p-1 rounded-md text-muted-foreground/70 hover:text-muted-foreground hover:bg-muted/40 transition-colors cursor-pointer"
-                          title="More options"
-                        >
-                          <MoreHorizontal className="w-4 h-4" />
-                        </button>
+                  {!crmChecked && (
+                    <tr>
+                      <td colSpan={5} className="py-6 px-6 text-muted-foreground">Loading documents…</td>
+                    </tr>
+                  )}
+                  {crmChecked && !crmId && (
+                    <tr>
+                      <td colSpan={5} className="py-6 px-6 text-muted-foreground">
+                        This customer doesn&apos;t have a CRM record, so their documents can&apos;t be loaded.
                       </td>
                     </tr>
-                  ))}
+                  )}
+                  {crmId && docsLoading && (
+                    <tr>
+                      <td colSpan={5} className="py-6 px-6 text-muted-foreground">Loading documents…</td>
+                    </tr>
+                  )}
+                  {crmId && !docsLoading && docsError && (
+                    <tr>
+                      <td colSpan={5} className="py-6 px-6 text-destructive">{docsError}</td>
+                    </tr>
+                  )}
+                  {crmId && !docsLoading && !docsError && visibleDocs.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-6 px-6 text-muted-foreground">
+                        {showExpiringOnly
+                          ? 'No documents are expired or expiring within 30 days.'
+                          : 'No documents on file for this customer yet.'}
+                      </td>
+                    </tr>
+                  )}
+                  {crmId &&
+                    !docsLoading &&
+                    !docsError &&
+                    visibleDocs.map((doc) => (
+                      <tr key={doc.id} className="hover:bg-muted/40/70 transition-colors">
+                        <td className="py-3.5 px-6 text-foreground font-semibold">{doc.name}</td>
+                        <td className="py-3.5 px-4 text-muted-foreground">{docDateLabel(doc.uploadedAt)}</td>
+                        <td className="py-3.5 px-4 text-muted-foreground">{docDateLabel(doc.expiresAt)}</td>
+                        <td className="py-3.5 px-4">
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${docBadgeClass(doc.status)}`}>
+                            {docStatusLabel(doc.status)}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-6 text-right">
+                          {doc.storagePath && /^https?:\/\//.test(doc.storagePath) ? (
+                            <a
+                              href={doc.storagePath}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[13px] font-semibold text-primary hover:underline"
+                            >
+                              View
+                            </a>
+                          ) : (
+                            <span className="text-muted-foreground/60">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </div>
 
-            {/* Document Reminders Footer Box */}
-            <div className="m-6 p-4 rounded-xl bg-muted/40 border border-border/70 flex flex-col space-y-1">
-              <h3 className="text-[13px] font-semibold text-foreground">Document Reminders</h3>
-              <p className="text-[13px] text-muted-foreground">Buddy has 2 documents expiring within 30 days.</p>
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => alert('Filtering expiring documents...')}
-                  className="inline-flex items-center space-x-1.5 text-[13px] font-semibold text-primary hover:text-primary transition-colors cursor-pointer"
-                >
-                  <span>View Expiring Documents</span>
-                  <span aria-hidden="true">→</span>
-                </button>
+            {/* Document Reminders Footer Box — computed from the real rows above */}
+            {crmId && !docsLoading && !docsError && expiringDocs.length > 0 && (
+              <div className="m-6 p-4 rounded-xl bg-muted/40 border border-border/70 flex flex-col space-y-1">
+                <h3 className="text-[13px] font-semibold text-foreground">Document Reminders</h3>
+                <p className="text-[13px] text-muted-foreground">
+                  {customer.name} has {expiringDocs.length} document{expiringDocs.length === 1 ? '' : 's'} expired or
+                  expiring within 30 days.
+                </p>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowExpiringOnly((v) => !v)}
+                    className="inline-flex items-center space-x-1.5 text-[13px] font-semibold text-primary hover:text-primary transition-colors cursor-pointer"
+                  >
+                    <span>{showExpiringOnly ? 'Show All Documents' : 'View Expiring Documents'}</span>
+                    <span aria-hidden="true">→</span>
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </>
         ) : (
-          /* Upload New Document Form */
-          <form onSubmit={handleUploadSubmit} className="p-6 space-y-4">
-            <div className="border-2 border-dashed border-primary/20 bg-primary/5/20 rounded-xl p-8 flex flex-col items-center justify-center text-center">
-              <Upload className="w-8 h-8 text-primary mb-2" />
-              <div className="text-sm font-semibold text-foreground">Drag &amp; Drop certificate or waiver PDF/JPG</div>
-              <div className="text-[13px] text-muted-foreground mt-1">or click to browse your device (Max 15MB)</div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+          /* Upload New Document — honestly unavailable: the platform has no
+             admin document-upload route (no POST on /api/admin/crm/documents,
+             and the only storage upload endpoint is image-only media for the
+             shop catalog), so this tab must not pretend to save a file. */
+          <div className="p-6">
+            <div className="rounded-xl border border-border bg-muted/40 p-6 flex gap-4">
+              <Upload className="w-6 h-6 text-muted-foreground shrink-0 mt-0.5" />
               <div>
-                <label className="block text-[13px] font-medium text-foreground mb-1">Document Name *</label>
-                <input
-                  type="text"
-                  value={docName}
-                  onChange={(e) => setDocName(e.target.value)}
-                  className="w-full text-[13px] rounded-lg border-border p-2.5 bg-card"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-[13px] font-medium text-foreground mb-1">Target Pet *</label>
-                <select
-                  value={docPet}
-                  onChange={(e) => setDocPet(e.target.value)}
-                  className="w-full text-[13px] rounded-lg border-border p-2.5 bg-card"
-                >
-                  <option value="Buddy">Buddy (Pet)</option>
-                  <option value="Luna">Luna (Pet)</option>
-                  <option value="Household">Household (All Pets)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[13px] font-medium text-foreground mb-1">Document Type *</label>
-                <select
-                  value={docType}
-                  onChange={(e) => setDocType(e.target.value)}
-                  className="w-full text-[13px] rounded-lg border-border p-2.5 bg-card"
-                >
-                  <option value="Vaccination">Vaccination Record</option>
-                  <option value="Waiver">Grooming Waiver</option>
-                  <option value="Release Form">Photo Release</option>
-                  <option value="Veterinary Note">Veterinary Note</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[13px] font-medium text-foreground mb-1">Expiration Date</label>
-                <input
-                  type="text"
-                  value={docExpires}
-                  onChange={(e) => setDocExpires(e.target.value)}
-                  className="w-full text-[13px] rounded-lg border-border p-2.5 bg-card"
-                  placeholder="MM/DD/YYYY"
-                />
+                <h3 className="text-sm font-semibold text-foreground">Document upload isn&apos;t available yet</h3>
+                <p className="text-[13px] text-muted-foreground mt-1 max-w-xl">
+                  There&apos;s no upload path for customer documents in the admin yet, so a file can&apos;t be
+                  attached to {customer.name}&apos;s record from this screen — nothing here is saved. Documents
+                  already on file are listed under Existing Documents.
+                </p>
               </div>
             </div>
-
-            <div className="pt-4 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setDocSubTab('existing')}
-                className="px-4 py-2 text-[13px] font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted/40"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 text-[13px] font-semibold text-white bg-primary rounded-lg hover:bg-primary/90"
-              >
-                Upload &amp; Verify Document
-              </button>
-            </div>
-          </form>
+          </div>
         )}
       </section>
     </div>
   );
 };
-
 /* =========================================================================
  * 6. ADD NOTE QUICK ACTION
  * ========================================================================= */

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   X, 
   Calendar, 
@@ -26,6 +26,134 @@ interface QuickActionModalsProps {
   onNavigateSection: (sec: DawgNavSection) => void;
 }
 
+// ── Real-data pickers ──────────────────────────────────────────────────────
+// Every quick-action form below works off REAL records: customers, pets,
+// services and staff are fetched from the CRM APIs and the chosen rows'
+// IDs are what get submitted. Free-text names are never saved as data.
+type PickerCustomer = { id: string; name: string; email: string };
+type PickerPet = { id: string; name: string; breed: string };
+type PickerService = { id: string; name: string; price: number; durationMinutes: number };
+type PickerStaff = { id: string; name: string };
+
+async function searchCustomers(q: string): Promise<PickerCustomer[]> {
+  const res = await fetch(`/api/admin/crm/customers?search=${encodeURIComponent(q)}&limit=10`);
+  const j = await res.json().catch(() => ({}));
+  const rows: any[] = j.data || j.customers || [];
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: `${r.first_name || ''} ${r.last_name || ''}`.trim() || r.email || 'Customer',
+    email: r.email || '',
+  }));
+}
+
+async function fetchCustomerPets(customerId: string): Promise<PickerPet[]> {
+  try {
+    const res = await fetch(`/api/admin/crm/pets?primary_customer_id=${customerId}&limit=100`);
+    const j = await res.json().catch(() => ({}));
+    const rows: any[] = j.data || j.pets || [];
+    return rows.map((r) => ({ id: String(r.id), name: r.name || 'Pet', breed: r.breed || '' }));
+  } catch {
+    return [];
+  }
+}
+
+const CustomerPicker: React.FC<{
+  selected: PickerCustomer | null;
+  onSelect: (c: PickerCustomer | null) => void;
+}> = ({ selected, onSelect }) => {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<PickerCustomer[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    if (selected) return;
+    const q = query.trim();
+    if (q.length < 2) {
+      setResults([]);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    const t = setTimeout(async () => {
+      try {
+        const found = await searchCustomers(q);
+        if (!cancelled) setResults(found);
+      } catch {
+        if (!cancelled) setResults([]);
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [query, selected]);
+
+  if (selected) {
+    return (
+      <div className="flex items-center justify-between px-2.5 py-1.5 border border-border bg-muted/30">
+        <div className="min-w-0">
+          <p className="font-semibold text-foreground truncate">{selected.name}</p>
+          {selected.email && <p className="text-[11px] text-muted-foreground truncate">{selected.email}</p>}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            onSelect(null);
+            setQuery('');
+            setResults([]);
+          }}
+          className="text-[11px] font-semibold uppercase text-primary hover:underline cursor-pointer shrink-0 ml-2"
+        >
+          Change
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative">
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search customers by name, email, or phone…"
+        className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
+      />
+      {query.trim().length >= 2 && (
+        <div className="absolute left-0 right-0 top-full mt-1 bg-card border border-border shadow-popover z-20 max-h-48 overflow-y-auto">
+          {searching && <p className="px-2.5 py-2 text-[12px] text-muted-foreground">Searching…</p>}
+          {!searching && results.length === 0 && (
+            <p className="px-2.5 py-2 text-[12px] text-muted-foreground">No customers match that search.</p>
+          )}
+          {results.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => onSelect(c)}
+              className="w-full text-left px-2.5 py-2 hover:bg-accent/50 cursor-pointer"
+            >
+              <span className="block font-semibold text-foreground">{c.name}</span>
+              {c.email && <span className="block text-[11px] text-muted-foreground">{c.email}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+function formatTime12h(t: string): string {
+  const [hRaw, mRaw] = t.split(':');
+  const h = parseInt(hRaw || '0', 10);
+  const m = mRaw || '00';
+  if (Number.isNaN(h)) return t;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${m} ${suffix}`;
+}
+
 export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
   activeModal,
   onClose,
@@ -34,16 +162,21 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
   onSavePet,
   onNavigateSection
 }) => {
-  // Appointment Form State
-  const [petName, setPetName] = useState('');
-  const [customerName, setCustomerName] = useState('');
-  const [breed, setBreed] = useState('');
-  const [serviceName, setServiceName] = useState('Full Groom');
-  const [staffName, setStaffName] = useState('Sarah M.');
-  const [date, setDate] = useState('2026-09-18');
-  const [time, setTime] = useState('2:30 PM');
-  const [price, setPrice] = useState('85.00');
-  const [notes, setNotes] = useState('');
+  // Appointment Form State — ID-backed pickers only (real CRM records)
+  const [apptCustomer, setApptCustomer] = useState<PickerCustomer | null>(null);
+  const [apptPets, setApptPets] = useState<PickerPet[]>([]);
+  const [apptPetId, setApptPetId] = useState('');
+  const [services, setServices] = useState<PickerService[]>([]);
+  const [apptServiceId, setApptServiceId] = useState('');
+  const [staffList, setStaffList] = useState<PickerStaff[]>([]);
+  const [apptStaffId, setApptStaffId] = useState('');
+  const [apptDate, setApptDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [apptTime, setApptTime] = useState('10:00');
+  const [apptPrice, setApptPrice] = useState('');
+  const [apptDuration, setApptDuration] = useState(60);
+  const [apptNotes, setApptNotes] = useState('');
+  const [apptSubmitting, setApptSubmitting] = useState(false);
+  const [apptError, setApptError] = useState<string | null>(null);
 
   // Customer Form State
   const [custName, setCustName] = useState('');
@@ -59,39 +192,189 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
   const [newPetWeight, setNewPetWeight] = useState('45 lbs');
   const [newPetNotes, setNewPetNotes] = useState('');
 
-  // Payment Form State
-  const [payAmount, setPayAmount] = useState('95.00');
-  const [payMethod, setPayMethod] = useState('Credit Card / Stripe WisePOS');
-  const [payClient, setPayClient] = useState('Sarah Johnson (Buddy)');
-  const [paySuccess, setPaySuccess] = useState(false);
+  // Payment Form State — manual tender recording (no card terminal exists)
+  const [payCustomer, setPayCustomer] = useState<PickerCustomer | null>(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState('Cash');
+  const [payReference, setPayReference] = useState('');
+  const [paySubmitting, setPaySubmitting] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [recordedPayment, setRecordedPayment] = useState<{ number: string; amount: number } | null>(null);
 
-  // Invoice Form State
-  const [invClient, setInvClient] = useState('Marcus Johnson');
-  const [invAmount, setInvAmount] = useState('145.00');
-  const [invDue, setInvDue] = useState('Net 15 Days');
-  const [invSuccess, setInvSuccess] = useState(false);
+  // Invoice Form State — real customer + real line items + real due date
+  const [invCustomer, setInvCustomer] = useState<PickerCustomer | null>(null);
+  const [invItems, setInvItems] = useState<Array<{ description: string; amount: string }>>([
+    { description: '', amount: '' },
+  ]);
+  const [invDueDate, setInvDueDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 15);
+    return d.toISOString().slice(0, 10);
+  });
+  const [invSubmitting, setInvSubmitting] = useState(false);
+  const [invError, setInvError] = useState<string | null>(null);
+  const [createdInvoice, setCreatedInvoice] = useState<{ number: string; total: number } | null>(null);
+
+  // Intake Form State — real customer (+ optional pet), attestations start UNCHECKED
+  const [intakeCustomer, setIntakeCustomer] = useState<PickerCustomer | null>(null);
+  const [intakePets, setIntakePets] = useState<PickerPet[]>([]);
+  const [intakePetId, setIntakePetId] = useState('');
+  const [attestVaccines, setAttestVaccines] = useState(false);
+  const [attestDematting, setAttestDematting] = useState(false);
+  const [intakeSubmitting, setIntakeSubmitting] = useState(false);
+  const [intakeError, setIntakeError] = useState<string | null>(null);
+  const [intakeFiled, setIntakeFiled] = useState(false);
 
   // Search State
   const [searchTerm, setSearchTerm] = useState('');
 
+  // Load real services + staff when the appointment modal opens.
+  useEffect(() => {
+    if (activeModal !== 'appointment') return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/admin/crm/services?limit=200');
+        const j = await res.json().catch(() => ({}));
+        const rows: any[] = (j.services || []).filter((s: any) => !s.isAddOn);
+        if (!cancelled) {
+          const mapped = rows.map((s) => ({
+            id: String(s.id),
+            name: s.name || 'Service',
+            price: Number(s.defaultPrice || 0),
+            durationMinutes: Number(s.defaultDurationMinutes || 60),
+          }));
+          setServices(mapped);
+          if (mapped.length > 0) {
+            setApptServiceId((prev) => prev || mapped[0].id);
+            setApptPrice((prev) => prev || String(mapped[0].price.toFixed(2)));
+            setApptDuration((prev) => prev || mapped[0].durationMinutes);
+          }
+        }
+      } catch { /* picker shows its empty state */ }
+      try {
+        const res = await fetch('/api/admin/crm/staff?limit=200');
+        const j = await res.json().catch(() => ({}));
+        const rows: any[] = j.staff || [];
+        if (!cancelled) {
+          setStaffList(rows.map((s) => ({ id: String(s.id), name: s.displayName || 'Staff' })));
+        }
+      } catch { /* staff picker stays on Unassigned */ }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeModal]);
+
+  // Load the picked customer's real pets for the appointment + intake forms.
+  useEffect(() => {
+    if (!apptCustomer) {
+      setApptPets([]);
+      setApptPetId('');
+      return;
+    }
+    let cancelled = false;
+    fetchCustomerPets(apptCustomer.id).then((pets) => {
+      if (cancelled) return;
+      setApptPets(pets);
+      setApptPetId(pets[0]?.id || '');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [apptCustomer]);
+
+  useEffect(() => {
+    if (!intakeCustomer) {
+      setIntakePets([]);
+      setIntakePetId('');
+      return;
+    }
+    let cancelled = false;
+    fetchCustomerPets(intakeCustomer.id).then((pets) => {
+      if (cancelled) return;
+      setIntakePets(pets);
+      setIntakePetId('');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [intakeCustomer]);
+
   if (!activeModal) return null;
 
-  const handleCreateAppointment = (e: React.FormEvent) => {
+  const handleCreateAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSaveAppointment({
-      petName: petName || 'Max',
-      customerName: customerName || 'Sarah Johnson',
-      breed: breed || 'Golden Retriever',
-      serviceName,
-      staffName,
-      date,
-      time,
-      price: parseFloat(price) || 85.0,
-      status: 'Scheduled',
-      petEmoji: '🐶',
-      notes,
-    });
-    onClose();
+    setApptError(null);
+    if (!apptCustomer) {
+      setApptError('Pick the customer this appointment is for.');
+      return;
+    }
+    const service = services.find((s) => s.id === apptServiceId) || null;
+    if (!service) {
+      setApptError('Pick a service.');
+      return;
+    }
+    if (apptPets.length > 0 && !apptPetId) {
+      setApptError('Pick the pet this appointment is for.');
+      return;
+    }
+    const pet = apptPets.find((p) => p.id === apptPetId) || null;
+    const staff = staffList.find((s) => s.id === apptStaffId) || null;
+    const priceNum = parseFloat(apptPrice) || 0;
+    const starts = new Date(`${apptDate}T${apptTime}`);
+    if (Number.isNaN(starts.getTime())) {
+      setApptError('Pick a valid date and time.');
+      return;
+    }
+    const ends = new Date(starts.getTime() + Math.max(15, apptDuration || 60) * 60000);
+    setApptSubmitting(true);
+    try {
+      // Real write: POST /api/admin/crm/appointments inserts the
+      // crm_appointments row with the picked customer + groomer IDs.
+      // (The endpoint persists the appointment row itself; the picked pet
+      // and service are recorded in internal_notes so nothing is lost.)
+      const res = await fetch('/api/admin/crm/appointments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_id: apptCustomer.id,
+          assigned_groomer_id: staff?.id || undefined,
+          starts_at: starts.toISOString(),
+          ends_at: ends.toISOString(),
+          status: 'scheduled',
+          subtotal: priceNum,
+          total: priceNum,
+          currency: 'USD',
+          source_channel: 'admin_quick_action',
+          customer_notes: apptNotes.trim() || undefined,
+          internal_notes:
+            `Booked via quick action — Pet: ${pet ? pet.name : '—'}; Service: ${service.name}`,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.data?.id) {
+        setApptError(j.error || 'Appointment could not be booked. Please try again.');
+        return;
+      }
+      onSaveAppointment({
+        petName: pet?.name || '—',
+        customerName: apptCustomer.name,
+        breed: pet?.breed || '',
+        serviceName: service.name,
+        staffName: staff?.name || 'Unassigned',
+        date: apptDate,
+        time: formatTime12h(apptTime),
+        price: priceNum,
+        status: 'Scheduled',
+        notes: apptNotes,
+      });
+      onClose();
+    } catch {
+      setApptError('Appointment could not be booked — network error.');
+    } finally {
+      setApptSubmitting(false);
+    }
   };
 
   const handleCreateCustomer = async (e: React.FormEvent) => {
@@ -195,23 +478,132 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
     onClose();
   };
 
-  const handleProcessPayment = (e: React.FormEvent) => {
+  const handleProcessPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    setPaySuccess(true);
-    setTimeout(() => {
-      setPaySuccess(false);
-      onClose();
-    }, 1200);
+    setPayError(null);
+    if (!payCustomer) {
+      setPayError('Pick the customer this payment belongs to.');
+      return;
+    }
+    const amount = parseFloat(payAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setPayError('Enter an amount greater than zero.');
+      return;
+    }
+    setPaySubmitting(true);
+    try {
+      // Real write: finance take_payment records a commerce_payments row.
+      // This records a MANUAL tender (money taken outside a terminal) —
+      // it never charges a card. The tender the staff member chose is
+      // written into the payment reference so the ledger says what happened.
+      const res = await fetch('/api/admin/finance/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'fin_take_payment',
+          customer_id: payCustomer.id,
+          amount,
+          reference: `Manual tender: ${payMethod}${payReference.trim() ? ` — ${payReference.trim()}` : ''}`,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        setPayError(j.error || 'Payment could not be recorded. Please try again.');
+        return;
+      }
+      setRecordedPayment({ number: String(j.paymentNumber || ''), amount: Number(j.amount ?? amount) });
+    } catch {
+      setPayError('Payment could not be recorded — network error.');
+    } finally {
+      setPaySubmitting(false);
+    }
   };
 
-  const handleCreateInvoice = (e: React.FormEvent) => {
+  const handleCreateInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
-    setInvSuccess(true);
-    setTimeout(() => {
-      setInvSuccess(false);
-      onClose();
-    }, 1200);
+    setInvError(null);
+    if (!invCustomer) {
+      setInvError('Pick the customer this invoice is for.');
+      return;
+    }
+    const lineItems = invItems
+      .map((i) => ({ description: i.description.trim(), amount: parseFloat(i.amount) || 0 }))
+      .filter((i) => i.description && i.amount > 0);
+    if (lineItems.length === 0) {
+      setInvError('Add at least one line item with a description and an amount.');
+      return;
+    }
+    if (!invDueDate) {
+      setInvError('Pick a due date.');
+      return;
+    }
+    setInvSubmitting(true);
+    try {
+      // Real write: finance create_invoice creates the invoice (AR ledger +
+      // legacy invoices table) and returns the server-issued invoice number.
+      const res = await fetch('/api/admin/finance/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'fin_create_invoice',
+          customer_id: invCustomer.id,
+          line_items: lineItems,
+          due_date: invDueDate,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        setInvError(j.error || 'Invoice could not be created. Please try again.');
+        return;
+      }
+      setCreatedInvoice({ number: String(j.invoiceNumber || ''), total: Number(j.total || 0) });
+    } catch {
+      setInvError('Invoice could not be created — network error.');
+    } finally {
+      setInvSubmitting(false);
+    }
   };
+
+  const handleFileIntake = async () => {
+    setIntakeError(null);
+    if (!intakeCustomer) {
+      setIntakeError('Pick the customer this waiver belongs to.');
+      return;
+    }
+    if (!attestVaccines || !attestDematting) {
+      setIntakeError('Both attestations must be confirmed by the client before filing.');
+      return;
+    }
+    setIntakeSubmitting(true);
+    try {
+      // Real write: crm intake_form files a crm_documents row against the
+      // picked customer (and pet, when one is picked) — it appears in the
+      // customer's documents immediately.
+      const res = await fetch('/api/admin/crm/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'crm_intake_form',
+          customer_id: intakeCustomer.id,
+          pet_id: intakePetId || undefined,
+          name: 'Rabies & Bordetella Digital Waiver',
+          status: 'signed',
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        setIntakeError(j.error || 'Waiver could not be filed. Please try again.');
+        return;
+      }
+      setIntakeFiled(true);
+    } catch {
+      setIntakeError('Waiver could not be filed — network error.');
+    } finally {
+      setIntakeSubmitting(false);
+    }
+  };
+
+  const invTotal = invItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
 
   return (
     <div
@@ -269,89 +661,110 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
         {/* Modal Body: Appointment Form */}
         {activeModal === 'appointment' && (
           <form onSubmit={handleCreateAppointment} className="p-5 space-y-3.5 text-[13px] text-foreground">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Pet Name</label>
-                <input
-                  type="text"
-                  required
-                  value={petName}
-                  onChange={(e) => setPetName(e.target.value)}
-                  placeholder="e.g. Buster"
-                  className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Breed</label>
-                <input
-                  type="text"
-                  required
-                  value={breed}
-                  onChange={(e) => setBreed(e.target.value)}
-                  placeholder="e.g. Golden Retriever"
-                  className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
-                />
-              </div>
-            </div>
-
             <div>
-              <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Client / Owner Name</label>
-              <input
-                type="text"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="e.g. Sarah Johnson"
-                className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
-              />
+              <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Client / Owner</label>
+              <CustomerPicker selected={apptCustomer} onSelect={setApptCustomer} />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Service Type</label>
+                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Pet</label>
                 <select
-                  value={serviceName}
-                  onChange={(e) => setServiceName(e.target.value)}
-                  className="w-full px-2 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold cursor-pointer"
+                  value={apptPetId}
+                  onChange={(e) => setApptPetId(e.target.value)}
+                  disabled={!apptCustomer || apptPets.length === 0}
+                  className="w-full px-2 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  <option>Full Groom</option>
-                  <option>Full Groom + De-Shed</option>
-                  <option>Bath &amp; Brush</option>
-                  <option>Nail Trim / Dremel</option>
-                  <option>Puppy Spa Intro</option>
+                  {!apptCustomer && <option value="">Pick a customer first</option>}
+                  {apptCustomer && apptPets.length === 0 && <option value="">No pets on file</option>}
+                  {apptPets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}{p.breed ? ` (${p.breed})` : ''}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
                 <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Assigned Groomer</label>
                 <select
-                  value={staffName}
-                  onChange={(e) => setStaffName(e.target.value)}
+                  value={apptStaffId}
+                  onChange={(e) => setApptStaffId(e.target.value)}
                   className="w-full px-2 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold cursor-pointer"
                 >
-                  <option>Sarah M. (Lead Groomer)</option>
-                  <option>Mike R. (Stylist)</option>
-                  <option>Jessica L. (Stylist)</option>
-                  <option>Taylor P. (Bather)</option>
+                  <option value="">Unassigned</option>
+                  {staffList.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
                 </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Service Type</label>
+              <select
+                value={apptServiceId}
+                onChange={(e) => {
+                  const svc = services.find((s) => s.id === e.target.value);
+                  setApptServiceId(e.target.value);
+                  if (svc) {
+                    setApptPrice(String(svc.price.toFixed(2)));
+                    setApptDuration(svc.durationMinutes);
+                  }
+                }}
+                className="w-full px-2 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold cursor-pointer"
+              >
+                {services.length === 0 && <option value="">No active services found</option>}
+                {services.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} — ${s.price.toFixed(2)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Date</label>
+                <input
+                  type="date"
+                  required
+                  value={apptDate}
+                  onChange={(e) => setApptDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Time</label>
+                <input
+                  type="time"
+                  required
+                  value={apptTime}
+                  onChange={(e) => setApptTime(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Date &amp; Time</label>
+                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Estimated Price ($)</label>
                 <input
-                  type="text"
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
-                  placeholder="e.g. 2:30 PM"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={apptPrice}
+                  onChange={(e) => setApptPrice(e.target.value)}
                   className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
                 />
               </div>
               <div>
-                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Estimated Price ($)</label>
+                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Duration (minutes)</label>
                 <input
                   type="number"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
+                  step="15"
+                  min="15"
+                  value={apptDuration}
+                  onChange={(e) => setApptDuration(parseInt(e.target.value || '60', 10))}
                   className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
                 />
               </div>
@@ -360,13 +773,19 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
             <div>
               <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Styling &amp; Handling Notes</label>
               <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
+                value={apptNotes}
+                onChange={(e) => setApptNotes(e.target.value)}
                 rows={2}
                 placeholder="Specific cut instructions, temperament notes..."
                 className="w-full p-2 border border-border bg-card focus:outline-none text-foreground resize-none"
               />
             </div>
+
+            {apptError && (
+              <p className="text-[12px] font-medium text-destructive bg-destructive/10 border border-destructive/20 px-2.5 py-2">
+                {apptError}
+              </p>
+            )}
 
             <div className="pt-2 border-t border-border flex items-center justify-end gap-2">
               <button
@@ -378,9 +797,10 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 border border-border bg-primary text-primary-foreground hover:bg-primary/90 font-semibold uppercase text-[13px] cursor-pointer"
+                disabled={apptSubmitting}
+                className="px-4 py-1.5 border border-border bg-primary text-primary-foreground hover:bg-primary/90 font-semibold uppercase text-[13px] cursor-pointer disabled:opacity-50"
               >
-                Save &amp; Confirm Booking
+                {apptSubmitting ? 'Booking…' : 'Save & Confirm Booking'}
               </button>
             </div>
           </form>
@@ -531,146 +951,320 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
         {/* Modal Body: Intake Form */}
         {activeModal === 'intake' && (
           <div className="p-5 space-y-4 text-[13px] text-foreground tabular-nums">
-            <div className="p-3 bg-muted/30 border border-border space-y-1">
-              <p className="font-semibold text-foreground uppercase">Rabies &amp; Bordetella Digital Waiver</p>
-              <p className="text-[11px] text-muted-foreground">
-                Verified veterinary authorization and de-matting liability release.
-              </p>
-            </div>
-            <div className="space-y-2">
-              <label className="flex items-center gap-2 p-2.5 border border-border bg-card cursor-pointer">
-                <input type="checkbox" defaultChecked className="rounded-md border-border accent-black" />
-                <div>
-                  <p className="font-semibold text-foreground uppercase text-[11px]">Vaccinations Current</p>
-                  <p className="text-[10px] text-muted-foreground">Rabies &amp; Bordetella verified within 12 mos</p>
+            {intakeFiled ? (
+              <>
+                <div className="p-3 bg-success/10 border border-success/20 space-y-1">
+                  <p className="font-semibold text-foreground uppercase flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-success" /> Waiver Filed
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    The Rabies &amp; Bordetella Digital Waiver is now on {intakeCustomer?.name || 'the customer'}&apos;s record
+                    under Documents, marked signed.
+                  </p>
                 </div>
-              </label>
-              <label className="flex items-center gap-2 p-2.5 border border-border bg-card cursor-pointer">
-                <input type="checkbox" defaultChecked className="rounded-md border-border accent-black" />
-                <div>
-                  <p className="font-semibold text-foreground uppercase text-[11px]">De-Matting Authorization</p>
-                  <p className="text-[10px] text-muted-foreground">Humane restoration release signed</p>
+                <div className="pt-2 border-t border-border flex justify-end">
+                  <button
+                    onClick={onClose}
+                    className="px-4 py-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold uppercase text-[13px] cursor-pointer border border-border"
+                  >
+                    Done
+                  </button>
                 </div>
-              </label>
-            </div>
-            <div className="pt-2 border-t border-border flex justify-end">
-              <button
-                onClick={onClose}
-                className="px-4 py-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold uppercase text-[13px] cursor-pointer border border-border"
-              >
-                Confirm &amp; File Waiver
-              </button>
-            </div>
+              </>
+            ) : (
+              <>
+                <div className="p-3 bg-muted/30 border border-border space-y-1">
+                  <p className="font-semibold text-foreground uppercase">Rabies &amp; Bordetella Digital Waiver</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Verified veterinary authorization and de-matting liability release. Filing attaches this waiver to
+                    the customer&apos;s documents — pick the customer first, and only check a box the client has
+                    actually confirmed.
+                  </p>
+                </div>
+                <div>
+                  <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Client / Owner</label>
+                  <CustomerPicker selected={intakeCustomer} onSelect={setIntakeCustomer} />
+                </div>
+                {intakeCustomer && intakePets.length > 0 && (
+                  <div>
+                    <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Pet (optional)</label>
+                    <select
+                      value={intakePetId}
+                      onChange={(e) => setIntakePetId(e.target.value)}
+                      className="w-full px-2 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold cursor-pointer"
+                    >
+                      <option value="">All pets / household</option>
+                      {intakePets.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}{p.breed ? ` (${p.breed})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2 p-2.5 border border-border bg-card cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={attestVaccines}
+                      onChange={(e) => setAttestVaccines(e.target.checked)}
+                      className="rounded-md border-border accent-black"
+                    />
+                    <div>
+                      <p className="font-semibold text-foreground uppercase text-[11px]">Vaccinations Current</p>
+                      <p className="text-[10px] text-muted-foreground">Rabies &amp; Bordetella verified within 12 mos</p>
+                    </div>
+                  </label>
+                  <label className="flex items-center gap-2 p-2.5 border border-border bg-card cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={attestDematting}
+                      onChange={(e) => setAttestDematting(e.target.checked)}
+                      className="rounded-md border-border accent-black"
+                    />
+                    <div>
+                      <p className="font-semibold text-foreground uppercase text-[11px]">De-Matting Authorization</p>
+                      <p className="text-[10px] text-muted-foreground">Humane restoration release signed</p>
+                    </div>
+                  </label>
+                </div>
+                {intakeError && (
+                  <p className="text-[12px] font-medium text-destructive bg-destructive/10 border border-destructive/20 px-2.5 py-2">
+                    {intakeError}
+                  </p>
+                )}
+                <div className="pt-2 border-t border-border flex justify-end">
+                  <button
+                    onClick={handleFileIntake}
+                    disabled={intakeSubmitting || !intakeCustomer || !attestVaccines || !attestDematting}
+                    className="px-4 py-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold uppercase text-[13px] cursor-pointer border border-border disabled:opacity-50"
+                  >
+                    {intakeSubmitting ? 'Filing…' : 'Confirm & File Waiver'}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
 
         {/* Modal Body: Payment Form */}
         {activeModal === 'payment' && (
-          <form onSubmit={handleProcessPayment} className="p-5 space-y-3.5 text-[13px] text-foreground tabular-nums">
-            <div>
-              <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Select Client / Order</label>
-              <input
-                type="text"
-                value={payClient}
-                onChange={(e) => setPayClient(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Amount Due ($)</label>
-                <input
-                  type="text"
-                  value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold text-sm"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Method / Device</label>
-                <select
-                  value={payMethod}
-                  onChange={(e) => setPayMethod(e.target.value)}
-                  className="w-full px-2 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold cursor-pointer"
-                >
-                  <option>WisePOS E Terminal #01</option>
-                  <option>Apple Pay / Contactless</option>
-                  <option>Cash Drawer Handover</option>
-                  <option>Gift Card / Credit</option>
-                </select>
-              </div>
-            </div>
-            <div className="pt-2 border-t border-border flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3.5 py-1.5 border border-border bg-card hover:bg-accent/50 font-semibold uppercase text-[13px] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold uppercase text-[13px] cursor-pointer border border-border flex items-center gap-1.5"
-              >
-                {paySuccess ? <Check className="w-3.5 h-3.5" /> : <DollarSign className="w-3.5 h-3.5" />}
-                <span>{paySuccess ? 'Transaction Approved!' : `Charge $${payAmount}`}</span>
-              </button>
-            </div>
-          </form>
+          <div className="p-5 space-y-3.5 text-[13px] text-foreground tabular-nums">
+            {recordedPayment ? (
+              <>
+                <div className="p-3 bg-success/10 border border-success/20 space-y-1">
+                  <p className="font-semibold text-foreground uppercase flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-success" /> Payment Recorded
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    ${recordedPayment.amount.toFixed(2)} recorded for {payCustomer?.name || 'the customer'}
+                    {recordedPayment.number ? ` (ref ${recordedPayment.number})` : ''} as a manual tender
+                    ({payMethod}). No card was charged.
+                  </p>
+                </div>
+                <div className="pt-2 border-t border-border flex justify-end">
+                  <button
+                    onClick={onClose}
+                    className="px-4 py-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold uppercase text-[13px] cursor-pointer border border-border"
+                  >
+                    Done
+                  </button>
+                </div>
+              </>
+            ) : (
+              <form onSubmit={handleProcessPayment} className="space-y-3.5">
+                <div className="p-3 bg-warning/10 border border-warning/30 space-y-1">
+                  <p className="font-semibold text-foreground uppercase text-[11px]">Card terminal isn&apos;t connected</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Stripe Terminal hasn&apos;t been set up for this register, so a card can&apos;t be charged here.
+                    Use this form to record a payment taken another way — cash, check, or a card run outside the
+                    terminal. It lands in the payments ledger as a manual tender.
+                  </p>
+                </div>
+                <div>
+                  <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Client</label>
+                  <CustomerPicker selected={payCustomer} onSelect={setPayCustomer} />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Amount ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={payAmount}
+                      onChange={(e) => setPayAmount(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Manual Tender</label>
+                    <select
+                      value={payMethod}
+                      onChange={(e) => setPayMethod(e.target.value)}
+                      className="w-full px-2 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold cursor-pointer"
+                    >
+                      <option>Cash</option>
+                      <option>Check</option>
+                      <option>Card (run outside terminal)</option>
+                      <option>Store Credit</option>
+                      <option>Gift Card</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Reference (optional)</label>
+                  <input
+                    type="text"
+                    value={payReference}
+                    onChange={(e) => setPayReference(e.target.value)}
+                    placeholder="e.g. Check #1042, receipt note…"
+                    className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground"
+                  />
+                </div>
+                {payError && (
+                  <p className="text-[12px] font-medium text-destructive bg-destructive/10 border border-destructive/20 px-2.5 py-2">
+                    {payError}
+                  </p>
+                )}
+                <div className="pt-2 border-t border-border flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-3.5 py-1.5 border border-border bg-card hover:bg-accent/50 font-semibold uppercase text-[13px] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={paySubmitting}
+                    className="px-4 py-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold uppercase text-[13px] cursor-pointer border border-border flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <DollarSign className="w-3.5 h-3.5" />
+                    <span>{paySubmitting ? 'Recording…' : 'Record Payment'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         )}
 
         {/* Modal Body: Invoice Form */}
         {activeModal === 'invoice' && (
-          <form onSubmit={handleCreateInvoice} className="p-5 space-y-3.5 text-[13px] text-foreground tabular-nums">
-            <div>
-              <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Recipient Client</label>
-              <input
-                type="text"
-                value={invClient}
-                onChange={(e) => setInvClient(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Total Amount ($)</label>
-                <input
-                  type="text"
-                  value={invAmount}
-                  onChange={(e) => setInvAmount(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Payment Terms</label>
-                <select
-                  value={invDue}
-                  onChange={(e) => setInvDue(e.target.value)}
-                  className="w-full px-2 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold cursor-pointer"
-                >
-                  <option>Due Upon Receipt</option>
-                  <option>Net 15 Days</option>
-                  <option>Net 30 Days</option>
-                </select>
-              </div>
-            </div>
-            <div className="pt-2 border-t border-border flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3.5 py-1.5 border border-border bg-card hover:bg-accent/50 font-semibold uppercase text-[13px] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold uppercase text-[13px] cursor-pointer border border-border flex items-center gap-1.5"
-              >
-                <Receipt className="w-3.5 h-3.5" />
-                <span>{invSuccess ? 'Invoice Dispatched!' : 'Send Invoice'}</span>
-              </button>
-            </div>
-          </form>
+          <div className="p-5 space-y-3.5 text-[13px] text-foreground tabular-nums">
+            {createdInvoice ? (
+              <>
+                <div className="p-3 bg-success/10 border border-success/20 space-y-1">
+                  <p className="font-semibold text-foreground uppercase flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-success" /> Invoice {createdInvoice.number} Created
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    ${createdInvoice.total.toFixed(2)} for {invCustomer?.name || 'the customer'}, due {invDueDate}.
+                    The invoice is in the AR ledger — creating it here doesn&apos;t email it to the client.
+                  </p>
+                </div>
+                <div className="pt-2 border-t border-border flex justify-end">
+                  <button
+                    onClick={onClose}
+                    className="px-4 py-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold uppercase text-[13px] cursor-pointer border border-border"
+                  >
+                    Done
+                  </button>
+                </div>
+              </>
+            ) : (
+              <form onSubmit={handleCreateInvoice} className="space-y-3.5">
+                <div>
+                  <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Recipient Client</label>
+                  <CustomerPicker selected={invCustomer} onSelect={setInvCustomer} />
+                </div>
+                <div className="space-y-2">
+                  <label className="block font-semibold uppercase text-[10px] text-foreground">Line Items</label>
+                  {invItems.map((item, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={item.description}
+                        onChange={(e) =>
+                          setInvItems((prev) => prev.map((it, i) => (i === idx ? { ...it, description: e.target.value } : it)))
+                        }
+                        placeholder="Description (e.g. Full Groom — Buddy)"
+                        className="flex-1 px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={item.amount}
+                        onChange={(e) =>
+                          setInvItems((prev) => prev.map((it, i) => (i === idx ? { ...it, amount: e.target.value } : it)))
+                        }
+                        placeholder="0.00"
+                        className="w-24 px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setInvItems((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))}
+                        disabled={invItems.length <= 1}
+                        className="size-7 flex items-center justify-center border border-border bg-card hover:bg-accent/50 cursor-pointer disabled:opacity-40"
+                        aria-label="Remove line item"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setInvItems((prev) => [...prev, { description: '', amount: '' }])}
+                    className="text-[12px] font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    + Add line item
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Due Date</label>
+                    <input
+                      type="date"
+                      required
+                      value={invDueDate}
+                      onChange={(e) => setInvDueDate(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-border bg-card focus:outline-none text-foreground font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold uppercase text-[10px] text-foreground mb-1">Total</label>
+                    <p className="px-2.5 py-1.5 border border-border bg-muted/30 font-semibold text-foreground">
+                      ${invTotal.toFixed(2)}
+                    </p>
+                  </div>
+                </div>
+                {invError && (
+                  <p className="text-[12px] font-medium text-destructive bg-destructive/10 border border-destructive/20 px-2.5 py-2">
+                    {invError}
+                  </p>
+                )}
+                <div className="pt-2 border-t border-border flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-3.5 py-1.5 border border-border bg-card hover:bg-accent/50 font-semibold uppercase text-[13px] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={invSubmitting}
+                    className="px-4 py-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold uppercase text-[13px] cursor-pointer border border-border flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Receipt className="w-3.5 h-3.5" />
+                    <span>{invSubmitting ? 'Creating…' : 'Create Invoice'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         )}
 
         {/* Modal Body: Command Palette Search */}
@@ -734,7 +1328,7 @@ export const QuickActionModals: React.FC<QuickActionModalsProps> = ({
                     onNavigateSection(item.sec as DawgNavSection);
                     onClose();
                   }}
-                  className="w-full text-left px-2.5 py-2 rounded-md hover:bg-accent hover:text-accent-foreground text-foreground text-[13px] font-medium transition-colors flex items-center justify-between border border-transparent hover:border-border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full text-left px-2.5 py-2 rounded-md hover:bg-accent hover:text-accent-foreground text-foreground text-[13px] font-medium transition-colors flex items-center justify-between border border-transparent hover:border-border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-ring"
                 >
                   <span>{item.label}</span>
                   <span className="text-[10px] uppercase tabular-nums text-muted-foreground">Jump →</span>
