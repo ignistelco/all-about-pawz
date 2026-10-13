@@ -31,6 +31,7 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import { loadOrder, logOrderEvent, parseShipTo } from "@/lib/orders/lifecycle";
 import type { ShippoLabel } from "@/lib/shippo";
 
 export const runtime = "nodejs";
@@ -47,6 +48,16 @@ type LabelPurchaseResult =
   | { ok: true; status: 200; body: Record<string, unknown> }
   | { ok: false; status: number; body: Record<string, unknown> };
 
+// The orders lifecycle helpers (loadOrder / logOrderEvent) take a minimal
+// { query } client. pgQuery matches that contract — it never throws
+// (failures surface as []), and the helpers are built for exactly that:
+// an empty load reads as "not found", a failed event insert is non-fatal.
+const pgLifecycleClient = {
+  query: async (sql: string, params?: unknown[]) => ({
+    rows: await pgQuery(sql, params ?? []),
+  }),
+};
+
 /**
  * Shared real label purchase — used by both `shipping_label` and `postage`.
  * Purchases a REAL carrier label via Shippo or direct USPS. Honest
@@ -61,35 +72,25 @@ async function purchaseShippingLabel(opts: {
   tenant: string;
 }): Promise<LabelPurchaseResult> {
   const { orderId, payload, action, actorId, ip, tenant } = opts;
-  const skuId = payload.sku_id ? String(payload.sku_id) : null;
 
-  // Load the order for the ship-to address
-  const orderRows = await pgQuery<{
-    id: string; shipping_address: string | null; customer_email: string | null;
-    customer_name: string | null;
-  }>(
-    `SELECT id, shipping_address::text, customer_email, customer_name
-       FROM public.commerce_orders WHERE id = $1::uuid AND tenant_id = $2`,
-    [orderId, tenant],
-  );
-  if (orderRows.length === 0) {
+  // Load the order through the SAME helper the order-screen label endpoint
+  // (POST /api/admin/orders/[id]/label) uses — it resolves the customer
+  // from both customer stores and compares the TEXT order id as text.
+  // (The previous inline SELECT named a nonexistent customer_name column
+  // and compared id = $::uuid against the TEXT id — both error against the
+  // live schema, pgQuery swallowed them, and every call 404'd.)
+  const order = await loadOrder(pgLifecycleClient, tenant, orderId);
+  if (!order) {
     return { ok: false, status: 404, body: { error: "Order not found" } };
   }
-  const order = orderRows[0];
 
-  // Parse the shipping address (stored as JSON string or text)
-  let to: { name: string; street1: string; city: string; state: string; zip: string } | null = null;
-  try {
-    const a = typeof order.shipping_address === "string" ? JSON.parse(order.shipping_address) : order.shipping_address;
-    if (a && (a.zip || a.postal_code)) {
-      to = {
-        name: a.name || order.customer_name || order.customer_email || "Customer",
-        street1: a.street1 || a.address1 || a.street || "",
-        city: a.city || "", state: a.state || "",
-        zip: a.zip || a.postal_code || "",
-      };
-    }
-  } catch { /* fall through to honest error below */ }
+  // Parse the ship-to with the shared parser — stored addresses are usually
+  // the plain shop-checkout string ("1486 Charles St · Memphis, TN 38141"),
+  // sometimes JSON. No recoverable ZIP → refuse below, never guess.
+  const to = parseShipTo(
+    order.shipping_address,
+    order.customer_name || order.customer_email_resolved || "Customer",
+  );
 
   if (!to || !to.zip) {
     return {
@@ -144,19 +145,13 @@ async function purchaseShippingLabel(opts: {
       };
     }
     if (usps.simulated) {
-      // Honest simulated state — never write fake tracking to a real order.
+      // A simulated label carries an invented tracking number — it is a
+      // FAILED purchase, never a success, and nothing is saved (same rule
+      // as the order-screen label endpoint). createShippingLabel no longer
+      // simulates at all; this branch stays as a defensive guard.
       return {
-        ok: true, status: 200,
-        body: {
-          ok: true, orderId,
-          label: {
-            provider: "USPS", service: usps.mailClass,
-            rateCents: Math.round(Number(usps.postage || 0) * 100),
-            labelUrl: usps.labelUrl, trackingNumber: usps.trackingNumber,
-            simulated: true,
-          },
-          message: "Simulated USPS label — configure the USPS EPS payment account in Admin → Settings → Shipping for a real label.",
-        },
+        ok: false, status: 422,
+        body: { ok: false, error: "label_unavailable", message: "USPS could not issue a real label for this order. Nothing was saved." },
       };
     }
     label = {
@@ -171,7 +166,7 @@ async function purchaseShippingLabel(opts: {
     try {
       const { shippoBuyLabel } = await import("@/lib/shippo");
       shippoLabel = await shippoBuyLabel({
-        to: { ...to, email: order.customer_email || undefined },
+        to: { ...to, email: order.customer_email_resolved || undefined },
         weightLb, carrier,
         orderId, // return address resolves to the order's seller / house tenant
       });
@@ -191,21 +186,52 @@ async function purchaseShippingLabel(opts: {
     label = { ...shippoLabel };
   }
 
-  // Record the purchase on the order
-  await pgExec(
+  // Persist ONLY the real label — the exact shape the order-screen label
+  // endpoint uses: tracking + carrier + metadata stamps on the order, the
+  // label record, and the fulfillment event. (commerce_orders has NO
+  // shipping_label_generated_at column — the stamp lives in metadata — and
+  // the old UPDATE also compared the TEXT id to $::uuid, so it errored on
+  // every call; pgExec swallowed it and the action reported success while
+  // saving NO tracking.)
+  // The order UPDATE is CHECKED: the label is already bought at this point,
+  // so a failed save surfaces loudly — with the tracking number, so the
+  // purchase can be recovered — instead of a silent success.
+  const orderUpdated = await pgExec(
     `UPDATE public.commerce_orders
-        SET tracking_number = $1, carrier = $2,
-            shipping_label_generated_at = now(), updated_at = now()
-      WHERE id = $3::uuid AND tenant_id = $4`,
-    [label.trackingNumber, label.provider, orderId, tenant],
+        SET tracking_number = $2, carrier = $3,
+            metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+              'label_purchased_at', now()::text,
+              'label_provider', $4,
+              'label_test_mode', $5),
+            updated_at = now()
+      WHERE id::text = $1 AND tenant_id = $6`,
+    [orderId, label.trackingNumber, label.provider, label.provider, !!label.testMode, tenant],
   );
-  await pgExec(
-    `INSERT INTO public.commerce_inventory_events
-       (id, tenant_id, sku_id, event_type, source_type, payload, created_at)
-     VALUES (gen_random_uuid(), $1, $2::uuid, 'shipping_label_purchased',
-             'order', $3::jsonb, now())`,
-    [tenant, skuId, JSON.stringify({ orderId, trackingNumber: label.trackingNumber, provider: label.provider, rateCents: label.rateCents, testMode: label.testMode })],
+  if (orderUpdated === 0) {
+    return {
+      ok: false, status: 500,
+      body: {
+        ok: false, error: "label_purchased_not_saved",
+        message: `A ${label.provider} label was purchased (tracking ${label.trackingNumber}) but could not be saved on order ${orderId}. Do NOT buy another label — record this tracking number on the order manually.`,
+        label: { trackingNumber: label.trackingNumber, provider: label.provider, labelUrl: label.labelUrl },
+      },
+    };
+  }
+  const labelRowSaved = await pgExec(
+    `INSERT INTO public.commerce_shipping_labels
+       (tenant_id, carrier, tracking_number, label_type, label_uri, postage_amount, created_at)
+     VALUES ($1, $2, $3, 'shipping', $4, $5, now())`,
+    [tenant, label.provider, label.trackingNumber, label.labelUrl || null, label.rateCents / 100],
   );
+  if (labelRowSaved === 0) {
+    console.error("[commerce/actions shipping_label] label row insert failed (non-fatal)");
+  }
+  await logOrderEvent(pgLifecycleClient, tenant, orderId, "label_purchased",
+    String(order.fulfillment_status || "pending"), String(order.fulfillment_status || "pending"),
+    {
+      carrier: label.provider, trackingNumber: label.trackingNumber,
+      service: label.service, rateCents: label.rateCents, testMode: !!label.testMode,
+    });
   await auditAction({ action, domain: "commerce", tableName: "commerce_orders", recordId: orderId, afterData: { trackingNumber: label.trackingNumber, provider: label.provider }, actorUserId: actorId, ipAddress: ip });
   return {
     ok: true, status: 200,
