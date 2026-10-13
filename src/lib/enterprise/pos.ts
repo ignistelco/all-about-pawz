@@ -513,11 +513,33 @@ export async function completePosSale(input: PosSaleInput): Promise<PosSaleResul
       // sequence" errors from the ESC/POS binary control codes.
 
       // ---- 8. DEPOSIT (if applicable) ----
+      // commerce_deposits has NO source_type/source_id/reference columns —
+      // the live schema (verified) uses deposit_number + deposit_type +
+      // status from fixed vocabularies: deposit_type ∈ booking|security|
+      // package_prepay|no_show_hold|other and status ∈ held|applied|
+      // released|forfeited|refunded. A register deposit is 'other'/'held',
+      // numbered DEP-<base36> like every other deposit path, with the sale
+      // linkage carried in notes JSON (the booking-deposit convention).
       if (input.depositAmount && input.depositAmount > 0 && input.customerId) {
+        const depNum = `DEP-${Date.now().toString(36).toUpperCase()}`
+        const depCreatedBy = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.createdBy || "")
+          ? input.createdBy
+          : null
+        // Method = how the money was actually tendered: the largest
+        // payment's method_type (cash/card/…), resolved like step 6 does.
+        let depMethod = "other"
+        const primaryPmt = [...input.payments].sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0))[0]
+        if (primaryPmt?.paymentMethodId) {
+          const { rows: pmRows } = await client.query(`SELECT method_type FROM public.commerce_payment_methods WHERE id = $1`, [primaryPmt.paymentMethodId])
+          depMethod = pmRows[0]?.method_type || "other"
+        }
         await client.query(`
-          INSERT INTO public.commerce_deposits (tenant_id, customer_id, amount, currency, status, source_type, source_id, reference_type, reference_id)
-          VALUES ($1, $2, $3, 'USD', 'received', 'pos_sale', $4, 'sale', $4)
-        `, [tenant, input.customerId, input.depositAmount, saleId])
+          INSERT INTO public.commerce_deposits
+            (id, tenant_id, deposit_number, customer_id, amount, currency,
+             collected_at, method, status, deposit_type, notes, created_by)
+          VALUES (gen_random_uuid(), $1, $2, $3, $4, 'USD', now(), $5, 'held', 'other', $6, $7)
+        `, [tenant, depNum, input.customerId, input.depositAmount, depMethod,
+            JSON.stringify({ saleId, saleNumber, source: "pos_sale" }), depCreatedBy])
       }
 
       // ---- 8b. INVENTORY DECREMENT ----

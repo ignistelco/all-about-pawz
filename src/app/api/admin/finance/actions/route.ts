@@ -418,13 +418,63 @@ export async function POST(req: NextRequest) {
       }
 
       case "apply_deposit_to_invoice": {
-        const depositId = String(payload.deposit_id || "");
-        const invoiceId = String(payload.invoice_id || "");
+        const tenant = resolveTenantId(req);
+        const rawDeposit = String(payload.deposit_id || "").trim();
+        const rawInvoice = String(payload.invoice_id || "").trim();
+        const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        // The top-level "Apply to Invoice" button asks the user to TYPE the
+        // deposit's display number (DEP-XXXX) — casting that straight to
+        // uuid threw a Postgres error and 500'd. Resolve display
+        // identifiers to real rows first; unknown identifiers get an
+        // honest 400, not a 500.
+        let depositId = "";
+        if (UUID_RE.test(rawDeposit)) {
+          depositId = rawDeposit;
+        } else if (rawDeposit) {
+          const depRows = await pgQuery<{ id: string }>(
+            `SELECT id::text AS id FROM public.commerce_deposits
+              WHERE tenant_id = $1 AND UPPER(deposit_number) = UPPER($2) LIMIT 1`,
+            [tenant, rawDeposit],
+          );
+          depositId = depRows[0]?.id || "";
+        }
+        if (!depositId) {
+          return NextResponse.json({ ok: false, error: `Deposit ${rawDeposit || "(blank)"} not found` }, { status: 400 });
+        }
+        // The invoice identifier may be an AR invoice UUID, an AR invoice
+        // number (INV-XXXX), or a legacy invoices-table id/number. Legacy
+        // invoice ids are TEXT and cannot be stored in the uuid
+        // applied_invoice_id column — the apply still completes and the
+        // link is carried by the audit record + response.
+        let invoiceUuid: string | null = null;
+        let invoiceRef = rawInvoice;
+        if (UUID_RE.test(rawInvoice)) {
+          invoiceUuid = rawInvoice;
+        } else if (rawInvoice) {
+          const arRows = await pgQuery<{ id: string }>(
+            `SELECT id::text AS id FROM public.acct_ar_invoices
+              WHERE tenant_id = $1 AND UPPER(invoice_number) = UPPER($2) LIMIT 1`,
+            [tenant, rawInvoice],
+          );
+          if (arRows[0]?.id) {
+            invoiceUuid = arRows[0].id;
+          } else {
+            const legacy = await pgQuery<{ id: string }>(
+              `SELECT id FROM public.invoices
+                WHERE tenant_id = $1 AND (id = $2 OR UPPER(number) = UPPER($2)) LIMIT 1`,
+              [tenant, rawInvoice],
+            );
+            if (!legacy[0]?.id) {
+              return NextResponse.json({ ok: false, error: `Invoice ${rawInvoice} not found` }, { status: 400 });
+            }
+            invoiceRef = legacy[0].id;
+          }
+        }
         const updated = await pgExec(
           `UPDATE public.commerce_deposits
               SET status = 'applied', applied_invoice_id = $1::uuid, updated_at = now()
             WHERE id = $2::uuid AND tenant_id = $3`,
-          [invoiceId, depositId, resolveTenantId(req)],
+          [invoiceUuid, depositId, tenant],
         );
         // GL posting: debit deposit liability, credit AR (best-effort)
         try {
@@ -441,7 +491,7 @@ export async function POST(req: NextRequest) {
             await postBalancedJournalEntry(q, resolveTenantId(req), {
               source: "deposit_apply",
               sourceId: depositId,
-              memo: `Deposit ${depositId} applied to invoice ${invoiceId}`,
+              memo: `Deposit ${depositId} applied to invoice ${invoiceUuid ?? invoiceRef}`,
               lines: [
                 { accountCode: "2300", debit: amt, credit: 0 },
                 { accountCode: "1200", debit: 0, credit: amt },
@@ -449,8 +499,8 @@ export async function POST(req: NextRequest) {
             });
           }
         } catch (e) { console.error("[GL] apply_deposit_to_invoice failed:", e); }
-        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { invoiceId, status: "applied" }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, depositId, invoiceId, updated, status: "applied" });
+        await auditAction({ action, domain: "acct", tableName: "commerce_deposits", recordId: depositId, afterData: { invoiceId: invoiceUuid ?? invoiceRef, status: "applied" }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, depositId, invoiceId: invoiceUuid ?? invoiceRef, updated, status: "applied" });
       }
 
       case "refund_deposit": {

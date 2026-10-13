@@ -1013,8 +1013,10 @@ export async function getStockOnHand(skuId: string): Promise<number> {
 // decrementInventoryForCartItems — called by the Stripe webhook after a
 // successful shop payment. For each cart line, looks up the catalog item →
 // its sku_id → writes an erp_inventory_movements row (movement_type='sale',
-// negative quantity). This is the ONLY way stock decreases — no flat integer
-// column updates anywhere.
+// POSITIVE quantity — the table's CHECK (quantity > 0) encodes direction in
+// movement_type, and stock reads subtract the outbound types. A negative
+// quantity insert is rejected by the constraint and silently never lands).
+// This is the ONLY way stock decreases — no flat integer column updates.
 // ---------------------------------------------------------------------------
 export async function decrementInventoryForCartItems(
   cartItems: { productId?: string; id?: string; quantity?: number; qty?: number; name?: string }[],
@@ -1038,8 +1040,8 @@ export async function decrementInventoryForCartItems(
         INSERT INTO public.erp_inventory_movements
           (tenant_id, movement_type, sku_id, warehouse_id, quantity, unit_cost,
            source_type, source_id, reason, occurred_at)
-        VALUES ($1, 'sale', $2, $3, $4, 0, 'order', $5, $6, now())
-      `, [tenant, skuId, warehouseId, -qty, sourceId, `Sale — ${ci?.name || catalogItemId} x${qty}`])
+        VALUES ($1, 'sale', $2, $3, $4, 0, 'ecommerce_order', $5, $6, now())
+      `, [tenant, skuId, warehouseId, qty, sourceId, `Sale — ${ci?.name || catalogItemId} x${qty}`])
     }
   })
 }
