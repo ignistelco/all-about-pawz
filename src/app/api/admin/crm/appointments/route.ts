@@ -25,6 +25,8 @@ async function enrichedList(req: NextRequest) {
                 a.customer_id::text, a.deposit_amount, a.outstanding_amount,
                 a.subtotal, a.tax_total, a.customer_notes, a.internal_notes,
                 a.booking_outcome, a.lost_reason_id::text, a.service_type_confirmed,
+                a.payment_method_confirmed, a.ends_at, a.cancellation_reason,
+                a.pickup_notification_sent_at, a.processed_payment_sent_at, a.thank_you_sent_at,
                 (SELECT NULLIF(trim(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')), '')
                    FROM public.crm_customers c
                   WHERE c.id = a.customer_id AND c.tenant_id = a.tenant_id) AS customer_name,
