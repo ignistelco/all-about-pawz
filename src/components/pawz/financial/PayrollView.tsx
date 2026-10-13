@@ -76,10 +76,83 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
   const [selectedEmpId, setSelectedEmployeeId] = useState<string | null>(null);
   const [filterClass, setFilterFilterClass] = useState<string>('ALL');
 
-  // Timesheets State — audit 3.11: was 5 hardcoded fake employees.
-  // payroll_timesheets table exists but is empty; show an honest empty state
-  // until real punches are recorded.
+  // Add Employee modal state
+  const [showAddEmployee, setShowAddEmployee] = useState(false);
+  const [newEmpForm, setNewEmpForm] = useState({
+    first_name: '', last_name: '', email: '', phone: '', role: 'Canine Stylist',
+    is_groomer: true, hire_date: '', bank_routing_number: '', bank_account_number: '',
+    bank_account_type: 'checking',
+  });
+  const [addEmpSaving, setAddEmpSaving] = useState(false);
+  const [addEmpError, setAddEmpError] = useState<string | null>(null);
+
+  const handleAddEmployee = async () => {
+    if (!newEmpForm.first_name.trim() || !newEmpForm.last_name.trim()) {
+      setAddEmpError('First and last name are required.');
+      return;
+    }
+    setAddEmpSaving(true);
+    setAddEmpError(null);
+    try {
+      const r = await fetch('/api/admin/payroll/employees', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newEmpForm),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Failed to add employee');
+      setShowAddEmployee(false);
+      setNewEmpForm({
+        first_name: '', last_name: '', email: '', phone: '', role: 'Canine Stylist',
+        is_groomer: true, hire_date: '', bank_routing_number: '', bank_account_number: '',
+        bank_account_type: 'checking',
+      });
+      // Refresh the employee list
+      window.location.reload();
+    } catch (e) {
+      setAddEmpError(e instanceof Error ? e.message : 'Failed to add employee');
+    } finally {
+      setAddEmpSaving(false);
+    }
+  };
+
+  // Timesheets State — fetched from /api/admin/payroll/timesheets
   const [timesheetPunches, setTimesheetPunches] = useState<any[]>([]);
+  const [timesheetsLoading, setTimesheetsLoading] = useState(true);
+  const [approvingTimesheets, setApprovingTimesheets] = useState(false);
+
+  React.useEffect(() => {
+    let alive = true;
+    fetch('/api/admin/payroll/timesheets?status=pending', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => { if (alive) setTimesheetPunches(d.timesheets || []); })
+      .catch(() => {})
+      .finally(() => { if (alive) setTimesheetsLoading(false); });
+    return () => { alive = false; };
+  }, []);
+
+  const handleBatchApproveTimesheets = async () => {
+    const pendingIds = timesheetPunches.filter((t: any) => t.status === 'pending').map((t: any) => t.id);
+    if (pendingIds.length === 0) return;
+    setApprovingTimesheets(true);
+    try {
+      const r = await fetch('/api/admin/payroll/timesheets/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: pendingIds }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Approve failed');
+      // Refresh list
+      const r2 = await fetch('/api/admin/payroll/timesheets?status=pending', { cache: 'no-store' });
+      const d2 = await r2.json();
+      setTimesheetPunches(d2.timesheets || []);
+    } catch (e) {
+      console.error('Batch approve failed:', e);
+    } finally {
+      setApprovingTimesheets(false);
+    }
+  };
 
   const [selectedPunchId, setSelectedPunchId] = useState<string | null>(null);
   const [adjustedTime, setAdjustedTime] = useState<string>('17:00 EST');
@@ -123,13 +196,73 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
     );
   };
 
-  const handleInitiateDisbursement = () => {
-    alert(`NACHA ACH Transmission File queued for ${activeBatchHeadcount} staff members.\nTotal direct deposit amount: $${activeBatchNet.toFixed(2)}.`);
+  const [disbursing, setDisbursing] = useState(false);
+  const [payrollRuns, setPayrollRuns] = useState<any[]>([]);
+  const [latestRunId, setLatestRunId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    fetch('/api/admin/payroll/runs', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        const runs = d.runs || [];
+        setPayrollRuns(runs);
+        if (runs.length > 0) setLatestRunId(runs[0].id);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleInitiateDisbursement = async () => {
+    // Default to last 14 days as the pay period
+    const end = new Date();
+    const start = new Date();
+    start.setDate(start.getDate() - 14);
+    const fmt = (d: Date) => d.toISOString().slice(0, 10);
+    setDisbursing(true);
+    try {
+      const r = await fetch('/api/admin/payroll/runs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pay_period_start: fmt(start),
+          pay_period_end: fmt(end),
+          pay_date: fmt(end),
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Failed to create run');
+      setLatestRunId(d.run.id);
+      // Refresh runs list
+      const r2 = await fetch('/api/admin/payroll/runs', { cache: 'no-store' });
+      const d2 = await r2.json();
+      setPayrollRuns(d2.runs || []);
+    } catch (e) {
+      console.error('Disbursement run failed:', e);
+    } finally {
+      setDisbursing(false);
+    }
   };
 
-  const handleEftpsWire = () => {
-    alert(`EFTPS Web Service Wire Initialized!\nFederal Tax Withholding Payment of $18,240.00 dispatched successfully.`);
+  const handleDownloadAch = () => {
+    if (!latestRunId) return;
+    window.open(`/api/admin/payroll/runs/${latestRunId}/ach`, '_blank');
   };
+
+  const handleExportGlCsv = () => {
+    if (payrollRuns.length === 0) return;
+    const header = "Run Number,Period Start,Period End,Pay Date,Status,Gross Wages,Tax Withheld,Net Paid,Employer Taxes\n";
+    const rows = payrollRuns.map((r: any) =>
+      [r.number, r.pay_period_start, r.pay_period_end, r.pay_date, r.status, r.gross_wages, r.tax_withheld, r.net_paid, r.employer_taxes]
+        .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")
+    ).join("\n");
+    const blob = new Blob([header + rows], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `payroll-runs-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
 
   return (
     <div className="flex flex-col w-full text-foreground bg-card select-text text-[12px]">
@@ -212,13 +345,16 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
             <div className="flex items-center gap-2">
               <button 
                 onClick={handleInitiateDisbursement}
-                className="bg-primary text-primary-foreground hover:bg-primary/90 border border-border px-3.5 py-1.5 font-semibold text-[10px] tracking-wide cursor-pointer"
+                disabled={disbursing}
+                className="bg-primary text-primary-foreground hover:bg-primary/90 border border-border px-3.5 py-1.5 font-semibold text-[10px] tracking-wide cursor-pointer disabled:opacity-50"
               >
-                + INITIATE DISBURSEMENT RUN
+                {disbursing ? 'CREATING RUN…' : '+ INITIATE DISBURSEMENT RUN'}
               </button>
               <button 
-                onClick={() => alert('NACHA ACH standard batch file downloaded.')}
-                className="bg-card text-foreground hover:bg-muted/40 border border-border px-3.5 py-1.5 font-semibold text-[10px] tracking-wide cursor-pointer"
+                onClick={handleDownloadAch}
+                disabled={!latestRunId}
+                className="bg-card text-foreground hover:bg-muted/40 border border-border px-3.5 py-1.5 font-semibold text-[10px] tracking-wide cursor-pointer disabled:opacity-50"
+                title={latestRunId ? `Download NACHA file for run` : 'No payroll run yet — initiate a disbursement first'}
               >
                 DOWNLOAD ACH BATCH FILE
               </button>
@@ -409,7 +545,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
                   </div>
                   <div className="mt-2 pt-2 border-t border-border">
                     <button 
-                      onClick={() => alert('Dry run ACH simulation completed successfully. 12 accounts matched.')}
+                      disabled title="ACH simulation runs against the live bank file — use Download ACH Batch File to generate the real file"
                       className="w-full border border-border bg-card py-1 hover:bg-black hover:text-white uppercase font-semibold text-[9px] transition-colors cursor-pointer"
                     >
                       &gt; RUN DRY TEST SIMULATION
@@ -433,36 +569,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
             </div>
             <div className="flex items-center gap-2">
               <button 
-                onClick={() => {
-                  const name = prompt('Enter employee name:');
-                  if (name) {
-                    const role = prompt('Enter role:', 'Canine Stylist') || 'Canine Stylist';
-                    const wageStr = prompt('Enter base hourly wage:', '22.00');
-                    const wage = parseFloat(wageStr || '22');
-                    const newEmp = {
-                      id: `EMP-0${Math.floor(100 + Math.random() * 900)}`,
-                      name,
-                      role,
-                      class: 'W-2 Salon',
-                      baseWage: wage,
-                      commissionRate: null, // not configured — user didn't enter one
-                      otMultiplier: 1.5,
-                      w4Status: 'Single (0)',
-                      account: '—',
-                      routing: '—',
-                      status: 'ACTIVE',
-                      ytdGross: 0,
-                      ytdNet: 0,
-                      ytdTax: 0,
-                      regHours: 80,
-                      otHours: 0,
-                      commissionAmt: 0,
-                      tipsAmt: 0,
-                    };
-                    setEmployeesList(prev => [...prev, newEmp]);
-                    alert(`Employee record created for ${name}.`);
-                  }
-                }}
+                onClick={() => setShowAddEmployee(true)}
                 className="bg-primary text-primary-foreground hover:bg-primary/90 border border-border px-3.5 py-1.5 font-semibold text-[10px] tracking-wide cursor-pointer"
               >
                 + ADD EMPLOYEE / CONTRACTOR
@@ -640,20 +747,20 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
               {/* Action Buttons footer */}
               <div className="border-t border-border p-3.5 bg-muted/30 space-y-2">
                 <button 
-                  onClick={() => alert(`Compensation editor launched for ${selectedEmployee.name}.`)}
+                  disabled title="Compensation editing is not built yet — wage rates are not configured on staff records"
                   className="w-full border border-border bg-primary text-primary-foreground py-1.5 text-[13px] font-semibold hover:bg-muted tracking-wider cursor-pointer"
                 >
                   EDIT COMPENSATION &amp; COMMISSIONS
                 </button>
                 <div className="grid grid-cols-2 gap-1.5 text-[10px]">
                   <button 
-                    onClick={() => alert(`Pay stubs generated for ${selectedEmployee.name}.`)}
+                    disabled title="Pay stub generation is not built yet — requires processed payroll runs"
                     className="border border-border bg-card text-foreground py-1 font-semibold hover:bg-muted/40 cursor-pointer text-center"
                   >
                     VIEW PAY STUBS
                   </button>
                   <button 
-                    onClick={() => alert(`W-4 / W-9 Verification document generated.`)}
+                    disabled title="W-4 / W-9 document generation is not built yet"
                     className="border border-border bg-card text-foreground py-1 font-semibold hover:bg-muted/40 cursor-pointer text-center"
                   >
                     DOWNLOAD W-4 PDF
@@ -680,22 +787,23 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
             </div>
             <div className="flex items-center gap-2">
               <button 
-                onClick={() => alert('All active clock-ins have been checked out.')}
+                disabled title="No time-clock feed is connected — punches are recorded via timesheets"
                 className="border border-border px-2.5 py-1 font-semibold hover:bg-black hover:text-white transition-none cursor-pointer"
               >
                 + FORCE CLOCK-OUT ALL
               </button>
               <button 
-                onClick={() => alert('Biometric time-clock hardware feed re-synchronized.')}
+                disabled title="No time-clock hardware is connected"
                 className="border border-border px-2.5 py-1 font-semibold hover:bg-black hover:text-white transition-none cursor-pointer"
               >
                 SYNC TIME CLOCK HW
               </button>
               <button 
-                onClick={() => alert('Batch processed timesheet approvals.')}
-                className="bg-primary text-primary-foreground border border-border px-2.5 py-1 font-semibold hover:bg-muted transition-none cursor-pointer"
+                onClick={handleBatchApproveTimesheets}
+                disabled={approvingTimesheets || timesheetPunches.filter((t: any) => t.status === 'pending').length === 0}
+                className="bg-primary text-primary-foreground border border-border px-2.5 py-1 font-semibold hover:bg-muted transition-none cursor-pointer disabled:opacity-50"
               >
-                BATCH APPROVE TIMESHEETS (12)
+                {approvingTimesheets ? 'APPROVING…' : `BATCH APPROVE TIMESHEETS (${timesheetPunches.filter((t: any) => t.status === 'pending').length})`}
               </button>
             </div>
           </div>
@@ -917,13 +1025,13 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
             </div>
             <div className="flex items-center gap-2">
               <button 
-                onClick={() => alert('General ledger payroll CSV report generated.')}
+                onClick={handleExportGlCsv} disabled={payrollRuns.length === 0} title={payrollRuns.length === 0 ? 'No payroll runs to export yet' : 'Download payroll runs as CSV'}
                 className="border border-border px-2.5 py-1 text-[10px] font-semibold hover:bg-black hover:text-white transition-none uppercase cursor-pointer"
               >
                 [EXPORT GL CSV]
               </button>
               <button 
-                onClick={() => alert('Bulk pay stubs sent to queue.')}
+                disabled title="Bulk pay stub delivery is not built yet — requires processed payroll runs"
                 className="border border-border px-2.5 py-1 text-[10px] font-semibold hover:bg-black hover:text-white transition-none uppercase cursor-pointer"
               >
                 [PRINT ALL PAY STUBS]
@@ -1005,259 +1113,36 @@ export const PayrollView: React.FC<PayrollViewProps> = ({ onNavigateSection }) =
       )}
 
       {/* VIEW: TAXES */}
-      {activeTab === 'taxes' && (
+            {activeTab === 'taxes' && (
         <div className="flex flex-col w-full animate-fade-in">
-          {/* HEADER ACTION BANNER */}
-          <div className="p-4 border-b border-border flex flex-wrap items-center justify-between gap-3 bg-card">
-            <div>
-              <div className="text-[10px] text-muted-foreground tracking-wider font-semibold">SEC:3.11 // STATUTORY TAXES &amp; WITHHOLDING COMPLIANCE</div>
-              <h1 className="text-sm font-semibold uppercase mt-0.5">3.11 PAYROLL // PAYROLL TAXES &amp; JURISDICTION COMPLIANCE</h1>
-            </div>
-            <div className="flex items-center gap-2">
-              <button 
-                onClick={handleEftpsWire}
-                className="border border-border bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-[11px] font-semibold cursor-pointer"
-              >
-                [INITIATE EFTPS TAX PAYMENT]
-              </button>
-              <button 
-                onClick={() => alert('IRS Form 941 Employer Quarterly Tax draft generated.')}
-                className="border border-border bg-card hover:bg-muted/40 px-3 py-1.5 text-[11px] font-semibold cursor-pointer"
-              >
-                [DOWNLOAD IRS FORM 941 DRAFT]
-              </button>
-            </div>
+          <div className="p-4 border-b border-border bg-card">
+            <div className="text-[10px] text-muted-foreground tracking-wider font-semibold">SEC:3.11 // STATUTORY TAXES &amp; WITHHOLDING COMPLIANCE</div>
+            <h1 className="text-sm font-semibold uppercase mt-0.5">3.11 PAYROLL // PAYROLL TAXES — TENNESSEE</h1>
           </div>
-
-          {/* TAX KPIs */}
-          <div className="grid grid-cols-1 md:grid-cols-4 border-b border-border bg-card">
-            <div className="p-3.5 border-b lg: lg:border-r border-border flex flex-col justify-between">
-              <div className="text-[10px] uppercase font-semibold text-muted-foreground flex justify-between">
-                <span>Q1 TOTAL TAX LIABILITY</span>
-                <span>[FY25]</span>
-              </div>
-              <div className="my-2">
-                <div className="text-lg font-semibold tracking-tight">$38,420.50</div>
-              </div>
-              <div className="text-[10px] text-muted-foreground border-t border-dotted border-border pt-1.5 flex justify-between">
-                <span>SETTLED: $28,950.00</span>
-                <span className="font-semibold text-foreground">PENDING: $9,470.50</span>
-              </div>
+          <div className="p-6 space-y-4 max-w-3xl">
+            <div className="border border-border p-4 bg-card">
+              <h2 className="text-xs font-semibold uppercase mb-2">Tennessee — No State Income Tax</h2>
+              <p className="text-xs text-muted-foreground">
+                Tennessee has no state income tax on wages. No state withholding is required.
+                Employers still owe federal payroll taxes (Form 941 withholding + FICA, Form 940 FUTA)
+                and Tennessee SUTA (unemployment insurance) once a UI account is opened with the
+                TN Department of Labor and Workforce Development.
+              </p>
             </div>
-            <div className="p-3.5 border-b lg: lg:border-r border-border flex flex-col justify-between">
-              <div className="text-[10px] uppercase font-semibold text-muted-foreground flex justify-between">
-                <span>EFTPS NEXT DEPOSIT DUE</span>
-                <span className="font-semibold bg-muted px-1 text-foreground text-[9px]">URGENT</span>
-              </div>
-              <div className="my-2">
-                <div className="text-lg font-semibold tracking-tight">MAY 15, 2025</div>
-              </div>
-              <div className="text-[10px] text-muted-foreground border-t border-dotted border-border pt-1.5">
-                <span>SEMI-WEEKLY SCHEDULE // ZERO PENALTY</span>
-              </div>
+            <div className="border border-border p-4 bg-card">
+              <h2 className="text-xs font-semibold uppercase mb-2">Federal Obligations</h2>
+              <ul className="text-xs text-muted-foreground space-y-1 list-disc list-inside">
+                <li>Form 941 — Employer's Quarterly Federal Tax Return (withholding + FICA)</li>
+                <li>Form 940 — Employer's Annual Federal Unemployment (FUTA) Tax Return</li>
+                <li>W-2 / W-3 — Annual wage reporting</li>
+              </ul>
             </div>
-            <div className="p-3.5 border-b md: lg:border-r border-border flex flex-col justify-between">
-              <div className="text-[10px] uppercase font-semibold text-muted-foreground flex justify-between">
-                <span>FED WITHHOLDING 941</span>
-                <span>IRS-US</span>
-              </div>
-              <div className="my-2">
-                <div className="text-lg font-semibold tracking-tight">$18,240.00</div>
-              </div>
-              <div className="text-[10px] text-muted-foreground border-t border-dotted border-border pt-1.5 flex justify-between">
-                <span>FIT: $12,410.00</span>
-                <span>FICA/MED: $5,830.00</span>
-              </div>
-            </div>
-            <div className="p-3.5 flex flex-col justify-between">
-              <div className="text-[10px] uppercase font-semibold text-muted-foreground flex justify-between">
-                <span>NY SUTA SURCHARGE</span>
-                <span>NYS-DOL</span>
-              </div>
-              <div className="my-2">
-                <div className="text-lg font-semibold tracking-tight">$2,840.10</div>
-              </div>
-              <div className="text-[10px] text-muted-foreground border-t border-dotted border-border pt-1.5">
-                <span>NY NYS-45 RATE: 3.40% // EXP 1.02</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 min-h-0">
-            {/* Left Accrual Table (8 Cols) */}
-            <div className="lg:col-span-8 border-b lg: lg:border-r border-border flex flex-col bg-card">
-              <div className="p-2 border-b border-border bg-muted/30 flex justify-between items-center text-[11px] shrink-0 font-semibold">
-                <span>STATUTORY ACCRUAL REGISTER // JURISDICTION BREAKDOWN</span>
-                <span className="text-[10px] text-muted-foreground">5 ACTIVE TAX AGENCIES</span>
-              </div>
-              <div className="overflow-x-auto w-full">
-                <table className="w-full text-left border-collapse text-[11px]">
-                  <thead>
-                    <tr className="border-b border-border text-[10px] uppercase tracking-wider bg-muted/40 font-semibold">
-                      <th className="p-2.5 border-r border-border">JURISDICTION // AGENCY</th>
-                      <th className="p-2.5 border-r border-border">DESCRIPTION / CODE</th>
-                      <th className="p-2.5 border-r border-border">CYCLE</th>
-                      <th className="p-2.5 border-r border-border text-right">BASE WAGES</th>
-                      <th className="p-2.5 border-r border-border text-right">EMPLOYEE WH</th>
-                      <th className="p-2.5 border-r border-border text-right">EMPLOYER MATCH</th>
-                      <th className="p-2.5 border-r border-border text-right">TOTAL LIABILITY</th>
-                      <th className="p-2 text-center">STATUS</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border tabular-nums">
-                    <tr className="hover:bg-muted/30">
-                      <td className="p-2.5 border-r border-border font-semibold">
-                        <div>IRS (Federal)</div>
-                        <div className="text-[10px] text-muted-foreground font-normal">TREAS-USA-EFTPS</div>
-                      </td>
-                      <td className="p-2.5 border-r border-border">
-                        <div className="font-semibold">Form 941 Deposit</div>
-                        <div className="text-[10px] text-muted-foreground">FIT + FICA + MED</div>
-                      </td>
-                      <td className="p-2.5 border-r border-border">Semi-Weekly</td>
-                      <td className="p-2.5 border-r border-border text-right">$182,450.00</td>
-                      <td className="p-2.5 border-r border-border text-right">$12,410.00</td>
-                      <td className="p-2.5 border-r border-border text-right">$5,830.00</td>
-                      <td className="p-2.5 border-r border-border text-right font-semibold">$18,240.00</td>
-                      <td className="p-2.5 text-center whitespace-nowrap">
-                        <span className="bg-primary text-primary-foreground px-2 py-0.5 text-[9px] font-semibold">DUE MAY 15</span>
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-muted/30">
-                      <td className="p-2.5 border-r border-border font-semibold">
-                        <div>IRS (Federal)</div>
-                        <div className="text-[10px] text-muted-foreground font-normal">TREAS-USA-FUTA</div>
-                      </td>
-                      <td className="p-2.5 border-r border-border">
-                        <div className="font-semibold">Form 940 FUTA</div>
-                        <div className="text-[10px] text-muted-foreground">Unemployment Fed</div>
-                      </td>
-                      <td className="p-2.5 border-r border-border">Quarterly</td>
-                      <td className="p-2.5 border-r border-border text-right">$98,000.00</td>
-                      <td className="p-2.5 border-r border-border text-right">$0.00</td>
-                      <td className="p-2.5 border-r border-border text-right">$588.00 (0.6%)</td>
-                      <td className="p-2.5 border-r border-border text-right font-semibold">$588.00</td>
-                      <td className="p-2.5 text-center whitespace-nowrap">
-                        <span className="border border-border px-1.5 py-0.5 text-[9px] font-semibold">ACCRUED</span>
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-muted/30">
-                      <td className="p-2.5 border-r border-border font-semibold">
-                        <div>NY Dept Taxation &amp; Finance</div>
-                        <div className="text-[10px] text-muted-foreground font-normal">NYS-TAX-ALBANY</div>
-                      </td>
-                      <td className="p-2.5 border-r border-border">
-                        <div className="font-semibold">NYS-45 Withholding</div>
-                        <div className="text-[10px] text-muted-foreground">State Income Tax (SIT)</div>
-                      </td>
-                      <td className="p-2.5 border-r border-border">Quarterly</td>
-                      <td className="p-2.5 border-r border-border text-right">$182,450.00</td>
-                      <td className="p-2.5 border-r border-border text-right">$3,480.00</td>
-                      <td className="p-2.5 border-r border-border text-right">$0.00</td>
-                      <td className="p-2.5 border-r border-border text-right font-semibold">$3,480.00</td>
-                      <td className="p-2.5 text-center whitespace-nowrap">
-                        <span className="border border-border px-1.5 py-0.5 text-[9px] font-semibold bg-muted/40">DUE APR 30</span>
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-muted/30">
-                      <td className="p-2.5 border-r border-border font-semibold">
-                        <div>NY Labor NYS-DOL-UI</div>
-                        <div className="text-[10px] text-muted-foreground font-normal">NY-UNEMPLOY-DIV</div>
-                      </td>
-                      <td className="p-2.5 border-r border-border">
-                        <div className="font-semibold">State Unemployment</div>
-                        <div className="text-[10px] text-muted-foreground">SUTA Rate 3.4%</div>
-                      </td>
-                      <td className="p-2.5 border-r border-border">Quarterly</td>
-                      <td className="p-2.5 border-r border-border text-right">$142,000.00</td>
-                      <td className="p-2.5 border-r border-border text-right">$0.00</td>
-                      <td className="p-2.5 border-r border-border text-right">$4,828.00</td>
-                      <td className="p-2.5 border-r border-border text-right font-semibold">$4,828.00</td>
-                      <td className="p-2.5 text-center whitespace-nowrap">
-                        <span className="border border-border px-1.5 py-0.5 text-[9px] font-semibold bg-muted/40">DUE APR 30</span>
-                      </td>
-                    </tr>
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t-2 border-border bg-muted/30 font-semibold uppercase text-[10px]">
-                      <td className="p-2.5 border-r border-border text-left" colSpan={3}>ACCRUAL TOTALS</td>
-                      <td className="p-2.5 border-r border-border text-right">$604,900.00</td>
-                      <td className="p-2.5 border-r border-border text-right">$15,890.00</td>
-                      <td className="p-2.5 border-r border-border text-right">$11,246.00</td>
-                      <td className="p-2.5 border-r border-border text-right underline decoration-double">$27,136.00</td>
-                      <td className="p-2.5 text-center">OK</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>
-
-            {/* Right EFTPS Gateway Console (4 Cols) */}
-            <div className="lg:col-span-4 flex flex-col bg-card">
-              <div className="p-2.5 border-b border-border bg-muted/40 flex justify-between items-center text-[11px] shrink-0 font-semibold">
-                <span>TAX ESCROW CLEANING &amp; EFTPS WIRE</span>
-                <span className="text-[10px] font-semibold border border-border px-1.5 bg-card">GATEWAY: OK</span>
-              </div>
-              <div className="p-4 space-y-4">
-                <div className="border border-border p-3 space-y-1 bg-card">
-                  <div className="text-[9px] uppercase font-semibold text-muted-foreground">OPERATING TAX ESCROW ACCOUNT</div>
-                  <div className="font-semibold text-[13px] text-foreground">Chase Operating Tax Res •••• 9921</div>
-                  <div className="flex justify-between text-[11px] pt-2 border-t border-dotted border-border">
-                    <span className="text-muted-foreground">ESCROW LEDGER BALANCE:</span>
-                    <span className="font-semibold">$42,910.45</span>
-                  </div>
-                  <div className="flex justify-between text-[11px]">
-                    <span className="text-muted-foreground">ALLOCATED TAX LIABILITY:</span>
-                    <span className="font-semibold">${activeBatchTax.toFixed(2)}</span>
-                  </div>
-                </div>
-
-                {/* Credentials */}
-                <div className="border border-border p-3 bg-muted/30 space-y-2">
-                  <div className="text-[9px] uppercase font-semibold text-muted-foreground">LEGAL ENTITY CREDENTIALS</div>
-                  <div className="grid grid-cols-2 gap-2 text-[10px]">
-                    <div>
-                      <div className="text-muted-foreground text-[9px]">FED EMPLOYER ID (EIN):</div>
-                      <div className="font-semibold">13-8892019</div>
-                    </div>
-                    <div>
-                      <div className="text-muted-foreground text-[9px]">NYS WITHHOLDING ID:</div>
-                      <div className="font-semibold">W-9901428-1</div>
-                    </div>
-                    <div className="col-span-2">
-                      <div className="text-muted-foreground text-[9px]">LEGAL REGISTERED NAME:</div>
-                      <div className="font-semibold">All About Pawz NYC LLC</div>
-                    </div>
-                    <div className="col-span-2">
-                      <div className="text-muted-foreground text-[9px]">EFTPS PIN VERIFICATION:</div>
-                      <div className="font-semibold flex justify-between">
-                        <span>•••• •••• •••• 4091</span>
-                        <span className="text-[8px] bg-primary text-primary-foreground px-1">ACTIVE</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Remittance Detail */}
-                <div className="border border-border p-3 space-y-2 bg-card">
-                  <div className="flex justify-between items-center text-[10px] font-semibold">
-                    <span>941 FEDERAL PAYMENT DEPOSIT</span>
-                    <span className="border border-border px-1 text-[9px]">PERIOD 05A</span>
-                  </div>
-                  <div className="text-xl font-semibold tabular-nums tracking-tight">$18,240.00</div>
-                  <p className="text-[10px] text-muted-foreground leading-normal border-t border-border pt-2">
-                    Deposit triggers secure ACH Credit transmission through FedACH direct route via JPMorgan Chase NA Commercial client portal. Zero penalty compliance guarantee active.
-                  </p>
-                </div>
-
-                {/* Primary Button Wire */}
-                <button 
-                  onClick={handleEftpsWire}
-                  className="w-full border border-border bg-primary text-primary-foreground hover:bg-primary/90 py-2 font-semibold text-[13px] flex justify-center items-center gap-2 cursor-pointer transition-colors"
-                >
-                  <span>&gt;&gt; DISPATCH IMMEDIATE IRS WIRE</span>
-                </button>
-              </div>
+            <div className="border border-border p-4 bg-card">
+              <h2 className="text-xs font-semibold uppercase mb-2">Status</h2>
+              <p className="text-xs text-muted-foreground">
+                No payroll runs have been processed yet, so no tax liabilities have been computed.
+                Liabilities will appear here once disbursement runs are created.
+              </p>
             </div>
           </div>
         </div>
