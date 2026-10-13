@@ -36,7 +36,7 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
       useAppStore.getState().setUser(serverUser);
     } else {
       useAppStore.getState().setUser(null);
-      router.replace('/access-groomer');
+      router.replace('/employee');
     }
   });
 
@@ -46,7 +46,7 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
     if (!session.isResolved) return;
     const user = session.user;
     if (!user) {
-      router.replace('/access-groomer');
+      router.replace('/employee');
       return;
     }
     if (user.role === 'admin') {
@@ -97,10 +97,12 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebarCollapse={toggleSidebar}
           showPillars={false}
-          onSignOut={() => {
-            fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+          onSignOut={async () => {
+            // Await the logout: /employee is session-aware, so the cookie
+            // must be gone before we land there or it bounces straight back.
+            await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
             setUser(null);
-            router.replace('/access-groomer');
+            router.replace('/employee');
           }}
           currentUser={currentUser}
           selectedLocation={selectedLocation}

@@ -25,7 +25,6 @@ const PORTAL_PREFIXES = [
   "/seller", // seller portal
   "/learn", // LMS / learning center portal (+ /learn/sign-in door)
   "/access-customer", // bifurcated portal entry screens
-  "/access-groomer",
   "/access-seller",
   "/account",
   "/auth", // OAuth callback / set-password

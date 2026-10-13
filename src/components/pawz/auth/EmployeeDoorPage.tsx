@@ -3,20 +3,20 @@ import { GoogleButton } from '@/components/pawz/auth/GoogleButton';
 import { EmailPasswordForm } from '@/components/pawz/auth/EmailPasswordForm';
 
 // ============================================================================
-// /access-groomer — THE GROOMER DOOR. Its own identity: GROOMER PORTAL.
-// Groomer accounts exist ONLY by admin provision. Google sign-in links to
-// the existing invited account by exact email; unknown emails are rejected
-// ("No groomer account found — contact your admin").
+// THE EMPLOYEE DOOR — rendered by src/app/employee/page.tsx at the flat
+// /employee entry when the visitor is not signed in (the access-* door
+// scheme is retired for employees; the old door URL permanently redirects
+// here). Its own identity: EMPLOYEE PORTAL.
+// Groomer/employee accounts exist ONLY by admin provision. Google sign-in
+// links to the existing invited account by exact email; unknown emails are
+// rejected ("No groomer account found — contact your admin").
 // ============================================================================
 
-export const metadata = { title: 'Groomer Portal — All About Pawz' };
-
-export default async function AccessGroomerPage({
-  searchParams,
+export function EmployeeDoorPage({
+  params,
 }: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  params: Record<string, string | string[] | undefined>;
 }) {
-  const params = await searchParams;
   const err = typeof params.error === 'string' ? params.error : undefined;
   const email = typeof params.email === 'string' ? params.email : undefined;
   const redirect = typeof params.redirect === 'string' ? params.redirect : undefined;

@@ -37,7 +37,7 @@ for prefix, sections in checks.items():
             missing.append(target)
 
 # doors
-for door in ["/access-customer","/access-groomer","/access-frontdesk","/admin-login","/learn/sign-in"]:
+for door in ["/access-customer","/employee","/access-frontdesk","/admin-login","/learn/sign-in"]:
     if door not in PAGES:
         missing.append(door)
 

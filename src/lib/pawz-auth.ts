@@ -25,7 +25,7 @@ export interface PortalDefinition {
 
 export const PORTALS: Record<PortalId, PortalDefinition> = {
   customer: { id: "customer", door: "/access-customer", destination: "/customer/dashboard", google: true },
-  groomer: { id: "groomer", door: "/access-groomer", destination: "/employee/dashboard", google: true },
+  groomer: { id: "groomer", door: "/employee", destination: "/employee/dashboard", google: true },
   seller: { id: "seller", door: "/access-seller", destination: "/seller/dashboard", google: false },
   admin: { id: "admin", door: "/admin-login", destination: "/admin/dashboard", google: true },
   lms: { id: "lms", door: "/learn/sign-in", destination: "/learn/dashboard", google: true },
@@ -488,7 +488,7 @@ export function validatePortalAccess(portal: PortalId, user: ResolvedPortalUser)
         return { ok: true, user, redirectTo: def.destination };
       }
       if (user.scope === "employee") {
-        return { ok: false, error: "This account is registered for the Groomer portal. Use the Groomer sign-in page." };
+        return { ok: false, error: "This account is registered for the Employee portal. Use the Employee sign-in page." };
       }
       if (user.scope === "admin") {
         return { ok: false, error: "This email is an admin account. Use the Admin sign-in page." };

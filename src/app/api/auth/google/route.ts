@@ -72,7 +72,7 @@ function portalFromReferer(referer: string | null, fallback: PortalId): PortalId
   try {
     const p = new URL(referer).pathname.replace(/\/$/, "");
     if (p === "/admin-login") return "admin";
-    if (p === "/access-groomer") return "groomer";
+    if (p === "/employee") return "groomer";
     if (p === "/access-seller") return "seller";
     if (p === "/learn/sign-in") return "lms";
     if (p === "/access-customer") return "customer";

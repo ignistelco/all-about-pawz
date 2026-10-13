@@ -10,7 +10,7 @@ const ROUTES = [
 
 const DASHBOARDS = [
   { href: "/access-customer", label: "Customer dashboard" },
-  { href: "/access-groomer", label: "Groomer dashboard" },
+  { href: "/employee", label: "Employee dashboard" },
   { href: "/access-seller", label: "Seller dashboard" },
 ]
 

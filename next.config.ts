@@ -20,6 +20,10 @@ const nextConfig: NextConfig = {
       // every employee, groomers included) — old URLs keep working.
       { source: "/groomer", destination: "/employee", permanent: true },
       { source: "/groomer/:path*", destination: "/employee/:path*", permanent: true },
+      // Employee door flattened: /employee is the single entry (it renders
+      // the sign-in door for signed-out visitors) — the /access-* scheme is
+      // retired for employees.
+      { source: "/access-groomer", destination: "/employee", permanent: true },
       // Obsolete Learn door duplicates — /learn/sign-in is the only door.
       { source: "/learn/login", destination: "/learn/sign-in", permanent: true },
       { source: "/learn/signin", destination: "/learn/sign-in", permanent: true },
