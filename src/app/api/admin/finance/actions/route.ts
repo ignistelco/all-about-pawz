@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
           `UPDATE public.invoices
               SET status = 'PAID', amount_paid = total, "balanceDue" = 0,
                   "paidAt" = now(), "updatedAt" = now()
-            WHERE id = $1::uuid AND tenant_id = $2`,
+            WHERE id = $1 AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: payload, actorUserId: actorId, ipAddress: ip });
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
         const invoiceId = String(payload.invoice_id || "");
         await pgExec(
           `UPDATE public.invoices SET status = 'VOID', "updatedAt" = now()
-            WHERE id = $1::uuid AND tenant_id = $2`,
+            WHERE id = $1 AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: payload, actorUserId: actorId, ipAddress: ip });
@@ -421,7 +421,22 @@ export async function POST(req: NextRequest) {
       // ───────────────────────────────────────────────────────────────────
 
       case "add_value": {
-        // accts_add_value → add_value — add store-credit value to a customer account
+        // accts_add_value → add_value — add value to a gift card OR store-credit value to a customer account.
+        // If card_id is present, top up the gift card's balance. Otherwise, issue store credit as before.
+        const topUpCardId = payload.card_id ? String(payload.card_id) : null;
+        const topUpCents = Number(payload.amount_cents || 0);
+        const topUpDollars = Number(payload.amount || 0);
+        const topUpAmount = topUpCents > 0 ? topUpCents / 100 : topUpDollars;
+        if (topUpCardId && topUpAmount > 0) {
+          const topped = await pgExec(
+            `UPDATE public.commerce_gift_cards
+                SET balance = balance + $1, last_used_at = now()
+              WHERE id = $2::uuid AND tenant_id = $3 AND status IN ('active','partially_redeemed')`,
+            [topUpAmount, topUpCardId, resolveTenantId(req)],
+          );
+          await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: topUpCardId, afterData: { amountAdded: topUpAmount, updated: topped }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({ ok: true, cardId: topUpCardId, amountAdded: topUpAmount, updated: topped, message: topped ? `Added $${topUpAmount.toFixed(2)} to gift card` : "Card not found or not active" });
+        }
         const customerId = payload.customer_id ? String(payload.customer_id) : null;
         const amount = Number(payload.amount || 0);
         const reason = payload.reason ? String(payload.reason) : "manual_adjustment";
@@ -1348,7 +1363,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const invoiceId = String(payload.invoice_id || "");
         const orig = await pgQuery<{ number: string; customerId: string | null; bookingId: string | null; subtotal: string; total: string; dueDate: string | null; notes: string | null }>(
           `SELECT number, "customerId"::text, "bookingId"::text, subtotal::text, total::text, "dueDate"::text, notes
-             FROM public.invoices WHERE id = $1::uuid AND tenant_id = $2`,
+             FROM public.invoices WHERE id = $1 AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         if (orig.length === 0) return NextResponse.json({ ok: false, error: "Invoice not found" }, { status: 404 });
@@ -1356,7 +1371,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         const newNum = `INV-${Date.now().toString(36).toUpperCase()}`;
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.invoices (id, tenant_id, "customerId", "bookingId", number, status, subtotal, "depositPaid", "balanceDue", total, amount_paid, currency, "dueDate", notes, "createdAt", "updatedAt")
-           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, 'DRAFT', $5, 0, $6, $6, 0, 'USD', $7::date, $8, now(), now()) RETURNING id`,
+           VALUES (gen_random_uuid()::text, $1, $2, $3, $4, 'DRAFT', $5, 0, $6, $6, 0, 'USD', $7::date, $8, now(), now()) RETURNING id`,
           [resolveTenantId(req), o.customerId, o.bookingId, newNum, Number(o.subtotal), Number(o.total), o.dueDate, o.notes],
         );
         const newId = rows[0]?.id ?? null;
@@ -1368,7 +1383,7 @@ Present this card number at checkout to redeem. Book your next grooming at aapaw
         // Delete = soft-delete via status='VOID' (same as void_invoice handler above).
         const invoiceId = String(payload.invoice_id || "");
         const updated = await pgExec(
-          `UPDATE public.invoices SET status = 'VOID', "updatedAt" = now() WHERE id = $1::uuid AND tenant_id = $2`,
+          `UPDATE public.invoices SET status = 'VOID', "updatedAt" = now() WHERE id = $1 AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
         );
         await auditAction({ action, domain: "acct", tableName: "invoices", recordId: invoiceId, afterData: { status: "VOID", updated }, actorUserId: actorId, ipAddress: ip });

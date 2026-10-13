@@ -215,12 +215,18 @@ export async function POST(req: NextRequest) {
       }
       booking = b.rows[0];
 
-      // First line item derives from the booking itself (the client's
-      // "From Booking" mode sends only extraItems).
+      // First line item derives from the booking itself — but only if the
+      // client didn't already include it. The InvoicesView component sends
+      // computedItems (service line + extras), so blindly appending here
+      // would double-charge. Skip if an identical service line is present.
       const servicePrice = num(booking.servicePrice);
-      if (servicePrice > 0) {
+      const serviceDesc = `${booking.service || "Grooming"} — ${booking.dogName || "appointment"}`;
+      const alreadyHasService = c.items.some(
+        (it: RawItem) => it.description === serviceDesc && num(it.unitPrice) === servicePrice,
+      );
+      if (servicePrice > 0 && !alreadyHasService) {
         lineItems.push({
-          description: `${booking.service || "Grooming"} — ${booking.dogName || "appointment"}`,
+          description: serviceDesc,
           quantity: 1,
           unitPrice: servicePrice,
         });
