@@ -1,25 +1,84 @@
 'use client';
 
-import React, { useState } from 'react';
-import { SERVICES_CATALOG } from '@/lib/dawg-mock-data';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Clock, DollarSign, Plus, Search, Tag, Scissors } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   useEditPricingRules,
   useAddServicePackage,
   useAddServiceAddon,
+  useAddService,
+  useEditService,
 } from '@/hooks/admin/useActions';
 
+// ---------------------------------------------------------------------------
+// Services & Pricing Menu — live from GET /api/admin/crm/services, which
+// reads public.crm_services for the active tenant. Creates go through the
+// real action endpoints (cms_add_package / cms_add_addon insert package and
+// add-on rows; sys_add_service inserts a plain service; cms_edit_service
+// updates pricing). Nothing on this screen is sample data.
+// ---------------------------------------------------------------------------
+
+interface UiService {
+  id: string;
+  name: string;
+  description: string;
+  category: string; // filter key (raw value from the API)
+  categoryLabel: string;
+  price: number;
+  durationMinutes: number;
+  isAddOn: boolean;
+}
+
+function toUiService(s: any): UiService {
+  const rawCategory: string =
+    s.serviceCategory || s.category || (s.isAddOn ? 'add_on' : 'general');
+  return {
+    id: String(s.id),
+    name: s.name ?? '—',
+    description: s.description ?? '',
+    category: rawCategory,
+    categoryLabel: rawCategory.replace(/_/g, ' '),
+    price: Number(s.defaultPrice ?? 0),
+    durationMinutes: Number(s.defaultDurationMinutes ?? 0),
+    isAddOn: !!s.isAddOn,
+  };
+}
+
 export const ServicesView: React.FC = () => {
+  const [services, setServices] = useState<UiService[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const editPricingRules = useEditPricingRules();
   const addPackage = useAddServicePackage();
   const addAddon = useAddServiceAddon();
+  const addService = useAddService();
+  const editService = useEditService();
 
-  const categories = ['all', ...Array.from(new Set(SERVICES_CATALOG.map((s) => s.category)))];
+  const loadServices = useCallback(() => {
+    fetch('/api/admin/crm/services?limit=500')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => {
+        setServices((d.services || []).map(toUiService));
+        setLoadError(null);
+      })
+      .catch((e: Error) => {
+        setServices([]);
+        setLoadError(e.message);
+      });
+  }, []);
 
-  const filtered = SERVICES_CATALOG.filter((srv) => {
+  useEffect(() => {
+    loadServices();
+  }, [loadServices]);
+
+  const catalog = services ?? [];
+
+  const categories = ['all', ...Array.from(new Set(catalog.map((s) => s.category)))];
+
+  const filtered = catalog.filter((srv) => {
     const matchesCategory = selectedCategory === 'all' || srv.category === selectedCategory;
     const q = searchQuery.toLowerCase().trim();
     const matchesSearch = !q || srv.name.toLowerCase().includes(q) || srv.description.toLowerCase().includes(q);
@@ -27,13 +86,56 @@ export const ServicesView: React.FC = () => {
   });
 
   const avgPrice =
-    SERVICES_CATALOG.length > 0
-      ? (SERVICES_CATALOG.reduce((sum, s) => sum + s.price, 0) / SERVICES_CATALOG.length).toFixed(2)
+    catalog.length > 0
+      ? (catalog.reduce((sum, s) => sum + s.price, 0) / catalog.length).toFixed(2)
       : '0.00';
   const avgDuration =
-    SERVICES_CATALOG.length > 0
-      ? Math.round(SERVICES_CATALOG.reduce((sum, s) => sum + s.durationMinutes, 0) / SERVICES_CATALOG.length)
+    catalog.length > 0
+      ? Math.round(catalog.reduce((sum, s) => sum + s.durationMinutes, 0) / catalog.length)
       : 0;
+
+  // The CMS action handlers read `default_price` / `default_duration_minutes`
+  // from the payload — send those exact field names (a `price` key is ignored
+  // server-side and would silently create a $0 service).
+  const promptCreate = (
+    kind: 'package' | 'addon' | 'service',
+  ) => {
+    const name = window.prompt(kind === 'addon' ? 'Add-on name:' : kind === 'package' ? 'Package name:' : 'Service name:');
+    if (!name) return;
+    const priceRaw = window.prompt('Price ($):');
+    if (priceRaw === null) return;
+    const price = Number(priceRaw) || 0;
+    setActionError(null);
+    const opts = {
+      onSuccess: () => loadServices(),
+      onError: (e: Error) => setActionError(e.message),
+    };
+    if (kind === 'package') {
+      addPackage.mutate({ name, default_price: price }, opts);
+    } else if (kind === 'addon') {
+      addAddon.mutate({ name, default_price: price }, opts);
+    } else {
+      const durationRaw = window.prompt('Duration (minutes):', '60');
+      if (durationRaw === null) return;
+      addService.mutate(
+        { name, default_price: price, default_duration_minutes: Number(durationRaw) || 60 },
+        opts,
+      );
+    }
+  };
+
+  const promptEditPrice = (srv: UiService) => {
+    const priceRaw = window.prompt(`New price for ${srv.name} ($):`, srv.price.toFixed(2));
+    if (priceRaw === null) return;
+    setActionError(null);
+    editService.mutate(
+      { service_id: srv.id, default_price: Number(priceRaw) || 0 },
+      {
+        onSuccess: () => loadServices(),
+        onError: (e: Error) => setActionError(e.message),
+      },
+    );
+  };
 
   return (
     <div className="flex flex-col w-full bg-background text-foreground min-h-full">
@@ -45,7 +147,7 @@ export const ServicesView: React.FC = () => {
         </div>
         <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
           <span className="font-medium">
-            Catalog: <span className="text-foreground font-semibold">{SERVICES_CATALOG.length}</span>
+            Catalog: <span className="text-foreground font-semibold">{catalog.length}</span>
           </span>
           <span className="font-medium">
             Avg Price: <span className="text-primary font-semibold tabular-nums">${avgPrice}</span>
@@ -64,33 +166,26 @@ export const ServicesView: React.FC = () => {
               Services &amp; Pricing Menu
             </h1>
             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-muted text-muted-foreground border border-border">
-              {SERVICES_CATALOG.length} Services
+              {catalog.length} Services
             </span>
           </div>
           <p className="text-[13px] text-muted-foreground mt-1 max-w-2xl leading-relaxed">
             Grooming packages, bath options, breed-size pricing tiers, and spa add-ons.
           </p>
+          {actionError && (
+            <p className="text-[12px] text-destructive mt-2">Action failed: {actionError}</p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => {
-              const name = window.prompt('Package name:');
-              if (!name) return;
-              const price = window.prompt('Package price:');
-              addPackage.mutate({ name, price: Number(price) || 0 });
-            }}
+            onClick={() => promptCreate('package')}
             className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
           >
             <Plus className="size-4" />
             Add Package
           </button>
           <button
-            onClick={() => {
-              const name = window.prompt('Add-on name:');
-              if (!name) return;
-              const price = window.prompt('Add-on price:');
-              addAddon.mutate({ name, price: Number(price) || 0 });
-            }}
+            onClick={() => promptCreate('addon')}
             className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card hover:bg-muted/40 h-9 px-3.5 text-[13px] font-medium cursor-pointer"
           >
             <Plus className="size-4" />
@@ -104,6 +199,7 @@ export const ServicesView: React.FC = () => {
             Edit Pricing Rules
           </button>
           <button
+            onClick={() => promptCreate('service')}
             className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             <Plus className="size-4" />
@@ -133,7 +229,7 @@ export const ServicesView: React.FC = () => {
             </div>
           </div>
           <span className="text-[12px] font-medium text-muted-foreground">
-            {filtered.length} of {SERVICES_CATALOG.length} services
+            {filtered.length} of {catalog.length} services
           </span>
         </div>
 
@@ -152,14 +248,38 @@ export const ServicesView: React.FC = () => {
                     : 'bg-background border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:border-primary/30',
                 )}
               >
-                {cat}
+                {cat.replace(/_/g, ' ')}
               </button>
             );
           })}
         </div>
 
         {/* SERVICES GRID */}
-        {filtered.length === 0 ? (
+        {services === null ? (
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <p className="text-[14px] font-medium text-foreground">Loading services…</p>
+          </div>
+        ) : loadError ? (
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <div className="size-12 rounded-full bg-muted flex items-center justify-center mb-3">
+              <Scissors className="size-6 text-muted-foreground" />
+            </div>
+            <p className="text-[14px] font-medium text-foreground">Services unavailable</p>
+            <p className="text-[12px] text-muted-foreground mt-1">
+              The service catalog could not be loaded ({loadError}).
+            </p>
+          </div>
+        ) : catalog.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <div className="size-12 rounded-full bg-muted flex items-center justify-center mb-3">
+              <Scissors className="size-6 text-muted-foreground" />
+            </div>
+            <p className="text-[14px] font-medium text-foreground">No services in the catalog yet</p>
+            <p className="text-[12px] text-muted-foreground mt-1">
+              Use Add New Service, Add Package, or Add Add-on to create the first one.
+            </p>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <div className="size-12 rounded-full bg-muted flex items-center justify-center mb-3">
               <Scissors className="size-6 text-muted-foreground" />
@@ -180,7 +300,7 @@ export const ServicesView: React.FC = () => {
                   <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider text-primary border border-primary/20">
                       <Tag className="size-3" />
-                      {srv.category}
+                      {srv.categoryLabel}
                     </span>
                     <span className="text-xl font-display font-semibold tabular-nums text-foreground">
                       ${srv.price.toFixed(2)}
@@ -195,7 +315,10 @@ export const ServicesView: React.FC = () => {
                     <Clock className="size-3.5" />
                     <span className="tabular-nums">{srv.durationMinutes} min</span>
                   </span>
-                  <button className="inline-flex items-center gap-1 px-2.5 h-7 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <button
+                    onClick={() => promptEditPrice(srv)}
+                    className="inline-flex items-center gap-1 px-2.5 h-7 rounded-md border border-border bg-background hover:bg-accent hover:text-accent-foreground text-foreground text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
                     <DollarSign className="size-3.5" />
                     Edit Pricing
                   </button>

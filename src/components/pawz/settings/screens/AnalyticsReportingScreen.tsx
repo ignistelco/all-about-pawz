@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { 
   BarChart3, 
   TrendingUp, 
@@ -558,6 +558,94 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
     setTimeout(() => setToastMsg(null), 3500);
   };
 
+  // -----------------------------------------------------------------------
+  // Live data — every figure on this screen comes from a real admin API:
+  //   /api/admin/reports/revenue  → MTD revenue, payment count, avg ticket
+  //   /api/admin/dashboard/kpis   → appointments today, new customers (30d)
+  //   /api/admin/dashboard/widgets→ staff roster + today's appointments
+  //   /api/analytics/events       → booking-wizard event telemetry
+  // Metrics with no live source (no-show rate, rebook rate, per-stylist
+  // billings/ratings, LTV projections) render as honest "No data yet"
+  // states — never as invented numbers. Each fetch fails independently;
+  // a failed slice leaves its panels in the no-data state.
+  // -----------------------------------------------------------------------
+  const [range, setRange] = useState(30);
+  const [rev, setRev] = useState<{ mtdRevenue: number; mtdPayments: number; avgTicket: number } | null>(null);
+  const [kpis, setKpis] = useState<{ todayAppointments: number; newCustomers30d: number } | null>(null);
+  const [staff, setStaff] = useState<{ id: string; name: string; role: string; todayAppointments: number }[] | null>(null);
+  const [funnel, setFunnel] = useState<{ counts: LiveCounts[]; sessions: number } | null>(null);
+
+  const loadAll = useCallback((days: number) => {
+    fetch('/api/admin/reports/revenue')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => setRev({
+        mtdRevenue: Number(d?.mtd?.mtd_revenue ?? 0),
+        mtdPayments: Number(d?.mtd?.mtd_payments ?? 0),
+        avgTicket: Number(d?.mtd?.avg_ticket ?? 0),
+      }))
+      .catch(() => setRev(null));
+    fetch('/api/admin/dashboard/kpis')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => setKpis({
+        todayAppointments: Number(d?.data?.todayAppointments ?? 0),
+        newCustomers30d: Number(d?.data?.newCustomers30d ?? 0),
+      }))
+      .catch(() => setKpis(null));
+    fetch('/api/admin/dashboard/widgets')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => setStaff(Array.isArray(d?.staffSchedules) ? d.staffSchedules : []))
+      .catch(() => setStaff(null));
+    fetch(`/api/analytics/events?limit=1&days=${days}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => setFunnel({ counts: d?.counts || [], sessions: Number(d?.sessions ?? 0) }))
+      .catch(() => setFunnel(null));
+  }, []);
+
+  useEffect(() => {
+    loadAll(range);
+  }, [loadAll, range]);
+
+  const money = (n: number | null | undefined): string | null =>
+    n == null || Number.isNaN(Number(n))
+      ? null
+      : `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const evCount = (name: string): number | null =>
+    funnel ? (funnel.counts.find((c) => c.event === name)?.count ?? 0) : null;
+  const funnelTotal = funnel ? funnel.counts.reduce((n, c) => n + c.count, 0) : 0;
+  const funnelValue = funnel ? funnel.counts.reduce((n, c) => n + (c.totalValue || 0), 0) : 0;
+  const beginBooking = evCount('begin_booking');
+  const paymentInfo = evCount('add_payment_info');
+  const bookingsCreated = evCount('booking_created');
+  const staffTodayTotal = staff ? staff.reduce((n, s) => n + (s.todayAppointments || 0), 0) : null;
+
+  const exportCsv = () => {
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows: string[][] = [
+      ['Section', 'Metric', 'Value'],
+      ['Revenue', 'Total revenue (MTD)', rev ? money(rev.mtdRevenue) ?? '' : 'No data yet'],
+      ['Revenue', 'Payments settled (MTD)', rev ? String(rev.mtdPayments) : 'No data yet'],
+      ['Revenue', 'Average ticket (MTD)', rev ? money(rev.avgTicket) ?? '' : 'No data yet'],
+      ['Bookings', `Bookings created (${range}d, online wizard)`, bookingsCreated != null ? String(bookingsCreated) : 'No data yet'],
+      ['Bookings', 'Appointments today', kpis ? String(kpis.todayAppointments) : 'No data yet'],
+      ['Clients', 'New customers (30d)', kpis ? String(kpis.newCustomers30d) : 'No data yet'],
+      ['Staff', 'Name', 'Role', 'Appointments today'],
+      ...(staff ?? []).map((s) => ['Staff', s.name, s.role, String(s.todayAppointments || 0)]),
+    ];
+    const blob = new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `aapawz-audit-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`EXPORTED AUDIT LEDGER CSV — ${rows.length - 1} ROWS`);
+  };
+
+  const monthLabel = new Date()
+    .toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+    .toUpperCase();
+
   return (
     <div className="w-full bg-card text-foreground font-sans antialiased text-[13px]">
       {/* Toast */}
@@ -577,11 +665,10 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
           <span className="text-muted-foreground">{"//"}</span>
           <span className="text-white">AUTH_SCOPE: SUPER_ADMIN_LEVEL_0</span>
           <span className="text-muted-foreground">{"//"}</span>
-          <span className="text-muted-foreground/50">NODE: HQ-TEXAS-CLUSTER-09</span>
+          <span className="text-muted-foreground/50">NODE: MEMPHIS-MAIN</span>
         </div>
         <div className="flex items-center gap-4 text-[10px] tabular-nums text-muted-foreground/70">
-          <span>HASH: 8F2A.0091.ECC4</span>
-          <span>REALTIME REPLICATION: SYNCED [0.04ms]</span>
+          <span>SOURCE: LIVE ADMIN APIS</span>
         </div>
       </div>
 
@@ -597,29 +684,29 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
           </div>
           <div className="flex items-baseline gap-2">
             <h1 className="font-semibold text-lg md:text-xl tracking-tight uppercase text-foreground">BUSINESS OPS TELEMETRY</h1>
-            <span className="tabular-nums text-[11px] text-muted-foreground">{"// PERIOD: MAY 01 - MAY 30, 2025"}</span>
+            <span className="tabular-nums text-[11px] text-muted-foreground">{`// MTD: ${monthLabel} · WINDOW: LAST ${range}D`}</span>
           </div>
         </div>
         
         {/* QUICK ACTIONS */}
         <div className="flex flex-wrap items-center gap-2">
           <button 
-            onClick={() => showToast('EXPORTED AUDIT LEDGER CSV')}
+            onClick={exportCsv}
             className="h-8 px-3 bg-card border border-border text-foreground tabular-nums text-[10px] uppercase hover:bg-black hover:text-white transition-none flex items-center gap-1.5 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             EXPORT AUDIT LEDGER (CSV)
           </button>
           <button 
-            onClick={() => showToast('CALENDAR FILTER OPENED')}
+            onClick={() => setRange((r) => (r === 30 ? 60 : r === 60 ? 90 : 30))}
             className="h-8 px-3 bg-card border border-border text-foreground tabular-nums text-[10px] uppercase hover:bg-muted/40 transition-none flex items-center gap-1.5 cursor-pointer"
           >
             <Calendar className="w-3.5 h-3.5" />
-            <span>DATE RANGE: 30D / MAY 2025</span>
+            <span>WINDOW: LAST {range}D</span>
             <span className="tabular-nums text-[9px]">▼</span>
           </button>
           <button 
-            onClick={() => showToast('PREPARING PRINT ROLLUP...')}
+            onClick={() => window.print()}
             className="h-8 px-3 bg-primary text-primary-foreground border border-border tabular-nums text-[10px] uppercase hover:bg-muted transition-none flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
@@ -662,92 +749,96 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
 
       {/* KPI TELEMETRY STRIP */}
       <div className="w-full grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 border-b border-border bg-card tabular-nums text-[13px]">
-        {/* METRIC 01 */}
+        {/* METRIC 01 — real: /api/admin/reports/revenue (commerce_payments MTD) */}
         <div className="p-3 border-r border-b lg: border-border flex flex-col justify-between">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground uppercase font-semibold">
             <span>TOTAL REVENUE [MTD]</span>
             <span className="text-foreground font-semibold">REV.01</span>
           </div>
           <div className="my-2">
-            <div className="text-lg md:text-xl font-semibold tracking-tight text-foreground">$58,490.00</div>
+            <div className="text-lg md:text-xl font-semibold tracking-tight text-foreground">
+              {rev ? money(rev.mtdRevenue) : 'No data yet'}
+            </div>
           </div>
-          <div className="flex items-center gap-1 tabular-nums text-[10px]">
-            <span className="bg-primary text-primary-foreground px-1 font-semibold">+18.4%</span>
-            <span className="text-muted-foreground">vs prev 30d</span>
+          <div className="flex items-center gap-1 tabular-nums text-[10px] text-muted-foreground">
+            <span className="text-foreground font-semibold">{rev ? rev.mtdPayments : '—'}</span>
+            <span>PAYMENTS SETTLED MTD</span>
           </div>
         </div>
 
-        {/* METRIC 02 */}
+        {/* METRIC 02 — real: booking_created events from analytics_events */}
         <div className="p-3 border-r border-b lg: border-border flex flex-col justify-between">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground uppercase font-semibold">
-            <span>COMPLETED BOOKINGS</span>
+            <span>BOOKINGS CREATED [{range}D]</span>
             <span className="text-foreground font-semibold">VOL.02</span>
           </div>
           <div className="my-2">
-            <div className="text-lg md:text-xl font-semibold tracking-tight text-foreground">412</div>
+            <div className="text-lg md:text-xl font-semibold tracking-tight text-foreground">
+              {bookingsCreated != null ? bookingsCreated : 'No data yet'}
+            </div>
           </div>
           <div className="flex items-center gap-1 tabular-nums text-[10px] text-muted-foreground">
-            <span className="text-foreground font-semibold">GROOMS LOGGED</span>
-            <span>(100% target)</span>
+            <span className="text-foreground font-semibold">VIA ONLINE BOOKING WIZARD</span>
           </div>
         </div>
 
-        {/* METRIC 03 */}
+        {/* METRIC 03 — real: avg payment MTD from reports/revenue */}
         <div className="p-3 border-r border-b lg: border-border flex flex-col justify-between">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground uppercase font-semibold">
             <span>AVG TICKET SIZE</span>
             <span className="text-foreground font-semibold">ARPU.03</span>
           </div>
           <div className="my-2">
-            <div className="text-lg md:text-xl font-semibold tracking-tight text-foreground">$84.20</div>
+            <div className="text-lg md:text-xl font-semibold tracking-tight text-foreground">
+              {rev ? money(rev.avgTicket) : 'No data yet'}
+            </div>
           </div>
           <div className="flex items-center gap-1 tabular-nums text-[10px] text-muted-foreground">
-            <span className="text-foreground font-semibold">+$6.40</span>
-            <span>post-addon rollup</span>
+            <span className="text-foreground font-semibold">MTD PAYMENT AVERAGE</span>
           </div>
         </div>
 
-        {/* METRIC 04 */}
+        {/* METRIC 04 — real: /api/admin/dashboard/kpis */}
         <div className="p-3 border-r border-b lg: border-border flex flex-col justify-between">
+          <div className="flex items-center justify-between text-[10px] text-muted-foreground uppercase font-semibold">
+            <span>APPOINTMENTS TODAY</span>
+            <span className="text-foreground font-semibold">VOL.04</span>
+          </div>
+          <div className="my-2">
+            <div className="text-lg md:text-xl font-semibold tracking-tight text-foreground">
+              {kpis ? kpis.todayAppointments : 'No data yet'}
+            </div>
+          </div>
+          <div className="flex items-center gap-1 tabular-nums text-[10px] text-muted-foreground">
+            <span className="text-foreground font-semibold">ON TODAY&apos;S CALENDAR</span>
+          </div>
+        </div>
+
+        {/* METRIC 05 — no live source tracks no-shows as a rate */}
+        <div className="p-3 border-r border-border flex flex-col justify-between">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground uppercase font-semibold">
             <span>NO-SHOW RATE (30D)</span>
             <span className="text-foreground font-semibold">LOSS.04</span>
           </div>
           <div className="my-2">
-            <div className="text-lg md:text-xl font-semibold tracking-tight text-foreground">2.4%</div>
+            <div className="text-lg md:text-xl font-semibold tracking-tight text-muted-foreground">No data yet</div>
           </div>
           <div className="flex items-center gap-1 tabular-nums text-[10px] text-muted-foreground">
-            <span>IND. AVG: 6.8%</span>
-            <span className="border border-border px-1 text-foreground font-semibold">OPTIMAL</span>
+            <span>NOT TRACKED IN A LIVE SOURCE</span>
           </div>
         </div>
 
-        {/* METRIC 05 */}
-        <div className="p-3 border-r border-border flex flex-col justify-between">
+        {/* METRIC 06 — no live source computes rebook rate */}
+        <div className="p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between text-[10px] text-muted-foreground uppercase font-semibold">
             <span>REBOOK RATE (30D)</span>
             <span className="text-foreground font-semibold">RET.05</span>
           </div>
           <div className="my-2">
-            <div className="text-lg md:text-xl font-semibold tracking-tight text-foreground">74.2%</div>
+            <div className="text-lg md:text-xl font-semibold tracking-tight text-muted-foreground">No data yet</div>
           </div>
           <div className="flex items-center gap-1 tabular-nums text-[10px] text-muted-foreground">
-            <span className="text-foreground font-semibold">TARGET: &gt;70%</span>
-            <span>[PASS]</span>
-          </div>
-        </div>
-
-        {/* METRIC 06 */}
-        <div className="p-3 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[10px] text-muted-foreground uppercase font-semibold">
-            <span>CHURN RATE</span>
-            <span className="text-foreground font-semibold">CHRN.06</span>
-          </div>
-          <div className="my-2">
-            <div className="text-lg md:text-xl font-semibold tracking-tight text-foreground">3.1%</div>
-          </div>
-          <div className="flex items-center gap-1 tabular-nums text-[10px] text-muted-foreground">
-            <span>ACTIVE LOSS: 11 ACCTS</span>
+            <span>NOT TRACKED IN A LIVE SOURCE</span>
           </div>
         </div>
       </div>
@@ -761,110 +852,91 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
           <div className="lg:col-span-7 bg-card border-b lg: lg:border-r border-border flex flex-col">
             <div className="px-4 py-2 border-b border-border bg-muted/40 flex items-center justify-between">
               <div className="flex items-center gap-1">
-                <span className="font-semibold tabular-nums text-[13px] uppercase text-foreground">SEC:A // 30-DAY BOOKING WIZARD FUNNEL TELEMETRY</span>
+                <span className="font-semibold tabular-nums text-[13px] uppercase text-foreground">SEC:A // BOOKING WIZARD EVENT TELEMETRY</span>
               </div>
               <div className="flex items-center gap-2 tabular-nums text-[10px]">
-                <span className="border border-border px-1.5 bg-card">SAMPLE: 1,840 HITS</span>
-                <span className="bg-primary text-primary-foreground px-1.5 font-semibold">CONV_RATE: 22.4%</span>
+                <span className="border border-border px-1.5 bg-card">EVENTS: {funnel ? funnelTotal : '—'}</span>
+                <span className="bg-primary text-primary-foreground px-1.5 font-semibold">BOOKINGS CREATED: {bookingsCreated ?? '—'}</span>
               </div>
             </div>
             
             <div className="p-4 flex-1 flex flex-col justify-between gap-4">
-              {/* ASCII / MONO CONVERSION BARS */}
-              <div className="flex flex-col gap-3 tabular-nums text-[13px]">
-                {/* STAGE 1 */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex justify-between items-baseline text-[10px] font-semibold text-foreground">
-                    <span>[STAGE 01] WEBSITE &amp; BOOKING WIZARD VISITS</span>
-                    <span>1,840 SESSIONS [100.0%]</span>
+              {/* EVENT STAGE BARS — real counts from /api/analytics/events.
+                  Counts are recorded analytics events in the window, not
+                  unique visitors; bar widths are relative to the largest
+                  stage and labels show each stage's share of all tracked
+                  events in the window. */}
+              {(() => {
+                const stages = [
+                  { label: '[STAGE 01] TRACKED SESSIONS', count: funnel ? funnel.sessions : null },
+                  { label: '[STAGE 02] BOOKING STARTED — BEGIN_BOOKING', count: beginBooking },
+                  { label: '[STAGE 03] PAYMENT INFO ENTERED — ADD_PAYMENT_INFO', count: paymentInfo },
+                  { label: '[STAGE 04] BOOKING CREATED — BOOKING_CREATED', count: bookingsCreated },
+                ];
+                const maxCount = Math.max(1, ...stages.map((s) => s.count ?? 0));
+                if (!funnel) {
+                  return <div className="text-[11px] text-muted-foreground">Analytics event data unavailable for this window.</div>;
+                }
+                if (funnelTotal === 0) {
+                  return <div className="text-[11px] text-muted-foreground">No analytics events recorded in this window yet.</div>;
+                }
+                return (
+                  <div className="flex flex-col gap-3 tabular-nums text-[13px]">
+                    {stages.map((s) => {
+                      const pct = s.count != null ? (s.count / Math.max(1, funnelTotal)) * 100 : 0;
+                      const width = s.count != null ? Math.max(2, (s.count / maxCount) * 100) : 0;
+                      return (
+                        <div key={s.label} className="flex flex-col gap-1">
+                          <div className="flex justify-between items-baseline text-[10px] font-semibold text-foreground">
+                            <span>{s.label}</span>
+                            <span>{s.count != null ? `${s.count} EVENTS [${pct.toFixed(1)}%]` : '—'}</span>
+                          </div>
+                          <div className="w-full h-6 border border-border bg-muted/40 flex items-center p-0.5">
+                            <div className="h-full bg-black flex items-center px-2 text-white text-[9px] font-semibold" style={{ width: `${width}%` }}>
+                              {s.count != null ? `${pct.toFixed(1)}%` : ''}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div className="w-full h-6 border border-border bg-muted/40 flex items-center p-0.5">
-                    <div className="h-full bg-black flex items-center px-2 text-white text-[9px] font-semibold" style={{ width: '100%' }}>
-                      ■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■ 100%
-                    </div>
-                  </div>
-                </div>
+                );
+              })()}
 
-                {/* STAGE 2 */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex justify-between items-baseline text-[10px] font-semibold text-foreground">
-                    <span>[STAGE 02] SERVICE &amp; LOCATION/BAY SELECTED</span>
-                    <span>892 SELECTIONS [48.5%]</span>
-                  </div>
-                  <div className="w-full h-6 border border-border bg-muted/40 flex items-center p-0.5">
-                    <div className="h-full bg-black flex items-center px-2 text-white text-[9px] font-semibold" style={{ width: '48.5%' }}>
-                      ■■■■■■■■■■■■■■■ 48.5%
-                    </div>
-                  </div>
-                </div>
-
-                {/* STAGE 3 */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex justify-between items-baseline text-[10px] font-semibold text-foreground">
-                    <span>[STAGE 03] PET INTAKE &amp; PROFILE COMPLETED</span>
-                    <span>514 PROFILES [27.9%]</span>
-                  </div>
-                  <div className="w-full h-6 border border-border bg-muted/40 flex items-center p-0.5">
-                    <div className="h-full bg-black flex items-center px-2 text-white text-[9px] font-semibold" style={{ width: '27.9%' }}>
-                      ■■■■■■■■ 27.9%
-                    </div>
-                  </div>
-                </div>
-
-                {/* STAGE 4 */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex justify-between items-baseline text-[10px] font-semibold text-foreground">
-                    <span>[STAGE 04] DEPOSIT AUTHORIZED (STRIPE)</span>
-                    <span>435 COMMITTED [23.6%]</span>
-                  </div>
-                  <div className="w-full h-6 border border-border bg-muted/40 flex items-center p-0.5">
-                    <div className="h-full bg-black flex items-center px-2 text-white text-[9px] font-semibold" style={{ width: '23.6%' }}>
-                      ■■■■■■ 23.6%
-                    </div>
-                  </div>
-                </div>
-
-                {/* STAGE 5 */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex justify-between items-baseline text-[10px] font-semibold text-foreground">
-                    <span>[STAGE 05] GROOM FULFILLED &amp; SETTLED CHECKOUT</span>
-                    <span className="font-semibold">412 FULFILLED [22.4%]</span>
-                  </div>
-                  <div className="w-full h-6 border border-border bg-muted/40 flex items-center p-0.5">
-                    <div className="h-full bg-black flex items-center px-2 text-white text-[9px] font-semibold" style={{ width: '22.4%' }}>
-                      ■■■■■ 22.4%
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* DIAGNOSTIC BREAKDOWN GRID */}
+{/* DIAGNOSTIC BREAKDOWN GRID — derived only from the real event counts above */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 border-t border-border pt-4">
                 <div className="border border-border p-3 bg-muted/30 flex flex-col justify-between">
                   <div className="flex justify-between text-[10px] font-semibold uppercase">
-                    <span>GATEWAY FRICTION METRIC</span>
-                    <span className="font-semibold text-destructive">[ABANDON]</span>
+                    <span>START → PAYMENT DROP-OFF</span>
+                    <span className="font-semibold text-destructive">[EVENTS]</span>
                   </div>
                   <div className="my-2 flex items-baseline gap-2">
-                    <span className="text-lg font-semibold text-foreground">15.3%</span>
-                    <span className="tabular-nums text-[10px] text-muted-foreground">DROP AT DEPOSIT</span>
+                    <span className="text-lg font-semibold text-foreground">
+                      {beginBooking != null && paymentInfo != null && beginBooking > 0
+                        ? `${Math.max(0, (1 - paymentInfo / beginBooking) * 100).toFixed(1)}%`
+                        : 'No data yet'}
+                    </span>
+                    <span className="tabular-nums text-[10px] text-muted-foreground">DROP BEFORE PAYMENT INFO</span>
                   </div>
                   <div className="text-[11px] text-muted-foreground leading-snug">
-                    79 drop-offs between pet health liability consent and payment input. Potential Stripe 3D Secure micro-delay.
+                    {beginBooking != null && paymentInfo != null
+                      ? `${Math.max(0, beginBooking - paymentInfo)} fewer payment-info events than booking starts in this window.`
+                      : 'Event data unavailable for this window.'}
                   </div>
                 </div>
-                
+
                 <div className="border border-border p-3 bg-muted/30 flex flex-col justify-between">
                   <div className="flex justify-between text-[10px] font-semibold uppercase">
-                    <span>TELEMETRY RATIO</span>
-                    <span className="font-semibold">[CLIENT DEVICE]</span>
+                    <span>TRACKED EVENT VALUE</span>
+                    <span className="font-semibold">[WINDOW TOTAL]</span>
                   </div>
                   <div className="my-2 flex items-baseline gap-2">
-                    <span className="text-lg font-semibold text-foreground">68% / 32%</span>
-                    <span className="tabular-nums text-[10px] text-muted-foreground">MOB vs DSK</span>
+                    <span className="text-lg font-semibold text-foreground">{funnel ? money(funnelValue) : 'No data yet'}</span>
+                    <span className="tabular-nums text-[10px] text-muted-foreground">SUM OF EVENT VALUES</span>
                   </div>
                   <div className="text-[11px] text-muted-foreground leading-snug">
-                    Mobile web booking conversion sits at 24.1% vs Desktop booking conversion at 18.8%.
+                    Total of the values attached to tracked events (purchases and bookings) in this window.
+                    Device mix is not recorded, so no mobile/desktop split is shown.
                   </div>
                 </div>
               </div>
@@ -875,70 +947,58 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
           <div className="lg:col-span-5 bg-card flex flex-col">
             <div className="px-4 py-2 border-b border-border bg-muted/40 flex items-center justify-between">
               <span className="font-semibold tabular-nums text-[13px] uppercase text-foreground">SEC:D // RETENTION, LTV &amp; PRODUCT ATTACHMENT</span>
-              <span className="tabular-nums text-[10px] text-muted-foreground">MDL:PRED-LTV</span>
+              <span className="tabular-nums text-[10px] text-muted-foreground">SOURCE: CRM + REPORTS</span>
             </div>
-            
+
             <div className="p-4 flex-1 flex flex-col justify-between gap-4 tabular-nums text-[13px]">
-              {/* RETENTION LEDGER ITEMS */}
               <div className="flex flex-col gap-3">
                 <div className="border border-border p-3 bg-card">
                   <div className="flex justify-between items-center text-[10px] font-semibold border-b border-border pb-1 mb-2">
                     <span className="uppercase text-foreground">NEW CLIENTS ACQUIRED (30D)</span>
-                    <span className="bg-primary text-primary-foreground px-1.5 py-0.5 text-[9px]">N=86 CLIENTS</span>
+                    <span className="bg-primary text-primary-foreground px-1.5 py-0.5 text-[9px]">{kpis ? `N=${kpis.newCustomers30d} CLIENTS` : '—'}</span>
                   </div>
                   <div className="space-y-1 text-muted-foreground text-[11px]">
                     <div className="flex justify-between">
-                      <span>↳ Online Self-Service Wizard:</span>
-                      <span className="font-semibold text-foreground">42 ACCTS (48.8%)</span>
+                      <span>↳ New CRM customer records:</span>
+                      <span className="font-semibold text-foreground">{kpis ? `${kpis.newCustomers30d} ACCTS` : 'No data yet'}</span>
                     </div>
-                    <div className="flex justify-between">
-                      <span>↳ Reception Walk-in / Direct Phone:</span>
-                      <span className="font-semibold text-foreground">28 ACCTS (32.6%)</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>↳ Verified Peer/Client Referral:</span>
-                      <span className="font-semibold text-foreground">16 ACCTS (18.6%)</span>
+                    <div className="text-[11px] leading-snug">
+                      Acquisition channel isn&apos;t tracked per customer yet, so no channel split is
+                      shown rather than estimated.
                     </div>
                   </div>
                 </div>
 
-                {/* PROJECTION MODEL CARD */}
+                {/* PROJECTION MODEL CARD — no forecasting source exists */}
                 <div className="border border-border p-3 bg-card">
                   <div className="flex justify-between items-center text-[10px] font-semibold border-b border-border pb-1 mb-2">
                     <span className="uppercase text-foreground">6-MONTH FORWARD LTV PROJECTION</span>
-                    <span className="text-muted-foreground text-[9px]">FREQ: 5.2 WKS</span>
+                    <span className="text-muted-foreground text-[9px]">NO MODEL CONNECTED</span>
                   </div>
-                  <div className="text-xl font-semibold text-foreground mb-1">$342,000.00</div>
+                  <div className="text-xl font-semibold text-muted-foreground mb-1">No data yet</div>
                   <div className="text-[11px] text-muted-foreground leading-tight">
-                    Calculated on active base recurring cohort cycle with baseline salon ticket index and current maintenance intervals.
+                    No projection model is connected to this panel — a forecast appears here only when a
+                    real forecasting source exists.
                   </div>
                 </div>
 
-                {/* RETAIL PRODUCT ATTACHMENT RATE */}
+                {/* RETAIL PRODUCT ATTACHMENT RATE — no per-groom source exists */}
                 <div className="border border-border p-3 bg-card">
                   <div className="flex justify-between items-center text-[10px] font-semibold border-b border-border pb-1 mb-2">
                     <span className="uppercase text-foreground">PRODUCT UPSELL CONVERSION</span>
-                    <span className="border border-border px-1 bg-muted/30 text-[9px] font-semibold">34.2% ATTACH</span>
+                    <span className="border border-border px-1 bg-muted/30 text-[9px] font-semibold">NO LIVE SOURCE</span>
                   </div>
-                  <div className="flex items-center gap-1.5 tabular-nums text-[11px] mb-2">
-                    <span className="font-semibold text-foreground">141 OF 412 GROOMS</span>
-                    <span className="text-muted-foreground">CONVERTED RETAIL ADDONS</span>
-                  </div>
-                  <div className="w-full bg-muted/40 h-2 border border-border overflow-hidden mb-2">
-                    <div className="bg-black h-full" style={{ width: '34.2%' }}></div>
-                  </div>
-                  <div className="flex justify-between text-[9px] text-muted-foreground uppercase tracking-tight">
-                    <span>BLUEBERRY ($14)</span>
-                    <span>DESHED ($18)</span>
-                    <span>DENTAL ($12)</span>
+                  <div className="text-[11px] text-muted-foreground leading-snug">
+                    No data yet — retail attachment per groom isn&apos;t tracked in a live source, so no
+                    rate is shown rather than estimated.
                   </div>
                 </div>
               </div>
 
               {/* SYSTEM AUDIT TRIGGER */}
               <div className="p-2 border border-border bg-muted/40 flex items-center justify-between text-[10px] font-semibold uppercase">
-                <span>AUTO-REFRESH INTERVAL: 60 SECONDS</span>
-                <span className="text-foreground">[MONITOR ACTIVE]</span>
+                <span>DATA WINDOW: LAST {range}D</span>
+                <span className="text-foreground">[LIVE APIS]</span>
               </div>
             </div>
           </div>
@@ -949,11 +1009,11 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
           <div className="px-4 py-2 border-b border-border bg-muted/40 flex flex-wrap items-center justify-between">
             <div className="flex items-center gap-1">
               <span className="font-semibold text-[13px] uppercase text-foreground">SEC:B // MULTI-LOCATION FINANCIAL PERFORMANCE ROLLUP</span>
-              <span className="bg-primary text-primary-foreground px-1.5 py-0.5 text-[9px] font-semibold">3 OPERATING NODES</span>
+              <span className="bg-primary text-primary-foreground px-1.5 py-0.5 text-[9px] font-semibold">1 LOCATION</span>
             </div>
             <div className="text-[10px] text-muted-foreground flex items-center gap-3">
               <span>CURRENCY: USD</span>
-              <span>LEDGER ENGINE: V2-ROLLUP</span>
+              <span>SOURCE: REPORTS API (MTD)</span>
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -975,52 +1035,16 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
                   <td className="p-3 border-r border-border font-semibold">
                     <div className="flex items-center gap-1.5">
                       <span className="w-2 h-2 bg-black"></span>
-                      <span>FRISCO MAIN HQ</span>
-                      <span className="border border-border px-1 bg-muted/40 text-[9px] font-semibold">LOC-01</span>
+                      <span>ALL ABOUT PAWZ — MAIN LOCATION</span>
+                      <span className="border border-border px-1 bg-muted/40 text-[9px] font-semibold">PRIMARY</span>
                     </div>
                   </td>
-                  <td className="p-3 border-r border-border text-right">08 BAYS</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">$34,820.00</td>
-                  <td className="p-3 border-r border-border text-right">$31,450.00</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">91.2%</td>
-                  <td className="p-3 border-r border-border text-right">12 STAFF</td>
-                  <td className="p-3 border-r border-border text-right">$88.50</td>
-                  <td className="p-3 text-center">
-                    <span className="border border-border bg-muted/30 text-[9px] font-semibold px-1.5 py-0.5">OPERATIONAL</span>
-                  </td>
-                </tr>
-                <tr className="hover:bg-muted/30 transition-none">
-                  <td className="p-3 border-r border-border font-semibold">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 bg-black"></span>
-                      <span>PLANO WEST BRANCH</span>
-                      <span className="border border-border px-1 bg-muted/40 text-[9px] font-semibold">LOC-02</span>
-                    </div>
-                  </td>
-                  <td className="p-3 border-r border-border text-right">05 BAYS</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">$16,420.00</td>
-                  <td className="p-3 border-r border-border text-right">$14,880.00</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">84.6%</td>
-                  <td className="p-3 border-r border-border text-right">07 STAFF</td>
-                  <td className="p-3 border-r border-border text-right">$79.20</td>
-                  <td className="p-3 text-center">
-                    <span className="border border-border bg-muted/30 text-[9px] font-semibold px-1.5 py-0.5">OPERATIONAL</span>
-                  </td>
-                </tr>
-                <tr className="hover:bg-muted/30 transition-none">
-                  <td className="p-3 border-r border-border font-semibold">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 bg-black"></span>
-                      <span>MOBILE VAN DISPATCH FLEET</span>
-                      <span className="border border-border px-1 bg-muted/40 text-[9px] font-semibold">MOB-TX</span>
-                    </div>
-                  </td>
-                  <td className="p-3 border-r border-border text-right">03 VANS</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">$7,250.00</td>
-                  <td className="p-3 border-r border-border text-right">$6,520.00</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">96.0%</td>
-                  <td className="p-3 border-r border-border text-right">05 STAFF</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">$115.00</td>
+                  <td className="p-3 border-r border-border text-right">—</td>
+                  <td className="p-3 border-r border-border text-right font-semibold">{rev ? money(rev.mtdRevenue) : '—'}</td>
+                  <td className="p-3 border-r border-border text-right">—</td>
+                  <td className="p-3 border-r border-border text-right">—</td>
+                  <td className="p-3 border-r border-border text-right">{staff ? `${staff.length} STAFF` : '—'}</td>
+                  <td className="p-3 border-r border-border text-right">{rev ? money(rev.avgTicket) : '—'}</td>
                   <td className="p-3 text-center">
                     <span className="border border-border bg-muted/30 text-[9px] font-semibold px-1.5 py-0.5">OPERATIONAL</span>
                   </td>
@@ -1031,29 +1055,33 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
                   <td className="p-3 border-r border-border uppercase font-semibold text-[10px]">
                     TOTAL CONSOLIDATED ROLLUP
                   </td>
-                  <td className="p-3 border-r border-border text-right">16 UNITS</td>
-                  <td className="p-3 border-r border-border text-right tabular-nums font-semibold text-[13px]">$58,490.00</td>
-                  <td className="p-3 border-r border-border text-right tabular-nums font-semibold text-[13px]">$52,850.00</td>
-                  <td className="p-3 border-r border-border text-right">89.4% AVG</td>
-                  <td className="p-3 border-r border-border text-right">24 CREW</td>
-                  <td className="p-3 border-r border-border text-right">$84.20 BLENDED</td>
+                  <td className="p-3 border-r border-border text-right">—</td>
+                  <td className="p-3 border-r border-border text-right tabular-nums font-semibold text-[13px]">{rev ? money(rev.mtdRevenue) : '—'}</td>
+                  <td className="p-3 border-r border-border text-right">—</td>
+                  <td className="p-3 border-r border-border text-right">—</td>
+                  <td className="p-3 border-r border-border text-right">{staff ? `${staff.length} STAFF` : '—'}</td>
+                  <td className="p-3 border-r border-border text-right">{rev ? money(rev.avgTicket) : '—'}</td>
                   <td className="p-3 text-center">
-                    <span className="bg-primary text-primary-foreground px-2 py-0.5 text-[9px] font-semibold">[ALL HEALTHY]</span>
+                    <span className="bg-primary text-primary-foreground px-2 py-0.5 text-[9px] font-semibold">[1 LOCATION]</span>
                   </td>
                 </tr>
               </tfoot>
             </table>
+            <div className="px-3 py-2 text-[10px] text-muted-foreground">
+              Single-location business: gross revenue is the tenant-wide MTD figure from the reports API.
+              Capacity, net revenue, and utilization have no live per-location source — shown as — rather than estimated.
+            </div>
           </div>
         </div>
 
-        {/* ROW 3: SECTION C: GROOMER COMMISSION, PERFORMANCE & TIPS SUMMARY */}
+        {/* ROW 3: SECTION C: STYLIST PERFORMANCE — REAL ROSTER, TODAY'S WORKLOAD */}
         <div className="w-full bg-card flex flex-col tabular-nums text-[13px]">
           <div className="px-4 py-2 border-b border-border bg-muted/40 flex flex-wrap items-center justify-between">
             <div className="flex items-center gap-1">
-              <span className="font-semibold text-[13px] uppercase text-foreground">SEC:C // GROOMER COMMISSION, PERFORMANCE AUDIT &amp; TIPS SUMMARY</span>
+              <span className="font-semibold text-[13px] uppercase text-foreground">SEC:C // STYLIST PERFORMANCE &amp; WORKLOAD SUMMARY</span>
             </div>
             <div className="text-[10px] text-muted-foreground">
-              SETTLEMENT FREQUENCY: BI-WEEKLY PAYROLL // CYCLE 10
+              SOURCE: CRM STAFF + TODAY&apos;S APPOINTMENTS (DASHBOARD WIDGETS API)
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -1061,7 +1089,7 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
               <thead>
                 <tr className="border-b border-border bg-muted/30 text-foreground text-[10px] uppercase font-semibold">
                   <th className="p-3 border-r border-border">STYLIST NAME / ROLE / BRANCH</th>
-                  <th className="p-3 border-r border-border text-right">TOTAL GROOMS</th>
+                  <th className="p-3 border-r border-border text-right">APPOINTMENTS TODAY</th>
                   <th className="p-3 border-r border-border text-right">TOTAL BILLINGS</th>
                   <th className="p-3 border-r border-border text-right">COMMISSION RATE</th>
                   <th className="p-3 border-r border-border text-right">NET COMMISSION PAY</th>
@@ -1071,88 +1099,51 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-200">
-                <tr className="hover:bg-muted/30 transition-none">
-                  <td className="p-3 border-r border-border">
-                    <div className="flex flex-col">
-                      <span className="font-semibold text-foreground uppercase">Sarah Miller</span>
-                      <span className="text-[10px] text-muted-foreground">Lead Groomer // Main Location</span>
-                    </div>
-                  </td>
-                  <td className="p-3 border-r border-border text-right font-semibold">48 GROOMS</td>
-                  <td className="p-3 border-r border-border text-right">$4,320.00</td>
-                  <td className="p-3 border-r border-border text-right">45% BASE</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">$1,944.00</td>
-                  <td className="p-3 border-r border-border text-right">$780.00</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">4.98 ★</td>
-                  <td className="p-3 text-right">
-                    <span className="border border-border px-1.5 py-0.5 bg-muted/40 font-semibold">82%</span>
-                  </td>
-                 </tr>
-                <tr className="hover:bg-muted/30 transition-none">
-                  <td className="p-3 border-r border-border">
-                    <div className="flex flex-col">
-                      <span className="font-semibold text-foreground uppercase">Mike Ross</span>
-                      <span className="text-[10px] text-muted-foreground">Canine Stylist {"//"} Main Location</span>
-                    </div>
-                  </td>
-                  <td className="p-3 border-r border-border text-right font-semibold">42 GROOMS</td>
-                  <td className="p-3 border-r border-border text-right">$3,650.00</td>
-                  <td className="p-3 border-r border-border text-right">42% BASE</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">$1,533.00</td>
-                  <td className="p-3 border-r border-border text-right">$610.00</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">4.91 ★</td>
-                  <td className="p-3 text-right">
-                    <span className="border border-border px-1.5 py-0.5 bg-muted/40 font-semibold">76%</span>
-                  </td>
-                </tr>
-                <tr className="hover:bg-muted/30 transition-none">
-                  <td className="p-3 border-r border-border">
-                    <div className="flex flex-col">
-                      <span className="font-semibold text-foreground uppercase">Jessica Lee</span>
-                      <span className="text-[10px] text-muted-foreground">Senior Stylist {"//"} Main Location</span>
-                    </div>
-                  </td>
-                  <td className="p-3 border-r border-border text-right font-semibold">38 GROOMS</td>
-                  <td className="p-3 border-r border-border text-right">$3,190.00</td>
-                  <td className="p-3 border-r border-border text-right">42% BASE</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">$1,339.80</td>
-                  <td className="p-3 border-r border-border text-right">$540.00</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">4.95 ★</td>
-                  <td className="p-3 text-right">
-                    <span className="border border-border px-1.5 py-0.5 bg-muted/40 font-semibold">79%</span>
-                  </td>
-                </tr>
-                <tr className="hover:bg-muted/30 transition-none">
-                  <td className="p-3 border-r border-border">
-                    <div className="flex flex-col">
-                      <span className="font-semibold text-foreground uppercase">Kevin Diaz</span>
-                      <span className="text-[10px] text-muted-foreground">Mobile Tech {"//"} Van-02</span>
-                    </div>
-                  </td>
-                  <td className="p-3 border-r border-border text-right font-semibold">31 GROOMS</td>
-                  <td className="p-3 border-r border-border text-right">$3,565.00</td>
-                  <td className="p-3 border-r border-border text-right">50% MOBILE</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">$1,782.50</td>
-                  <td className="p-3 border-r border-border text-right">$690.00</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">4.99 ★</td>
-                  <td className="p-3 text-right">
-                    <span className="border border-border px-1.5 py-0.5 bg-muted/40 font-semibold">88%</span>
-                  </td>
-                </tr>
+                {staff === null ? (
+                  <tr>
+                    <td colSpan={8} className="p-4 text-center text-muted-foreground">Staff data unavailable.</td>
+                  </tr>
+                ) : staff.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="p-4 text-center text-muted-foreground">No staff records yet.</td>
+                  </tr>
+                ) : (
+                  staff.map((s) => (
+                    <tr key={s.id} className="hover:bg-muted/30 transition-none">
+                      <td className="p-3 border-r border-border">
+                        <div className="flex flex-col">
+                          <span className="font-semibold text-foreground uppercase">{s.name}</span>
+                          <span className="text-[10px] text-muted-foreground">{s.role} {"//"} Main Location</span>
+                        </div>
+                      </td>
+                      <td className="p-3 border-r border-border text-right font-semibold">{s.todayAppointments} TODAY</td>
+                      <td className="p-3 border-r border-border text-right">—</td>
+                      <td className="p-3 border-r border-border text-right">—</td>
+                      <td className="p-3 border-r border-border text-right">—</td>
+                      <td className="p-3 border-r border-border text-right">—</td>
+                      <td className="p-3 border-r border-border text-right">—</td>
+                      <td className="p-3 text-right">—</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
               <tfoot>
                 <tr className="bg-muted/40 text-foreground text-[10px] uppercase font-semibold">
-                  <td className="p-3 border-r border-border">COHORT SUMMARIES (TOP 4 PERFORMERS)</td>
-                  <td className="p-3 border-r border-border text-right">159 GROOMS</td>
-                  <td className="p-3 border-r border-border text-right">$14,725.00</td>
-                  <td className="p-3 border-r border-border text-right">--</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">$6,599.30</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">$2,620.00</td>
-                  <td className="p-3 border-r border-border text-right font-semibold">4.96 ★ AVG</td>
-                  <td className="p-3 text-right font-semibold">81.2% AVG</td>
+                  <td className="p-3 border-r border-border">STAFF ROSTER (LIVE)</td>
+                  <td className="p-3 border-r border-border text-right">{staffTodayTotal != null ? `${staffTodayTotal} TODAY` : '—'}</td>
+                  <td className="p-3 border-r border-border text-right">—</td>
+                  <td className="p-3 border-r border-border text-right">—</td>
+                  <td className="p-3 border-r border-border text-right">—</td>
+                  <td className="p-3 border-r border-border text-right">—</td>
+                  <td className="p-3 border-r border-border text-right">—</td>
+                  <td className="p-3 text-right">—</td>
                 </tr>
               </tfoot>
             </table>
+          </div>
+          <div className="px-3 py-2 text-[10px] text-muted-foreground border-t border-border">
+            Per-stylist billings, commission rates, tips, ratings, and rebook rates have no live source
+            yet — those cells stay blank rather than estimated.
           </div>
         </div>
       </div>
@@ -1174,7 +1165,7 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
           <div className="flex flex-col">
             <div className="flex items-center gap-2 text-[10px] font-semibold text-foreground uppercase">
               <span>SUPER_ADMIN LEVEL 0 // SYSTEM ENCLAVE ACCESS</span>
-              <span className="border border-border px-1.5 bg-card text-[9px] font-semibold">[HARDWARE KEY VERIFIED]</span>
+              <span className="border border-border px-1.5 bg-card text-[9px] font-semibold">[AUDIT LOGGED]</span>
             </div>
             <span className="text-[11px] text-muted-foreground">
               Changes to ledger allocations, base payroll split percentages, or Stripe merchant hooks require dual-signature multi-factor ratification.
@@ -1183,9 +1174,9 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
         </div>
         <div className="flex items-center gap-3">
           <span className="text-muted-foreground text-[10px] uppercase">AUDIT TRAIL:</span>
-          <span className="border border-border bg-card px-2 py-0.5 text-foreground font-semibold tabular-nums">LOG_ID #TX-90412-2025</span>
+          <span className="border border-border bg-card px-2 py-0.5 text-foreground font-semibold tabular-nums">PLATFORM AUDIT LOG</span>
           <button 
-            onClick={() => showToast('SUPER_ADMIN ENCLAVE SESSION SIGNED OUT')}
+            onClick={() => showToast('SIGN OUT FROM THE PORTAL HEADER TO END YOUR SESSION')}
             className="h-6 px-3 bg-primary text-primary-foreground text-[10px] uppercase font-semibold hover:bg-muted transition-none cursor-pointer"
           >
             SIGN OUT ENCLAVE
@@ -1200,8 +1191,8 @@ export const AnalyticsReportingScreen: React.FC<ScreenProps> = ({
           <span className="inline-block w-[7px] h-[14px] bg-card animate-pulse"></span>
         </div>
         <div className="flex items-center gap-4 text-muted-foreground/70">
-          <span>MEM: 44.8 MB</span>
-          <span>LATENCY: 12ms</span>
+          <span>DATA: LIVE ADMIN APIS</span>
+          <span>{`WINDOW: LAST ${range}D`}</span>
           <span>DAWG-OS KERNEL v2.4.0-PRD</span>
         </div>
       </div>

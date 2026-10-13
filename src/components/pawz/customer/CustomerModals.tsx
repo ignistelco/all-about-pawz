@@ -729,13 +729,36 @@ export const InvoiceModal: React.FC<{
 }> = ({ payment, isOpen, onClose }) => {
   if (!isOpen || !payment) return null;
 
+  // Render only what the record actually carries. When the payment is backed
+  // by a real invoice (items / subtotal / total from /api/admin/invoices),
+  // those stored figures are shown as-is. Otherwise the modal receives a
+  // payment summary — description + amount — and shows exactly that: no
+  // invented tax/gratuity splits, no fabricated invoice number, card, or
+  // auth code.
+  const items: any[] = Array.isArray(payment.items) ? payment.items : [];
+  const hasItems = items.length > 0;
+  const total = Number(payment.total ?? payment.amount ?? 0);
+  const subtotal = payment.subtotal != null ? Number(payment.subtotal) : null;
+  const taxAmount =
+    payment.taxAmount != null ? Number(payment.taxAmount)
+    : payment.tax != null ? Number(payment.tax)
+    : null;
+  const amountPaid = payment.amountPaid != null ? Number(payment.amountPaid) : null;
+  const depositPaid = payment.depositPaid != null ? Number(payment.depositPaid) : null;
+  const balanceDue = payment.balanceDue != null ? Number(payment.balanceDue) : null;
+  const invoiceNumber = payment.invoiceNumber || payment.number || null;
+  const statusText = String(payment.status || '').trim();
+  const isPaid = /paid|succeeded|captured|settled/i.test(statusText);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-card/60 backdrop-blur-xs animate-in fade-in duration-150">
       <div className="bg-card rounded-2xl border border-border shadow-2xl max-w-lg w-full overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between bg-muted/40">
           <div className="flex items-center gap-2">
             <FileText className="w-4 h-4 text-primary" />
-            <h3 className="font-semibold text-foreground text-sm">Invoice INV-10482</h3>
+            <h3 className="font-semibold text-foreground text-sm">
+              {invoiceNumber ? `Invoice ${invoiceNumber}` : 'Payment Details'}
+            </h3>
           </div>
           <button onClick={onClose} className="text-muted-foreground/70 hover:text-muted-foreground p-1 cursor-pointer">
             <X className="w-5 h-5" />
@@ -749,9 +772,15 @@ export const InvoiceModal: React.FC<{
               <div className="text-muted-foreground/70 text-[11px]">699 Waring Rd, Memphis, TN</div>
             </div>
             <div className="text-right">
-              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-success/10 text-success border border-success/20">
-                PAID IN FULL
-              </span>
+              {statusText && (
+                <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
+                  isPaid
+                    ? 'bg-success/10 text-success border-success/20'
+                    : 'bg-muted/40 text-muted-foreground border-border'
+                }`}>
+                  {statusText.toUpperCase()}
+                </span>
+              )}
               <div className="text-muted-foreground/70 text-[11px] mt-1">{payment.date}</div>
             </div>
           </div>
@@ -759,28 +788,71 @@ export const InvoiceModal: React.FC<{
           <div className="space-y-2">
             <div className="font-semibold text-foreground">Line Items:</div>
             <div className="p-3 bg-muted/40 rounded-xl border border-border space-y-2">
-              <div className="flex justify-between">
-                <span>{payment.description}</span>
-                <span className="font-semibold">${(payment.amount * 0.85).toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between text-muted-foreground text-[11px]">
-                <span>Sales Tax (8.25%)</span>
-                <span>${(payment.amount * 0.05).toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between text-muted-foreground text-[11px]">
-                <span>Groomer Gratuity / Tip</span>
-                <span>${(payment.amount * 0.10).toFixed(2)}</span>
-              </div>
+              {hasItems ? (
+                items.map((it: any, i: number) => (
+                  <div key={it.id ?? i} className="flex justify-between">
+                    <span>
+                      {it.description}
+                      {Number(it.quantity ?? 1) !== 1 && (
+                        <span className="text-muted-foreground"> × {Number(it.quantity)}</span>
+                      )}
+                    </span>
+                    <span className="font-semibold">
+                      ${(it.totalPrice != null
+                        ? Number(it.totalPrice)
+                        : Number(it.unitPrice ?? 0) * Number(it.quantity ?? 1)
+                      ).toFixed(2)}
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <div className="flex justify-between">
+                  <span>{payment.description}</span>
+                  <span className="font-semibold">${total.toFixed(2)}</span>
+                </div>
+              )}
+              {subtotal != null && (
+                <div className="flex justify-between text-muted-foreground text-[11px]">
+                  <span>Subtotal</span>
+                  <span>${subtotal.toFixed(2)}</span>
+                </div>
+              )}
+              {taxAmount != null && (
+                <div className="flex justify-between text-muted-foreground text-[11px]">
+                  <span>Sales Tax</span>
+                  <span>${taxAmount.toFixed(2)}</span>
+                </div>
+              )}
+              {depositPaid != null && depositPaid > 0 && (
+                <div className="flex justify-between text-muted-foreground text-[11px]">
+                  <span>Deposit Applied</span>
+                  <span>-${depositPaid.toFixed(2)}</span>
+                </div>
+              )}
+              {amountPaid != null && (
+                <div className="flex justify-between text-muted-foreground text-[11px]">
+                  <span>Amount Paid</span>
+                  <span>${amountPaid.toFixed(2)}</span>
+                </div>
+              )}
+              {balanceDue != null && balanceDue > 0 && (
+                <div className="flex justify-between text-muted-foreground text-[11px]">
+                  <span>Balance Due</span>
+                  <span>${balanceDue.toFixed(2)}</span>
+                </div>
+              )}
               <div className="border-t border-border pt-2 flex justify-between font-semibold text-foreground text-sm">
-                <span>Total Paid</span>
-                <span className="text-primary">${payment.amount.toFixed(2)}</span>
+                <span>{hasItems ? 'Total' : 'Total Paid'}</span>
+                <span className="text-primary">${total.toFixed(2)}</span>
               </div>
             </div>
           </div>
 
-          <div className="text-muted-foreground/70 text-[11px]">
-            Paid with Visa ending in 4242 &bull; Auth #TX-99214
-          </div>
+          {payment.method && (
+            <div className="text-muted-foreground/70 text-[11px]">
+              Paid via {payment.method}
+            </div>
+          )}
 
           <div className="pt-2 flex justify-end gap-2">
             <button
