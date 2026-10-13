@@ -20,19 +20,19 @@ export async function GET(req: NextRequest) {
   const html = await withPg(async (client) => {
     // Aggregate unfulfilled order items by product
     const { rows } = await client.query(
-      `SELECT ci.name AS product_name, ci.sku AS sku,
+      `SELECT COALESCE(ci.name, oi.name) AS product_name, ci.sku AS sku,
               SUM(oi.quantity)::int AS total_qty,
               COUNT(DISTINCT o.id)::int AS order_count,
               MAX(eb.bin_location) AS bin_location,
               STRING_AGG(DISTINCT o.id::text, ', ') AS order_ids
        FROM public.commerce_orders o
-       JOIN public.commerce_order_items oi ON oi.order_id = o.id
-       LEFT JOIN public.commerce_catalog_items ci ON ci.id = oi.catalog_item_id
-       LEFT JOIN public.erp_inventory_balances eb ON eb.sku_id = ci.sku AND eb.tenant_id = o.tenant_id
+       JOIN public.commerce_order_items oi ON oi.order_id::text = o.id::text
+       LEFT JOIN public.commerce_catalog_items ci ON ci.id::text = oi.product_id::text
+       LEFT JOIN public.erp_inventory_balances eb ON eb.sku_id = ci.sku_id AND eb.tenant_id = o.tenant_id
        WHERE o.tenant_id = $1
          AND UPPER(o.fulfillment_status) IN ('PENDING', 'UNFULFILLED', 'PROCESSING')
-       GROUP BY ci.name, ci.sku
-       ORDER BY ci.name`,
+       GROUP BY COALESCE(ci.name, oi.name), ci.sku
+       ORDER BY product_name`,
       [tenant]
     );
 

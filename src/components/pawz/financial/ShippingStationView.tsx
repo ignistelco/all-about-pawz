@@ -234,7 +234,7 @@ export const ShippingStationView: React.FC<ShippingStationViewProps> = ({ onNavi
               </div>
             )}
             <p className="text-[12px] text-muted-foreground pt-2 border-t border-border">
-              Labels are purchased through the Shippo/USPS flow with your configured API keys. Test-mode and simulated labels are always labeled as such — never written to orders as real tracking.
+              Labels are purchased through the Shippo/USPS flow with your configured API keys. Test-mode labels are always labeled as such, and a label that can&rsquo;t really be purchased is never written to an order as tracking.
             </p>
           </div>
         </div>

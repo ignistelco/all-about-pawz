@@ -327,6 +327,45 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       .finally(() => setAppointmentsLoading(false));
   }, [(initialProfile as any)?.id]);
   const [activeApptActionMenu, setActiveApptActionMenu] = useState<string | null>(null);
+
+  // Order Cases — real rows from /api/admin/crm/customers/[id]/cases
+  // (public.order_cases: attached to the order AND this customer; the same
+  // case is managed from the order detail screen too).
+  type OrderCaseRow = {
+    id: string; order_id: string; subject: string;
+    reason?: string | null; note?: string | null; status: string;
+    resolution_note?: string | null; created_at?: string; closed_at?: string | null;
+  };
+  const [casesList, setCasesList] = useState<OrderCaseRow[]>([]);
+  const [casesLoading, setCasesLoading] = useState(false);
+
+  const fetchCases = async () => {
+    const customerId = (initialProfile as any)?.id;
+    if (!customerId) return;
+    setCasesLoading(true);
+    try {
+      const r = await fetch(`/api/admin/crm/customers/${customerId}/cases`, { cache: 'no-store' });
+      const d = r.ok ? await r.json() : { data: [] };
+      setCasesList(Array.isArray(d.data) ? d.data : []);
+    } catch { setCasesList([]); }
+    finally { setCasesLoading(false); }
+  };
+
+  useEffect(() => {
+    fetchCases();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [(initialProfile as any)?.id]);
+
+  const toggleCaseStatus = async (c: OrderCaseRow) => {
+    try {
+      const res = await fetch(`/api/admin/orders/cases/${c.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: c.status === 'open' ? 'closed' : 'open' }),
+      });
+      if (res.ok) fetchCases();
+    } catch { /* leave the list as-is */ }
+  };
   const [apptToReschedule, setApptToReschedule] = useState<any | null>(null);
   const [apptToUpdateAddons, setApptToUpdateAddons] = useState<any | null>(null);
   const [apptToViewDetails, setApptToViewDetails] = useState<any | null>(null);
@@ -1295,6 +1334,24 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     <MessageSquare className="w-4 h-4" />
                     <span>Message Center</span>
                   </div>
+                </button>
+                <button
+                  onClick={() => setActiveTab('Cases')}
+                  className={`w-full flex items-center justify-between px-3 py-2 text-[13px] font-semibold transition-colors text-left cursor-pointer ${
+                    activeTab === 'Cases'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <AlertCircle className="w-4 h-4" />
+                    <span>Order Cases</span>
+                  </div>
+                  <span className={`text-[10px] tabular-nums px-1.5 py-0.5 ${
+                    activeTab === 'Cases' ? 'bg-muted text-white' : 'bg-muted text-foreground'
+                  }`}>
+                    {casesList.filter(c => c.status === 'open').length} open
+                  </span>
                 </button>
               </div>
             </div>
@@ -3048,6 +3105,52 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 {communicationsList.length === 0
                   ? 'No communications with this customer yet.'
                   : 'No communications match these filters.'}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'Cases' && (
+        <div className="p-6 sm:p-8 max-w-7xl mx-auto" data-purpose="cases-tab-content">
+          <div className="bg-card rounded-xl border border-border shadow-2xs overflow-hidden">
+            <div className="p-4 border-b border-border">
+              <h3 className="text-[15px] font-semibold text-foreground">Order Cases</h3>
+              <p className="text-[12px] text-muted-foreground">Issues opened on this customer&rsquo;s orders. The same case appears on the order itself — closing it here closes it there too.</p>
+            </div>
+            {casesLoading && (
+              <div className="p-6 text-center text-[13px] text-muted-foreground">Loading cases…</div>
+            )}
+            {!casesLoading && casesList.length === 0 && (
+              <div className="p-6 text-center text-[13px] text-muted-foreground">No cases for this customer yet.</div>
+            )}
+            {!casesLoading && casesList.length > 0 && (
+              <div className="divide-y divide-border">
+                {casesList.map((c) => (
+                  <div key={c.id} className="p-4 space-y-1.5">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <p className="text-[14px] font-semibold text-foreground">{c.subject}</p>
+                      <span className={`px-2 py-0.5 text-[10px] font-semibold uppercase ${c.status === 'open' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'}`}>{c.status}</span>
+                    </div>
+                    <p className="text-[12px] text-muted-foreground tabular-nums">
+                      {c.reason ? `${c.reason} · ` : ''}
+                      Order{' '}
+                      <a href={`/admin/order-details?id=${c.order_id}`} className="underline font-semibold">
+                        #{String(c.order_id).slice(0, 8)}
+                      </a>
+                      {c.created_at ? ` · Opened ${new Date(c.created_at).toLocaleString()}` : ''}
+                      {c.closed_at ? ` · Closed ${new Date(c.closed_at).toLocaleString()}` : ''}
+                    </p>
+                    {c.note && <p className="text-[13px] text-foreground">{c.note}</p>}
+                    {c.resolution_note && <p className="text-[13px] text-muted-foreground">Resolution: {c.resolution_note}</p>}
+                    <button
+                      onClick={() => toggleCaseStatus(c)}
+                      className="text-[11px] font-semibold uppercase underline cursor-pointer"
+                    >
+                      {c.status === 'open' ? 'Close case' : 'Reopen case'}
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>

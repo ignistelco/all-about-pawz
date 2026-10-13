@@ -4,40 +4,48 @@ import { pgQuery } from "@/lib/pg";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// GET /api/admin/orders/[id]/items — line items for an order
+// GET /api/admin/orders/[id]/items — line items for an order.
+//
+// Real schema: commerce_order_items carries name + product_id +
+// unit_price (TEXT, stored like "$12.84") directly. The catalog join is via
+// product_id → commerce_catalog_items.id (for the SKU). Line total is
+// quantity × unit_price — there is no stored total column.
+
 export async function GET(
   _req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const orderId = params.id;
+  const { id: orderId } = await params;
   if (!orderId) return NextResponse.json({ error: "order id required" }, { status: 400 });
   try {
     const rows = await pgQuery<{
       id: string; product_name: string | null; sku: string | null;
-      quantity: string; unit_price: string | null; total: string | null;
+      quantity: number; unit_price: string | null;
     }>(
-      `SELECT oi.id,
-              COALESCE(p.name, ci.name) AS product_name,
-              COALESCE(p.sku, ci.sku) AS sku,
-              oi.quantity::text,
-              COALESCE(oi.unit_price, oi.price)::text AS unit_price,
-              COALESCE(oi.line_total, oi.total)::text AS total
+      `SELECT oi.id::text AS id,
+              oi.name AS product_name,
+              ci.sku AS sku,
+              oi.quantity,
+              COALESCE(NULLIF(regexp_replace(oi.unit_price, '[^0-9.]', '', 'g'), ''), '0') AS unit_price
          FROM public.commerce_order_items oi
-         LEFT JOIN public.erp_products p ON p.id::text = oi.product_id::text
-         LEFT JOIN public.commerce_catalog_items ci ON ci.id::text = oi.catalog_item_id::text
+         LEFT JOIN public.commerce_catalog_items ci ON ci.id::text = oi.product_id::text
         WHERE oi.order_id::text = $1
         ORDER BY oi.created_at ASC NULLS LAST`,
       [orderId]
     );
     return NextResponse.json({
-      data: rows.map((r) => ({
-        id: r.id,
-        product_name: r.product_name,
-        sku: r.sku,
-        quantity: Number(r.quantity) || 0,
-        unit_price: Number(r.unit_price) || 0,
-        total: Number(r.total) || 0,
-      })),
+      data: rows.map((r) => {
+        const qty = Number(r.quantity) || 0;
+        const unit = Number(r.unit_price) || 0;
+        return {
+          id: r.id,
+          product_name: r.product_name,
+          sku: r.sku,
+          quantity: qty,
+          unit_price: unit,
+          total: Math.round(qty * unit * 100) / 100,
+        };
+      }),
       total: rows.length,
     });
   } catch (e: any) {

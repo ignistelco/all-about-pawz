@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePrintShippingLabel } from "@/hooks/admin/useActions";
 
 type Provider = "shippo" | "usps";
 
@@ -40,7 +39,7 @@ export default function ShippingLabelModal({
   const [result, setResult] = useState<LabelResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const labelMutation = usePrintShippingLabel();
+  const [buying, setBuying] = useState(false);
 
   // Load the admin-configured default carrier + configuration state.
   useEffect(() => {
@@ -59,24 +58,30 @@ export default function ShippingLabelModal({
     setError(null);
     setMessage(null);
     setResult(null);
+    setBuying(true);
     try {
-      const raw = (await labelMutation.mutateAsync({
-        order_id: orderId, label_provider: provider, weight_lb: weightLb,
-      })) as unknown as { ok?: boolean; label?: LabelResult; message?: string; error?: string };
-      const res = raw || {};
-      if (res.ok) {
-        setResult(res.label || {});
-        setMessage(res.message || null);
-        if (!res.label?.simulated) onLabelPurchased?.();
+      // Order-screen label endpoint: buys a REAL label with the order's own
+      // return address and saves the tracking to the order. A failed or
+      // unavailable purchase saves nothing and returns the honest reason.
+      const res = await fetch(`/api/admin/orders/${orderId}/label`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, weight_lb: weightLb }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && j.ok) {
+        setResult(j.label || {});
+        onLabelPurchased?.();
       } else {
-        setError(res.message || res.error || "Label purchase failed.");
+        setError(j.message || j.error || "Label purchase failed.");
       }
     } catch (e: any) {
       setError(e?.message || "Label purchase failed.");
+    } finally {
+      setBuying(false);
     }
   };
 
-  const buying = labelMutation.isPending;
   const shippoConfigured = config?.shippo.configured ?? true;
   const uspsReal = config?.usps.canBuyReal ?? false;
 
@@ -106,8 +111,8 @@ export default function ShippingLabelModal({
 
         {provider === "usps" && config && !uspsReal && (
           <p className="text-xs text-amber-600 dark:text-amber-400 mb-3">
-            USPS API credentials are incomplete — labels will be <strong>simulated</strong> until the EPS payment
-            account is configured in Admin → Settings → Shipping.
+            USPS API credentials are incomplete — USPS labels can&rsquo;t be purchased until the EPS payment
+            account is configured in Admin → Settings → Shipping. Nothing fake will be generated instead.
           </p>
         )}
         {provider === "shippo" && config && !shippoConfigured && (

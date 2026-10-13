@@ -206,7 +206,7 @@ export default function ShippingSettingsPage() {
             Shippo {config.shippo.configured ? (config.shippo.testMode ? '· test mode' : '· live') : '· not configured'}
           </span>
           <span className={`px-2 py-1 rounded ${config.usps.canBuyReal ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' : config.usps.configured ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200' : 'bg-muted text-muted-foreground'}`}>
-            USPS direct {config.usps.canBuyReal ? '· real labels' : config.usps.configured ? '· simulated only' : '· not configured'}
+            USPS direct {config.usps.canBuyReal ? '· real labels' : config.usps.configured ? '· labels unavailable (no EPS account)' : '· not configured'}
           </span>
         </div>
       )}
@@ -254,7 +254,7 @@ export default function ShippingSettingsPage() {
           value={uspsMailerId} onChange={setUspsMailerId} />
         <SecretField label="EPS payment account number" masked={config?.usps.epsAccountMasked || null}
           value={uspsEps} onChange={setUspsEps}
-          hint="Required for REAL labels. Without it, the USPS path returns simulated labels." />
+          hint="Required for REAL labels. Without it, USPS label purchases fail honestly — no label is created." />
       </section>
 
       <ReturnAddressSection />

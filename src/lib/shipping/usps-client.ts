@@ -161,6 +161,10 @@ export type UspsTrackResult = {
   summary: string
   isDelivered: boolean
   simulated: boolean
+  /** True when the carrier API could not be reached at all (or no USPS
+   *  credentials are configured) — status is UNKNOWN and NOT a carrier
+   *  answer. Callers must not persist it as an order state. */
+  unavailable?: boolean
   events?: UspsTrackEvent[]
   trackingNumber?: string
   mailClass?: string
@@ -179,7 +183,16 @@ export async function trackPackage(trackingNumber: string): Promise<UspsTrackRes
   // USPS hasn't received the package yet (PRE_TRANSIT) — that's a valid state.
   const data = await uspsPost("/tracking/v3r2/tracking", [{ trackingNumber: clean }], {}, true)
   if (!data) {
-    return simulateTracking(clean)
+    // Carrier API unreachable or no USPS credentials configured. Honest
+    // UNKNOWN — a fabricated status must never reach an order record.
+    return {
+      status: "UNKNOWN",
+      summary: "USPS tracking unavailable — the carrier API could not be reached, so no live status is available.",
+      isDelivered: false,
+      simulated: false,
+      unavailable: true,
+      trackingNumber: clean,
+    }
   }
 
   // 404 = USPS hasn't received the package yet → PRE_TRANSIT.
@@ -233,6 +246,9 @@ export type UspsRateQuote = {
 export type UspsRateResult = {
   rates: UspsRateQuote[]
   simulated: boolean
+  /** True when the carrier API could not be reached — rates is empty and
+   *  no quote exists. Never present invented prices as quotes. */
+  unavailable?: boolean
 }
 
 export async function getShippingRates(params: {
@@ -256,7 +272,7 @@ export async function getShippingRates(params: {
   // Prices API needs the "prices" scope.
   const data = await uspsPost("/prices/v3/base-rates-search", body, {}, false, "prices")
   if (!data) {
-    return { rates: simulateRates(params.weight), simulated: true }
+    return { rates: [], simulated: false, unavailable: true }
   }
   const rates: UspsRateQuote[] = (data.rateOptions || data.rates || data.baseRates || []).map((r: any) => ({
     mailClass: r.mailClass || r.product,
@@ -308,20 +324,22 @@ export async function createShippingLabel(params: {
   tenantId?: string
   sellerId?: string
 }): Promise<UspsLabelResult | null> {
-  // Resolve + validate the return address FIRST — even the simulated path
-  // must not pretend a label exists for an order nobody can ship.
+  // Resolve + validate the return address FIRST — a label must never be
+  // attempted for an order nobody can ship.
   const from = await resolveShipFromForLabel({
     orderId: params.orderId,
     tenantId: params.tenantId,
     sellerId: params.sellerId,
   })
 
-  // The labels API needs a payment authorization token. For now, build the
-  // request body per the spec + call the endpoint. If the payment token
-  // isn't configured, fall back to a simulated label.
+  // The labels API needs a payment authorization token. Without a configured
+  // EPS payment account there is NO label — an honest failure, never a
+  // simulated label with an invented tracking number.
   const paymentToken = await getPaymentAuthorizationToken()
   if (!paymentToken) {
-    return simulateLabel(params)
+    throw new Error(
+      "USPS label purchase unavailable — the USPS EPS payment account is not configured (Admin → Settings → Shipping). No label was created.",
+    )
   }
 
   const body = {
@@ -354,7 +372,9 @@ export async function createShippingLabel(params: {
     "X-Idempotency-Key": idempotencyKey,
   })
 
-  if (!data) return simulateLabel(params)
+  if (!data) {
+    throw new Error("USPS label purchase failed — the USPS API could not be reached. No label was created.")
+  }
 
   return {
     trackingNumber: data.trackingNumber || data.labelTrackingNumber,
@@ -455,70 +475,9 @@ async function getPaymentAuthorizationToken(): Promise<string | null> {
 }
 
 // ===========================================================================
-// Simulation fallbacks (used when the USPS API is unreachable — e.g. dev
-// network restrictions, or the testing endpoint doesn't support the call).
+// NO simulation fallbacks. When the USPS API is unreachable or credentials
+// are missing, tracking returns an explicit `unavailable` UNKNOWN, rates
+// return an empty list flagged `unavailable`, and label purchase throws an
+// honest error. A fabricated tracking status, price, or tracking number must
+// never be persisted to or displayed on a real order.
 // ===========================================================================
-
-function simulateTracking(trackingNumber: string): UspsTrackResult {
-  const digits = trackingNumber.replace(/[^0-9]/g, "")
-  const last = digits ? digits.slice(-1) : ""
-  const even = last !== "" && parseInt(last, 10) % 2 === 0
-  const isDelivered = !!even
-  return {
-    status: isDelivered ? "DELIVERED" : "IN_TRANSIT",
-    summary: isDelivered
-      ? "Delivered (USPS API unreachable — simulation mode)."
-      : "In transit (USPS API unreachable — simulation mode).",
-    isDelivered,
-    simulated: true,
-    trackingNumber,
-  }
-}
-
-function simulateRates(weightOz: number): UspsRateQuote[] {
-  // Rough approximation of USPS retail rates (per the USPS Price List).
-  const lb = weightOz / 16
-  return [
-    {
-      mailClass: "USPS_GROUND_ADVANTAGE",
-      productName: "USPS Ground Advantage",
-      basePrice: Math.max(4.75, 4.75 + lb * 0.35),
-      totalPrice: Math.max(4.75, 4.75 + lb * 0.35),
-      deliveryDays: 2 + Math.floor(lb) % 3,
-    },
-    {
-      mailClass: "PRIORITY_MAIL",
-      productName: "Priority Mail",
-      basePrice: Math.max(7.5, 7.5 + lb * 0.65),
-      totalPrice: Math.max(7.5, 7.5 + lb * 0.65),
-      deliveryDays: 1 + Math.floor(lb) % 2,
-    },
-    {
-      mailClass: "PRIORITY_MAIL_EXPRESS",
-      productName: "Priority Mail Express",
-      basePrice: Math.max(26.95, 26.95 + lb * 1.2),
-      totalPrice: Math.max(26.95, 26.95 + lb * 1.2),
-      deliveryDays: 1,
-    },
-  ]
-}
-
-function simulateLabel(params: {
-  toName: string
-  toAddress1: string
-  toCity: string
-  toState: string
-  toZIP: string
-  weight: number
-  mailClass?: string
-}): UspsLabelResult {
-  // Generate a realistic-looking USPS tracking number (22 digits).
-  const trackingNumber = "9" + "4055" + Array.from({ length: 17 }, () => Math.floor(Math.random() * 10)).join("")
-  return {
-    trackingNumber,
-    labelUrl: "",
-    postage: Math.max(4.75, 4.75 + (params.weight / 16) * 0.35),
-    mailClass: params.mailClass || "USPS_GROUND_ADVANTAGE",
-    simulated: true,
-  }
-}

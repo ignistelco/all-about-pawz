@@ -120,7 +120,7 @@ export async function POST(req: NextRequest) {
         height: height ? Number(height) : undefined,
         mailClasses,
       })
-      return NextResponse.json({ rates: result.rates, simulated: result.simulated })
+      return NextResponse.json({ rates: result.rates, simulated: result.simulated, unavailable: result.unavailable || false })
     }
 
     if (action === "validate_address") {
@@ -189,6 +189,16 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "No tracking number on this order." }, { status: 400 })
       }
       const result = await trackPackage(trackingNumber)
+      if (result.unavailable) {
+        // No real carrier answer — never persist an invented status onto the
+        // order. The order keeps its last recorded state.
+        return NextResponse.json({
+          ok: false,
+          unavailable: true,
+          message: result.summary,
+          tracking: result,
+        })
+      }
       // Persist the result back to the order.
       const updated = await repo.update("commerce_orders", orderId, {
         tracking_number: trackingNumber, carrier: "USPS",
@@ -234,6 +244,13 @@ export async function POST(req: NextRequest) {
       }
       if (!label) {
         return NextResponse.json({ error: "Label creation failed." }, { status: 502 })
+      }
+      if (label.simulated) {
+        // Defensive: a simulated label carries an invented tracking number.
+        // It is a failed purchase, never something to save on a real order.
+        return NextResponse.json({
+          error: "USPS label purchase unavailable — no real label was created, so nothing was saved to this order.",
+        }, { status: 422 })
       }
       // Persist the tracking number from the label onto the order.
       const updated = await repo.update("commerce_orders", orderId, {

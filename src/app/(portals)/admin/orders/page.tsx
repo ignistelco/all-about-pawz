@@ -1,7 +1,6 @@
 'use client';
 /* eslint-disable */
 import { useEffect, useMemo, useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
 import {
   useCreateOrder,
   usePrintPackingSlip,
@@ -12,11 +11,6 @@ import {
   useRestockInventory,
 } from '@/hooks/admin/useActions';
 import ShippingLabelModal from '@/components/pawz/ShippingLabelModal';
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const supabase = (supabaseUrl && supabaseKey && !supabaseUrl.startsWith('your-'))
-  ? createClient(supabaseUrl, supabaseKey) : null;
 
 // SLA: unfulfilled orders are due 48h after creation (tree §2.1 Order Details → SLA)
 const SLA_HOURS = 48;
@@ -97,12 +91,28 @@ export default function OrdersPage() {
   }
 
   async function updateOrder(id: string) {
-    if (!supabase) return;
-    await supabase.from('commerce_orders').update({
-      fulfillment_status: editForm.fulfillment_status,
-      tracking_number: editForm.tracking_number,
-      carrier: editForm.carrier,
-    }).eq('id', id);
+    // Persist through the admin API (the anon browser client can't write
+    // commerce_orders — RLS — and silently no-opped).
+    try {
+      const res = await fetch(`/api/admin/orders/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fulfillment_status: editForm.fulfillment_status,
+          tracking_number: editForm.tracking_number || null,
+          carrier: editForm.carrier || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMsg(data.error || 'Update failed.');
+        return;
+      }
+      setMsg('Order updated.');
+    } catch (e: any) {
+      setMsg(e.message);
+      return;
+    }
     setEditingId(null);
     loadOrders();
   }
