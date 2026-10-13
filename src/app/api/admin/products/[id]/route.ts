@@ -56,6 +56,19 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const p = parsePriceToDollars(body.price)
     if (p != null) patch.price = p
   }
+  // sale_price (Discount Price): becomes the selling price; the regular
+  // base_price becomes the compare-at ("was") price so the storefront
+  // renders the discount. Takes precedence over base_price → price above.
+  if (body.sale_price != null && String(body.sale_price).trim() !== "") {
+    const s = parsePriceToDollars(body.sale_price)
+    if (s != null) {
+      patch.price = s
+      if (body.base_price != null) {
+        const b = parsePriceToDollars(body.base_price)
+        if (b != null && b > s) patch.compareAtPrice = b
+      }
+    }
+  }
   if (body.compare_at_price !== undefined) {
     patch.compareAtPrice = parsePriceToDollars(body.compare_at_price)
   }

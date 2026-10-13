@@ -56,8 +56,15 @@ export async function GET(_req: NextRequest) {
   for (const b of brands) {
     if (b?.id) brandById.set(String(b.id), { name: b.name, slug: b.slug })
   }
+  // Flat price strings for the admin UI (it reads base_price / sale_price /
+  // compare_at_price, not the cents fields on CatalogProduct).
+  const centsToDisplay = (cents: number | null | undefined) =>
+    cents == null ? null : `$${(cents / 100).toFixed(2)}`
   const merged = products.map((p) => ({
     ...p,
+    base_price: centsToDisplay(p.priceCents) ?? "$0.00",
+    sale_price: p.isOnSale ? centsToDisplay(p.salePriceCents) : null,
+    compare_at_price: centsToDisplay(p.compareAtPriceCents),
     brand_name: p.brandId ? brandById.get(String(p.brandId))?.name ?? null : null,
     brand_slug: p.brandId ? brandById.get(String(p.brandId))?.slug ?? null : null,
   }))
@@ -91,6 +98,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "A valid base_price is required" }, { status: 400 })
   }
   const compareAtDollars = parsePriceToDollars(body.compare_at_price ?? body.compareAtPrice)
+  // sale_price (Discount Price): becomes the selling price; base_price becomes
+  // the compare-at ("was") price so the storefront renders the discount.
+  const saleDollars = parsePriceToDollars(body.sale_price)
+  const hasSale = saleDollars != null && saleDollars > 0 && saleDollars < priceDollars
 
   const input: CatalogProductInput = {
     name: body.name,
@@ -99,8 +110,8 @@ export async function POST(req: NextRequest) {
     shortDescription: body.short_description || body.shortDescription || null,
     brand: body.brand || null,
     brandId: body.brand_id || body.brandId || null,
-    price: priceDollars,
-    compareAtPrice: compareAtDollars,
+    price: hasSale ? saleDollars : priceDollars,
+    compareAtPrice: hasSale ? priceDollars : compareAtDollars,
     media: Array.isArray(body.media)
       ? body.media
       : body.image

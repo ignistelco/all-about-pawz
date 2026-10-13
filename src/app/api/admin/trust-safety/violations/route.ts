@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
       }
       const { rows } = await c.query(
         `SELECT ${COLS.replace(/(\w+)/g, "v.$1")},
-                s.business_name AS seller_name
+                s.display_name AS seller_name
            FROM public.seller_violations v
            LEFT JOIN public.sellers s ON s.id = v.seller_id AND s.tenant_id = v.tenant_id
           WHERE ${conds.join(" AND ")}

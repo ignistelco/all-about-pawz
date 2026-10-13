@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
       }
       const { rows } = await c.query(
         `SELECT i.id, i.tenant_id, i.seller_id, i.status, i.findings, i.created_at,
-                s.business_name AS seller_name
+                s.display_name AS seller_name
            FROM public.seller_investigations i
            LEFT JOIN public.sellers s ON s.id = i.seller_id AND s.tenant_id = i.tenant_id
           WHERE ${conds.join(" AND ")}

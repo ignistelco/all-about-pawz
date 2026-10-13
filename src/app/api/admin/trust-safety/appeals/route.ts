@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
       }
       const { rows } = await c.query(
         `SELECT a.id, a.tenant_id, a.seller_id, a.violation_id, a.status, a.appeal_text, a.created_at,
-                s.business_name AS seller_name,
+                s.display_name AS seller_name,
                 v.violation_type AS violation_type
            FROM public.seller_appeals a
            LEFT JOIN public.sellers s ON s.id = a.seller_id AND s.tenant_id = a.tenant_id
