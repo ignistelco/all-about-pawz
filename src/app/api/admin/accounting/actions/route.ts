@@ -22,6 +22,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminGet, adminCreate, adminUpdate, resolveTenantId} from "@/lib/admin-api";
 import { getPg } from "@/lib/pg";
 import { postBalancedJournalEntry, clientQuery, type JournalLineInput } from "@/lib/accounting/journal";
+import { sendEmail } from "@/lib/email";
+import { invoiceEmailHtml } from "@/lib/email/templates/invoices";
+import { getEmailProviderSettings } from "@/lib/email/provider-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -91,15 +94,103 @@ export async function POST(req: NextRequest) {
       // ── INVOICES ──────────────────────────────────────────────────
       case "invoice_send":
       case "invoice_resend": {
+        // SA-51: REAL delivery via Resend. The old handler only flipped
+        // status to "sent" — a value the acct_document_status enum does
+        // not even allow — and never sent anything. Now: load the AR
+        // invoice + customer email, send the invoice template, and only
+        // then stamp sent_at / resent_count. Status stays as-is (the
+        // enum has no "sent"; "posted" already means issued).
         const id = String(p.invoice_id || "");
         if (!id) return NextResponse.json({ error: "invoice_id required" }, { status: 400 });
-        const r = await adminUpdate(T.invoices, id, { status: "sent", sent_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
-        return r;
+        const tenantId = resolveTenantId(req);
+        const invRes = await adminGet(T.invoices, id, { tenantId });
+        const invJson = await invRes.json().catch(() => null);
+        const inv = invJson?.data;
+        if (!inv) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+        const invStatus = String(inv.status || "").toLowerCase();
+        if (invStatus === "paid" || invStatus === "void" || invStatus === "cancelled") {
+          return NextResponse.json({ error: `Invoice ${inv.invoice_number || id} is ${invStatus} and cannot be sent` }, { status: 422 });
+        }
+        const provider = await getEmailProviderSettings(tenantId);
+        if (!provider.resendApiKey) {
+          return NextResponse.json({ ok: false, error: "Email not configured", detail: "Set a Resend API key at Admin → Settings → Email" }, { status: 503 });
+        }
+        // Customer email: acct_customers.email, falling back to the CRM
+        // customer linked by external_customer_id.
+        let customerEmail: string | null = null;
+        let customerName = "there";
+        let crmCustomerId: string | undefined;
+        if (inv.customer_id) {
+          const custRes = await adminGet("acct_customers", String(inv.customer_id), { tenantId });
+          const custJson = await custRes.json().catch(() => null);
+          const cust = custJson?.data;
+          if (cust) {
+            customerEmail = cust.email || null;
+            if (cust.legal_name) customerName = String(cust.legal_name).split(" ")[0] || customerName;
+            if (!customerEmail && cust.external_customer_id) {
+              const crmRes = await adminGet("crm_customers", String(cust.external_customer_id), { tenantId }).catch(() => null);
+              const crmJson = crmRes ? await crmRes.json().catch(() => null) : null;
+              if (crmJson?.data?.email) {
+                customerEmail = crmJson.data.email;
+                crmCustomerId = String(cust.external_customer_id);
+                if (crmJson.data.first_name) customerName = crmJson.data.first_name;
+              }
+            } else if (cust.external_customer_id) {
+              crmCustomerId = String(cust.external_customer_id);
+            }
+          }
+        }
+        if (!customerEmail) {
+          return NextResponse.json({ ok: false, error: "Customer has no email address on file — invoice not sent" }, { status: 422 });
+        }
+        const total = Number(inv.total || 0);
+        const balance = Math.max(0, total - Number(inv.amount_paid || 0) - Number(inv.amount_credited || 0));
+        const fmt = (n: number) => `$${n.toFixed(2)}`;
+        const isResend = action === "invoice_resend" || Boolean(inv.sent_at);
+        const html = invoiceEmailHtml({
+          invoiceNumber: String(inv.invoice_number || id),
+          customerName,
+          amountDue: fmt(balance),
+          total: fmt(total),
+          subtotal: fmt(Number(inv.subtotal || total)),
+          dueDate: inv.due_date ? String(inv.due_date).slice(0, 10) : null,
+          notes: inv.notes || null,
+          lineItems: [],
+          paymentUrl: `${process.env.NEXT_PUBLIC_SITE_URL || "https://www.aapawz.com"}/pay/invoice/${id}`,
+          isReminder: false,
+        });
+        const result = await sendEmail({
+          to: customerEmail,
+          template: "invoice_send",
+          subject: `Invoice ${inv.invoice_number || id} — ${fmt(balance)} due`,
+          html,
+          customerId: crmCustomerId,
+          tenantId,
+        });
+        if (!result.ok) {
+          return NextResponse.json({ ok: false, error: result.error || "Send failed" }, { status: 502 });
+        }
+        const upd = await adminUpdate(T.invoices, id, {
+          sent_at: new Date().toISOString(),
+          resent_count: isResend ? Number(inv.resent_count || 0) + 1 : Number(inv.resent_count || 0),
+        }, { tenantId });
+        const updJson = await upd.json().catch(() => ({}));
+        if (updJson?.error) {
+          return NextResponse.json({ ok: true, messageId: result.messageId, warning: `Email sent but sent_at could not be stamped: ${updJson.error}` });
+        }
+        return NextResponse.json({ ok: true, invoice_id: id, messageId: result.messageId, resent: isResend });
       }
       case "invoice_mark_paid": {
         const id = String(p.invoice_id || "");
         const amount = Number(p.amount_cents ?? p.amount ?? 0);
         if (!id) return NextResponse.json({ error: "invoice_id required" }, { status: 400 });
+        // SA-52 guards: no double-pay JE, no paying a void invoice.
+        const priorRes = await adminGet(T.invoices, id, { tenantId: resolveTenantId(req) });
+        const priorJson = await priorRes.json().catch(() => null);
+        if (!priorJson?.data) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+        const priorStatus = String(priorJson.data.status || "").toLowerCase();
+        if (priorStatus === "paid") return NextResponse.json({ error: `Invoice ${id} is already paid — no second journal entry was posted` }, { status: 409 });
+        if (priorStatus === "void" || priorStatus === "cancelled") return NextResponse.json({ error: `Invoice ${id} is ${priorStatus} and cannot be marked paid` }, { status: 422 });
         // Mark invoice paid + record a receipt row (live schema: amount, amount_paid, payment_method, receipt_date)
         const paidDollars = c2d(p.amount_cents != null ? amount : amount * 100);
         const inv = await adminUpdate(T.invoices, id, { status: "paid", amount_paid: paidDollars }, { tenantId: resolveTenantId(req) });
@@ -114,6 +205,7 @@ export async function POST(req: NextRequest) {
           status: "posted",
         }, { tenantId: resolveTenantId(req) });
         const rcJson = await receipt.json().catch(() => ({}));
+        if (rcJson?.error) return NextResponse.json({ error: `Invoice marked paid but the receipt could not be recorded: ${rcJson.error}` }, { status: 502 });
         // GL: debit cash (1000) / checking (1010), credit AR (1200)
         const method = String(p.method || "manual").toLowerCase();
         const debitCode = method === "cash" || method === "check" ? "1000" : "1010";
@@ -133,36 +225,186 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ data: invJson?.data, receipt: rcJson?.data ?? null, journalEntryId }, { status: 200 });
       }
       case "invoice_void": {
+        // SA-53: void + REVERSAL entry when money was actually received
+        // (amount_paid > 0): debit AR (1200) / credit cash (1000) undoing
+        // the invoice_mark_paid receipt entry. Unpaid invoices post no
+        // reversal — no receipt entry exists to reverse.
         const id = String(p.invoice_id || "");
         if (!id) return NextResponse.json({ error: "invoice_id required" }, { status: 400 });
-        return adminUpdate(T.invoices, id, { status: "void", voided_at: new Date().toISOString(), void_reason: p.reason || null }, { tenantId: resolveTenantId(req) });
+        const tenantId = resolveTenantId(req);
+        const priorRes = await adminGet(T.invoices, id, { tenantId });
+        const priorJson = await priorRes.json().catch(() => null);
+        if (!priorJson?.data) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+        const priorStatus = String(priorJson.data.status || "").toLowerCase();
+        if (priorStatus === "void") return NextResponse.json({ error: `Invoice ${id} is already void` }, { status: 409 });
+        const paidAmt = Number(priorJson.data.amount_paid || 0);
+        const upd = await adminUpdate(T.invoices, id, { status: "void", voided_at: new Date().toISOString(), void_reason: p.reason || null }, { tenantId });
+        const updJson = await upd.json().catch(() => ({}));
+        if (updJson?.error) return upd;
+        let reversalEntryId: string | null = null;
+        if (priorStatus === "paid" && paidAmt > 0) {
+          reversalEntryId = await postGl(tenantId, {
+            source: "invoice_paid",
+            sourceId: id,
+            reference: "invoice_void_reversal",
+            memo: `Reversal — AR invoice ${priorJson.data.invoice_number || id} voided after payment of $${paidAmt.toFixed(2)}`,
+            lines: [
+              { accountCode: "1200", debit: paidAmt, credit: 0, memo: "Accounts receivable" },
+              { accountCode: "1000", debit: 0, credit: paidAmt, memo: "Cash reversal" },
+            ],
+          });
+        }
+        return NextResponse.json({ data: updJson?.data ?? null, reversalEntryId }, { status: 200 });
       }
       case "invoice_duplicate": {
+        // SA-54: copy header + line items under a fresh, unique number.
         const id = String(p.invoice_id || "");
         if (!id) return NextResponse.json({ error: "invoice_id required" }, { status: 400 });
-        const src = await adminGet(T.invoices, id, { tenantId: resolveTenantId(req) });
+        const tenantId = resolveTenantId(req);
+        const src = await adminGet(T.invoices, id, { tenantId });
         const sj = await src.json().catch(() => null);
         if (!sj?.data) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
-        const { id: _x, created_at: _y, invoice_number: _z, ...rest } = sj.data;
-        return adminCreate(T.invoices, { ...rest, status: "draft", invoice_number: `${_z || "INV"}-COPY` }, { tenantId: resolveTenantId(req) });
+        const { id: _x, created_at: _y, updated_at: _u, invoice_number: _z, sent_at: _s, viewed_at: _v, posted_journal_id: _pj, voided_at: _va, voided_by: _vb, void_reason: _vr, resent_count: _rc, reminder_count: _rmc, last_reminder_at: _lr, ...rest } = sj.data;
+        const newNumber = `${_z || "INV"}-COPY-${Date.now().toString(36).toUpperCase()}`;
+        const created = await adminCreate(T.invoices, { ...rest, status: "draft", invoice_number: newNumber, amount_paid: 0, amount_credited: 0, sent_at: null, resent_count: 0, reminder_count: 0 }, { tenantId });
+        const cj = await created.json().catch(() => ({}));
+        if (cj?.error || !cj?.data?.id) return created;
+        const newId = String(cj.data.id);
+        // Copy the AR line items onto the duplicate.
+        let copiedItems = 0;
+        try {
+          const client = await getPg();
+          try {
+            const lines = await client.query(
+              `SELECT line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_code_id, tax_amount, revenue_account_id, item_ref, service_date, dimensions
+                 FROM public.acct_ar_invoice_lines WHERE invoice_id = $1::uuid ORDER BY line_no`,
+              [id],
+            );
+            for (const l of lines.rows) {
+              await client.query(
+                `INSERT INTO public.acct_ar_invoice_lines
+                   (id, invoice_id, line_no, description, quantity, unit_price, discount_amount, line_subtotal, tax_code_id, tax_amount, revenue_account_id, item_ref, service_date, dimensions)
+                 VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+                [newId, l.line_no, l.description, l.quantity, l.unit_price, l.discount_amount, l.line_subtotal, l.tax_code_id, l.tax_amount, l.revenue_account_id, l.item_ref, l.service_date, l.dimensions],
+              );
+              copiedItems++;
+            }
+          } finally {
+            client.release();
+          }
+        } catch (e) {
+          console.error("[accounting/actions] invoice_duplicate line copy failed:", e instanceof Error ? e.message : e);
+        }
+        return NextResponse.json({ data: cj.data, copiedItems }, { status: 201 });
       }
       case "invoice_delete": {
+        // SA-55: ONLY drafts may be deleted (hard delete — a draft never
+        // posted, was never sent, and holds no money). Everything else
+        // must go through invoice_void so the record + reversal survive.
         const id = String(p.invoice_id || "");
         if (!id) return NextResponse.json({ error: "invoice_id required" }, { status: 400 });
-        // Soft-delete: mark void rather than destroying financial records
-        return adminUpdate(T.invoices, id, { status: "void", voided_at: new Date().toISOString(), void_reason: "deleted by admin" }, { tenantId: resolveTenantId(req) });
+        const tenantId = resolveTenantId(req);
+        const priorRes = await adminGet(T.invoices, id, { tenantId });
+        const priorJson = await priorRes.json().catch(() => null);
+        if (!priorJson?.data) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+        if (String(priorJson.data.status || "").toLowerCase() !== "draft") {
+          return NextResponse.json({ error: `Only draft invoices can be deleted — this invoice is ${priorJson.data.status}. Use invoice_void instead.` }, { status: 422 });
+        }
+        try {
+          const client = await getPg();
+          try {
+            await client.query(`DELETE FROM public.acct_ar_invoice_lines WHERE invoice_id = $1::uuid`, [id]);
+            const del = await client.query(`DELETE FROM public.acct_ar_invoices WHERE id = $1::uuid AND tenant_id = $2`, [id, tenantId]);
+            if (!del.rowCount) return NextResponse.json({ error: "Draft invoice could not be deleted — the delete did not land" }, { status: 500 });
+          } finally {
+            client.release();
+          }
+        } catch (e: any) {
+          return NextResponse.json({ error: e?.message || "delete failed" }, { status: 500 });
+        }
+        return NextResponse.json({ ok: true, invoice_id: id, deleted: true });
       }
 
       // ── PAYMENTS ──────────────────────────────────────────────────
       case "payment_send_reminder": {
+        // SA-48: WIRED to the real reminder engine (reminderDelivery via
+        // Resend, with the 7-day throttle) — the same delivery path the
+        // finance route uses. The id is a legacy `invoices` id (the UI
+        // table the reminders are about); anything else is a 404.
         const id = String(p.payment_id || p.invoice_id || "");
-        if (!id) return NextResponse.json({ error: "payment_id required" }, { status: 400 });
-        // HONEST: nothing is queued by this route — the old response claimed
-        // a reminder was queued for a dispatch that never happens here.
-        return NextResponse.json({ ok: false, error: "No reminder was queued — reminder dispatch is not wired in this route.", payment_id: id }, { status: 501 });
+        if (!id) return NextResponse.json({ error: "payment_id or invoice_id required" }, { status: 400 });
+        const tenantId = resolveTenantId(req);
+        const { deliverInvoiceReminder, emptyTally, loadInvoice } = await import("@/lib/quick-actions/reminderDelivery");
+        const provider = await getEmailProviderSettings(tenantId);
+        if (!provider.resendApiKey) {
+          return NextResponse.json({ ok: false, error: "Email not configured", detail: "Set a Resend API key at Admin → Settings → Email" }, { status: 503 });
+        }
+        const inv = await loadInvoice(tenantId, id);
+        if (!inv) return NextResponse.json({ ok: false, error: "Invoice not found for that payment/invoice id" }, { status: 404 });
+        if (inv.status === "PAID" || inv.status === "VOID" || Number(inv.balanceDue || 0) <= 0) {
+          return NextResponse.json({ ok: true, invoiceId: id, message: `Invoice ${inv.number} has no outstanding balance — no reminder sent` });
+        }
+        const tally = emptyTally();
+        const dryRun = p.dry_run === true;
+        const outcome = await deliverInvoiceReminder(tenantId, inv, tally, { skipDedupe: true, dryRun });
+        if (outcome === "failed") {
+          return NextResponse.json({ ok: false, ...tally, invoiceId: id, error: `Reminder failed: ${tally.failures[0] || "send failed"}` }, { status: 502 });
+        }
+        if (outcome === "skipped_no_email") {
+          return NextResponse.json({ ok: false, ...tally, invoiceId: id, error: "Customer has no email address on file — reminder not sent" }, { status: 422 });
+        }
+        if (outcome === "skipped_recent") {
+          return NextResponse.json({ ok: true, ...tally, invoiceId: id, message: `Invoice ${inv.number} was already reminded recently — throttled, nothing sent` });
+        }
+        return NextResponse.json({ ok: true, ...tally, invoiceId: id, message: dryRun ? `Dry run — would email a payment reminder for invoice ${inv.number}` : `Payment reminder emailed for invoice ${inv.number}` });
       }
       case "payment_batch_export": {
-        return NextResponse.json({ ok: true, message: "Use GET /api/admin/accounting/payments?limit=500 for CSV export source" });
+        // SA-49: real server-side CSV generation over commerce_payments
+        // (the payment ledger — the system of record for payments).
+        const tenantId = resolveTenantId(req);
+        const fromDate = p.from_date ? String(p.from_date) : null;
+        const toDate = p.to_date ? String(p.to_date) : null;
+        try {
+          const client = await getPg();
+          try {
+            const rows = await client.query(
+              `SELECT cp.payment_number, cp.amount::text, cp.tip_amount::text, cp.currency, cp.status,
+                      cp.created_at::text, cp.external_reference,
+                      NULLIF(TRIM(COALESCE(cc.first_name, '') || ' ' || COALESCE(cc.last_name, '')), '') AS customer_name,
+                      cc.email AS customer_email, COALESCE(pm.name, 'Other') AS tender
+                 FROM public.commerce_payments cp
+                 LEFT JOIN public.crm_customers cc ON cc.id = cp.customer_id
+                 LEFT JOIN public.commerce_payment_methods pm ON pm.id = cp.payment_method_id
+                WHERE cp.tenant_id = $1
+                  AND ($2::date IS NULL OR cp.created_at >= $2::date)
+                  AND ($3::date IS NULL OR cp.created_at < ($3::date + interval '1 day'))
+                ORDER BY cp.created_at DESC LIMIT 5000`,
+              [tenantId, fromDate, toDate],
+            );
+            const esc = (v: unknown) => {
+              const s = v == null ? "" : String(v);
+              return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+            };
+            const header = "payment_number,date,customer,customer_email,tender,amount,tip,currency,status,reference";
+            const lines = rows.rows.map((r: any) => [
+              r.payment_number, r.created_at, r.customer_name || "Walk-in", r.customer_email || "",
+              r.tender || "", Number(r.amount || 0).toFixed(2), Number(r.tip_amount || 0).toFixed(2),
+              String(r.currency || "USD").toUpperCase(), r.status, r.external_reference || "",
+            ].map(esc).join(","));
+            const totalAmount = rows.rows.reduce((s: number, r: any) => s + Number(r.amount || 0), 0);
+            return NextResponse.json({
+              ok: true,
+              filename: `payments-export-${new Date().toISOString().slice(0, 10)}.csv`,
+              csv: [header, ...lines].join("\n"),
+              count: rows.rows.length,
+              totalAmount: Math.round(totalAmount * 100) / 100,
+            });
+          } finally {
+            client.release();
+          }
+        } catch (e: any) {
+          return NextResponse.json({ error: e?.message || "batch export failed" }, { status: 500 });
+        }
       }
 
       // ── DEPOSITS ──────────────────────────────────────────────────

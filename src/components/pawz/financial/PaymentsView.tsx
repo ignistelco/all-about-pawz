@@ -5,12 +5,13 @@ import { DawgNavSection } from '@/lib/types';
 import { CreditCard, Search, Shield, DollarSign, Calculator, Check, Receipt, FileText, RotateCcw, AlertTriangle } from 'lucide-react';
 import { PageHeader, PageTabs, FilterSelect, KpiTiles } from '../_shared/PageHeader';
 import { FailedPaymentsList } from './FailedPayments';
-import { usePrintReceipt, useCreateInvoiceAction } from '@/hooks/admin/useActions';
+import { usePrintReceipt, useCreateInvoiceAction, useSendPaymentReminders } from '@/hooks/admin/useActions';
 import { cn } from '@/lib/utils';
 
 interface PaymentRow {
   id: string;
   dbId: string;
+  customerId: string | null;
   customer: string;
   service: string;
   amount: number;
@@ -89,6 +90,21 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
 
   const printReceipt = usePrintReceipt();
   const createInvoice = useCreateInvoiceAction();
+  const sendReminders = useSendPaymentReminders();
+  const [remindersBusy, setRemindersBusy] = useState(false);
+  const handleSendReminders = async () => {
+    if (!window.confirm('Email a payment reminder for every overdue invoice? Reminders sent in the last 7 days are skipped.')) return;
+    setRemindersBusy(true);
+    setActionMsg(null);
+    try {
+      const res: any = await sendReminders.mutateAsync({});
+      setActionMsg(res?.message || `Sent ${res?.sent ?? 0} reminder(s).`);
+    } catch (e) {
+      setActionMsg(e instanceof Error ? e.message : 'Reminders failed.');
+    } finally {
+      setRemindersBusy(false);
+    }
+  };
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
@@ -105,6 +121,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
         const mapped: PaymentRow[] = (d.payments || []).map((p: any) => ({
           id: String(p.id),
           dbId: String(p.dbId || p.id),
+          customerId: p.customerId ? String(p.customerId) : null,
           customer: String(p.customer || 'Walk-in'),
           service: String(p.tender || ''),
           amount: Number(p.amount) || 0,
@@ -253,6 +270,8 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
             <h1>All About Pawz</h1><div class="meta">Payment Receipt</div>
             <table>
               <tr><td>Receipt #</td><td style="text-align:right">${r.paymentNumber}</td></tr>
+              ${r.customerName ? `<tr><td>Customer</td><td style="text-align:right">${r.customerName}</td></tr>` : ''}
+              ${r.tender ? `<tr><td>Method</td><td style="text-align:right">${r.tender}</td></tr>` : ''}
               <tr><td>Date</td><td style="text-align:right">${new Date(r.date).toLocaleString()}</td></tr>
               <tr><td>Status</td><td style="text-align:right">${r.status}</td></tr>
               <tr class="total"><td>Amount</td><td style="text-align:right">${fmtMoney(Number(r.amount))}</td></tr>
@@ -275,12 +294,16 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
   };
 
   const handleCreateInvoice = async (p: PaymentRow) => {
+    if (!p.customerId) {
+      setActionMsg(`Payment ${p.id} has no customer on file — an invoice needs a customer. Open the customer record and create the invoice from there.`);
+      return;
+    }
     if (!window.confirm(`Create an invoice for payment ${p.id} (${fmtMoney(p.amount)})?`)) return;
     setActionBusy(`inv-${p.dbId}`);
     setActionMsg(null);
     try {
       const res: any = await createInvoice.mutateAsync({
-        customer_id: '',
+        customer_id: p.customerId,
         line_items: [{ description: `Payment ${p.id} — ${p.service || 'services'}`, quantity: 1, unit_price_cents: Math.round(p.amount * 100) }],
         notes: `Created from payment ${p.id}`,
       } as any);
@@ -293,6 +316,44 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
       setActionMsg(e instanceof Error ? e.message : 'Could not create invoice.');
     } finally {
       setActionBusy(null);
+    }
+  };
+
+  // SA-49 Batch Export — server-side CSV generation via the finance
+  // batch_export action; the browser only downloads the returned file.
+  const [exportBusy, setExportBusy] = useState(false);
+  const handleBatchExport = async () => {
+    setExportBusy(true);
+    setActionMsg(null);
+    try {
+      const res = await fetch('/api/admin/finance/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'fin_batch_export', payload: {} }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok) {
+        setActionMsg(j.error || 'Batch export failed.');
+        return;
+      }
+      if (!j.count) {
+        setActionMsg('No payments to export yet.');
+        return;
+      }
+      const blob = new Blob([j.csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = j.filename || 'payments-export.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setActionMsg(`Exported ${j.count} payment(s) — ${fmtMoney(Number(j.totalAmount || 0))} total — to ${j.filename}.`);
+    } catch (e) {
+      setActionMsg(e instanceof Error ? e.message : 'Batch export failed.');
+    } finally {
+      setExportBusy(false);
     }
   };
 
@@ -370,6 +431,22 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({ onNavigateSection, o
                   type="text"
                 />
               </div>
+              <button
+                onClick={handleSendReminders}
+                disabled={remindersBusy}
+                className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium justify-center disabled:opacity-50"
+              >
+                <AlertTriangle className="size-4" />
+                {remindersBusy ? 'Sending…' : 'Send Reminders'}
+              </button>
+              <button
+                onClick={handleBatchExport}
+                disabled={exportBusy}
+                className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium justify-center disabled:opacity-50"
+              >
+                <FileText className="size-4" />
+                {exportBusy ? 'Exporting…' : 'Batch Export'}
+              </button>
               <button
                 onClick={onOpenQuickPayment}
                 className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium justify-center"

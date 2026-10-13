@@ -16,6 +16,7 @@ import {
   useVoidInvoice,
   useDuplicateInvoice,
   useDeleteInvoice,
+  useEditInvoice,
 } from '@/hooks/admin/useActions';
 
 // ============================================================================
@@ -119,7 +120,7 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 /** Row-level quick actions wired to the real finance action API. */
-const InvoiceRowActions: React.FC<{ inv: Invoice; onDone: () => void }> = ({ inv, onDone }) => {
+const InvoiceRowActions: React.FC<{ inv: Invoice; onDone: () => void; onEdit: (inv: Invoice) => void }> = ({ inv, onDone, onEdit }) => {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const sendReminder = useSendInvoiceReminder();
@@ -158,6 +159,12 @@ const InvoiceRowActions: React.FC<{ inv: Invoice; onDone: () => void }> = ({ inv
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div className="absolute right-0 z-50 mt-1 w-44 rounded-md border border-border bg-card py-1 shadow-lg">
+            {inv.status !== 'PAID' && inv.status !== 'VOID' && (
+              <button className={itemCls} disabled={!!busy}
+                onClick={() => { setOpen(false); onEdit(inv); }}>
+                <FileText className="h-3.5 w-3.5" /> Edit
+              </button>
+            )}
             <button className={itemCls} disabled={!!busy}
               onClick={() => run('Send', () => sendEmail.mutateAsync({ invoice_id: inv.id }))}>
               <Send className="h-3.5 w-3.5" /> {busy === 'Send' ? 'Sending…' : 'Send / Resend'}
@@ -311,6 +318,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
   // ---- Modal state ----
   const [createOpen, setCreateOpen] = useState(false);
   const [payFor, setPayFor] = useState<Invoice | null>(null);  // takes dbId
+  const [editFor, setEditFor] = useState<Invoice | null>(null);
 
   return (
     <div className="space-y-6">
@@ -533,7 +541,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
                       >
                         <Download className="h-3.5 w-3.5" />
                       </button>
-                      <InvoiceRowActions inv={inv} onDone={refresh} />
+                      <InvoiceRowActions inv={inv} onDone={refresh} onEdit={setEditFor} />
                     </div>
                   </td>
                 </tr>
@@ -554,6 +562,13 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({ onNavigateSection })
           invoice={payFor}
           onClose={() => setPayFor(null)}
           onRecorded={() => { setPayFor(null); refresh(); }}
+        />
+      )}
+      {editFor && (
+        <EditInvoiceModal
+          invoice={editFor}
+          onClose={() => setEditFor(null)}
+          onSaved={() => { setEditFor(null); refresh(); }}
         />
       )}
     </div>
@@ -989,6 +1004,68 @@ function RecordPaymentModal({
             Record Payment
           </button>
         </div>
+      </div>
+    </ModalShell>
+  );
+}
+
+// ============================================================================
+// Edit Invoice modal — SA-50: edits due date + notes via fin_edit_invoice.
+// The server locks PAID/VOID invoices and writes the pre-edit snapshot to
+// the audit log (versioned via before/after data).
+// ============================================================================
+function EditInvoiceModal({
+  invoice, onClose, onSaved,
+}: { invoice: Invoice; onClose: () => void; onSaved: () => void }) {
+  const editInvoice = useEditInvoice();
+  const [dueDate, setDueDate] = useState(invoice.dueDate ? invoice.dueDate.slice(0, 10) : '');
+  const [notes, setNotes] = useState(invoice.notes || '');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await editInvoice.mutateAsync({
+        invoice_id: invoice.id,
+        due_date: dueDate || undefined,
+        notes,
+      });
+      onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Edit failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ModalShell title={`Edit Invoice — ${invoice.number}`} onClose={onClose}>
+      <div>
+        <label className="mb-1 block text-xs font-medium text-muted-foreground">Due date</label>
+        <input
+          type="date"
+          value={dueDate}
+          onChange={(e) => setDueDate(e.target.value)}
+          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+        />
+      </div>
+      <div>
+        <label className="mb-1 block text-xs font-medium text-muted-foreground">Notes</label>
+        <textarea
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          rows={3}
+          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+        />
+      </div>
+      {err && <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{err}</div>}
+      <div className="flex justify-end gap-2">
+        <button onClick={onClose} className="rounded-md border border-input bg-background px-3 py-2 text-sm font-medium hover:bg-accent">Cancel</button>
+        <button onClick={submit} disabled={busy} className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+          {busy ? 'Saving…' : 'Save Changes'}
+        </button>
       </div>
     </ModalShell>
   );

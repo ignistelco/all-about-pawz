@@ -80,6 +80,7 @@ export async function GET(req: NextRequest) {
     const r = await client.query(
       `SELECT cp.id::text, cp.payment_number, cp.amount, cp.tip_amount, cp.currency, cp.status,
               cp.processor_transaction_id, cp.external_reference, cp.created_at, cp.location_id,
+              cp.customer_id::text AS customer_id,
               cc.first_name AS customer_first_name, cc.last_name AS customer_last_name, cc.email AS customer_email,
               COALESCE(pm.name, 'Other') AS tender_name,
               s.display_name AS staff_name
@@ -95,6 +96,7 @@ export async function GET(req: NextRequest) {
       payments: r.rows.map((row: any) => ({
         id: row.payment_number || row.id,
         dbId: row.id,
+        customerId: row.customer_id || null,
         customer: [row.customer_first_name, row.customer_last_name].filter(Boolean).join(" ").trim() || row.customer_email || "Walk-in",
         amount: num(row.amount),
         tips: num(row.tip_amount),
