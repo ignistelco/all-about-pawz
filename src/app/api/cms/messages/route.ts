@@ -1,14 +1,29 @@
 import { NextRequest, NextResponse } from "next/server"
-import { pgQueryStrict } from "@/lib/pg"
 import { ADMIN_TENANT_ID } from "@/lib/admin-api"
 
 // POST /api/cms/messages — public contact form (/contact)
 // Writes to contact_messages (primary store) AND crm_leads (so it appears
-// in the admin CRM pipeline). The lead insert is best-effort: if the
-// crm_leads schema hasn't been patched yet, the message still lands.
+// in the admin CRM pipeline). Uses Supabase REST (service role) — the same
+// path as the repo lib. The lead insert is best-effort: if the crm_leads
+// schema hasn't been patched yet, the message still lands.
 export const dynamic = "force-dynamic"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+function sbHeaders() {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || ""
+  return {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
+    Prefer: "return=representation",
+  }
+}
+
+function sbUrl() {
+  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || ""
+  return `${url.replace(/\/$/, "")}/rest/v1`
+}
 
 export async function POST(req: NextRequest) {
   let body: any
@@ -28,18 +43,27 @@ export async function POST(req: NextRequest) {
   if (!message) return NextResponse.json({ error: "Message is required" }, { status: 400 })
 
   const tenantId = ADMIN_TENANT_ID()
-  const status = "UNREAD"
+  const base = sbUrl()
+  const headers = sbHeaders()
 
   // 1. Primary store: contact_messages (must succeed)
-  let msgRow: any
+  let msgId: string | null = null
   try {
-    const rows = await pgQueryStrict(
-      `insert into contact_messages (tenant_id, name, email, subject, message, status)
-       values ($1,$2,$3,$4,$5,$6)
-       returning id, createdAt`,
-      [tenantId, name, email, subject || null, message, status],
-    )
-    msgRow = rows[0]
+    const r = await fetch(`${base}/contact_messages`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        tenant_id: tenantId,
+        name,
+        email,
+        subject: subject || null,
+        message,
+        status: "UNREAD",
+      }),
+    })
+    if (!r.ok) throw new Error(`contact_messages: HTTP ${r.status}`)
+    const rows = await r.json()
+    msgId = rows?.[0]?.id || null
   } catch (e) {
     console.error("[cms/messages] contact_messages insert failed:", (e as Error).message)
     return NextResponse.json({ error: "Could not save message" }, { status: 500 })
@@ -48,23 +72,28 @@ export async function POST(req: NextRequest) {
   // 2. CRM lead (best-effort — visible in /admin CRM leads pipeline)
   let leadId: string | null = null
   try {
-    const rows = await pgQueryStrict(
-      `insert into crm_leads
-         (tenant_id, contact_name, email, lead_source, lead_type, status, notes)
-       values ($1,$2,$3,'website_contact','contact_form','new',$4)
-       returning id`,
-      [
-        tenantId,
-        name,
+    const r = await fetch(`${base}/crm_leads`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        tenant_id: tenantId,
+        contact_name: name,
         email,
-        `Contact form${subject ? ` — ${subject}` : ""}: ${message.slice(0, 500)}`,
-      ],
-    )
-    leadId = (rows[0]?.id as string) || null
+        lead_source: "website_contact",
+        lead_type: "contact_form",
+        status: "new",
+        notes: `Contact form${subject ? ` — ${subject}` : ""}: ${message.slice(0, 500)}`,
+      }),
+    })
+    if (r.ok) {
+      const rows = await r.json()
+      leadId = rows?.[0]?.id || null
+    } else {
+      console.error("[cms/messages] crm_leads insert non-fatal:", r.status)
+    }
   } catch (e) {
-    // Schema may not have the denormalized columns yet — message already saved.
     console.error("[cms/messages] crm_leads insert failed (non-fatal):", (e as Error).message)
   }
 
-  return NextResponse.json({ ok: true, id: msgRow?.id, leadId })
+  return NextResponse.json({ ok: true, id: msgId, leadId })
 }
