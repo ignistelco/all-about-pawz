@@ -16,6 +16,7 @@ import {
 import { centsToDollars } from "@/lib/booking/pricing"
 import { checkSlotAvailable } from "@/lib/booking/availability"
 import { getBookingDepositRule, depositCentsForRule, type BookingDepositRule } from "@/lib/crm/booking-fees"
+import { reconcilePastDueBookingDeposits } from "@/lib/booking/deposit-reconcile"
 import { TENANT_ID } from "@/lib/crm/enterprise"
 
 const NO_DEPOSIT_RULE: BookingDepositRule = { required: false, flatAmount: 0, percent: 0 }
@@ -135,6 +136,10 @@ export async function GET() {
 
     // Real signals stay honest — sweep stale unpaid checkouts on read.
     await abandonStaleBookings().catch(() => {})
+
+    // Past-due held deposits resolve on read too (applied / fee /
+    // customer credit — never limbo). Best-effort, never blocks the list.
+    await reconcilePastDueBookingDeposits(TENANT_ID()).catch(() => {})
 
     const [bookings, dogs, customers] = await Promise.all([
       repo.list("bookings").catch(() => []),

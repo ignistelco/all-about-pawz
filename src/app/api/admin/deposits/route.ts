@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { repo } from "@/lib/repo";
+import { reconcilePastDueBookingDeposits } from "@/lib/booking/deposit-reconcile";
 import pg from "pg";
 
 // GET /api/admin/deposits
@@ -15,6 +16,13 @@ import pg from "pg";
 export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("deposits", "read");
   if (gate) return gate;
+
+  // Past-due held deposits resolve on read (applied / tenant fee /
+  // customer credit — never limbo), so this registry never shows a
+  // deposit nobody has decided about. Best-effort, never blocks.
+  await reconcilePastDueBookingDeposits(
+    process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd",
+  ).catch(() => {});
 
   // ?audit=1 — recent deposit-related audit events from acct_audit_log (real, no fakes)
   if (req.nextUrl.searchParams.get("audit") === "1") {

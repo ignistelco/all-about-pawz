@@ -99,13 +99,41 @@ export async function abandonStaleBookings(): Promise<number> {
       const created = Date.parse(b.createdAt || "") || 0
       return created > 0 && created < cutoff
     })
+    let flipped = 0
     for (const b of stale) {
+      // The deposit lifecycle fork (Sunny ruling, 2026-10-13) starts
+      // here — an abandoned booking must never fall between the two:
+      //
+      // PAID fork: a stale PENDING_PAYMENT booking may already be PAID
+      // at Stripe (webhook lost, customer never returned to the status
+      // page). Ask Stripe BEFORE calling it abandoned — the applier
+      // confirms the booking and writes its commerce_deposits row, so
+      // the deposit exists and resolves through the deposit machinery.
+      let current: any = b
+      if (b.stripeCheckoutSessionId) {
+        try {
+          const { verifyAndApplyStripePayment } = await import("@/lib/booking/payments")
+          const verified = await verifyAndApplyStripePayment(b)
+          if (verified?.booking) current = verified.booking
+        } catch { /* keep the local row — abandonment proceeds as before */ }
+      }
+      if (String(current?.status || "").toUpperCase() !== "PENDING_PAYMENT") continue
+
       await repo
         .update("bookings", b.id, { status: "ABANDONED", abandonedAt: new Date().toISOString() })
         .catch(() => {})
       await setCustomerSignal(b.email, "ABANDONED").catch(() => {})
+      flipped++
+
+      // UNPAID fork: no money to resolve — capture the person. The
+      // details move into the CRM as a lead (deduped on email) on the
+      // soft follow-up track.
+      try {
+        const { captureAbandonedBookingLead } = await import("@/lib/crm/abandoned-leads")
+        await captureAbandonedBookingLead({ booking: current })
+      } catch { /* best-effort, like everything in this sweep */ }
     }
-    return stale.length
+    return flipped
   } catch {
     return 0
   }
