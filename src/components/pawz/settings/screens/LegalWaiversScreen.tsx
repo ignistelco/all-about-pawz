@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { FileText, Save, CheckCircle2, Plus, Trash2, Upload } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import React, { useState, useEffect, useCallback } from 'react';
+import { FileText, Save, CheckCircle2, Plus, AlertCircle, ExternalLink } from 'lucide-react';
 import type { SystemSettings } from '@/lib/settings-types';
 
 interface ScreenProps {
@@ -13,114 +12,183 @@ interface ScreenProps {
   saveSettingsToDb?: (updates: Partial<SystemSettings>) => void;
 }
 
-interface Waiver {
+// ---------------------------------------------------------------------------
+// Legal & Waivers — wired to the REAL policies store.
+//   Read:  GET /api/admin/policies (public.policies)
+//   Write: POST /api/admin/cms/actions cms_edit_legal_waivers
+//          (upserts into `policies` by title — the exact table the public
+//          /policies/[slug] pages render, and the store booking waivers
+//          resolve from; proven round-trip in Section A.9).
+// The old screen kept 3 invented waivers in local state and wrote policy
+// text into generic settings keys nothing reads. There is no delete and
+// no "required" flag because the policies table has neither — the full
+// policy manager at /admin/policies works on the same store.
+// ---------------------------------------------------------------------------
+
+interface Policy {
   id: string;
-  name: string;
-  required: boolean;
-  content: string;
+  title: string;
+  body: string;
+  updatedAt: string;
 }
 
-export const LegalWaiversScreen: React.FC<ScreenProps> = ({
-  systemSettings,
-  saveSettingsToDb,
-}) => {
-  const [form, setForm] = useState<Record<string, any>>({});
-  const [saved, setSaved] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [waivers, setWaivers] = useState<Waiver[]>([
-    { id: '1', name: 'Pet Grooming Service Agreement', required: true, content: 'Client acknowledges that grooming services involve risks...' },
-    { id: '2', name: 'Pet Health & Vaccination Declaration', required: true, content: 'Client confirms pet is current on all required vaccinations...' },
-    { id: '3', name: 'Photo & Marketing Release', required: false, content: 'Client grants permission for photos of pet to be used...' },
-  ]);
-  const [showAddWaiver, setShowAddWaiver] = useState(false);
-  const [newWaiverName, setNewWaiverName] = useState('');
-  const [newWaiverRequired, setNewWaiverRequired] = useState(true);
+async function savePolicy(title: string, body: string) {
+  const r = await fetch('/api/admin/cms/actions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'cms_edit_legal_waivers', payload: { title, body } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j as { error?: string }).error || `Save failed (${r.status})`);
+  return j as Record<string, any>;
+}
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (systemSettings) { setForm(systemSettings as any); setLoading(false); }
-  }, [systemSettings]);
+export const LegalWaiversScreen: React.FC<ScreenProps> = () => {
+  const [policies, setPolicies] = useState<Policy[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showAdd, setShowAdd] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newBody, setNewBody] = useState('');
 
-  const update = (key: string, value: any) => setForm(prev => ({ ...prev, [key]: value }));
-  const handleSave = () => { saveSettingsToDb?.(form); setSaved(true); setTimeout(() => setSaved(false), 3000); };
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch('/api/admin/policies');
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const j = await r.json();
+      const rows: Policy[] = (j.policies || []).map((p: any) => ({
+        id: String(p.id), title: p.title, body: p.body || '', updatedAt: p.updatedAt,
+      }));
+      setPolicies(rows);
+      setEdits(Object.fromEntries(rows.map((p) => [p.id, p.body])));
+      setLoadError(null);
+    } catch (e) {
+      setPolicies([]);
+      setLoadError(e instanceof Error ? e.message : 'load failed');
+    }
+  }, []);
 
-  if (loading) return <div className="p-8 text-center text-muted-foreground text-[13px]">Loading legal & waiver settings...</div>;
+  useEffect(() => { load(); }, [load]);
+
+  const save = async (p: Policy) => {
+    setBusy(true);
+    try {
+      await savePolicy(p.title, edits[p.id] ?? p.body);
+      setErr(null);
+      setMsg(`"${p.title}" saved to the policies store — the public /policies page renders this text.`);
+      await load();
+    } catch (e) {
+      setMsg(null);
+      setErr(e instanceof Error ? e.message : 'save failed');
+    } finally { setBusy(false); }
+  };
+
+  const add = async () => {
+    if (!newTitle.trim() || !newBody.trim()) return;
+    setBusy(true);
+    try {
+      await savePolicy(newTitle.trim(), newBody.trim());
+      setErr(null);
+      setMsg(`"${newTitle.trim()}" added to the policies store.`);
+      setNewTitle(''); setNewBody(''); setShowAdd(false);
+      await load();
+    } catch (e) {
+      setMsg(null);
+      setErr(e instanceof Error ? e.message : 'save failed');
+    } finally { setBusy(false); }
+  };
+
+  if (policies === null) return <div className="p-8 text-center text-muted-foreground text-[13px]">Loading policies…</div>;
 
   return (
     <div className="p-6 space-y-6 font-bar">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-foreground">Legal & Waivers</h2>
-          <p className="text-[13px] text-muted-foreground mt-1">Manage client agreements, liability waivers, and legal document requirements.</p>
+          <h2 className="text-xl font-semibold tracking-tight text-foreground flex items-center gap-2">
+            <FileText className="size-5 text-primary" />
+            Legal & Waivers
+          </h2>
+          <p className="text-[13px] text-muted-foreground mt-1">
+            The live policies store — the same documents the public /policies pages render and booking waivers resolve from. Edits save immediately to the database.
+          </p>
         </div>
-        <button onClick={handleSave} className={cn('inline-flex items-center gap-1.5 rounded-md h-9 px-3.5 text-[13px] font-medium shadow-card transition-colors cursor-pointer', saved ? 'bg-success text-success-foreground' : 'bg-primary text-primary-foreground hover:bg-primary/90')}>
-          {saved ? (<><CheckCircle2 className="size-4" /> Saved!</>) : (<><Save className="size-4" /> Save</>)}
-        </button>
-      </div>
-
-      {/* Waivers list */}
-      <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
-        <div className="bg-muted/40 border-b border-border px-4 py-2.5 flex items-center justify-between">
-          <span className="text-[13px] font-medium text-foreground">Required Client Waivers</span>
-          <button onClick={() => setShowAddWaiver(!showAddWaiver)} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent h-7 px-2.5 text-[12px] font-medium cursor-pointer">
-            <Plus className="size-3.5" /> Add Waiver
+        <div className="flex items-center gap-2">
+          <a href="/admin/policies" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background hover:bg-accent h-9 px-3.5 text-[13px] font-medium">
+            <ExternalLink className="size-4" /> Full Policy Manager
+          </a>
+          <button onClick={() => setShowAdd(!showAdd)} className="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-[13px] font-medium cursor-pointer">
+            <Plus className="size-4" /> Add Policy / Waiver
           </button>
         </div>
-        {showAddWaiver && (
-          <div className="p-4 border-b border-border space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <input type="text" value={newWaiverName} onChange={(e) => setNewWaiverName(e.target.value)} placeholder="Waiver name" className="h-9 bg-background border border-input rounded-md px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring md:col-span-2" />
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={newWaiverRequired} onChange={(e) => setNewWaiverRequired(e.target.checked)} className="size-4 accent-primary" />
-                <span className="text-[13px] text-foreground">Required</span>
-              </label>
-            </div>
-            <button onClick={() => { if (newWaiverName) { setWaivers(prev => [...prev, { id: `w-${Date.now()}`, name: newWaiverName, required: newWaiverRequired, content: '' }]); setShowAddWaiver(false); setNewWaiverName(''); } }} className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer">
-              <Plus className="size-4" /> Add
+      </div>
+
+      {loadError && (
+        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+          <AlertCircle className="size-4" /> Policies failed to load ({loadError}).
+        </div>
+      )}
+      {msg && (
+        <div className="flex items-center gap-2 rounded-md border border-success/30 bg-success/5 px-3 py-2 text-[13px] text-foreground">
+          <CheckCircle2 className="size-4 text-success" /> {msg}
+        </div>
+      )}
+      {err && (
+        <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+          <AlertCircle className="size-4" /> {err}
+        </div>
+      )}
+
+      {showAdd && (
+        <div className="bg-card border border-border rounded-xl shadow-card p-5 space-y-3">
+          <h3 className="text-[15px] font-semibold text-foreground">New Policy / Waiver</h3>
+          <div>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">Title *</label>
+            <input type="text" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Grooming Liability Waiver" className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
+          </div>
+          <div>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">Text *</label>
+            <textarea value={newBody} onChange={(e) => setNewBody(e.target.value)} rows={6} className="w-full bg-background border border-input rounded-md px-3 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setShowAdd(false)} className="h-9 px-3.5 rounded-md border border-border bg-background hover:bg-accent text-[13px] font-medium cursor-pointer">Cancel</button>
+            <button onClick={add} disabled={busy || !newTitle.trim() || !newBody.trim()} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">
+              <Save className="size-4" /> Save to Policies
             </button>
           </div>
-        )}
-        <div className="divide-y divide-border">
-          {waivers.map((waiver) => (
-            <div key={waiver.id} className="flex items-center gap-3 p-4 hover:bg-accent/50 transition-colors">
-              <FileText className="size-4 text-muted-foreground shrink-0" />
-              <div className="flex-1 min-w-0">
-                <p className="text-[13px] font-medium text-foreground">{waiver.name}</p>
-                <p className="text-[11px] text-muted-foreground truncate">{waiver.content}</p>
+        </div>
+      )}
+
+      {policies.length === 0 && !loadError ? (
+        <div className="bg-card border border-border rounded-xl shadow-card p-6 text-center text-[13px] text-muted-foreground">
+          No policies in the store yet. Add the first one above — it publishes to /policies immediately.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {policies.map((p) => (
+            <div key={p.id} className="bg-card border border-border rounded-xl shadow-card p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[15px] font-semibold text-foreground">{p.title}</h3>
+                <span className="text-[11px] text-muted-foreground">Updated {new Date(p.updatedAt).toLocaleDateString()}</span>
               </div>
-              <span className={cn('inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase', waiver.required ? 'bg-warning/10 text-warning border-warning/20' : 'bg-muted text-muted-foreground border-border')}>
-                {waiver.required ? 'Required' : 'Optional'}
-              </span>
-              <button onClick={() => setWaivers(prev => prev.filter(w => w.id !== waiver.id))} className="inline-flex items-center justify-center size-7 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive cursor-pointer">
-                <Trash2 className="size-3.5" />
-              </button>
+              <textarea
+                value={edits[p.id] ?? p.body}
+                onChange={(e) => setEdits((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                rows={6}
+                className="w-full bg-background border border-input rounded-md px-3 py-2 text-[13px] leading-relaxed focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] text-muted-foreground">Public page: /policies/{p.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}</p>
+                <button onClick={() => save(p)} disabled={busy} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-[13px] font-medium cursor-pointer disabled:opacity-50">
+                  <Save className="size-4" /> Save Policy
+                </button>
+              </div>
             </div>
           ))}
         </div>
-      </div>
-
-      {/* Legal policies */}
-      <div className="bg-card border border-border rounded-xl shadow-card p-6">
-        <h3 className="text-[15px] font-semibold text-foreground mb-4">Legal Policies & Configuration</h3>
-        <div className="space-y-4">
-          <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">Cancellation Policy Text</label>
-            <textarea value={form.cancellation_policy_text || ''} onChange={(e) => update('cancellation_policy_text', e.target.value)} placeholder="Cancellations must be made at least 24 hours before the scheduled appointment..." className="w-full h-20 bg-background border border-input rounded-md p-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring resize-none" />
-          </div>
-          <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">No-Show Policy Text</label>
-            <textarea value={form.no_show_policy_text || ''} onChange={(e) => update('no_show_policy_text', e.target.value)} placeholder="Failure to attend a scheduled appointment without prior cancellation..." className="w-full h-20 bg-background border border-input rounded-md p-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring resize-none" />
-          </div>
-          <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">Privacy Policy URL</label>
-            <input type="url" value={form.privacy_policy_url || ''} onChange={(e) => update('privacy_policy_url', e.target.value)} placeholder="https://allaboutpawz.com/privacy" className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
-          </div>
-          <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">Terms of Service URL</label>
-            <input type="url" value={form.terms_url || ''} onChange={(e) => update('terms_url', e.target.value)} placeholder="https://allaboutpawz.com/terms" className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring" />
-          </div>
-        </div>
-      </div>
+      )}
     </div>
   );
 };
