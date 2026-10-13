@@ -517,6 +517,16 @@ export async function POST(req: NextRequest) {
         const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
         const expiresAt = new Date(Date.now() + ttlHours * 3600 * 1000).toISOString();
         const tenantId = resolveTenantId(req);
+        // portal_magic_links_open_idx allows only ONE unused link per
+        // (customer, purpose) — supersede any prior unused link first,
+        // or every repeat send dies on the unique index (23505).
+        await pgExec(
+          `UPDATE public.portal_magic_links
+              SET used_at = now()
+            WHERE tenant_id = $1 AND customer_id = $2::uuid
+              AND purpose = $3 AND used_at IS NULL`,
+          [tenantId, customerId, purpose],
+        );
         const rows = await pgQuery<{ id: string }>(
           `INSERT INTO public.portal_magic_links
              (id, tenant_id, customer_id, purpose, token_hash, expires_at, requested_by, created_at)
