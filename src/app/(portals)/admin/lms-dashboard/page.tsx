@@ -3,9 +3,10 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { GraduationCap, BookOpen, FolderOpen, Users, PawPrint, TrendingUp, ClipboardCheck, Award, HeartHandshake, Bell, ShieldCheck, ArrowRightLeft, Bot, LayoutGrid, Search, ChevronRight, FileText } from 'lucide-react';
+import { GraduationCap, BookOpen, FolderOpen, Users, PawPrint, TrendingUp, ClipboardCheck, Award, HeartHandshake, Bell, ShieldCheck, ArrowRightLeft, Bot, LayoutGrid, Search, ChevronRight, FileText, Truck } from 'lucide-react';
 import type { DawgNavSection } from '@/lib/types';
 import { LearnerTrackingSurface, QuizReportingSurface, LearnerFeedbackSurface } from '@/components/pawz/LmsReportingSurfaces';
+import { PathwaysSurface, CourseAuthoringSurface, LessonsContentSurface, PublishingSurface, MediaLibrarySurface, DeliveryModesSurface } from '@/components/pawz/LmsCurriculumSurfaces';
 
 // ============================================================================
 // LMS Admin Portal — tabbed layout matching the Settings page design.
@@ -20,7 +21,7 @@ import { LearnerTrackingSurface, QuizReportingSurface, LearnerFeedbackSurface } 
 type LmsTabId =
   | 'overview'
   | 'pathways' | 'courses' | 'lessons' | 'versioning'
-  | 'media-library' | 'scorm'
+  | 'media-library' | 'scorm' | 'delivery'
   | 'cohorts' | 'enrollments' | 'pacing'
   | 'ai-sessions' | 'consent' | 'escalation'
   | 'progress' | 'clock-hours'
@@ -63,6 +64,7 @@ const TAB_CATEGORIES: TabCategory[] = [
     title: '3. MEDIA & 4. DELIVERY',
     tabs: [
       { id: 'media-library', label: 'Media Library', icon: FolderOpen },
+      { id: 'delivery', label: 'Delivery Modes', icon: Truck },
       { id: 'cohorts', label: 'Cohorts', icon: Users },
       { id: 'enrollments', label: 'Enrollments', icon: Users },
       { id: 'pacing', label: 'Pacing Schedules', icon: TrendingUp },
@@ -244,17 +246,19 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
 
     // 2. Curriculum
     case 'pathways':
-      return <PathwaysTab />;
+      return <PathwaysSurface />;
     case 'courses':
-      return <CoursesTab />;
+      return <CourseAuthoringSurface />;
     case 'lessons':
-      return <LessonsTab />;
+      return <LessonsContentSurface />;
     case 'versioning':
-      return <VersioningTab />;
+      return <PublishingSurface />;
 
     // 3. Media & 4. Delivery
     case 'media-library':
-      return <MediaLibraryTab />;
+      return <MediaLibrarySurface />;
+    case 'delivery':
+      return <DeliveryModesSurface />;
     case 'cohorts':
       return <CohortsTab />;
     case 'enrollments':
@@ -394,24 +398,10 @@ function DomainTabShell({ title, description, columns, tables }: { title: string
   );
 }
 
-// --- 2. Curriculum ---
-function PathwaysTab() {
-  return <DomainTabShell title="Pathways" description="Manage career pathways and the courses assigned to them." columns={['Code', 'Name', 'Courses', 'Status']} tables={['lms.pathways', 'lms.pathway_courses']} />;
-}
-function CoursesTab() {
-  return <DomainTabShell title="Courses" description="Manage courses within each pathway." columns={['Title', 'Pathway', 'Lessons', 'Published']} tables={['lms.courses', 'lms.pathway_courses']} />;
-}
-function LessonsTab() {
-  return <DomainTabShell title="Lessons & Content Blocks" description="Author lessons with connect/learn/see-it/do-it/check phases." columns={['Lesson', 'Course', 'Phase', 'Status']} tables={['lms.lessons', 'lms.content_blocks']} />;
-}
-function VersioningTab() {
-  return <DomainTabShell title="Publishing & Versions" description="Curriculum versioning and publishing workflow." columns={['Version', 'Course', 'Status', 'Published At']} tables={['lms.publishing_workflows', 'lms.course_versions']} />;
-}
-
-// --- 3. Media & 4. Delivery ---
-function MediaLibraryTab() {
-  return <DomainTabShell title="Media Library" description="Video, audio, documents, SCORM packages." columns={['File', 'Type', 'Size', 'Attached To']} tables={['lms.scorm_packages', 'lms.captions_transcripts', 'lms.accessibility_variants']} />;
-}
+// --- 2. Curriculum + 3. Media & 4. Delivery ---
+// Real per-table surfaces live in @/components/pawz/LmsCurriculumSurfaces
+// (Cluster 1: pathways, course authoring, lessons/content, publishing,
+// media library, delivery modes) and are mounted by the router above.
 function CohortsTab() {
   return <DomainTabShell title="Cohorts" description="Create and manage learner cohorts." columns={['Cohort', 'Course', 'Members', 'Start Date']} tables={['lms.cohorts', 'lms.cohort_members', 'lms.cohort_enrollments']} />;
 }
