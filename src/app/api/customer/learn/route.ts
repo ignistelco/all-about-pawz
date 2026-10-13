@@ -116,12 +116,14 @@ export async function GET() {
         ).catch(() => [])
       : [];
 
-    const progressByKey = new Map(
-      moduleProgressRows.map((p) => [`${p.enrollment_id}:${p.module_id}`, p]),
-    );
-    const lessonsByEnrollment = new Map(
-      lessonCounts.map((l) => [String(l.enrollment_id), l]),
-    );
+    const progressByKey = new Map<string, Record<string, any>>();
+    for (const p of moduleProgressRows) {
+      progressByKey.set(`${p.enrollment_id}:${p.module_id}`, p);
+    }
+    const lessonsByEnrollment = new Map<string, { completed: number; total: number }>();
+    for (const l of lessonCounts) {
+      lessonsByEnrollment.set(String(l.enrollment_id), l);
+    }
     const modulesByCourse = new Map<string, Record<string, any>[]>();
     for (const m of moduleRows) {
       const list = modulesByCourse.get(String(m.course_id)) ?? [];
