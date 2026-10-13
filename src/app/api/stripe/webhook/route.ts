@@ -22,6 +22,104 @@ function getStripe(): Stripe | null {
   return _stripe
 }
 
+let _stripeCardMethodId: string | null | undefined = undefined
+async function getStripeCardMethodId(supabase: any): Promise<string | null> {
+  if (_stripeCardMethodId !== undefined) return _stripeCardMethodId
+  try {
+    const { data } = await supabase
+      .from("commerce_payment_methods")
+      .select("id")
+      .eq("code", "stripe_card")
+      .limit(1)
+    _stripeCardMethodId = data?.[0]?.id || null
+  } catch {
+    _stripeCardMethodId = null
+  }
+  return _stripeCardMethodId
+}
+
+// ============================================================================
+// mirrorToCommercePayments — keeps the admin Payments UI in sync.
+//
+// The Stripe webhook writes to payment_transactions (the unified ledger), but
+// /admin/payments reads from commerce_payments. Without this mirror, ecommerce
+// revenue is invisible in the admin panel. This writes a matching
+// commerce_payments row for every Stripe payment.
+//
+// Idempotent on processor_transaction_id (= Stripe payment_intent id): if a
+// row already exists for this payment intent, the mirror is a no-op.
+// Best-effort: a mirror failure never blocks the webhook.
+// ============================================================================
+async function mirrorToCommercePayments(supabase: any, opts: {
+  paymentIntentId: string | null | undefined,
+  amount: number,
+  currency?: string | null,
+  customerId?: string | null,
+  externalReference?: string | null,
+  stripeSessionId?: string | null,
+}) {
+  const piId = opts.paymentIntentId
+  if (!piId || !opts.amount || opts.amount <= 0) return
+  try {
+    // 1. Idempotency: already mirrored this payment intent?
+    const { data: existing } = await supabase
+      .from("commerce_payments")
+      .select("id")
+      .eq("processor_transaction_id", piId)
+      .limit(1)
+    if (existing && existing.length > 0) return
+
+    // 2. The booking/shop flow pre-creates a PENDING row keyed by Stripe
+    //    session id (external_reference). Promote it instead of duplicating.
+    if (opts.stripeSessionId) {
+      const { data: pending } = await supabase
+        .from("commerce_payments")
+        .select("id")
+        .eq("external_reference", opts.stripeSessionId)
+        .eq("status", "pending")
+        .limit(1)
+      if (pending && pending.length > 0) {
+        await supabase
+          .from("commerce_payments")
+          .update({
+            status: "succeeded",
+            processor_transaction_id: piId,
+            customer_id: opts.customerId || undefined,
+          })
+          .eq("id", pending[0].id)
+        console.log(`[stripe/webhook] promoted pending commerce_payments ${pending[0].id} to succeeded: pi=${piId}`)
+        return
+      }
+    }
+
+    // 3. No pending row — insert a fresh one (ecommerce orders, subscriptions).
+    const methodId = await getStripeCardMethodId(supabase)
+    if (!methodId) {
+      console.error("[stripe/webhook] mirror skipped: no stripe_card payment method found")
+      return
+    }
+
+    const payNumber = `PAY-${Date.now().toString().slice(-10)}-${Math.random().toString(36).slice(2, 5)}`
+    const { error } = await supabase.from("commerce_payments").insert({
+      tenant_id: TENANT_ID,
+      payment_number: payNumber,
+      sale_id: null, // no POS sale — this is an online Stripe payment
+      customer_id: opts.customerId || null,
+      payment_method_id: methodId,
+      amount: opts.amount,
+      tip_amount: 0,
+      currency: (opts.currency || "USD").toUpperCase().slice(0, 3),
+      status: "succeeded",
+      processor_transaction_id: piId,
+      external_reference: opts.externalReference || null,
+    })
+    if (error) throw error
+    console.log(`[stripe/webhook] mirrored to commerce_payments: pi=${piId} amount=${opts.amount}`)
+  } catch (e: any) {
+    console.error("[stripe/webhook] commerce_payments mirror failed:", e?.message)
+  }
+}
+
 // ============================================================================
 // POST /api/stripe/webhook — the REAL-TIME HUB.
 //
@@ -288,6 +386,22 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
     console.error("[stripe/webhook] ledger write failed:", e?.message)
   }
 
+  // Mirror into commerce_payments so the admin Payments UI sees this revenue.
+  // Pass the Stripe session id so a pre-created PENDING row gets promoted
+  // instead of duplicated.
+  await mirrorToCommercePayments(supabase, {
+    paymentIntentId: session?.payment_intent as string | null,
+    amount: amountTotal,
+    currency: session?.currency,
+    customerId: (session?.metadata?.customer_id as string) || null,
+    stripeSessionId: (session?.id as string) || null,
+    externalReference:
+      (commerceOrderId as string) ||
+      (session?.metadata?.bookingId as string) ||
+      (session?.id as string) ||
+      null,
+  })
+
   // Shop-only flows from here down — booking payments are done.
   const isShop = sourceFlow === "shop" && !!commerceOrderId
   if (isShop) {
@@ -396,13 +510,15 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
     }
   }
 
-  // 7. Post to the accounting GL (revenue + cash)
-  if (isShop) {
-    try {
-      await postStripePaymentToGl(session, amountTotal)
-    } catch (e: any) {
-      console.error("[stripe/webhook] GL posting failed:", e?.message)
-    }
+  // 7. Post to the accounting GL (revenue + cash for shop; deposit liability for bookings)
+  try {
+    const taxCents = Number((session as any)?.total_details?.amount_tax || 0);
+    await postStripePaymentToGl(session, amountTotal, {
+      isShop,
+      taxAmount: taxCents / 100,
+    });
+  } catch (e: any) {
+    console.error("[stripe/webhook] GL posting failed:", e?.message);
   }
 }
 
@@ -457,6 +573,18 @@ async function handlePaymentIntentSucceeded(supabase: any, event: Stripe.Event) 
   } catch (e: any) {
     console.error("[stripe/webhook] ledger write failed:", e?.message)
   }
+
+  // Mirror into commerce_payments so the admin Payments UI sees this revenue.
+  await mirrorToCommercePayments(supabase, {
+    paymentIntentId: pi?.id,
+    amount,
+    currency: pi?.currency,
+    customerId: (pi?.metadata?.customer_id as string) || null,
+    externalReference:
+      (pi?.metadata?.bookingId as string) ||
+      (pi?.id as string) ||
+      null,
+  })
 
   // Update CRM if we have an email
   if (customerEmail) {
@@ -533,6 +661,15 @@ async function handleInvoicePaid(supabase: any, event: Stripe.Event) {
   } catch (e: any) {
     console.error("[stripe/webhook] subscription ledger write failed:", e?.message)
   }
+
+  // Mirror into commerce_payments so the admin Payments UI sees this revenue.
+  await mirrorToCommercePayments(supabase, {
+    paymentIntentId: invoice?.payment_intent,
+    amount,
+    currency: invoice?.currency,
+    customerId: null,
+    externalReference: (invoice?.id as string) || null,
+  })
 
   // Update CRM
   if (customerEmail) {
@@ -638,63 +775,57 @@ async function handleCustomerUpdated(supabase: any, event: Stripe.Event) {
 // ============================================================================
 // Post a Stripe payment to the accounting GL
 // ============================================================================
-async function postStripePaymentToGl(session: Stripe.Checkout.Session, amount: number) {
-  await withPg(async (client) => {
-    const tenant = TENANT_ID
-
-    // Get GL accounts
-    const { rows: glAccounts } = await client.query(`SELECT id, code FROM public.acct_chart_of_accounts WHERE tenant_id = $1`, [tenant])
-    const glByCode = new Map(glAccounts.map((r: any) => [r.code, r.id]))
-    const checkingAcct = glByCode.get("1010")
-    const revenueAcct = glByCode.get("4000")
-    const taxAcct = glByCode.get("2200")
-    if (!checkingAcct || !revenueAcct) return
-
-    // Get entity + book + period
-    const { rows: entities } = await client.query(`SELECT id FROM public.acct_entities WHERE tenant_id = $1 LIMIT 1`, [tenant])
-    const entityId = entities[0]?.id
-    if (!entityId) return
-    const { rows: books } = await client.query(`SELECT id FROM public.acct_books WHERE tenant_id = $1 LIMIT 1`, [tenant])
-    const bookId = books[0]?.id
-    if (!bookId) return
-    const { rows: periods } = await client.query(`SELECT id FROM public.acct_periods WHERE tenant_id = $1 AND CURRENT_DATE BETWEEN start_date AND end_date LIMIT 1`, [tenant])
-    const periodId = periods[0]?.id
-    if (!periodId) return
-
-    // Create a batch
-    const batchNo = `JB-STRIPE-${Date.now()}`
-    const { rows: batchRows } = await client.query(`
-      INSERT INTO public.acct_journal_batches (tenant_id, entity_id, book_id, batch_no, source, status, description, source_system)
-      VALUES ($1, $2, $3, $4, 'integration', 'posted', 'Stripe payment batch', 'stripe')
-      RETURNING id
-    `, [tenant, entityId, bookId, batchNo])
-    const batchId = batchRows[0].id
-
-    // Create the journal entry (balanced: debit checking, credit revenue)
-    const { rows: jeRows } = await client.query(`
-      INSERT INTO public.acct_journal_entries (tenant_id, entity_id, book_id, batch_id, period_id, entry_date, posting_date, source, source_id, reference, memo, currency, total_debit, total_credit, status)
-      VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, CURRENT_DATE, 'system', $6, $7, $8, 'USD', $9, $10, 'posted')
-      RETURNING id
-    `, [tenant, entityId, bookId, batchId, periodId, session.id, `Stripe ${session.id}`, `Stripe payment ${session.id}`, amount, amount])
-
-    const jeId = jeRows[0].id
-
-    // Debit: Checking Account
-    await client.query(`
-      INSERT INTO public.acct_journal_lines (tenant_id, entity_id, journal_entry_id, line_no, account_id, description, debit, credit)
-      VALUES ($1, $2, $3, 1, $4, 'Stripe payment received', $5, 0)
-    `, [tenant, entityId, jeId, checkingAcct, amount])
-
-    // Credit: Product Sales Revenue
-    await client.query(`
-      INSERT INTO public.acct_journal_lines (tenant_id, entity_id, journal_entry_id, line_no, account_id, description, debit, credit)
-      VALUES ($1, $2, $3, 2, $4, 'Online sale revenue', 0, $5)
-    `, [tenant, entityId, jeId, revenueAcct, amount])
-
-    console.log(`[stripe/webhook] GL posted: je=${jeId} debit=checking($${amount}) credit=revenue($${amount})`)
-  }).catch((e) => {
-    console.error("[stripe/webhook] GL posting failed:", e?.message || e)
-  })
+async function postStripePaymentToGl(
+  session: Stripe.Checkout.Session,
+  amount: number,
+  opts?: { isShop?: boolean; taxAmount?: number },
+) {
+  const { postBalancedJournalEntry, clientQuery } = await import("@/lib/accounting/journal");
+  const { getPg } = await import("@/lib/pg");
+  const isShop = opts?.isShop !== false;
+  const tax = Math.max(0, Number(opts?.taxAmount || 0));
+  const net = Math.max(0, Math.round((amount - tax) * 100) / 100);
+  try {
+    const client = await getPg();
+    try {
+      if (isShop) {
+        // Shop sale: debit checking (1010); credit revenue (4000) net of tax, credit sales tax payable (2200).
+        const lines: { accountCode: string; debit: number; credit: number; memo?: string }[] = [
+          { accountCode: "1010", debit: amount, credit: 0, memo: "Stripe payment received" },
+          { accountCode: "4000", debit: 0, credit: net, memo: "Online sale revenue" },
+        ];
+        if (tax > 0) {
+          lines.push({ accountCode: "2200", debit: 0, credit: tax, memo: "Sales tax payable" });
+        }
+        const jeId = await postBalancedJournalEntry(clientQuery(client), TENANT_ID, {
+          source: "stripe_payment",
+          sourceId: session.id,
+          reference: `Stripe ${session.id}`,
+          memo: `Stripe payment ${session.id} — $${amount.toFixed(2)}${tax > 0 ? ` (tax $${tax.toFixed(2)})` : ""}`,
+          lines,
+        });
+        console.log(`[stripe/webhook] GL posted: je=${jeId} debit=checking($${amount}) credit=revenue($${net})${tax > 0 ? ` credit=tax($${tax})` : ""}`);
+      } else {
+        // Non-shop payment (e.g. booking deposit): debit checking (1010), credit
+        // customer deposits LIABILITY (2300) — not revenue until earned.
+        const jeId = await postBalancedJournalEntry(clientQuery(client), TENANT_ID, {
+          source: "stripe_payment",
+          sourceId: session.id,
+          reference: `Stripe ${session.id}`,
+          memo: `Stripe booking/deposit payment ${session.id} — $${amount.toFixed(2)}`,
+          lines: [
+            { accountCode: "1010", debit: amount, credit: 0, memo: "Stripe payment received" },
+            { accountCode: "2300", debit: 0, credit: amount, memo: "Customer deposit liability" },
+          ],
+        });
+        console.log(`[stripe/webhook] GL posted: je=${jeId} debit=checking($${amount}) credit=deposits($${amount})`);
+      }
+    } finally {
+      client.release();
+    }
+  } catch (e) {
+    console.error("[stripe/webhook] GL posting failed:", (e as any)?.message || e);
+  }
 }
 
 // ============================================================================
