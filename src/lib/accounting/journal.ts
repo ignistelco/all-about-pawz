@@ -26,6 +26,29 @@ export interface JournalEntryInput {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+// acct_journal_entries.source is the Postgres enum acct_source_type — any
+// label outside this set is rejected by the database (22P02) and the post
+// dies. Callers pass app-level source names ("invoice_paid", "refund",
+// "stripe_payment", …); coerce them here so every caller posts successfully
+// instead of failing silently inside best-effort try/catch blocks. The
+// caller's original string is preserved on the entry's `reference` column
+// when no explicit reference was supplied.
+const VALID_JOURNAL_SOURCES = new Set([
+  "manual", "invoice", "credit_memo", "customer_receipt", "vendor_bill",
+  "vendor_credit", "vendor_payment", "bank", "expense", "payroll",
+  "inventory", "fixed_asset", "lease", "revenue_recognition", "tax",
+  "allocation", "intercompany", "consolidation", "opening_balance",
+  "recurring", "import", "integration", "system",
+]);
+const JOURNAL_SOURCE_ALIASES: Record<string, string> = {
+  invoice_paid: "customer_receipt",
+  refund: "credit_memo",
+};
+export function coerceJournalSource(source: string): string {
+  if (VALID_JOURNAL_SOURCES.has(source)) return source;
+  return JOURNAL_SOURCE_ALIASES[source] ?? "integration";
+}
+
 /**
  * Post a balanced journal entry. Returns the entry id.
  * Throws if debits != credits, if accounts are missing, or on DB failure.
@@ -135,7 +158,11 @@ export async function postBalancedJournalEntry(
   );
   const batchId = batchRows[0]?.id as string;
 
-  // Entry header
+  // Entry header. entry_no is a GENERATED ALWAYS AS IDENTITY column —
+  // the database assigns it; do not supply it.
+  const source = coerceJournalSource(input.source);
+  const reference =
+    input.reference || (source !== input.source ? input.source : null);
   const entryDate = input.entryDate || new Date().toISOString().slice(0, 10);
   const { rows: jeRows } = await query(
     `INSERT INTO public.acct_journal_entries
@@ -145,7 +172,7 @@ export async function postBalancedJournalEntry(
      RETURNING id`,
     [
       tenant, entityId, bookId, batchId, periodId, entryDate,
-      input.source, input.sourceId || null, input.reference || null,
+      source, input.sourceId || null, reference,
       input.memo, totalDebit, totalCredit,
     ],
   );

@@ -59,7 +59,32 @@ export async function POST(req: NextRequest) {
   // Strip the FIRST module prefix (accts_add_value → add_value; apt_take_payment → take_payment;
   // order_export_ledger → export_ledger). The regex matches the first [a-z]+_ run, so multi-segment
   // names like apply_to_invoice and apply_deposit_to_invoice survive intact.
-  const shortAction = action.replace(/^[a-z]+_/, "");
+  // Palette-alias map: the command-palette registry abbreviates some action
+  // codes (accts_reactivate_gc → reactivate_gc, rpt_pnl → pnl, reg_refunds →
+  // refunds) while the handlers below use the full names the useActions hooks
+  // send (fin_reactivate_gift_card → reactivate_gift_card). Normalize the
+  // palette spellings to the handler names so BOTH surfaces reach the same
+  // real handlers instead of the palette hitting "Unknown action".
+  const PALETTE_ALIASES: Record<string, string> = {
+    reactivate_gc: "reactivate_gift_card",
+    expire_gc: "expire_gift_card",
+    transfer_gc: "transfer_gift_card",
+    edit_gc: "edit_gift_card",
+    replace_gc: "replace_gift_card",
+    void_gc: "void_gift_card",
+    send_gc_receipt: "send_gift_card_receipt",
+    reissue_gc: "reissue_gift_card",
+    pnl: "run_pnl",
+    balance_sheet: "run_balance_sheet",
+    trial_balance: "run_trial_balance",
+    general_ledger: "run_general_ledger",
+    print_receipts: "print_receipt",
+    refunds: "register_refunds",
+    credits: "register_credits",
+    gift_card: "issue_gift_card",
+  };
+  const strippedAction = action.replace(/^[a-z]+_/, "");
+  const shortAction = PALETTE_ALIASES[strippedAction] ?? strippedAction;
 
   try {
     switch (shortAction) {
@@ -71,7 +96,7 @@ export async function POST(req: NextRequest) {
         const invoiceId = String(payload.invoice_id || "");
         await pgExec(
           `UPDATE public.invoices
-              SET status = 'PAID', amount_paid = total, "balanceDue" = 0,
+              SET status = 'PAID', amount_paid = total::numeric, "balanceDue" = 0,
                   "paidAt" = now(), "updatedAt" = now()
             WHERE id = $1 AND tenant_id = $2`,
           [invoiceId, resolveTenantId(req)],
