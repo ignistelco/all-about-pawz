@@ -486,6 +486,9 @@ export type SystemAction =
   | "sys_toggle_booking"
   | "sys_toggle_online_booking"
   | "sys_view_quick_links"
+  | "sys_add_quick_link"
+  | "sys_edit_quick_link"
+  | "sys_delete_quick_link"
   | "sys_view_system_health";
 
 // ============================================================================

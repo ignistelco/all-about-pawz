@@ -1376,6 +1376,72 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, quickLinks: links, total: links.length });
       }
 
+      case "add_quick_link": {
+        // Management path for SA-107's table — the same write the
+        // /api/admin/settings/quick-links REST route performs.
+        const label = String(payload.label || "").trim();
+        const url = String(payload.url || "").trim();
+        if (!label || !url) return NextResponse.json({ ok: false, error: "label and url are required" }, { status: 400 });
+        const tenant = resolveTenantId(req);
+        const rows = await pgQuery<{ id: string }>(
+          `INSERT INTO public.platform_quick_links
+             (id, tenant_id, label, url, icon, sort_order, opens_new_tab, is_active, created_by, created_at, updated_at)
+           VALUES (gen_random_uuid(), $1, $2, $3, $4,
+                   (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM public.platform_quick_links WHERE tenant_id = $1),
+                   $5, true, $6::uuid, now(), now())
+           RETURNING id`,
+          [tenant, label, url, payload.icon ? String(payload.icon) : null, payload.opens_new_tab !== undefined ? payload.opens_new_tab === true || payload.opens_new_tab === "true" : true, actorId],
+        );
+        const linkId = rows[0]?.id ?? null;
+        if (!linkId) return NextResponse.json({ ok: false, error: "Quick link could not be created — it was not saved" }, { status: 500 });
+        await auditAction({ action, domain: "crm", tableName: "platform_quick_links", recordId: linkId, afterData: { label, url }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, linkId, label, url });
+      }
+
+      case "edit_quick_link": {
+        const linkId = String(payload.link_id || "");
+        if (!linkId) return NextResponse.json({ ok: false, error: "link_id required" }, { status: 400 });
+        const tenant = resolveTenantId(req);
+        const updated = await pgExec(
+          `UPDATE public.platform_quick_links
+              SET label = COALESCE($1, label),
+                  url = COALESCE($2, url),
+                  icon = COALESCE($3, icon),
+                  sort_order = COALESCE($4, sort_order),
+                  is_active = COALESCE($5, is_active),
+                  updated_at = now()
+            WHERE id = $6::uuid AND tenant_id = $7`,
+          [
+            payload.label !== undefined ? String(payload.label) : null,
+            payload.url !== undefined ? String(payload.url) : null,
+            payload.icon !== undefined ? String(payload.icon) : null,
+            payload.sort_order !== undefined ? Number(payload.sort_order) : null,
+            payload.is_active !== undefined ? payload.is_active === true || payload.is_active === "true" : null,
+            linkId,
+            tenant,
+          ],
+        );
+        if (!updated) return NextResponse.json({ ok: false, error: "Quick link not found" }, { status: 404 });
+        await auditAction({ action, domain: "crm", tableName: "platform_quick_links", recordId: linkId, afterData: { updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, linkId, updated });
+      }
+
+      case "delete_quick_link": {
+        // Retire (is_active = false) — the view serves active links
+        // only, and a retired link can be reactivated via edit.
+        const linkId = String(payload.link_id || "");
+        if (!linkId) return NextResponse.json({ ok: false, error: "link_id required" }, { status: 400 });
+        const tenant = resolveTenantId(req);
+        const updated = await pgExec(
+          `UPDATE public.platform_quick_links SET is_active = false, updated_at = now()
+            WHERE id = $1::uuid AND tenant_id = $2`,
+          [linkId, tenant],
+        );
+        if (!updated) return NextResponse.json({ ok: false, error: "Quick link not found" }, { status: 404 });
+        await auditAction({ action, domain: "crm", tableName: "platform_quick_links", recordId: linkId, afterData: { retired: updated }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, linkId, retired: updated });
+      }
+
       default:
         return NextResponse.json({ error: `Unknown action: ${action} (short: ${shortAction})` }, { status: 400 });
     }
