@@ -340,9 +340,6 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
     ],
   },
   {
-    items: [{ label: 'Learn Courses', icon: GraduationCap, href: '/customer/learn' }],
-  },
-  {
     category: 'My Pet Health',
     items: [
       { label: 'Records', icon: FileText, href: '/customer/health/records' },
@@ -350,6 +347,11 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
       { label: 'My Vet', icon: Building2, href: '/customer/health/my-vet' },
       { label: 'Insurance', icon: ShieldCheck, href: '/customer/health/insurance' },
     ],
+  },
+  {
+    // Learn sits BELOW My Records (owner ruling 2026-10-13) — the classroom
+    // face imported into the portal lives at /customer/learn.
+    items: [{ label: 'Learn Courses', icon: GraduationCap, href: '/customer/learn' }],
   },
   {
     category: 'My Profile',
