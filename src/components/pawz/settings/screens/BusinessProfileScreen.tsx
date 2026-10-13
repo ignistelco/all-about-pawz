@@ -141,6 +141,7 @@ export const BusinessProfileScreen: React.FC<ScreenProps> = ({
               onChange={(e) => update('payment_tax_rate_percent', parseFloat(e.target.value))}
               className="w-full h-9 bg-background border border-input rounded-md px-3 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-ring tabular-nums"
             />
+            <p className="text-[11px] text-muted-foreground mt-1.5">Your headline sales-tax rate — the register and online bookings price from it. Saving rebalances your tax rules; jurisdiction detail lives in Settings → Taxes.</p>
           </div>
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">Commission Default (%)</label>
