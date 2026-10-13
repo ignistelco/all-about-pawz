@@ -202,6 +202,11 @@ export function GiftCardsAdmin() {
             </button>
           </>
         )}
+        {tab === 'credits' && (
+          <button onClick={handleIssueStoreCredit} disabled={busy} className={`${btn} ml-auto bg-primary text-primary-foreground`}>
+            + Issue Store Credit
+          </button>
+        )}
       </div>
 
       {tab === 'designs' && (
@@ -254,7 +259,7 @@ export function GiftCardsAdmin() {
               ['Redeemed (MTD)', money(kpi.redeemed_mtd || 0)],
               ['Issued this month', money(kpi.issued_this_month || 0)],
               ['Store credits outstanding', money(kpi.store_credits_outstanding || 0)],
-              ['Expired / Inactive', String(kpi.expired_inactive || 0)],
+              ['Expired', String(kpi.expired_inactive || 0)],
               ['Average card value', money(kpi.avg_value || 0)],
             ].map(([l, v]) => (
               <div key={l} className="rounded-xl border border-border bg-card p-4">
@@ -274,8 +279,8 @@ export function GiftCardsAdmin() {
               <option value="all">Status: All</option>
               <option value="active">Active</option>
               <option value="partially_redeemed">Partially redeemed</option>
+              <option value="redeemed">Redeemed</option>
               <option value="expired">Expired</option>
-              <option value="inactive">Inactive</option>
               <option value="converted">Converted</option>
               <option value="cancelled">Cancelled</option>
               <option value="replaced">Replaced</option>
@@ -416,6 +421,7 @@ export function GiftCardsAdmin() {
 
       {tab === 'credits' && (
         <div className="mt-6">
+          {msg && <p className="mb-3 text-[12px] text-muted-foreground">{msg}</p>}
           <div className="overflow-x-auto rounded-xl border border-border bg-card">
             <table className="w-full text-[12px]">
               <thead className="text-left text-muted-foreground">

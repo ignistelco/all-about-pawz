@@ -27,8 +27,8 @@ export async function GET(req: NextRequest) {
               COALESCE(SUM(initial_value),0)::float AS sold,
               COALESCE(SUM(initial_value) FILTER (WHERE issued_at >= date_trunc('month', CURRENT_DATE)),0)::float AS issued_this_month,
               COUNT(*) FILTER (WHERE issued_at >= date_trunc('month', CURRENT_DATE))::int AS issued_this_month_count,
-              COALESCE(SUM(initial_value - balance) FILTER (WHERE issued_at >= date_trunc('month', CURRENT_DATE)),0)::float AS redeemed_mtd,
-              COUNT(*) FILTER (WHERE status IN ('expired','inactive'))::int AS expired_inactive,
+              COALESCE(SUM(initial_value - balance) FILTER (WHERE last_used_at >= date_trunc('month', CURRENT_DATE)),0)::float AS redeemed_mtd,
+              COUNT(*) FILTER (WHERE status = 'expired')::int AS expired_inactive,
               COALESCE(AVG(initial_value),0)::float AS avg_value
          FROM public.commerce_gift_cards WHERE tenant_id = $1`,
       [resolveTenantId(req)],

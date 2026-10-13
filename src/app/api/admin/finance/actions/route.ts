@@ -1200,6 +1200,26 @@ export async function POST(req: NextRequest) {
         if (!creditNumber) {
           return NextResponse.json({ ok: false, error: "Store credit could not be issued — the credit was not saved" }, { status: 500 });
         }
+        // GL posting — this fallback leg skipped the entry that
+        // issue_store_credit posts (Dr 1000 cash / Cr 2310 liability),
+        // leaving the credit off the books. Mirror it (best-effort).
+        try {
+          if (amount > 0) {
+            const q = async (text: string, params?: unknown[]) => {
+              const r = await pgQuery(text, params);
+              return { rows: r as Record<string, unknown>[] };
+            };
+            await postBalancedJournalEntry(q, resolveTenantId(req), {
+              source: "store_credit_issued",
+              sourceId: creditNumber,
+              memo: `Store credit ${creditNumber} issued via add_value: $${amount}`,
+              lines: [
+                { accountCode: "1000", debit: amount, credit: 0 },
+                { accountCode: "2310", debit: 0, credit: amount },
+              ],
+            });
+          }
+        } catch (e) { console.error("[GL] add_value store credit failed:", e); }
         await auditAction({ action, domain: "acct", tableName: "commerce_store_credits", recordId: creditNumber, afterData: { amount, customerId, reason }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, creditNumber, amount, reason, message: `Added $${amount} value to customer account` });
       }
@@ -2004,8 +2024,14 @@ export async function POST(req: NextRequest) {
               AND status IN ('expired','cancelled')`,
           [cardId, resolveTenantId(req)],
         );
+        if (!updated) {
+          // Honest failure, not ok:true with updated:0 — only expired or
+          // cancelled cards can be reactivated; converted/replaced/redeemed
+          // are terminal (the balance already moved).
+          return NextResponse.json({ ok: false, error: "No eligible (expired/cancelled) card found with that ID — nothing was reactivated" }, { status: 422 });
+        }
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { newStatus: "active", updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, cardId, newStatus: "active", updated, message: updated ? "Gift card reactivated" : "No eligible (expired/cancelled) card found with that ID" });
+        return NextResponse.json({ ok: true, cardId, newStatus: "active", updated, message: "Gift card reactivated" });
       }
 
       case "expire_gift_card": {
@@ -2019,8 +2045,11 @@ export async function POST(req: NextRequest) {
             WHERE id = $1::uuid AND tenant_id = $2 AND status IN ('active','partially_redeemed')`,
           [cardId, resolveTenantId(req)],
         );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "No active card found with that ID — nothing was expired" }, { status: 422 });
+        }
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { newStatus: "expired", updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, cardId, newStatus: "expired", updated, message: updated ? "Gift card expired" : "No active card found with that ID" });
+        return NextResponse.json({ ok: true, cardId, newStatus: "expired", updated, message: "Gift card expired" });
       }
 
       case "transfer_gift_card": {
@@ -2037,11 +2066,16 @@ export async function POST(req: NextRequest) {
         const updated = await pgExec(
           `UPDATE public.commerce_gift_cards
               SET customer_id = $1::uuid, holder_customer_id = $1::uuid
-            WHERE id = $2::uuid AND tenant_id = $3 AND status = 'active'`,
+            WHERE id = $2::uuid AND tenant_id = $3 AND status IN ('active','partially_redeemed')`,
           [newHolderId, cardId, resolveTenantId(req)],
         );
+        if (!updated) {
+          // The UI offers Transfer on partially_redeemed cards too — the
+          // old status='active'-only filter silently no-oped for them.
+          return NextResponse.json({ ok: false, error: "No active or partially redeemed card found with that ID — nothing was transferred" }, { status: 422 });
+        }
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { newHolderId, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, cardId, newHolderId, updated, message: updated ? "Gift card transferred" : "No active card found with that ID" });
+        return NextResponse.json({ ok: true, cardId, newHolderId, updated, message: "Gift card transferred" });
       }
 
       case "edit_gift_card": {
@@ -2068,6 +2102,9 @@ export async function POST(req: NextRequest) {
             WHERE id = $7::uuid AND tenant_id = $8`,
           [recipientName, recipientEmail, recipientPhone, senderName, giftMessage, expiresAt || null, cardId, resolveTenantId(req)],
         );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "Gift card not found — nothing was edited" }, { status: 404 });
+        }
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { recipientName, recipientEmail, recipientPhone, senderName, giftMessage, expiresAt, updated }, actorUserId: actorId, ipAddress: ip });
         return NextResponse.json({ ok: true, cardId, updated });
       }
@@ -2089,7 +2126,7 @@ export async function POST(req: NextRequest) {
           `SELECT balance, currency, card_format, customer_id, recipient_name, recipient_email,
                   recipient_phone, sender_name, gift_message
              FROM public.commerce_gift_cards
-            WHERE id = $1::uuid AND tenant_id = $2 AND status = 'active'`,
+            WHERE id = $1::uuid AND tenant_id = $2 AND status IN ('active','partially_redeemed')`,
           [oldCardId, resolveTenantId(req)],
         );
         if (oldRows.length === 0) {
@@ -2146,8 +2183,11 @@ export async function POST(req: NextRequest) {
             WHERE id = $1::uuid AND tenant_id = $2 AND status IN ('active','partially_redeemed','expired')`,
           [cardId, resolveTenantId(req)],
         );
+        if (!updated) {
+          return NextResponse.json({ ok: false, error: "No eligible card found with that ID — nothing was voided" }, { status: 422 });
+        }
         await auditAction({ action, domain: "acct", tableName: "commerce_gift_cards", recordId: cardId, afterData: { newStatus: "cancelled", reason, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, cardId, newStatus: "cancelled", reason, updated, message: updated ? "Gift card voided" : "No eligible card found with that ID" });
+        return NextResponse.json({ ok: true, cardId, newStatus: "cancelled", reason, updated, message: "Gift card voided" });
       }
 
       case "send_gift_card_receipt":
