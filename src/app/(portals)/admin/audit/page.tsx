@@ -19,7 +19,10 @@ const when = (iso: string | null) =>
       })
     : '—';
 
+type Lens = 'accounting' | 'seller';
+
 export default function AuditPage() {
+  const [lens, setLens] = useState<Lens>('accounting');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [source, setSource] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -40,7 +43,7 @@ export default function AuditPage() {
     if (!silent) setLoading(true);
     else setRefreshing(true);
     try {
-      const r = await fetch(`/api/admin/audit?q=${encodeURIComponent(debounced)}`);
+      const r = await fetch(`/api/admin/audit?q=${encodeURIComponent(debounced)}&source=${lens}`);
       const d = await r.json();
       setEntries(Array.isArray(d.rows) ? d.rows : []);
       setSource(typeof d.source === 'string' ? d.source : null);
@@ -52,7 +55,7 @@ export default function AuditPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [debounced]);
+  }, [debounced, lens]);
 
   useEffect(() => {
     load(false);
@@ -81,6 +84,31 @@ export default function AuditPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <div className="flex items-center border border-border rounded-lg overflow-hidden" role="tablist" aria-label="Audit source">
+            {(
+              [
+                ['accounting', 'Accounting'],
+                ['seller', 'Seller governance'],
+              ] as [Lens, string][]
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                role="tab"
+                aria-selected={lens === value}
+                onClick={() => {
+                  setLens(value);
+                  setExpanded(null);
+                }}
+                className={`px-3 py-2 text-[13px] cursor-pointer ${
+                  lens === value
+                    ? 'bg-muted font-semibold text-foreground'
+                    : 'bg-card text-muted-foreground hover:bg-muted/50'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="flex items-center gap-2 bg-card border border-border rounded-lg px-3 py-2">
             <Search className="size-4 text-muted-foreground" />
             <input
@@ -122,7 +150,11 @@ export default function AuditPage() {
           <ScrollText className="size-10 mx-auto text-muted-foreground/40" />
           <p className="text-[14px] font-medium text-foreground mt-3">No audit entries found</p>
           <p className="text-[13px] text-muted-foreground mt-1">
-            {debounced ? 'Try a different search term.' : 'Actions recorded by the platform will appear here.'}
+            {debounced
+              ? 'Try a different search term.'
+              : lens === 'seller'
+                ? 'No seller governance actions recorded yet — seller approvals, violations, appeals, investigations, listing reviews and fee changes will appear here.'
+                : 'Actions recorded by the platform will appear here.'}
           </p>
         </div>
       ) : (
