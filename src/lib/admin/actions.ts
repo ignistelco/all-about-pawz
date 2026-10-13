@@ -383,6 +383,7 @@ export type CmsAction =
   | "cms_edit_pricing_rules"
   | "cms_edit_service"
   | "cms_pricing_rules"
+  | "cms_overview"
   | "cms_services_catalog_view"
   | "cms_update_gallery"
   | "cms_update_page"

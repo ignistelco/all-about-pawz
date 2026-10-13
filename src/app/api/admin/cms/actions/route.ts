@@ -455,6 +455,37 @@ export async function POST(req: NextRequest) {
       }
 
       // ───────────────────────────────────────────────────────────────────
+      // CMS OVERVIEW — read model for the CMS Management screen. Reads the
+      // canonical stores the public site renders (cms_pages, cms_banners,
+      // cms_navigation, cms_seo, cms_global_content[locale en-US],
+      // gallery_photos) plus commerce_payment_methods for gateway toggles.
+      // ───────────────────────────────────────────────────────────────────
+
+      case "overview": {
+        const [pages, banners, navigation, seo, globalContent, gallery, paymentMethods] = await Promise.all([
+          pgQuery(`SELECT id, slug, title, page_type, status, is_published, updated_at FROM cms_pages WHERE tenant_id = $1 ORDER BY updated_at DESC LIMIT 50`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, banner_type, placement, title, subtitle, cta_text, cta_url, image_url, is_active, sort_order FROM cms_banners WHERE tenant_id = $1 ORDER BY sort_order ASC, created_at ASC LIMIT 50`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, menu_type, label, url, parent_id, sort_order, is_active FROM cms_navigation WHERE tenant_id = $1 ORDER BY menu_type ASC, sort_order ASC LIMIT 100`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, page_slug, scope, meta_title, meta_description, og_title, og_description, canonical_url FROM cms_seo WHERE tenant_id = $1 ORDER BY scope ASC, page_slug ASC LIMIT 100`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, content_key, content_type, value_text FROM cms_global_content WHERE tenant_id = $1 AND locale = 'en-US' ORDER BY content_key ASC LIMIT 100`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, image_url, title, pet_name, sort_order FROM gallery_photos WHERE tenant_id = $1 ORDER BY sort_order ASC, created_at DESC LIMIT 24`, [resolveTenantId(req)]),
+          pgQuery(`SELECT id, code, name, is_active FROM commerce_payment_methods WHERE tenant_id = $1 ORDER BY code ASC`, [resolveTenantId(req)]),
+        ]);
+        return NextResponse.json({
+          ok: true,
+          overview: {
+            pages: pages.map((p: any) => ({ id: String(p.id), slug: p.slug, title: p.title, pageType: p.page_type ?? null, status: p.status, isPublished: !!p.is_published, updatedAt: p.updated_at })),
+            banners: banners.map((b: any) => ({ id: String(b.id), bannerType: b.banner_type, placement: b.placement, title: b.title, subtitle: b.subtitle ?? null, ctaText: b.cta_text ?? null, ctaUrl: b.cta_url ?? null, imageUrl: b.image_url ?? null, isActive: !!b.is_active, sortOrder: Number(b.sort_order ?? 0) })),
+            navigation: navigation.map((n: any) => ({ id: String(n.id), menuType: n.menu_type, label: n.label, url: n.url, parentId: n.parent_id ? String(n.parent_id) : null, sortOrder: Number(n.sort_order ?? 0), isActive: !!n.is_active })),
+            seo: seo.map((s: any) => ({ id: String(s.id), pageSlug: s.page_slug, scope: s.scope, metaTitle: s.meta_title ?? null, metaDescription: s.meta_description ?? null, ogTitle: s.og_title ?? null, ogDescription: s.og_description ?? null, canonicalUrl: s.canonical_url ?? null })),
+            globalContent: globalContent.map((g: any) => ({ id: String(g.id), contentKey: g.content_key, contentType: g.content_type, valueText: g.value_text ?? null })),
+            gallery: gallery.map((g: any) => ({ id: String(g.id), imageUrl: g.image_url, title: g.title ?? null, petName: g.pet_name ?? null, sortOrder: Number(g.sort_order ?? 0) })),
+            paymentMethods: paymentMethods.map((m: any) => ({ id: String(m.id), code: m.code, name: m.name ?? null, isActive: !!m.is_active })),
+          },
+        });
+      }
+
+      // ───────────────────────────────────────────────────────────────────
       // SERVICES CATALOG VIEW
       // ───────────────────────────────────────────────────────────────────
 
