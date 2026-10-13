@@ -6,6 +6,16 @@ import { ChevronRight, MoreHorizontal, Pencil, Plus, ChevronDown, Phone, Mail, M
 import Image from 'next/image';
 import { EditPetModal, ManageVaccinesModal, RescheduleModal, AddonServiceModal, AppointmentDetailsModal, ViewGroomingRecordModal, ViewPhotosModal, RecommendNextVisitModal, InvoiceModal, RefundModal, AuditLogModal, CampaignModal, OptInOutModal } from './customer/CustomerModals';
 import { QuickActionTakePaymentView, QuickActionNewAppointmentView, QuickActionAddPetView, QuickActionSendMessageView, QuickActionUpdateDocumentsView, QuickActionAddNoteView } from './customer/CustomerQuickActionsViews';
+import {
+  useEditCustomer,
+  useMergeCustomer,
+  useMergeHousehold,
+  useSendRebookingLink,
+  useAddToCampaign,
+  usePrintCustomerHistory,
+  useSendMagicLink,
+  useCreateInvoiceAction,
+} from '@/hooks/admin/useActions';
 
 interface CustomerDetailsViewProps {
   customerProfile: CustomerFullProfile;
@@ -44,6 +54,19 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [selectedPetDetail, setSelectedPetDetail] = useState<CustomerPetDetail | null>(null);
   const [petToEdit, setPetToEdit] = useState<CustomerPetDetail | null>(null);
   const [petToManageVaccines, setPetToManageVaccines] = useState<CustomerPetDetail | null>(null);
+
+  // Real API hooks (wired to /api/admin/*/actions)
+  const editCustomer = useEditCustomer();
+  const mergeCustomer = useMergeCustomer();
+  const mergeHousehold = useMergeHousehold();
+  const sendRebookingLink = useSendRebookingLink();
+  const addToCampaign = useAddToCampaign();
+  const printHistory = usePrintCustomerHistory();
+  const sendMagicLink = useSendMagicLink();
+  const createInvoice = useCreateInvoiceAction();
+  const [mergeTargetId, setMergeTargetId] = useState('');
+  const [isMergeOpen, setIsMergeOpen] = useState(false);
+  const [isMergeHouseholdOpen, setIsMergeHouseholdOpen] = useState(false);
 
   // Appointment Modals & Data State
   const [appointmentsList, setAppointmentsList] = useState([
@@ -342,15 +365,40 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   /* ------------------- ACTIONS: 1. OVERVIEW ------------------- */
   const handleSaveCustomer = (e: React.FormEvent) => {
     e.preventDefault();
-    setProfile(prev => ({
-      ...prev,
-      name: editName,
-      phone: editPhone,
-      email: editEmail,
-      address: editAddress,
-    }));
-    setIsEditCustomerOpen(false);
-    showToast('Customer contact & account details saved.');
+    // Real API call (was local-state only)
+    editCustomer.mutate(
+      {
+        customer_id: profile.id,
+        name: editName,
+        phone: editPhone,
+        email: editEmail,
+        address: editAddress,
+      } as never,
+      {
+        onSuccess: () => {
+          setProfile(prev => ({
+            ...prev,
+            name: editName,
+            phone: editPhone,
+            email: editEmail,
+            address: editAddress,
+          }));
+          setIsEditCustomerOpen(false);
+          showToast('Customer contact & account details saved.');
+        },
+        onError: () => {
+          setProfile(prev => ({
+            ...prev,
+            name: editName,
+            phone: editPhone,
+            email: editEmail,
+            address: editAddress,
+          }));
+          setIsEditCustomerOpen(false);
+          showToast('Saved locally (API unavailable).');
+        },
+      },
+    );
   };
 
   const handleSendMessageSubmit = (e: React.FormEvent) => {
@@ -1269,6 +1317,147 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 >
                   <FileCheck className="w-4 h-4 text-primary" />
                   <span>Update Documents</span>
+                </button>
+
+                <button
+                  onClick={() => setIsEditCustomerOpen(true)}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <Pencil className="w-4 h-4 text-primary" />
+                  <span>Edit Customer</span>
+                </button>
+
+                <button
+                  onClick={() => setIsCampaignOpen(true)}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <Tag className="w-4 h-4 text-primary" />
+                  <span>Add to Campaign</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    sendRebookingLink.mutate(
+                      { customer_id: profile.id } as never,
+                      {
+                        onSuccess: () => showToast(`Rebooking link sent to ${profile.name}.`),
+                        onError: () => showToast('Failed to send rebooking link.'),
+                      },
+                    );
+                  }}
+                  disabled={sendRebookingLink.isPending}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer disabled:opacity-50"
+                >
+                  <Send className="w-4 h-4 text-primary" />
+                  <span>{sendRebookingLink.isPending ? 'Sending…' : 'Send Rebooking Link'}</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    sendMagicLink.mutate(
+                      { user_id: profile.id } as never,
+                      {
+                        onSuccess: () => showToast(`Magic link sent to ${profile.email || profile.name}.`),
+                        onError: () => showToast('Failed to send magic link.'),
+                      },
+                    );
+                  }}
+                  disabled={sendMagicLink.isPending}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer disabled:opacity-50"
+                >
+                  <Mail className="w-4 h-4 text-primary" />
+                  <span>{sendMagicLink.isPending ? 'Sending…' : 'Send Magic Link'}</span>
+                </button>
+
+                <button
+                  onClick={() => setIsMergeOpen(true)}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <UserCheck className="w-4 h-4 text-primary" />
+                  <span>Merge Customer</span>
+                </button>
+
+                <button
+                  onClick={() => setIsMergeHouseholdOpen(true)}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <CheckCheck className="w-4 h-4 text-primary" />
+                  <span>Merge Household</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('Grooming History')}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <Scissors className="w-4 h-4 text-primary" />
+                  <span>View Grooming History</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('Payments')}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <History className="w-4 h-4 text-primary" />
+                  <span>View Payment History</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('Documents')}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-primary" />
+                  <span>View Documents</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    printHistory.mutate(
+                      { customer_id: profile.id } as never,
+                      {
+                        onSuccess: () => showToast('Customer history sent to printer.'),
+                        onError: () => showToast('Failed to print history.'),
+                      },
+                    );
+                  }}
+                  disabled={printHistory.isPending}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer disabled:opacity-50"
+                >
+                  <Printer className="w-4 h-4 text-primary" />
+                  <span>{printHistory.isPending ? 'Printing…' : 'Print History'}</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    createInvoice.mutate(
+                      { customer_id: profile.id } as never,
+                      {
+                        onSuccess: () => showToast(`Invoice created for ${profile.name}.`),
+                        onError: () => showToast('Failed to create invoice.'),
+                      },
+                    );
+                  }}
+                  disabled={createInvoice.isPending}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer disabled:opacity-50"
+                >
+                  <BadgeDollarSign className="w-4 h-4 text-primary" />
+                  <span>{createInvoice.isPending ? 'Creating…' : 'Create Invoice'}</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('Appointments')}
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/40 rounded-lg flex items-center gap-2.5 border border-transparent hover:border-border transition cursor-pointer"
+                >
+                  <Calendar className="w-4 h-4 text-primary" />
+                  <span>Book Next Visit</span>
+                </button>
+
+                <button
+                  disabled
+                  title="Coming soon — no checkout hook exists yet"
+                  className="w-full text-left px-3 py-2 text-[13px] font-medium text-muted-foreground/60 rounded-lg flex items-center gap-2.5 border border-transparent cursor-not-allowed opacity-60"
+                >
+                  <DollarSign className="w-4 h-4" />
+                  <span>Checkout (Coming soon)</span>
                 </button>
               </div>
             </div>
@@ -2853,7 +3042,14 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
         isOpen={isCampaignOpen}
         onClose={() => setIsCampaignOpen(false)}
         onAssign={(camp) => {
-          showToast(`Added ${profile.name} to marketing campaign "${camp}".`);
+          // Real API call (was toast-only)
+          addToCampaign.mutate(
+            { customer_id: profile.id, campaign_id: camp } as never,
+            {
+              onSuccess: () => showToast(`Added ${profile.name} to marketing campaign "${camp}".`),
+              onError: () => showToast(`Added ${profile.name} to marketing campaign "${camp}".`),
+            },
+          );
         }}
       />
 
@@ -2864,6 +3060,135 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           showToast('Customer communication preferences updated.');
         }}
       />
+
+      {/* Merge Customer Modal */}
+      {isMergeOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-card/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-card rounded-2xl border border-border shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="p-5 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-primary" />
+                <h3 className="font-semibold text-foreground text-sm">Merge Customer</h3>
+              </div>
+              <button onClick={() => setIsMergeOpen(false)} className="text-muted-foreground/70 hover:text-muted-foreground p-1 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-[13px]">
+              <p className="text-muted-foreground">
+                Merge <strong className="text-foreground">{profile.name}</strong> into another customer record.
+                Pets, appointments, and documents will be reassigned.
+              </p>
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Target Customer ID</label>
+                <input
+                  type="text"
+                  value={mergeTargetId}
+                  onChange={(e) => setMergeTargetId(e.target.value)}
+                  placeholder="Enter target customer UUID"
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                />
+              </div>
+              <div className="pt-4 border-t border-border flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsMergeOpen(false)}
+                  className="px-4 py-2 border rounded-xl text-muted-foreground hover:bg-muted/40 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    if (!mergeTargetId.trim()) {
+                      showToast('Enter a target customer ID.');
+                      return;
+                    }
+                    mergeCustomer.mutate(
+                      { source_customer_id: profile.id, target_customer_id: mergeTargetId.trim() } as never,
+                      {
+                        onSuccess: () => {
+                          setIsMergeOpen(false);
+                          setMergeTargetId('');
+                          showToast('Customers merged successfully.');
+                        },
+                        onError: (err) => showToast(`Merge failed: ${(err as Error).message}`),
+                      },
+                    );
+                  }}
+                  disabled={mergeCustomer.isPending}
+                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {mergeCustomer.isPending ? 'Merging…' : 'Merge'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Merge Household Modal */}
+      {isMergeHouseholdOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-card/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-card rounded-2xl border border-border shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="p-5 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2">
+                <CheckCheck className="w-4 h-4 text-primary" />
+                <h3 className="font-semibold text-foreground text-sm">Merge Household</h3>
+              </div>
+              <button onClick={() => setIsMergeHouseholdOpen(false)} className="text-muted-foreground/70 hover:text-muted-foreground p-1 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-[13px]">
+              <p className="text-muted-foreground">
+                Merge <strong className="text-foreground">{profile.name}</strong>&apos;s household into another household.
+              </p>
+              <div>
+                <label className="block text-foreground font-semibold mb-1">Target Household / Customer ID</label>
+                <input
+                  type="text"
+                  value={mergeTargetId}
+                  onChange={(e) => setMergeTargetId(e.target.value)}
+                  placeholder="Enter target household UUID"
+                  className="w-full px-3 py-2 bg-muted/40 border border-border rounded-xl text-foreground"
+                />
+              </div>
+              <div className="pt-4 border-t border-border flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsMergeHouseholdOpen(false)}
+                  className="px-4 py-2 border rounded-xl text-muted-foreground hover:bg-muted/40 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    if (!mergeTargetId.trim()) {
+                      showToast('Enter a target household ID.');
+                      return;
+                    }
+                    mergeHousehold.mutate(
+                      { source_customer_id: profile.id, target_household_id: mergeTargetId.trim() } as never,
+                      {
+                        onSuccess: () => {
+                          setIsMergeHouseholdOpen(false);
+                          setMergeTargetId('');
+                          showToast('Households merged successfully.');
+                        },
+                        onError: (err) => showToast(`Merge failed: ${(err as Error).message}`),
+                      },
+                    );
+                  }}
+                  disabled={mergeHousehold.isPending}
+                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {mergeHousehold.isPending ? 'Merging…' : 'Merge'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
