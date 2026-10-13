@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 // GET /api/admin/trust-safety/summary -> real counts for the Trust & Safety dashboard
 export async function GET(req: NextRequest) {
-  const denied = await requireModuleApi("sellers", "read");
+  const denied = await requireModuleApi("trust_safety", "read");
   if (denied) return denied;
   const tenant = TENANT_ID();
 

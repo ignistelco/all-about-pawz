@@ -12,7 +12,8 @@ import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 export type ModuleCode =
   | "customers" | "appointments" | "communications" | "payments" | "invoices" | "deposits"
   | "refunds_disputes" | "gift_cards_credits" | "inventory" | "products_services" | "purchasing"
-  | "sellers"
+  | "orders" | "sellers" | "trust_safety" | "shipping"
+  | "marketing" | "analytics" | "cms" | "lms"
   | "reports" | "staff_groomer_management" | "administration" | "policies"
 export type AccessLevel = "read" | "write" | "full"
 

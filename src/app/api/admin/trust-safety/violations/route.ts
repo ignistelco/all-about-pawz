@@ -8,7 +8,7 @@ const COLS = `id, tenant_id, seller_id, violation_type, severity, status, descri
 
 // GET /api/admin/trust-safety/violations -> real violations list
 export async function GET(req: NextRequest) {
-  const denied = await requireModuleApi("sellers", "read");
+  const denied = await requireModuleApi("trust_safety", "read");
   if (denied) return denied;
   const sp = req.nextUrl.searchParams;
   const tenant = TENANT_ID();
@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
 
 // PATCH /api/admin/trust-safety/violations -> update violation status
 export async function PATCH(req: NextRequest) {
-  const denied = await requireModuleApi("sellers", "write");
+  const denied = await requireModuleApi("trust_safety", "write");
   if (denied) return denied;
   const body = await req.json().catch(() => ({}));
   const id = String(body.id || "");
