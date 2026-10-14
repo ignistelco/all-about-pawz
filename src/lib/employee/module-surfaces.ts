@@ -21,6 +21,9 @@
 // one grant code per leaf. The §7.8 'inventory' grant is also the one
 // the employee order read rides on (the C1 fold, on the portal-
 // completion lineage): one grant, two surfaces, no second orders door.
+// Communications (§7.11) is the next phase — the employee face of the
+// customer-conversation record the customer portal reads (the M1 ↔ M9
+// contract: same record, two views).
 // ============================================================================
 
 export interface BuiltModuleSurface {
@@ -40,6 +43,7 @@ export const BUILT_MODULE_SURFACES: BuiltModuleSurface[] = [
   { code: "inventory", label: "Inventory", href: "/employee/modules/inventory" },
   { code: "products_services", label: "Products & Services", href: "/employee/modules/products-services" },
   { code: "purchasing", label: "Purchasing", href: "/employee/modules/purchasing" },
+  { code: "communications", label: "Communications", href: "/employee/modules/communications" },
   { code: "support", label: "Support", href: "/employee/modules/support" },
 ];
 
