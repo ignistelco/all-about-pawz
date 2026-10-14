@@ -6,7 +6,7 @@ import Link from 'next/link';
 import {
   LifeBuoy, RefreshCw, Search, Send, StickyNote, BellRing, ChevronLeft, ChevronRight,
   Inbox, UserX, User, Hourglass, Scale, CheckCheck, Filter, Paperclip, Download, Link2,
-  ShieldCheck,
+  ShieldCheck, KeyRound,
 } from 'lucide-react';
 import SupportNotificationsPanel from './notifications-panel';
 
@@ -31,6 +31,8 @@ type Ticket = {
   lastMessageAt: string | null; createdAt: string; resolvedAt: string | null; closedAt: string | null;
   // Engine state (rewire) — the ticket's real stamped fields.
   visibilityLevel?: string;
+  // §5: set when this row reached the queue through an access grant.
+  accessGrantLevel?: string | null;
   assignedTeamId?: string | null; teamName?: string | null;
   slaPolicyId?: string | null;
   firstResponseDueAt?: string | null; nextReplyDueAt?: string | null;
@@ -53,6 +55,9 @@ type QueueResp = {
 
 type Detail = {
   ticket: Ticket;
+  // §5: the viewer's access level when the ticket is shared INTO
+  // their tenant by a grant; null when they own the ticket.
+  accessGrantLevel?: string | null;
   messages: { id: string; from: string; channel: string; text: string; internal: boolean; at: string }[];
   events: { id: string; type: string; actorLabel: string | null; detail: Record<string, unknown>; at: string }[];
   dmca: Record<string, any> | null;
@@ -96,6 +101,13 @@ type SupportRelationRow = {
   id: string; relationType: string; direction: 'outgoing' | 'incoming';
   otherTicketId: string; otherRef: string | null;
   otherSubject: string | null; otherStatus: string | null; createdAt: string;
+};
+
+// §5 access grants on the open ticket (support_ticket_access_grants).
+type TicketGrantRow = {
+  id: string; granteeTenantId: string; granteeName: string | null;
+  level: string; grantedByName: string | null; grantedAt: string;
+  revokedAt: string | null; revokedByName: string | null; active: boolean;
 };
 
 // §18 compliance state for the open ticket (privacy record + DSAR
@@ -476,6 +488,55 @@ export default function SupportDeskPage() {
     loadCompliance(detailId);
   }, [detailId, loadCompliance]);
 
+  // §5 access grants load with the ticket, like compliance. The
+  // management fetch succeeds only for the OWNING tenant — a grantee
+  // gets a 404 there and sees the shared-access note instead.
+  const [ticketGrants, setTicketGrants] = useState<TicketGrantRow[] | null>(null);
+  const [grantTenants, setGrantTenants] = useState<{ id: string; name: string | null }[]>([]);
+  const [grantBusy, setGrantBusy] = useState(false);
+  const [grantTenantId, setGrantTenantId] = useState('');
+  const [grantLevel, setGrantLevel] = useState<'view' | 'collaborate'>('view');
+  const loadGrants = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${id}/grants`);
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setTicketGrants(j.grants as TicketGrantRow[]);
+        setGrantTenants(j.tenants ?? []);
+      } else setTicketGrants(null);
+    } catch { /* keep the last good state */ }
+  }, []);
+
+  useEffect(() => {
+    if (!detailId) { setTicketGrants(null); setGrantTenants([]); return; }
+    loadGrants(detailId);
+  }, [detailId, loadGrants]);
+
+  const runGrant = async () => {
+    if (!detailId || !grantTenantId) return;
+    setGrantBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/grants`, { granteeTenantId: grantTenantId, level: grantLevel });
+      if (r?.ok === false) throw new Error(r.error || 'Grant failed');
+      flash(r.changed ? 'Access granted — the grantee tenant sees this ticket in its desk queue.' : 'That tenant already holds this level on the ticket.');
+      await loadGrants(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setGrantBusy(false); }
+  };
+
+  const runRevoke = async (g: TicketGrantRow) => {
+    if (!detailId) return;
+    if (!window.confirm(`Revoke ${g.granteeName || 'this tenant'}'s ${g.level} access to this ticket? The revocation is stamped on the grant record and in the ticket history — the record is kept, never deleted.`)) return;
+    setGrantBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/grants`, { grantId: g.id }, 'DELETE');
+      if (r?.ok === false) throw new Error(r.error || 'Revoke failed');
+      flash('Access revoked.');
+      await loadGrants(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setGrantBusy(false); }
+  };
+
   const runCompliance = async (body: Record<string, unknown>, okMsg: string) => {
     if (!detailId) return;
     setComplianceBusy(true);
@@ -647,6 +708,7 @@ export default function SupportDeskPage() {
 
   const sendComposer = async () => {
     if (!detailId || !composer.trim()) return;
+    if (detail?.accessGrantLevel === 'view') { flash('This ticket is shared with your tenant at view level — read-only.'); return; }
     setBusy(true);
     try {
       const r = await post(`/api/admin/support/tickets/${detailId}`, { body: composer, kind: composerKind });
@@ -661,6 +723,7 @@ export default function SupportDeskPage() {
 
   const patchTicket = async (patch: Record<string, unknown>) => {
     if (!detailId) return;
+    if (detail?.accessGrantLevel === 'view') { flash('This ticket is shared with your tenant at view level — read-only.'); return; }
     setBusy(true);
     try {
       const r = await post(`/api/admin/support/tickets/${detailId}`, patch, 'PATCH');
@@ -1207,6 +1270,7 @@ export default function SupportDeskPage() {
                     {t.ticketRef}
                     {t.status === 'open' && !t.firstPublicReplyAt && <span className="ml-1.5 rounded bg-sky-600 px-1 py-0.5 font-sans text-[10px] font-semibold text-white">NEW</span>}
                     {visibilityBadge(t.visibilityLevel)}
+                    {t.accessGrantLevel && <span className="ml-1.5 rounded bg-sky-100 px-1 py-0.5 font-sans text-[10px] font-semibold text-sky-800">SHARED · {t.accessGrantLevel}</span>}
                   </td>
                   <td className="max-w-[300px] px-2 py-2">
                     <div className="truncate font-medium text-stone-800">{t.subject}</div>
@@ -1258,6 +1322,7 @@ export default function SupportDeskPage() {
                     <h2 className="text-[15px] font-semibold text-stone-800">{detail.ticket.subject}</h2>
                     <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_STYLE[detail.ticket.status] || ''}`}>{detail.ticket.status}</span>
                     {visibilityBadge(detail.ticket.visibilityLevel)}
+                    {detail.accessGrantLevel && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-medium text-sky-800">Shared with your tenant · {detail.accessGrantLevel}</span>}
                     {detail.ticket.teamName && <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] text-stone-500">Team: {detail.ticket.teamName}</span>}
                     <button onClick={() => setDetailId(null)} className="ml-auto text-[13px] text-stone-400 underline">Close</button>
                   </div>
@@ -1369,11 +1434,12 @@ export default function SupportDeskPage() {
                       value={composer}
                       onChange={(e) => setComposer(e.target.value)}
                       rows={3}
-                      placeholder={composerKind === 'reply' ? 'Reply to the requester — lands in their portal thread and by email…' : 'Internal note — staff only, never sent to the requester…'}
-                      className={`w-full rounded-md border px-3 py-2 text-[13px] ${composerKind === 'note' ? 'border-amber-200 bg-amber-50/50' : 'border-stone-200'}`}
+                      disabled={detail.accessGrantLevel === 'view'}
+                      placeholder={detail.accessGrantLevel === 'view' ? 'Shared with your tenant at view level — read-only.' : composerKind === 'reply' ? 'Reply to the requester — lands in their portal thread and by email…' : 'Internal note — staff only, never sent to the requester…'}
+                      className={`w-full rounded-md border px-3 py-2 text-[13px] ${composerKind === 'note' ? 'border-amber-200 bg-amber-50/50' : 'border-stone-200'} disabled:bg-stone-50 disabled:text-stone-400`}
                     />
                     <div className="mt-2 flex justify-end">
-                      <button onClick={sendComposer} disabled={busy || !composer.trim()} className="rounded-md bg-orange-600 px-3 py-1.5 text-[13px] text-white hover:bg-orange-700 disabled:opacity-50">
+                      <button onClick={sendComposer} disabled={busy || !composer.trim() || detail.accessGrantLevel === 'view'} className="rounded-md bg-orange-600 px-3 py-1.5 text-[13px] text-white hover:bg-orange-700 disabled:opacity-50">
                         {composerKind === 'reply' ? 'Send reply' : 'Add note'}
                       </button>
                     </div>
@@ -1933,6 +1999,62 @@ export default function SupportDeskPage() {
                           >Open privacy record</button>
                         </div>
                       ) : null}
+                    </div>
+                  )}
+
+                  {/* §5 Access grants — this one ticket shared across
+                      tenants (franchise ↔ master). The owning tenant
+                      manages grants here; a grantee sees the shared
+                      note at their level. Revocation is a stamp —
+                      the grant history is kept, never deleted. */}
+                  {detail.accessGrantLevel ? (
+                    <div className="rounded-md border border-sky-200 bg-sky-50/60 p-3">
+                      <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-sky-700"><KeyRound className="h-3.5 w-3.5" /> Access grants</h3>
+                      <p className="text-xs text-stone-600">
+                        This ticket is <span className="font-medium">shared with your tenant</span> at{' '}
+                        <span className="rounded bg-white px-1 py-px font-medium text-sky-700">{detail.accessGrantLevel}</span> level
+                        by the owning tenant.
+                        {detail.accessGrantLevel === 'view'
+                          ? ' View is read-only — replies, notes and changes are disabled.'
+                          : ' You can read, reply and work the ticket here; grant management and specialized actions stay with the owning tenant.'}
+                      </p>
+                    </div>
+                  ) : ticketGrants && (
+                    <div className="rounded-md border border-sky-200 bg-sky-50/60 p-3">
+                      <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-sky-700"><KeyRound className="h-3.5 w-3.5" /> Access grants</h3>
+                      <p className="text-xs text-stone-500">Share this one ticket with another tenant&apos;s support desk — a grant never widens beyond this ticket.</p>
+                      {ticketGrants.length === 0 ? (
+                        <p className="mt-2 text-xs text-stone-500">Not shared — visible only to its owning tenant.</p>
+                      ) : (
+                        <ul className="mt-2 space-y-1.5">
+                          {ticketGrants.map((g) => (
+                            <li key={g.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-600">
+                              <span className="font-medium text-stone-700">{g.granteeName || g.granteeTenantId}</span>
+                              <span className={`rounded px-1 py-px font-medium ${g.active ? 'bg-sky-100 text-sky-800' : 'bg-stone-200 text-stone-500'}`}>{g.level}</span>
+                              {g.active ? (
+                                <>
+                                  <span>granted {fmt(g.grantedAt)}{g.grantedByName ? ` by ${g.grantedByName}` : ''}</span>
+                                  <button disabled={grantBusy} onClick={() => runRevoke(g)} className="ml-auto rounded border border-sky-200 bg-white px-1.5 py-0.5 font-medium text-sky-700 hover:bg-sky-50 disabled:opacity-50">Revoke</button>
+                                </>
+                              ) : (
+                                <span className="text-stone-400">revoked {fmt(g.revokedAt)}{g.revokedByName ? ` by ${g.revokedByName}` : ''}</span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-sky-100 pt-2">
+                        <select value={grantTenantId} onChange={(e) => setGrantTenantId(e.target.value)} className="max-w-[170px] rounded border border-stone-200 bg-white px-1.5 py-1 text-xs">
+                          <option value="">Share with tenant…</option>
+                          {grantTenants.map((t) => <option key={t.id} value={t.id}>{t.name || t.id}</option>)}
+                        </select>
+                        <select value={grantLevel} onChange={(e) => setGrantLevel(e.target.value as 'view' | 'collaborate')} className="rounded border border-stone-200 bg-white px-1.5 py-1 text-xs">
+                          <option value="view">View — read-only</option>
+                          <option value="collaborate">Collaborate — reply &amp; work</option>
+                        </select>
+                        <button disabled={grantBusy || !grantTenantId} onClick={runGrant} className="rounded bg-sky-600 px-2 py-1 text-xs font-medium text-white hover:bg-sky-700 disabled:opacity-50">Grant access</button>
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-stone-400">Granting a tenant that already holds access updates its level. Every grant and revocation lands in the ticket history and the audit log.</p>
                     </div>
                   )}
                 </div>
