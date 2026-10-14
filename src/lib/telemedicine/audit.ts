@@ -115,6 +115,31 @@ import { pgExec } from "@/lib/pg"
 //                                admin) on the same store. The owner's
 //                                own lead LIST is their own index and
 //                                is not logged, per THE LINE.)
+//   payment.recorded             (telemed_audit_log — §8.1 billing:
+//   payment.succeeded              consultation_payments recorded
+//   payment.failed                 state under the decided Connect
+//   payment.refunded               agency model. Details carry the
+//                                charge id and its recorded split —
+//                                amount = vet payout + platform fee —
+//                                plus the Stripe ids as recorded
+//                                inputs. The refund row also carries
+//                                the refunds.create CALL DESCRIPTOR
+//                                production execution will send; NO
+//                                live Stripe call is made by any
+//                                writer. Actors are admin (the
+//                                platform's recorded acts) — the
+//                                charge's execution is production-
+//                                side and these rows record the state
+//                                the processor reports.)
+//   insurance_claim.paid         (telemed_audit_log — §8.3: the
+//                                filing vet records the insurer→
+//                                owner settlement that moves an
+//                                approved claim to the CHECK's paid
+//                                state; details carry the claim id and
+//                                the settled approved amount. The
+//                                claim's own filings/moves keep §7.1's
+//                                insurance_claim.* rows; this row is
+//                                the coordination settle.)
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.
