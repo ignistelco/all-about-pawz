@@ -51,6 +51,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PreCheckInPetPrompt } from '@/components/pawz/customer/PreCheckInPetPrompt';
 import {
   Select,
   SelectContent,
@@ -929,6 +930,10 @@ export default function CustomerAppointmentsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Pre-check-in: complete the booked pet's profile details
+          (breed via the breeds autocomplete) when they're missing. */}
+      <PreCheckInPetPrompt />
 
       {/* ------------------- Questionnaire modal ------------------- */}
       {questionnaireFor && (
