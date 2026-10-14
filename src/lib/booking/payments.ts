@@ -47,7 +47,12 @@ export async function applyBookingPayment(opts: {
   const alreadyPaid = Number(booking.paidCents || 0)
   // The confirmation threshold is the TENANT'S booking-rule deposit
   // (0 when the tenant charges none — any real payment then confirms).
-  const depositCents = await bookingDepositCents(TENANT_ID(), totalCents).catch(() => 0)
+  // NO catch: a failed deposit-rule read throws out of this function
+  // on purpose. Swallowing it into 0 would drop the confirmation
+  // threshold to $0 and confirm the booking on any payment — a
+  // silent money error. The caller (webhook / confirm route) fails
+  // loudly and the payment is retried instead.
+  const depositCents = await bookingDepositCents(TENANT_ID(), totalCents)
 
   // Idempotency — a session that was already applied must not double-count.
   if (booking.stripePaymentIntentId && opts.paymentIntentId && booking.stripePaymentIntentId === opts.paymentIntentId) {

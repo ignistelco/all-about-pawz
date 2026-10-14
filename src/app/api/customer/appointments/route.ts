@@ -20,9 +20,14 @@ import { getBookingDepositRule, depositCentsForRule, type BookingDepositRule } f
 import { reconcilePastDueBookingDeposits } from "@/lib/booking/deposit-reconcile"
 import { TENANT_ID } from "@/lib/crm/enterprise"
 
+// "No rule" as a VALUE (a tenant whose stored rule is off/absent) —
+// the pure helpers below take it as their default. It is never a
+// fallback for a FAILED read: tenantDepositRule() has no catch, so a
+// read failure throws and fails the request loudly instead of
+// quoting the customer $0 terms the tenant never set.
 const NO_DEPOSIT_RULE: BookingDepositRule = { required: false, flatAmount: 0, percent: 0 }
 async function tenantDepositRule(): Promise<BookingDepositRule> {
-  return getBookingDepositRule(TENANT_ID()).catch(() => NO_DEPOSIT_RULE)
+  return getBookingDepositRule(TENANT_ID())
 }
 
 // ============================================================================

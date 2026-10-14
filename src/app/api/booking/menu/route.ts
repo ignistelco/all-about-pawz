@@ -58,7 +58,11 @@ export async function GET() {
     // The deposit the flow offers is the TENANT'S booking rule (Settings
     // → Booking Rules) — flat amount when one is set, otherwise a percent
     // of the cart total, otherwise no deposit at all. Never a constant.
-    const depRule = await getBookingDepositRule(TENANT_ID()).catch(() => ({ required: false, flatAmount: 0, percent: 0 }))
+    // NO fallback catch: if the deposit-rule read fails, this route
+    // 500s (outer handler) rather than quoting "no deposit required"
+    // terms the tenant never set — checkout would charge the real
+    // rule and the customer would have been told $0.
+    const depRule = await getBookingDepositRule(TENANT_ID())
     const depositFlatCents = depRule.required && depRule.flatAmount > 0 ? Math.round(depRule.flatAmount * 100) : 0
     const depositPercent = depRule.required && depositFlatCents === 0 ? depRule.percent : 0
     const depositRequired = depRule.required && (depositFlatCents > 0 || depositPercent > 0)
