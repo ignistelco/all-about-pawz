@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
-import { getConsultPacket } from "@/lib/telemedicine/customer"
+import { getConsultPacket, MASTER_TENANT } from "@/lib/telemedicine/customer"
+import {
+  requestIp,
+  requestUserAgent,
+  writeTelemedAudit,
+} from "@/lib/telemedicine/audit"
 import { buildRecordPacketHtml, esc } from "@/lib/telemedicine/record-packet"
 import { sendEmail } from "@/lib/email"
 import { telemedSession } from "@/lib/telemedicine/session"
@@ -14,7 +19,7 @@ export const dynamic = "force-dynamic"
 // (sendEmail). The result is reported honestly from the send itself — a
 // failed send is a 502 with the provider's error, never a claimed success.
 export async function POST(req: NextRequest) {
-  const { identity } = await telemedSession()
+  const { user, identity } = await telemedSession()
   if (!identity) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 })
   }
@@ -58,5 +63,20 @@ export async function POST(req: NextRequest) {
       { status: 502 },
     )
   }
+  // HIPAA-standard audit trail: a successful send is a DISCLOSURE — it is
+  // recorded with the recipient it went to (a failed send disclosed
+  // nothing and writes no entry). Fail-soft (telemedicine/audit.ts).
+  await writeTelemedAudit(null, {
+    tenantId: MASTER_TENANT(),
+    actorId: user?.authUserId ?? null,
+    actorType: "pet_owner",
+    action: "consult.record_shared",
+    consultationSessionId: sessionId,
+    patientRef: packet.consult.petId,
+    reason: "record packet shared by pet_owner via email",
+    ipAddress: requestIp(req),
+    userAgent: requestUserAgent(req),
+    details: { recipient: to, messageId: sent.messageId ?? null },
+  })
   return NextResponse.json({ ok: true, messageId: sent.messageId ?? null })
 }

@@ -7,8 +7,14 @@ import {
   getVcprRule,
   listMyConsults,
   listTelemedVets,
+  MASTER_TENANT,
   ownedCrmPet,
 } from "@/lib/telemedicine/customer"
+import {
+  requestIp,
+  requestUserAgent,
+  writeTelemedAudit,
+} from "@/lib/telemedicine/audit"
 import { telemedSession } from "@/lib/telemedicine/session"
 
 export const runtime = "nodejs"
@@ -40,7 +46,7 @@ const URGENCIES = ["ROUTINE", "URGENT", "EMERGENCY", "INFO"] as const
 // fee is charged here: the fee on the returned record is the schema's own
 // gross_consult_fee_cents, and payment is a later, separate leg.
 export async function POST(req: NextRequest) {
-  const { identity } = await telemedSession()
+  const { user, identity } = await telemedSession()
   if (!identity) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 })
   }
@@ -165,6 +171,19 @@ export async function POST(req: NextRequest) {
       vcprId,
     })
     if (!consult) return { error: "The consult couldn’t be saved.", status: 500 }
+    // HIPAA-standard audit trail: the creation is tagged with the new
+    // consult's own id (fail-soft — telemedicine/audit.ts).
+    await writeTelemedAudit(client, {
+      tenantId: MASTER_TENANT(),
+      actorId: user?.authUserId ?? null,
+      actorType: "pet_owner",
+      action: "consult.created",
+      consultationSessionId: consult.id,
+      patientRef: consult.petId,
+      ipAddress: requestIp(req),
+      userAgent: requestUserAgent(req),
+      details: { mode, vetId: consult.vetId, urgencyLevel },
+    })
     return { consult }
   })
 

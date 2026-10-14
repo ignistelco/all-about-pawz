@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
-import { requestRxRouting } from "@/lib/telemedicine/customer"
+import { MASTER_TENANT, requestRxRouting } from "@/lib/telemedicine/customer"
+import {
+  patientRefForSession,
+  requestIp,
+  requestUserAgent,
+  writePharmacyAudit,
+} from "@/lib/telemedicine/audit"
 import { telemedSession } from "@/lib/telemedicine/session"
 
 export const runtime = "nodejs"
@@ -17,7 +23,7 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const { identity } = await telemedSession()
+  const { user, identity } = await telemedSession()
   if (!identity) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 })
   }
@@ -35,9 +41,32 @@ export async function POST(
       { status: 400 },
     )
   }
-  const updated = await withPg((client) =>
-    requestRxRouting(client, identity, id, "transfer_requested", target.slice(0, 200)),
-  )
+  const updated = await withPg(async (client) => {
+    const u = await requestRxRouting(
+      client,
+      identity,
+      id,
+      "transfer_requested",
+      target.slice(0, 200),
+    )
+    if (u) {
+      // HIPAA-standard audit trail: the request is tagged with the
+      // prescription's own id in pharmacy_audit_log (fail-soft).
+      await writePharmacyAudit(client, {
+        tenantId: MASTER_TENANT(),
+        actorId: user?.authUserId ?? null,
+        crmCustomerId: identity.crmCustomerId,
+        actorType: "pet_owner",
+        action: "prescription.transfer_requested",
+        prescriptionId: id,
+        patientRef: await patientRefForSession(client, MASTER_TENANT(), u.sessionId),
+        reason: `transfer requested by pet_owner to "${target.slice(0, 200)}"`,
+        ipAddress: requestIp(req),
+        userAgent: requestUserAgent(req),
+      })
+    }
+    return u
+  })
   if (!updated) {
     return NextResponse.json(
       { error: "That prescription isn’t on your account." },

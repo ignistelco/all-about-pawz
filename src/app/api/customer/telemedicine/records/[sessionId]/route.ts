@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
-import { getConsultPacket } from "@/lib/telemedicine/customer"
+import { getConsultPacket, MASTER_TENANT } from "@/lib/telemedicine/customer"
+import {
+  requestIp,
+  requestUserAgent,
+  writeTelemedAudit,
+} from "@/lib/telemedicine/audit"
 import { buildRecordPacketHtml } from "@/lib/telemedicine/record-packet"
 import { telemedSession } from "@/lib/telemedicine/session"
 
@@ -13,10 +18,10 @@ export const dynamic = "force-dynamic"
 // Ownership is enforced in SQL — a session id that isn't the caller's own
 // consult is a 404, never someone else's record.
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ sessionId: string }> },
 ) {
-  const { identity } = await telemedSession()
+  const { user, identity } = await telemedSession()
   if (!identity) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 })
   }
@@ -30,6 +35,20 @@ export async function GET(
       { status: 404 },
     )
   }
+  // HIPAA-standard audit trail: this endpoint is the only place the full
+  // packet (consult + finalized SOAP + prescriptions) is materialized for
+  // the owner — the download event is the packet-view read (fail-soft).
+  await writeTelemedAudit(null, {
+    tenantId: MASTER_TENANT(),
+    actorId: user?.authUserId ?? null,
+    actorType: "pet_owner",
+    action: "consult.record_downloaded",
+    consultationSessionId: sessionId,
+    patientRef: packet.consult.petId,
+    ipAddress: requestIp(req),
+    userAgent: requestUserAgent(req),
+    details: { format: "html" },
+  })
   const html = buildRecordPacketHtml(packet)
   return new NextResponse(html, {
     status: 200,

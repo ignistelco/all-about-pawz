@@ -1,6 +1,16 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
-import { listMyPrescriptions, requestRxRouting } from "@/lib/telemedicine/customer"
+import {
+  listMyPrescriptions,
+  MASTER_TENANT,
+  requestRxRouting,
+} from "@/lib/telemedicine/customer"
+import {
+  patientRefForSession,
+  requestIp,
+  requestUserAgent,
+  writePharmacyAudit,
+} from "@/lib/telemedicine/audit"
 import { telemedSession } from "@/lib/telemedicine/session"
 
 export const runtime = "nodejs"
@@ -12,10 +22,10 @@ export const dynamic = "force-dynamic"
 // vet actually allowed refills (refills_allowed > 0, read from the real
 // row). No refills on file → an honest refusal, never a fake order.
 export async function POST(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const { identity } = await telemedSession()
+  const { user, identity } = await telemedSession()
   if (!identity) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401 })
   }
@@ -38,6 +48,22 @@ export async function POST(
       }
     }
     const updated = await requestRxRouting(client, identity, id, "refill_requested", null)
+    if (updated) {
+      // HIPAA-standard audit trail: tagged with the prescription's own id
+      // in pharmacy_audit_log (fail-soft — telemedicine/audit.ts).
+      await writePharmacyAudit(client, {
+        tenantId: MASTER_TENANT(),
+        actorId: user?.authUserId ?? null,
+        crmCustomerId: identity.crmCustomerId,
+        actorType: "pet_owner",
+        action: "prescription.refill_requested",
+        prescriptionId: id,
+        patientRef: await patientRefForSession(client, MASTER_TENANT(), updated.sessionId),
+        reason: "refill requested by pet_owner",
+        ipAddress: requestIp(req),
+        userAgent: requestUserAgent(req),
+      })
+    }
     return updated
       ? { prescription: updated }
       : { error: "That prescription isn’t on your account.", status: 404 }
