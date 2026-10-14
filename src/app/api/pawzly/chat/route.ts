@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { repo } from "@/lib/repo"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
-import { searchAlgoliaProducts } from "@/lib/algolia"
+import { searchAlgoliaProducts, type SearchProductResult } from "@/lib/algolia"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { logAiInvocation } from "@/lib/ai/log-invocation"
 
@@ -170,6 +170,57 @@ async function productQuery(message: string, reply: string, pets: string) {
   }
 }
 
+/** Algolia hit → chat product card. The one mapping every card in this
+ *  route uses (search picks and drawer-open picks alike). */
+function toProductCard(p: SearchProductResult, reason: string) {
+  return {
+    id: p.id,
+    name: p.name,
+    slug: p.slug,
+    brand: p.brand || "",
+    short_description: "",
+    price: p.priceCents,
+    image: p.image || "",
+    reason,
+  }
+}
+
+// Drawer-open picks: real products shown the moment the chat opens, before
+// the shopper types anything. Same Algolia source and card mapping as the
+// search path; only the queries differ — species staples when the shopper's
+// pet is known, a dog + cat staple mix otherwise. Queries are plain store
+// search terms (the same shape the picker produces); no product is ever
+// named here, so an empty index honestly yields an empty list.
+const OPEN_CARD_CAP = 4 // same card count the search path returns
+// Each plan leg displays at most `want` cards but searches a deeper pool:
+// searchAlgoliaProducts filters undisplayable hits (no slug, zero price)
+// AFTER the index answers, so a shallow pool can come back all-filtered.
+const OPEN_POOL = 8
+
+async function openProducts(species: "dog" | "cat" | null) {
+  const plans: Array<[string, number]> =
+    species === "dog"
+      ? [["dog food", 2], ["dog treats", 2], ["dog toys", 2]]
+      : species === "cat"
+        ? [["cat food", 2], ["cat treats", 2], ["cat toys", 2]]
+        : [["dog food", 2], ["cat food", 2], ["dog treats", 2], ["cat treats", 2]]
+  const seen = new Set<string>()
+  const out: ReturnType<typeof toProductCard>[] = []
+  for (const [query, want] of plans) {
+    if (out.length >= OPEN_CARD_CAP) break
+    const found = await searchAlgoliaProducts(query, OPEN_POOL).catch(() => [])
+    let took = 0
+    for (const p of found) {
+      if (took >= want || out.length >= OPEN_CARD_CAP) break
+      if (seen.has(p.id)) continue
+      seen.add(p.id)
+      out.push(toProductCard(p, query.charAt(0).toUpperCase() + query.slice(1)))
+      took++
+    }
+  }
+  return out
+}
+
 export async function POST(req: NextRequest) {
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "anon"
   if (limited(ip)) return NextResponse.json({ message: "You're sending messages quickly — give me a moment and try again." }, { status: 429 })
@@ -181,7 +232,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 })
   }
   const message = String(body?.message || "").trim().slice(0, 1500)
-  if (!message) return NextResponse.json({ error: "message_required" }, { status: 400 })
+  // Drawer-open request: no shopper message yet — the client asks for the
+  // greeting + product picks shown the moment the drawer opens.
+  const isOpen = body?.open === true
+  if (!message && !isOpen) return NextResponse.json({ error: "message_required" }, { status: 400 })
   const history = (Array.isArray(body?.history) ? body.history : [])
     .slice(-8)
     .map((h: any) => ({ role: h.role === "user" ? "user" : "assistant", content: String(h.content || "").slice(0, 1200) }))
@@ -192,6 +246,7 @@ export async function POST(req: NextRequest) {
   // works for guests), fall back to database lookup for logged-in users.
   // In "general" mode (shopping for someone else), don't include pet context.
   let pets = ""
+  let species: "dog" | "cat" | null = null
   if (mode === "pet") {
     const activePet = body?.activePet
     if (activePet?.name) {
@@ -202,10 +257,35 @@ export async function POST(req: NextRequest) {
         activePet.size ? `size ${activePet.size}` : null,
       ].filter(Boolean)
       pets = `${activePet.name} (${bits.join(", ") || activePet.species || "pet"}) [active]`
+      const sp = String(activePet.species || "").toLowerCase()
+      species = sp === "cat" ? "cat" : sp === "dog" ? "dog" : null
     } else if (user) {
       // Fall back to database for logged-in users
       pets = await petContext(user)
+      // Pets on file resolve from dog registrations + dog bookings.
+      if (pets) species = "dog"
     }
+  }
+
+  // Drawer-open path: greet and put real product cards in front of the
+  // shopper immediately — no picker, no triage, nothing to persist yet.
+  if (isOpen) {
+    const products = await openProducts(species)
+    const petName = pets ? pets.split(";")[0].split("(")[0].trim() : ""
+    return NextResponse.json({
+      message: products.length
+        ? petName
+          ? `Here are some picks for ${petName} to get you started:`
+          : "Here are some picks to get you started:"
+        : "Hey! I'm Pawzsly. How can I help your pet today? Describe any symptoms or ask me about products.",
+      urgency: "INFO",
+      red_flags: [],
+      escalate_to_vet: false,
+      products,
+      triage_id: null,
+      session_id: null,
+      signed_in: Boolean(user),
+    })
   }
 
   // 1) Triage + conversational reply
@@ -255,16 +335,7 @@ export async function POST(req: NextRequest) {
     const pick = await productQuery(message, reply, pets)
     if (pick) {
       const hits = await searchAlgoliaProducts(pick.query, 4).catch(() => [])
-      products = hits.map((p) => ({
-        id: p.id,
-        name: p.name,
-        slug: p.slug,
-        brand: p.brand || "",
-        short_description: "",
-        price: p.priceCents,
-        image: p.image || "",
-        reason: pick.reason || "Matches what you asked about",
-      }))
+      products = hits.map((p) => toProductCard(p, pick.reason || "Matches what you asked about"))
     }
   }
 

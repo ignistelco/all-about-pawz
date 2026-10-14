@@ -99,6 +99,8 @@ export function PdpPawzsly({
   const [input, setInput] = useState("")
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [openProducts, setOpenProducts] = useState<MiniRec[]>([])
+  const openFetched = useRef(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   // Sync with the shared Pawzsly conversation (same key as the main chat)
@@ -142,6 +144,39 @@ export function PdpPawzsly({
     return () => {
       document.body.style.overflow = prev
     }
+  }, [open ])
+
+  // On first open, pull the chat route's open picks (real products, shown
+  // before the shopper asks anything) and render them with RecCard.
+  useEffect(() => {
+    if (!open || openFetched.current) return
+    openFetched.current = true
+    fetch("/api/pawzly/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ open: true, activePet, mode }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const products = Array.isArray(data?.products) ? data.products : []
+        setOpenProducts(
+          products.map((p: any) => ({
+            id: String(p.id),
+            slug: String(p.slug || ""),
+            name: String(p.name || ""),
+            brand: p.brand || null,
+            image: p.image || null,
+            shortDescription: "",
+            priceCents: typeof p.price === "number" ? p.price : null,
+            isBestseller: false,
+            isOnSale: false,
+            isNew: false,
+          })),
+        )
+      })
+      .catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open ])
 
   const send = async (text: string) => {
@@ -284,6 +319,18 @@ export function PdpPawzsly({
                       </button>
                     ))}
                   </div>
+                  {openProducts.length > 0 && (
+                    <div className="pt-2">
+                      <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.12em] text-neutral-400">
+                        Recommended for you
+                      </p>
+                      <div className="space-y-2">
+                        {openProducts.slice(0, 4).map((r) => (
+                          <RecCard key={r.id} item={r} />
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {recommendations.length > 0 && (
                     <div className="pt-2">
                       <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.12em] text-neutral-400">

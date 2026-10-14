@@ -159,9 +159,10 @@ export default function PawzslyChat() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  // Proactive recommendations: when the drawer opens on a fresh conversation,
-  // show product picks immediately instead of waiting for the first question.
-  // Restored conversations (messages > 1) are left alone.
+  // Proactive picks: when the drawer opens on a fresh conversation, the chat
+  // route's open path returns a greeting + real product cards immediately —
+  // the shopper never has to ask first. Restored conversations
+  // (messages > 1) are left alone.
   const recsFetched = useRef(false);
   useEffect(() => {
     if (!open || !hydrated || recsFetched.current) return;
@@ -170,10 +171,10 @@ export default function PawzslyChat() {
       return;
     }
     recsFetched.current = true;
-    fetch("/api/pawzly/recommendations", {
+    fetch("/api/pawzly/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ activePet }),
+      body: JSON.stringify({ open: true, activePet }),
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -181,7 +182,7 @@ export default function PawzslyChat() {
         if (!products.length) return;
         const rec: Message = {
           role: "pawzly" as "user" | "pawzsly",
-          content: String(data?.greeting || "Here are some picks to get you started:"),
+          content: String(data?.message || "Here are some picks to get you started:"),
           products,
         };
         setMessages((m) => [...m, rec]);
