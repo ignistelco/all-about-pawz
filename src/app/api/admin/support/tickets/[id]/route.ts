@@ -14,6 +14,7 @@ import { loadSlaEvaluation } from "@/lib/support/sla"
 import { iso } from "@/lib/support/engine-shared"
 import { maybeSendSmsReply } from "@/lib/support/twilio"
 import { noteConfidentialAccess } from "@/lib/support/compliance"
+import { getTicketForDesk } from "@/lib/support/grants"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -46,9 +47,16 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const id = await ctxId(ctx)
 
   const out = await withPg(async (c) => {
-    const tenant = resolveTenantId(req)
-    const ticket = await getTicketById(c, tenant, id)
-    if (!ticket) return NextResponse.json({ error: "Ticket not found" }, { status: 404 })
+    const resolvedTenant = resolveTenantId(req)
+    // §5 honoring: the ticket resolves for its owning tenant (the
+    // long-standing path) or through an ACTIVE access grant naming
+    // the resolved tenant; accessGrantLevel reports which.
+    const found = await getTicketForDesk(c, resolvedTenant, id)
+    if (!found) return NextResponse.json({ error: "Ticket not found" }, { status: 404 })
+    const { ticket, grantLevel } = found
+    // Every read below is of the ticket's own rows — they live in the
+    // OWNING tenant (identical to the resolved tenant for owners).
+    const tenant = ticket.tenantId
     const messages = await listTicketMessages(c, ticket, { includeInternal: true })
     const events = await listTicketEvents(c, ticket.id)
     let dmca: any = null
@@ -102,6 +110,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     }
     return NextResponse.json({
       ticket: engineTicket,
+      accessGrantLevel: grantLevel,
       messages,
       events,
       dmca,
@@ -136,9 +145,20 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const staff = await resolveActingStaff()
 
   const out = await withPg(async (c) => {
-    const tenant = resolveTenantId(req)
-    const ticket = await getTicketById(c, tenant, id)
-    if (!ticket) return NextResponse.json({ ok: false, error: "Ticket not found" }, { status: 404 })
+    const resolvedTenant = resolveTenantId(req)
+    const found = await getTicketForDesk(c, resolvedTenant, id)
+    if (!found) return NextResponse.json({ ok: false, error: "Ticket not found" }, { status: 404 })
+    const { ticket, grantLevel } = found
+    // §5: a 'view' grant is read-only (the RLS parity: SELECT admits
+    // 'view', UPDATE demands 'collaborate').
+    if (grantLevel === "view") {
+      return NextResponse.json(
+        { ok: false, error: "This ticket is shared with your tenant at view level — replies and notes are disabled" },
+        { status: 403 },
+      )
+    }
+    // Writes land on the ticket's own rows, in the OWNING tenant.
+    const tenant = ticket.tenantId
 
     if (kind === "note") {
       const msg = await appendTicketMessage(c, tenant, ticket, {
@@ -228,9 +248,19 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const staff = await resolveActingStaff()
 
   const out = await withPg(async (c) => {
-    const tenant = resolveTenantId(req)
-    const ticket = await getTicketById(c, tenant, id)
-    if (!ticket) return NextResponse.json({ ok: false, error: "Ticket not found" }, { status: 404 })
+    const resolvedTenant = resolveTenantId(req)
+    const found = await getTicketForDesk(c, resolvedTenant, id)
+    if (!found) return NextResponse.json({ ok: false, error: "Ticket not found" }, { status: 404 })
+    const { ticket, grantLevel } = found
+    if (grantLevel === "view") {
+      return NextResponse.json(
+        { ok: false, error: "This ticket is shared with your tenant at view level — changes are disabled" },
+        { status: 403 },
+      )
+    }
+    // Writes land on the ticket's own rows, in the OWNING tenant
+    // (merge targets and assignees resolve there too).
+    const tenant = ticket.tenantId
 
     const sets: string[] = ["updated_at = now()"]
     const args: any[] = [ticket.id]

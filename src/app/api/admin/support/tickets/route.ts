@@ -52,8 +52,21 @@ export async function GET(req: NextRequest) {
     const scopeAll = sp.get("scope") === "all" && tenant === (process.env.SUPABASE_TENANT_ID || "")
 
     // Shared facet filters (everything except status — status gets counts).
-    const where: string[] = scopeAll ? ["TRUE"] : ["t.tenant_id = $1"]
+    // §5: a tenant's queue also carries tickets shared INTO it by an
+    // ACTIVE access grant (marked accessGrantLevel on the row). With
+    // no grants the EXISTS is empty and the queue is exactly as
+    // before; scope=all (master) already sees every ticket.
+    const where: string[] = scopeAll
+      ? ["TRUE"]
+      : [`(t.tenant_id = $1 OR EXISTS (SELECT 1 FROM public.support_ticket_access_grants g
+            WHERE g.ticket_id = t.id AND g.grantee_tenant_id = $1 AND g.revoked_at IS NULL))`]
     const args: any[] = scopeAll ? [] : [tenant]
+    const grantLevelExpr = scopeAll
+      ? "NULL::text AS grant_level"
+      : `(CASE WHEN t.tenant_id = $1 THEN NULL ELSE
+          (SELECT g.level FROM public.support_ticket_access_grants g
+            WHERE g.ticket_id = t.id AND g.grantee_tenant_id = $1 AND g.revoked_at IS NULL
+            ORDER BY g.granted_at DESC LIMIT 1) END) AS grant_level`
     if (type) { args.push(type); where.push(`t.requester_type = $${args.length}`) }
     if (category) { args.push(category); where.push(`t.category = $${args.length}`) }
     if (priority) { args.push(priority); where.push(`t.priority = $${args.length}`) }
@@ -103,6 +116,7 @@ export async function GET(req: NextRequest) {
               t.first_response_breached_at::text AS first_response_breached_at,
               t.resolution_breached_at::text AS resolution_breached_at,
               t.conversation_id::text AS conversation_id,
+              ${grantLevelExpr},
               t.first_public_reply_at::text AS first_public_reply_at,
               t.merged_into_id::text AS merged_into_id,
               t.last_message_at::text AS last_message_at,
@@ -130,6 +144,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       tickets: rows.rows.map((r: any) => ({
         ...mapTicket(r),
+        accessGrantLevel: r.grant_level ?? null,
         tenantName: r.tenant_name ?? null,
         assigneeName: r.assignee_name ?? null,
         messageCount: r.message_count ?? 0,
