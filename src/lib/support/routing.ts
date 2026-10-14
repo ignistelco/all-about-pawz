@@ -29,7 +29,7 @@ import {
 import { buildTicketContext, evaluateConditions, type ConditionNode } from "./conditions"
 import {
   holidayDateSet, parseBusinessHours, stampTicketSla,
-  type BusinessHoursRow, type SlaDues, type SlaPolicyRow,
+  type BusinessHoursDef, type BusinessHoursRow, type SlaDues, type SlaPolicyRow,
 } from "./sla"
 
 export interface RoutingRuleRow extends ConfigRow {
@@ -170,7 +170,7 @@ export async function routeTicket(
   for (const rule of rules) {
     if (!evaluateConditions(ctx, rule.conditions)) continue
     let staffId: string | null = null
-    let via = rule.strategy
+    let via: string = rule.strategy
     if (rule.target_staff_id) {
       staffId = rule.target_staff_id
       via = "explicit target_staff_id"
@@ -298,7 +298,7 @@ export async function applyRouting(
     )
     const policy = policies[0]
     if (policy) {
-      let def = null
+      let def: BusinessHoursDef | null = null
       let holidays = new Set<string>()
       if (policy.business_hours_id) {
         const { rows: hoursRows } = await db.query<BusinessHoursRow>(
