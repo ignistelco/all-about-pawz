@@ -107,6 +107,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       resolutionDueAt: iso(raw?.resolution_due_at),
       firstResponseBreachedAt: iso(raw?.first_response_breached_at),
       resolutionBreachedAt: iso(raw?.resolution_breached_at),
+      // §14: the ticket's time-spent rollup, off the raw row the route
+      // already loads. The §17 reporting fold reads this same column.
+      // The §14 writer that maintains it (per-entry log/edit/delete +
+      // recompute) awaits the support_time_entries store, which was
+      // never created — a schema decision, specified in B13's report —
+      // so today this carries the column's honest value (0 until the
+      // store exists and entries land), never a fabricated figure.
+      timeSpentSeconds: raw ? Number(raw.time_spent_seconds ?? 0) : 0,
     }
     return NextResponse.json({
       ticket: engineTicket,

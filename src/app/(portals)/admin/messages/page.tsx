@@ -38,6 +38,8 @@ type Ticket = {
   firstResponseDueAt?: string | null; nextReplyDueAt?: string | null;
   resolutionDueAt?: string | null;
   firstResponseBreachedAt?: string | null; resolutionBreachedAt?: string | null;
+  // §14: the ticket's time-spent rollup (seconds), from the raw row.
+  timeSpentSeconds?: number;
 };
 
 type SlaClock = {
@@ -231,6 +233,16 @@ const fmtAge = (min: number | null) => {
   if (min >= 1440) return `${Math.floor(min / 1440)}d ${Math.floor((min % 1440) / 60)}h`;
   if (min >= 60) return `${Math.floor(min / 60)}h ${Math.round(min % 60)}m`;
   return `${Math.round(min)}m`;
+};
+
+// §14 time-spent rollup, stored in seconds on the ticket row.
+const fmtDuration = (sec: number | null) => {
+  if (sec == null) return '—';
+  const m = Math.floor(sec / 60);
+  if (m >= 1440) return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
+  if (m >= 60) return `${Math.floor(m / 60)}h ${m % 60}m`;
+  if (m > 0) return `${m}m`;
+  return sec > 0 ? '<1m' : '0m';
 };
 
 const STATUS_STYLE: Record<string, string> = {
@@ -1837,6 +1849,16 @@ export default function SupportDeskPage() {
                       <option value="">Unassigned</option>
                       {(data?.assignees || []).map((a) => <option key={a.id} value={a.id}>{a.display_name}</option>)}
                     </select>
+                  </div>
+
+                  {/* §14 — time spent: the ticket row's rollup, the same
+                      column §17 reporting folds. The entry writer that
+                      maintains it awaits the support_time_entries store,
+                      so this reads 0m until time entries exist. */}
+                  <div>
+                    <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">Time spent</h3>
+                    <p className="font-medium text-stone-700">{fmtDuration(detail.ticket.timeSpentSeconds ?? 0)}</p>
+                    <p className="text-xs text-stone-400">Agent time logged against this ticket. Time-entry logging is not yet enabled.</p>
                   </div>
 
                   {/* SLA + escalation — the ticket's real clocks, evaluated live */}
