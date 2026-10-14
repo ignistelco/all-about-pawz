@@ -75,6 +75,20 @@ import { pgExec } from "@/lib/pg"
 //   incident.resolved              quality.ts; keyed on the incident's
 //   incident.closed                session when it carries one, the
 //                                incident id in details always.)
+//   patient.record_viewed        (telemed_audit_log — §3.3/§4.3: the
+//                                vet-side patient readers in
+//                                patients.ts. A detail or visit-notes
+//                                read MATERIALIZES the patient's
+//                                clinical record for the attending vet
+//                                — a disclosure under THE LINE below,
+//                                the vet-side twin of
+//                                consult.record_downloaded. Keyed on
+//                                the patient (patient_ref = crm_pets
+//                                id; no single session), the section
+//                                — patient_detail | visit_notes — and
+//                                the vet's roster id ride in details.
+//                                The vet's patient LIST is their own
+//                                index and is not logged, per THE LINE.)
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.
