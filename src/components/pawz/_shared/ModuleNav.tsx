@@ -54,6 +54,7 @@ const moduleGroups: Record<string, { id: DawgNavSection; label: string; icon: Re
     { id: 'sellers', label: 'Sellers', icon: Store },
     { id: 'listings', label: 'Listings', icon: LayoutList },
     { id: 'catalog-review', label: 'Catalog Review', icon: FileCheck },
+    { id: 'brand-registry', label: 'Brand Registry', icon: Tag },
     { id: 'fees', label: 'Fees', icon: DollarSign },
     { id: 'trust-safety', label: 'Trust & Safety', icon: ShieldCheck },
   ],

@@ -59,6 +59,7 @@ export const SECTION_MODULE: Record<string, string> = {
   sellers: 'sellers',
   listings: 'sellers',
   'catalog-review': 'sellers',
+  'brand-registry': 'sellers',
   fees: 'sellers',
   'trust-safety': 'trust_safety',
   messages: 'support',

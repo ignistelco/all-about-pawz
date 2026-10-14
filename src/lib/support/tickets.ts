@@ -23,9 +23,15 @@ export type SupportRequesterType =
   | "customer" | "employee" | "seller" | "vet" | "pharmacy" | "franchise" | "external"
 
 /** Ticket categories = the desk's departments. */
-export type SupportCategory = "general" | "billing" | "technical" | "seller_support" | "payments" | "dmca"
+// The category vocabulary IS the support_categories table (11 active
+// master codes, read firsthand 2026-10-14; support_tickets.category is an
+// FK to it). This union previously carried only 6 of the 11 codes, so
+// intakes for the other five could not be typed — extended to the full
+// active set when the brand opt-out intake filed its first 'legal' claim.
+export type SupportCategory = "general" | "billing" | "technical" | "seller_support" | "payments" | "dmca" | "chargeback" | "privacy_request" | "trust_safety" | "legal" | "law_enforcement"
 export const SUPPORT_CATEGORIES: SupportCategory[] = [
   "general", "billing", "technical", "seller_support", "payments", "dmca",
+  "chargeback", "privacy_request", "trust_safety", "legal", "law_enforcement",
 ]
 
 export type SupportTicketStatus = "open" | "pending" | "resolved" | "closed"
