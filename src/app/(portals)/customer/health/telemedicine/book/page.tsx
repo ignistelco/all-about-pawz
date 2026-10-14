@@ -79,10 +79,10 @@ function BookForm() {
     Promise.all([
       fetch('/api/customer/telemedicine/pets', { cache: 'no-store' }).then((r) =>
         r.ok ? r.json() : {},
-      ),
+      ) as Promise<any>,
       fetch('/api/customer/telemedicine/vets', { cache: 'no-store' }).then((r) =>
         r.ok ? r.json() : { vets: [] },
-      ),
+      ) as Promise<any>,
     ])
       .then(([p, v]) => {
         setPets(Array.isArray(p.pets) ? p.pets : []);
