@@ -15,6 +15,7 @@ import {
   Layers,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import { ContactForm } from "@/components/site/islands/contact-form";
 
 // ---------------------------------------------------------------------------
 // Document Center — public enterprise UI.
@@ -81,11 +82,12 @@ const md: Record<string, any> = {
   h2: ({ node, ...p }: any) => <h2 className="mb-2 mt-6 text-xl font-bold text-stone-900" {...p} />,
   h3: ({ node, ...p }: any) => <h3 className="mb-2 mt-5 text-lg font-semibold text-stone-900" {...p} />,
   h4: ({ node, ...p }: any) => <h4 className="mb-1 mt-4 text-base font-semibold text-stone-900" {...p} />,
-  p: ({ node, ...p }: any) => <p className="my-3 text-[15px] leading-relaxed text-stone-700" {...p} />,
+  p: ({ node, ...p }: any) => <p className="my-3 break-words text-[15px] leading-relaxed text-stone-700" {...p} />,
   ul: ({ node, ...p }: any) => <ul className="my-3 list-disc space-y-1.5 pl-6 text-stone-700" {...p} />,
   ol: ({ node, ...p }: any) => <ol className="my-3 list-decimal space-y-1.5 pl-6 text-stone-700" {...p} />,
-  li: ({ node, ...p }: any) => <li className="text-[15px] leading-relaxed" {...p} />,
-  a: ({ node, ...p }: any) => <a className="font-medium text-orange-600 underline decoration-orange-200 underline-offset-2 hover:text-orange-700" {...p} />,
+  li: ({ node, ...p }: any) => <li className="break-words text-[15px] leading-relaxed" {...p} />,
+  a: ({ node, ...p }: any) => <a className="break-words font-medium text-orange-600 underline decoration-orange-200 underline-offset-2 hover:text-orange-700" {...p} />,
+  img: ({ node, ...p }: any) => <img className="h-auto max-w-full" {...p} alt={p.alt || ""} />,
   strong: ({ node, ...p }: any) => <strong className="font-semibold text-stone-900" {...p} />,
   blockquote: ({ node, ...p }: any) => <blockquote className="my-4 border-l-4 border-orange-200 pl-4 italic text-stone-600" {...p} />,
   code: ({ node, inline, ...p }: any) =>
@@ -301,14 +303,15 @@ export default function DocumentCenter({ initialDomain, initialSectionSlug, init
   const audienceLabel = audiences.find((x) => x.slug === audience)?.label || audience;
 
   return (
-    <div className="min-h-screen bg-white font-sans">
-      {/* Hero */}
+    <div className="min-h-screen w-full bg-white font-sans">
+      {/* Hero — full bleed (owner ruling 2026-10-13): edge-to-edge like the
+          rest of the site, no boxed max-width container. */}
       <section className="border-b border-stone-200 bg-white">
-        <div className="mx-auto max-w-7xl px-5 py-10 sm:px-8">
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-600">Documentation</p>
-          <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-stone-950 sm:text-4xl">Document Center</h1>
+        <div className="w-full px-5 py-10 sm:px-8 lg:px-12">
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-600">Help Center</p>
+          <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-stone-950 sm:text-4xl">Help Center</h1>
           <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-stone-600">
-            API reference, legal policies, help centers, and back-of-house guides — one searchable home for every audience.
+            Guides and help for every All About Pawz audience — appointments, orders, your account, accessibility, and how to reach us, in one searchable home.
           </p>
           <div className="relative mt-6 max-w-xl">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
@@ -324,7 +327,7 @@ export default function DocumentCenter({ initialDomain, initialSectionSlug, init
 
       {/* Domain tabs + role switcher */}
       <div className="sticky top-0 z-20 border-b border-stone-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-5 py-3 sm:px-8">
+        <div className="flex w-full flex-wrap items-center gap-3 px-5 py-3 sm:px-8 lg:px-12">
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="Documentation domains">
             {domains.map((d) => (
               <button
@@ -357,8 +360,9 @@ export default function DocumentCenter({ initialDomain, initialSectionSlug, init
         </div>
       </div>
 
-      {/* Main */}
-      <div className="mx-auto grid max-w-7xl gap-6 px-5 py-8 sm:px-8 lg:grid-cols-[320px_minmax(0,1fr)]">
+      {/* Main — full bleed grid; the content column is minmax(0,1fr) so no
+          article content can force the page wider than the viewport. */}
+      <div className="grid w-full gap-6 px-5 py-8 sm:px-8 lg:grid-cols-[320px_minmax(0,1fr)] lg:px-12">
         {/* Sidebar */}
         <aside className="h-fit rounded-xl border border-stone-200 bg-white p-3 lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-100px)] lg:overflow-y-auto">
           <p className="px-2 pb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-stone-400">
@@ -432,13 +436,13 @@ export default function DocumentCenter({ initialDomain, initialSectionSlug, init
                 This link may be outdated, or the article hasn’t been published yet.
               </p>
               <Link href="/docs" className="mt-5 inline-block rounded-full bg-orange-600 px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-orange-700">
-                Back to the Document Center
+                Back to the Help Center
               </Link>
             </div>
           ) : view.kind === "article" && selectedArticle ? (
-            <article className="rounded-xl border border-stone-200 bg-white p-6 sm:p-9">
+            <article className="min-w-0 rounded-xl border border-stone-200 bg-white p-6 sm:p-9">
               <nav className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-stone-500" aria-label="Breadcrumb">
-                <Link href="/docs" className="hover:text-orange-600">Document Center</Link>
+                <Link href="/docs" className="hover:text-orange-600">Help Center</Link>
                 <ChevronRight className="h-3.5 w-3.5" />
                 <span>{activeDomainObj?.title}</span>
                 {selectedArticle.section_number && (
@@ -460,6 +464,14 @@ export default function DocumentCenter({ initialDomain, initialSectionSlug, init
                   <p className="my-4 text-[14px] italic text-stone-500">This article has no body content yet.</p>
                 )}
               </div>
+              {selectedArticle.slug === "contact-us" && (
+                /* The Contact Us article carries the site's working message
+                   form — the exact component (and /api/cms/messages wiring)
+                   the retired /contact page used. */
+                <div className="mt-8">
+                  <ContactForm />
+                </div>
+              )}
               {selectedArticle.portal_link && (
                 <a
                   href={selectedArticle.portal_link}

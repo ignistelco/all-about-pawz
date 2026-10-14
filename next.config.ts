@@ -13,9 +13,14 @@ const nextConfig: NextConfig = {
   reactStrictMode: false,
   async redirects() {
     return [
-      // Document Center moved: the legal tree's section-2 pages need the
-      // clean /legal-center name, so the Center lives at /docs.
+      // The public Help Center lives at /docs (the old "Legal Center" name
+      // is retired — owner ruling 2026-10-13). The legacy URL keeps working.
       { source: "/legal-center", destination: "/docs", permanent: true },
+      // Contact Us and Accessibility are cataloged INSIDE the Help Center
+      // (Help domain → Public Website Help → Contact / Accessibility
+      // articles) — the standalone pages are retired, never 404'd.
+      { source: "/contact", destination: "/docs/help/contact/contact-us", permanent: true },
+      { source: "/accessibility", destination: "/docs/help/accessibility/website-accessibility", permanent: true },
       // Groomer Portal renamed to Employee Portal (one landing place for
       // every employee, groomers included) — old URLs keep working.
       { source: "/groomer", destination: "/employee", permanent: true },
@@ -62,7 +67,8 @@ const nextConfig: NextConfig = {
       { source: "/checkout", destination: "/shop/checkout", permanent: true },
       { source: "/booking", destination: "/book", permanent: true },
       { source: "/grooming", destination: "/services", permanent: true },
-      { source: "/policies", destination: "/docs", permanent: true },
+      // (No "/policies" redirect: policies live on their OWN index at
+      // /policies — they are not cataloged in the Help Center.)
     ];
   },
   images: {

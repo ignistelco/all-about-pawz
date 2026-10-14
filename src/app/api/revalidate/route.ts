@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
       "/gallery",
       "/about",
       "/faq",
-      "/contact",
+      "/docs/help/contact/contact-us",
     ]
 
     for (const path of pathsToRevalidate) {

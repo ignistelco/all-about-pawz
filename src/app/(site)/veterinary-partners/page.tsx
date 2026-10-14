@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/veterinary-partners` },
 }
 
-const JOIN = "/contact?subject=Veterinary%20partner"
+const JOIN = "/docs/help/contact/contact-us?subject=Veterinary%20partner"
 
 const vetFields = [
   { name: "practiceName", label: "Practice name", required: true, placeholder: "Memphis Animal Clinic" },

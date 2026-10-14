@@ -9,7 +9,7 @@ import { getResource } from "@/lib/site-data"
 import { SITE_URL } from "@/lib/site-url"
 
 export const metadata = {
-  title: "Legal Center | All About Pawz",
+  title: "FAQ & Policies | All About Pawz",
   description: "Answers to common questions and the policies that keep every appointment safe and on time.",
   alternates: { canonical: `${SITE_URL}/faq` },
 }
@@ -70,10 +70,10 @@ export default async function FaqPage() {
       <section className="border-y border-gold/25 bg-white px-8 py-7 lg:px-12">
         <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <p className="eyebrow">LEGAL CENTER</p>
-            <p className="mt-2 max-w-xl text-[12.5px] leading-relaxed text-ink-soft">Need a policy, term, accessibility statement, or privacy information? Visit the Legal Center to browse every document by purpose.</p>
+            <p className="eyebrow">POLICIES</p>
+            <p className="mt-2 max-w-xl text-[12.5px] leading-relaxed text-ink-soft">Need a policy, term, or privacy information? Browse our policies — each one lives on its own page. For guides and how-to help, visit the Help Center.</p>
           </div>
-          <Link href="/legal-center" className="btn-ghost shrink-0">OPEN LEGAL CENTER</Link>
+          <Link href="/policies" className="btn-ghost shrink-0">VIEW POLICIES</Link>
         </div>
       </section>
 

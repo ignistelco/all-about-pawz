@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { repo } from "@/lib/repo"
 import { ADMIN_TENANT_ID } from "@/lib/admin-api"
 
-// POST /api/cms/messages — public contact form (/contact)
+// POST /api/cms/messages — public contact form (Help Center → Contact Us)
 // Writes to contact_messages via the repo lib (adds tenant_id, which the
 // catch-all was missing — that was the 500). Also creates a crm_leads row
 // (best-effort) so the submission appears in the admin CRM pipeline.
