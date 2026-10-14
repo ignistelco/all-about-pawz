@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle, Award, FileText, GraduationCap, Loader2, Save, TrendingUp, User,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useAppStore } from '@/lib/store';
 import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 
@@ -397,6 +398,17 @@ export default function EmployeeHrPage() {
                 ))}
               </div>
             )}
+          </div>
+          <div className="bg-card border border-border rounded-xl shadow-card p-5">
+            <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground mb-2">
+              <FileText className="size-4 text-muted-foreground" /> Shop policies
+            </h2>
+            <p className="text-[13px] text-muted-foreground">
+              The published policies that govern this shop, and your own acceptance record.{' '}
+              <Link href="/employee/policies" className="font-semibold text-primary hover:text-primary/80">
+                Read the policies →
+              </Link>
+            </p>
           </div>
         </>
       )}
