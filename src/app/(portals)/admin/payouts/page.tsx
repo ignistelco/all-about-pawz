@@ -1,0 +1,238 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { ArrowLeft, Banknote, Lock } from 'lucide-react';
+
+type Payout = {
+  id: string;
+  seller_id: string;
+  seller_name: string;
+  seller_status: string;
+  amount: number | null;
+  status: string;
+  payout_method_id: string | null;
+  scheduled_at: string | null;
+  paid_at: string | null;
+  created_at: string;
+};
+
+type Counts = Record<string, { n: number; total: number }>;
+
+const FILTERS = ['', 'pending', 'approved', 'on_hold', 'failed', 'paid', 'cancelled'] as const;
+
+const STATUS_STYLES: Record<string, string> = {
+  pending: 'bg-amber-100 text-amber-800',
+  approved: 'bg-emerald-100 text-emerald-800',
+  on_hold: 'bg-orange-100 text-orange-800',
+  failed: 'bg-red-100 text-red-700',
+  paid: 'bg-stone-200 text-stone-700',
+  cancelled: 'bg-stone-200 text-stone-500',
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: 'Pending',
+  approved: 'Approved',
+  on_hold: 'On hold',
+  failed: 'Failed',
+  paid: 'Paid',
+  cancelled: 'Cancelled',
+};
+
+function fmtMoney(v: number | null): string {
+  return v === null || v === undefined ? '—' : `$${Number(v).toFixed(2)}`;
+}
+
+function fmtDate(v: string | null): string {
+  if (!v) return '—';
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString();
+}
+
+function StatusBadge({ status }: { status: string }) {
+  return (
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_STYLES[status] || 'bg-stone-100 text-stone-600'}`}>
+      {STATUS_LABELS[status] || status}
+    </span>
+  );
+}
+
+// E1 · Payout Management — oversight over seller_payouts: the schedule,
+// holds, the final-settlement queue for closed sellers, and failed payouts.
+// Approve / hold / release / cancel are RECORDS. Disbursement itself is
+// gated on the Stripe Connect charge-model decision and this page never
+// marks a payout paid — the Execute button surfaces the API's refusal.
+export default function PayoutsPage() {
+  const [payouts, setPayouts] = useState<Payout[]>([]);
+  const [counts, setCounts] = useState<Counts>({});
+  const [finalSettlement, setFinalSettlement] = useState<Payout[]>([]);
+  const [filter, setFilter] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [acting, setActing] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    const q = filter ? `?status=${encodeURIComponent(filter)}` : '';
+    fetch(`/api/admin/payouts${q}`)
+      .then((r) => (r.ok ? r.json() : { payouts: [], counts: {}, final_settlement: [] }))
+      .then((j) => {
+        setPayouts((j.payouts || []) as Payout[]);
+        setCounts((j.counts || {}) as Counts);
+        setFinalSettlement((j.final_settlement || []) as Payout[]);
+      })
+      .catch(() => {
+        setPayouts([]);
+        setCounts({});
+        setFinalSettlement([]);
+      })
+      .finally(() => setLoading(false));
+  }, [filter]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const act = async (id: string, action: string) => {
+    setError(null);
+    setNotice(null);
+    setActing(id);
+    try {
+      const r = await fetch('/api/admin/payouts', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, action }),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error || 'Action failed');
+      load();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Action failed';
+      // The disbursement refusal is information, not a failure — show it as a notice.
+      if (action === 'execute') setNotice(msg);
+      else setError(msg);
+    } finally {
+      setActing(null);
+    }
+  };
+
+  const rowActions = (p: Payout) => {
+    const btn = 'rounded-md border px-2 py-1 text-[12px] font-medium hover:bg-muted disabled:opacity-50';
+    const busy = acting === p.id;
+    return (
+      <div className="flex flex-wrap gap-1.5">
+        {(p.status === 'pending' || p.status === 'on_hold') && (
+          <button className={btn} disabled={busy} onClick={() => act(p.id, 'approve')}>Approve</button>
+        )}
+        {(p.status === 'pending' || p.status === 'approved') && (
+          <button className={btn} disabled={busy} onClick={() => act(p.id, 'hold')}>Hold</button>
+        )}
+        {p.status === 'on_hold' && (
+          <button className={btn} disabled={busy} onClick={() => act(p.id, 'release')}>Release hold</button>
+        )}
+        {(p.status === 'pending' || p.status === 'approved' || p.status === 'on_hold') && (
+          <button className={btn} disabled={busy} onClick={() => act(p.id, 'cancel')}>Cancel</button>
+        )}
+        {p.status === 'approved' && (
+          <button className={`${btn} inline-flex items-center gap-1`} disabled={busy} onClick={() => act(p.id, 'execute')}>
+            <Lock className="size-3" /> Execute payout
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const table = (rows: Payout[], emptyText: string) =>
+    rows.length === 0 ? (
+      <p className="px-5 py-6 text-[13px] text-muted-foreground">{emptyText}</p>
+    ) : (
+      <table className="w-full text-left text-[13px]">
+        <thead className="border-b border-border bg-muted/40">
+          <tr>
+            <th className="px-5 py-3 font-medium text-muted-foreground">Seller</th>
+            <th className="px-5 py-3 font-medium text-muted-foreground">Amount</th>
+            <th className="px-5 py-3 font-medium text-muted-foreground">Status</th>
+            <th className="px-5 py-3 font-medium text-muted-foreground">Scheduled</th>
+            <th className="px-5 py-3 font-medium text-muted-foreground">Created</th>
+            <th className="px-5 py-3 font-medium text-muted-foreground">Actions</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {rows.map((p) => (
+            <tr key={p.id}>
+              <td className="px-5 py-3 font-medium">{p.seller_name}</td>
+              <td className="px-5 py-3">{fmtMoney(p.amount)}</td>
+              <td className="px-5 py-3"><StatusBadge status={p.status} /></td>
+              <td className="px-5 py-3">{fmtDate(p.scheduled_at)}</td>
+              <td className="px-5 py-3">{fmtDate(p.created_at)}</td>
+              <td className="px-5 py-3">{rowActions(p)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+
+  return (
+    <div className="p-6 space-y-6">
+      <div>
+        <Link href="/admin/sellers" className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
+          <ArrowLeft className="size-4" /> Seller Management
+        </Link>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2 mt-3">
+          <Banknote className="size-6" /> Payout Management
+        </h1>
+        <p className="text-[13px] text-muted-foreground mt-1">
+          E1 — every seller payout in this tenant, in schedule order. Approvals, holds, releases, and
+          cancellations are records on the payout. Disbursement itself is gated on the platform&apos;s
+          Stripe Connect charge-model decision — this desk never marks a payout paid.
+        </p>
+      </div>
+
+      {error && <div className="text-[13px] text-red-600">{error}</div>}
+      {notice && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">{notice}</div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {FILTERS.map((f) => (
+          <button
+            key={f || 'all'}
+            onClick={() => setFilter(f)}
+            className={`rounded-full border px-3 py-1.5 text-[12px] font-medium ${filter === f ? 'bg-foreground text-background' : 'hover:bg-muted'}`}
+          >
+            {f === '' ? 'All payouts' : STATUS_LABELS[f] || f}
+            {f && counts[f] ? ` · ${counts[f].n}` : ''}
+          </button>
+        ))}
+      </div>
+
+      <section className="bg-card border border-border rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-border">
+          <h2 className="text-[14px] font-semibold">Payout schedule &amp; queue</h2>
+          <span className="text-[12px] text-muted-foreground">
+            Failed payouts appear under the Failed filter; held amounts sit in each seller&apos;s wallet reserve (see Seller Payments).
+          </span>
+        </div>
+        {loading ? (
+          <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div>
+        ) : (
+          table(payouts, 'No payouts recorded. Payout requests and scheduled payouts will appear here as seller money is recorded.')
+        )}
+      </section>
+
+      <section className="bg-card border border-border rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-border">
+          <h2 className="text-[14px] font-semibold">Final settlement</h2>
+          <span className="text-[12px] text-muted-foreground">
+            Closed sellers with payouts still outstanding. Approving is the settlement record; disbursing follows the same Connect gate as every payout.
+          </span>
+        </div>
+        {loading ? (
+          <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div>
+        ) : (
+          table(finalSettlement, 'No closed seller has an outstanding payout.')
+        )}
+      </section>
+    </div>
+  );
+}

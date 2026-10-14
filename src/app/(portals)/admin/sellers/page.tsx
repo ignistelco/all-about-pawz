@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Inbox, Search, ShieldCheck, Store } from 'lucide-react';
+import { Banknote, FileText, Inbox, Percent, Search, ShieldCheck, Store, Wallet } from 'lucide-react';
 
 type Seller = {
   id: string;
@@ -142,9 +142,23 @@ export default function SellersPage() {
           <Store className="size-6" /> Seller Management
         </h1>
         <p className="text-[13px] text-muted-foreground mt-1">Review marketplace seller applications and manage seller accounts.</p>
-        <Link href="/admin/sellers/verification" className="inline-flex items-center gap-1.5 text-[13px] font-medium mt-2 underline underline-offset-2">
-          <ShieldCheck className="size-4" /> Verification desk — KYC filings &amp; brand authorizations
-        </Link>
+        <div className="flex flex-wrap gap-x-5 gap-y-1 mt-2">
+          <Link href="/admin/sellers/verification" className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
+            <ShieldCheck className="size-4" /> Verification desk — KYC filings &amp; brand authorizations
+          </Link>
+          <Link href="/admin/sellers/payments" className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
+            <Wallet className="size-4" /> Seller Payments — standing, holds &amp; reserves
+          </Link>
+          <Link href="/admin/payouts" className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
+            <Banknote className="size-4" /> Payout Management — schedule, final settlement, failed
+          </Link>
+          <Link href="/admin/fees" className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
+            <Percent className="size-4" /> Fee schedules
+          </Link>
+          <Link href="/admin/sellers/tax" className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
+            <FileText className="size-4" /> Tax Oversight — W-9 collection &amp; 1099-K records
+          </Link>
+        </div>
       </div>
 
       {/* A1 · Seller Queue — applications awaiting a decision */}
