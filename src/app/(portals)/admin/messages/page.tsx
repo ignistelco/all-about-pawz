@@ -192,6 +192,28 @@ type Report = {
   byTenant: { tenantId: string; tenantName: string | null; metrics: ReportMetrics }[];
 };
 
+type OpsJob = {
+  id: string; tenantId: string | null; type: string; status: string;
+  attempts: number; maxAttempts: number; nextAttemptAt: string | null;
+  lastError: string | null; payload: unknown;
+  createdAt: string; startedAt: string | null; finishedAt: string | null;
+};
+
+type OpsData = {
+  scope: string; tenantId: string;
+  health: {
+    byStatus: Record<string, number>;
+    byType: {
+      type: string; producer: string | null; total: number;
+      byStatus: Record<string, number>; lastFinishedAt: string | null;
+    }[];
+    staleRunning: number; queuedOldestAt: string | null;
+  };
+  failures: OpsJob[];
+  deadLetters: OpsJob[];
+  quarantine: { held: number; byStatus: Record<string, number>; rows: OpsJob[] };
+};
+
 const fmtAge = (min: number | null) => {
   if (min == null) return '—';
   if (min >= 1440) return `${Math.floor(min / 1440)}d ${Math.floor((min % 1440) / 60)}h`;
@@ -323,6 +345,8 @@ export default function SupportDeskPage() {
   const attachInputRef = useRef<HTMLInputElement>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [showReport, setShowReport] = useState(false);
+  const [ops, setOps] = useState<OpsData | null>(null);
+  const [showOps, setShowOps] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const qs = useMemo(() => {
@@ -719,6 +743,15 @@ export default function SupportDeskPage() {
     } catch (e: any) { flash(e.message); }
   };
 
+  const loadOps = async () => {
+    try {
+      const res = await fetch('/api/admin/support/ops?scope=all');
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load operations');
+      setOps(json);
+    } catch (e: any) { flash(e.message); }
+  };
+
   const applyBulk = async (patch: Record<string, unknown>) => {
     if (selected.size === 0) return;
     setBusy(true);
@@ -795,6 +828,17 @@ export default function SupportDeskPage() {
           </button>
           <p className="mt-1 text-[11px] leading-snug text-stone-400">
             Real rollups from support_report_daily — volume, response times, SLA attainment, CSAT.
+          </p>
+        </div>
+        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
+          <button
+            onClick={() => { const next = !showOps; setShowOps(next); if (next && !ops) loadOps(); }}
+            className="w-full rounded-md bg-stone-100 px-2 py-1.5 text-left text-[13px] text-stone-600 hover:bg-stone-200"
+          >
+            {showOps ? 'Hide operations' : 'Operations — queue health'}
+          </button>
+          <p className="mt-1 text-[11px] leading-snug text-stone-400">
+            §13 background jobs — queue health, failed jobs, dead letters, and the failed-ingest quarantine. Read-only.
           </p>
         </div>
         <div className="mt-4 border-t border-stone-100 pt-3 px-1">
@@ -987,6 +1031,94 @@ export default function SupportDeskPage() {
                 )}
                 {report.totals.ticketsCreated === 0 && (
                   <p className="text-xs text-stone-400">No tickets in this window yet — the numbers above are the real rollups, and they are zero.</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Operations — §13 queue health over support_jobs (read-only) */}
+        {showOps && (
+          <div className="border-b border-stone-200 bg-stone-50 px-4 py-3">
+            {!ops ? (
+              <p className="text-[13px] text-stone-400">Loading operations…</p>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-stone-400">
+                  support_jobs ledger · scope: {ops.scope === 'all' ? 'all tenants (master)' : 'this tenant'} · read-only — no job consumer exists yet, so retry/requeue is not offered; it arrives with the job worker.
+                </p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                  {[
+                    { label: 'Queued', value: String(ops.health.byStatus.queued || 0), sub: ops.health.queuedOldestAt ? `oldest ${ops.health.queuedOldestAt.slice(0, 16).replace('T', ' ')}` : 'nothing waiting' },
+                    { label: 'Running', value: String(ops.health.byStatus.running || 0), sub: ops.health.staleRunning > 0 ? `${ops.health.staleRunning} stale (>30 min)` : 'none stale' },
+                    { label: 'Succeeded', value: String(ops.health.byStatus.succeeded || 0) },
+                    { label: 'Failed', value: String(ops.health.byStatus.failed || 0) },
+                    { label: 'Dead letter', value: String(ops.health.byStatus.dead_letter || 0) },
+                    { label: 'Ingest held', value: String(ops.quarantine.held), sub: 'failed email_ingest_retry' },
+                  ].map((card) => (
+                    <div key={card.label} className="rounded-md border border-stone-200 bg-white px-3 py-2">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-stone-400">{card.label}</p>
+                      <p className="text-lg font-semibold text-stone-800">{card.value}</p>
+                      {card.sub && <p className="text-[11px] text-stone-400">{card.sub}</p>}
+                    </div>
+                  ))}
+                </div>
+                <div className="space-y-1">
+                  {ops.health.byType.map((t) => (
+                    <div key={t.type} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-stone-500">
+                      <span className="font-medium text-stone-600">{t.type}:</span>
+                      <span>{t.total} total</span>
+                      {t.lastFinishedAt && <span>last finished {t.lastFinishedAt.slice(0, 16).replace('T', ' ')}</span>}
+                      <span>{t.producer ? t.producer : 'no producer in code yet — vocabulary only'}</span>
+                    </div>
+                  ))}
+                </div>
+                {ops.failures.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-stone-600">Recent failures</p>
+                    {ops.failures.map((j) => (
+                      <div key={j.id} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-stone-500">
+                        <span className="font-medium text-stone-600">{j.type}</span>
+                        <span>{j.status}</span>
+                        <span>attempts {j.attempts}/{j.maxAttempts}</span>
+                        {j.lastError && <span className="text-red-600">{j.lastError}</span>}
+                        <span>{(j.finishedAt || j.createdAt).slice(0, 16).replace('T', ' ')}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {ops.deadLetters.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-stone-600">Dead letters — inspection</p>
+                    {ops.deadLetters.map((j) => (
+                      <div key={j.id} className="rounded-md border border-stone-200 bg-white px-3 py-2">
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-stone-500">
+                          <span className="font-medium text-stone-600">{j.type}</span>
+                          <span>attempts {j.attempts}/{j.maxAttempts}</span>
+                          {j.lastError && <span className="text-red-600">{j.lastError}</span>}
+                          <span>{(j.finishedAt || j.createdAt).slice(0, 16).replace('T', ' ')}</span>
+                        </div>
+                        <pre className="mt-1 overflow-x-auto text-[11px] text-stone-500">{JSON.stringify(j.payload, null, 2)}</pre>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-stone-600">Failed-ingest quarantine</p>
+                  <p className="text-xs text-stone-500">
+                    Inbound email ingest (§3) is not built yet, so no mail can be held here today — failed email_ingest_retry jobs land in this view the day ingest exists, so inbound mail is never silently dropped. Held now: {ops.quarantine.held}.
+                  </p>
+                  {ops.quarantine.rows.map((j) => (
+                    <div key={j.id} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-stone-500">
+                      <span className="font-medium text-stone-600">{j.status}</span>
+                      <span>attempts {j.attempts}/{j.maxAttempts}</span>
+                      {j.lastError && <span className="text-red-600">{j.lastError}</span>}
+                      <span>{(j.finishedAt || j.createdAt).slice(0, 16).replace('T', ' ')}</span>
+                    </div>
+                  ))}
+                </div>
+                {ops.health.byType.every((t) => t.total === 0) && (
+                  <p className="text-xs text-stone-400">No job rows yet — the ledger fills when the sweep and retention runs record themselves after the ship.</p>
                 )}
               </div>
             )}
