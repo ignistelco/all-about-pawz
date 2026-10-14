@@ -6,7 +6,7 @@ import type { PdpData } from "@/lib/shop/taxonomy-db"
 import { cleanText } from "@/lib/shop/clean-text"
 import { SITE_URL } from "@/lib/site-url"
 import { PdpOwnerDesign } from "@/components/site/islands/pdp-owner-design"
-import { PdpPawzsly } from "@/components/site/islands/pdp-pawzsly"
+import { PawzslyPanel } from "@/components/site/islands/pawzsly-chat"
 import { type BuyBoxProduct } from "@/components/site/islands/product-detail"
 
 // ---------------------------------------------------------------------------
@@ -203,7 +203,7 @@ export default async function ProductPage({ params }: Params) {
         petCategories={petCategories}
       />
 
-      <PdpPawzsly
+      <PawzslyPanel
         product={{
           id: product.id,
           name: product.name,
