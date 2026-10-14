@@ -74,6 +74,13 @@ import {
   type UserNotificationData,
   type WellnessCheckinData,
 } from '@/components/pawz/LmsCommsSurfaces';
+import {
+  FilesPortalPanel,
+  type FileFolderData,
+  type FileUploadData,
+  type SharedLinkData,
+  type StorageUsageData,
+} from '@/components/pawz/LmsWorkspaceSurfaces';
 
 interface CourseInfo {
   id: string;
@@ -143,6 +150,10 @@ interface LearnPayload {
   navigatorCheckIns: NavigatorCheckInData[];
   communityResources: CommunityResourceData[];
   resourceDirectory: ResourceDirectoryData[];
+  fileFolders: FileFolderData[];
+  fileUploads: FileUploadData[];
+  sharedLinks: SharedLinkData[];
+  storageUsage: StorageUsageData[];
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -226,6 +237,10 @@ export default function LearnPage() {
           navigatorCheckIns: Array.isArray(d.navigatorCheckIns) ? d.navigatorCheckIns : [],
           communityResources: Array.isArray(d.communityResources) ? d.communityResources : [],
           resourceDirectory: Array.isArray(d.resourceDirectory) ? d.resourceDirectory : [],
+          fileFolders: Array.isArray(d.fileFolders) ? d.fileFolders : [],
+          fileUploads: Array.isArray(d.fileUploads) ? d.fileUploads : [],
+          sharedLinks: Array.isArray(d.sharedLinks) ? d.sharedLinks : [],
+          storageUsage: Array.isArray(d.storageUsage) ? d.storageUsage : [],
         });
         setPageError(null);
       })
@@ -601,6 +616,14 @@ export default function LearnPage() {
             navigatorCheckIns={data?.navigatorCheckIns ?? []}
             communityResources={data?.communityResources ?? []}
             resourceDirectory={data?.resourceDirectory ?? []}
+          />
+
+          {/* ------- My files & workspace (Cluster 10 portal) ------- */}
+          <FilesPortalPanel
+            fileFolders={data?.fileFolders ?? []}
+            fileUploads={data?.fileUploads ?? []}
+            sharedLinks={data?.sharedLinks ?? []}
+            storageUsage={data?.storageUsage ?? []}
           />
 
           {/* ------------------------- Catalog ------------------------- */}

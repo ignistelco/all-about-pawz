@@ -444,6 +444,92 @@ export async function GET() {
       organizationName: r.organization_name ? String(r.organization_name) : null,
       serviceArea: r.service_area ? String(r.service_area) : null,
     }));
+    // Cluster 10 portal homes: the learner's workspace — folders,
+    // uploads, links they created, and their storage usage row. The
+    // shared-links read never selects password_hash or the share token.
+    const [
+      fileFolderRows,
+      fileUploadRows,
+      sharedLinkRows,
+      storageUsageRows,
+    ] = await Promise.all([
+      pgQuery<Record<string, any>>(
+        `SELECT id, name, folder_type, course_id, file_count,
+                total_size_bytes, is_shared
+           FROM lms.file_folders
+          WHERE user_id = $1 AND NOT is_archived
+          ORDER BY sort_order, name
+          LIMIT 25`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, file_name, file_type, file_size_bytes, upload_status,
+                is_starred, download_count, created_at
+           FROM lms.file_uploads
+          WHERE user_id = $1
+          ORDER BY created_at DESC
+          LIMIT 25`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, resource_type, access_level, is_password_protected,
+                expires_at, max_views, current_views, is_active
+           FROM lms.shared_links
+          WHERE created_by = $1
+          ORDER BY created_at DESC
+          LIMIT 25`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, total_files, total_size_bytes, storage_limit_bytes,
+                last_calculated_at
+           FROM lms.storage_usage
+          WHERE user_id = $1
+          LIMIT 1`,
+        [userId],
+      ).catch(() => []),
+    ]);
+
+    const fileFolders = fileFolderRows.map((r) => ({
+      id: String(r.id),
+      name: r.name ? String(r.name) : null,
+      folderType: r.folder_type ? String(r.folder_type) : null,
+      courseId: r.course_id ? String(r.course_id) : null,
+      fileCount: r.file_count == null ? null : num(r.file_count),
+      totalSizeBytes:
+        r.total_size_bytes == null ? null : num(r.total_size_bytes),
+      isShared: boolOrNull(r.is_shared),
+    }));
+    const fileUploads = fileUploadRows.map((r) => ({
+      id: String(r.id),
+      fileName: r.file_name ? String(r.file_name) : null,
+      fileType: r.file_type ? String(r.file_type) : null,
+      fileSizeBytes: r.file_size_bytes == null ? null : num(r.file_size_bytes),
+      uploadStatus: r.upload_status ? String(r.upload_status) : null,
+      isStarred: boolOrNull(r.is_starred),
+      downloadCount: r.download_count == null ? null : num(r.download_count),
+      createdAt: iso(r.created_at),
+    }));
+    const sharedLinks = sharedLinkRows.map((r) => ({
+      id: String(r.id),
+      resourceType: r.resource_type ? String(r.resource_type) : null,
+      accessLevel: r.access_level ? String(r.access_level) : null,
+      isPasswordProtected: boolOrNull(r.is_password_protected),
+      expiresAt: iso(r.expires_at),
+      maxViews: r.max_views == null ? null : num(r.max_views),
+      currentViews: r.current_views == null ? null : num(r.current_views),
+      isActive: boolOrNull(r.is_active),
+    }));
+    const storageUsage = storageUsageRows.map((r) => ({
+      id: String(r.id),
+      totalFiles: r.total_files == null ? null : num(r.total_files),
+      totalSizeBytes:
+        r.total_size_bytes == null ? null : num(r.total_size_bytes),
+      storageLimitBytes:
+        r.storage_limit_bytes == null ? null : num(r.storage_limit_bytes),
+      lastCalculatedAt: iso(r.last_calculated_at),
+    }));
+
     const resourceDirectory = resourceDirectoryRows.map((r) => ({
       id: String(r.id),
       resourceName: r.resource_name ? String(r.resource_name) : null,
@@ -492,6 +578,10 @@ export async function GET() {
       navigatorCheckIns,
       communityResources,
       resourceDirectory,
+      fileFolders,
+      fileUploads,
+      sharedLinks,
+      storageUsage,
     });
   } catch (err: any) {
     console.error("[GET /api/customer/learn]", err);
