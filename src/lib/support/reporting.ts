@@ -232,6 +232,34 @@ export interface SupportMetricsResult {
   backlogOpenEnd: number | null
 }
 
+/** The category codes and team ids that carry rollup rows in a range —
+ *  the desk reporting surface iterates these to build its breakdowns
+ *  through getSupportMetrics (one canonical reader, no second math). */
+export async function listRollupKeys(
+  db: SupportDb,
+  tenantId: string,
+  range: { from: string; to: string },
+): Promise<{ categories: string[]; teamIds: string[] }> {
+  const { rows: catRows } = await db.query<{ category: string }>(
+    `SELECT DISTINCT category FROM public.support_report_daily
+      WHERE tenant_id = $1::uuid AND category IS NOT NULL
+        AND rollup_date >= $2::date AND rollup_date <= $3::date
+      ORDER BY category`,
+    [tenantId, range.from, range.to],
+  )
+  const { rows: teamRows } = await db.query<{ team_id: string }>(
+    `SELECT DISTINCT team_id::text AS team_id FROM public.support_report_daily
+      WHERE tenant_id = $1::uuid AND team_id IS NOT NULL
+        AND rollup_date >= $2::date AND rollup_date <= $3::date
+      ORDER BY team_id`,
+    [tenantId, range.from, range.to],
+  )
+  return {
+    categories: catRows.map((r) => r.category),
+    teamIds: teamRows.map((r) => r.team_id),
+  }
+}
+
 const round2 = (n: number) => Math.round(n * 100) / 100
 
 export async function getSupportMetrics(

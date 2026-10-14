@@ -92,6 +92,15 @@ export async function GET(req: NextRequest) {
               t.status, t.priority,
               t.assigned_staff_id::text AS assigned_staff_id,
               a.display_name AS assignee_name,
+              t.visibility_level,
+              t.assigned_team_id::text AS assigned_team_id,
+              tm.name AS team_name,
+              t.sla_policy_id::text AS sla_policy_id,
+              t.first_response_due_at::text AS first_response_due_at,
+              t.next_reply_due_at::text AS next_reply_due_at,
+              t.resolution_due_at::text AS resolution_due_at,
+              t.first_response_breached_at::text AS first_response_breached_at,
+              t.resolution_breached_at::text AS resolution_breached_at,
               t.conversation_id::text AS conversation_id,
               t.first_public_reply_at::text AS first_public_reply_at,
               t.merged_into_id::text AS merged_into_id,
@@ -103,6 +112,7 @@ export async function GET(req: NextRequest) {
                 ORDER BY COALESCE(m.sent_at, m.created_at) DESC LIMIT 1) AS last_message_preview
          FROM public.support_tickets t
          LEFT JOIN public.crm_staff a ON a.id = t.assigned_staff_id
+         LEFT JOIN public.support_teams tm ON tm.id = t.assigned_team_id
          LEFT JOIN public.tenants tn ON tn.id = t.tenant_id
         WHERE ${listWhere}
         ORDER BY ${sort}
@@ -123,6 +133,17 @@ export async function GET(req: NextRequest) {
         assigneeName: r.assignee_name ?? null,
         messageCount: r.message_count ?? 0,
         lastMessagePreview: r.last_message_preview ?? null,
+        // Engine state (rewire): the queue renders SLA + visibility
+        // from the ticket's real stamped fields — no computed fiction.
+        visibilityLevel: r.visibility_level ?? "standard",
+        assignedTeamId: r.assigned_team_id ?? null,
+        teamName: r.team_name ?? null,
+        slaPolicyId: r.sla_policy_id ?? null,
+        firstResponseDueAt: r.first_response_due_at ?? null,
+        nextReplyDueAt: r.next_reply_due_at ?? null,
+        resolutionDueAt: r.resolution_due_at ?? null,
+        firstResponseBreachedAt: r.first_response_breached_at ?? null,
+        resolutionBreachedAt: r.resolution_breached_at ?? null,
       })),
       total,
       page,
