@@ -1,0 +1,221 @@
+import "server-only"
+import { pgExec } from "@/lib/pg"
+
+// ============================================================================
+// telemedicine/audit.ts — the single write path for the telemedicine
+// HIPAA-standard audit trail (Sunny's ruling, 2026-10-14: telemedicine
+// builds to the HIPAA standard even though HIPAA is not required — every
+// PHI action tagged with an ID in an audit trail).
+//
+// TWO stores, chosen from the live schema (information_schema, 2026-10-14):
+//   * Prescription actions → public.pharmacy_audit_log — the designed Rx
+//     audit store (tenant_id, portal_user_id, action, prescription_id,
+//     patient_ref, reason, ip_address, user_agent, created_at). It existed
+//     with ZERO writers; this lib is its first. Its record column is the
+//     PRESCRIPTION id.
+//   * Consult / record actions → public.telemed_audit_log (migration
+//     20261055) — created for this trail because pharmacy_audit_log is
+//     Rx-keyed (prescription_id is its only record column, no actor_type)
+//     and no other clinical audit store exists. Its record column is the
+//     CONSULTATION SESSION id. Append-only, enforced by trigger (the
+//     platform's regulated-log pattern, support_ticket_events §20261031).
+//
+// Action vocabulary (ours — neither table CHECKs action):
+//   consult.created              a consult was booked / requested
+//   consult.record_downloaded    the record packet was downloaded (the
+//                                records endpoint is the ONLY place the
+//                                full packet — consult + finalized SOAP +
+//                                prescriptions — is materialized for the
+//                                owner, so this event is also the
+//                                packet-view read)
+//   consult.record_shared        the packet was disclosed by email
+//                                (details.recipient + details.messageId)
+//   prescription.transfer_requested   (pharmacy_audit_log)
+//   prescription.refill_requested     (pharmacy_audit_log)
+//
+// THE LINE (what is and is not logged): mutations of clinical records,
+// full-record (packet) materializations, and disclosures are logged.
+// The owner's lightweight self-indexes (consults / prescriptions list
+// reads) and PUBLIC data (the vet_referrals directory, the vet roster,
+// VCPR rules, the caller's own pet list) are NOT logged — the directory
+// is not PHI and list polls would flood the trail without recording a
+// disclosure or a change.
+//
+// Actor: actor_type is pet_owner | vet | pharmacy | admin | system.
+// actor_id is the actor's AUTH user id when the session carries one;
+// pharmacy_audit_log.portal_user_id (NOT NULL) falls back to the caller's
+// crm_customers.id — the only other uuid that identifies the portal user.
+//
+// DISCIPLINE (fail-soft, the platform's audit pattern — sellers/audit.ts):
+// call AFTER the action's own write is known-good, in the same withPg
+// callback when there is one. A failed audit write NEVER fails the
+// clinical action and is NEVER silent: it is logged to stderr with the
+// full input, so the gap is visible in server logs. The alternative —
+// failing a patient's booking or record access because the trail write
+// hiccuped — trades care-path availability for bookkeeping; the platform
+// has already made this call the same way for the seller trail.
+// ============================================================================
+
+type PgClientLike = {
+  query: (text: string, params?: unknown[]) => Promise<unknown>
+}
+
+export type TelemedActorType =
+  | "pet_owner"
+  | "vet"
+  | "pharmacy"
+  | "admin"
+  | "system"
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const asUuid = (v?: string | null): string | null =>
+  v && UUID_RE.test(v) ? v : null
+
+/** First hop of x-forwarded-for, when the request carries one. */
+export function requestIp(req: Request): string | null {
+  try {
+    const xff = req.headers.get("x-forwarded-for")
+    if (xff) return xff.split(",")[0].trim() || null
+    return req.headers.get("x-real-ip")
+  } catch {
+    return null
+  }
+}
+
+export function requestUserAgent(req: Request): string | null {
+  try {
+    return req.headers.get("user-agent")
+  } catch {
+    return null
+  }
+}
+
+export interface TelemedAuditInput {
+  tenantId: string
+  /** The actor's auth user id, when the session carries one. */
+  actorId?: string | null
+  actorType: TelemedActorType
+  action: string
+  /** THE record id the action touched — consultation_sessions.id. */
+  consultationSessionId?: string | null
+  /** The patient the record concerns — crm_pets.id, as text. */
+  patientRef?: string | null
+  reason?: string | null
+  /** Event facts (share recipient, book/request mode, message id…). */
+  details?: Record<string, unknown> | null
+  ipAddress?: string | null
+  userAgent?: string | null
+}
+
+/**
+ * Append one row to telemed_audit_log (consult / record events). Pass the
+ * withPg client when the caller is inside a withPg callback; pass null to
+ * write via pgExec. Never throws.
+ */
+export async function writeTelemedAudit(
+  client: PgClientLike | null,
+  input: TelemedAuditInput,
+): Promise<void> {
+  try {
+    const sql = `INSERT INTO public.telemed_audit_log
+        (tenant_id, actor_id, actor_type, action, consultation_session_id,
+         patient_ref, reason, details, ip_address, user_agent)
+      VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6, $7, $8::jsonb, $9, $10)`
+    const params: unknown[] = [
+      input.tenantId,
+      asUuid(input.actorId),
+      input.actorType,
+      input.action,
+      asUuid(input.consultationSessionId),
+      input.patientRef ?? null,
+      input.reason ?? null,
+      input.details ? JSON.stringify(input.details) : "{}",
+      input.ipAddress ?? null,
+      input.userAgent ?? null,
+    ]
+    if (client) await client.query(sql, params)
+    else await pgExec(sql, params)
+  } catch (e) {
+    console.error("[telemed-audit] write failed (non-fatal):", e, input)
+  }
+}
+
+export interface PharmacyAuditInput {
+  tenantId: string
+  /**
+   * pharmacy_audit_log.portal_user_id (NOT NULL): the actor's auth user
+   * id; falls back to their crm_customers.id. One of the two must be a
+   * uuid or the write is skipped (and logged) — the column cannot be
+   * stamped honestly with anything else.
+   */
+  actorId?: string | null
+  crmCustomerId?: string | null
+  actorType: TelemedActorType
+  action: string
+  /** THE record id the action touched — prescriptions.id. */
+  prescriptionId: string
+  patientRef?: string | null
+  reason?: string | null
+  ipAddress?: string | null
+  userAgent?: string | null
+}
+
+/**
+ * Append one row to pharmacy_audit_log (prescription events) — the
+ * designed Rx audit store's first writer. Same fail-soft discipline as
+ * writeTelemedAudit. Never throws.
+ */
+export async function writePharmacyAudit(
+  client: PgClientLike | null,
+  input: PharmacyAuditInput,
+): Promise<void> {
+  try {
+    const portalUserId =
+      asUuid(input.actorId) ?? asUuid(input.crmCustomerId)
+    if (!portalUserId) {
+      console.error(
+        "[telemed-audit] pharmacy write skipped: no uuid actor identity",
+        input,
+      )
+      return
+    }
+    const sql = `INSERT INTO public.pharmacy_audit_log
+        (tenant_id, portal_user_id, action, prescription_id, patient_ref,
+         reason, ip_address, user_agent)
+      VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6, $7, $8)`
+    const params: unknown[] = [
+      input.tenantId,
+      portalUserId,
+      input.action,
+      asUuid(input.prescriptionId),
+      input.patientRef ?? null,
+      input.reason ?? null,
+      input.ipAddress ?? null,
+      input.userAgent ?? null,
+    ]
+    if (client) await client.query(sql, params)
+    else await pgExec(sql, params)
+  } catch (e) {
+    console.error("[telemed-audit] pharmacy write failed (non-fatal):", e, input)
+  }
+}
+
+/** The patient (pet) a consult session concerns — for Rx-side audit rows. */
+export async function patientRefForSession(
+  client: PgClientLike,
+  tenantId: string,
+  sessionId: string,
+): Promise<string | null> {
+  try {
+    const res = (await client.query(
+      `SELECT pet_id::text AS pet_id FROM public.consultation_sessions
+        WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
+      [tenantId, sessionId],
+    )) as { rows?: { pet_id?: string }[] }
+    return res.rows?.[0]?.pet_id ?? null
+  } catch {
+    return null
+  }
+}
