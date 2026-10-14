@@ -29,7 +29,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Check, ShoppingBag, Sparkle, X } from "@phosphor-icons/react";
+import { Check, ClockCounterClockwise, ShoppingBag, Sparkle, X } from "@phosphor-icons/react";
 import { formatCents, useCart } from "@/lib/wizard/cart-store";
 import { usePetProfile } from "@/lib/pet-store";
 import type { MiniRec } from "@/lib/shop/taxonomy-db";
@@ -212,6 +212,62 @@ function switchPawzslyContext(next: PawzslyContext) {
     context: next,
     messages: [...state.messages, { role: "pawzsly", content: PAWZSLY_CONTEXT_META[next].ack }],
   });
+}
+
+/** A saved conversation's thread, in the shape the Memory API returns. */
+export interface PawzslyResumeMessage {
+  role: "user" | "pawzsly";
+  content: string;
+  urgency?: string;
+  products?: Product[];
+  escalate_to_vet?: boolean;
+  links?: ChatLink[];
+  actions?: ChatAction[];
+}
+
+// Resume a saved conversation (the Memory page, /customer/pawzsly) in the
+// ONE store: the thread, the active context and the server session id all
+// replace the current conversation, so continuing the chat appends to the
+// same saved record. A resumed conversation is never "fresh" — open picks
+// must not be injected over it.
+export function resumePawzslyConversation(input: {
+  sessionId: string;
+  context: PawzslyContext;
+  triageSessionId?: string | null;
+  messages: PawzslyResumeMessage[];
+}) {
+  const messages: Message[] = input.messages.length
+    ? input.messages.map((m) => ({ ...m }))
+    : [GREETING];
+  const history = input.messages
+    .map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.content }))
+    .slice(-12);
+  openPicksRequested = true;
+  setState({
+    messages,
+    history,
+    sessionId: input.sessionId,
+    context: input.context,
+    triageSessionId: input.triageSessionId ?? null,
+    loading: false,
+    drawerOpen: true,
+  });
+}
+
+// Header affordance to the Memory page (saved conversations). A sibling
+// of the hamburger menu — it never alters the six context entries.
+function PawzslyMemoryLink({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <Link
+      href="/customer/pawzsly"
+      onClick={onNavigate}
+      aria-label="Pawzsly Memory — your saved conversations"
+      title="Saved conversations"
+      className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
+    >
+      <ClockCounterClockwise size={18} aria-hidden />
+    </Link>
+  );
 }
 
 export interface PawzslySendOptions {
@@ -713,6 +769,9 @@ export default function PawzslyChat() {
               </p>
               <ContextPill context={context} />
             </div>
+            <span className="ml-auto -mr-2">
+              <PawzslyMemoryLink onNavigate={() => setDrawerOpen(false)} />
+            </span>
           </div>
 
           {context === "triage" && <TriageDisclosure />}
@@ -869,14 +928,17 @@ export function PawzslyPanel({
                 </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Close Pawzsly panel"
-                className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-neutral-100"
-              >
-                <X size={18} />
-              </button>
+              <div className="flex shrink-0 items-start gap-1">
+                <PawzslyMemoryLink onNavigate={() => setOpen(false)} />
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="Close Pawzsly panel"
+                  className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-neutral-100"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             {context === "triage" && <TriageDisclosure />}
