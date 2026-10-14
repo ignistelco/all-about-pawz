@@ -24,6 +24,7 @@ export interface BuiltModuleSurface {
 
 export const BUILT_MODULE_SURFACES: BuiltModuleSurface[] = [
   { code: "customers", label: "Customers", href: "/employee/modules/customers" },
+  { code: "appointments", label: "Appointments", href: "/employee/modules/appointments" },
   { code: "support", label: "Support", href: "/employee/modules/support" },
 ];
 
