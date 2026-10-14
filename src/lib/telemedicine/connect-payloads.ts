@@ -261,7 +261,7 @@ export function buildConsultCheckoutSessionPayload(
 // ----------------------------------------------------------------------------
 
 export interface StripeCallDescriptor {
-  api: "refunds.create"
+  api: "refunds.create" | "transfers.createReversal" | "transfers.create"
   /** The resource id the call acts on, when it is known at record time. */
   target?: string | null
   params: Record<string, unknown>
@@ -304,5 +304,89 @@ export function buildConsultRefundCall(input: {
     resolvesAtExecution: input.paymentIntentId
       ? []
       : ["payment_intent (from the payment record's stripe_payment_intent_id, stamped when the charge is recorded succeeded)"],
+  }
+}
+
+// ----------------------------------------------------------------------------
+// (d) §17.3 / §17.5 — the payout hold + release calls (Scenario B's
+// telemed form, money bite 2). Under a destination charge the vet's
+// net already sits in their connected account inside the delay window;
+// the platform's freeze on ONE transaction is a reversal of that
+// charge's transfer (the funds come back to the platform balance
+// while the Case resolves), and the release after the Case clears is
+// a fresh transfer of the same net to the same account. Both return
+// CALL DESCRIPTORS recorded on the payout's audit rows — the records
+// never claim the calls ran. A payout that was never frozen needs NO
+// call at release: the account's payout schedule lapses on its own
+// (Scenario A), which is why payouts.ts records descriptor-less
+// releases for never-frozen payouts.
+// ----------------------------------------------------------------------------
+
+/**
+ * HOLD (freeze): pull the charge's net back from the vet's connected
+ * account while its Case is open. Acts on the charge's transfer —
+ * the transfer the destination charge created.
+ */
+export function buildVetPayoutHoldCall(input: {
+  /** The charge's transfer id (consultation_payments.stripe_transfer_id), when recorded. */
+  transferId?: string | null
+  tenantId: string
+  vetId: string
+  sessionId: string
+  paymentId: string
+}): StripeCallDescriptor {
+  return {
+    api: "transfers.createReversal",
+    target: input.transferId || null,
+    params: {
+      transfer: input.transferId || undefined,
+      metadata: {
+        type: "telemedicine_payout_hold",
+        tenant_id: input.tenantId,
+        vet_id: input.vetId,
+        session_id: input.sessionId,
+        payment_id: input.paymentId,
+      },
+    },
+    resolvesAtExecution: input.transferId
+      ? []
+      : ["transfer (from the payment record's stripe_transfer_id, stamped when the charge is recorded succeeded)"],
+  }
+}
+
+/**
+ * RELEASE after a hold: send the held net to the vet's connected
+ * account as a new transfer. The payout then rides the account's
+ * payout schedule to the vet's bank like any other balance.
+ */
+export function buildVetPayoutReleaseCall(input: {
+  /** The vet's net for the charge, in cents (the payout record's amount). */
+  amountCents: number
+  currency?: string | null
+  /** The vet's Express connected account id (veterinarians.stripe_connected_account_id). */
+  destinationAccountId?: string | null
+  tenantId: string
+  vetId: string
+  sessionId: string
+  paymentId: string
+}): StripeCallDescriptor {
+  return {
+    api: "transfers.create",
+    target: input.destinationAccountId || null,
+    params: {
+      amount: input.amountCents,
+      currency: (input.currency || "USD").trim().toLowerCase() || "usd",
+      destination: input.destinationAccountId || undefined,
+      metadata: {
+        type: "telemedicine_payout_release",
+        tenant_id: input.tenantId,
+        vet_id: input.vetId,
+        session_id: input.sessionId,
+        payment_id: input.paymentId,
+      },
+    },
+    resolvesAtExecution: input.destinationAccountId
+      ? []
+      : ["destination (the vet's stripe_connected_account_id on veterinarians, recorded at production onboarding)"],
   }
 }

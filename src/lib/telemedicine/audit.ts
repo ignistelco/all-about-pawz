@@ -140,6 +140,31 @@ import { pgExec } from "@/lib/pg"
 //                                claim's own filings/moves keep §7.1's
 //                                insurance_claim.* rows; this row is
 //                                the coordination settle.)
+//   payout.scheduled             (telemed_audit_log — §17.3: the vet
+//   payout.frozen                  payout records in payouts.ts —
+//   payout.unfrozen                telemed_vet_payouts, one per charge.
+//   payout.released                Details carry the payout id, the
+//   payout.reversed                payment id, the amount, and the
+//   payout.cancelled               RECORDED delay; the freeze row
+//                                carries the transfers.createReversal
+//                                CALL DESCRIPTOR and the unfreeze row
+//                                the transfers.create descriptor —
+//                                production execution's contracts; NO
+//                                live Stripe call is made by any
+//                                writer. Actors are admin (the
+//                                platform's recorded acts on the
+//                                decided Connect model). A refund
+//                                recorded on the charge (billing.ts)
+//                                cancels a scheduled/frozen payout and
+//                                writes payout.cancelled itself.)
+//   vet_tax_document.recorded    (telemed_audit_log — §17.4: the vet
+//   vet_tax_document.updated       tax-document register in
+//                                payouts.ts — telemed_vet_tax_documents
+//                                (W-9 collection + 1099-NEC records).
+//                                Details carry the document id, type,
+//                                year, and status; an 'issued' record
+//                                requires the artifact URL, the M4/E3
+//                                rule. Actors are admin.)
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.

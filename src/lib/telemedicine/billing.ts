@@ -454,6 +454,41 @@ export async function transitionSessionCharge(
   )
   const charge = await getChargeById(client, tenantId, paymentId)
   if (!charge) return { ok: false, error: "not_found" }
+  if (action === "refund") {
+    // §17.5's payout consequence, in the same transaction: a refunded
+    // charge's payout must never release. Cancel a scheduled/frozen
+    // payout record (telemed_vet_payouts — money bite 2's store) and
+    // tag the cancellation on the audit trail. A payout already
+    // RELEASED is untouched here — its clawback is §17's recorded
+    // reverse act (payouts.ts), never a silent rewrite.
+    const cancelled = await client.query(
+      `UPDATE public.telemed_vet_payouts
+          SET status = 'cancelled', updated_at = now()
+        WHERE tenant_id = $1 AND payment_id = $2::uuid
+          AND status IN ('scheduled', 'frozen')
+        RETURNING id, vet_id, amount_cents`,
+      [tenantId, paymentId],
+    )
+    if (cancelled.rows[0]) {
+      await writeTelemedAudit(client, {
+        tenantId,
+        actorId: actorAuthUserId,
+        actorType: "admin",
+        action: "payout.cancelled",
+        consultationSessionId: charge.sessionId,
+        reason: `vet payout cancelled — the charge was refunded before release`,
+        details: {
+          payoutId: cancelled.rows[0].id,
+          paymentId,
+          vetId: cancelled.rows[0].vet_id,
+          amountCents: Number(cancelled.rows[0].amount_cents),
+          cause: "charge_refunded",
+        },
+        ipAddress: requestIp(req),
+        userAgent: requestUserAgent(req),
+      })
+    }
+  }
   const auditAction =
     action === "succeed"
       ? "payment.succeeded"
