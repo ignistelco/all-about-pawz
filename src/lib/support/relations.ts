@@ -9,32 +9,32 @@
 //     appointment | prescription). One nullable FK per type; the live
 //     CHECK (support_links_exactly_one_target) enforces exactly one
 //     set, and link_type carries the same six values as the tree.
-//   support_ticket_relations — ticket ↔ ticket relations. The tree's
-//     shorthand (duplicate_of | related | child | problem_incident)
-//     lives in the schema as the inverse-pair vocabulary the §20
-//     build shipped and the gate suite verified: duplicate_of |
-//     related_to | parent_of | child_of | problem_of | incident_of.
-//     This module speaks the LIVE vocabulary.
+//   support_ticket_relations — ticket ↔ ticket relations in the
+//     tree's own vocabulary (duplicate_of | related | child |
+//     problem_incident — the live CHECK, migration 20261032, carries
+//     exactly these four). Relations are NAVIGATIONAL (the
+//     migration's word) — distinct from merged_into_id, which is the
+//     destructive duplicate resolution on the ticket row itself.
 //
 // FK shape (pg_constraint, read live — do not "fix"): the ticket side
 // binds compositely (tenant_id, ticket_id) → support_tickets; the
 // related end is a PLAIN FK to support_tickets(id) by design (B2
-// established this; the §18 gate suite rejected binding it). A
-// separate live CHECK (support_ticket_relations_tenant_match) pins a
-// relation's tenant to the related ticket's tenant, so in practice a
-// relation joins two tickets of the SAME tenant — cross-tenant
-// attempts are refused below with that rule named, before the
-// database has to reject them.
+// established this; the §18 gate suite rejected binding it). No
+// tenant-match check exists: a relation row carries the SOURCE
+// ticket's tenant and may point at another tenant's ticket — the
+// cross-tenant case is designed (franchise ↔ master cases), and the
+// schema's own CHECK (ticket_id <> related_ticket_id) is the only
+// shape rule beyond the type vocabulary.
 //
-// Idempotency: relations carry a UNIQUE natural key (tenant, ticket,
-// related, type) — a repeat create returns the existing row. Links
-// carry no unique constraint, so the writer checks the natural key
-// (tenant, ticket, type, target) first and likewise returns the
-// existing row: a link lands exactly once either way.
+// Idempotency: relations carry a UNIQUE natural key (ticket, related,
+// type) — a repeat create returns the existing row. Links carry no
+// unique constraint, so the writer checks the natural key (tenant,
+// ticket, type, target) first and likewise returns the existing row:
+// a link lands exactly once either way.
 //
 // Events ride the append-only spine in its existing vocabulary:
-// parent/child relation creates log 'child_linked' (the tree's own
-// §4 type); everything else rides 'system' with detail.kind —
+// 'child' relation creates log 'child_linked' (the tree's own §4
+// type); everything else rides 'system' with detail.kind —
 // link_added | link_removed | relation_added | relation_removed —
 // the B3/B4 pattern. No event types are invented.
 //
@@ -52,7 +52,7 @@ export const LINK_TYPES = [
 export type SupportLinkType = (typeof LINK_TYPES)[number]
 
 export const RELATION_TYPES = [
-  "duplicate_of", "related_to", "parent_of", "child_of", "problem_of", "incident_of",
+  "duplicate_of", "related", "child", "problem_incident",
 ] as const
 export type SupportRelationType = (typeof RELATION_TYPES)[number]
 
@@ -84,7 +84,7 @@ const LINK_TARGETS: Record<SupportLinkType, {
 }> = {
   order: {
     column: "order_id", table: "commerce_orders", uuid: false,
-    label: `'Order ' || t.id`, extra: `t.status || ' · $' || t.total_amount`,
+    label: `'Order ' || t.id`, extra: `t.status || ' · ' || t.total_amount`, // total_amount is TEXT stored with its $ sign
   },
   payment: {
     column: "payment_id", table: "commerce_payments", uuid: true,
@@ -261,7 +261,10 @@ export type SupportRelationRow = ReturnType<typeof mapRelation>
 /**
  * Every relation touching the ticket, both directions, as stored —
  * the type and direction are the fact; nothing is inverted or
- * re-interpreted for display.
+ * re-interpreted for display. Incoming rows carry the SOURCE
+ * ticket's tenant (possibly another tenant — cross-tenant relations
+ * are designed), so the incoming read keys on the viewed ticket
+ * alone; the route has already tenant-verified that ticket.
  */
 export async function listRelations(
   client: any, tenant: string, ticketId: string,
@@ -280,9 +283,9 @@ export async function listRelations(
             t.subject AS other_subject, t.status AS other_status
        FROM public.support_ticket_relations r
        JOIN public.support_tickets t ON t.id = r.ticket_id
-      WHERE r.related_ticket_id = $1::uuid AND t.tenant_id = $2::uuid
+      WHERE r.related_ticket_id = $1::uuid
       ORDER BY r.created_at ASC`,
-    [ticketId, tenant],
+    [ticketId],
   )
   return [
     ...out.rows.map((r: any) => mapRelation(r, "outgoing")),
@@ -291,12 +294,14 @@ export async function listRelations(
 }
 
 /**
- * Relate this ticket to another. Same-tenant only: the live
- * tenant_match CHECK pins a relation to the related ticket's tenant,
- * so a cross-tenant target is refused by name here rather than by a
- * raw constraint error. Repeat creates return the existing row (the
- * UNIQUE natural key is the backstop); for the symmetric related_to,
- * the flipped direction is the same fact and also returns existing.
+ * Relate this ticket to another. The related ticket may belong to
+ * another tenant (the related end is a plain FK by design — the
+ * franchise ↔ master case); the row itself carries this ticket's
+ * tenant. A ref resolves within this tenant (refs are per-tenant);
+ * cross-tenant targets are addressed by id. Repeat creates return
+ * the existing row (the UNIQUE natural key is the backstop); for
+ * the symmetric 'related', the flipped direction is the same fact
+ * and also returns existing.
  */
 export async function createRelation(
   client: any, tenant: string, ticketId: string,
@@ -334,10 +339,6 @@ export async function createRelation(
   if (related.id === ticketId) {
     throw new RelationsError(400, "A ticket cannot be related to itself")
   }
-  if (related.tenant_id !== tenant) {
-    throw new RelationsError(400,
-      `${related.ticket_ref} belongs to another tenant — relations link tickets within the same tenant (support_ticket_relations_tenant_match)`)
-  }
   const findExisting = async (fromId: string, toId: string) => {
     const r = await client.query(
       `SELECT ${RELATION_COLS} FROM public.support_ticket_relations
@@ -355,7 +356,7 @@ export async function createRelation(
       created: false,
     }
   }
-  if (relationType === "related_to") {
+  if (relationType === "related") {
     const flipped = await findExisting(related.id, ticketId)
     if (flipped) {
       return {
@@ -383,17 +384,13 @@ export async function createRelation(
         }
       }
     }
-    if (e?.code === "23514") {
-      throw new RelationsError(400,
-        `${related.ticket_ref} belongs to another tenant — relations link tickets within the same tenant (support_ticket_relations_tenant_match)`)
-    }
     throw e
   }
   const relation = mapRelation(
     { ...ins.rows[0], other_id: related.id, other_ref: related.ticket_ref, other_subject: related.subject, other_status: related.status },
     "outgoing",
   )
-  const isChildLink = relationType === "parent_of" || relationType === "child_of"
+  const isChildLink = relationType === "child"
   await logTicketEvent(client, tenant, ticketId, {
     type: isChildLink ? "child_linked" : "system",
     actorStaffId: actor.staffId, actorLabel: actor.name,
@@ -406,8 +403,11 @@ export async function createRelation(
 
 /**
  * Remove a relation shown on this ticket (either direction — the
- * agent looking at the ticket can sever what the ticket shows). The
- * removal is recorded on this ticket's trail.
+ * agent looking at the ticket can sever what the ticket shows,
+ * including an incoming cross-tenant relation whose row carries the
+ * source ticket's tenant; the touch predicate is the guard, and the
+ * route has already tenant-verified the viewed ticket). The removal
+ * is recorded on this ticket's trail.
  */
 export async function deleteRelation(
   client: any, tenant: string, ticketId: string, relationId: string,
@@ -416,10 +416,10 @@ export async function deleteRelation(
   if (!UUID_RE.test(relationId)) throw new RelationsError(400, "Invalid relation id")
   const del = await client.query(
     `DELETE FROM public.support_ticket_relations
-      WHERE id = $1::uuid AND tenant_id = $2::uuid
-        AND (ticket_id = $3::uuid OR related_ticket_id = $3::uuid)
+      WHERE id = $1::uuid
+        AND (ticket_id = $2::uuid OR related_ticket_id = $2::uuid)
       RETURNING ${RELATION_COLS}, ticket_id::text AS from_id, related_ticket_id::text AS to_id`,
-    [relationId, tenant, ticketId],
+    [relationId, ticketId],
   )
   if (!del.rows[0]) throw new RelationsError(404, "Relation not found on this ticket")
   const row = del.rows[0]

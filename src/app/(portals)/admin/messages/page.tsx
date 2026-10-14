@@ -108,11 +108,9 @@ const LINK_TYPE_OPTIONS: { value: string; label: string; hint: string }[] = [
 
 const RELATION_TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: 'duplicate_of', label: 'Duplicate of' },
-  { value: 'related_to', label: 'Related to' },
-  { value: 'parent_of', label: 'Parent of' },
-  { value: 'child_of', label: 'Child of' },
-  { value: 'problem_of', label: 'Problem of' },
-  { value: 'incident_of', label: 'Incident of' },
+  { value: 'related', label: 'Related' },
+  { value: 'child', label: 'Child' },
+  { value: 'problem_incident', label: 'Problem / incident' },
 ];
 
 const ACTION_BADGE: Record<string, { label: string; cls: string }> = {
@@ -287,7 +285,7 @@ export default function SupportDeskPage() {
   const [linkBusy, setLinkBusy] = useState(false);
   const [newLinkType, setNewLinkType] = useState('order');
   const [newLinkTarget, setNewLinkTarget] = useState('');
-  const [newRelationType, setNewRelationType] = useState('related_to');
+  const [newRelationType, setNewRelationType] = useState('related');
   const [newRelationTicket, setNewRelationTicket] = useState('');
   const [newRelationRef, setNewRelationRef] = useState('');
   const attachInputRef = useRef<HTMLInputElement>(null);
@@ -1313,7 +1311,8 @@ export default function SupportDeskPage() {
                     to other tickets (support_ticket_relations). Every
                     add is validated server-side against the real
                     target row; every removal lands on the event
-                    trail. Relations join tickets in the same tenant. */}
+                    trail. Relations are navigational — they can also
+                    point across tenants when a case spans them. */}
                 <div className="border-t border-stone-100 p-4">
                   <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-400">
                     <Link2 className="h-3.5 w-3.5" />
@@ -1436,7 +1435,7 @@ export default function SupportDeskPage() {
                     </div>
                     <p className="text-[11px] leading-snug text-stone-400">
                       Links point at this tenant&apos;s own orders, payments, listings, sellers, appointments and prescriptions — the target must exist.
-                      Relations join tickets in the same tenant; the merge workflow (mark as duplicate) stays on the ticket&apos;s own controls.
+                      Relations are navigational and can point at another tenant&apos;s ticket when a case spans tenants (by id, from the queue); the merge workflow (mark as duplicate) stays on the ticket&apos;s own controls.
                     </p>
                   </div>
                 </div>

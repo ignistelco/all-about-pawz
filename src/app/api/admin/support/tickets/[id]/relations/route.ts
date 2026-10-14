@@ -16,12 +16,13 @@ export const dynamic = "force-dynamic"
 //   GET  → every relation touching the ticket, both directions, with
 //          the other ticket's ref / subject / status.
 //   POST → { relatedTicketId | relatedTicketRef, relationType } —
-//          relation types are the live vocabulary (duplicate_of |
-//          related_to | parent_of | child_of | problem_of |
-//          incident_of). Relations join tickets within the same
-//          tenant (the schema's tenant_match CHECK); a cross-tenant
-//          target is refused with that rule named. A repeat create
-//          returns the existing relation (created: false).
+//          relation types are the tree's vocabulary, which is the
+//          live CHECK's (duplicate_of | related | child |
+//          problem_incident). A relation may point at another
+//          tenant's ticket (the related end is a plain FK by
+//          design); a ref resolves within this tenant, cross-tenant
+//          targets go by id. A repeat create returns the existing
+//          relation (created: false).
 // ============================================================================
 
 function fail(e: unknown) {
