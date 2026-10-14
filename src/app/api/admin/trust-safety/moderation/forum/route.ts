@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 // Nothing at main read or wrote either table before this route.
 //   Threads carry a free-text status (default 'open') — the moderation
 //   vocabulary here is: open | hidden | closed | removed.
-//   Replies carried NO state column at all until migration 20261052
+//   Replies carried NO state column at all until migration 20261054
 //   added moderation_status (visible | hidden | removed, default
 //   'visible') + moderated_by/at — an individual reply can now be
 //   hidden or removed without touching its thread.

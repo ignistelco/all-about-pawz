@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 //
 // Store: public.seller_listing_media. Nothing at main read this table
 // before this route, and the table carried NO decision column until
-// migration 20261052 added moderation_status (pending | approved |
+// migration 20261054 added moderation_status (pending | approved |
 // rejected, default 'pending') + moderated_by/at. The queue below is
 // the only writer of that column.
 // Actions stamp seller_audit_log (entity_type 'listing_media').

@@ -1,4 +1,5 @@
--- 20261052 — Content moderation decision columns (Admin Module 5, F5).
+-- 20261054 — Content moderation decision columns (Admin Module 5, F5).
+-- RENUMBERED 2026-10-14 (parent): applied LIVE as 20261052; that number belongs to employee_notifications (employee-portal-completion). This renumber is a filename-uniqueness correction only — content unchanged.
 --
 -- EVIDENCE (live information_schema read, 2026-10-14): the two stores the
 -- admin content-moderation queues run on carry NO moderation/decision
