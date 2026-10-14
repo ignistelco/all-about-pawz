@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE_NAME, verifySessionToken, sessionFromPayload } from "@/lib/pawz-auth";
-import { repo } from "@/lib/repo";
+import { repo, ilikeLiteral } from "@/lib/repo";
+import { resolveTenantId } from "@/lib/admin-api";
 import pg from "pg";
 
 // GET /api/customer/orders
@@ -33,13 +34,14 @@ async function sessionUser() {
   return null;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const user = await sessionUser();
     if (!user || !user.email) {
       return NextResponse.json({ error: "Sign in required." }, { status: 401 });
     }
     const email = user.email.toLowerCase();
+    const tenant = resolveTenantId(req);
 
     // The salon records that belong to this login (exact email match or the
     // userId FK) — their ids link orders that carry customer_id.
@@ -59,10 +61,31 @@ export async function GET() {
       }
     }
 
-    const [orders, items] = await Promise.all([
-      repo.list("commerce_orders").catch(() => []),
-      repo.list("commerce_order_items").catch(() => []),
-    ]);
+    // Scoped at the QUERY (2026-10-14 security fix): tenant + this
+    // customer's identity are WHERE predicates in the database query —
+    // the full orders/items tables never leave the data layer. (The
+    // previous version listed BOTH tables whole and filtered in memory;
+    // commerce_orders has RLS disabled, so that JS filter was the only
+    // isolation.) The in-memory filter below stays as a second belt on
+    // the already-scoped rows.
+    const emailIlike = ilikeLiteral(email);
+    const idPart = appCustomerIds.length
+      ? `,customer_id.in.(${appCustomerIds.map((id) => encodeURIComponent(String(id))).join(",")})`
+      : "";
+    const orders = (await repo
+      .listWhere(
+        "commerce_orders",
+        `tenant_id=eq.${tenant}&or=(email.ilike.${emailIlike},customer_email.ilike.${emailIlike}${idPart})`,
+      )
+      .catch(() => [])) as any[];
+    const items = orders.length
+      ? await repo
+          .listWhere(
+            "commerce_order_items",
+            `tenant_id=eq.${tenant}&order_id=in.(${orders.map((o: any) => encodeURIComponent(String(o.id))).join(",")})`,
+          )
+          .catch(() => [])
+      : [];
 
     const mine = (orders as any[])
       .filter((o: any) => {

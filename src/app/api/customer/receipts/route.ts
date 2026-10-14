@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE_NAME, verifySessionToken, sessionFromPayload } from "@/lib/pawz-auth";
-import { repo } from "@/lib/repo";
+import { repo, ilikeLiteral } from "@/lib/repo";
+import { resolveTenantId } from "@/lib/admin-api";
 import { pgQuery } from "@/lib/pg";
 
 // GET /api/customer/receipts
@@ -25,29 +26,56 @@ async function sessionUser() {
   return null;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const user = await sessionUser();
     if (!user || !user.email) {
       return NextResponse.json({ error: "Sign in required." }, { status: 401 });
     }
     const email = user.email.toLowerCase();
+    const tenant = resolveTenantId(req);
 
-    const crmCustomers = (await repo.list("crm_customers").catch(() => [])) as any[];
+    // Scoped at the QUERY (2026-10-14 security fix): tenant + this
+    // customer's identity are WHERE predicates on every fetch — none of
+    // these tables is listed whole and filtered in memory anymore. The
+    // commerce_*/crm_* tables are fully tenant-stamped live, so the
+    // tenant predicate is a strict eq; bookings (used only to enrich MY
+    // deposits) keep the (active tenant OR unstamped) arm because most
+    // live booking rows predate tenant stamping.
+    const inList = (ids: string[]) => ids.map((id) => encodeURIComponent(String(id))).join(",");
+    const crmCustomers = (await repo
+      .listWhere("crm_customers", `tenant_id=eq.${tenant}&email=ilike.${ilikeLiteral(email)}`)
+      .catch(() => [])) as any[];
     const myIds = new Set(
       crmCustomers
         .filter((c) => (c.email || "").toLowerCase() === email)
         .map((c) => c.id),
     );
     if (myIds.size === 0) return NextResponse.json({ receipts: [], deposits: [] });
+    const myIdList = inList([...myIds]);
 
-    const [payments, sales, receiptRows, arReceipts, methods, bookingRows] = await Promise.all([
-      repo.list("commerce_payments").catch(() => []),
-      repo.list("commerce_sales").catch(() => []),
-      repo.list("commerce_receipts").catch(() => []),
-      repo.list("acct_ar_receipts").catch(() => []),
-      repo.list("commerce_payment_methods").catch(() => []),
-      repo.list("bookings").catch(() => []),
+    const sales = (await repo
+      .listWhere("commerce_sales", `tenant_id=eq.${tenant}&customer_id=in.(${myIdList})`)
+      .catch(() => [])) as any[];
+    const mySaleIds = sales.map((s) => String(s.id)).filter(Boolean);
+    const salePart = mySaleIds.length ? `,sale_id.in.(${inList(mySaleIds)})` : "";
+
+    const [payments, receiptRows, arReceipts, methods] = await Promise.all([
+      repo
+        .listWhere(
+          "commerce_payments",
+          `tenant_id=eq.${tenant}&or=(customer_id.in.(${myIdList})${salePart})`,
+        )
+        .catch(() => []),
+      mySaleIds.length
+        ? repo
+            .listWhere("commerce_receipts", `tenant_id=eq.${tenant}&sale_id=in.(${inList(mySaleIds)})`)
+            .catch(() => [])
+        : Promise.resolve([]),
+      repo
+        .listWhere("acct_ar_receipts", `tenant_id=eq.${tenant}&customer_id=in.(${myIdList})`)
+        .catch(() => []),
+      repo.listWhere("commerce_payment_methods", `tenant_id=eq.${tenant}`).catch(() => []),
     ]) as any[][];
 
     const depositRows = await pgQuery<any>(
@@ -58,6 +86,30 @@ export async function GET() {
         ORDER BY created_at DESC`,
       [[...myIds]],
     ).catch(() => [] as any[]);
+
+    // Only the bookings MY deposits reference — fetched by id predicate.
+    const depositBookingIds = [
+      ...new Set(
+        (depositRows as any[])
+          .map((d) => {
+            try {
+              const n = d.notes ? JSON.parse(d.notes) : null;
+              return n?.bookingId ? String(n.bookingId) : null;
+            } catch {
+              return null;
+            }
+          })
+          .filter(Boolean) as string[],
+      ),
+    ];
+    const bookingRows = depositBookingIds.length
+      ? ((await repo
+          .listWhere(
+            "bookings",
+            `id=in.(${inList(depositBookingIds)})&or=(tenant_id.eq.${tenant},tenant_id.is.null)`,
+          )
+          .catch(() => [])) as any[])
+      : [];
 
     const saleById = new Map(sales.map((s) => [s.id, s]));
     const methodById = new Map(methods.map((m) => [m.id, m]));

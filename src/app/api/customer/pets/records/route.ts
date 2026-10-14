@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server"
-import { repo } from "@/lib/repo"
+import { NextRequest, NextResponse } from "next/server"
+import { repo, ilikeLiteral } from "@/lib/repo"
+import { resolveTenantId } from "@/lib/admin-api"
 import { sessionForPortal } from "@/lib/portal-session-scope"
 import { bookingSignal, totalCentsOf } from "@/lib/booking/status"
 
@@ -28,9 +29,19 @@ function noStore(body: Record<string, unknown>, status = 200): NextResponse {
 
 // The customer record for the session's user — the same resolution pattern
 // /api/customer/pets uses (email first, authUserId as the linkage fallback).
-async function resolveCustomer(user: any) {
+// Scoped at the QUERY (2026-10-14 security fix): identity + tenant are
+// WHERE predicates — never a whole-table list filtered in memory. The
+// tenant arm is (active tenant OR unstamped): most live customers rows
+// predate tenant stamping (tenant_id NULL); a row stamped to a DIFFERENT
+// tenant can never match.
+async function resolveCustomer(user: any, tenant: string) {
   const email = String(user.email || "").toLowerCase()
-  const customers = (await repo.list("customers").catch(() => [])) as any[]
+  const customers = (await repo
+    .listWhere(
+      "customers",
+      `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),or(tenant_id.eq.${tenant},tenant_id.is.null))&limit=5`,
+    )
+    .catch(() => [])) as any[]
   return customers.find(
     (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
   )
@@ -44,22 +55,32 @@ function parseVaxUrls(d: any): string[] {
   return Array.isArray(arr) ? arr.filter((u: unknown) => typeof u === "string" && u.length > 0) : []
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const { user } = await sessionForPortal("customer")
     if (!user) return noStore({ error: "not_signed_in", code: "NO_SESSION" }, 401)
 
     const email = String(user.email || "").toLowerCase()
-    const [customers, dogs, bookings] = await Promise.all([
-      repo.list("customers").catch(() => []),
-      repo.list("dogs").catch(() => []),
-      repo.list("bookings").catch(() => []),
-    ])
+    const tenant = resolveTenantId(req)
+    const tenantArm = `or(tenant_id.eq.${tenant},tenant_id.is.null)`
 
-    const customer = (customers as any[]).find(
-      (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
-    )
+    const customer = await resolveCustomer(user, tenant)
     if (!customer) return noStore({ records: [] })
+
+    const [dogs, bookings] = await Promise.all([
+      repo
+        .listWhere(
+          "dogs",
+          `customerId=eq.${encodeURIComponent(String(customer.id))}&or=(tenant_id.eq.${tenant},tenant_id.is.null)`,
+        )
+        .catch(() => []),
+      repo
+        .listWhere(
+          "bookings",
+          `and=(or(email.ilike.${ilikeLiteral(email)},customerId.eq.${encodeURIComponent(String(customer.id))}),${tenantArm})`,
+        )
+        .catch(() => []),
+    ])
 
     // Their dogs — one record per pup, alphabetical (same order as My Pets).
     const myDogs = (dogs as any[])

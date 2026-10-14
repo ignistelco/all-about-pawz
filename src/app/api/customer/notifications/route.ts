@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { repo, supabaseConfig, usingSupabase } from "@/lib/repo"
+import { repo, supabaseConfig, usingSupabase, ilikeLiteral } from "@/lib/repo"
+import { resolveTenantId } from "@/lib/admin-api"
 import { sessionForPortal } from "@/lib/portal-session-scope"
 
 // ============================================================================
@@ -24,9 +25,20 @@ function noStore(body: Record<string, unknown>, status = 200): NextResponse {
   return res
 }
 
-async function resolveCustomer(user: any) {
+// Scoped at the QUERY (2026-10-14 security fix): the session's identity
+// AND the active tenant are WHERE predicates — never a whole-table list
+// filtered in memory. The tenant arm is (active tenant OR unstamped):
+// 13 of 21 live `customers` rows predate tenant stamping (tenant_id NULL),
+// so a strict eq would hide the customer's own record; a row stamped to a
+// DIFFERENT tenant can never match.
+async function resolveCustomer(user: any, tenant: string) {
   const email = String(user.email || "").toLowerCase()
-  const customers = (await repo.list("customers").catch(() => [])) as any[]
+  const customers = (await repo
+    .listWhere(
+      "customers",
+      `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),or(tenant_id.eq.${tenant},tenant_id.is.null))&limit=5`,
+    )
+    .catch(() => [])) as any[]
   return customers.find(
     (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
   )
@@ -45,7 +57,7 @@ function publicNotification(n: any) {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const { user } = await sessionForPortal("customer")
     if (!user) {
@@ -54,13 +66,21 @@ export async function GET() {
     if (!(await usingSupabase())) {
       return noStore({ error: "Supabase not configured" }, 503)
     }
+    const tenant = resolveTenantId(req)
 
-    const customer = await resolveCustomer(user)
+    const customer = await resolveCustomer(user, tenant)
     if (!customer) {
       return noStore({ notifications: [], unreadCount: 0 })
     }
 
-    const rows = (await repo.list("customer_notifications").catch(() => [])) as any[]
+    // Tenant + customer predicates IN the query — only this customer's
+    // rows in the active tenant are ever fetched.
+    const rows = (await repo
+      .listWhere(
+        "customer_notifications",
+        `tenant_id=eq.${tenant}&customerId=eq.${encodeURIComponent(String(customer.id))}&order="createdAt".desc&limit=50`,
+      )
+      .catch(() => [])) as any[]
 
     // The session decides whose rows these are — never a client-sent filter.
     const mine = rows
@@ -88,7 +108,8 @@ export async function POST(req: NextRequest) {
       return noStore({ error: "Supabase not configured" }, 503)
     }
 
-    const customer = await resolveCustomer(user)
+    const tenant = resolveTenantId(req)
+    const customer = await resolveCustomer(user, tenant)
     if (!customer) {
       return noStore({ error: "no customer record" }, 404)
     }
@@ -97,8 +118,15 @@ export async function POST(req: NextRequest) {
     const action = String(body.action || "")
 
     if (action === "mark_all_read") {
-      // Read-own enforced: only THIS customer's unread rows flip.
-      const rows = (await repo.list("customer_notifications").catch(() => [])) as any[]
+      // Read-own enforced AT THE QUERY: tenant + customer + unread are
+      // predicates, so only THIS customer's unread rows are ever fetched
+      // (and then flipped).
+      const rows = (await repo
+        .listWhere(
+          "customer_notifications",
+          `tenant_id=eq.${tenant}&customerId=eq.${encodeURIComponent(String(customer.id))}&readAt=is.null`,
+        )
+        .catch(() => [])) as any[]
       const mineUnread = rows.filter((n) => n.customerId === customer.id && !n.readAt)
       for (const n of mineUnread) {
         await repo

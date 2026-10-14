@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { sessionForPortal } from "@/lib/portal-session-scope"
-import { repo, supabaseConfig, supabaseReady } from "@/lib/repo"
+import { repo, supabaseConfig, supabaseReady, ilikeLiteral } from "@/lib/repo"
 import { withPg } from "@/lib/crm/enterprise"
 import { resolveTenantId } from "@/lib/admin-api"
 import type { NextRequest } from "next/server"
@@ -57,14 +57,30 @@ export async function GET(req: NextRequest) {
     if (!user) return NextResponse.json({ error: "not_signed_in", code: "NO_SESSION" }, { status: 401 })
 
     const email = String(user.email || "").toLowerCase()
-    const [customers, dogs] = await Promise.all([
-      repo.list("customers").catch(() => []),
-      repo.list("dogs").catch(() => []),
-    ])
-    const customer = (customers as any[]).find(
+    const tenant = resolveTenantId(req)
+    // Scoped at the QUERY (2026-10-14 security fix): identity + tenant are
+    // WHERE predicates — never whole-table lists filtered in memory.
+    // Tenant arm is (active tenant OR unstamped): most live customers/dogs
+    // rows predate tenant stamping (tenant_id NULL); a row stamped to a
+    // DIFFERENT tenant can never match.
+    const tenantArm = `or(tenant_id.eq.${tenant},tenant_id.is.null)`
+    const customers = (await repo
+      .listWhere(
+        "customers",
+        `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),${tenantArm})&limit=5`,
+      )
+      .catch(() => [])) as any[]
+    const customer = customers.find(
       (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
     )
     if (!customer) return NextResponse.json({ pets: [] })
+
+    const dogs = (await repo
+      .listWhere(
+        "dogs",
+        `customerId=eq.${encodeURIComponent(String(customer.id))}&or=(tenant_id.eq.${tenant},tenant_id.is.null)`,
+      )
+      .catch(() => [])) as any[]
 
     const myDogs = (dogs as any[])
       .filter((d) => d.customerId === customer.id)
@@ -75,7 +91,6 @@ export async function GET(req: NextRequest) {
     const photosByDog = new Map<string, any[]>()
 
     const out = await withPg(async (client) => {
-      const tenant = resolveTenantId(req)
       const r = await client.query(
         `SELECT cp.source_pet_id, ph.storage_path, ph.photo_type, ph.caption,
                 ph.taken_at::text AS taken_at, ph.created_at::text AS created_at
