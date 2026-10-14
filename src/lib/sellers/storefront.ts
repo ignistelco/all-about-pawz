@@ -72,6 +72,13 @@ export type StorefrontProduct = {
   ratingCount: number
 }
 
+/** A seller attributable to one canonical product (the PDP door). */
+export type ProductSeller = {
+  id: string
+  displayName: string
+  slug: string
+}
+
 export type Storefront = {
   seller: {
     id: string
@@ -246,5 +253,70 @@ export const loadSellerStorefront = cache(
     })
 
     return out ?? { isPublic: false, storefront: null }
+  },
+)
+
+// ---------------------------------------------------------------------------
+// PDP DOOR — which approved sellers a canonical product is attributable
+// to, so the product page can link "Sold by {name}" → /seller/{slug}
+// (Sunny, 2026-10-14: people can "not only click on the product, but
+// click on that page and see all of their associated products").
+//
+// The SAME two reads the storefront loader unions for a seller's
+// products, run in reverse from the product:
+//   A. seller_listings — an APPROVED, non-suppressed governed offer on
+//      this catalog item.
+//   B. the seller's own catalog item — commerce_catalog_items carrying
+//      metadata->>'seller_id', the item active and not withdrawn
+//      (metadata status rejected/suppressed), exactly leg B's gates.
+// A seller is attributable only when PUBLIC by the storefront rule:
+// status 'approved' inside the site tenant, with a slug to link to.
+// seller_listings carries NO uniqueness on product_id and the data
+// names no primary seller, so EVERY attributable approved seller is
+// returned (ordered by display name) and the PDP links each one.
+// No attributable seller → empty array → the PDP renders nothing
+// (the house catalog's honest default state).
+// ---------------------------------------------------------------------------
+
+const PRODUCT_SELLERS_SQL = `
+  SELECT seller_id, display_name, slug FROM (
+    SELECT s.id::text AS seller_id, s.display_name AS display_name, s.slug AS slug
+      FROM public.seller_listings sl
+      JOIN public.sellers s ON s.id = sl.seller_id
+     WHERE sl.tenant_id = $1 AND sl.product_id = $2::uuid
+       AND sl.status = 'approved'
+       AND COALESCE(sl.suppression_reason, '') = ''
+       AND s.tenant_id = $1 AND s.status = 'approved'
+       AND COALESCE(s.slug, '') <> ''
+    UNION
+    SELECT s.id::text AS seller_id, s.display_name AS display_name, s.slug AS slug
+      FROM public.commerce_catalog_items ci
+      JOIN public.sellers s ON s.id::text = ci.metadata->>'seller_id'
+     WHERE ci.id = $2::uuid AND ci.tenant_id = $1
+       AND ci.active = true
+       AND COALESCE(ci.metadata->>'status', '') NOT IN ('rejected', 'suppressed')
+       AND s.tenant_id = $1 AND s.status = 'approved'
+       AND COALESCE(s.slug, '') <> ''
+  ) attributed
+  ORDER BY display_name ASC
+`
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Approved sellers attributable to one catalog item in the site tenant. */
+export const loadProductSellers = cache(
+  async (productId: string): Promise<ProductSeller[]> => {
+    if (!productId || !UUID_RE.test(productId)) return []
+    const tenant = TENANT_ID()
+    const rows =
+      (await withPg(async (c) => {
+        const res = await c.query(PRODUCT_SELLERS_SQL, [tenant, productId])
+        return res.rows as any[]
+      })) ?? []
+    return rows.map((r) => ({
+      id: String(r.seller_id),
+      displayName: String(r.display_name ?? r.slug),
+      slug: String(r.slug),
+    }))
   },
 )
