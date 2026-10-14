@@ -39,6 +39,7 @@ import {
   PAWZSLY_CONTEXT_META,
   TELE_TRIAGE_DISCLOSURE,
   isPawzslyContext,
+  triageActionFor,
   type PawzslyContext,
 } from "@/lib/pawzsly/context";
 
@@ -489,6 +490,38 @@ function RecCard({ item }: { item: MiniRec }) {
   );
 }
 
+// The post-triage action (§10.1 emergency protocol). The render trigger
+// stays the triage pipeline's own escalation signal (escalate_to_vet —
+// unchanged); WHICH action renders is triageActionFor, a pure function of
+// the message's urgency: EMERGENCY offers only the in-person emergency
+// route and never "Book a Dr"; every lower tier offers "Book a Dr" (the
+// §19 surface — before this gate, every escalation, emergencies
+// included, landed on the salon's grooming booking page). The booking
+// action carries the conversation's tele-triage session id so the
+// consult filed from it links back to this intake (§2.1 handoff — the
+// symptoms pass to the vet on the consult record).
+function TriageOutcomeAction({ m }: { m: Message }) {
+  const { triageSessionId } = usePawzsly();
+  const action = triageActionFor(m.urgency);
+  const href =
+    action.kind === "book" && triageSessionId
+      ? `${action.href}?triage=${encodeURIComponent(triageSessionId)}`
+      : action.href;
+  return (
+    <a
+      href={href}
+      className={
+        action.kind === "emergency"
+          ? "mt-2 inline-block bg-red-600 text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-red-700"
+          : "mt-2 inline-block bg-black text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-neutral-800"
+      }
+    >
+      {action.kind === "emergency" ? "🚨 " : "🩺 "}
+      {action.label}
+    </a>
+  );
+}
+
 function MessageBubble({ m }: { m: Message }) {
   return (
     <div className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
@@ -506,15 +539,11 @@ function MessageBubble({ m }: { m: Message }) {
         )}
         <p className="whitespace-pre-wrap">{m.content}</p>
 
-        {/* Vet escalation */}
-        {m.escalate_to_vet && (
-          <a
-            href="/book"
-            className="mt-2 inline-block bg-red-600 text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-red-700"
-          >
-            🩺 Book a Vet Consult
-          </a>
-        )}
+        {/* Post-triage action — WHICH action renders is the §10.1
+            crisis gate's call (TriageOutcomeAction), never a fixed
+            booking button: at high urgency a booking offer can send a
+            pet in crisis to a video visit when it needs an ER table. */}
+        {m.escalate_to_vet && <TriageOutcomeAction m={m} />}
 
         {/* Product recommendations */}
         {m.products && m.products.length > 0 && (
