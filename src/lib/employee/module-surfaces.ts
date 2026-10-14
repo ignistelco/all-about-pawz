@@ -16,7 +16,11 @@
 // desk's own code, resolved through the same store. The AR cluster
 // (§7.3–7.7: payments, invoices, deposits, refunds_disputes,
 // gift_cards_credits) is phase 4 — one grant code per leaf, resolved
-// through the same store.
+// through the same store. The inventory cluster (§7.8–7.10: inventory,
+// products_services, purchasing) is the next phase — same mechanism,
+// one grant code per leaf. The §7.8 'inventory' grant is also the one
+// the employee order read rides on (the C1 fold, on the portal-
+// completion lineage): one grant, two surfaces, no second orders door.
 // ============================================================================
 
 export interface BuiltModuleSurface {
@@ -33,6 +37,9 @@ export const BUILT_MODULE_SURFACES: BuiltModuleSurface[] = [
   { code: "deposits", label: "Deposits", href: "/employee/modules/deposits" },
   { code: "refunds_disputes", label: "Refunds & Disputes", href: "/employee/modules/refunds-disputes" },
   { code: "gift_cards_credits", label: "Gift Cards & Credits", href: "/employee/modules/gift-cards-credits" },
+  { code: "inventory", label: "Inventory", href: "/employee/modules/inventory" },
+  { code: "products_services", label: "Products & Services", href: "/employee/modules/products-services" },
+  { code: "purchasing", label: "Purchasing", href: "/employee/modules/purchasing" },
   { code: "support", label: "Support", href: "/employee/modules/support" },
 ];
 
