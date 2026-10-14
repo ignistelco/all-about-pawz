@@ -10,6 +10,7 @@ import {
   FileText,
   Gift,
   Inbox,
+  LifeBuoy,
   MessageSquare,
   Package,
   RotateCcw,
@@ -46,6 +47,7 @@ const MODULE_ICONS: Record<string, React.ElementType> = {
   purchasing: Inbox,
   communications: MessageSquare,
   reports: BarChart3,
+  support: LifeBuoy,
 };
 
 export const ACCESS_LABEL: Record<string, string> = {

@@ -9,8 +9,11 @@
 // its own build lands and adds a row here. (Sunny's phasing: surfaces
 // arrive crew by crew on the one mechanism.)
 //
-// Labels mirror GET /api/employee/modules' twelve §7.1–7.12 labels; the
-// resolution endpoint itself is untouched.
+// Labels mirror GET /api/employee/modules' labels; the resolution
+// endpoint itself is untouched. The Support surface is the §7 doors
+// ruling's phase 2 (Sunny, 2026-10-14: support work lives in the
+// employee portal) — its grant is the platform's 'support' module, the
+// desk's own code, resolved through the same store.
 // ============================================================================
 
 export interface BuiltModuleSurface {
@@ -21,6 +24,7 @@ export interface BuiltModuleSurface {
 
 export const BUILT_MODULE_SURFACES: BuiltModuleSurface[] = [
   { code: "customers", label: "Customers", href: "/employee/modules/customers" },
+  { code: "support", label: "Support", href: "/employee/modules/support" },
 ];
 
 export function builtSurfaceFor(code: string): BuiltModuleSurface | undefined {
