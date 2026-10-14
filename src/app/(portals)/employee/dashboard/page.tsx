@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, Clock, Loader2, PawPrint, ArrowRight, Receipt } from 'lucide-react';
+import { Bell, Calendar, CheckCircle2, Clock, Loader2, PawPrint, ArrowRight, Receipt } from 'lucide-react';
 import Link from 'next/link';
 import { useAppStore } from '@/lib/store';
 import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
@@ -219,6 +219,13 @@ export default function GroomerDashboardPage() {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-background text-[12px] font-medium text-foreground hover:border-primary/40 hover:text-primary transition-colors"
           >
             <Receipt className="size-3.5" /> Orders — shop order queue
+            <ArrowRight className="size-3.5" />
+          </Link>
+          <Link
+            href="/employee/notifications"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-background text-[12px] font-medium text-foreground hover:border-primary/40 hover:text-primary transition-colors"
+          >
+            <Bell className="size-3.5" /> Notifications
             <ArrowRight className="size-3.5" />
           </Link>
         </div>
