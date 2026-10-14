@@ -5,8 +5,8 @@
 // through the per-ticket decide route.
 
 import { NextRequest, NextResponse } from "next/server"
-import { withPg } from "@/lib/pg"
-import { resolveTenantId } from "@/lib/tenant"
+import { withPg } from "@/lib/crm/enterprise"
+import { resolveTenantId } from "@/lib/admin-api"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { resolveActingStaff } from "@/lib/support/actor"
 import {
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
   try {
     return await withPg(async (c) => {
       const userId = await getActorIdFromRequest(req).catch(() => null)
-      const staff = userId ? await resolveActingStaff(userId, tenantId).catch(() => null) : null
+      const staff = userId ? await resolveActingStaff().catch(() => null) : null
       const [pending, executed, rejected, failed, authority, thresholdCents] = await Promise.all([
         listActionsByStatus(c as any, tenantId, "requested", 100),
         listActionsByStatus(c as any, tenantId, "executed", 25),

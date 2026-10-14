@@ -7,8 +7,8 @@
 // record, gate, and executors live in src/lib/support/approvals.ts.
 
 import { NextRequest, NextResponse } from "next/server"
-import { withPg } from "@/lib/pg"
-import { resolveTenantId } from "@/lib/tenant"
+import { withPg } from "@/lib/crm/enterprise"
+import { resolveTenantId } from "@/lib/admin-api"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { getTicketById } from "@/lib/support/tickets"
 import { resolveActingStaff } from "@/lib/support/actor"
@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic"
 
 async function actorFor(req: NextRequest, tenantId: string): Promise<SupportActionActor> {
   const userId = await getActorIdFromRequest(req).catch(() => null)
-  const staff = userId ? await resolveActingStaff(userId, tenantId).catch(() => null) : null
+  const staff = userId ? await resolveActingStaff().catch(() => null) : null
   return {
     userId,
     staffId: staff?.staffId ?? null,

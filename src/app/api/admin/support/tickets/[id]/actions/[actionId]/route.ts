@@ -6,8 +6,8 @@
 // a requester can never decide their own request.
 
 import { NextRequest, NextResponse } from "next/server"
-import { withPg } from "@/lib/pg"
-import { resolveTenantId } from "@/lib/tenant"
+import { withPg } from "@/lib/crm/enterprise"
+import { resolveTenantId } from "@/lib/admin-api"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { getTicketById } from "@/lib/support/tickets"
 import { resolveActingStaff } from "@/lib/support/actor"
@@ -37,7 +37,7 @@ export async function POST(
       const ticket = await getTicketById(c as any, tenantId, id)
       if (!ticket) return NextResponse.json({ error: "Ticket not found" }, { status: 404 })
       const userId = await getActorIdFromRequest(req).catch(() => null)
-      const staff = userId ? await resolveActingStaff(userId, tenantId).catch(() => null) : null
+      const staff = userId ? await resolveActingStaff().catch(() => null) : null
       const actor: SupportActionActor = {
         userId,
         staffId: staff?.staffId ?? null,
