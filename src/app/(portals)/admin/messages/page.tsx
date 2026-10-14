@@ -69,6 +69,39 @@ type SupportAttachmentRow = {
   uploadedByStaffId: string | null; createdAt: string;
 };
 
+// §9 actions & approvals record (support_actions).
+type SupportActionRow = {
+  id: string; actionType: string; targetRef: string | null;
+  amount: number | null; status: string;
+  requestedBy: string | null; requestedByName: string | null;
+  approvedBy: string | null; approvedByName: string | null;
+  executedAt: string | null; createdAt: string;
+};
+
+type SupportAuthority = {
+  staffId: string | null; role: string | null;
+  supportLevel: string; canApprove: boolean;
+};
+
+const ACTION_BADGE: Record<string, { label: string; cls: string }> = {
+  requested: { label: 'Awaiting approval', cls: 'bg-amber-100 text-amber-800' },
+  approved: { label: 'Approved', cls: 'bg-sky-100 text-sky-800' },
+  executed: { label: 'Executed', cls: 'bg-emerald-100 text-emerald-800' },
+  failed: { label: 'Failed', cls: 'bg-red-100 text-red-800' },
+  rejected: { label: 'Rejected', cls: 'bg-neutral-200 text-neutral-700' },
+};
+
+// The tree's §9 types with a registered executor in the approvals lib.
+// Types without one (account_change, anything else) are still recorded
+// and approved through the same flow; approval lands them 'failed'
+// with the reason on the record — the desk says so before requesting.
+const ACTION_TYPES: { value: string; label: string; executor: boolean; needsAmount: boolean; needsTarget: boolean }[] = [
+  { value: 'refund', label: 'Refund', executor: true, needsAmount: true, needsTarget: false },
+  { value: 'credit', label: 'Store credit', executor: true, needsAmount: true, needsTarget: false },
+  { value: 'listing_takedown', label: 'Listing takedown', executor: true, needsAmount: false, needsTarget: true },
+  { value: 'account_change', label: 'Account change', executor: false, needsAmount: false, needsTarget: false },
+];
+
 const SCAN_BADGE: Record<string, { label: string; cls: string }> = {
   pending: { label: 'Awaiting scan', cls: 'bg-amber-100 text-amber-800' },
   clean: { label: 'Scan clean', cls: 'bg-emerald-100 text-emerald-800' },
@@ -206,6 +239,16 @@ export default function SupportDeskPage() {
   const [attachments, setAttachments] = useState<SupportAttachmentRow[]>([]);
   const [attachVisibility, setAttachVisibility] = useState<'public' | 'internal'>('public');
   const [attachBusy, setAttachBusy] = useState(false);
+  // §9 actions & approvals
+  const [ticketActions, setTicketActions] = useState<SupportActionRow[]>([]);
+  const [actionsAuthority, setActionsAuthority] = useState<SupportAuthority | null>(null);
+  const [actionThresholdCents, setActionThresholdCents] = useState<number | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [newActionType, setNewActionType] = useState('refund');
+  const [newActionAmount, setNewActionAmount] = useState('');
+  const [newActionTarget, setNewActionTarget] = useState('');
+  const [rejectingActionId, setRejectingActionId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
   const attachInputRef = useRef<HTMLInputElement>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [showReport, setShowReport] = useState(false);
@@ -283,6 +326,22 @@ export default function SupportDeskPage() {
     loadAttachments(detailId);
   }, [detailId, loadAttachments]);
 
+  const loadActions = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${id}/actions`);
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Failed to load actions');
+      setTicketActions(j.actions ?? []);
+      setActionsAuthority(j.authority ?? null);
+      setActionThresholdCents(typeof j.thresholdCents === 'number' ? j.thresholdCents : null);
+    } catch { setTicketActions([]); setActionsAuthority(null); }
+  }, []);
+
+  useEffect(() => {
+    if (!detailId) { setTicketActions([]); setActionsAuthority(null); setRejectingActionId(null); return; }
+    loadActions(detailId);
+  }, [detailId, loadActions]);
+
   const uploadAttachment = async (file: File) => {
     if (!detailId) return;
     setAttachBusy(true);
@@ -319,6 +378,44 @@ export default function SupportDeskPage() {
       flash(`"${a.filename || 'Attachment'}" is back in the scan queue.`);
       await loadAttachments(detailId);
     } catch (e: any) { flash(e.message); } finally { setAttachBusy(false); }
+  };
+
+  const requestAction = async () => {
+    if (!detailId) return;
+    const spec = ACTION_TYPES.find((t) => t.value === newActionType);
+    setActionBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/actions`, {
+        actionType: newActionType,
+        amount: spec?.needsAmount ? Number(newActionAmount) : null,
+        targetRef: spec?.needsTarget ? newActionTarget.trim() : null,
+      });
+      if (r?.ok === false) throw new Error(r.error || 'Action request failed');
+      if (r.outcome === 'executed') flash(`${spec?.label ?? r.action?.actionType} executed and recorded.`);
+      else if (r.outcome === 'failed') flash('The action was approved and recorded, but execution failed — see the action history for the reason.');
+      else flash('Action recorded — awaiting an approver before it executes.');
+      setNewActionAmount(''); setNewActionTarget('');
+      await loadActions(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setActionBusy(false); }
+  };
+
+  const decideAction = async (a: SupportActionRow, decision: 'approve' | 'reject') => {
+    if (!detailId) return;
+    setActionBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/actions/${a.id}`, {
+        decision,
+        reason: decision === 'reject' ? rejectReason.trim() || null : null,
+      });
+      if (r?.ok === false) throw new Error(r.error || 'Decision failed');
+      flash(decision === 'approve'
+        ? (r.action?.status === 'executed' ? 'Approved — the action executed.' : 'Approved — execution result is on the record.')
+        : 'Action rejected — it will not execute.');
+      setRejectingActionId(null); setRejectReason('');
+      await loadActions(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setActionBusy(false); }
   };
 
   const flash = (msg: string) => { setNotice(msg); setTimeout(() => setNotice(null), 5000); };
@@ -517,6 +614,17 @@ export default function SupportDeskPage() {
           </Link>
           <p className="mt-1 text-[11px] leading-snug text-stone-400">
             Teams, SLA policies, routing, escalation, automations, templates — the §10 tables the engines read.
+          </p>
+        </div>
+        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
+          <Link
+            href="/admin/messages/approvals"
+            className="block w-full rounded-md bg-stone-100 px-2 py-1.5 text-left text-[13px] text-stone-600 hover:bg-stone-200"
+          >
+            Action approvals
+          </Link>
+          <p className="mt-1 text-[11px] leading-snug text-stone-400">
+            §9 approvals queue — refunds, credits, takedowns and other external actions requested from tickets, waiting on an approver.
           </p>
         </div>
       </aside>
@@ -947,6 +1055,139 @@ export default function SupportDeskPage() {
                       </button>
                       <span className="text-[11px] text-stone-400">10 MB per file · 50 MB per ticket · executables and scripts are blocked · new files download after their security scan.</span>
                     </div>
+                  </div>
+                </div>
+
+                {/* §9 Actions & approvals — every external action
+                    (refund, credit, takedown, …) requested from this
+                    ticket is recorded on support_actions, gated by the
+                    tenant's approval line, and executes only on
+                    approval. The record below is the full trail. */}
+                <div className="border-t border-stone-100 p-4">
+                  <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-400">
+                    <Scale className="h-3.5 w-3.5" />
+                    Actions &amp; approvals{ticketActions.length > 0 ? ` (${ticketActions.length})` : ''}
+                  </h3>
+                  <div className="space-y-2">
+                    {ticketActions.length === 0 && (
+                      <p className="text-[12px] text-stone-400">No actions requested from this ticket yet.</p>
+                    )}
+                    {ticketActions.map((a) => {
+                      const badge = ACTION_BADGE[a.status] ?? { label: a.status, cls: 'bg-stone-100 text-stone-600' };
+                      const spec = ACTION_TYPES.find((t) => t.value === a.actionType);
+                      return (
+                        <div key={a.id} className="rounded-md border border-stone-200 px-2.5 py-2 text-[12px]">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-stone-800">{spec?.label ?? a.actionType}</span>
+                            {a.amount != null && <span className="text-stone-600">${a.amount.toFixed(2)}</span>}
+                            {a.targetRef && <span className="break-all text-stone-400">{a.targetRef}</span>}
+                            <span className={`ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}`}>{badge.label}</span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-stone-400">
+                            Requested by {a.requestedByName ?? '—'} · {new Date(a.createdAt).toLocaleString()}
+                            {a.approvedByName ? ` · Approved by ${a.approvedByName}` : ''}
+                            {a.executedAt ? ` · Executed ${new Date(a.executedAt).toLocaleString()}` : ''}
+                          </p>
+                          {a.status === 'requested' && actionsAuthority?.canApprove && (
+                            rejectingActionId === a.id ? (
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <input
+                                  value={rejectReason}
+                                  onChange={(e) => setRejectReason(e.target.value)}
+                                  placeholder="Reason for rejecting"
+                                  className="min-w-40 flex-1 rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                                />
+                                <button
+                                  onClick={() => decideAction(a, 'reject')}
+                                  disabled={actionBusy}
+                                  className="rounded-md bg-red-600 px-2 py-1 text-[12px] font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                                >
+                                  Confirm reject
+                                </button>
+                                <button
+                                  onClick={() => { setRejectingActionId(null); setRejectReason(''); }}
+                                  className="rounded-md bg-stone-100 px-2 py-1 text-[12px] text-stone-600 hover:bg-stone-200"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="mt-2 flex gap-1.5">
+                                <button
+                                  onClick={() => decideAction(a, 'approve')}
+                                  disabled={actionBusy}
+                                  className="rounded-md bg-emerald-600 px-2 py-1 text-[12px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                                >
+                                  Approve &amp; execute
+                                </button>
+                                <button
+                                  onClick={() => setRejectingActionId(a.id)}
+                                  disabled={actionBusy}
+                                  className="rounded-md bg-stone-100 px-2 py-1 text-[12px] text-stone-700 hover:bg-stone-200 disabled:opacity-50"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            )
+                          )}
+                          {a.status === 'requested' && !actionsAuthority?.canApprove && (
+                            <p className="mt-1 text-[11px] text-stone-400">Waiting on an approver (support at full level, or the owner).</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <div className="flex flex-wrap items-end gap-1.5 pt-1">
+                      <label className="flex flex-col gap-0.5">
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Action</span>
+                        <select
+                          value={newActionType}
+                          onChange={(e) => setNewActionType(e.target.value)}
+                          className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                        >
+                          {ACTION_TYPES.map((t) => (
+                            <option key={t.value} value={t.value}>{t.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      {ACTION_TYPES.find((t) => t.value === newActionType)?.needsAmount && (
+                        <label className="flex flex-col gap-0.5">
+                          <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Amount ($)</span>
+                          <input
+                            value={newActionAmount}
+                            onChange={(e) => setNewActionAmount(e.target.value)}
+                            inputMode="decimal"
+                            placeholder="0.00"
+                            className="w-24 rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                          />
+                        </label>
+                      )}
+                      {ACTION_TYPES.find((t) => t.value === newActionType)?.needsTarget && (
+                        <label className="flex min-w-40 flex-1 flex-col gap-0.5">
+                          <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Listing id</span>
+                          <input
+                            value={newActionTarget}
+                            onChange={(e) => setNewActionTarget(e.target.value)}
+                            placeholder="seller_listings id"
+                            className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                          />
+                        </label>
+                      )}
+                      <button
+                        onClick={requestAction}
+                        disabled={actionBusy}
+                        className="rounded-md bg-stone-900 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-stone-700 disabled:opacity-50"
+                      >
+                        {actionBusy ? 'Working…' : 'Request action'}
+                      </button>
+                    </div>
+                    <p className="text-[11px] leading-snug text-stone-400">
+                      {actionThresholdCents != null
+                        ? `Money actions at or above $${(actionThresholdCents / 100).toFixed(2)} wait for an approver; below the line they execute on request. `
+                        : ''}
+                      {ACTION_TYPES.find((t) => t.value === newActionType)?.executor === false
+                        ? 'This action type has no executor in the platform: approval is recorded, and the action itself must be carried out in its owning module — the record will show it as failed with that reason rather than executed.'
+                        : 'Approved actions execute through the owning module (refunds ledger, store credits, listing review) — the full trail stays on this ticket.'}
+                    </p>
                   </div>
                 </div>
 
