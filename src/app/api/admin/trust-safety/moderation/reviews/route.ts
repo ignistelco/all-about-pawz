@@ -119,7 +119,7 @@ export async function PATCH(req: NextRequest) {
       }
       return { updated: rows.length > 0, review: rows[0] || null };
     });
-    if (!out.updated) return NextResponse.json({ error: "review not found" }, { status: 404 });
+    if (!out?.updated) return NextResponse.json({ error: "review not found" }, { status: 404 });
     return NextResponse.json(out);
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "review moderation failed" }, { status: 500 });

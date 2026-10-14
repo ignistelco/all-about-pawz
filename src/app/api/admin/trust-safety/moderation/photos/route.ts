@@ -111,7 +111,7 @@ export async function PATCH(req: NextRequest) {
       }
       return { updated: rows.length > 0, photo: rows[0] || null };
     });
-    if (!out.updated) return NextResponse.json({ error: "photo not found" }, { status: 404 });
+    if (!out?.updated) return NextResponse.json({ error: "photo not found" }, { status: 404 });
     return NextResponse.json(out);
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "photo moderation failed" }, { status: 500 });
