@@ -1,98 +1,66 @@
 "use client"
 
-import { useState } from "react"
-import { Info, ShieldCheck, Smartphone } from "lucide-react"
+// Security — the seller's sign-in security facts and the REAL password
+// path. Seller credentials live in the platform's auth system (created
+// by the seller after activation, per the onboarding model); password
+// changes run through the seller door's verified reset flow — there is
+// no in-portal password store, and this page no longer renders a form
+// that pretends otherwise. What it shows is read from the account
+// record: sign-in email, account status, and enrollment state.
+
+import Link from "next/link"
+import { ShieldCheck, Smartphone, KeyRound } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import { SellerLoading, useSellerApi } from "@/components/pawz/seller/SellerData"
+import type { SellerShellData } from "@/lib/sellers/nav"
 
 export default function SecurityPage() {
-  const [currentPassword, setCurrentPassword] = useState("")
-  const [newPassword, setNewPassword] = useState("")
-  const [confirmPassword, setConfirmPassword] = useState("")
-  const [passwordNotice, setPasswordNotice] = useState<string | null>(null)
+  const shell = useSellerApi<SellerShellData>("/api/seller/shell")
 
-  function handlePasswordSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (newPassword !== confirmPassword) {
-      setPasswordNotice("New passwords don't match.")
-      return
-    }
-    // No password-change API for sellers yet — keep it honest.
-    setPasswordNotice("Password changes aren't wired to an API yet. Nothing was changed.")
-  }
+  if (shell.loading) return <SellerLoading label="Loading your security settings…" />
+
+  const seller = shell.data?.seller
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <SellerPageHeader
-        title="Security"
-        description="Keep your seller account protected."
-      />
+      <SellerPageHeader title="Security" description="Keep your seller account protected." />
 
-      {/* Password */}
-      <form
-        onSubmit={handlePasswordSubmit}
-        className="space-y-4 rounded-xl border bg-card p-6"
-      >
+      <div className="space-y-4 rounded-xl border bg-card p-6">
         <h2 className="flex items-center gap-2 font-semibold">
-          <ShieldCheck className="h-4 w-4" /> Change password
+          <ShieldCheck className="h-4 w-4" /> Sign-in
         </h2>
-        {passwordNotice && (
-          <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{passwordNotice}</span>
+        <div className="grid gap-3 rounded-md bg-muted/50 p-4 text-sm">
+          <div className="flex justify-between">
+            <span className="text-muted-foreground">Sign-in email</span>
+            <span>{seller?.email ? String(seller.email) : "—"}</span>
           </div>
-        )}
-        <div>
-          <label htmlFor="current-password" className="mb-1 block text-sm font-medium">
-            Current password
-          </label>
-          <input
-            id="current-password"
-            type="password"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            required
-            autoComplete="current-password"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
-          />
+          <div className="flex justify-between">
+            <span className="text-muted-foreground">Sign-in method</span>
+            <span>Email &amp; password at the seller door</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-muted-foreground">Account status</span>
+            <span className="capitalize">{seller?.status ? String(seller.status) : "—"}</span>
+          </div>
         </div>
-        <div>
-          <label htmlFor="new-password" className="mb-1 block text-sm font-medium">
-            New password
-          </label>
-          <input
-            id="new-password"
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            required
-            minLength={8}
-            autoComplete="new-password"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
-          />
+        <div className="flex items-start gap-3 rounded-md border p-4">
+          <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+          <div className="text-sm">
+            <p className="font-semibold">Change your password</p>
+            <p className="mt-0.5 text-muted-foreground">
+              Passwords are managed through the verified reset flow: sign out, choose
+              &ldquo;Forgot your password?&rdquo; at the seller sign-in, and follow the link sent
+              to your account email. The new password takes effect everywhere immediately.
+            </p>
+            <Link
+              href="/access-seller"
+              className="mt-2 inline-flex items-center gap-1 font-medium text-primary hover:underline"
+            >
+              Go to the seller sign-in
+            </Link>
+          </div>
         </div>
-        <div>
-          <label htmlFor="confirm-password" className="mb-1 block text-sm font-medium">
-            Confirm new password
-          </label>
-          <input
-            id="confirm-password"
-            type="password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            required
-            autoComplete="new-password"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
-          />
-        </div>
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            Update password
-          </button>
-        </div>
-      </form>
+      </div>
 
       {/* 2FA */}
       <div className="rounded-xl border bg-card p-6">
@@ -103,7 +71,8 @@ export default function SecurityPage() {
           <div>
             <p className="text-sm font-medium">Status: not enabled</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Two-factor authentication isn't available for seller accounts yet. When it launches, you'll enroll an authenticator app here.
+              Two-factor authentication isn&apos;t available for seller accounts yet. When it
+              launches, you&apos;ll enroll an authenticator app here.
             </p>
           </div>
           <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">

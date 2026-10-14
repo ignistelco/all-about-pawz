@@ -1,16 +1,21 @@
 'use client'
 
-import { Percent } from "lucide-react"
-import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+// Discounts — the discount-type campaigns from the one promotions
+// system (commerce_promotions via /api/seller/promotions).
+// Promotions are created in the catalog product workflow (the
+// platform's one-promotions-system ruling); this is the discount
+// view over that same record.
+
+import PromoList from "../../promotions/_components/PromoList"
 
 export default function DiscountsPage() {
   return (
-    <div className="rounded-xl border bg-card p-6">
-      <SellerEmptyState
-        icon={Percent}
-        title="No discount rules"
-        description="Volume discounts, tiered pricing, and other automatic discount rules will be managed here."
-      />
-    </div>
+    <PromoList
+      title="Discounts"
+      description="Discount promotions on the marketplace — percentage and amount-off campaigns."
+      filter="discounts"
+      emptyTitle="No discounts running"
+      emptyDescription="Create a promotion while adding or editing a product in the catalog — it appears here, and in the campaign list, automatically."
+    />
   )
 }

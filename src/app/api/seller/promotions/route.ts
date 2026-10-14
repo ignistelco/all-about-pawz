@@ -4,12 +4,13 @@ import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
-// GET /api/seller/promotions — promotions the seller can see: their OWN
-// promotions (commerce_promotions stamped with their seller id in
-// metadata) plus the tenant's platform-wide promotions (no seller stamp),
-// flagged so the surface can tell them apart. Creation stays in the
-// catalog product workflow — per the platform's one-promotions-system
-// design, the generator lives on the product, not in a second console.
+// GET /api/seller/promotions — the promotions record as it exists:
+// commerce_promotions carries NO seller stamp (no seller_id column,
+// no metadata — verified against the live schema), so every row is a
+// tenant/platform campaign and `mine` is honestly false. Promotion
+// creation stays in the catalog product workflow (one promotions
+// system); when the generator stamps a seller onto a promotion, this
+// route can split mine/platform without a shape change.
 export async function GET() {
   try {
     const sc = await sellerContext();
@@ -17,18 +18,19 @@ export async function GET() {
       const err = sellerContextError(sc.reason);
       return NextResponse.json({ error: err.error }, { status: err.status });
     }
-    const { tenant, sellerId } = sc.ctx;
+    const { tenant } = sc.ctx;
 
     const out = await withPg(async (c) => {
       const res = await c.query(
-        `SELECT id, name, code, status, starts_at, ends_at, metadata,
-                (metadata->>'seller_id' = $2) AS mine
+        `SELECT id, name, code, promotion_type, value, minimum_subtotal,
+                maximum_discount, start_at, end_at, usage_limit, usage_count,
+                active, is_automatic,
+                false AS mine
            FROM public.commerce_promotions
           WHERE tenant_id = $1
-            AND (metadata->>'seller_id' = $2 OR metadata->>'seller_id' IS NULL)
-          ORDER BY created_at DESC
+          ORDER BY start_at DESC NULLS LAST, name ASC
           LIMIT 100`,
-        [tenant, sellerId],
+        [tenant],
       );
       return { promotions: res.rows };
     });

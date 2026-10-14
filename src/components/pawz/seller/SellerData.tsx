@@ -68,11 +68,11 @@ export function SellerLoading({ label = "Loading…" }: { label?: string }) {
   )
 }
 
-export function SellerLoadError({ error }: { error: string }) {
+export function SellerLoadError({ error, message }: { error?: string | null; message?: string | null }) {
   return (
     <div className="rounded-xl border bg-card p-8 text-center">
       <p className="text-sm font-medium text-destructive">Couldn&apos;t load this page</p>
-      <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{error || message || "Something went wrong"}</p>
     </div>
   )
 }
@@ -121,8 +121,8 @@ export function fmtCents(v?: unknown): string {
   return isNaN(n) ? "—" : `$${(n / 100).toFixed(2)}`
 }
 
-export function StatusPill({ value }: { value?: unknown }) {
-  const label = String(value ?? "—").replace(/_/g, " ")
+export function StatusPill({ value, status }: { value?: unknown; status?: unknown }) {
+  const label = String(value ?? status ?? "—").replace(/_/g, " ")
   return (
     <span className="inline-flex rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium capitalize text-muted-foreground">
       {label}
@@ -136,22 +136,35 @@ export interface SellerColumn {
   className?: string
 }
 
+/** Alternate column shape used by newer surfaces: { key, label, render }. */
+export interface SellerColumnAlt {
+  key: string
+  label?: string
+  render: (row: Record<string, unknown>) => React.ReactNode
+  className?: string
+}
+
 export function SellerTable({
   columns,
   rows,
   empty,
 }: {
-  columns: SellerColumn[]
+  columns: (SellerColumn | SellerColumnAlt)[]
   rows: Record<string, unknown>[]
   empty: React.ReactNode
 }) {
   if (rows.length === 0) return <>{empty}</>
+  const cols: SellerColumn[] = columns.map((c) =>
+    "cell" in c
+      ? c
+      : { header: c.label || c.key, cell: c.render, className: c.className },
+  )
   return (
     <div className="overflow-x-auto rounded-xl border bg-card">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b bg-muted/50 text-left">
-            {columns.map((c) => (
+            {cols.map((c) => (
               <th key={c.header} className="px-4 py-3 font-medium text-muted-foreground">
                 {c.header}
               </th>
@@ -161,7 +174,7 @@ export function SellerTable({
         <tbody>
           {rows.map((row, i) => (
             <tr key={String(row.id ?? i)} className="border-b last:border-0 hover:bg-muted/30">
-              {columns.map((c) => (
+              {cols.map((c) => (
                 <td key={c.header} className={`px-4 py-3 ${c.className || ""}`}>
                   {c.cell(row)}
                 </td>

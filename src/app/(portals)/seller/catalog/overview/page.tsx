@@ -39,20 +39,27 @@ const QUICK_LINKS = [
 
 export default function CatalogOverviewPage() {
   const [stats, setStats] = useState<Stats | null>(null)
+  const [brands, setBrands] = useState<{ brand_name?: string; status?: string }[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetch("/api/seller/products", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => {
+    Promise.all([
+      fetch("/api/seller/products", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/seller/catalog", { cache: "no-store" }).then((r) => r.json()),
+    ])
+      .then(([d, cat]) => {
         const products = Array.isArray(d.products) ? d.products : []
-        // The products API does not expose listing status yet, so only the
-        // total count is real; the breakdowns fall back to zero.
+        // Status now comes from the products API (metadata status), and
+        // suppressions from the governed seller_listings record — both real.
+        const governed = Array.isArray(cat.listings) ? cat.listings : []
+        setBrands(Array.isArray(cat.brands) ? cat.brands : [])
         setStats({
           total: products.length,
           active: products.filter((p: any) => p.status === "active").length,
           pending: products.filter((p: any) => p.status === "pending_review").length,
-          suppressed: products.filter((p: any) => p.status === "suppressed").length,
+          suppressed: governed.filter(
+            (l: any) => l.suppression_reason || String(l.status || "") === "suppressed"
+          ).length,
         })
       })
       .catch(() => setStats({ total: 0, active: 0, pending: 0, suppressed: 0 }))
@@ -82,8 +89,8 @@ export default function CatalogOverviewPage() {
         ))}
       </div>
       <p className="text-xs text-muted-foreground">
-        Status breakdowns (active / pending / suppressed) will populate once listing statuses
-        sync from the platform review queue.
+        Counts are live: totals and review status from your catalog items, suppressions from the
+        platform&apos;s listing review record.
       </p>
 
       <div>
@@ -104,6 +111,27 @@ export default function CatalogOverviewPage() {
             </Link>
           ))}
         </div>
+      </div>
+
+      {/* Brand authorizations (B4): the brands this seller is authorized
+          to sell, with the platform's decision on each. */}
+      <div>
+        <h2 className="text-lg font-semibold">Brand authorizations</h2>
+        {brands.length === 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            No brand authorizations on file. Brand authorization is reviewed by the platform when
+            you list branded products — decisions will appear here.
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y rounded-xl border bg-card">
+            {brands.map((b, i) => (
+              <li key={i} className="flex items-center justify-between px-5 py-3 text-sm">
+                <span className="font-medium">{b.brand_name || "Brand"}</span>
+                <span className="capitalize text-muted-foreground">{b.status || "—"}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   )

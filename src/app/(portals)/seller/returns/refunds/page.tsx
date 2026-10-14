@@ -23,11 +23,7 @@ export default function RefundsPage() {
         <SellerEmptyState
           icon={Wallet}
           title="No refunds issued"
-          description={
-            data.tables.refunds
-              ? "You haven't issued any refunds yet."
-              : "Refund records aren't wired to this portal yet. Once connected, every refund against your orders will be listed here."
-          }
+          description="You haven't issued any refunds yet."
         />
       ) : (
         <div className="overflow-x-auto rounded-xl border bg-card">

@@ -29,7 +29,7 @@ export async function GET() {
         variantGroups,
         categoryPermissions,
         imports,
-        brands,
+        brandsRaw,
         feedItems,
       ] = await Promise.all([
         scopedRows(c, "seller_listings", sellerId),
@@ -39,6 +39,25 @@ export async function GET() {
         scopedRows(c, "seller_brand_authorizations", sellerId),
         scopedRows(c, "seller_feed_items", sellerId),
       ]);
+
+      // Brand authorizations carry brand_id — resolve display names from
+      // the brands registry so surfaces never render a bare uuid.
+      const brands = brandsRaw as Record<string, unknown>[];
+      const brandIds = brands
+        .map((b) => b.brand_id)
+        .filter((v): v is string => typeof v === "string");
+      if (brandIds.length > 0) {
+        const names = await c.query(
+          `SELECT id, name FROM public.brands WHERE id = ANY($1::uuid[])`,
+          [brandIds],
+        );
+        const byId = new Map(
+          (names.rows as { id: string; name: string }[]).map((r) => [r.id, r.name]),
+        );
+        for (const b of brands) {
+          b.brand_name = byId.get(String(b.brand_id)) || null;
+        }
+      }
 
       const listingIds = listings
         .map((l) => (l as Record<string, unknown>).id)

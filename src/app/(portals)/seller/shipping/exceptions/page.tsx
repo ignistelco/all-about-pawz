@@ -23,11 +23,7 @@ export default function ShippingExceptionsPage() {
         <SellerEmptyState
           icon={AlertTriangle}
           title="No shipping exceptions"
-          description={
-            data.tables.shipping_exceptions
-              ? "All of your shipments are moving normally — nothing needs attention."
-              : "The shipping_exceptions table isn't wired yet. Once it's connected, deliveries with address issues, delays, or lost packages will be flagged here."
-          }
+          description="All of your shipments are moving normally — nothing needs attention."
         />
       ) : (
         <div className="overflow-x-auto rounded-xl border bg-card">

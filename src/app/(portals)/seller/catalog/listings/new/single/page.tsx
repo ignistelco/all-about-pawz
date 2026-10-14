@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, Loader2 } from "lucide-react"
@@ -17,6 +17,18 @@ export default function SingleListingPage() {
     brand: "",
     sku: "",
   })
+
+  // Prefill from Match Catalog (?name=&brand=) when the seller picked an
+  // existing platform product to base their listing on.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search)
+    const name = q.get("name") || ""
+    const brand = q.get("brand") || ""
+    if (name || brand) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setForm((f) => ({ ...f, name: name || f.name, brand: brand || f.brand }))
+    }
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()

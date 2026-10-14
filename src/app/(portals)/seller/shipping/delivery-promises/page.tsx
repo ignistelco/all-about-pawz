@@ -6,8 +6,8 @@ import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/Sel
 import { useShippingData, field } from "../_components/useShippingData"
 
 // Delivery promise settings: the handling-time and transit-time defaults
-// shown to customers at checkout. Saved via the shipping API when the
-// delivery_promises table is wired; otherwise an honest notice is shown.
+// shown to customers at checkout, saved via the shipping API to
+// seller_delivery_promises.
 export default function DeliveryPromisesPage() {
   const { data, loading, error, reload } = useShippingData()
   const [handlingDays, setHandlingDays] = useState("2")
@@ -90,11 +90,7 @@ export default function DeliveryPromisesPage() {
         <SellerEmptyState
           icon={CalendarCheck}
           title="No saved delivery promises"
-          description={
-            data.tables.delivery_promises
-              ? "Save a promise above and it will appear here."
-              : "The delivery_promises table isn't wired yet, so promises can't be persisted. Set your defaults above anyway — they'll take effect once the table is connected."
-          }
+          description="Save a promise above and it will appear here."
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

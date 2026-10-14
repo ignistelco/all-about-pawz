@@ -17,6 +17,8 @@ export async function GET(req: NextRequest) {
 
     const email = (payload as any).email || ""
     const tenant = TENANT_ID()
+    const scope = req.nextUrl.searchParams.get("scope") || ""
+    const q = (req.nextUrl.searchParams.get("q") || "").trim()
 
     const out = await withPg(async (c) => {
       const sellerRes = await c.query(
@@ -26,8 +28,31 @@ export async function GET(req: NextRequest) {
       const seller = sellerRes.rows[0]
       if (!seller) return { products: [] }
 
+      // Match Catalog: search the PLATFORM catalog (this tenant's items
+      // from every seller) so a seller can base a listing on an existing
+      // product. Read-only search — creating still goes through POST.
+      if (scope === "platform") {
+        const { rows } = await c.query(
+          `SELECT ci.id, ci.name, ci.metadata->>'slug' AS slug,
+                  ci.metadata->>'status' AS status,
+                  ci.metadata->>'brand' AS brand,
+                  (ci.metadata->>'seller_id' = $2) AS mine,
+                  COALESCE((SELECT price FROM public.commerce_prices
+                            WHERE catalog_item_id = ci.id
+                            ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents
+             FROM public.commerce_catalog_items ci
+            WHERE ci.tenant_id = $1
+              AND ($3 = '' OR ci.name ILIKE '%' || $3 || '%')
+            ORDER BY ci.name
+            LIMIT 25`,
+          [tenant, seller.id, q]
+        )
+        return { products: rows }
+      }
+
       const { rows } = await c.query(
         `SELECT ci.id, ci.name, ci.metadata->>'slug' AS slug,
+                ci.metadata->>'status' AS status,
                 COALESCE((SELECT url FROM public.commerce_product_media
                           WHERE catalog_item_id = ci.id AND is_primary
                           ORDER BY sort_order LIMIT 1), '') AS image,

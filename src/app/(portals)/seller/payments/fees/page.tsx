@@ -1,63 +1,70 @@
 'use client'
 
-import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-import { Percent } from "lucide-react"
+// Fees — the tenant's published fee schedules (seller_fee_schedules,
+// data-graph E2): the platform publishes them from the admin Fees
+// console and sellers read the rates that apply to their categories
+// here. Rates render from the rows — never from a hardcoded table.
 
-const FEE_CATEGORIES = [
-  {
-    name: "Referral fees",
-    desc: "A percentage of the item price, varying by product category. Charged on each sale at settlement.",
-  },
-  {
-    name: "Closing fees",
-    desc: "A fixed fee per item sold, applied on top of the referral fee for most categories.",
-  },
-  {
-    name: "Fulfillment fees",
-    desc: "Per-unit fees for packing and shipping when using Fulfilled with Pawz (WFS).",
-  },
-  {
-    name: "Storage fees",
-    desc: "Monthly fees for inventory stored in Pawz fulfillment centers.",
-  },
-  {
-    name: "Refund & return fees",
-    desc: "Fees associated with processing customer refunds and returns.",
-  },
-]
+import { Percent } from "lucide-react"
+import { SellerPageHeader, SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+import {
+  SellerLoading,
+  SellerLoadError,
+  SellerTable,
+  fmtDate,
+  fmtDollars,
+  field,
+  useSellerApi,
+} from "@/components/pawz/seller/SellerData"
+
+interface PaymentsData {
+  fees: Record<string, unknown>[]
+}
+
+function feeValue(f: Record<string, unknown>) {
+  const rate = Number(f.rate)
+  const flat = Number(f.flat_amount)
+  const parts: string[] = []
+  if (Number.isFinite(rate) && rate > 0) parts.push(`${(rate * 100).toFixed(2).replace(/\.?0+$/, "")}%`)
+  if (Number.isFinite(flat) && flat > 0) parts.push(fmtDollars(flat))
+  return parts.length ? parts.join(" + ") : "—"
+}
 
 export default function FeesPage() {
+  const { data, loading, error } = useSellerApi<PaymentsData>("/api/seller/payments")
+
+  if (loading) return <SellerLoading label="Loading fee schedules…" />
+  if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
+
   return (
     <div>
       <SellerPageHeader
-        title="Fees"
-        description="The fee types that apply to your account. Exact rates depend on your category mix and fulfillment choices."
+        title="Fee Schedule"
+        description="The marketplace fee schedules published for your tenant, by category and fee type."
       />
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex items-center gap-2 border-b bg-muted/40 px-6 py-4">
-          <Percent className="h-4 w-4 text-muted-foreground" />
-          <h2 className="font-semibold">Fee Schedule</h2>
-        </div>
-        <ul className="divide-y">
-          {FEE_CATEGORIES.map((fee) => (
-            <li key={fee.name} className="flex items-start justify-between gap-6 px-6 py-5">
-              <div>
-                <p className="font-semibold">{fee.name}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{fee.desc}</p>
-              </div>
-              <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
-                Not published
-              </span>
-            </li>
-          ))}
-        </ul>
-        <div className="border-t px-6 py-4">
-          <p className="text-sm text-muted-foreground">
-            Your personalized fee schedule will be published here once the fee schedule tables are
-            wired up. Rates are never charged without appearing in your statements first.
-          </p>
-        </div>
-      </div>
+      <SellerTable
+        rows={data.fees}
+        empty={
+          <div className="rounded-xl border bg-card p-6">
+            <SellerEmptyState
+              icon={Percent}
+              title="No fee schedules published"
+              description="Fee schedules are published by the platform from the admin Fees console. When a schedule is published for your tenant, its rates will appear here."
+            />
+          </div>
+        }
+        columns={[
+          { header: "Fee type", cell: (f) => <span className="font-medium capitalize">{field(f, "fee_type").replace(/_/g, " ")}</span> },
+          { header: "Category", cell: (f) => field(f, "category_name") },
+          { header: "Rate", cell: (f) => feeValue(f) },
+          { header: "Effective from", cell: (f) => fmtDate(f.effective_from) },
+          { header: "Effective to", cell: (f) => fmtDate(f.effective_to) },
+        ]}
+      />
+      <p className="mt-4 text-sm text-muted-foreground">
+        Your seller agreement may set a commission rate specific to your account — see your
+        Account profile for the rate on your seller record.
+      </p>
     </div>
   )
 }
