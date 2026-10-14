@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { GraduationCap } from "lucide-react"
+import { WaitlistForm } from "./waitlist-form"
 
 // Shown wherever the LMS is not live yet: one honest holding page instead
 // of a half-wired classroom.
@@ -14,6 +15,7 @@ export function EnrollingSoon({ inPortal = false }: { inPortal?: boolean }) {
       <p className="mt-3 text-sm leading-relaxed text-ink-soft">
         Our courses and classroom are almost ready. Your customer account will be your learner account too, so you won’t need a separate sign-in.
       </p>
+      <WaitlistForm />
       <div className="mt-7 flex flex-wrap justify-center gap-3">
         <Link href="/learn" className="rounded-md bg-ink px-6 py-3 text-xs font-bold uppercase tracking-widest text-cream hover:bg-gold-deep">Browse courses</Link>
         <Link href={inPortal ? "/customer/dashboard" : "/shop"} className="rounded-md border border-ink/20 px-6 py-3 text-xs font-bold uppercase tracking-widest text-ink hover:bg-cream">
