@@ -20,6 +20,13 @@ import { Sparkle } from "@phosphor-icons/react";
 import { useCart } from "@/lib/wizard/cart-store";
 import { usePetProfile } from "@/lib/pet-store";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { PawzslyContextMenu } from "./pawzsly-context-menu";
+import {
+  PAWZSLY_CONTEXT_META,
+  TELE_TRIAGE_DISCLOSURE,
+  isPawzslyContext,
+  type PawzslyContext,
+} from "@/lib/pawzsly/context";
 
 const RED = "#E53935";
 const STORE_KEY = "pawzsly:v1";
@@ -36,12 +43,25 @@ interface Product {
   reason: string;
 }
 
+interface ChatLink {
+  label: string;
+  href: string;
+}
+
+interface ChatAction {
+  type: "context";
+  context: PawzslyContext;
+  label: string;
+}
+
 interface Message {
   role: "user" | "pawzsly";
   content: string;
   urgency?: string;
   products?: Product[];
   escalate_to_vet?: boolean;
+  links?: ChatLink[];
+  actions?: ChatAction[];
 }
 
 const URGENCY_COLORS: Record<string, string> = {
@@ -55,12 +75,6 @@ const GREETING: Message = {
   role: "pawzsly",
   content: "Hey! I'm Pawzsly. How can I help your pet today? Describe any symptoms or ask me about products.",
 };
-
-const SITE_SUGGESTIONS = [
-  "What should my dog eat?",
-  "Best treats for training?",
-  "My cat keeps scratching the couch",
-];
 
 function ProductCardWithAdd({ product }: { product: Product }) {
   // NO STARS — user hates star ratings in chat. Do not add Star icons, rating
@@ -121,6 +135,10 @@ export default function PawzslyChat() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  // Pawzsly's operating context (hamburger menu) + the tele-triage
+  // session row id once the API has recorded an intake.
+  const [context, setContext] = useState<PawzslyContext>("shop");
+  const [triageSessionId, setTriageSessionId] = useState<string | null>(null);
   const [history, setHistory] = useState<Array<{ role: string; content: string }>>([]);
   const { activePet } = usePetProfile();
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -135,6 +153,8 @@ export default function PawzslyChat() {
         if (Array.isArray(saved.messages) && saved.messages.length) setMessages(saved.messages);
         if (Array.isArray(saved.history)) setHistory(saved.history);
         if (typeof saved.sessionId === "string") setSessionId(saved.sessionId);
+        if (isPawzslyContext(saved.context)) setContext(saved.context);
+        if (typeof saved.triageSessionId === "string") setTriageSessionId(saved.triageSessionId);
         if (typeof saved.open === "boolean") setOpen(saved.open);
       }
     } catch {}
@@ -151,13 +171,24 @@ export default function PawzslyChat() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      sessionStorage.setItem(STORE_KEY, JSON.stringify({ open, messages, history, sessionId }));
+      sessionStorage.setItem(
+        STORE_KEY,
+        JSON.stringify({ open, messages, history, sessionId, context, triageSessionId }),
+      );
     } catch {}
-  }, [hydrated, open, messages, history, sessionId]);
+  }, [hydrated, open, messages, history, sessionId, context, triageSessionId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  // Switching context never wipes the conversation — Pawzsly acknowledges
+  // the switch in-thread with one short line and carries on.
+  const switchContext = (next: PawzslyContext) => {
+    if (next === context) return;
+    setContext(next);
+    setMessages((m) => [...m, { role: "pawzsly", content: PAWZSLY_CONTEXT_META[next].ack }]);
+  };
 
   // Proactive picks: when the drawer opens on a fresh conversation, the chat
   // route's open path returns a greeting + real product cards immediately —
@@ -174,12 +205,18 @@ export default function PawzslyChat() {
     fetch("/api/pawzly/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ open: true, activePet }),
+      body: JSON.stringify({ open: true, activePet, context }),
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         const products = (data?.products || []) as Product[];
-        if (!products.length) return;
+        if (!products.length) {
+          // Non-Shop contexts open on their own greeting instead of picks.
+          if (context !== "shop" && data?.message) {
+            setMessages((m) => [...m, { role: "pawzsly", content: String(data.message) }]);
+          }
+          return;
+        }
         const rec: Message = {
           role: "pawzly" as "user" | "pawzsly",
           content: String(data?.message || "Here are some picks to get you started:"),
@@ -203,7 +240,7 @@ export default function PawzslyChat() {
       const res = await fetch("/api/pawzly/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg, history, sessionId, activePet }),
+        body: JSON.stringify({ message: msg, history, sessionId, activePet, context, triageSessionId }),
       });
       const data = await res.json();
 
@@ -213,9 +250,12 @@ export default function PawzslyChat() {
         urgency: data.urgency,
         products: data.products || [],
         escalate_to_vet: data.escalate_to_vet,
+        links: Array.isArray(data.links) ? data.links : undefined,
+        actions: Array.isArray(data.actions) ? data.actions : undefined,
       };
 
       if (data.session_id) setSessionId(data.session_id);
+      if (data.triage_session_id) setTriageSessionId(data.triage_session_id);
       setMessages((m) => [...m, reply]);
       setHistory((h) => [
         ...h.slice(-6),
@@ -259,7 +299,8 @@ export default function PawzslyChat() {
           className="w-full gap-0 border-l border-neutral-200 bg-white p-0 sm:max-w-[400px]"
         >
           {/* Header */}
-          <div className="flex items-start justify-between gap-3 border-b border-neutral-200 p-5 pr-12">
+          <div className="flex items-start gap-2 border-b border-neutral-200 p-5 pr-12">
+            <PawzslyContextMenu context={context} onSelect={switchContext} />
             <div className="min-w-0">
               <SheetTitle className="flex items-center gap-1.5 text-[13px] font-bold" style={{ color: RED }}>
                 <Sparkle size={15} weight="fill" aria-hidden /> Pawzsly AI
@@ -267,8 +308,22 @@ export default function PawzslyChat() {
               <p className="mt-1 text-[12.5px] text-neutral-500">
                 Pet care help, powered by AI
               </p>
+              <span className="mt-2 inline-block rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-semibold text-neutral-700">
+                {PAWZSLY_CONTEXT_META[context].label} mode
+              </span>
             </div>
           </div>
+
+          {/* AI tele-triage disclosure — visible the whole time Tele-triage
+              context is active (disclosure tag: pawzsly-ai-tele-triage). */}
+          {context === "triage" && (
+            <div
+              data-disclosure="pawzsly-ai-tele-triage"
+              className="border-b border-amber-200 bg-amber-50 px-5 py-2.5 text-[11.5px] leading-relaxed text-amber-900"
+            >
+              {TELE_TRIAGE_DISCLOSURE}
+            </div>
+          )}
 
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-5 space-y-3">
@@ -307,6 +362,37 @@ export default function PawzslyChat() {
                       ))}
                     </div>
                   )}
+
+                  {/* Context links (booking flow, Pawzsly U articles, account pages) */}
+                  {m.links && m.links.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {m.links.map((l) => (
+                        <a
+                          key={l.href + l.label}
+                          href={l.href}
+                          className="inline-block rounded-full bg-black px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800"
+                        >
+                          {l.label}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Context actions (e.g. telemedicine offering tele-triage) */}
+                  {m.actions && m.actions.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {m.actions.map((a) => (
+                        <button
+                          key={a.label}
+                          type="button"
+                          onClick={() => a.type === "context" && switchContext(a.context)}
+                          className="cursor-pointer rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition-colors hover:border-black"
+                        >
+                          {a.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -327,7 +413,7 @@ export default function PawzslyChat() {
             )}
             {messages.length <= 1 && !loading && (
               <div className="flex flex-wrap gap-2">
-                {SITE_SUGGESTIONS.map((q) => (
+                {PAWZSLY_CONTEXT_META[context].suggestions.map((q) => (
                   <button
                     key={q}
                     type="button"

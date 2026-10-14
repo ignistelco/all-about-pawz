@@ -6,6 +6,13 @@ import { Check, ShoppingBag, Sparkle, X } from "@phosphor-icons/react"
 import { useCart, formatCents } from "@/lib/wizard/cart-store"
 import { usePetProfile } from "@/lib/pet-store"
 import type { MiniRec } from "@/lib/shop/taxonomy-db"
+import { PawzslyContextMenu } from "./pawzsly-context-menu"
+import {
+  PAWZSLY_CONTEXT_META,
+  TELE_TRIAGE_DISCLOSURE,
+  isPawzslyContext,
+  type PawzslyContext,
+} from "@/lib/pawzsly/context"
 
 // ---------------------------------------------------------------------------
 // PdpPawzsly — the red "Ask Pawzsly" tab + slide-over panel.
@@ -21,7 +28,12 @@ import type { MiniRec } from "@/lib/shop/taxonomy-db"
 
 const RED = "#E53935"
 
-type ChatMsg = { role: "user" | "pawzsly"; content: string }
+type ChatMsg = {
+  role: "user" | "pawzsly"
+  content: string
+  links?: { label: string; href: string }[]
+  actions?: { type: "context"; context: PawzslyContext; label: string }[]
+}
 
 export type PawzslyProductCtx = {
   id: string
@@ -94,6 +106,10 @@ export function PdpPawzsly({
 }) {
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<"pet" | "general">("pet")
+  // Pawzsly's operating context (hamburger menu), shared with the drawer
+  // through the same session-storage conversation blob.
+  const [context, setContext] = useState<PawzslyContext>("shop")
+  const [triageSessionId, setTriageSessionId] = useState<string | null>(null)
   const { activePet } = usePetProfile()
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [input, setInput] = useState("")
@@ -115,6 +131,8 @@ export function PdpPawzsly({
           const textMsgs = saved.messages.filter((m: any) => m.role && m.content && !m.products)
           if (textMsgs.length) setMessages(textMsgs.slice(-20))
         }
+        if (isPawzslyContext(saved.context)) setContext(saved.context)
+        if (typeof saved.triageSessionId === "string") setTriageSessionId(saved.triageSessionId)
       }
     } catch {}
   }, [])
@@ -128,9 +146,19 @@ export function PdpPawzsly({
         role: m.role === "user" ? "user" : "assistant",
         content: m.content,
       }))
+      saved.context = context
+      saved.triageSessionId = triageSessionId
       sessionStorage.setItem("pawzsly:v1", JSON.stringify(saved))
     } catch {}
-  }, [messages])
+  }, [messages, context, triageSessionId])
+
+  // Switching context never wipes the conversation — Pawzsly acknowledges
+  // the switch in-thread with one short line and carries on.
+  const switchContext = (next: PawzslyContext) => {
+    if (next === context) return
+    setContext(next)
+    setMessages((m) => [...m, { role: "pawzsly", content: PAWZSLY_CONTEXT_META[next].ack }])
+  }
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
@@ -155,7 +183,7 @@ export function PdpPawzsly({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify({ open: true, activePet, mode }),
+      body: JSON.stringify({ open: true, activePet, mode, context }),
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -203,13 +231,24 @@ export function PdpPawzsly({
           history: next.slice(-8).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.content })),
           mode,
           activePet,
+          context,
+          triageSessionId,
         }),
       })
       const data = await res.json().catch(() => null)
       if (!res.ok || !data?.message) {
         throw new Error(data?.message || "chat_failed")
       }
-      setMessages((m) => [...m, { role: "pawzsly", content: String(data.message) }])
+      if (data.triage_session_id) setTriageSessionId(data.triage_session_id)
+      setMessages((m) => [
+        ...m,
+        {
+          role: "pawzsly",
+          content: String(data.message),
+          links: Array.isArray(data.links) ? data.links : undefined,
+          actions: Array.isArray(data.actions) ? data.actions : undefined,
+        },
+      ])
     } catch {
       setError("Pawzsly couldn't be reached just now. Try again in a moment — and for anything urgent, call your vet.")
     } finally {
@@ -255,13 +294,18 @@ export function PdpPawzsly({
           <div className="absolute right-0 top-0 flex h-full w-full max-w-[380px] flex-col bg-white shadow-2xl">
             {/* Header */}
             <div className="flex items-start justify-between gap-3 border-b border-neutral-200 p-5">
-              <div className="min-w-0">
+              <div className="flex min-w-0 items-start gap-2">
+                <PawzslyContextMenu context={context} onSelect={switchContext} />
+                <div className="min-w-0">
                 <p className="flex items-center gap-1.5 text-[13px] font-bold" style={{ color: RED }}>
                   <Sparkle size={15} weight="fill" aria-hidden /> Pawzsly AI
                 </p>
                 <p className="mt-1 line-clamp-2 text-[12.5px] text-neutral-500">
                   Asking about <span className="font-semibold text-neutral-900">{product.name}</span>
                 </p>
+                <span className="mt-2 inline-block rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-semibold text-neutral-700">
+                  {PAWZSLY_CONTEXT_META[context].label} mode
+                </span>
                 {/* Mode switcher */}
                 <div className="mt-2 flex items-center gap-2">
                   <span className="text-[11px] text-neutral-500">Shopping for:</span>
@@ -286,6 +330,7 @@ export function PdpPawzsly({
                     </button>
                   </div>
                 </div>
+                </div>
               </div>
               <button
                 type="button"
@@ -296,6 +341,17 @@ export function PdpPawzsly({
                 <X size={18} />
               </button>
             </div>
+
+            {/* AI tele-triage disclosure — visible the whole time Tele-triage
+                context is active (disclosure tag: pawzsly-ai-tele-triage). */}
+            {context === "triage" && (
+              <div
+                data-disclosure="pawzsly-ai-tele-triage"
+                className="border-b border-amber-200 bg-amber-50 px-5 py-2.5 text-[11.5px] leading-relaxed text-amber-900"
+              >
+                {TELE_TRIAGE_DISCLOSURE}
+              </div>
+            )}
 
             {/* Messages */}
             <div ref={scrollRef} className="flex-1 overflow-y-auto p-5">
@@ -356,6 +412,33 @@ export function PdpPawzsly({
                       }`}
                     >
                       {m.content}
+                      {m.role === "pawzsly" && m.links && m.links.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {m.links.map((l) => (
+                            <a
+                              key={l.href + l.label}
+                              href={l.href}
+                              className="inline-block rounded-full bg-black px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800"
+                            >
+                              {l.label}
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                      {m.role === "pawzsly" && m.actions && m.actions.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {m.actions.map((a) => (
+                            <button
+                              key={a.label}
+                              type="button"
+                              onClick={() => a.type === "context" && switchContext(a.context)}
+                              className="cursor-pointer rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition-colors hover:border-black"
+                            >
+                              {a.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                   {sending && (
