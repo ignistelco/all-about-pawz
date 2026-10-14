@@ -27,6 +27,7 @@
 // ============================================================================
 
 import { routeNewTicket, runTicketAutomations } from "./intake"
+import { resolveSupportContact } from "./parties"
 
 export type SupportRequesterType =
   | "customer" | "employee" | "seller" | "vet" | "pharmacy" | "franchise" | "external"
@@ -51,6 +52,9 @@ export interface SupportTicket {
   requesterUserId: string | null
   requesterName: string | null
   requesterEmail: string | null
+  requesterPhone: string | null
+  contactId: string | null
+  organizationId: string | null
   subject: string
   category: SupportCategory
   status: SupportTicketStatus
@@ -73,7 +77,9 @@ const TICKET_COLS = `
   requester_staff_id::text AS requester_staff_id,
   requester_seller_id::text AS requester_seller_id,
   requester_user_id::text AS requester_user_id,
-  requester_name, requester_email, subject, category, status, priority,
+  requester_name, requester_email, requester_phone,
+  contact_id::text AS contact_id, organization_id::text AS organization_id,
+  subject, category, status, priority,
   assigned_staff_id::text AS assigned_staff_id,
   conversation_id::text AS conversation_id, metadata,
   first_public_reply_at::text AS first_public_reply_at,
@@ -94,6 +100,9 @@ export function mapTicket(r: any): SupportTicket {
     requesterUserId: r.requester_user_id ?? null,
     requesterName: r.requester_name ?? null,
     requesterEmail: r.requester_email ?? null,
+    requesterPhone: r.requester_phone ?? null,
+    contactId: r.contact_id ?? null,
+    organizationId: r.organization_id ?? null,
     subject: r.subject,
     category: r.category,
     status: r.status,
@@ -150,6 +159,15 @@ export interface CreateTicketInput {
   requesterUserId?: string | null
   requesterName?: string | null
   requesterEmail?: string | null
+  /** §2 party snapshot: phone / locale / timezone as the intake knows
+   *  them. The phone also feeds §1 contact resolution (SMS callers). */
+  requesterPhone?: string | null
+  requesterLocale?: string | null
+  requesterTimezone?: string | null
+  /** §1 linkage: an explicit contact wins; otherwise the requester is
+   *  resolved (find-or-create) at creation — see parties.ts. */
+  contactId?: string | null
+  organizationId?: string | null
   subject: string
   category?: SupportCategory
   priority?: SupportPriority
@@ -173,19 +191,44 @@ export async function createTicket(
     [tenant, input.requesterCustomerId ?? null, input.channel ?? "chat", input.subject],
   )
   const conversationId = conv.rows[0].id
+  // §1 PARTIES linkage: resolve the requester to a support_contacts row
+  // (find-or-create over the schema's identity indexes) and stamp
+  // contact_id on the ticket. Fail-soft by the intake contract — a
+  // contact failure never loses the ticket; the row stands on its typed
+  // requester FKs exactly as before.
+  let contactId = input.contactId ?? null
+  if (!contactId) {
+    const contact = await resolveSupportContact(client, tenant, {
+      email: input.requesterEmail ?? null,
+      phone: input.requesterPhone ?? null,
+      displayName: input.requesterName ?? null,
+      customerId: input.requesterCustomerId ?? null,
+      staffId: input.requesterStaffId ?? null,
+      sellerId: input.requesterSellerId ?? null,
+      locale: input.requesterLocale ?? null,
+      timezone: input.requesterTimezone ?? null,
+    }).catch(() => null)
+    contactId = contact?.id ?? null
+  }
   const r = await client.query(
     `INSERT INTO public.support_tickets
        (id, tenant_id, requester_type, requester_customer_id, requester_staff_id,
         requester_seller_id, requester_user_id, requester_name, requester_email,
+        requester_phone, requester_locale, requester_timezone,
+        contact_id, organization_id,
         subject, category, priority, conversation_id, metadata, last_message_at, created_at, updated_at)
      VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-             $7, $8, $9, $10, $11, $12::uuid, $13::jsonb, now(), now(), now())
+             $7, $8, $9, $10, $11, $12, $13::uuid, $14::uuid,
+             $15, $16, $17, $18::uuid, $19::jsonb, now(), now(), now())
      RETURNING ${TICKET_COLS}`,
     [
       tenant, input.requesterType,
       input.requesterCustomerId ?? null, input.requesterStaffId ?? null,
       input.requesterSellerId ?? null, input.requesterUserId ?? null,
       input.requesterName ?? null, input.requesterEmail ?? null,
+      input.requesterPhone ?? null, input.requesterLocale ?? null,
+      input.requesterTimezone ?? null,
+      contactId, input.organizationId ?? null,
       input.subject, input.category ?? "general", input.priority ?? "normal",
       conversationId, JSON.stringify(input.metadata ?? {}),
     ],

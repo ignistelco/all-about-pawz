@@ -52,6 +52,7 @@ export async function POST(req: NextRequest) {
       requesterType: "external",
       requesterName: String(p.complainantName || "").trim() || null,
       requesterEmail: email,
+      requesterPhone: String(p.complainantPhone || "").trim() || null,
       subject: `DMCA notice — ${workShort}`,
       category: "dmca",
       priority: "high",
