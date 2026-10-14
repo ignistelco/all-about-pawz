@@ -212,10 +212,15 @@ export async function computeSellerMetrics(
     perSeller[sellerId] = values;
 
     for (const [key, value] of Object.entries(values)) {
+      // K2 manual-override facts (dimension.source = 'manual_override',
+      // written by src/lib/admin/manual-overrides.ts) are GOVERNED records:
+      // a recompute never deletes them. The computed fact lands underneath
+      // and the I2 reader serves the manual fact preferentially.
       await client.query(
         `DELETE FROM public.seller_metric_facts
           WHERE tenant_id = $1::uuid AND seller_id = $2::uuid AND metric_key = $3
-            AND measured_at::date = CURRENT_DATE`,
+            AND measured_at::date = CURRENT_DATE
+            AND coalesce(dimension->>'source', '') <> 'manual_override'`,
         [tenantId, sellerId, key],
       );
       await client.query(

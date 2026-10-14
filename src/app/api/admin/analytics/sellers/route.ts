@@ -76,13 +76,22 @@ export async function GET(req: NextRequest) {
          FROM public.sellers WHERE tenant_id = $1::uuid ORDER BY created_at`,
       [tenant],
     );
+    // Latest fact per (seller, metric_key) — with one governed exception:
+    // a K2 manual-override fact (dimension.source = 'manual_override')
+    // outranks computed facts for its key regardless of age, so an
+    // override stands until it is itself superseded by a newer override.
     const facts = await client.query(
-      `SELECT seller_id::text AS seller_id, metric_key, value, measured_at
-         FROM public.seller_metric_facts
-        WHERE tenant_id = $1::uuid
-          AND measured_at = (SELECT max(measured_at) FROM public.seller_metric_facts f2
-                              WHERE f2.tenant_id = $1::uuid AND f2.seller_id = seller_metric_facts.seller_id
-                                AND f2.metric_key = seller_metric_facts.metric_key)
+      `SELECT seller_id, metric_key, value, measured_at, is_override
+         FROM (
+           SELECT DISTINCT ON (seller_id, metric_key)
+                  seller_id::text AS seller_id, metric_key, value, measured_at,
+                  (dimension->>'source' = 'manual_override') AS is_override
+             FROM public.seller_metric_facts
+            WHERE tenant_id = $1::uuid
+            ORDER BY seller_id, metric_key,
+                     (dimension->>'source' = 'manual_override') DESC,
+                     measured_at DESC
+         ) latest
         ORDER BY seller_id, metric_key`,
       [tenant],
     );
@@ -131,11 +140,15 @@ export async function GET(req: NextRequest) {
 
   if (!result) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
 
-  const factsBySeller = new Map<string, Record<string, { value: number; measuredAt: unknown }>>();
+  const factsBySeller = new Map<string, Record<string, { value: number; measuredAt: unknown; overridden: boolean }>>();
   for (const f of result.facts) {
     const sid = String(f.seller_id);
     if (!factsBySeller.has(sid)) factsBySeller.set(sid, {});
-    factsBySeller.get(sid)![String(f.metric_key)] = { value: num(f.value), measuredAt: f.measured_at };
+    factsBySeller.get(sid)![String(f.metric_key)] = {
+      value: num(f.value),
+      measuredAt: f.measured_at,
+      overridden: Boolean((f as any).is_override),
+    };
   }
   const snapsBySeller = new Map<string, Record<string, { value: number; date: unknown }>>();
   for (const s of result.snapshots) {
