@@ -12,6 +12,7 @@ import { LiveCommunitySurface } from '@/components/pawz/LmsDeliverySurfaces';
 import { GradingQueueSurface, QuizAuthoringSurface, RubricsSurface, SubmissionsSurface } from '@/components/pawz/LmsAssessmentSurfaces';
 import { SkillsRegistrySurface, CredentialsSurface, BadgesGamificationSurface } from '@/components/pawz/LmsSkillsSurfaces';
 import { AiTeachingSessionsSurface, AiConsentSurface, AiEscalationSurface, AiAssessmentSurface, AiInstructorConfigSurface, AiContentStudioSurface, AiRagCorpusSurface, AiRoleplaySurface } from '@/components/pawz/LmsAiTeachingSurfaces';
+import { AnnouncementsSurface, NotificationsSurface, SupportReferralsSurface, SafetyWellnessSurface } from '@/components/pawz/LmsCommsSurfaces';
 
 // ============================================================================
 // LMS Admin Portal — tabbed layout matching the Settings page design.
@@ -315,17 +316,17 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
 
     // 9. Support & 10. Comms
     case 'referrals':
-      return <ReferralsTab />;
+      return <SupportReferralsSurface />;
     case 'safety':
-      return <SafetyTab />;
+      return <SafetyWellnessSurface />;
     case 'outcomes':
       return <OutcomesTab />;
     case 'learner-feedback':
       return <LearnerFeedbackSurface />;
     case 'announcements':
-      return <AnnouncementsTab />;
+      return <AnnouncementsSurface />;
     case 'notifications':
-      return <NotificationsTab />;
+      return <NotificationsSurface />;
 
     // 11. Compliance & 12. Bridge
     case 'audit-ledger':
@@ -478,21 +479,25 @@ function ClockHoursTab() {
 // Credentials surface.
 
 // --- 9. Support & 10. Comms ---
-function ReferralsTab() {
-  return <DomainTabShell title="Support Referrals" description="Housing, transportation, benefits, legal, childcare referrals." columns={['Learner', 'Type', 'Status', 'Navigator']} tables={['lms.support_referrals', 'lms.support_case_notes']} />;
-}
-function SafetyTab() {
-  return <DomainTabShell title="Safety Incidents" description="Reported safety incidents across the roster." columns={['Incident', 'Learner', 'Severity', 'Status']} tables={['lms.safety_incidents', 'lms.ai_safety_incidents']} />;
-}
+// ReferralsTab placeholder replaced by Cluster 7's SupportReferralsSurface
+// (src/components/pawz/LmsCommsSurfaces.tsx): support_referrals + its
+// support_case_notes panel + navigator profiles/caseloads/check-ins +
+// benefits-cliff coaching.
+// SafetyTab placeholder replaced by Cluster 7's SafetyWellnessSurface
+// (src/components/pawz/LmsCommsSurfaces.tsx): safety_incidents +
+// crisis_response_log + learner_wellness_checkins. NOTE: the shell also
+// named lms.ai_safety_incidents — its Cluster 6 home is the Human
+// Escalation Queue in LmsAiTeachingSurfaces.tsx; it is not duplicated here.
 function OutcomesTab() {
   return <DomainTabShell title="Workforce Outcomes" description="Employment, wage changes, business launches, retention." columns={['Learner', 'Outcome', 'Date', 'Verified']} tables={['lms.workforce_outcomes', 'lms.workforce_placement_tracking', 'lms.benefits_cliff_coaching']} />;
 }
-function AnnouncementsTab() {
-  return <DomainTabShell title="Announcements" description="Course and cohort-level announcements." columns={['Title', 'Audience', 'Posted', 'Status']} tables={['lms.announcements']} />;
-}
-function NotificationsTab() {
-  return <DomainTabShell title="Notification Log" description="Email/SMS/push notification delivery log." columns={['Recipient', 'Channel', 'Subject', 'Status']} tables={['lms.notification_queue', 'lms.user_notifications']} />;
-}
+// AnnouncementsTab placeholder replaced by Cluster 7's AnnouncementsSurface
+// (src/components/pawz/LmsCommsSurfaces.tsx): announcements (live) +
+// message_templates.
+// NotificationsTab placeholder replaced by Cluster 7's NotificationsSurface
+// (src/components/pawz/LmsCommsSurfaces.tsx): notification_center +
+// user_notifications + notification_queue + its notification_delivery_log
+// panel.
 
 // --- 11. Compliance & 12. Bridge ---
 function AuditLedgerTab() {

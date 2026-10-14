@@ -58,6 +58,22 @@ import {
 import { LEARN_SECTIONS } from '@/components/pawz/customer/learn-sections';
 import { AchievementsPortalPanel } from '@/components/pawz/LmsSkillsSurfaces';
 import { AiTutorPortalPanel } from '@/components/pawz/LmsAiTeachingSurfaces';
+import {
+  MessagesPortalPanel,
+  NotificationsPortalPanel,
+  SupportResourcesPortalPanel,
+  type AnnouncementData,
+  type CommunityResourceData,
+  type ConversationData,
+  type InAppMessageData,
+  type LearnerReminderData,
+  type NavigatorCheckInData,
+  type NotificationCenterData,
+  type NotificationPreferenceData,
+  type ResourceDirectoryData,
+  type UserNotificationData,
+  type WellnessCheckinData,
+} from '@/components/pawz/LmsCommsSurfaces';
 
 interface CourseInfo {
   id: string;
@@ -116,6 +132,17 @@ interface LearnPayload {
   catalog: CatalogCourse[];
   streaks: StreakData[];
   readingProgress: ReadingProgressData[];
+  announcements: AnnouncementData[];
+  inAppMessages: InAppMessageData[];
+  conversations: ConversationData[];
+  notificationCenter: NotificationCenterData[];
+  userNotifications: UserNotificationData[];
+  notificationPreferences: NotificationPreferenceData[];
+  learnerReminders: LearnerReminderData[];
+  wellnessCheckins: WellnessCheckinData[];
+  navigatorCheckIns: NavigatorCheckInData[];
+  communityResources: CommunityResourceData[];
+  resourceDirectory: ResourceDirectoryData[];
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -188,6 +215,17 @@ export default function LearnPage() {
           catalog: Array.isArray(d.catalog) ? d.catalog : [],
           streaks: Array.isArray(d.streaks) ? d.streaks : [],
           readingProgress: Array.isArray(d.readingProgress) ? d.readingProgress : [],
+          announcements: Array.isArray(d.announcements) ? d.announcements : [],
+          inAppMessages: Array.isArray(d.inAppMessages) ? d.inAppMessages : [],
+          conversations: Array.isArray(d.conversations) ? d.conversations : [],
+          notificationCenter: Array.isArray(d.notificationCenter) ? d.notificationCenter : [],
+          userNotifications: Array.isArray(d.userNotifications) ? d.userNotifications : [],
+          notificationPreferences: Array.isArray(d.notificationPreferences) ? d.notificationPreferences : [],
+          learnerReminders: Array.isArray(d.learnerReminders) ? d.learnerReminders : [],
+          wellnessCheckins: Array.isArray(d.wellnessCheckins) ? d.wellnessCheckins : [],
+          navigatorCheckIns: Array.isArray(d.navigatorCheckIns) ? d.navigatorCheckIns : [],
+          communityResources: Array.isArray(d.communityResources) ? d.communityResources : [],
+          resourceDirectory: Array.isArray(d.resourceDirectory) ? d.resourceDirectory : [],
         });
         setPageError(null);
       })
@@ -541,6 +579,29 @@ export default function LearnPage() {
 
           {/* ------- AI tutor: consent, competency, recommendations, roleplay (Cluster 6 portal) ------- */}
           <AiTutorPortalPanel />
+
+          {/* ------- Messages & announcements (Cluster 7 portal) ------- */}
+          <MessagesPortalPanel
+            announcements={data?.announcements ?? []}
+            inAppMessages={data?.inAppMessages ?? []}
+            conversations={data?.conversations ?? []}
+          />
+
+          {/* ------- Notifications & reminders (Cluster 7 portal) ------- */}
+          <NotificationsPortalPanel
+            notificationCenter={data?.notificationCenter ?? []}
+            userNotifications={data?.userNotifications ?? []}
+            notificationPreferences={data?.notificationPreferences ?? []}
+            learnerReminders={data?.learnerReminders ?? []}
+          />
+
+          {/* ------- Support & resources (Cluster 7 portal) ------- */}
+          <SupportResourcesPortalPanel
+            wellnessCheckins={data?.wellnessCheckins ?? []}
+            navigatorCheckIns={data?.navigatorCheckIns ?? []}
+            communityResources={data?.communityResources ?? []}
+            resourceDirectory={data?.resourceDirectory ?? []}
+          />
 
           {/* ------------------------- Catalog ------------------------- */}
           <section aria-label="Course catalog" className="space-y-4">
