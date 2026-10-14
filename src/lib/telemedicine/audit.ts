@@ -38,6 +38,14 @@ import { pgExec } from "@/lib/pg"
 //   prescription.fulfillment_accepted   every module-4 mutation is tagged
 //   prescription.fulfillment_shipped    with the prescription id)
 //   prescription.fulfillment_delivered
+//   prescription.fulfillment_verified (pharmacy_audit_log — §16.3: the
+//                                fulfillment partner's recorded
+//                                verification of an Rx before dispensing,
+//                                in fulfillment.ts. The verification
+//                                STATE is derived from this row — the
+//                                store designed for Rx actions carries
+//                                it; no parallel verification store
+//                                exists.)
 //   referral.created             (telemed_audit_log — module 5: the
 //   referral.sent                  referral writer + lifecycle, keyed on
 //   referral.accepted              the referral's consultation session;
@@ -74,7 +82,11 @@ import { pgExec } from "@/lib/pg"
 //   incident.review_started        telemed_incidents writer in
 //   incident.resolved              quality.ts; keyed on the incident's
 //   incident.closed                session when it carries one, the
-//                                incident id in details always.)
+//                                incident id in details always. §16.7's
+//                                adverse-event doors in fulfillment.ts
+//                                file incident.reported too — actor_type
+//                                pharmacy | pet_owner, details carry
+//                                reporterType + prescriptionId.)
 //   patient.record_viewed        (telemed_audit_log — §3.3/§4.3: the
 //                                vet-side patient readers in
 //                                patients.ts. A detail or visit-notes
