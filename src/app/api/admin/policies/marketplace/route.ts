@@ -16,37 +16,49 @@ export const dynamic = "force-dynamic"
 //   1. Document Center articles — authored at /admin/docs.
 //   2. SITE policies (public.policies, the legal pages) — edited in place
 //      via /api/admin/policies. Separate store; never touched here.
-//   3. MARKETPLACE SELLER POLICIES (public.seller_policies) — the
-//      governance rules sellers read and accept. Stores (verified live via
-//      information_schema 2026-10-14; every one of them carries ONLY a
-//      primary key — no CHECKs, no FKs, no uniques — so the vocabularies
-//      and integrity below are enforced by this writer):
-//        seller_policies           registry: slug/title/category/scope/
-//                                  precedence/status/current_version/
-//                                  requires_acceptance/effective_at
-//        seller_policy_versions    the body lives HERE (version, body,
-//                                  change_notes, published_by, published_at;
-//                                  published_at NULL = unpublished draft)
-//        seller_policy_acceptances seller accepts land here (policy_id,
-//                                  version, audience, seller_id, user_id)
-//        seller_policy_precedence  F4 precedence matrix as DATA:
-//                                  rule_key -> winner_scope
+//   3. MARKETPLACE SELLER POLICIES — the governance rules sellers read and
+//      accept. Real stores (columns verified firsthand via
+//      information_schema, 2026-10-14; every table carries ONLY a primary
+//      key — no CHECKs, no FKs, no uniques — so vocabularies and integrity
+//      are enforced by this writer):
+//        seller_policies            id, tenant_id, title, slug, layer,
+//                                   category, body, status, current_version
+//                                   — the row carries the CURRENT text;
+//                                   the seller read serves this body.
+//        seller_policy_versions     id, tenant_id, policy_id, version,
+//                                   body, change_notes, published_by,
+//                                   published_at — publish SNAPSHOTS.
+//        seller_policy_acceptances  id, tenant_id, seller_id, policy_id,
+//                                   policy_version (text), accepted_at.
+//        seller_policy_precedence   id, tenant_id, policy_id, precedence,
+//                                   overrides_policy_id — F4's matrix as
+//                                   data: policy A, at precedence N,
+//                                   overrides policy B.
 //
-// The seller consumption contract (data graph H3; seller portal's
-// /api/seller/policies): a policy is acceptable exactly when
-// status = 'published' under the seller's tenant, at its current_version,
-// with the current version's body; acceptance dedupes on
-// (tenant, seller, policy, version). Status vocabulary written here is
-// exactly {draft, published} (column default + the seller read) — nothing
-// else is ever stamped. Scope vocabulary: platform | tenant | seller
-// (the column default is 'platform'; the three layers are Sunny's policy
-// model). Precedence is data — a per-policy integer plus the per-rule
-// winner store — no global order is invented.
+// The seller consumption contract (data graph H3; the seller portal's
+// /api/seller/policies, which matches this schema exactly): a policy is
+// acceptable exactly when status = 'published' under the seller's tenant;
+// acceptances pin (tenant, seller, policy, policy_version =
+// current_version) and dedupe on that tuple. Status values written here
+// are exactly 'draft' and 'published' — the two states the seller read
+// distinguishes (the column default 'active' is written by nothing and
+// read by nothing; it is never stamped here).
+//
+// Authoring semantics on this schema, stated honestly:
+//   - Create lands a draft (status 'draft', current_version 0).
+//   - Editing writes the row's body. On a PUBLISHED policy that text is
+//     what sellers read, so edits are live immediately; publishing again
+//     records the next version snapshot and bumps current_version, which
+//     is what makes prior acceptances stale (sellers re-accept).
+//   - Publish snapshots the current body into seller_policy_versions at
+//     the next version number and flips status to 'published'.
+//   - Unpublish flips status back to 'draft'; the policy leaves the
+//     seller read at once. Version snapshots are never rewritten.
 //
 // H1's Review queue / Legal sign-off leaves have NO fields on these
 // stores (no reviewer or sign-off state exists) — publish is
-// draft -> published directly; the review/sign-off workflow is a named
-// schema gap, not faked here.
+// draft -> published directly; that workflow is a named schema gap,
+// not faked here.
 //
 // Gate: "policies" — the module the sibling policy routes use.
 // Tenancy: tenant_id is a predicate in every statement; authored rows are
@@ -57,18 +69,14 @@ export const dynamic = "force-dynamic"
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const SCOPES = ["platform", "tenant", "seller"] as const
-
 const POLICY_COLS = `
-  p.id, p.slug, p.title, p.category, p.scope, p.precedence, p.status,
-  p.current_version, p.requires_acceptance, p.effective_at,
-  p.created_by_staff_id, p.created_at, p.updated_at
+  p.id, p.title, p.slug, p.layer, p.category, p.body, p.status,
+  p.current_version, p.created_at, p.updated_at
 `
 
 const POLICY_COLS_PLAIN = `
-  id, slug, title, category, scope, precedence, status,
-  current_version, requires_acceptance, effective_at,
-  created_by_staff_id, created_at, updated_at
+  id, title, slug, layer, category, body, status,
+  current_version, created_at, updated_at
 `
 
 function str(v: unknown, max: number): string {
@@ -83,6 +91,10 @@ function slugify(s: string): string {
     .slice(0, 120)
 }
 
+type Client = {
+  query: (t: string, p?: unknown[]) => Promise<{ rows: any[] }>
+}
+
 export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("policies", "read")
   if (denied) return denied
@@ -94,38 +106,46 @@ export async function GET(req: NextRequest) {
       await c.query(
         `SELECT ${POLICY_COLS},
                 (SELECT count(*)::int FROM public.seller_policy_acceptances a
-                  WHERE a.tenant_id = p.tenant_id AND a.policy_id = p.id
+                  WHERE a.tenant_id = $1 AND a.policy_id = p.id
                 ) AS acceptance_count,
-                EXISTS (
-                  SELECT 1 FROM public.seller_policy_versions v
-                   WHERE v.tenant_id = p.tenant_id AND v.policy_id = p.id
-                     AND v.version = p.current_version + 1
-                     AND v.published_at IS NULL
-                ) AS has_draft
+                (SELECT v.body FROM public.seller_policy_versions v
+                  WHERE v.tenant_id = $1 AND v.policy_id = p.id
+                    AND v.version = p.current_version
+                  ORDER BY v.created_at DESC LIMIT 1
+                ) AS published_body
            FROM public.seller_policies p
           WHERE p.tenant_id = $1
-          ORDER BY p.precedence ASC, p.title ASC
+          ORDER BY p.layer ASC NULLS LAST, p.category ASC NULLS LAST, p.title ASC
           LIMIT 200`,
         [tenant],
       )
-    ).rows
+    ).rows.map((p: Record<string, unknown>) => ({
+      ...p,
+      body_differs_from_published:
+        p.published_body != null && p.published_body !== p.body,
+      published_body: undefined,
+    }))
     const precedence = (
       await c.query(
-        `SELECT id, rule_key, winner_scope, notes, updated_by_staff_id,
-                created_at, updated_at
-           FROM public.seller_policy_precedence
-          WHERE tenant_id = $1
-          ORDER BY rule_key ASC
+        `SELECT pr.id, pr.policy_id, p.title AS policy_title,
+                pr.precedence, pr.overrides_policy_id,
+                o.title AS overrides_title, pr.created_at
+           FROM public.seller_policy_precedence pr
+           JOIN public.seller_policies p
+             ON p.id = pr.policy_id AND p.tenant_id = pr.tenant_id
+           LEFT JOIN public.seller_policies o
+             ON o.id = pr.overrides_policy_id
+          WHERE pr.tenant_id = $1
+          ORDER BY pr.precedence ASC, p.title ASC
           LIMIT 200`,
         [tenant],
       )
     ).rows
     const acceptances = (
       await c.query(
-        `SELECT a.id, a.policy_id, p.title AS policy_title, a.version,
-                a.audience, a.seller_id,
-                s.display_name AS seller_display_name,
-                a.user_id, a.accepted_at
+        `SELECT a.id, a.policy_id, p.title AS policy_title,
+                a.policy_version, a.seller_id,
+                s.display_name AS seller_display_name, a.accepted_at
            FROM public.seller_policy_acceptances a
            JOIN public.seller_policies p
              ON p.id = a.policy_id AND p.tenant_id = a.tenant_id
@@ -159,7 +179,10 @@ export async function GET(req: NextRequest) {
   })
   if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   if ("error" in out) {
-    return NextResponse.json({ error: out.error }, { status: out.status || 400 })
+    return NextResponse.json(
+      { error: (out as { error: string }).error },
+      { status: (out as { status?: number }).status || 400 },
+    )
   }
   return NextResponse.json(out)
 }
@@ -185,23 +208,7 @@ export async function POST(req: NextRequest) {
         }
       : null
 
-  // The acting staff row in this tenant (created_by / updated_by stamps).
-  const staffIdOf = async (
-    c: { query: (t: string, p?: unknown[]) => Promise<{ rows: any[] }> },
-  ): Promise<string | null> => {
-    if (!actorId || !UUID_RE.test(actorId)) return null
-    const { rows } = await c.query(
-      `SELECT id FROM public.crm_staff
-        WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
-      [tenant, actorId],
-    )
-    return rows[0]?.id ?? null
-  }
-
-  const loadPolicy = async (
-    c: { query: (t: string, p?: unknown[]) => Promise<{ rows: any[] }> },
-    policyId: string,
-  ) => {
+  const loadPolicy = async (c: Client, policyId: string) => {
     const { rows } = await c.query(
       `SELECT ${POLICY_COLS} FROM public.seller_policies p
         WHERE p.tenant_id = $1 AND p.id = $2::uuid LIMIT 1`,
@@ -210,24 +217,24 @@ export async function POST(req: NextRequest) {
     return rows[0] ?? null
   }
 
-  // ---- Create a draft policy + its v1 working draft ----------------------
+  const publishedBodyOf = async (c: Client, policy: Record<string, any>) => {
+    const { rows } = await c.query(
+      `SELECT body FROM public.seller_policy_versions
+        WHERE tenant_id = $1 AND policy_id = $2::uuid AND version = $3
+        ORDER BY created_at DESC LIMIT 1`,
+      [tenant, policy.id, Number(policy.current_version ?? 0)],
+    )
+    return rows[0]?.body ?? null
+  }
+
+  // ---- Create a draft policy ----------------------------------------------
   if (action === "create_policy") {
     const title = str(b.title, 200)
     const category = str(b.category, 120)
+    const layer = str(b.layer, 40)
     const body = typeof b.body === "string" ? b.body.trim() : ""
-    const changeNotes = str(b.change_notes, 2000)
-    const scope = str(b.scope, 40) || "platform"
     if (!title) return fail("Title is required")
-    if (!category) return fail("Category is required")
     if (!body) return fail("Body is required — a policy without text governs nothing")
-    if (!(SCOPES as readonly string[]).includes(scope)) {
-      return fail(`Scope must be one of: ${SCOPES.join(", ")}`)
-    }
-    const precedence = Number.isFinite(Number(b.precedence))
-      ? Math.trunc(Number(b.precedence))
-      : 100
-    const requiresAcceptance =
-      typeof b.requires_acceptance === "boolean" ? b.requires_acceptance : true
     const slug = slugify(str(b.slug, 120) || title)
     if (!slug) return fail("Slug is required")
 
@@ -243,22 +250,14 @@ export async function POST(req: NextRequest) {
           status: 400,
         }
       }
-      const staffId = await staffIdOf(c)
       const { rows } = await c.query(
         `INSERT INTO public.seller_policies
-           (tenant_id, slug, title, category, scope, precedence, status,
-            current_version, requires_acceptance, created_by_staff_id)
-         VALUES ($1, $2, $3, $4, $5, $6, 'draft', 0, $7, $8::uuid)
+           (tenant_id, title, slug, layer, category, body, status, current_version)
+         VALUES ($1, $2, $3, $4, $5, $6, 'draft', 0)
          RETURNING ${POLICY_COLS_PLAIN}`,
-        [tenant, slug, title, category, scope, precedence, requiresAcceptance, staffId],
+        [tenant, title, slug, layer || null, category || null, body],
       )
       const policy = rows[0]
-      await c.query(
-        `INSERT INTO public.seller_policy_versions
-           (tenant_id, policy_id, version, body, change_notes)
-         VALUES ($1, $2::uuid, 1, $3, $4)`,
-        [tenant, policy.id, body, changeNotes || null],
-      )
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,
@@ -266,7 +265,7 @@ export async function POST(req: NextRequest) {
         action: "policy.created",
         entityType: "seller_policy",
         entityId: policy.id,
-        afterState: { slug, title, category, scope, precedence, status: "draft", version: 1 },
+        afterState: { slug, title, category: category || null, layer: layer || null, status: "draft" },
       })
       return { ok: true, policy }
     })
@@ -276,14 +275,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result, { status: 201 })
   }
 
-  // ---- Edit metadata and/or the working draft body -----------------------
+  // ---- Edit the policy row (title / layer / category / body) --------------
   if (action === "update_policy") {
     const policyId = str(b.id, 40)
     if (!UUID_RE.test(policyId)) return fail("Missing policy id")
     const hasBody = typeof b.body === "string"
-    const body = hasBody ? (b.body as string).trim() : ""
-    if (hasBody && !body) return fail("Body cannot be emptied")
-    const changeNotes = str(b.change_notes, 2000)
+    if (hasBody && !(b.body as string).trim()) return fail("Body cannot be emptied")
 
     const result = await withPg(async (c) => {
       const policy = await loadPolicy(c, policyId)
@@ -296,57 +293,15 @@ export async function POST(req: NextRequest) {
         sets.push(`${col} = $${params.length}`)
       }
       if (typeof b.title === "string" && str(b.title, 200)) push("title", str(b.title, 200))
-      if (typeof b.category === "string" && str(b.category, 120)) push("category", str(b.category, 120))
-      if (typeof b.scope === "string" && str(b.scope, 40)) {
-        const scope = str(b.scope, 40)
-        if (!(SCOPES as readonly string[]).includes(scope)) {
-          return { error: `Scope must be one of: ${SCOPES.join(", ")}`, status: 400 }
-        }
-        push("scope", scope)
-      }
-      if (b.precedence !== undefined && Number.isFinite(Number(b.precedence))) {
-        push("precedence", Math.trunc(Number(b.precedence)))
-      }
-      if (typeof b.requires_acceptance === "boolean") {
-        push("requires_acceptance", b.requires_acceptance)
-      }
-      if (sets.length > 0) {
-        await c.query(
-          `UPDATE public.seller_policies SET ${sets.join(", ")}, updated_at = now()
-            WHERE tenant_id = $1 AND id = $2::uuid`,
-          params,
-        )
-      }
-
-      let draftVersion: number | null = null
-      if (hasBody || changeNotes) {
-        const nextVersion = Number(policy.current_version ?? 0) + 1
-        const { rows: draftRows } = await c.query(
-          `SELECT id, published_at FROM public.seller_policy_versions
-            WHERE tenant_id = $1 AND policy_id = $2::uuid AND version = $3
-            LIMIT 1`,
-          [tenant, policyId, nextVersion],
-        )
-        const draft = draftRows[0]
-        if (draft && draft.published_at == null) {
-          await c.query(
-            `UPDATE public.seller_policy_versions
-                SET body = CASE WHEN $4 THEN $5 ELSE body END,
-                    change_notes = CASE WHEN $6 <> '' THEN $6 ELSE change_notes END
-              WHERE tenant_id = $1 AND policy_id = $2::uuid AND version = $3`,
-            [tenant, policyId, nextVersion, hasBody, body, changeNotes],
-          )
-        } else if (hasBody) {
-          await c.query(
-            `INSERT INTO public.seller_policy_versions
-               (tenant_id, policy_id, version, body, change_notes)
-             VALUES ($1, $2::uuid, $3, $4, $5)`,
-            [tenant, policyId, nextVersion, body, changeNotes || null],
-          )
-        }
-        draftVersion = nextVersion
-      }
-
+      if (typeof b.layer === "string") push("layer", str(b.layer, 40) || null)
+      if (typeof b.category === "string") push("category", str(b.category, 120) || null)
+      if (hasBody) push("body", (b.body as string).trim())
+      if (sets.length === 0) return { error: "Nothing to update", status: 400 }
+      await c.query(
+        `UPDATE public.seller_policies SET ${sets.join(", ")}, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2::uuid`,
+        params,
+      )
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,
@@ -355,11 +310,15 @@ export async function POST(req: NextRequest) {
         entityType: "seller_policy",
         entityId: policyId,
         beforeState: {
-          title: policy.title, category: policy.category, scope: policy.scope,
-          precedence: policy.precedence, status: policy.status,
-          current_version: policy.current_version,
+          title: policy.title, layer: policy.layer, category: policy.category,
+          status: policy.status, current_version: policy.current_version,
         },
-        afterState: { draft_version: draftVersion, fields: sets.length },
+        afterState: {
+          fields: sets.map((s) => s.split(" ")[0]),
+          // The row body IS the served text: an edit to a published
+          // policy is live for sellers immediately (see header).
+          live_edit: hasBody && policy.status === "published",
+        },
       })
       return { ok: true, policy: await loadPolicy(c, policyId) }
     })
@@ -369,40 +328,61 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result)
   }
 
-  // ---- Publish the working draft (H1 Publish) -----------------------------
+  // ---- Publish (H1): snapshot the current body as the next version --------
   if (action === "publish_policy") {
     const policyId = str(b.id, 40)
     if (!UUID_RE.test(policyId)) return fail("Missing policy id")
+    const changeNotes = str(b.change_notes, 2000)
     const result = await withPg(async (c) => {
       const policy = await loadPolicy(c, policyId)
       if (!policy) return { error: "Policy not found", status: 404 }
-      if (policy.status === "published") {
-        return { error: "Policy is already published", status: 400 }
+      if (!policy.body || !String(policy.body).trim()) {
+        return { error: "Policy has no body text to publish", status: 400 }
       }
-      const nextVersion = Number(policy.current_version ?? 0) + 1
-      const { rows: draftRows } = await c.query(
-        `SELECT id, version FROM public.seller_policy_versions
-          WHERE tenant_id = $1 AND policy_id = $2::uuid AND version = $3
-            AND published_at IS NULL
-          LIMIT 1`,
-        [tenant, policyId, nextVersion],
-      )
-      let version = Number(policy.current_version ?? 0)
-      if (draftRows[0]) {
-        await c.query(
-          `UPDATE public.seller_policy_versions
-              SET published_at = now(), published_by = $4
-            WHERE tenant_id = $1 AND policy_id = $2::uuid AND version = $3`,
-          [tenant, policyId, nextVersion, actorId || null],
+      const currentVersion = Number(policy.current_version ?? 0)
+      const snapshot = await publishedBodyOf(c, policy)
+      if (policy.status === "published" && snapshot != null && snapshot === policy.body) {
+        return { error: "No changes to publish — the live text already matches the current version", status: 400 }
+      }
+      if (snapshot != null && snapshot === policy.body) {
+        // Re-publish of an already-snapshotted version (was unpublished):
+        // the version record stands; only the status flips back.
+        const { rows } = await c.query(
+          `UPDATE public.seller_policies
+              SET status = 'published', updated_at = now()
+            WHERE tenant_id = $1 AND id = $2::uuid
+            RETURNING ${POLICY_COLS_PLAIN}`,
+          [tenant, policyId],
         )
-        version = nextVersion
-      } else if (version < 1) {
-        return { error: "Policy has no version to publish", status: 400 }
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          actorId,
+          ipAddress,
+          action: "policy.published",
+          entityType: "seller_policy",
+          entityId: policyId,
+          beforeState: { status: policy.status, current_version: currentVersion },
+          afterState: { status: "published", version: currentVersion, slug: policy.slug, republish: true },
+        })
+        return { ok: true, policy: rows[0] }
       }
+      const version = Math.max(currentVersion, 0) + 1
+      await c.query(
+        `INSERT INTO public.seller_policy_versions
+           (tenant_id, policy_id, version, body, change_notes, published_by, published_at)
+         VALUES ($1, $2::uuid, $3, $4, $5, $6::uuid, now())`,
+        [
+          tenant,
+          policyId,
+          version,
+          policy.body,
+          changeNotes || null,
+          actorId && UUID_RE.test(actorId) ? actorId : null,
+        ],
+      )
       const { rows } = await c.query(
         `UPDATE public.seller_policies
-            SET status = 'published', current_version = $3,
-                effective_at = COALESCE(effective_at, now()), updated_at = now()
+            SET status = 'published', current_version = $3, updated_at = now()
           WHERE tenant_id = $1 AND id = $2::uuid
           RETURNING ${POLICY_COLS_PLAIN}`,
         [tenant, policyId, version],
@@ -414,7 +394,7 @@ export async function POST(req: NextRequest) {
         action: "policy.published",
         entityType: "seller_policy",
         entityId: policyId,
-        beforeState: { status: policy.status, current_version: policy.current_version },
+        beforeState: { status: policy.status, current_version: currentVersion },
         afterState: { status: "published", version, slug: policy.slug },
       })
       return { ok: true, policy: rows[0] }
@@ -425,7 +405,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result)
   }
 
-  // ---- Unpublish (back to draft; leaves the seller read immediately) -----
+  // ---- Unpublish (back to draft; leaves the seller read immediately) ------
   if (action === "unpublish_policy") {
     const policyId = str(b.id, 40)
     if (!UUID_RE.test(policyId)) return fail("Missing policy id")
@@ -460,40 +440,52 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result)
   }
 
-  // ---- F4 precedence matrix: set a rule's winning scope -------------------
+  // ---- F4 precedence matrix: set a policy's precedence / override ---------
   if (action === "set_precedence") {
-    const ruleKey = str(b.rule_key, 120)
-    const winnerScope = str(b.winner_scope, 40)
-    const notes = str(b.notes, 1000)
-    if (!ruleKey) return fail("Rule key is required")
-    if (!(SCOPES as readonly string[]).includes(winnerScope)) {
-      return fail(`Winner scope must be one of: ${SCOPES.join(", ")}`)
+    const policyId = str(b.policy_id, 40)
+    if (!UUID_RE.test(policyId)) return fail("Missing policy id")
+    if (!Number.isFinite(Number(b.precedence))) return fail("Precedence must be a number")
+    const precedence = Math.trunc(Number(b.precedence))
+    const overridesId =
+      typeof b.overrides_policy_id === "string" && b.overrides_policy_id
+        ? b.overrides_policy_id
+        : null
+    if (overridesId !== null && !UUID_RE.test(overridesId)) {
+      return fail("Invalid overrides policy id")
+    }
+    if (overridesId === policyId) {
+      return fail("A policy cannot override itself")
     }
     const result = await withPg(async (c) => {
-      const staffId = await staffIdOf(c)
+      const policy = await loadPolicy(c, policyId)
+      if (!policy) return { error: "Policy not found", status: 404 }
+      if (overridesId) {
+        const target = await loadPolicy(c, overridesId)
+        if (!target) return { error: "Overrides policy not found", status: 404 }
+      }
       const { rows: existing } = await c.query(
-        `SELECT id, winner_scope FROM public.seller_policy_precedence
-          WHERE tenant_id = $1 AND rule_key = $2 LIMIT 1`,
-        [tenant, ruleKey],
+        `SELECT id, precedence, overrides_policy_id
+           FROM public.seller_policy_precedence
+          WHERE tenant_id = $1 AND policy_id = $2::uuid LIMIT 1`,
+        [tenant, policyId],
       )
       let row: Record<string, unknown>
       if (existing[0]) {
         const { rows } = await c.query(
           `UPDATE public.seller_policy_precedence
-              SET winner_scope = $3, notes = $4, updated_by_staff_id = $5::uuid,
-                  updated_at = now()
-            WHERE tenant_id = $1 AND rule_key = $2
-            RETURNING id, rule_key, winner_scope, notes, updated_by_staff_id, updated_at`,
-          [tenant, ruleKey, winnerScope, notes || null, staffId],
+              SET precedence = $3, overrides_policy_id = $4::uuid
+            WHERE tenant_id = $1 AND policy_id = $2::uuid
+            RETURNING id, policy_id, precedence, overrides_policy_id, created_at`,
+          [tenant, policyId, precedence, overridesId],
         )
         row = rows[0]
       } else {
         const { rows } = await c.query(
           `INSERT INTO public.seller_policy_precedence
-             (tenant_id, rule_key, winner_scope, notes, updated_by_staff_id)
-           VALUES ($1, $2, $3, $4, $5::uuid)
-           RETURNING id, rule_key, winner_scope, notes, updated_by_staff_id, updated_at`,
-          [tenant, ruleKey, winnerScope, notes || null, staffId],
+             (tenant_id, policy_id, precedence, overrides_policy_id)
+           VALUES ($1, $2::uuid, $3, $4::uuid)
+           RETURNING id, policy_id, precedence, overrides_policy_id, created_at`,
+          [tenant, policyId, precedence, overridesId],
         )
         row = rows[0]
       }
@@ -504,27 +496,31 @@ export async function POST(req: NextRequest) {
         action: "policy_precedence.set",
         entityType: "seller_policy_precedence",
         entityId: row.id as string,
-        beforeState: existing[0] ? { winner_scope: existing[0].winner_scope } : null,
-        afterState: { rule_key: ruleKey, winner_scope: winnerScope },
+        beforeState: existing[0]
+          ? { precedence: existing[0].precedence, overrides_policy_id: existing[0].overrides_policy_id }
+          : null,
+        afterState: { policy_id: policyId, precedence, overrides_policy_id: overridesId },
       })
       return { ok: true, precedence: row }
     })
     if (!result) return fail("Database unavailable", 503)
+    const err = errOf(result)
+    if (err) return fail(err.error, err.status)
     return NextResponse.json(result)
   }
 
-  // ---- F4 precedence matrix: remove a rule --------------------------------
+  // ---- F4 precedence matrix: remove a policy's entry -----------------------
   if (action === "delete_precedence") {
-    const ruleKey = str(b.rule_key, 120)
-    if (!ruleKey) return fail("Rule key is required")
+    const policyId = str(b.policy_id, 40)
+    if (!UUID_RE.test(policyId)) return fail("Missing policy id")
     const result = await withPg(async (c) => {
       const { rows } = await c.query(
         `DELETE FROM public.seller_policy_precedence
-          WHERE tenant_id = $1 AND rule_key = $2
-          RETURNING id, winner_scope`,
-        [tenant, ruleKey],
+          WHERE tenant_id = $1 AND policy_id = $2::uuid
+          RETURNING id, precedence, overrides_policy_id`,
+        [tenant, policyId],
       )
-      if (!rows[0]) return { error: "Precedence rule not found", status: 404 }
+      if (!rows[0]) return { error: "Precedence entry not found", status: 404 }
       await writeSellerAudit(c, {
         tenantId: tenant,
         actorId,
@@ -532,7 +528,11 @@ export async function POST(req: NextRequest) {
         action: "policy_precedence.removed",
         entityType: "seller_policy_precedence",
         entityId: rows[0].id,
-        beforeState: { rule_key: ruleKey, winner_scope: rows[0].winner_scope },
+        beforeState: {
+          policy_id: policyId,
+          precedence: rows[0].precedence,
+          overrides_policy_id: rows[0].overrides_policy_id,
+        },
       })
       return { ok: true }
     })
