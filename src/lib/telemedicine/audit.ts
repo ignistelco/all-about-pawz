@@ -44,6 +44,10 @@ import { pgExec } from "@/lib/pg"
 //   referral.declined              the referral id rides in details)
 //   referral.completed
 //   referral.cancelled
+//   vcpr.established             (telemed_audit_log — §2.1: the
+//   vcpr.revoked                   virtual_vcprs writer; keyed on the
+//                                establishment session when there is
+//                                one, the VCPR id in details)
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.
