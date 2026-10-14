@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Inbox, Search, Store } from 'lucide-react';
+import Link from 'next/link';
+import { Inbox, Search, ShieldCheck, Store } from 'lucide-react';
 
 type Seller = {
   id: string;
@@ -141,6 +142,9 @@ export default function SellersPage() {
           <Store className="size-6" /> Seller Management
         </h1>
         <p className="text-[13px] text-muted-foreground mt-1">Review marketplace seller applications and manage seller accounts.</p>
+        <Link href="/admin/sellers/verification" className="inline-flex items-center gap-1.5 text-[13px] font-medium mt-2 underline underline-offset-2">
+          <ShieldCheck className="size-4" /> Verification desk — KYC filings &amp; brand authorizations
+        </Link>
       </div>
 
       {/* A1 · Seller Queue — applications awaiting a decision */}
