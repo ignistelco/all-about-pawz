@@ -25,10 +25,30 @@ export const dynamic = "force-dynamic";
 //   'on_hold'   — an admin RECORD that disbursement is held.
 //   'cancelled' — an admin RECORD that the payout will not be disbursed.
 //   'paid' / 'failed' are processor outcomes. THIS DESK NEVER WRITES THEM:
-//   marking a payout 'paid' would assert money left the platform, and
-//   actual disbursement is gated on Sunny's Stripe Connect charge-model
-//   decision (open; he leans seller-direct). The execute action below
-//   refuses honestly until that ruling lands.
+//   marking a payout 'paid' would assert money left the platform.
+//
+// THE MONEY MODEL IS DECIDED (Sunny, 2026-10-14): agency model — the
+// Master ToS appoint the platform as the seller's legal agent to receive
+// payments, so the platform is Merchant of Record (the buyer's card
+// statement shows the platform; the buyer's obligation is satisfied at
+// checkout). Stripe Connect Express with DESTINATION CHARGES: money
+// lands in the platform balance first, the platform strips its fees, and
+// the net passes to the seller's connected account. Payout delay is a
+// policy lever — payouts.schedule.delay_days of 3, 5, or 7 keyed to the
+// seller's performance score — and a buyer-filed Case automatically
+// locks that transaction's payout window. Execution (destination-charge
+// payloads, connected-account schedule control, the case->payout lock)
+// is a DECIDED FOLLOW-ON module seated in the Admin Trust Center; it is
+// not built here, and live processor calls happen production-side only
+// (keys live only in the production env). The execute action below
+// therefore still refuses — now pointing at its decided home.
+// Score census for the delay tiers (firsthand, 2026-10-14): NO
+// performance score exists to key on yet — seller_kpi_definitions,
+// seller_kpi_snapshots, seller_metric_definitions, seller_metric_facts
+// and seller_insights all hold 0 rows, and sellers carries no score or
+// connected-account column. The nearest designed value is
+// seller_capabilities.pro_tier (a tier label, also 0 rows). Defining the
+// score is the follow-on module's first census item, not invented here.
 // Reserves (the held pool) live on the seller's wallet — see the A5 route
 // (api/admin/sellers/payments): seller_wallets.pending_balance is the
 // held/reserve bucket, moved only by audited ledger records.
@@ -118,7 +138,7 @@ export async function GET(req: NextRequest) {
         counts,
         final_settlement: finalSettlement,
         disbursement_gated:
-          "Payout execution (money movement) is gated on the platform's Stripe Connect charge-model decision. This desk records review state only; it never marks a payout paid.",
+          "Payout execution runs on the decided money model (agency model, Stripe Connect Express, destination charges; delay_days 3/5/7 by performance score) from the Admin Trust Center follow-on module — production-side only. This desk records review state only; it never marks a payout paid.",
       };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
@@ -146,8 +166,8 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json(
       {
         error:
-          "Payout execution is gated on the platform's Stripe Connect charge-model decision (open). This desk records review state only — no payout can be disbursed or marked paid here.",
-        gated: "stripe_connect_charge_model",
+          "Payout execution is not performed at this desk. The money model is decided (agency model; Stripe Connect Express with destination charges; the platform strips its fees from the platform balance and the net passes to the seller's connected account after the score-keyed delay window of 3, 5, or 7 days). Execution — destination-charge payloads, connected-account payout-schedule control, and the buyer-Case payout lock — is the Admin Trust Center follow-on module, production-side only. This desk records review state only.",
+        gated: "connect_execution_trust_center_module",
       },
       { status: 409 }
     );

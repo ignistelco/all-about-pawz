@@ -59,9 +59,10 @@ function StatusBadge({ status }: { status: string }) {
 
 // E1 · Payout Management — oversight over seller_payouts: the schedule,
 // holds, the final-settlement queue for closed sellers, and failed payouts.
-// Approve / hold / release / cancel are RECORDS. Disbursement itself is
-// gated on the Stripe Connect charge-model decision and this page never
-// marks a payout paid — the Execute button surfaces the API's refusal.
+// Approve / hold / release / cancel are RECORDS. Disbursement runs on the
+// decided money model (agency + Connect Express destination charges) from
+// the Admin Trust Center follow-on module; this page never marks a payout
+// paid — the Execute button surfaces the API's refusal.
 export default function PayoutsPage() {
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [counts, setCounts] = useState<Counts>({});
@@ -183,8 +184,9 @@ export default function PayoutsPage() {
         </h1>
         <p className="text-[13px] text-muted-foreground mt-1">
           E1 — every seller payout in this tenant, in schedule order. Approvals, holds, releases, and
-          cancellations are records on the payout. Disbursement itself is gated on the platform&apos;s
-          Stripe Connect charge-model decision — this desk never marks a payout paid.
+          cancellations are records on the payout. Disbursement runs on the decided money model
+          (agency model, Stripe Connect Express, destination charges, delay 3/5/7 days by performance
+          score) from the Admin Trust Center — this desk never marks a payout paid.
         </p>
       </div>
 
@@ -224,7 +226,7 @@ export default function PayoutsPage() {
         <div className="px-5 py-4 border-b border-border">
           <h2 className="text-[14px] font-semibold">Final settlement</h2>
           <span className="text-[12px] text-muted-foreground">
-            Closed sellers with payouts still outstanding. Approving is the settlement record; disbursing follows the same Connect gate as every payout.
+            Closed sellers with payouts still outstanding. Approving is the settlement record; disbursing runs through the Trust Center&apos;s Connect execution, like every payout.
           </span>
         </div>
         {loading ? (

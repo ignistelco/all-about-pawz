@@ -36,7 +36,9 @@ export const dynamic = "force-dynamic";
 // this schema: a hold MOVES an amount between the seller's own two wallet
 // buckets (available -> pending) and writes the ledger row; a release
 // moves it back. That is a record inside the designed ledger — no money
-// leaves the platform, so it does not touch the Connect gate. The wallet
+// leaves the platform, so it does not touch disbursement (decided model:
+// agency + Stripe Connect Express destination charges, executed from the
+// Admin Trust Center follow-on module, production-side only). The wallet
 // row is born on the first hold if none exists yet.
 //
 // Gate: "sellers". Tenancy: tenant_id is a predicate in every statement.
@@ -197,7 +199,7 @@ export async function POST(req: NextRequest) {
 
   if (action !== "place_hold" && action !== "release_hold") {
     return NextResponse.json(
-      { error: 'Unknown action. This desk records: "place_hold", "release_hold". Payout disbursement is gated on the Connect charge-model decision.' },
+      { error: 'Unknown action. This desk records: "place_hold", "release_hold". Payout disbursement runs on the decided Connect model from the Admin Trust Center follow-on module — not from this desk.' },
       { status: 400 }
     );
   }
