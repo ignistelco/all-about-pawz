@@ -23,7 +23,9 @@ export async function GET(req: NextRequest) {
              (SELECT count(*)::int FROM public.ai_prompts WHERE tenant_id = $1) AS prompts,
              (SELECT count(*)::int FROM public.ai_evals WHERE tenant_id = $1) AS evals,
              (SELECT count(*)::int FROM public.ai_incidents WHERE tenant_id = $1 AND status <> 'resolved') AS open_incidents,
-             (SELECT count(*)::int FROM public.ai_invocations WHERE tenant_id = $1) AS invocations`,
+             (SELECT count(*)::int FROM public.ai_invocations WHERE tenant_id = $1) AS invocations,
+             (SELECT count(*)::int FROM public.ai_tasks WHERE tenant_id = $1 AND state = 'proposed') AS tasks_proposed,
+             (SELECT count(*)::int FROM public.ai_disclosures WHERE tenant_id IS NULL OR tenant_id = $1) AS disclosures`,
           [tenant]
         ),
         c.query(

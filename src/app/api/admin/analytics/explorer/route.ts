@@ -4,6 +4,7 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import { generateText } from "@/lib/ai";
 import {
   BUILDER_TABLES,
   EXPLORER_ROW_CAP,
@@ -22,10 +23,14 @@ export const dynamic = "force-dynamic";
 // WHAT IS BUILT (the governed explorer):
 //   · QUERY BUILDER + SQL EDITOR — pick a governed table + columns +
 //     equality filters (client-side) or write SELECT directly. The
-//     natural-language half of "NL→SQL" requires a live AI call; NO live
-//     external calls run from this build, so the NL box is served as a
-//     stated gate on the face (the AI provider is the J section's
-//     machinery) — the governed SQL surface underneath it is fully real.
+//     natural-language half of "NL→SQL" is wired through the platform AI
+//     provider (the J section's machinery — lib/ai, the router every AI
+//     call on the platform runs through, logged to ai_invocations with
+//     feature 'analytics_nl_sql'): the translate action drafts a SELECT
+//     from the question and the governed schema, funnels it through the
+//     SAME validateExplorerSql gate, and returns it to the editor. The
+//     translator NEVER executes SQL — Run executes, through the same
+//     read-only walls, and the translation itself is trailed here.
 //   · SAVED QUERIES — ride the designed report-definitions store
 //     (public.seller_report_definitions, seller_id NULLABLE by design:
 //     a NULL-seller row is a platform-level definition; report_type
@@ -161,7 +166,7 @@ export async function GET(req: NextRequest) {
         id: String(t.id), action: String(t.action), summary: t.summary, actor: t.actor, createdAt: t.created_at,
       })),
     },
-    nlGate: "Natural-language → SQL translation needs a live AI call (the platform's AI provider is the J section's machinery); no live external calls run from this build. The governed builder + SQL editor below are the working surface.",
+    nlGate: "Natural-language → SQL is wired through the platform AI provider (the J section's machinery — lib/ai, logged as feature analytics_nl_sql). Translate drafts a SELECT from your question and places it in the editor; it is never executed by the translator. Run executes it through the same read-only gate as hand-written SQL, and the translation is written to the governance trail.",
     scheduledExports: "A schedule recorded on a saved query is a recorded intent. Unattended execution is not built — there is no platform scheduler for it yet (admin runs cannot ride seller_report_runs: its seller_id is NOT NULL). Run-now executes any saved query on demand.",
   });
 }
@@ -232,6 +237,67 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, id: String(saved.id) });
   }
 
+  if (action === "translate") {
+    const question = typeof body.question === "string" ? body.question.trim() : "";
+    if (!question) return NextResponse.json({ error: "question is required" }, { status: 400 });
+    if (question.length > 500) return NextResponse.json({ error: "question exceeds the 500-character explorer limit" }, { status: 400 });
+    // The governed schema context — the same governed set the builder
+    // offers; the model may only write against what is listed here.
+    const schema = await withPg(async (client) => {
+      const cols = await client.query(
+        `SELECT table_name, column_name, data_type FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = ANY($1::text[])
+          ORDER BY table_name, ordinal_position`,
+        [[...BUILDER_TABLES]],
+      );
+      const byTable = new Map<string, string[]>();
+      for (const row of cols.rows as Row[]) {
+        const t = String(row.table_name);
+        if (!byTable.has(t)) byTable.set(t, []);
+        byTable.get(t)!.push(`${String(row.column_name)} ${String(row.data_type)}`);
+      }
+      return [...byTable.entries()].map(([t, cs]) => `${t}(${cs.join(", ")})`).join("\n");
+    }).catch(() => null);
+    if (!schema) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
+    let raw = "";
+    try {
+      raw = await generateText(
+        actor,
+        [
+          "You translate an admin's plain-language question into ONE PostgreSQL SELECT statement over the governed tables listed below.",
+          "Reply with the SQL only — no prose, no explanation, no markdown fences.",
+          "Use only the listed tables and columns. Never reference any other table.",
+          "The query runs read-only inside a transaction with a 500-row cap applied outside; do not add a LIMIT clause.",
+          "",
+          "Governed schema:",
+          schema,
+        ].join("\n"),
+        [{ role: "user", text: question }],
+        "Admin NL→SQL translation (I4 explorer)",
+        "analytics_nl_sql",
+      );
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      await logExplorer(tenant, actor, "query_translated", null, { question: question.slice(0, 500), outcome: "provider_error", error: message.slice(0, 300) });
+      return NextResponse.json({ error: `The AI provider did not answer: ${message.slice(0, 200)}` }, { status: 502 });
+    }
+    // Defensive extraction: strip code fences if the model added them.
+    const candidate = raw.trim().replace(/^```(?:sql)?\s*/i, "").replace(/```\s*$/i, "").trim();
+    const checked = validateExplorerSql(candidate);
+    await logExplorer(tenant, actor, "query_translated", null, {
+      question: question.slice(0, 500),
+      outcome: checked.error ? "invalid" : "ok",
+      sql: (checked.sql ?? candidate).slice(0, 500),
+      ...(checked.error ? { reason: checked.error } : {}),
+    });
+    return NextResponse.json({
+      ok: true,
+      sql: checked.sql ?? null,
+      validationError: checked.error ?? null,
+      note: "Translated SQL is placed in the editor. It executes only when you run it — through the same read-only gate as hand-written SQL.",
+    });
+  }
+
   if (action === "delete") {
     const id = typeof body.id === "string" ? body.id : null;
     if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
@@ -249,5 +315,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
-  return NextResponse.json({ error: "action must be 'run', 'run_saved', 'save' or 'delete'" }, { status: 400 });
+  return NextResponse.json({ error: "action must be 'run', 'run_saved', 'save', 'delete' or 'translate'" }, { status: 400 });
 }

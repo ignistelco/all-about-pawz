@@ -56,7 +56,9 @@ const CLAIM_COLS = `
 
 type ClaimRow = Record<string, unknown>
 
-const mapClaim = (o: ClaimRow) => ({
+type AiCheck = { state: string; output_text: string | null; created_at: string }
+
+const mapClaim = (o: ClaimRow, aiCheck?: { count: number; latest: AiCheck | null }) => ({
   id: o.id,
   brandId: o.brand_id,
   brandName: o.brand_name,
@@ -85,6 +87,10 @@ const mapClaim = (o: ClaimRow) => ({
   decisionReason: o.decision_reason ?? null,
   createdAt: o.created_at,
   updatedAt: o.updated_at,
+  // §J AI Ops — the recorded brand_optout_check findings for this claim
+  // (public.ai_tasks). The AI check records element findings only; the
+  // decisions above remain this queue's alone.
+  aiChecks: aiCheck ?? { count: 0, latest: null },
 })
 
 export async function GET(req: NextRequest) {
@@ -116,8 +122,26 @@ export async function GET(req: NextRequest) {
     for (const r of countsRes.rows as { status: string; n: number }[]) {
       counts[r.status] = Number(r.n)
     }
+    const claimIds = (rows as ClaimRow[]).map((r) => String(r.id))
+    const checksByClaim = new Map<string, { count: number; latest: AiCheck | null }>()
+    if (claimIds.length) {
+      const checksRes = await c.query(
+        `SELECT subject_id::text AS claim_id, state, output_text, created_at::text AS created_at
+           FROM public.ai_tasks
+          WHERE tenant_id = $1 AND function = 'brand_optout_check'
+            AND subject_type = 'brand_opt_out' AND subject_id = ANY($2::uuid[])
+          ORDER BY created_at DESC`,
+        [tenant, claimIds],
+      )
+      for (const r of checksRes.rows as { claim_id: string; state: string; output_text: string | null; created_at: string }[]) {
+        const entry = checksByClaim.get(r.claim_id) ?? { count: 0, latest: null }
+        entry.count += 1
+        if (!entry.latest) entry.latest = { state: r.state, output_text: r.output_text, created_at: r.created_at }
+        checksByClaim.set(r.claim_id, entry)
+      }
+    }
     return {
-      claims: (rows as ClaimRow[]).map(mapClaim),
+      claims: (rows as ClaimRow[]).map((o) => mapClaim(o, checksByClaim.get(String(o.id)))),
       counts,
       note:
         rows.length === 0

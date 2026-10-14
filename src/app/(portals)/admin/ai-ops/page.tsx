@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Cpu, FileText, FlaskConical, AlertTriangle, Wallet, Activity, ArrowUpRight } from 'lucide-react';
+import { Cpu, FileText, FlaskConical, AlertTriangle, Wallet, Activity, ArrowUpRight, Bot, FileCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 
 type Overview = {
-  counts: { models: number; prompts: number; evals: number; open_incidents: number; invocations: number };
+  counts: { models: number; prompts: number; evals: number; open_incidents: number; invocations: number; tasks_proposed: number; disclosures: number };
   spend30d: number;
   recentInvocations: Array<{
     id: string; feature: string; status: string; input_tokens: number; output_tokens: number;
@@ -37,6 +37,8 @@ export default function AiOpsOverviewPage() {
         { label: 'Evals run', value: String(data.counts.evals), icon: FlaskConical, href: '/admin/ai-ops/evals', description: 'Evaluation suites executed' },
         { label: 'Open incidents', value: String(data.counts.open_incidents), icon: AlertTriangle, href: '/admin/ai-ops/incidents', description: 'Unresolved incidents' },
         { label: 'Spend (30d)', value: `$${data.spend30d.toFixed(2)}`, icon: Wallet, href: '/admin/ai-ops/cost', description: 'Last 30 days' },
+        { label: 'Functions — proposed', value: String(data.counts.tasks_proposed), icon: Bot, href: '/admin/ai-ops/functions', description: 'AI work awaiting a human decision' },
+        { label: 'Disclosures', value: String(data.counts.disclosures), icon: FileCheck, href: '/admin/ai-ops/disclosures', description: 'Registry records (J6)' },
       ]
     : [];
 
@@ -60,7 +62,7 @@ export default function AiOpsOverviewPage() {
         </div>
       ) : data ? (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {stats.map(s => (
               <Link
                 key={s.label}

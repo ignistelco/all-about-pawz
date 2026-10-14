@@ -14,9 +14,12 @@
 //     on the face and by the API), Run-now executes on demand.
 //   · Data governance — the enforcement list + the activity_log trail of
 //     every run/save/delete, read back from the API.
-//   · The NL half: natural-language → SQL needs a live AI call; no live
-//     external calls run from this build, so the question box states
-//     that gate plainly instead of pretending to translate.
+//   · The NL half: Translate sends the question to the explorer API,
+//     which drafts a SELECT through the platform AI provider (the J
+//     section's machinery, lib/ai — the call is logged as an AI
+//     invocation, feature analytics_nl_sql) and funnels it through the
+//     same read-only validator. The draft lands in the editor; only Run
+//     executes, through the same walls as hand-written SQL.
 // ============================================================================
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -28,6 +31,24 @@ export const AnalyticsExplorerView: React.FC = () => {
   const [meta, setMeta] = useState<Any | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
+  const [nlMsg, setNlMsg] = useState<string | null>(null);
+  const [translating, setTranslating] = useState(false);
+
+  const translate = async () => {
+    if (!question.trim()) { setNlMsg('Type a question first.'); return; }
+    setTranslating(true); setNlMsg(null);
+    try {
+      const res = await fetch('/api/admin/analytics/explorer', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'translate', question }),
+      }).then((r) => r.json());
+      if (res.error) throw new Error(res.error);
+      if (res.sql) { setSql(res.sql); setNlMsg(res.note || 'Translated — review the SQL in the editor, then Run.'); }
+      else setNlMsg(`The draft did not pass the read-only gate: ${res.validationError || 'unknown reason'}. Nothing was placed in the editor.`);
+    } catch (e) {
+      setNlMsg(e instanceof Error ? e.message : 'Translation failed');
+    } finally { setTranslating(false); }
+  };
   const [sql, setSql] = useState('SELECT status, count(*) AS orders FROM commerce_orders GROUP BY status ORDER BY status');
   const [result, setResult] = useState<Any | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
@@ -111,15 +132,16 @@ export const AnalyticsExplorerView: React.FC = () => {
         <h1 className="text-lg font-bold">I4 · Data Explorer</h1>
       </div>
 
-      {/* NL box — honest gate */}
+      {/* NL box — translation wired through the platform AI provider (J) */}
       <div className="border border-border rounded-lg p-4 bg-card mb-4">
         <h2 className="font-semibold text-sm mb-2">Ask in plain language</h2>
         <div className="flex gap-2">
           <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. orders by status this month"
             className="flex-1 border border-border rounded-md px-3 py-2 text-sm bg-background" />
-          <button disabled className="px-3 py-2 text-[11px] font-semibold rounded-md bg-muted text-muted-foreground cursor-not-allowed">TRANSLATE (GATED)</button>
+          <button onClick={translate} disabled={translating} className="px-3 py-2 text-[11px] font-semibold rounded-md bg-primary text-primary-foreground cursor-pointer disabled:opacity-50">{translating ? 'TRANSLATING…' : 'TRANSLATE'}</button>
         </div>
         <p className="text-[11px] text-muted-foreground mt-2">{meta.nlGate}</p>
+        {nlMsg && <p className="text-[11px] text-foreground mt-1">{nlMsg}</p>}
       </div>
 
       {/* Query builder */}
