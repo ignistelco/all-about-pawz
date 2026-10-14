@@ -560,20 +560,32 @@ export async function ingestInboundEmail(
   if (!(await validCategory(client, category))) category = "general"
 
   // Requester resolution through §1 parties: a known contact carries
-  // its typed link (customer / staff / seller) onto the ticket.
+  // its typed link (customer / staff / seller) onto the ticket. A
+  // first-time sender whose address matches a CRM customer links the
+  // same way the SMS intake links by phone — createTicket's contact
+  // resolution then stamps the link onto the contact it creates.
   const contact = await findSupportContact(client, tenantId, { email: parsed.fromAddress }).catch(() => null)
-  const requesterType = contact?.customerId ? "customer"
+  let customerId = contact?.customerId ?? null
+  if (!customerId) {
+    const cust = await client.query(
+      `SELECT id::text AS id FROM public.crm_customers
+        WHERE tenant_id = $1::uuid AND lower(email) = $2 LIMIT 1`,
+      [tenantId, parsed.fromAddress],
+    ).catch(() => ({ rows: [] as any[] }))
+    customerId = cust.rows[0]?.id ?? null
+  }
+  const requesterType = customerId ? "customer"
     : contact?.staffId ? "employee"
     : contact?.sellerId ? "seller" : "external"
 
   const ticket = await createTicket(client, tenantId, {
     requesterType: requesterType as any,
-    requesterCustomerId: contact?.customerId ?? null,
+    requesterCustomerId: customerId,
     requesterStaffId: contact?.staffId ?? null,
     requesterSellerId: contact?.sellerId ?? null,
     requesterName: parsed.fromName ?? contact?.displayName ?? null,
     requesterEmail: parsed.fromAddress,
-    contactId: contact?.id ?? null,
+    contactId: contact && contact.customerId ? contact.id : null,
     subject: parsed.subject?.trim() || subjectFromText(bodyText, "Email to support"),
     // The category union in tickets.ts predates the live category
     // table (B10's named staleness) — the FK accepts every seeded
@@ -591,7 +603,7 @@ export async function ingestInboundEmail(
   })
 
   const msg = await appendTicketMessage(client, tenantId, ticket, {
-    customerId: contact?.customerId ?? null,
+    customerId,
     channel: "email",
     direction: "inbound",
     status: "received",

@@ -43,7 +43,7 @@ async function fetchReceivedBody(tenantId: string, emailId: string): Promise<Rec
     const provider = await getEmailProviderSettings(tenantId)
     if (!provider.resendApiKey) return null
     const res = await fetch(`https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}`, {
-      headers: { Authorization: <redacted> },
+      headers: { Authorization: "Bearer " + provider.resendApiKey },
     })
     if (!res.ok) return null
     const json: any = await res.json().catch(() => null)
