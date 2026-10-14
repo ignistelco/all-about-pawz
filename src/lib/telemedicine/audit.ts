@@ -55,6 +55,13 @@ import { pgExec } from "@/lib/pg"
 //   insurance_claim.partially_approved  and amounts ride in details.
 //   insurance_claim.denied         The CHECK's 'paid' state has no
 //   insurance_claim.cancelled      writer — see insurance.ts's header)
+//   consent.recording_granted    (telemed_audit_log — §10.3: the
+//   consent.recording_revoked      consent_recording writer in
+//                                consent.ts, keyed on the session. The
+//                                booking flow's telemedicine consent
+//                                itself is stamped by bookConsult at
+//                                creation — consult.created covers
+//                                that act; §10.3's log is the read.)
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.
