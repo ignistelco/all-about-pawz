@@ -46,14 +46,20 @@ export const dynamic = "force-dynamic"
 // tables, so authorization DELETEs and revokes-from-approved fail 42P01
 // until Sunny rules on the repoint — cleanup ledger.)
 //
-// ⭐ BRAND OPT-OUT (Sunny, 2026-10-14): the opt-out list store DOES NOT
-// EXIST — censused across all 10 schemas (no opt-out/brand-claim table;
-// no brand-level opt-out column anywhere). Until Sunny's schema call
-// creates it, no opt-out is in force for any brand and this surface says
-// so on its face: optOut.established = false for every row. Claims
-// RECEIVED through the public page (/brand-opt-out) land as Support Desk
-// cases for human verification — a filed claim is not an applied block.
-// The store proposal + the enforcement seam are in the B4 crew report.
+// ⭐ BRAND OPT-OUT (Sunny, 2026-10-14): the opt-out list is ESTABLISHED.
+// The store public.brand_opt_outs is LIVE (migration 20261060; Sunny
+// approved the proposal, the parent applied the DDL; firsthand-verified
+// 2026-10-14: brand FK, strength CHECK by_approval|ever, status CHECK
+// filed|verified|applied|rejected|withdrawn, partial UNIQUE — one
+// applied opt-out per (tenant, brand); RLS enabled, zero policies, so
+// the tenant predicate rides every statement as with brands itself).
+// Claims are recorded by the public intake (/brand-opt-out) in 'filed'
+// state when the claimed brand resolves against this registry, decided
+// at the claims queue (/api/admin/brand-registry/opt-outs), and an
+// APPLIED opt-out is enforced at the seller brand gate — above every
+// seller_brand_authorizations row. Per brand below, optOut.applied
+// carries the applied strength; optOut.pending counts claims in
+// verification (filed/verified). A filed claim is NOT an applied block.
 // ---------------------------------------------------------------------------
 
 type RegistryRow = {
@@ -76,6 +82,9 @@ type RegistryRow = {
   auth_expired: number
   listing_count: number
   catalog_count: number
+  oo_applied_strength: string | null
+  oo_pending: number
+  oo_total: number
 }
 
 export async function GET(req: NextRequest) {
@@ -108,6 +117,16 @@ export async function GET(req: NextRequest) {
                 count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
                 count(*) FILTER (WHERE status = 'expired')::int AS expired
            FROM public.seller_brand_authorizations GROUP BY brand_id
+       ),
+       oo AS (
+         SELECT brand_id,
+                (array_agg(strength) FILTER (WHERE status = 'applied'))[1]
+                  AS applied_strength,
+                count(*) FILTER (WHERE status IN ('filed', 'verified'))::int
+                  AS pending,
+                count(*)::int AS total
+           FROM public.brand_opt_outs
+          WHERE tenant_id = $1 GROUP BY brand_id
        )
        SELECT b.id::text AS id, b.name, b.slug, b.status, b.pricing_tier,
               b.wholesale_confirmed, b.website, b.logo_url,
@@ -120,11 +139,15 @@ export async function GET(req: NextRequest) {
               COALESCE(auth.rejected, 0) AS auth_rejected,
               COALESCE(auth.expired, 0) AS auth_expired,
               COALESCE(lst.n, 0) AS listing_count,
-              COALESCE(cat.n, 0) AS catalog_count
+              COALESCE(cat.n, 0) AS catalog_count,
+              oo.applied_strength AS oo_applied_strength,
+              COALESCE(oo.pending, 0) AS oo_pending,
+              COALESCE(oo.total, 0) AS oo_total
          FROM public.brands b
          LEFT JOIN cat ON cat.brand = b.name
          LEFT JOIN lst ON lst.brand = b.name
          LEFT JOIN auth ON auth.brand_id = b.id
+         LEFT JOIN oo ON oo.brand_id = b.id
         WHERE b.tenant_id = $1
           AND ($2 = '' OR b.status = $2)
           AND ($3 = '' OR b.name ILIKE '%' || $3 || '%' OR b.slug ILIKE '%' || $3 || '%')
@@ -143,6 +166,17 @@ export async function GET(req: NextRequest) {
     )
     const t = totals.rows[0] as {
       total: number; draft: number; published: number; suspended: number; distinct_names: number
+    }
+    const claimCountsRes = await c.query(
+      `SELECT status, count(*)::int AS n FROM public.brand_opt_outs
+        WHERE tenant_id = $1 GROUP BY status`,
+      [tenant],
+    )
+    const claimCounts: Record<string, number> = {
+      filed: 0, verified: 0, applied: 0, rejected: 0, withdrawn: 0,
+    }
+    for (const r of claimCountsRes.rows as { status: string; n: number }[]) {
+      claimCounts[r.status] = Number(r.n)
     }
     return {
       rows: (rows as RegistryRow[]).map((r) => ({
@@ -169,8 +203,16 @@ export async function GET(req: NextRequest) {
           listings: Number(r.listing_count),
           catalogItems: Number(r.catalog_count),
         },
-        // No opt-out store exists (see header). Never synthesized.
-        optOut: { established: false, strength: null as string | null },
+        // The recorded opt-out state for this brand (see header):
+        // applied strength when an opt-out stands, pending claims in
+        // verification, and the total claims ever recorded. Read from
+        // public.brand_opt_outs — never synthesized.
+        optOut: {
+          applied: r.oo_applied_strength != null,
+          strength: r.oo_applied_strength ?? null,
+          pending: Number(r.oo_pending),
+          recorded: Number(r.oo_total),
+        },
       })),
       summary: {
         total: Number(t.total),
@@ -183,9 +225,10 @@ export async function GET(req: NextRequest) {
         duplicateNames: Number(t.total) - Number(t.distinct_names),
       },
       optOut: {
-        established: false,
+        established: true,
+        counts: claimCounts,
         note:
-          "The brand opt-out list is not yet established: no opt-out record store exists, so no brand carries an applied opt-out. Claims filed on the public page (/brand-opt-out) arrive as Support Desk cases for verification; a filed claim is not an applied block.",
+          "The brand opt-out list is established: claims filed on the public page (/brand-opt-out) are recorded in the registry, verified by the platform team, and applied opt-outs are enforced at the seller brand gate — an applied opt-out outranks every seller brand authorization for the brand. A filed claim is not an applied block until it is verified and applied in the claims queue.",
       },
       note:
         rows.length === 0

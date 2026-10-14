@@ -29,7 +29,7 @@ export default function BrandOptOutPage() {
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ ticketRef: string; elementsComplete: boolean; missingElements: string[]; emailed: boolean } | null>(null);
+  const [result, setResult] = useState<{ ticketRef: string; claimRecorded: boolean; brandResolved: boolean; elementsComplete: boolean; missingElements: string[]; emailed: boolean } | null>(null);
 
   const set = (k: string, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -62,10 +62,13 @@ export default function BrandOptOutPage() {
             <p className="mt-2 text-sm leading-relaxed text-stone-600">
               Your claim is filed as case <strong>{result.ticketRef}</strong> and is with our platform team for
               verification.
+              {result.claimRecorded
+                ? ' It is recorded in the platform\'s brand registry against the brand you named, linked to this case.'
+                : ' We could not match the brand name to a registry record, so the claim stands as this case and our team will complete the matching during verification.'}
               {result.emailed ? ' A confirmation with your reference is on its way to your email.' : ''}
-              {' '}No block applies until the claim is verified — once verified, the opt-out you chose takes effect
-              for the whole brand and outranks any individual seller's authorization to sell it. Please quote{' '}
-              <strong>{result.ticketRef}</strong> in any follow-up.
+              {' '}No block applies until the claim is verified and applied — once applied, the opt-out you chose
+              takes effect for the whole brand and outranks any individual seller's authorization to sell it.
+              Please quote <strong>{result.ticketRef}</strong> in any follow-up.
             </p>
           ) : (
             <p className="mt-2 text-sm leading-relaxed text-stone-600">

@@ -26,12 +26,22 @@ export const dynamic = "force-dynamic"
 // intake, a deficient claim is FILED, not dropped, and the acknowledgment
 // names what's missing.
 //
-// ⭐ NO BLOCK IS APPLIED BY THIS ROUTE. The opt-out record store does not
-// exist yet (all-schema census, 2026-10-14 — Sunny's schema call), so
-// there is no applied state to write: verification is a human desk step,
-// and enforcement lands at the seller brand gate the day the store
-// exists. The public page states this plainly: claims are verified by
-// the platform team before any block applies.
+// ⭐ THE CLAIM IS ALSO RECORDED (B4 completion, 2026-10-14): the opt-out
+// store public.brand_opt_outs is LIVE (migration 20261060; Sunny approved
+// the proposal and the parent applied the DDL). When the claimed brand
+// resolves unambiguously against the registry AND the claim carries the
+// elements the record requires (the strength choice + the claimant's
+// name), this route inserts the brand_opt_outs row in 'filed' state in
+// the same flow and links both ways: the row's claim_ticket_ref is the
+// desk case's ref, and the ticket's metadata carries the claim id. When
+// the brand does NOT resolve (unknown name, or a duplicate-name ambiguity)
+// — or a required element is missing — the desk ticket still files alone
+// (a human matches/records it during verification); no row is ever forced
+// against the record's NOT NULL brand FK, and no brand row is invented.
+// FILING APPLIES NO BLOCK: the claim is decided at the registry queue
+// (/api/admin/brand-registry/opt-outs — verify → apply), and an applied
+// opt-out is enforced at the seller brand gate, above every seller
+// authorization. The public page states this plainly.
 // ============================================================================
 
 const STRENGTHS = ["by_approval", "ever"] as const
@@ -41,6 +51,10 @@ const strengthLabel = (s: Strength) =>
   s === "ever"
     ? "Never sell (hard opt-out)"
     : "By approval only (nothing sells without the brand's approval)"
+
+/** Same slug derivation the registry's brand_before trigger applies. */
+const slugify = (s: string) =>
+  s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
 
 export async function POST(req: NextRequest) {
   const p = await req.json().catch(() => null)
@@ -117,6 +131,69 @@ export async function POST(req: NextRequest) {
       "No block applies until the claim is verified. A verified opt-out outranks every seller brand authorization for this brand.",
     ].filter(Boolean).join("\n")
 
+    // Record the claim in the opt-out store when it can be recorded
+    // honestly: the brand resolves to exactly ONE registry row (exact
+    // name or slug match — duplicate registry names make a name claim
+    // ambiguous, and ambiguity is resolved by a human, not a guess) and
+    // the record's required elements are present (strength + claimant
+    // name; the email was validated before filing). Otherwise the desk
+    // case above is the claim's only record, and verification completes
+    // the matching by hand.
+    let claimId: string | null = null
+    let brandResolved = false
+    if (brandName) {
+      const { rows: matches } = await c.query(
+        `SELECT id::text AS id FROM public.brands
+          WHERE tenant_id = $1
+            AND (lower(name) = lower($2) OR slug = $3)`,
+        [tenant, brandName, slugify(brandName)],
+      )
+      brandResolved = matches.length === 1
+      if (brandResolved && strength && String(p.claimantName || "").trim()) {
+        const { rows: inserted } = await c.query(
+          `INSERT INTO public.brand_opt_outs
+             (tenant_id, brand_id, strength, status, claimant_name,
+              claimant_email, claimant_phone, claimant_company, is_agent,
+              represented_owner, trademark_registration,
+              attestation_authority, attestation_accuracy, signature_text,
+              signed_at, claim_ticket_ref, details)
+           VALUES ($1, $2::uuid, $3, 'filed', $4, $5, $6, $7, $8, $9, $10,
+                   $11, $12, $13,
+                   CASE WHEN $13 IS NOT NULL THEN now() END, $14, $15)
+           RETURNING id::text AS id`,
+          [
+            tenant,
+            matches[0].id,
+            strength,
+            String(p.claimantName).trim(),
+            email,
+            String(p.claimantPhone || "").trim() || null,
+            String(p.company || "").trim() || null,
+            p.isAgent === true,
+            p.isAgent === true
+              ? String(p.representedBrand || "").trim() || null
+              : null,
+            String(p.trademarkRegistration || "").trim() || null,
+            p.authorityAttested === true,
+            p.accuracyAttested === true,
+            String(p.signature || "").trim() || null,
+            ticket.ticketRef,
+            claimText,
+          ],
+        )
+        claimId = (inserted[0] as { id: string }).id
+        // Link the other way: the desk case carries the claim id.
+        await c.query(
+          `UPDATE public.support_tickets
+              SET metadata = COALESCE(metadata, '{}'::jsonb)
+                             || jsonb_build_object('brand_opt_out_claim_id', $2::text),
+                  updated_at = now()
+            WHERE id = $1::uuid AND tenant_id = $3`,
+          [ticket.id, claimId, tenant],
+        )
+      }
+    }
+
     await appendTicketMessage(c, tenant, ticket, {
       customerId: null,
       channel: "other",
@@ -134,6 +211,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       ticketRef: ticket.ticketRef,
+      claimRecorded: claimId !== null,
+      claimId,
+      brandResolved,
       elementsComplete: complete,
       missingElements: missing,
       emailed,

@@ -19,10 +19,13 @@ export const dynamic = "force-dynamic"
 // list route's header census). Duplicate registry names share the
 // name-attributed footprint; the response names that when it applies.
 //
-// Opt-out: no opt-out store exists (all-schema census, 2026-10-14), so the
-// optOut block reports the recorded state — none — and is never dressed
-// up. Claims intake is the public /brand-opt-out page, filed to the
-// Support Desk for human verification.
+// Opt-out: the store public.brand_opt_outs is LIVE (migration 20261060),
+// so the optOut block serves this brand's REAL recorded claims — every
+// state, newest first — and the recorded standing derived from them
+// (applied / in verification / closed / none). Claims are recorded by the
+// public /brand-opt-out intake and decided at the claims queue
+// (/api/admin/brand-registry/opt-outs); an applied claim is enforced at
+// the seller brand gate, above this brand's authorizations.
 // ---------------------------------------------------------------------------
 
 const UUID_RE =
@@ -103,6 +106,49 @@ export async function GET(
     )
     const sameName = Number((dupRes.rows[0] as { n: number }).n)
 
+    const claimsRes = await c.query(
+      `SELECT id::text AS id, strength, status, claimant_name,
+              claimant_email, claimant_company, is_agent, represented_owner,
+              trademark_registration, attestation_authority,
+              attestation_accuracy,
+              (signature_text IS NOT NULL) AS signed,
+              claim_ticket_ref,
+              verified_by, verified_at::text AS verified_at,
+              applied_at::text AS applied_at, decision_reason,
+              created_at::text AS created_at
+         FROM public.brand_opt_outs
+        WHERE tenant_id = $2 AND brand_id = $1::uuid
+        ORDER BY created_at DESC
+        LIMIT 50`,
+      [id, tenant],
+    )
+    const claims = (claimsRes.rows as Record<string, unknown>[]).map((o) => ({
+      id: o.id,
+      strength: o.strength,
+      status: o.status,
+      claimantName: o.claimant_name,
+      claimantEmail: o.claimant_email,
+      claimantCompany: o.claimant_company ?? null,
+      isAgent: o.is_agent === true,
+      representedOwner: o.represented_owner ?? null,
+      trademarkRegistration: o.trademark_registration ?? null,
+      attestation: {
+        authority: o.attestation_authority === true,
+        accuracy: o.attestation_accuracy === true,
+        signed: o.signed === true,
+      },
+      claimTicketRef: o.claim_ticket_ref ?? null,
+      verifiedBy: o.verified_by ?? null,
+      verifiedAt: o.verified_at ?? null,
+      appliedAt: o.applied_at ?? null,
+      decisionReason: o.decision_reason ?? null,
+      createdAt: o.created_at,
+    }))
+    const appliedClaim = claims.find((cl) => cl.status === "applied")
+    const pendingClaims = claims.filter(
+      (cl) => cl.status === "filed" || cl.status === "verified",
+    ).length
+
     return {
       brand: {
         id: brand.id,
@@ -164,10 +210,21 @@ export async function GET(
         })),
       },
       optOut: {
-        established: false,
-        recordedState: null as string | null,
-        note:
-          "No opt-out is recorded for this brand. The opt-out list is not yet established (no record store exists); claims filed on the public page arrive as Support Desk cases and are verified by the platform team before any block applies.",
+        established: true,
+        recordedState: appliedClaim
+          ? "applied"
+          : pendingClaims > 0
+            ? "in_verification"
+            : claims.length > 0
+              ? "closed"
+              : "none",
+        appliedStrength: appliedClaim ? appliedClaim.strength : null,
+        claims,
+        note: appliedClaim
+          ? `An opt-out stands for this brand at '${appliedClaim.strength}' strength (applied ${appliedClaim.appliedAt ? String(appliedClaim.appliedAt).slice(0, 10) : ""}). It is enforced at the seller brand gate and outranks every seller authorization below.`
+          : pendingClaims > 0
+            ? `${pendingClaims} opt-out claim(s) for this brand are in verification. No block applies until a claim is verified and applied in the claims queue.`
+            : "No opt-out is recorded for this brand. Claims filed on the public page (/brand-opt-out) are recorded in the registry, verified by the platform team, and only then applied.",
       },
       decisionsSeat:
         "Authorization decisions (approve/reject) are recorded at the verification desk: /admin/sellers/verification",

@@ -5,16 +5,17 @@ import { Search, Tag, X, ExternalLink } from 'lucide-react';
 
 // ============================================================================
 // B4 · Brand Registry — the registry face over public.brands (401 rows).
-// Read-only by design: authorization decisions are recorded at the
-// verification desk (/admin/sellers/verification); this page is where a
-// reviewer sees a brand's whole recorded state — registry fields, who
-// holds (or has requested) authorization to sell it, and its live
-// footprint — before deciding or while verifying an opt-out claim.
+// Authorization decisions are recorded at the verification desk
+// (/admin/sellers/verification); this page is where a reviewer sees a
+// brand's whole recorded state — registry fields, who holds (or has
+// requested) authorization to sell it, and its live footprint — before
+// deciding or while verifying an opt-out claim.
 //
-// The opt-out panel states the recorded truth: the opt-out list is NOT
-// yet established (no record store exists), so no brand carries an
-// applied opt-out. Claims filed on the public page (/brand-opt-out)
-// arrive as Support Desk cases for verification first.
+// The opt-out list IS established (public.brand_opt_outs, LIVE via
+// migration 20261060): claims filed on the public page (/brand-opt-out)
+// are recorded in the registry, and the claims queue below is where they
+// are verified and applied. An applied opt-out is enforced at the seller
+// brand gate and outranks every seller authorization for the brand.
 // ============================================================================
 
 type RegistryRow = {
@@ -27,7 +28,29 @@ type RegistryRow = {
   website: string | null;
   authorizations: { total: number; pending: number; approved: number; rejected: number; expired: number };
   footprint: { listings: number; catalogItems: number };
-  optOut: { established: boolean; strength: string | null };
+  optOut: { applied: boolean; strength: string | null; pending: number; recorded: number };
+};
+
+type OptOutClaim = {
+  id: string;
+  brandId: string;
+  brandName: string;
+  brandSlug: string;
+  strength: string;
+  status: string;
+  claimant: {
+    name: string; email: string; phone: string | null; company: string | null;
+    isAgent: boolean; representedOwner: string | null;
+  };
+  trademarkRegistration: string | null;
+  attestation: { authority: boolean; accuracy: boolean; signed: boolean };
+  claimTicketRef: string | null;
+  details: string | null;
+  verifiedBy: string | null;
+  verifiedAt: string | null;
+  appliedAt: string | null;
+  decisionReason: string | null;
+  createdAt: string;
 };
 
 type BrandDetail = {
@@ -48,7 +71,23 @@ type BrandDetail = {
     catalogItems: number;
     catalogSample: { name: string; sku: string; active: boolean }[];
   };
-  optOut: { established: boolean; recordedState: string | null; note: string };
+  optOut: {
+    established: boolean;
+    recordedState: string;
+    appliedStrength: string | null;
+    claims: {
+      id: string; strength: string; status: string;
+      claimantName: string; claimantEmail: string; claimantCompany: string | null;
+      isAgent: boolean; representedOwner: string | null;
+      trademarkRegistration: string | null;
+      attestation: { authority: boolean; accuracy: boolean; signed: boolean };
+      claimTicketRef: string | null;
+      verifiedBy: string | null; verifiedAt: string | null;
+      appliedAt: string | null; decisionReason: string | null;
+      createdAt: string;
+    }[];
+    note: string;
+  };
   decisionsSeat: string;
 };
 
@@ -60,6 +99,15 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   approved: { label: 'Approved', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300' },
   rejected: { label: 'Rejected', cls: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' },
   expired: { label: 'Expired', cls: 'bg-stone-200 text-stone-600 dark:bg-stone-800 dark:text-stone-400' },
+  filed: { label: 'Filed', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
+  verified: { label: 'Verified', cls: 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-300' },
+  applied: { label: 'Applied', cls: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' },
+  withdrawn: { label: 'Withdrawn', cls: 'bg-stone-200 text-stone-600 dark:bg-stone-800 dark:text-stone-400' },
+};
+
+const STRENGTH_LABEL: Record<string, string> = {
+  ever: 'Never sell',
+  by_approval: 'By approval only',
 };
 
 const chip = (status: string) => {
@@ -85,6 +133,11 @@ export default function BrandRegistryPage() {
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<BrandDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [claims, setClaims] = useState<OptOutClaim[]>([]);
+  const [claimCounts, setClaimCounts] = useState<Record<string, number> | null>(null);
+  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
+  const [claimBusy, setClaimBusy] = useState<string | null>(null);
+  const [claimError, setClaimError] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search), 250);
@@ -113,6 +166,45 @@ export default function BrandRegistryPage() {
 
   useEffect(() => { load(); }, [load]);
 
+  const loadClaims = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/brand-registry/opt-outs');
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load opt-out claims');
+      setClaims(json.claims || []);
+      setClaimCounts(json.counts || null);
+    } catch (e) {
+      setClaimError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  useEffect(() => { loadClaims(); }, [loadClaims]);
+
+  const decideClaim = async (claim: OptOutClaim, action: 'verify' | 'apply' | 'reject' | 'withdraw') => {
+    const reason = (rejectReasons[claim.id] || '').trim();
+    if (action === 'reject' && !reason) {
+      setClaimError('Rejecting a claim requires a decision reason.');
+      return;
+    }
+    setClaimBusy(claim.id);
+    setClaimError(null);
+    try {
+      const res = await fetch('/api/admin/brand-registry/opt-outs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, claim_id: claim.id, reason: reason || undefined }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Decision failed');
+      await loadClaims();
+      await load();
+    } catch (e) {
+      setClaimError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setClaimBusy(null);
+    }
+  };
+
   const openDetail = async (id: string) => {
     setDetailLoading(true);
     setDetail(null);
@@ -140,8 +232,104 @@ export default function BrandRegistryPage() {
         registry is the whole-record view behind those decisions.
       </p>
 
-      <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-200">
-        <strong>Brand opt-out list: not yet established.</strong> {optOutNote}
+      <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-200">
+        <strong>Brand opt-out list: established.</strong> {optOutNote}
+      </div>
+
+      <div className="mb-6 rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-950">
+        <h2 className="mb-1 text-sm font-semibold text-stone-800 dark:text-stone-200">
+          Opt-out claims queue
+          {claimCounts && (
+            <span className="ml-2 font-normal text-stone-500">
+              {claimCounts.filed} filed · {claimCounts.verified} verified · {claimCounts.applied} applied
+            </span>
+          )}
+        </h2>
+        <p className="mb-3 text-sm text-stone-500">
+          Claims are recorded from the public page and decided here. Applying an opt-out notifies every seller
+          holding an approved authorization for the brand — the authorization itself is never altered; the
+          brand gate enforces the opt-out above it.
+        </p>
+        {claimError && <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{claimError}</div>}
+        {claims.length === 0 ? (
+          <p className="text-sm text-stone-500">
+            No claims recorded. A claim whose brand does not resolve against the registry is worked as a
+            Support Desk case instead and never appears here.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {claims.map((cl) => (
+              <div key={cl.id} className="rounded-lg border border-stone-200 px-4 py-3 dark:border-stone-800">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-stone-900 dark:text-stone-100">{cl.brandName}</span>
+                  <span className="text-xs text-stone-400">/{cl.brandSlug}</span>
+                  {chip(cl.status)}
+                  <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700 dark:bg-stone-800 dark:text-stone-300">
+                    {STRENGTH_LABEL[cl.strength] || cl.strength}
+                  </span>
+                  <span className="text-xs text-stone-400">
+                    filed {cl.createdAt.slice(0, 10)}
+                    {cl.claimTicketRef && <> · case {cl.claimTicketRef}</>}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm text-stone-600 dark:text-stone-300">
+                  {cl.claimant.name} &lt;{cl.claimant.email}&gt;
+                  {cl.claimant.company && <> · {cl.claimant.company}</>}
+                  {cl.claimant.isAgent && <> · agent for {cl.claimant.representedOwner || 'the brand owner'}</>}
+                  {cl.trademarkRegistration && <> · TM {cl.trademarkRegistration}</>}
+                </p>
+                <p className="mt-0.5 text-xs text-stone-400">
+                  Attested: authority {cl.attestation.authority ? 'yes' : 'NO'} · accuracy {cl.attestation.accuracy ? 'yes' : 'NO'} · signed {cl.attestation.signed ? 'yes' : 'NO'}
+                  {cl.verifiedAt && <> · verified {cl.verifiedAt.slice(0, 10)}</>}
+                  {cl.appliedAt && <> · applied {cl.appliedAt.slice(0, 10)}</>}
+                  {cl.decisionReason && <> · decision: {cl.decisionReason}</>}
+                </p>
+                {(cl.status === 'filed' || cl.status === 'verified') && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {cl.status === 'filed' && (
+                      <button
+                        onClick={() => decideClaim(cl, 'verify')}
+                        disabled={claimBusy === cl.id}
+                        className="rounded-md bg-stone-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-stone-100 dark:text-stone-900"
+                      >
+                        Verify
+                      </button>
+                    )}
+                    {cl.status === 'verified' && (
+                      <button
+                        onClick={() => decideClaim(cl, 'apply')}
+                        disabled={claimBusy === cl.id}
+                        className="rounded-md bg-red-600 px-3 py-1.5 text-sm text-white disabled:opacity-50"
+                      >
+                        Apply opt-out
+                      </button>
+                    )}
+                    <button
+                      onClick={() => decideClaim(cl, 'withdraw')}
+                      disabled={claimBusy === cl.id}
+                      className="rounded-md border border-stone-300 px-3 py-1.5 text-sm text-stone-600 disabled:opacity-50 dark:border-stone-700 dark:text-stone-300"
+                    >
+                      Withdraw
+                    </button>
+                    <input
+                      value={rejectReasons[cl.id] || ''}
+                      onChange={(e) => setRejectReasons((r) => ({ ...r, [cl.id]: e.target.value }))}
+                      placeholder="Reason (required to reject)"
+                      className="w-56 rounded-md border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900"
+                    />
+                    <button
+                      onClick={() => decideClaim(cl, 'reject')}
+                      disabled={claimBusy === cl.id}
+                      className="rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-700 disabled:opacity-50"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {summary && (
@@ -219,7 +407,13 @@ export default function BrandRegistryPage() {
                 </td>
                 <td className="px-4 py-3 text-stone-600 dark:text-stone-300">{r.footprint.listings || '—'}</td>
                 <td className="px-4 py-3 text-stone-600 dark:text-stone-300">{r.footprint.catalogItems || '—'}</td>
-                <td className="px-4 py-3 text-stone-500">{r.optOut.established ? r.optOut.strength : 'None recorded'}</td>
+                <td className="px-4 py-3 text-stone-500">
+                  {r.optOut.applied
+                    ? <span className="font-medium text-red-700">{STRENGTH_LABEL[r.optOut.strength || ''] || r.optOut.strength}</span>
+                    : r.optOut.pending > 0
+                      ? <span className="text-amber-700">In verification ({r.optOut.pending})</span>
+                      : 'None recorded'}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -322,8 +516,28 @@ export default function BrandRegistryPage() {
             </ul>
           )}
 
-          <h3 className="mb-2 text-sm font-semibold text-stone-800 dark:text-stone-200">Brand opt-out</h3>
-          <p className="text-sm text-stone-600 dark:text-stone-300">{detail.optOut.note}</p>
+          <h3 className="mb-2 text-sm font-semibold text-stone-800 dark:text-stone-200">
+            Brand opt-out ({detail.optOut.claims.length} recorded)
+          </h3>
+          <p className="mb-2 text-sm text-stone-600 dark:text-stone-300">{detail.optOut.note}</p>
+          {detail.optOut.claims.length > 0 && (
+            <ul className="mb-4 space-y-1.5 text-sm text-stone-600 dark:text-stone-300">
+              {detail.optOut.claims.map((cl) => (
+                <li key={cl.id}>
+                  {chip(cl.status)}{' '}
+                  <span className="font-medium">{STRENGTH_LABEL[cl.strength] || cl.strength}</span>
+                  {' '}— {cl.claimantName} &lt;{cl.claimantEmail}&gt;
+                  {cl.isAgent && <> · agent for {cl.representedOwner || 'the brand owner'}</>}
+                  <span className="text-xs text-stone-400">
+                    {' '}· filed {cl.createdAt.slice(0, 10)}
+                    {cl.claimTicketRef && <> · case {cl.claimTicketRef}</>}
+                    {cl.appliedAt && <> · applied {cl.appliedAt.slice(0, 10)}</>}
+                    {cl.decisionReason && <> · {cl.decisionReason}</>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </div>
