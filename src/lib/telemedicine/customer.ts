@@ -1,0 +1,692 @@
+import "server-only"
+import type pg from "pg"
+import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import type { ConsultPacket } from "@/lib/telemedicine/packet-types"
+
+// ============================================================================
+// telemedicine/customer.ts — Customer Portal §19 · PET OWNER EXPERIENCE
+// (Sunny's addendum, 2026-10-14: "Book a doctor. Or request a doc.")
+//
+// The customer-side data layer for telemedicine, over the DESIGNED stores —
+// every mapping below was read from the live schema (information_schema,
+// 2026-10-14), not inferred from names:
+//
+//   Vet discovery (§19.1)
+//     veterinarians          — the telemedicine provider roster (person name,
+//                              specialties[], credential_status, Stripe Connect
+//                              payout fields). consultation_sessions.vet_id
+//                              FKs HERE. 0 rows today — no vet has onboarded.
+//     vet_referrals          — the local-practice referral directory (69 real
+//                              practices: name, city/state, region, emergency /
+//                              24hr flags, hours, phone). Referral-out data —
+//                              these practices are NOT bookable telemed vets.
+//     state_vcpr_rules       — 51 rows of per-state VCPR law (virtual VCPR
+//                              allowed?, synchronous video?, Rx day caps).
+//                              TN: virtual_vcpr_allowed = FALSE.
+//
+//   Book / Request (§19.3's submitted unit)
+//     consultation_sessions  — THE consult record: client_id, vet_id (FK →
+//                              veterinarians; NULLABLE since migration
+//                              20261051 = an open "request a doc" awaiting
+//                              assignment), pet_id, patient_state, vcpr_id
+//                              (FK → virtual_vcprs, set when a VCPR exists),
+//                              gross_consult_fee_cents (schema default 7500 —
+//                              the fee comes from the RECORD, never code),
+//                              Stripe payment/payout split columns, SOAP
+//                              fields, status CHECK (booked/in_progress/
+//                              completed/cancelled/no_show/failed),
+//                              assigned_mode CHECK (TELEMEDICINE/TELETRIAGE —
+//                              this surface only ever writes TELEMEDICINE;
+//                              tele-triage is a different designed family and
+//                              is NOT written from here).
+//
+//   Identity (§19 writes)
+//     client_id = crm_customers.id (uuid) — the telemed family's ids are
+//     uuid; the shop `customers`/`dogs` ids are short TEXT and cannot be
+//     cast. pet_id = crm_pets.id (uuid), the clinical pet registry
+//     (primary_customer_id → crm_customers, source_pet_id → dogs.id link).
+//     A shop pet with no crm_pets twin gets the twin created at booking
+//     (find-or-create on source_pet_id) so the consult can reference it.
+//
+//   Prescriptions (§19.2 / §19.5)
+//     prescriptions          — session_id FK → consultation_sessions (an Rx
+//                              exists only under a consult), medication,
+//                              quantity, days_supply, sig, status CHECK
+//                              (written/transmitted/fulfilled/cancelled/
+//                              expired), and the pharmacy routing fields
+//                              pharmacy_partner / pharmacy_status /
+//                              pharmacy_order_id / tracking_number. A
+//                              transfer or refill REQUEST is recorded on the
+//                              Rx's own routing state (pharmacy_status =
+//                              'transfer_requested' / 'refill_requested',
+//                              pharmacy_partner = the requested pharmacy) —
+//                              the schema has no separate request table.
+//
+//   NOT used, deliberately: the telemed_* tables (live, 0 rows). Their
+//   disposition is the owner's pending call; telemed_session_assignments is
+//   a from_vet → to_vet REASSIGNMENT log for sessions that already have a
+//   vet — it cannot hold an unassigned request (session_id + to_vet_id are
+//   both NOT NULL) — and telemed_referrals records referral-outs FROM a
+//   session. Neither is a §19 intake store.
+//
+// Every query carries tenant + identity predicates in SQL — nothing is
+// listed-then-filtered in memory.
+// ============================================================================
+
+export const MASTER_TENANT = () => TENANT_ID()
+
+export interface TelemedIdentity {
+  /** shop `customers` row id (TEXT) — the portal account record, may be null */
+  shopCustomerId: string | null
+  /** shop customer's saved state (customers.state), may be null */
+  shopState: string | null
+  /** crm_customers.id (uuid) — consultation_sessions.client_id, may be null */
+  crmCustomerId: string | null
+  email: string
+}
+
+/** Resolve the signed-in user to their shop + CRM records (tenant-scoped). */
+export async function resolveTelemedIdentity(user: {
+  email?: string | null
+  authUserId?: string | null
+}): Promise<TelemedIdentity | null> {
+  const email = String(user?.email || "").toLowerCase()
+  if (!email) return null
+  const tenant = MASTER_TENANT()
+  return withPg(async (client) => {
+    const shop = await client.query(
+      `SELECT id, state FROM public.customers
+        WHERE tenant_id = $1 AND (lower(email) = $2 OR "userId" = $3)
+        LIMIT 1`,
+      [tenant, email, String(user?.authUserId || "")],
+    )
+    const crm = await client.query(
+      `SELECT id FROM public.crm_customers
+        WHERE tenant_id = $1 AND lower(email) = $2
+        LIMIT 1`,
+      [tenant, email],
+    )
+    return {
+      shopCustomerId: shop.rows[0]?.id ?? null,
+      shopState: shop.rows[0]?.state ?? null,
+      crmCustomerId: crm.rows[0]?.id ?? null,
+      email,
+    }
+  })
+}
+
+export interface TelemedPet {
+  crmPetId: string
+  name: string
+  breed: string | null
+  species: string | null
+  /** dogs.id when this crm_pets row links to a shop pet */
+  dogId: string | null
+}
+
+export interface ShopOnlyPet {
+  dogId: string
+  name: string
+  breed: string | null
+}
+
+/** The customer's pets: crm_pets (clinical registry) + shop dogs with no twin. */
+export async function listTelemedPets(
+  client: pg.Client,
+  identity: TelemedIdentity,
+): Promise<{ pets: TelemedPet[]; shopOnlyPets: ShopOnlyPet[] }> {
+  const tenant = MASTER_TENANT()
+  let pets: TelemedPet[] = []
+  if (identity.crmCustomerId) {
+    const res = await client.query(
+      `SELECT id, name, breed, species, source_pet_id
+         FROM public.crm_pets
+        WHERE tenant_id = $1 AND primary_customer_id = $2
+        ORDER BY name ASC`,
+      [tenant, identity.crmCustomerId],
+    )
+    pets = res.rows.map((r: any) => ({
+      crmPetId: r.id,
+      name: r.name,
+      breed: r.breed ?? null,
+      species: r.species ?? null,
+      dogId: r.source_pet_id ?? null,
+    }))
+  }
+  let shopOnlyPets: ShopOnlyPet[] = []
+  if (identity.shopCustomerId) {
+    const linked = new Set(pets.map((p) => p.dogId).filter(Boolean))
+    const res = await client.query(
+      `SELECT id, name, "breedName", breed FROM public.dogs
+        WHERE tenant_id = $1 AND "customerId" = $2
+        ORDER BY name ASC`,
+      [tenant, identity.shopCustomerId],
+    )
+    shopOnlyPets = res.rows
+      .filter((r: any) => !linked.has(r.id))
+      .map((r: any) => ({
+        dogId: r.id,
+        name: r.name,
+        breed: r.breedName || r.breed || null,
+      }))
+  }
+  return { pets, shopOnlyPets }
+}
+
+/**
+ * Find-or-create the crm_pets twin for a shop dog, so a consult can carry a
+ * uuid pet_id. Idempotent on (tenant, source_pet_id). Returns the crm_pets id.
+ */
+export async function ensureCrmPetForDog(
+  client: pg.Client,
+  identity: TelemedIdentity,
+  dogId: string,
+): Promise<string | null> {
+  if (!identity.crmCustomerId || !identity.shopCustomerId) return null
+  const tenant = MASTER_TENANT()
+  const existing = await client.query(
+    `SELECT id FROM public.crm_pets
+      WHERE tenant_id = $1 AND source_pet_id = $2 LIMIT 1`,
+    [tenant, dogId],
+  )
+  if (existing.rows[0]?.id) return existing.rows[0].id
+  const dog = await client.query(
+    `SELECT id, name, breed, "breedName", sex, color, "weightLbs"
+       FROM public.dogs
+      WHERE tenant_id = $1 AND id = $2 AND "customerId" = $3 LIMIT 1`,
+    [tenant, dogId, identity.shopCustomerId],
+  )
+  const d = dog.rows[0]
+  if (!d) return null
+  // crm_pets.sex is CHECK-constrained to male/female/unknown — the shop
+  // dog's free-text sex is mapped onto that vocabulary, never passed raw.
+  const sexRaw = String(d.sex || "").toLowerCase()
+  const sex = sexRaw.startsWith("f")
+    ? "female"
+    : sexRaw.startsWith("m")
+      ? "male"
+      : "unknown"
+  const ins = await client.query(
+    `INSERT INTO public.crm_pets
+       (tenant_id, primary_customer_id, source_pet_id, name, species, breed,
+        sex, color, weight, weight_unit, status)
+     VALUES ($1, $2, $3, $4, 'dog', $5, $6, $7, $8, 'lb', 'active')
+     RETURNING id`,
+    [
+      tenant,
+      identity.crmCustomerId,
+      d.id,
+      d.name,
+      d.breedName || d.breed || null,
+      sex,
+      d.color || null,
+      d.weightLbs ? Number.parseFloat(String(d.weightLbs)) || null : null,
+    ],
+  )
+  return ins.rows[0]?.id ?? null
+}
+
+/** Verify a crm_pets row belongs to this customer; returns it or null. */
+export async function ownedCrmPet(
+  client: pg.Client,
+  identity: TelemedIdentity,
+  crmPetId: string,
+): Promise<{ id: string; name: string } | null> {
+  if (!identity.crmCustomerId) return null
+  const res = await client.query(
+    `SELECT id, name FROM public.crm_pets
+      WHERE tenant_id = $1 AND id = $2 AND primary_customer_id = $3 LIMIT 1`,
+    [MASTER_TENANT(), crmPetId, identity.crmCustomerId],
+  )
+  return res.rows[0] ?? null
+}
+
+export interface VcprRule {
+  stateCode: string
+  stateName: string
+  virtualVcprAllowed: boolean
+  requiresSynchronousVideo: boolean
+  maxNonAntimicrobialDays: number | null
+  maxAntimicrobialDays: number | null
+  maxFleaTickDays: number | null
+  allowsControlledSubstances: boolean
+  allowsCompounding: boolean
+  allowsExtraLabelUse: boolean
+  notes: string | null
+}
+
+export async function getVcprRule(
+  client: pg.Client,
+  stateCode: string,
+): Promise<VcprRule | null> {
+  const res = await client.query(
+    `SELECT state_code, state_name, virtual_vcpr_allowed,
+            requires_synchronous_video, max_non_antimicrobial_days,
+            max_antimicrobial_days, max_flea_tick_days,
+            allows_controlled_substances, allows_compounding,
+            allows_extra_label_use, notes
+       FROM public.state_vcpr_rules WHERE state_code = $1 LIMIT 1`,
+    [stateCode.toUpperCase()],
+  )
+  const r = res.rows[0]
+  if (!r) return null
+  return {
+    stateCode: r.state_code,
+    stateName: r.state_name,
+    virtualVcprAllowed: r.virtual_vcpr_allowed,
+    requiresSynchronousVideo: r.requires_synchronous_video,
+    maxNonAntimicrobialDays: r.max_non_antimicrobial_days,
+    maxAntimicrobialDays: r.max_antimicrobial_days,
+    maxFleaTickDays: r.max_flea_tick_days,
+    allowsControlledSubstances: r.allows_controlled_substances,
+    allowsCompounding: r.allows_compounding,
+    allowsExtraLabelUse: r.allows_extra_label_use,
+    notes: r.notes ?? null,
+  }
+}
+
+/** An active, unexpired VCPR for this client+pet (follow-up consults ride it). */
+export async function activeVcprFor(
+  client: pg.Client,
+  identity: TelemedIdentity,
+  crmPetId: string,
+): Promise<{ id: string; vetId: string } | null> {
+  if (!identity.crmCustomerId) return null
+  const res = await client.query(
+    `SELECT id, vet_id FROM public.virtual_vcprs
+      WHERE tenant_id = $1 AND client_id = $2 AND pet_id = $3
+        AND is_active = true AND expires_at > now()
+      ORDER BY established_at DESC LIMIT 1`,
+    [MASTER_TENANT(), identity.crmCustomerId, crmPetId],
+  )
+  return res.rows[0] ? { id: res.rows[0].id, vetId: res.rows[0].vet_id } : null
+}
+
+export interface TelemedVet {
+  id: string
+  displayName: string
+  specialties: string[]
+  credentialStatus: string
+  status: string
+}
+
+/** The telemedicine provider roster (veterinarians) — tenant-scoped. */
+export async function listTelemedVets(client: pg.Client): Promise<TelemedVet[]> {
+  const res = await client.query(
+    `SELECT id, first_name, last_name, display_name, specialties,
+            credential_status, status
+       FROM public.veterinarians
+      WHERE tenant_id = $1
+      ORDER BY last_name ASC, first_name ASC`,
+    [MASTER_TENANT()],
+  )
+  return res.rows.map((r: any) => ({
+    id: r.id,
+    displayName:
+      r.display_name || `${r.first_name || ""} ${r.last_name || ""}`.trim(),
+    specialties: Array.isArray(r.specialties) ? r.specialties : [],
+    credentialStatus: r.credential_status,
+    status: r.status,
+  }))
+}
+
+export interface DirectoryPractice {
+  id: string
+  practiceName: string
+  city: string
+  state: string
+  zip: string | null
+  region: string
+  phone: string | null
+  website: string | null
+  isEmergency: boolean
+  is24hr: boolean
+  specialties: string[]
+  hoursSummary: string | null
+}
+
+/** §19.1 — the local-practice referral directory (vet_referrals, active). */
+export async function searchDirectory(
+  client: pg.Client,
+  filters: { q?: string; state?: string; region?: string; emergency?: boolean },
+): Promise<DirectoryPractice[]> {
+  const clauses = [`tenant_id = $1`, `is_active = true`]
+  const params: any[] = [MASTER_TENANT()]
+  if (filters.q) {
+    params.push(`%${filters.q}%`)
+    clauses.push(
+      `(practice_name ILIKE $${params.length} OR address_city ILIKE $${params.length})`,
+    )
+  }
+  if (filters.state) {
+    params.push(filters.state.toUpperCase())
+    clauses.push(`address_state = $${params.length}`)
+  }
+  if (filters.region) {
+    params.push(filters.region)
+    clauses.push(`region = $${params.length}`)
+  }
+  if (filters.emergency) clauses.push(`is_emergency = true`)
+  const res = await client.query(
+    `SELECT id, practice_name, address_city, address_state, address_zip,
+            region, phone, website, is_emergency, is_24hr, specialties,
+            hours_summary
+       FROM public.vet_referrals
+      WHERE ${clauses.join(" AND ")}
+      ORDER BY practice_name ASC
+      LIMIT 200`,
+    params,
+  )
+  return res.rows.map((r: any) => ({
+    id: r.id,
+    practiceName: r.practice_name,
+    city: r.address_city,
+    state: r.address_state,
+    zip: r.address_zip ?? null,
+    region: r.region,
+    phone: r.phone ?? null,
+    website: r.website ?? null,
+    isEmergency: r.is_emergency,
+    is24hr: r.is_24hr,
+    specialties: Array.isArray(r.specialties) ? r.specialties : [],
+    hoursSummary: r.hours_summary ?? null,
+  }))
+}
+
+export interface ConsultRecord {
+  id: string
+  vetId: string | null
+  vetName: string | null
+  petId: string
+  petName: string | null
+  patientState: string
+  scheduledAt: string | null
+  status: string
+  urgencyLevel: string | null
+  chiefComplaint: string | null
+  grossConsultFeeCents: number
+  currency: string
+  soapFinalizedAt: string | null
+  createdAt: string
+}
+
+const CONSULT_SELECT = `
+  SELECT s.id, s.vet_id, s.pet_id, s.patient_state, s.scheduled_at, s.status,
+         s.urgency_level, s.chief_complaint, s.gross_consult_fee_cents,
+         s.currency, s.soap_finalized_at, s.created_at,
+         COALESCE(v.display_name, NULLIF(TRIM(COALESCE(v.first_name,'') || ' ' || COALESCE(v.last_name,'')), '')) AS vet_name,
+         p.name AS pet_name
+    FROM public.consultation_sessions s
+    LEFT JOIN public.veterinarians v ON v.id = s.vet_id
+    LEFT JOIN public.crm_pets p ON p.id = s.pet_id`
+
+function shapeConsult(r: any): ConsultRecord {
+  return {
+    id: r.id,
+    vetId: r.vet_id ?? null,
+    vetName: r.vet_name ?? null,
+    petId: r.pet_id,
+    petName: r.pet_name ?? null,
+    patientState: String(r.patient_state || "").trim(),
+    scheduledAt: r.scheduled_at ?? null,
+    status: r.status,
+    urgencyLevel: r.urgency_level ?? null,
+    chiefComplaint: r.chief_complaint ?? null,
+    grossConsultFeeCents: r.gross_consult_fee_cents,
+    currency: String(r.currency || "USD").trim(),
+    soapFinalizedAt: r.soap_finalized_at ?? null,
+    createdAt: r.created_at,
+  }
+}
+
+/** The customer's own consults (tenant + client predicates in SQL). */
+export async function listMyConsults(
+  client: pg.Client,
+  identity: TelemedIdentity,
+): Promise<ConsultRecord[]> {
+  if (!identity.crmCustomerId) return []
+  const res = await client.query(
+    `${CONSULT_SELECT}
+      WHERE s.tenant_id = $1 AND s.client_id = $2
+      ORDER BY s.created_at DESC`,
+    [MASTER_TENANT(), identity.crmCustomerId],
+  )
+  return res.rows.map(shapeConsult)
+}
+
+/** One of the customer's consults by id (ownership enforced in SQL). */
+export async function getMyConsult(
+  client: pg.Client,
+  identity: TelemedIdentity,
+  sessionId: string,
+): Promise<ConsultRecord | null> {
+  if (!identity.crmCustomerId) return null
+  const res = await client.query(
+    `${CONSULT_SELECT}
+      WHERE s.tenant_id = $1 AND s.client_id = $2 AND s.id = $3 LIMIT 1`,
+    [MASTER_TENANT(), identity.crmCustomerId, sessionId],
+  )
+  return res.rows[0] ? shapeConsult(res.rows[0]) : null
+}
+
+export interface BookConsultInput {
+  vetId: string | null // null = REQUEST path (unassigned)
+  petId: string // crm_pets.id
+  patientState: string // 2-letter
+  chiefComplaint: string
+  urgencyLevel: "ROUTINE" | "URGENT" | "EMERGENCY" | "INFO"
+  scheduledAt: string | null
+  vcprId: string | null
+}
+
+/** Write the consult record. The fee is the schema default — read back, never set here. */
+export async function bookConsult(
+  client: pg.Client,
+  identity: TelemedIdentity,
+  input: BookConsultInput,
+): Promise<ConsultRecord | null> {
+  if (!identity.crmCustomerId) return null
+  const ins = await client.query(
+    `INSERT INTO public.consultation_sessions
+       (tenant_id, client_id, vet_id, pet_id, patient_state, assigned_mode,
+        vcpr_id, scheduled_at, chief_complaint, urgency_level, status,
+        consent_telemedicine, consent_at)
+     VALUES ($1, $2, $3, $4, $5, 'TELEMEDICINE', $6, $7, $8, $9, 'booked',
+             true, now())
+     RETURNING id`,
+    [
+      MASTER_TENANT(),
+      identity.crmCustomerId,
+      input.vetId,
+      input.petId,
+      input.patientState.toUpperCase(),
+      input.vcprId,
+      input.scheduledAt,
+      input.chiefComplaint,
+      input.urgencyLevel,
+    ],
+  )
+  const id = ins.rows[0]?.id
+  if (!id) return null
+  return getMyConsult(client, identity, id)
+}
+
+export interface PrescriptionRecord {
+  id: string
+  sessionId: string
+  medicationName: string
+  strength: string | null
+  quantity: number
+  refillsAllowed: number
+  daysSupply: number
+  sigInstructions: string
+  isControlledSubstance: boolean
+  status: string
+  pharmacyPartner: string | null
+  pharmacyStatus: string | null
+  pharmacyOrderId: string | null
+  trackingNumber: string | null
+  prescribedUnderState: string
+  createdAt: string
+  vetName: string | null
+  petName: string | null
+  consultStatus: string
+}
+
+const RX_SELECT = `
+  SELECT rx.id, rx.session_id, rx.medication_name, rx.strength, rx.quantity,
+         rx.refills_allowed, rx.days_supply, rx.sig_instructions,
+         rx.is_controlled_substance, rx.status, rx.pharmacy_partner,
+         rx.pharmacy_status, rx.pharmacy_order_id, rx.tracking_number,
+         rx.prescribed_under_state, rx.created_at,
+         COALESCE(v.display_name, NULLIF(TRIM(COALESCE(v.first_name,'') || ' ' || COALESCE(v.last_name,'')), '')) AS vet_name,
+         p.name AS pet_name, s.status AS consult_status
+    FROM public.prescriptions rx
+    JOIN public.consultation_sessions s ON s.id = rx.session_id
+    LEFT JOIN public.veterinarians v ON v.id = s.vet_id
+    LEFT JOIN public.crm_pets p ON p.id = s.pet_id`
+
+function shapeRx(r: any): PrescriptionRecord {
+  return {
+    id: r.id,
+    sessionId: r.session_id,
+    medicationName: r.medication_name,
+    strength: r.strength ?? null,
+    quantity: r.quantity,
+    refillsAllowed: r.refills_allowed,
+    daysSupply: r.days_supply,
+    sigInstructions: r.sig_instructions,
+    isControlledSubstance: r.is_controlled_substance,
+    status: r.status,
+    pharmacyPartner: r.pharmacy_partner ?? null,
+    pharmacyStatus: r.pharmacy_status ?? null,
+    pharmacyOrderId: r.pharmacy_order_id ?? null,
+    trackingNumber: r.tracking_number ?? null,
+    prescribedUnderState: String(r.prescribed_under_state || "").trim(),
+    createdAt: r.created_at,
+    vetName: r.vet_name ?? null,
+    petName: r.pet_name ?? null,
+    consultStatus: r.consult_status,
+  }
+}
+
+/** The customer's prescriptions — only ever via THEIR consult sessions. */
+export async function listMyPrescriptions(
+  client: pg.Client,
+  identity: TelemedIdentity,
+): Promise<PrescriptionRecord[]> {
+  if (!identity.crmCustomerId) return []
+  const res = await client.query(
+    `${RX_SELECT}
+      WHERE rx.tenant_id = $1 AND s.tenant_id = $1 AND s.client_id = $2
+      ORDER BY rx.created_at DESC`,
+    [MASTER_TENANT(), identity.crmCustomerId],
+  )
+  return res.rows.map(shapeRx)
+}
+
+export async function listPrescriptionsForConsult(
+  client: pg.Client,
+  identity: TelemedIdentity,
+  sessionId: string,
+): Promise<PrescriptionRecord[]> {
+  if (!identity.crmCustomerId) return []
+  const res = await client.query(
+    `${RX_SELECT}
+      WHERE rx.tenant_id = $1 AND s.tenant_id = $1 AND s.client_id = $2
+        AND rx.session_id = $3
+      ORDER BY rx.created_at ASC`,
+    [MASTER_TENANT(), identity.crmCustomerId, sessionId],
+  )
+  return res.rows.map(shapeRx)
+}
+
+/**
+ * Record a pharmacy-routing request (transfer / refill) on the customer's
+ * OWN prescription — the request lives on the Rx's routing fields, the only
+ * designed store for it. Ownership is enforced by the session join.
+ */
+export async function requestRxRouting(
+  client: pg.Client,
+  identity: TelemedIdentity,
+  rxId: string,
+  kind: "transfer_requested" | "refill_requested",
+  targetPharmacy: string | null,
+): Promise<PrescriptionRecord | null> {
+  if (!identity.crmCustomerId) return null
+  const upd = await client.query(
+    `UPDATE public.prescriptions rx
+        SET pharmacy_status = $3,
+            pharmacy_partner = COALESCE($4, rx.pharmacy_partner),
+            updated_at = now()
+       FROM public.consultation_sessions s
+      WHERE rx.session_id = s.id
+        AND rx.id = $5
+        AND rx.tenant_id = $1 AND s.tenant_id = $1 AND s.client_id = $2
+      RETURNING rx.id`,
+    [MASTER_TENANT(), identity.crmCustomerId, kind, targetPharmacy, rxId],
+  )
+  if (!upd.rows[0]?.id) return null
+  const res = await client.query(
+    `${RX_SELECT}
+      WHERE rx.tenant_id = $1 AND s.client_id = $2 AND rx.id = $3 LIMIT 1`,
+    [MASTER_TENANT(), identity.crmCustomerId, rxId],
+  )
+  return res.rows[0] ? shapeRx(res.rows[0]) : null
+}
+
+export interface PharmacyPartner {
+  id: string
+  pharmacyName: string | null
+  licenseState: string | null
+  status: string
+}
+
+/** Pharmacy partners on the platform (pharmacy_profiles) — names/states only. */
+export async function listPharmacyPartners(
+  client: pg.Client,
+): Promise<PharmacyPartner[]> {
+  const res = await client.query(
+    `SELECT id, pharmacy_name, license_state, status
+       FROM public.pharmacy_profiles
+      WHERE tenant_id = $1
+      ORDER BY pharmacy_name ASC NULLS LAST`,
+    [MASTER_TENANT()],
+  )
+  return res.rows.map((r: any) => ({
+    id: r.id,
+    pharmacyName: r.pharmacy_name ?? null,
+    licenseState: r.license_state ?? null,
+    status: r.status,
+  }))
+}
+
+/** Full consult record incl. SOAP (for the §19.6 record packet). */
+export async function getConsultPacket(
+  client: pg.Client,
+  identity: TelemedIdentity,
+  sessionId: string,
+): Promise<ConsultPacket | null> {
+  const consult = await getMyConsult(client, identity, sessionId)
+  if (!consult) return null
+  const res = await client.query(
+    `SELECT soap_note_subjective, soap_note_objective, soap_note_assessment,
+            soap_note_plan, soap_finalized_at
+       FROM public.consultation_sessions
+      WHERE tenant_id = $1 AND client_id = $2 AND id = $3 LIMIT 1`,
+    [MASTER_TENANT(), identity.crmCustomerId, sessionId],
+  )
+  const s = res.rows[0] || {}
+  const prescriptions = await listPrescriptionsForConsult(client, identity, sessionId)
+  return {
+    consult,
+    soap: {
+      subjective: s.soap_note_subjective ?? null,
+      objective: s.soap_note_objective ?? null,
+      assessment: s.soap_note_assessment ?? null,
+      plan: s.soap_note_plan ?? null,
+      finalizedAt: s.soap_finalized_at ?? null,
+    },
+    prescriptions,
+  }
+}
