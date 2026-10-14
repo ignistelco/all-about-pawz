@@ -1,16 +1,338 @@
 'use client';
 
-// My Prescriptions — My Pet Health tree.
-import { Pill } from 'lucide-react';
-import { PortalEmptyState } from '@/components/pawz/PortalEmptyState';
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import {
+  Pill,
+  ArrowLeftRight,
+  RefreshCw,
+  Scale,
+  Truck,
+  Stethoscope,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
 
-export default function PrescriptionsPage() {
+// ============================================================================
+// My Prescriptions — §19.2 + §19.5 + refill (reorder).
+// The customer's prescriptions, read from the designed prescriptions store
+// through THEIR consult sessions only. Every Rx carries its real
+// prescriber — the vet of the consult it was written under — shown as the
+// "suggested by your vet" attribution (§19.2's label, grounded in the
+// session → vet link; there is no recommendation engine behind it).
+//
+// Pharmacy comparison (§19.2) is honest about the data that exists: the
+// schema holds pharmacy PARTNERS (pharmacy_profiles) and the Rx's own
+// routing state — it holds NO pharmacy price or ETA anywhere. So the
+// comparison shows the partners and the routing facts, and says plainly
+// that price/ETA are quoted by the pharmacy when the Rx is sent — it
+// never invents a number to fill the column.
+//
+// Transfer (§19.5) and refill requests are recorded on the prescription's
+// own pharmacy routing fields by the API — visible here as its status.
+// ============================================================================
+
+interface Rx {
+  id: string;
+  sessionId: string;
+  medicationName: string;
+  strength: string | null;
+  quantity: number;
+  refillsAllowed: number;
+  daysSupply: number;
+  sigInstructions: string;
+  isControlledSubstance: boolean;
+  status: string;
+  pharmacyPartner: string | null;
+  pharmacyStatus: string | null;
+  pharmacyOrderId: string | null;
+  trackingNumber: string | null;
+  prescribedUnderState: string;
+  createdAt: string;
+  vetName: string | null;
+  petName: string | null;
+}
+
+interface Partner {
+  id: string;
+  pharmacyName: string | null;
+  licenseState: string | null;
+  status: string;
+}
+
+const fmtDate = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+const statusTone = (s: string) =>
+  s === 'fulfilled'
+    ? 'bg-success/10 text-success border-success/20'
+    : s === 'cancelled' || s === 'expired'
+      ? 'bg-destructive/10 text-destructive border-destructive/20'
+      : 'bg-muted text-muted-foreground border-border';
+
+const routingLabel = (rx: Rx) => {
+  if (rx.pharmacyStatus === 'transfer_requested') return 'Transfer requested';
+  if (rx.pharmacyStatus === 'refill_requested') return 'Refill requested';
+  return rx.pharmacyStatus;
+};
+
+export default function MyPrescriptionsPage() {
+  const [prescriptions, setPrescriptions] = useState<Rx[]>([]);
+  const [partners, setPartners] = useState<Partner[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [compareOpen, setCompareOpen] = useState<string | null>(null);
+  const [transferTarget, setTransferTarget] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Record<string, string>>({});
+  const [error, setError] = useState<Record<string, string>>({});
+
+  const load = useCallback(() => {
+    fetch('/api/customer/telemedicine/prescriptions', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { prescriptions: [], pharmacyPartners: [] }))
+      .then((d) => {
+        setPrescriptions(Array.isArray(d.prescriptions) ? d.prescriptions : []);
+        setPartners(Array.isArray(d.pharmacyPartners) ? d.pharmacyPartners : []);
+      })
+      .catch(() => setPrescriptions([]))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function post(id: string, path: string, body?: unknown, okMsg?: string) {
+    setBusy(id);
+    setError((e) => ({ ...e, [id]: '' }));
+    try {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError((e) => ({ ...e, [id]: data.error || 'That couldn’t be done.' }));
+        return;
+      }
+      if (okMsg) setNotice((n) => ({ ...n, [id]: okMsg }));
+      load();
+    } catch {
+      setError((e) => ({ ...e, [id]: 'That couldn’t be done.' }));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
-    <PortalEmptyState
-      icon={Pill}
-      title="My Prescriptions"
-      description="Prescriptions and preventives your vet has on file — ready when your groomer needs them."
-      cta={{ label: 'Contact Us', href: '/contact' }}
-    />
+    <div className="p-6 space-y-5">
+      <div>
+        <h1 className="text-[20px] font-bold flex items-center gap-2">
+          <Pill className="size-5" /> My Prescriptions
+        </h1>
+        <p className="text-[13px] text-muted-foreground mt-0.5">
+          Prescriptions written in your telemedicine consults — compare pharmacies, request a
+          transfer, or request a refill.
+        </p>
+      </div>
+
+      {loading ? (
+        <p className="text-[13px] text-muted-foreground">Loading your prescriptions…</p>
+      ) : prescriptions.length === 0 ? (
+        <div className="bg-card border border-border rounded-xl shadow-card p-8 text-center">
+          <Pill className="size-8 mx-auto text-muted-foreground/50" />
+          <p className="text-[14px] font-medium mt-3">No prescriptions yet</p>
+          <p className="text-[13px] text-muted-foreground mt-1 max-w-md mx-auto">
+            When a vet writes a prescription in one of your telemedicine consults, it appears
+            here with its pharmacy options.
+          </p>
+          <Link
+            href="/customer/health/telemedicine"
+            className="inline-flex h-10 items-center rounded-md bg-primary px-5 text-[13px] font-semibold text-primary-foreground mt-4"
+          >
+            Go to Telemedicine
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {prescriptions.map((rx) => (
+            <div key={rx.id} className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
+              <div className="px-5 py-4 flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[14px] font-semibold">
+                    {rx.medicationName}
+                    {rx.strength ? ` ${rx.strength}` : ''}
+                  </p>
+                  <p className="text-[12px] text-muted-foreground mt-0.5">
+                    For {rx.petName || 'your pet'} · Qty {rx.quantity} · {rx.daysSupply}-day
+                    supply · Refills allowed: {rx.refillsAllowed} · Written {fmtDate(rx.createdAt)}
+                  </p>
+                  <p className="text-[12px] text-muted-foreground">
+                    Directions: {rx.sigInstructions}
+                  </p>
+                  {rx.vetName && (
+                    <p className="mt-1.5">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-primary/10 text-primary border-primary/20 uppercase">
+                        <Stethoscope className="size-3" /> Suggested by your vet — Dr. {rx.vetName}
+                      </span>
+                    </p>
+                  )}
+                  {rx.isControlledSubstance && (
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      Controlled substance — pharmacy rules in {rx.prescribedUnderState} apply.
+                    </p>
+                  )}
+                </div>
+                <span
+                  className={cn(
+                    'inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase shrink-0',
+                    statusTone(rx.status),
+                  )}
+                >
+                  {rx.status}
+                </span>
+              </div>
+
+              {/* Pharmacy routing facts — real fields only */}
+              {(rx.pharmacyPartner || rx.pharmacyStatus || rx.trackingNumber) && (
+                <div className="px-5 py-3 bg-muted/20 border-t border-border text-[12px] text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
+                  {rx.pharmacyPartner && (
+                    <span>
+                      Pharmacy: <span className="font-medium text-foreground">{rx.pharmacyPartner}</span>
+                    </span>
+                  )}
+                  {routingLabel(rx) && (
+                    <span>
+                      Status: <span className="font-medium text-foreground">{routingLabel(rx)}</span>
+                    </span>
+                  )}
+                  {rx.pharmacyOrderId && <span>Pharmacy order: {rx.pharmacyOrderId}</span>}
+                  {rx.trackingNumber && (
+                    <span className="inline-flex items-center gap-1">
+                      <Truck className="size-3.5" /> Tracking: {rx.trackingNumber}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="px-5 py-3.5 border-t border-border space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCompareOpen(compareOpen === rx.id ? null : rx.id)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3.5 text-[12px] font-medium hover:border-primary/40"
+                  >
+                    <Scale className="size-3.5" /> Compare pharmacies
+                  </button>
+                  {rx.refillsAllowed > 0 && rx.status !== 'cancelled' && rx.status !== 'expired' && (
+                    <button
+                      type="button"
+                      disabled={busy === rx.id}
+                      onClick={() =>
+                        post(
+                          rx.id,
+                          `/api/customer/telemedicine/prescriptions/${rx.id}/refill`,
+                          undefined,
+                          'Refill requested — the pharmacy has it from here.',
+                        )
+                      }
+                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3.5 text-[12px] font-medium hover:border-primary/40 disabled:opacity-50"
+                    >
+                      <RefreshCw className="size-3.5" /> Request refill
+                    </button>
+                  )}
+                </div>
+
+                {compareOpen === rx.id && (
+                  <div className="border border-border rounded-lg p-4 space-y-3">
+                    <p className="text-[12px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Pharmacies for this prescription
+                    </p>
+                    {partners.length === 0 ? (
+                      <p className="text-[13px] text-muted-foreground">
+                        No pharmacy partner has joined the platform yet. You can still name any
+                        pharmacy below and request the transfer — the request is recorded on
+                        this prescription either way.
+                      </p>
+                    ) : (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {partners.map((p) => (
+                          <div key={p.id} className="border border-border rounded-lg p-3">
+                            <p className="text-[13px] font-medium">
+                              {p.pharmacyName || 'Pharmacy partner'}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {p.licenseState ? `Licensed in ${p.licenseState} · ` : ''}
+                              {p.status}
+                            </p>
+                            <button
+                              type="button"
+                              disabled={busy === rx.id || !p.pharmacyName}
+                              onClick={() =>
+                                post(
+                                  rx.id,
+                                  `/api/customer/telemedicine/prescriptions/${rx.id}/transfer`,
+                                  { targetPharmacy: p.pharmacyName },
+                                  `Transfer to ${p.pharmacyName} requested.`,
+                                )
+                              }
+                              className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+                            >
+                              <ArrowLeftRight className="size-3.5" /> Send here
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <p className="text-[12px] text-muted-foreground">
+                      Prices and delivery times aren&apos;t published here — each pharmacy quotes
+                      them when it receives your prescription. What you see above is the
+                      pharmacy&apos;s name, license state, and platform status: the real facts on
+                      file, nothing estimated.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        value={transferTarget[rx.id] || ''}
+                        onChange={(e) =>
+                          setTransferTarget((t) => ({ ...t, [rx.id]: e.target.value }))
+                        }
+                        placeholder="Or name any pharmacy…"
+                        className="h-9 flex-1 min-w-[220px] rounded-md border border-border bg-background px-3 text-[13px]"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy === rx.id}
+                        onClick={() =>
+                          post(
+                            rx.id,
+                            `/api/customer/telemedicine/prescriptions/${rx.id}/transfer`,
+                            { targetPharmacy: transferTarget[rx.id] || '' },
+                            'Transfer requested — recorded on this prescription.',
+                          )
+                        }
+                        className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3.5 text-[12px] font-medium hover:border-primary/40 disabled:opacity-50"
+                      >
+                        <ArrowLeftRight className="size-3.5" /> Request transfer
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {notice[rx.id] && (
+                  <p className="text-[12px] text-success">{notice[rx.id]}</p>
+                )}
+                {error[rx.id] && (
+                  <p className="text-[12px] text-destructive">{error[rx.id]}</p>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
