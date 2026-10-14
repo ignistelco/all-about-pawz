@@ -292,6 +292,25 @@ export interface AppendMessageInput {
   body: string
   createdBy?: string | null
   metadata?: Record<string, unknown>
+  /** §3 channel fields (email ingest + threaded outbound). All optional;
+   *  existing writers stamp none of them. externalMessageId is the
+   *  idempotent-ingest key — the partial unique index on
+   *  (tenant_id, channel, external_message_id) refuses a redelivery. */
+  externalMessageId?: string | null
+  rfc822MessageId?: string | null
+  inReplyTo?: string | null
+  emailReferences?: string[]
+  ccAddresses?: string[]
+  bccAddresses?: string[]
+  bodyText?: string | null
+  bodyHtml?: string | null
+  deliveryStatus?: string | null
+  bounceReason?: string | null
+  provider?: string | null
+  providerMessageId?: string | null
+  isAutoReply?: boolean
+  isSystemGenerated?: boolean
+  rawSourceRef?: string | null
 }
 
 /** Write one conversation row onto the ticket and stamp the ticket. */
@@ -301,15 +320,29 @@ export async function appendTicketMessage(
   const ins = await client.query(
     `INSERT INTO public.crm_messages
        (id, tenant_id, conversation_id, customer_id, channel, direction, status,
-        from_address, to_address, subject, body, metadata, created_by, sent_at, created_at)
+        from_address, to_address, subject, body, metadata, created_by, sent_at, created_at,
+        external_message_id, rfc822_message_id, in_reply_to, email_references,
+        cc_addresses, bcc_addresses, body_text, body_html, quoted_content_stripped,
+        delivery_status, bounce_reason, provider, provider_message_id,
+        is_auto_reply, is_system_generated, raw_source_ref)
      VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, $6,
-             $7, $8, $9, $10, $11::jsonb, $12::uuid, now(), now())
+             $7, $8, $9, $10, $11::jsonb, $12::uuid, now(), now(),
+             $13, $14, $15, $16::text[], $17::text[], $18::text[], $19, $20, false,
+             $21, $22, $23, $24, $25, $26, $27)
      RETURNING id::text AS id, created_at::text AS at`,
     [
       tenant, ticket.conversationId, input.customerId ?? null, input.channel,
       input.direction, input.status, input.fromAddress ?? null,
       input.toAddress ?? null, input.subject ?? ticket.subject, input.body,
       JSON.stringify(input.metadata ?? {}), input.createdBy ?? null,
+      input.externalMessageId ?? null, input.rfc822MessageId ?? null,
+      input.inReplyTo ?? null, input.emailReferences ?? [],
+      input.ccAddresses ?? [], input.bccAddresses ?? [],
+      input.bodyText ?? null, input.bodyHtml ?? null,
+      input.deliveryStatus ?? null, input.bounceReason ?? null,
+      input.provider ?? null, input.providerMessageId ?? null,
+      input.isAutoReply ?? false, input.isSystemGenerated ?? false,
+      input.rawSourceRef ?? null,
     ],
   )
   await client.query(
