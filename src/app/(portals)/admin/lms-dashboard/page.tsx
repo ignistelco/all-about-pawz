@@ -14,6 +14,7 @@ import { SkillsRegistrySurface, CredentialsSurface, BadgesGamificationSurface } 
 import { AiTeachingSessionsSurface, AiConsentSurface, AiEscalationSurface, AiAssessmentSurface, AiInstructorConfigSurface, AiContentStudioSurface, AiRagCorpusSurface, AiRoleplaySurface } from '@/components/pawz/LmsAiTeachingSurfaces';
 import { AnnouncementsSurface, NotificationsSurface, SupportReferralsSurface, SafetyWellnessSurface } from '@/components/pawz/LmsCommsSurfaces';
 import { ClockHoursSurface, AuditLedgerSurface, FunderReportsSurface, OutcomesSurface } from '@/components/pawz/LmsComplianceSurfaces';
+import { BridgeSyncSurface } from '@/components/pawz/LmsBridgeSurfaces';
 
 // ============================================================================
 // LMS Admin Portal — tabbed layout matching the Settings page design.
@@ -335,7 +336,7 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
     case 'funder-reports':
       return <FunderReportsSurface />;
     case 'bridge':
-      return <BridgeTab />;
+      return <BridgeSyncSurface />;
 
     // 13. AI Instructor
     case 'ai-config':
@@ -474,10 +475,9 @@ function DomainTabShell({ title, description, columns, tables }: { title: string
 // sync log, salon conversions, badge definitions, learner badges,
 // learner points, point transactions, leaderboards + snapshots,
 // gamification settings) and are mounted by the router above.
-// NOTE: lms.salon_conversions is also named in the Platform Bridge
-// placeholder below — that naming belongs to Cluster 9 and stays until
-// that cluster mounts its surface; the table's Cluster 5 home is the
-// Credentials surface.
+// NOTE: lms.salon_conversions was also named in the old Platform Bridge
+// placeholder — Cluster 9's bridge surface does not duplicate it; the
+// table's Cluster 5 home is the Credentials surface.
 
 // --- 9. Support & 10. Comms ---
 // ReferralsTab placeholder replaced by Cluster 7's SupportReferralsSurface
@@ -512,9 +512,12 @@ function DomainTabShell({ title, description, columns, tables }: { title: string
 // FunderReportsTab placeholder replaced by Cluster 8's
 // FunderReportsSurface (src/components/pawz/LmsComplianceSurfaces.tsx):
 // compliance_report_runs + compliance_documents + funder_reports.
-function BridgeTab() {
-  return <DomainTabShell title="Platform Bridge" description="Credential → software license conversion records." columns={['Learner', 'Credential', 'Salon Stub', 'Status']} tables={['lms.salon_conversions', 'lms.commerce_sync_queue', 'lms.platform_bridge_sync_log']} />;
-}
+// BridgeTab placeholder replaced by Cluster 9's BridgeSyncSurface
+// (src/components/pawz/LmsBridgeSurfaces.tsx): commerce_sync_queue +
+// crm_sync_queue + platform_bridge_sync_log + conversion_records +
+// free_license_grants + webhook_log. NOTE: the shell also named
+// lms.salon_conversions — its Cluster 5 home is the Credentials
+// surface in LmsSkillsSurfaces.tsx; it is not duplicated here.
 
 // --- 13. AI Instructor ---
 // Real per-table surfaces for the AI Instructor Config, AI Content
