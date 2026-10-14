@@ -96,9 +96,11 @@ export default function DeliveryPromisesPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {data.promises.map((p: any, i: number) => (
             <div key={i} className="rounded-xl border bg-card p-5">
-              <p className="font-medium">{field(p, "name", "title")}</p>
+              <p className="font-medium">
+                {field(p, "region") !== "—" ? `${field(p, "region")} delivery promise` : "Delivery promise"}
+              </p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Handling {field(p, "handling_days")}d · Transit {field(p, "transit_days")}d
+                Delivered within {field(p, "promised_days")} days
               </p>
             </div>
           ))}

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
+import { brandGate } from "@/lib/sellers/brand-gate"
 
 export const dynamic = "force-dynamic"
 
@@ -106,6 +107,17 @@ export async function POST(req: NextRequest) {
       )
       const seller = sellerRes.rows[0]
       if (!seller) return { error: "Seller not found", status: 404 }
+
+      // Brand gate: a brand in the platform registry may only be
+      // listed under with an approved authorization (the platform
+      // decides who may sell a brand — no authorization, no listing).
+      const gate = await brandGate(c, tenant, String(seller.id), brand)
+      if (gate.governed && !gate.allowed) {
+        return {
+          error: `Brand authorization required: "${gate.brand?.name}" is a registered brand, and your authorization is ${gate.authorizationStatus || "not on file"}. Request authorization under Brands → Authorizations — once the platform approves it, you can list under this brand.`,
+          status: 403,
+        }
+      }
 
       // Create catalog item with seller attribution, pending review
       const slug = name.toLowerCase().trim()

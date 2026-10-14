@@ -133,6 +133,42 @@ export function sellerVisibleSections(shell: SellerShellData | null): DawgNavSec
   }
 }
 
+/**
+ * Seller TYPE availability (Sunny's ruling, 2026-10-14): there is a
+ * seller, and then there are seller TYPES — manufacturer_brand,
+ * supplier, reseller, drop_shipper (Tree A's four; "marketplace" names
+ * the platform model, never a type). Type drives module availability:
+ *
+ *   module        manufacturer  supplier  reseller  drop_shipper
+ *   api_access        ✓           ✓         —          —
+ *   csv_import        ✓           ✓         ✓          ✓
+ *   (every other Tree A module: all four types — his text names no
+ *    other restriction, and silence means available, never invented)
+ *
+ * The pairing: manufacturers and suppliers integrate through the API;
+ * resellers and drop shippers manage their catalog by CSV upload (the
+ * portal bulk import). CSV stays open to every type — his text assigns
+ * it as the reseller/drop-shipper path, it does not withdraw it from
+ * manufacturers/suppliers — and it remains separately gated by the
+ * can_bulk_import capability grant (an onboarding seller imports as
+ * part of onboarding; see /api/seller/imports). API access is the
+ * differentiator, and it is enforced at the ROUTE level
+ * (/api/seller/api-access refuses other types), not only in nav.
+ */
+export const SELLER_TYPE_MODULE_RULES: Record<string, readonly string[] | "all"> = {
+  api_access: ["manufacturer_brand", "supplier"],
+  csv_import: "all",
+};
+
+export function sellerTypeAllowsModule(
+  sellerType: string | null | undefined,
+  module: string,
+): boolean {
+  const rule = SELLER_TYPE_MODULE_RULES[module];
+  if (!rule || rule === "all") return true;
+  return rule.includes(String(sellerType || "").toLowerCase());
+}
+
 /** Sidebar badges from live counts (violations awaiting the seller,
  * unread platform notifications). Zero counts render no badge. */
 export function sellerSectionBadges(

@@ -14,12 +14,15 @@ import { AUTH_COLUMNS } from "../_components/AuthColumns"
 
 type BrandsData = { authorizations: Record<string, unknown>[] }
 
+// Keys are the store's own vocabulary (seller_brand_authorizations
+// .authorization_type CHECK: brand_owner | authorized_reseller |
+// distributor) — the previous keys (owner/manufacturer/reseller/
+// authorized_dealer) matched none of them, so two of the three real
+// types rendered no privilege text.
 const TYPE_PRIVILEGES: Record<string, string> = {
-  owner: "Full brand control: list, price, and manage every product under the brand.",
-  manufacturer: "List and sell the brand's products as its manufacturer of record.",
+  brand_owner: "Full brand control: list, price, and manage every product under the brand.",
+  authorized_reseller: "Resell the brand's products purchased through authorized channels.",
   distributor: "Sell the brand's products through distribution, within the authorized territory and window.",
-  reseller: "Resell the brand's products purchased through authorized channels.",
-  authorized_dealer: "Sell as an authorized dealer, with access to brand assets and warranty programs.",
 }
 
 export default function BrandPrivilegesPage() {

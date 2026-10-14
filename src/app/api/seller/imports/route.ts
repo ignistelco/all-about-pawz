@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { brandGate } from "@/lib/sellers/brand-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -36,18 +37,36 @@ interface ImportRow {
   price_cents?: unknown;
   brand?: unknown;
   sku?: unknown;
+  gtin?: unknown;
+  upc?: unknown;
+  stock?: unknown;
   description?: unknown;
 }
 
 const MAX_ROWS = 200;
 
 // POST /api/seller/imports — bulk-create listings from spreadsheet rows.
-// Bulk import is a GRANTED capability (seller_capabilities.can_bulk_import,
-// the seller.bulk_import action toggle from the admin Users editor): the
-// gate is enforced here, server-side. The run is recorded in
-// seller_catalog_imports with real success/error counts, failed rows are
-// reported back per-row, and every created item enters the catalog exactly
-// like a single listing submission: seller-attributed, pending review.
+// Access: bulk import is a GRANTED capability (seller_capabilities
+// .can_bulk_import, the seller.bulk_import action toggle from the admin
+// Users editor) — OR the seller is still onboarding (status 'applied')
+// and the run comes from the onboarding wizard (source 'onboarding'):
+// a new seller brings their starting catalog in as part of onboarding.
+// Per-row rules, in order:
+//  1. Brand gate — a row whose brand is in the platform registry needs
+//     the seller's approved authorization for that brand, else the row
+//     is refused with the reason (no authorization, no listing).
+//  2. Canonical match — the catalog is canonical (Sunny's no-Amazon
+//     principle): a row that matches a product the catalog already
+//     carries — exact SKU, else exact brand + name — does NOT spawn a
+//     competing duplicate. The seller's offer attaches to the existing
+//     product as a governed listing (seller_listings.product_id) at
+//     the seller's price, pending review, and the row reports as
+//     "matched". The canonical catalog carries no GTIN column, so a
+//     row's GTIN is recorded on the seller's listing, never used as a
+//     match key.
+//  3. Otherwise the row creates the product exactly like a single
+//     listing submission: seller-attributed, pending review.
+// The run is recorded in seller_catalog_imports with real counts.
 export async function POST(req: NextRequest) {
   try {
     const sc = await sellerContext();
@@ -55,10 +74,11 @@ export async function POST(req: NextRequest) {
       const err = sellerContextError(sc.reason);
       return NextResponse.json({ error: err.error }, { status: err.status });
     }
-    const { tenant, sellerId } = sc.ctx;
+    const { tenant, sellerId, seller } = sc.ctx;
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const filename = typeof body.filename === "string" ? body.filename : "spreadsheet.csv";
+    const source = body.source === "onboarding" ? "onboarding" : "spreadsheet";
     const rows = Array.isArray(body.rows) ? (body.rows as ImportRow[]) : [];
     if (rows.length === 0) {
       return NextResponse.json({ error: "No rows supplied" }, { status: 400 });
@@ -76,20 +96,24 @@ export async function POST(req: NextRequest) {
           WHERE tenant_id = $1 AND seller_id = $2::uuid LIMIT 1`,
         [tenant, sellerId],
       );
-      const allowed = (capRes.rows[0] as { can_bulk_import?: boolean } | undefined)
+      const capable = (capRes.rows[0] as { can_bulk_import?: boolean } | undefined)
         ?.can_bulk_import;
-      if (!allowed) return { forbidden: true as const };
+      const onboardingRun =
+        source === "onboarding" &&
+        String((seller as Record<string, unknown>).status || "").toLowerCase() === "applied";
+      if (!capable && !onboardingRun) return { forbidden: true as const };
 
       const impIns = await c.query(
         `INSERT INTO public.seller_catalog_imports
            (tenant_id, seller_id, filename, source, status, total_rows)
-         VALUES ($1, $2::uuid, $3, 'spreadsheet', 'processing', $4)
+         VALUES ($1, $2::uuid, $3, $4, 'processing', $5)
          RETURNING id`,
-        [tenant, sellerId, filename, rows.length],
+        [tenant, sellerId, filename, source, rows.length],
       );
       const importId = (impIns.rows[0] as { id: string }).id;
 
-      let success = 0;
+      let created = 0;
+      const matched: { row: number; product_id: string; product_name: string; matched_by: string }[] = [];
       const errors: { row: number; error: string }[] = [];
 
       for (let i = 0; i < rows.length; i++) {
@@ -99,19 +123,84 @@ export async function POST(req: NextRequest) {
           errors.push({ row: i + 1, error: "Missing product name" });
           continue;
         }
+        const brand = typeof r.brand === "string" ? r.brand.trim() : "";
+        const sku = typeof r.sku === "string" ? r.sku.trim() : "";
+        const gtin =
+          typeof r.gtin === "string" ? r.gtin.trim() : typeof r.upc === "string" ? r.upc.trim() : "";
         const priceCents =
           typeof r.price_cents === "number"
             ? Math.round(r.price_cents)
             : Math.round((Number(r.price) || 0) * 100);
-        const slug =
-          name
-            .toLowerCase()
-            .trim()
-            .replace(/[^a-z0-9\s-]/g, "")
-            .replace(/[\s_]+/g, "-")
-            .replace(/-+/g, "-")
-            .substring(0, 120) || `item-${i + 1}`;
+        const stock = Number.isFinite(Number(r.stock)) ? Math.max(0, Math.trunc(Number(r.stock))) : 0;
         try {
+          // 1. Brand gate.
+          const gate = await brandGate(c, tenant, sellerId, brand);
+          if (gate.governed && !gate.allowed) {
+            errors.push({
+              row: i + 1,
+              error: `Brand authorization required: "${gate.brand?.name}" is a registered brand, and your authorization is ${gate.authorizationStatus || "not on file"}. This row was not imported.`,
+            });
+            continue;
+          }
+
+          // 2. Canonical match — exact SKU first, then exact brand+name
+          // (the catalog item's brand is its real column, falling back
+          // to the metadata brand the listing writers stamp).
+          let match: { id: string; name: string; matched_by: string } | null = null;
+          if (sku) {
+            const m = await c.query(
+              `SELECT id, name FROM public.commerce_catalog_items
+                WHERE tenant_id = $1 AND sku <> '' AND LOWER(sku) = LOWER($2)
+                ORDER BY created_at ASC LIMIT 1`,
+              [tenant, sku],
+            );
+            if (m.rows[0]) match = { ...(m.rows[0] as { id: string; name: string }), matched_by: "sku" };
+          }
+          if (!match && brand) {
+            const m = await c.query(
+              `SELECT id, name FROM public.commerce_catalog_items
+                WHERE tenant_id = $1
+                  AND LOWER(COALESCE(NULLIF(brand, ''), metadata->>'brand', '')) = LOWER($2)
+                  AND LOWER(name) = LOWER($3)
+                ORDER BY created_at ASC LIMIT 1`,
+              [tenant, brand, name],
+            );
+            if (m.rows[0]) match = { ...(m.rows[0] as { id: string; name: string }), matched_by: "brand_name" };
+          }
+
+          if (match) {
+            // Attach, never duplicate: the seller's offer lands on the
+            // existing product as their governed listing.
+            await c.query(
+              `INSERT INTO public.seller_listings
+                 (tenant_id, seller_id, product_id, sku, title, description, brand, gtin, price, stock, status)
+               VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, 'pending_review')`,
+              [
+                tenant,
+                sellerId,
+                match.id,
+                sku || null,
+                name,
+                typeof r.description === "string" ? r.description : null,
+                brand || null,
+                gtin || null,
+                priceCents > 0 ? priceCents / 100 : null,
+                stock,
+              ],
+            );
+            matched.push({ row: i + 1, product_id: match.id, product_name: match.name, matched_by: match.matched_by });
+            continue;
+          }
+
+          // 3. New product — the existing creation path, unchanged.
+          const slug =
+            name
+              .toLowerCase()
+              .trim()
+              .replace(/[^a-z0-9\s-]/g, "")
+              .replace(/[\s_]+/g, "-")
+              .replace(/-+/g, "-")
+              .substring(0, 120) || `item-${i + 1}`;
           const ins = await c.query(
             `INSERT INTO public.commerce_catalog_items (tenant_id, name, metadata)
              VALUES ($1, $2, $3)
@@ -138,7 +227,7 @@ export async function POST(req: NextRequest) {
               [tenant, itemId, priceCents],
             );
           }
-          success++;
+          created++;
         } catch (e) {
           errors.push({
             row: i + 1,
@@ -147,6 +236,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      const success = created + matched.length;
       await c.query(
         `UPDATE public.seller_catalog_imports
             SET status = $1, success_rows = $2, error_count = $3, updated_at = now()
@@ -154,7 +244,7 @@ export async function POST(req: NextRequest) {
         [errors.length === 0 ? "completed" : "completed_with_errors", success, errors.length, importId],
       );
 
-      return { importId, total: rows.length, success, errors };
+      return { importId, total: rows.length, success, created, matched, errors };
     });
 
     if (!out) {

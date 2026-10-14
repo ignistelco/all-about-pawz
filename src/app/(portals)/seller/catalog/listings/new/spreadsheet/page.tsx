@@ -21,6 +21,8 @@ type Preview = {
 type ImportResult = {
   total: number
   success: number
+  created: number
+  matched: { row: number; product_id: string; product_name: string; matched_by: string }[]
   errors: { row: number; error: string }[]
 }
 
@@ -172,9 +174,19 @@ export default function SpreadsheetUploadPage() {
             <h3 className="font-semibold">Import complete</h3>
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            {result.success} of {result.total} listings created and submitted for review. The run is
+            {result.success} of {result.total} listings imported and submitted for review. The run is
             recorded under Catalog → Imports.
           </p>
+          {result.matched.length > 0 && (
+            <ul className="mt-3 space-y-1 text-sm text-muted-foreground">
+              {result.matched.map((m, i) => (
+                <li key={i}>
+                  Row {m.row}: matched the existing product “{m.product_name}” — your offer was
+                  attached to it for review; no duplicate listing was created.
+                </li>
+              ))}
+            </ul>
+          )}
           {result.errors.length > 0 && (
             <ul className="mt-3 space-y-1 text-sm text-red-700 dark:text-red-300">
               {result.errors.map((e, i) => (

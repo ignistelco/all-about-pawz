@@ -12,11 +12,12 @@ import { OnboardingShell } from "@/components/pawz/seller/OnboardingWizard"
 import { sellerPost } from "@/components/pawz/seller/SellerData"
 
 interface ImportResult {
-  import_id: string
+  importId: string
   total: number
-  succeeded: number
-  failed: number
-  errors: { row: number; message: string }[]
+  success: number
+  created: number
+  matched: { row: number; product_id: string; product_name: string; matched_by: string }[]
+  errors: { row: number; error: string }[]
 }
 
 function parseCsv(text: string): Record<string, string>[] {
@@ -52,7 +53,7 @@ export default function Step6Page() {
     try {
       const rows = parseCsv(await file.text())
       if (rows.length === 0) throw new Error("No data rows found — the file needs a header row and at least one item.")
-      const out = (await sellerPost("/api/seller/imports", { filename: file.name, rows })) as ImportResult
+      const out = (await sellerPost("/api/seller/imports", { filename: file.name, source: "onboarding", rows })) as ImportResult
       setResult(out)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed")
@@ -101,13 +102,23 @@ export default function Step6Page() {
           {result && (
             <div className="mt-3 rounded-md bg-muted/50 p-3 text-sm">
               <p className="font-medium">
-                Import recorded: {result.succeeded} of {result.total} items created
-                {result.failed > 0 ? `, ${result.failed} failed` : ""}.
+                Import recorded: {result.success} of {result.total} items imported
+                {result.errors.length > 0 ? `, ${result.errors.length} failed` : ""}.
               </p>
+              {result.matched.length > 0 && (
+                <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+                  {result.matched.slice(0, 5).map((m, i) => (
+                    <li key={i}>
+                      Row {m.row}: matched the existing product “{m.product_name}” — your offer was
+                      attached to it for review; no duplicate listing was created.
+                    </li>
+                  ))}
+                </ul>
+              )}
               {result.errors.length > 0 && (
                 <ul className="mt-1 list-disc pl-5 text-muted-foreground">
                   {result.errors.slice(0, 5).map((e, i) => (
-                    <li key={i}>Row {e.row}: {e.message}</li>
+                    <li key={i}>Row {e.row}: {e.error}</li>
                   ))}
                 </ul>
               )}

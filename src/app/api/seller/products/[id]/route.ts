@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
+import { brandGate } from "@/lib/sellers/brand-gate"
 
 export const dynamic = "force-dynamic"
 
@@ -75,7 +76,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       const meta = { ...(own.rows[0].metadata || {}) }
       if (body.description !== undefined) meta.description = body.description
-      if (body.brand !== undefined) meta.brand = body.brand
+      if (body.brand !== undefined) {
+        // Brand gate (same rule as listing creation): moving a listing
+        // under a registered brand requires an approved authorization.
+        const gate = await brandGate(c, tenant, String(sellerId), String(body.brand || ""))
+        if (gate.governed && !gate.allowed) {
+          return {
+            error: `Brand authorization required: "${gate.brand?.name}" is a registered brand, and your authorization is ${gate.authorizationStatus || "not on file"}.`,
+            status: 403,
+          }
+        }
+        meta.brand = body.brand
+      }
 
       await c.query(
         `UPDATE public.commerce_catalog_items

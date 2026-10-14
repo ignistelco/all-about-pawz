@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import {
+  declareBrandAuthorization,
+  parseBrandNames,
+  resolveRegistryBrand,
+} from "@/lib/sellers/brand-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -323,6 +328,54 @@ export async function POST(req: NextRequest) {
       // recorded in the step's own seller_onboarding_state.data (the
       // application table has no metadata/entity column to carry it).
 
+      // Brand verification (Step 4): the packet declares the brands
+      // the seller wants to sell (brand_names). Each name that resolves
+      // to the platform's brand registry becomes a PENDING
+      // authorization (seller_brand_authorizations) — the platform's
+      // decision on those rows is what may open listing under the
+      // brand (Sunny's no-Amazon control: the platform decides who may
+      // sell a brand). Names that don't resolve stay in the packet
+      // (this step's data, above) for the platform team to register —
+      // registering brands is the admin brand-registry module's side.
+      let brandDeclarations: {
+        requested: string[];
+        registered: string[];
+        unregistered: string[];
+      } | null = null;
+      if (KYC_STEPS.has(step)) {
+        const names = parseBrandNames(data.brand_names);
+        if (names.length) {
+          const registered: string[] = [];
+          const unregistered: string[] = [];
+          for (const name of names) {
+            const brand = await resolveRegistryBrand(c, tenant, name);
+            if (!brand) {
+              unregistered.push(name);
+              continue;
+            }
+            const result = await declareBrandAuthorization(c, {
+              sellerId,
+              sellerType: (seller as Record<string, unknown>).seller_type as string,
+              brand,
+            });
+            registered.push(brand.name);
+            if (result.outcome === "created") {
+              await writeSellerAudit(c, {
+                tenantId: tenant,
+                sellerId,
+                actorType: "seller",
+                action: "brand.authorization_requested",
+                entityType: "seller_brand_authorization",
+                entityId: String(result.authorization.id),
+                afterState: { brand_id: brand.id, brand_name: brand.name, via: "onboarding_step_4" },
+                ipAddress: requestIp(req),
+              });
+            }
+          }
+          brandDeclarations = { requested: names, registered, unregistered };
+        }
+      }
+
       await writeSellerAudit(c, {
         tenantId: tenant,
         sellerId,
@@ -333,13 +386,18 @@ export async function POST(req: NextRequest) {
         ipAddress: requestIp(req),
       });
 
-      return { saved: true as const };
+      return { saved: true as const, brandDeclarations };
     });
 
     if (!out) {
       return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     }
-    return NextResponse.json({ ok: true, step, status });
+    return NextResponse.json({
+      ok: true,
+      step,
+      status,
+      ...(out.brandDeclarations ? { brandDeclarations: out.brandDeclarations } : {}),
+    });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Failed to save onboarding step" },

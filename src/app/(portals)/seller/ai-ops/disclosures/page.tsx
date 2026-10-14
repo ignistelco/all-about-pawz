@@ -15,7 +15,10 @@ type PoliciesData = {
   policies: Record<string, unknown>[]
   acceptances: Record<string, unknown>[]
 }
-type AiData = { features: string[] }
+type AiData = {
+  features: string[]
+  disclosures: Record<string, unknown>[]
+}
 
 export default function AiDisclosuresPage() {
   const policies = useSellerApi<PoliciesData>("/api/seller/policies")
@@ -45,9 +48,32 @@ export default function AiDisclosuresPage() {
               </p>
             ) : (
               <div className="mt-3 flex flex-wrap gap-2">
-                {(ai.data?.features ?? []).map((f) => (
-                  <span key={f} className="rounded-full border px-3 py-1 text-sm capitalize">{f.replace(/_/g, " ")}</span>
-                ))}
+                {(ai.data?.features ?? []).map((f) => {
+                  const ack = (ai.data?.disclosures ?? []).find((d) => field(d, "feature") === f)
+                  return ack ? (
+                    <span key={f} className="rounded-full bg-emerald-100 px-3 py-1 text-sm capitalize text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                      {f.replace(/_/g, " ")} · disclosure acknowledged
+                    </span>
+                  ) : (
+                    <span key={f} className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm capitalize">
+                      {f.replace(/_/g, " ")}
+                      <button
+                        type="button"
+                        className="font-medium text-primary underline"
+                        onClick={async () => {
+                          await fetch("/api/seller/ai", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ feature: f }),
+                          }).catch(() => {})
+                          ai.reload()
+                        }}
+                      >
+                        Acknowledge disclosure
+                      </button>
+                    </span>
+                  )
+                })}
               </div>
             )}
           </div>

@@ -12,7 +12,7 @@ import Link from "next/link"
 import { ShieldCheck, Smartphone, KeyRound } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { SellerLoading, useSellerApi } from "@/components/pawz/seller/SellerData"
-import type { SellerShellData } from "@/lib/sellers/nav"
+import { sellerTypeAllowsModule, type SellerShellData } from "@/lib/sellers/nav"
 
 export default function SecurityPage() {
   const shell = useSellerApi<SellerShellData>("/api/seller/shell")
@@ -80,6 +80,27 @@ export default function SecurityPage() {
           </span>
         </div>
       </div>
+
+      {/* API access — a seller-TYPE entitlement (manufacturer brand and
+          supplier accounts). The door renders only for entitled types;
+          the route enforces the same rule server-side. */}
+      {sellerTypeAllowsModule(seller?.seller_type as string | undefined, "api_access") && (
+        <div className="rounded-xl border bg-card p-6">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <KeyRound className="h-4 w-4" /> API access
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Your account type integrates through the API. View your access and how
+            credentials are provisioned.
+          </p>
+          <Link
+            href="/seller/settings/api-access"
+            className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+          >
+            Open API access
+          </Link>
+        </div>
+      )}
     </div>
   )
 }
