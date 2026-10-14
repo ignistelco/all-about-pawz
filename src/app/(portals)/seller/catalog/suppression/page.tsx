@@ -1,10 +1,15 @@
 'use client'
 
-// Suppressions — listings hidden from the storefront, read from
-// seller_listings where the platform recorded a suppression_reason
-// (data-graph B2: the reason must be visible to the seller). This page
-// previously asserted the seller had no suppressed listings without
-// reading anything.
+// Suppressions — listings hidden from the storefront. The store, per
+// both trees, is the reason recorded on the listing itself
+// (listings.suppression_reason → policies): the API serves the seller's
+// suppressed set straight from that column (suppression_reason set),
+// with the listing's status and when the record last changed. This page
+// previously filtered a general listing page client-side and, before
+// that, asserted the seller had no suppressed listings without reading
+// anything. Read-only by design: suppressions are the platform's act —
+// the seller's recourse is the governance appeal against a violation,
+// which lives on the governance surface, not here.
 
 import { EyeOff } from "lucide-react"
 import { SellerLeafEmpty } from "@/components/pawz/seller/SellerSectionShell"
@@ -13,13 +18,14 @@ import {
   SellerLoadError,
   SellerTable,
   StatusPill,
+  fmtDate,
   fmtDollars,
   field,
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
 
 interface CatalogData {
-  listings: Record<string, unknown>[]
+  suppressedListings: Record<string, unknown>[]
 }
 
 export default function CatalogSuppressionPage() {
@@ -28,9 +34,7 @@ export default function CatalogSuppressionPage() {
   if (loading) return <SellerLoading label="Loading suppressed listings…" />
   if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
 
-  const suppressed = data.listings.filter(
-    (l) => l.suppression_reason || String(l.status || "").toLowerCase() === "suppressed",
-  )
+  const suppressed = Array.isArray(data.suppressedListings) ? data.suppressedListings : []
 
   if (suppressed.length === 0) {
     return (
@@ -55,6 +59,7 @@ export default function CatalogSuppressionPage() {
           header: "Suppression reason",
           cell: (l) => <span className="text-muted-foreground">{field(l, "suppression_reason")}</span>,
         },
+        { header: "Recorded", cell: (l) => fmtDate(l.updated_at) },
       ]}
     />
   )

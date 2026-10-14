@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { buildFixQueue } from "@/lib/sellers/listing-quality";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,10 @@ export const dynamic = "force-dynamic";
 // authorizations (B4), catalog import history, and their product feed
 // items. The storefront listing editor itself runs on
 // /api/seller/products (commerce_catalog_items); this route serves the
-// governed seller_* record around it.
+// governed seller_* record around it. It also serves the listing-quality
+// record (latest listing_quality KPI snapshot + the completeness fix
+// queue + insights) and the suppressed-listings set, whose store is the
+// recorded suppression_reason on the listing itself.
 export async function GET() {
   try {
     const sc = await sellerContext();
@@ -31,6 +35,7 @@ export async function GET() {
         imports,
         brandsRaw,
         feedItems,
+        insights,
       ] = await Promise.all([
         scopedRows(c, "seller_listings", sellerId),
         scopedRows(c, "seller_variant_groups", sellerId),
@@ -38,6 +43,7 @@ export async function GET() {
         scopedRows(c, "seller_catalog_imports", sellerId),
         scopedRows(c, "seller_brand_authorizations", sellerId),
         scopedRows(c, "seller_feed_items", sellerId),
+        scopedRows(c, "seller_insights", sellerId),
       ]);
 
       // Brand authorizations carry brand_id — resolve display names from
@@ -89,6 +95,43 @@ export async function GET() {
         ),
       ]);
 
+      // Listing quality (original tree: /seller/catalog/quality reads
+      // kpi_snapshots (listing_quality) + insights): the seller's latest
+      // recorded listing_quality KPI against its definition's target.
+      const kpiRes = await c.query(
+        `SELECT s.value, s.snapshot_date::text AS snapshot_date,
+                d.name, d.target, d.threshold, d.unit
+           FROM public.seller_kpi_snapshots s
+           LEFT JOIN public.seller_kpi_definitions d
+             ON d.tenant_id = s.tenant_id AND d.key = s.kpi_key
+          WHERE s.tenant_id = $1 AND s.seller_id = $2::uuid
+            AND s.kpi_key = 'listing_quality'
+          ORDER BY s.snapshot_date DESC, s.created_at DESC
+          LIMIT 1`,
+        [tenant, sellerId],
+      );
+
+      // Suppressions (both trees name the same store: the recorded reason
+      // on the listing — listings.suppression_reason): the seller's
+      // suppressed listings, served as their own set so the suppression
+      // surface reads the store, not a guess over a page of listings.
+      const suppressedRes = await c.query(
+        `SELECT id, title, sku, price, status, suppression_reason, updated_at
+           FROM public.seller_listings
+          WHERE tenant_id = $1 AND seller_id = $2::uuid
+            AND suppression_reason IS NOT NULL AND suppression_reason <> ''
+          ORDER BY updated_at DESC`,
+        [tenant, sellerId],
+      );
+
+      // The fix queue: completeness issues derived from the listings' own
+      // stored fields + their stored media (see lib/sellers/listing-quality).
+      const mediaByListing = new Map<string, number>();
+      for (const m of mediaRes.rows as Record<string, unknown>[]) {
+        const key = String(m.listing_id ?? "");
+        if (key) mediaByListing.set(key, (mediaByListing.get(key) ?? 0) + 1);
+      }
+
       return {
         listings,
         variantGroups,
@@ -99,6 +142,13 @@ export async function GET() {
         imports,
         brands,
         feedItems,
+        insights,
+        qualityKpi: kpiRes.rows[0] || null,
+        suppressedListings: suppressedRes.rows,
+        listingIssues: buildFixQueue(
+          listings as Record<string, unknown>[],
+          mediaByListing,
+        ),
       };
     });
 
