@@ -56,7 +56,8 @@ import type { PharmacyPartner } from "@/lib/telemedicine/prescriptions"
 //
 // THE STORE (firsthand information_schema + pg_constraint, 2026-10-14):
 //   public.pharmacy_profiles — 20 columns, PRIMARY KEY only (no CHECK,
-//   no FK, no unique), RLS DISABLED, ZERO policies, 0 rows:
+//   no FK, no unique), RLS ENABLED with ZERO policies (deny-all to the
+//   PostgREST roles; the app reads via the owner-role pool), 0 rows:
 //     id, tenant_id, portal_user_id (both uuid NOT NULL — the identity
 //     key resolvePharmacyActor resolves on),
 //     pharmacy_name,
@@ -70,10 +71,12 @@ import type { PharmacyPartner } from "@/lib/telemedicine/prescriptions"
 //     status ← M11 Admin"),
 //     created_at, updated_at.
 //   The record is the §1.7 credentialing packet's verified half: the
-//   application (public.pharmacy_partner_applications — 23 columns,
-//   PK only, RLS off, 0 rows; contact + zip_codes_served live THERE,
-//   pre-conversion) is applicant-supplied; conversion + verification
-//   happen on the credentialing side (module 1's desk). The profile
+//   application (public.pharmacy_partner_applications — 17 columns,
+//   PK + a partner_type CHECK (fulfillment_center | independent), RLS
+//   enabled with zero policies, 0 rows; contact + zip_codes_served
+//   live THERE, pre-conversion) is applicant-supplied; conversion and
+//   verification happen on the credentialing side (module 1's desk).
+//   The profile
 //   carries NO contact columns, NO service-area columns, NO
 //   presentation fields of any kind.
 //
