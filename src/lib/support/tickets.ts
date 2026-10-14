@@ -227,6 +227,12 @@ export async function createTicket(
     }).catch(() => null)
     contactId = contact?.id ?? null
   }
+  // B14 repair (pre-existing defect, verified identical at the B13
+  // tip): this VALUES clause carried 19 placeholders for 18 params
+  // and 23 expressions for 22 columns (subject cast ::uuid, metadata
+  // on a ::uuid slot, $19 unbound) — the statement could never
+  // execute. Clause realigned to the column list; nothing else here
+  // changed.
   const r = await client.query(
     `INSERT INTO public.support_tickets
        (id, tenant_id, requester_type, requester_customer_id, requester_staff_id,
@@ -235,8 +241,8 @@ export async function createTicket(
         contact_id, organization_id,
         subject, category, priority, conversation_id, metadata, last_message_at, created_at, updated_at)
      VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-             $7, $8, $9, $10, $11, $12, $13::uuid, $14::uuid,
-             $15, $16, $17, $18::uuid, $19::jsonb, now(), now(), now())
+             $7, $8, $9, $10, $11, $12, $13::uuid, $14,
+             $15, $16, $17::uuid, $18::jsonb, now(), now(), now())
      RETURNING ${TICKET_COLS}`,
     [
       tenant, input.requesterType,
