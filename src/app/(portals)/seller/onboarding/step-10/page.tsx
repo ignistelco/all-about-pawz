@@ -1,7 +1,8 @@
 'use client'
 
 // Step 10 — Business entity type (Tree A), and the final review.
-// The entity type is recorded on the application record; the review
+// The entity type is recorded in this step's own onboarding record;
+// the review
 // summarizes the whole application from its real stores (seller
 // record, step state, verification tasks) before the applicant
 // finishes. Finishing does NOT activate the store — activation is

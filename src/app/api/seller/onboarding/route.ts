@@ -8,19 +8,24 @@ export const dynamic = "force-dynamic";
 // GET /api/seller/onboarding — the seller's onboarding record: the active
 // flow definition for the tenant, the seller's own per-step state
 // (seller_onboarding_state), their verification tasks (verification_tasks
-// — the platform's verification workflow; entity_type 'seller'), and their
-// application record (seller_partner_applications, linked by seller_id).
+// — seller-keyed: seller_id, task_type, status, evidence_url, notes), and
+// their application record (seller_partner_applications — matched by the
+// seller's email of record; the table has no seller_id column).
 //
 // POST saves one step's data (Tree A steps: step-1…step-10; legacy slugs
 // map onto the same effects). This is the write the admin onboarding queue
 // reads (data graph A1/A2: seller submits → admin reviews → admin
 // activates). Step side effects, all on the seller's OWN rows:
 //  - Business verification (step-4): the bank-grade KYC filing — a
-//    verification_tasks row (task_type 'business_verification', the packet
-//    the admin verification review works), sellers.seller_type stamped
-//    with the seller's classification, and the application record upserted
-//    (primary products, brand names, capacity, platforms, social,
-//    purchase orders in its metadata).
+//    verification_tasks row (task_type 'business_verification'; the
+//    packet summary rides in its notes), sellers.seller_type stamped
+//    with the seller's classification, and the application record
+//    upserted by email with the same summary in its notes. The full
+//    structured filing (documents, primary products, platforms,
+//    social, purchase orders) lives in the step's own
+//    seller_onboarding_state.data — the application table's columns
+//    (business_name/contact/email/phone/partner_type/status/notes)
+//    cannot carry them, verified against the live schema.
 //  - Tax (step-9): sellers.tax_id_last4 stamped (last four ONLY — full
 //    numbers are stripped client-side and scrubbed again here), plus a
 //    'tax_verification' task when documents are filed.
@@ -41,7 +46,7 @@ export async function GET() {
       const err = sellerContextError(sc.reason);
       return NextResponse.json({ error: err.error }, { status: err.status });
     }
-    const { tenant, sellerId } = sc.ctx;
+    const { tenant, sellerId, seller } = sc.ctx;
 
     const out = await withPg(async (c) => {
       const [flowsRes, stateRes, tasksRes, appRes] = await Promise.all([
@@ -59,22 +64,21 @@ export async function GET() {
           [tenant, sellerId],
         ),
         c.query(
-          `SELECT id, task_type, status, metadata, notes, created_at, updated_at
+          `SELECT id, task_type, status, evidence_url, notes, reviewed_by, reviewed_at, created_at, updated_at
              FROM public.verification_tasks
-            WHERE tenant_id = $1 AND entity_type = 'seller' AND entity_id = $2::uuid
+            WHERE tenant_id = $1 AND seller_id = $2::uuid
             ORDER BY created_at DESC
             LIMIT 50`,
           [tenant, sellerId],
         ),
         c.query(
-          `SELECT id, business_name, contact_name, email, phone, website,
-                  product_categories, production_capacity, brand_names,
-                  partner_type, status, metadata, created_at, updated_at
+          `SELECT id, business_name, contact_name, email, phone,
+                  partner_type, status, notes, created_at
              FROM public.seller_partner_applications
-            WHERE tenant_id = $1 AND seller_id = $2::uuid
+            WHERE tenant_id = $1 AND email = $2
             ORDER BY created_at DESC
             LIMIT 1`,
-          [tenant, sellerId],
+          [tenant, seller.email],
         ),
       ]);
       return {
@@ -162,20 +166,34 @@ export async function POST(req: NextRequest) {
 
       if (KYC_STEPS.has(step)) {
         // The verification packet the admin review works from.
+        // verification_tasks carries seller_id + a notes packet (there is
+        // no metadata column — verified against the live schema); the
+        // full structured record lives in the step's own
+        // seller_onboarding_state.data.
+        const docSummary = documents
+          .map((d) => {
+            const doc = d as Record<string, unknown>;
+            return `${String(doc.id || "document")}: ${String(doc.fileName || "file")} (${String(doc.type || "file")}, ${Number(doc.size || 0)} bytes)`;
+          })
+          .join("; ");
+        const packetNotes = [
+          `Business verification filed from seller onboarding Step 4.`,
+          str(data.seller_type) ? `Seller type: ${str(data.seller_type)}` : null,
+          str(data.legalName) || str(data.legal_name)
+            ? `Legal name: ${str(data.legalName) || str(data.legal_name)}`
+            : null,
+          docSummary ? `Documents: ${docSummary}` : "Documents: none attached",
+          str(data.primary_products)
+            ? `Primary products: ${str(data.primary_products)?.slice(0, 400)}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join("\n");
         await c.query(
           `INSERT INTO public.verification_tasks
-             (tenant_id, entity_type, entity_id, task_type, status, metadata)
-           VALUES ($1, 'seller', $2::uuid, 'business_verification', 'pending', $3::jsonb)`,
-          [
-            tenant,
-            sellerId,
-            JSON.stringify({
-              documents,
-              seller_type: str(data.seller_type),
-              legal_name: str(data.legalName) || str(data.legal_name),
-              submitted_via: "seller_onboarding_step_4",
-            }),
-          ],
+             (tenant_id, seller_id, task_type, status, notes)
+           VALUES ($1, $2::uuid, 'business_verification', 'pending', $3)`,
+          [tenant, sellerId, packetNotes],
         );
 
         // Seller type is a persisted classification on the seller record —
@@ -200,59 +218,49 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        // The application record: upsert by seller_id, merging the
-        // business facts (platforms / social / purchase orders ride in
-        // metadata; primary products / brands / capacity are columns).
-        const appMeta: Record<string, unknown> = {};
-        if (Array.isArray(data.platforms)) appMeta.platforms = data.platforms;
-        if (data.social && typeof data.social === "object") appMeta.social = data.social;
-        if (Array.isArray(data.purchase_orders)) appMeta.purchase_orders = data.purchase_orders;
-        if (str(data.entity_type)) appMeta.entity_type = str(data.entity_type);
-
+        // The application record: seller_partner_applications has no
+        // seller_id column (verified against the live schema) — the
+        // seller's application is matched by their email of record,
+        // the same key the public intake writes. Columns are only
+        // business_name / contact_name / email / phone / partner_type /
+        // status / notes; the structured business facts (primary
+        // products, platforms, social, purchase orders) live in the
+        // step's seller_onboarding_state.data, and the application
+        // notes carry the filing summary that points to it.
         const appExisting = await c.query(
-          `SELECT id, metadata FROM public.seller_partner_applications
-            WHERE tenant_id = $1 AND seller_id = $2::uuid
+          `SELECT id FROM public.seller_partner_applications
+            WHERE tenant_id = $1 AND email = $2
             ORDER BY created_at DESC LIMIT 1`,
-          [tenant, sellerId],
+          [tenant, seller.email],
         );
         if (appExisting.rows[0]) {
-          const prevMeta =
-            (appExisting.rows[0] as { metadata?: Record<string, unknown> }).metadata || {};
           await c.query(
             `UPDATE public.seller_partner_applications
                 SET business_name = COALESCE($1, business_name),
-                    product_categories = COALESCE($2, product_categories),
-                    production_capacity = COALESCE($3, production_capacity),
-                    brand_names = COALESCE($4, brand_names),
-                    metadata = $5::jsonb, updated_at = now()
-              WHERE id = $6::uuid`,
+                    contact_name = COALESCE($2, contact_name),
+                    phone = COALESCE($3, phone),
+                    notes = $4
+              WHERE id = $5::uuid`,
             [
               str(data.legalName) || str(data.legal_name),
-              str(data.primary_products),
-              str(data.production_capacity),
-              str(data.brand_names),
-              JSON.stringify({ ...prevMeta, ...appMeta }),
+              str(data.contact_name),
+              str(data.phone) || seller.phone,
+              packetNotes,
               (appExisting.rows[0] as { id: string }).id,
             ],
           );
         } else {
           await c.query(
             `INSERT INTO public.seller_partner_applications
-               (tenant_id, seller_id, business_name, contact_name, email, phone, website,
-                product_categories, production_capacity, brand_names, partner_type, status, metadata)
-             VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, 'seller', 'submitted', $11::jsonb)`,
+               (tenant_id, business_name, contact_name, email, phone, partner_type, status, notes)
+             VALUES ($1, $2, $3, $4, $5, 'seller', 'submitted', $6)`,
             [
               tenant,
-              sellerId,
               str(data.legalName) || str(data.legal_name) || seller.display_name || seller.legal_name,
               str(data.contact_name),
               seller.email,
               str(data.phone) || seller.phone,
-              str(data.website) || seller.website,
-              str(data.primary_products),
-              str(data.production_capacity),
-              str(data.brand_names),
-              JSON.stringify(appMeta),
+              packetNotes,
             ],
           );
         }
@@ -269,11 +277,21 @@ export async function POST(req: NextRequest) {
           );
         }
         if (documents.length > 0) {
+          const taxDocSummary = documents
+            .map((d) => {
+              const doc = d as Record<string, unknown>;
+              return `${String(doc.id || "document")}: ${String(doc.fileName || "file")} (${String(doc.type || "file")}, ${Number(doc.size || 0)} bytes)`;
+            })
+            .join("; ");
           await c.query(
             `INSERT INTO public.verification_tasks
-               (tenant_id, entity_type, entity_id, task_type, status, metadata)
-             VALUES ($1, 'seller', $2::uuid, 'tax_verification', 'pending', $3::jsonb)`,
-            [tenant, sellerId, JSON.stringify({ documents, submitted_via: "seller_onboarding_step_9" })],
+               (tenant_id, seller_id, task_type, status, notes)
+             VALUES ($1, $2::uuid, 'tax_verification', 'pending', $3)`,
+            [
+              tenant,
+              sellerId,
+              `Tax verification filed from seller onboarding Step 9.\nDocuments: ${taxDocSummary}`,
+            ],
           );
         }
       }
@@ -301,25 +319,9 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      if (step === "step-10" && str(data.entity_type)) {
-        // Business entity type rides on the application record.
-        const appExisting = await c.query(
-          `SELECT id, metadata FROM public.seller_partner_applications
-            WHERE tenant_id = $1 AND seller_id = $2::uuid
-            ORDER BY created_at DESC LIMIT 1`,
-          [tenant, sellerId],
-        );
-        if (appExisting.rows[0]) {
-          const prevMeta =
-            (appExisting.rows[0] as { metadata?: Record<string, unknown> }).metadata || {};
-          await c.query(
-            `UPDATE public.seller_partner_applications
-                SET metadata = $1::jsonb, updated_at = now()
-              WHERE id = $2::uuid`,
-            [JSON.stringify({ ...prevMeta, entity_type: str(data.entity_type) }), (appExisting.rows[0] as { id: string }).id],
-          );
-        }
-      }
+      // Step 10's business entity type needs no side effect: it is
+      // recorded in the step's own seller_onboarding_state.data (the
+      // application table has no metadata/entity column to carry it).
 
       await writeSellerAudit(c, {
         tenantId: tenant,
