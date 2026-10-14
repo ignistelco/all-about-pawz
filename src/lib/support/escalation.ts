@@ -30,6 +30,7 @@ import {
   type ConfigRow, type SupportDb, type SupportTicketRow,
 } from "./engine-shared"
 import { ts } from "./engine-shared"
+import { notifyAssignment, notifySupportStaff } from "./notifications"
 
 export interface EscalationRuleRow extends ConfigRow {
   name: string
@@ -83,14 +84,14 @@ async function notifyRecipients(
     )
     for (const r of rows) recipients.add(r.staff_id)
   }
+  const delivered: string[] = []
   for (const staffId of recipients) {
-    await db.query(
-      `INSERT INTO public.support_notifications (tenant_id, recipient_staff_id, kind, channel, ticket_id, ref)
-       VALUES ($1::uuid, $2::uuid, $3, 'in_app', $4::uuid, $5)`,
-      [tenantId, staffId, kind, ticket.id, ticket.ticket_ref],
-    )
+    const ok = await notifySupportStaff(db, tenantId, {
+      recipientStaffId: staffId, kind, ticketId: ticket.id, ref: ticket.ticket_ref,
+    })
+    if (ok) delivered.push(staffId)
   }
-  return [...recipients]
+  return delivered
 }
 
 async function applyRuleAction(
@@ -124,6 +125,9 @@ async function applyRuleAction(
           type: "assigned", actorType: "system",
           detail: { via: "escalation", rule_id: rule.id, from: ticket.assigned_staff_id, to: cfg.staff_id },
         })
+        // §12: an escalation reassign is an assignment — the new
+        // assignee is told, through the single path.
+        await notifyAssignment(db, tenantId, ticket, cfg.staff_id)
       }
       return detail
     }

@@ -27,6 +27,7 @@ import {
   type ConfigRow, type SupportDb, type SupportTicketRow,
 } from "./engine-shared"
 import { buildTicketContext, evaluateConditions, type ConditionNode } from "./conditions"
+import { notifyAssignment } from "./notifications"
 import {
   holidayDateSet, parseBusinessHours, stampTicketSla,
   type BusinessHoursDef, type BusinessHoursRow, type SlaDues, type SlaPolicyRow,
@@ -259,6 +260,9 @@ export async function applyRouting(
       type: "assigned", actorType, actorStaffId: actor.staffId ?? null,
       detail: { ...eventDetail, from: ticket.assigned_staff_id, to: decision.staffId, strategy: decision.strategy },
     })
+    // §12: a routing assignment is an assignment — the assignee is
+    // told, through the single path.
+    await notifyAssignment(db, tenantId, ticket, decision.staffId)
     applied.push("assignee")
   }
   if (decision.priority && decision.priority !== ticket.priority) {

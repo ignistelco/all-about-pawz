@@ -37,6 +37,9 @@ import {
   type SupportDb, type SupportTicketRow,
 } from "./engine-shared"
 import { buildRenderContext, renderTemplateString } from "./templates"
+import {
+  notifyAssignment, notifySupportStaff, type SupportNotificationChannel,
+} from "./notifications"
 
 export type SupportAction =
   | { type: "set_priority"; value: string }
@@ -204,6 +207,8 @@ export async function applyActions(
         await update("assigned_staff_id = $3::uuid", [a.staff_id])
         cur.assigned_staff_id = a.staff_id
         await event("assigned", { from, to: a.staff_id })
+        // §12: the new assignee is told, through the single path.
+        if (!dry) await notifyAssignment(db, tenantId, ticket, a.staff_id)
         result.applied.push({ type: a.type, detail: { from, to: a.staff_id }, dryRun: dry })
         break
       }
@@ -262,11 +267,13 @@ export async function applyActions(
       }
       case "notify_staff": {
         if (!dry) {
-          await db.query(
-            `INSERT INTO public.support_notifications (tenant_id, recipient_staff_id, kind, channel, ticket_id, ref)
-             VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6)`,
-            [tenantId, a.staff_id, a.kind ?? "automation", a.channel ?? "in_app", ticket.id, ticket.ticket_ref],
-          )
+          const delivered = await notifySupportStaff(db, tenantId, {
+            recipientStaffId: a.staff_id,
+            kind: a.kind ?? "automation",
+            channel: (a.channel as SupportNotificationChannel | undefined) ?? "in_app",
+            ticketId: ticket.id, ref: ticket.ticket_ref,
+          })
+          if (!delivered) { result.skipped.push({ type: a.type, reason: "notification write failed" }); break }
         }
         result.applied.push({ type: a.type, detail: { staff_id: a.staff_id, kind: a.kind ?? "automation" }, dryRun: dry })
         break

@@ -7,6 +7,7 @@ import {
   LifeBuoy, RefreshCw, Search, Send, StickyNote, BellRing, ChevronLeft, ChevronRight,
   Inbox, UserX, User, Hourglass, Scale, CheckCheck, Filter, Paperclip, Download,
 } from 'lucide-react';
+import SupportNotificationsPanel from './notifications-panel';
 
 // ============================================================================
 // Support Desk — the platform-wide ticket queue (Sunny, 2026-10-13).
@@ -627,6 +628,7 @@ export default function SupportDeskPage() {
             §9 approvals queue — refunds, credits, takedowns and other external actions requested from tickets, waiting on an approver.
           </p>
         </div>
+        <SupportNotificationsPanel />
       </aside>
 
       {/* Queue + detail */}

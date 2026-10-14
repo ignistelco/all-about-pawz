@@ -7,6 +7,7 @@ import {
   SUPPORT_CATEGORIES, type SupportCategory, type SupportPriority, type SupportTicketStatus,
 } from "@/lib/support/tickets"
 import { notifyTicketReply, notifyTicketResolved } from "@/lib/support/notify"
+import { notifyAssignment } from "@/lib/support/notifications"
 import { resolveActingStaff } from "@/lib/support/actor"
 import { getRawTicketRow, runTicketAutomations } from "@/lib/support/intake"
 import { loadSlaEvaluation } from "@/lib/support/sla"
@@ -290,6 +291,11 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       await logTicketEvent(c, tenant, ticket.id, {
         type: e.type, actorStaffId: staff?.staffId ?? null, actorLabel: staff?.name ?? null, detail: e.detail,
       }).catch(() => {})
+    }
+    // §12: a desk assignment tells the new assignee — the single
+    // notification path (fail-soft; the assignment itself has landed).
+    if (typeof payload.assignedStaffId === "string" && payload.assignedStaffId !== ticket.assignedStaffId) {
+      await notifyAssignment(c as any, tenant, { id: ticket.id, ticket_ref: ticket.ticketRef }, payload.assignedStaffId)
     }
     // The ticket_updated automations see every desk-driven change
     // (fail-soft — an engine failure never fails the desk action).
