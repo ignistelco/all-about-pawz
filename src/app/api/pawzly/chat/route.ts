@@ -654,7 +654,15 @@ export async function POST(req: NextRequest) {
   }
   } // end Shop / Tele-triage pipeline
 
-  // 3) Persist for signed-in customers
+  // 3) Persist for signed-in customers — the Pawzsly Memory store the
+  // Memory page (/customer/pawzsly) reads back. Each exchange is stamped
+  // with the context it ran in (so a saved conversation shows which
+  // contexts it passed through), the session row tracks the active
+  // context + last activity, and the assistant row carries a payload of
+  // the extras the thread needs to re-render (links, context actions,
+  // vet escalation, tele-triage session). Fail-soft by design: a failed
+  // save logs and returns no session id — the chat never claims a save
+  // that didn't happen, and guests are never persisted.
   let sessionId: string | null = null
   if (user?.authUserId) {
     try {
@@ -666,15 +674,37 @@ export async function POST(req: NextRequest) {
         }
         if (!sid) {
           const s = await c.query(
-            `INSERT INTO pawzly_chat_sessions (tenant_id, auth_user_id, email, title) VALUES ($1,$2,$3,$4) RETURNING id`,
-            [TENANT_ID(), user.authUserId, user.email || null, message.slice(0, 80)],
+            `INSERT INTO pawzly_chat_sessions (tenant_id, auth_user_id, email, title, context) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+            [TENANT_ID(), user.authUserId, user.email || null, message.slice(0, 80), context],
           )
           sid = s.rows[0].id
+        } else {
+          await c.query(
+            `UPDATE pawzly_chat_sessions SET context=$1, last_urgency=$2, updated_at=now() WHERE id=$3`,
+            [context, urgency, sid],
+          )
         }
-        await c.query(`INSERT INTO pawzly_chat_messages (session_id, role, content) VALUES ($1,'user',$2)`, [sid, message])
+        const payload: Record<string, unknown> = {}
+        if (links.length) payload.links = links
+        if (actions.length) payload.actions = actions
+        if (escalate) payload.escalate_to_vet = true
+        if (triageSessionId) payload.triage_session_id = triageSessionId
         await c.query(
-          `INSERT INTO pawzly_chat_messages (session_id, role, content, urgency, red_flags, products, triage_id) VALUES ($1,'assistant',$2,$3,$4,$5,$6)`,
-          [sid, reply, urgency, JSON.stringify(redFlags), JSON.stringify(products), triageId],
+          `INSERT INTO pawzly_chat_messages (session_id, role, content, context) VALUES ($1,'user',$2,$3)`,
+          [sid, message, context],
+        )
+        await c.query(
+          `INSERT INTO pawzly_chat_messages (session_id, role, content, urgency, red_flags, products, triage_id, context, payload) VALUES ($1,'assistant',$2,$3,$4,$5,$6,$7,$8)`,
+          [
+            sid,
+            reply,
+            urgency,
+            JSON.stringify(redFlags),
+            JSON.stringify(products),
+            triageId,
+            context,
+            Object.keys(payload).length ? JSON.stringify(payload) : null,
+          ],
         )
         return sid
       })
