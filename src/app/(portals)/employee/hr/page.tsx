@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, Award, FileText, GraduationCap, Loader2, Save, TrendingUp, User,
+  AlertTriangle, Award, Camera, FileText, GraduationCap, Loader2, Plus, Save, TrendingUp, User, X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useAppStore } from '@/lib/store';
@@ -11,6 +11,8 @@ import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 // ============================================================================
 // HR & Profile — the employee's own HR surface, all real:
 //   profile + edit (phone / bio)  GET + PATCH /api/employee/hr
+//   profile photo (§6.4.1)       POST + DELETE /api/employee/hr (staff-photos)
+//   service specialties (§6.4.3)  edited with the profile, same PATCH
 //   documents (SA-134)            crm_staff_documents
 //   training (SA-137)             crm_staff_training_records
 //   performance (SA-135)          this month's appointments, hours, and
@@ -24,6 +26,7 @@ interface HrData {
   profile: {
     name: string | null; email: string | null; phone: string | null;
     bio: string | null; role: string | null; isGroomer: boolean; hireDate: string | null;
+    imageUrl: string | null; serviceSpecialties: string[];
   } | null;
   documents: { id: string; name: string | null; type: string | null; status: string | null; uploadedAt: string | null; expiresAt: string | null; url: string | null }[];
   training: { id: string; name: string | null; status: string | null; completedAt: string | null; expiresAt: string | null; certificateUri: string | null }[];
@@ -66,6 +69,12 @@ export default function EmployeeHrPage() {
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
 
+  const [specialties, setSpecialties] = useState<string[]>([]);
+  const [specInput, setSpecInput] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoErr, setPhotoErr] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+
   const [severity, setSeverity] = useState('low');
   const [description, setDescription] = useState('');
   const [actionTaken, setActionTaken] = useState('');
@@ -89,6 +98,7 @@ export default function EmployeeHrPage() {
       setData(hr);
       setPhone(hr.profile?.phone || '');
       setBio(hr.profile?.bio || '');
+      setSpecialties(Array.isArray(hr.profile?.serviceSpecialties) ? hr.profile.serviceSpecialties : []);
       const inc = await incRes.json().catch(() => ({}));
       if (incRes.ok) setIncidents(Array.isArray(inc.incidents) ? inc.incidents : []);
       const appts = await apptRes.json().catch(() => ({}));
@@ -114,7 +124,7 @@ export default function EmployeeHrPage() {
       const res = await fetch('/api/employee/hr', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: userId, phone: phone.trim(), bio: bio.trim() }),
+        body: JSON.stringify({ user_id: userId, phone: phone.trim(), bio: bio.trim(), service_specialties: specialties }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || 'Could not save profile');
@@ -125,6 +135,50 @@ export default function EmployeeHrPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const uploadPhoto = async (file: File | null) => {
+    if (!userId || !file) return;
+    setPhotoBusy(true);
+    setPhotoErr(null);
+    try {
+      const form = new FormData();
+      form.set('user_id', userId);
+      form.set('file', file);
+      const res = await fetch('/api/employee/hr', { method: 'POST', body: form });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not upload photo');
+      await load();
+    } catch (e) {
+      setPhotoErr(e instanceof Error ? e.message : 'Could not upload photo');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const removePhoto = async () => {
+    if (!userId) return;
+    setPhotoBusy(true);
+    setPhotoErr(null);
+    try {
+      const res = await fetch(`/api/employee/hr?user_id=${encodeURIComponent(userId)}`, { method: 'DELETE' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not remove photo');
+      await load();
+    } catch (e) {
+      setPhotoErr(e instanceof Error ? e.message : 'Could not remove photo');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const addSpecialty = () => {
+    const v = specInput.trim();
+    if (!v) return;
+    if (specialties.some((s) => s.toLowerCase() === v.toLowerCase())) { setSpecInput(''); return; }
+    if (specialties.length >= 20) return;
+    setSpecialties([...specialties, v]);
+    setSpecInput('');
   };
 
   const fileIncident = async () => {
@@ -194,6 +248,46 @@ export default function EmployeeHrPage() {
               <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
                 <User className="size-4 text-muted-foreground" /> My profile
               </h2>
+              <div className="flex items-center gap-4">
+                {data.profile.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={data.profile.imageUrl} alt={data.profile.name || 'Profile photo'} className="size-16 rounded-full object-cover border border-border" />
+                ) : (
+                  <div className="size-16 rounded-full border border-border bg-muted flex items-center justify-center text-lg font-semibold text-muted-foreground">
+                    {(data.profile.name || '?').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => photoInputRef.current?.click()}
+                      disabled={photoBusy}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-[12px] font-semibold text-foreground hover:bg-muted disabled:opacity-60 cursor-pointer"
+                    >
+                      {photoBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />}
+                      {data.profile.imageUrl ? 'Change photo' : 'Upload photo'}
+                    </button>
+                    {data.profile.imageUrl && (
+                      <button
+                        onClick={removePhoto}
+                        disabled={photoBusy}
+                        className="text-[12px] font-semibold text-muted-foreground hover:text-destructive disabled:opacity-60 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">Your profile photo, shown on your staff profile.</p>
+                  {photoErr && <p className="text-[12px] text-destructive">{photoErr}</p>}
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/gif,image/webp,image/heic"
+                    className="hidden"
+                    onChange={(e) => { uploadPhoto(e.target.files?.[0] || null); e.target.value = ''; }}
+                  />
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-3 text-[13px]">
                 <div>
                   <p className="text-[11px] text-muted-foreground">Name</p>
@@ -220,6 +314,43 @@ export default function EmployeeHrPage() {
                 <div>
                   <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Bio</label>
                   <textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={3} maxLength={1000} className={inputCls} placeholder="A line or two customers and teammates see about you" />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Service specialties</label>
+                  {specialties.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mb-2">
+                      {specialties.map((s) => (
+                        <span key={s} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[12px] font-medium text-foreground">
+                          {s}
+                          <button
+                            onClick={() => setSpecialties(specialties.filter((x) => x !== s))}
+                            className="text-muted-foreground hover:text-destructive cursor-pointer"
+                            aria-label={`Remove ${s}`}
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={specInput}
+                      onChange={(e) => setSpecInput(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSpecialty(); } }}
+                      maxLength={60}
+                      className={inputCls}
+                      placeholder="e.g. Doodle cuts, anxious dogs, cat grooming"
+                    />
+                    <button
+                      onClick={addSpecialty}
+                      disabled={!specInput.trim()}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-border text-[12px] font-semibold text-foreground hover:bg-muted disabled:opacity-60 cursor-pointer shrink-0"
+                    >
+                      <Plus className="size-3.5" /> Add
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-1.5">The services you specialize in — saved with your profile.</p>
                 </div>
                 <div className="flex items-center gap-3">
                   <button
