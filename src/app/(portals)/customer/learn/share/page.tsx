@@ -10,48 +10,36 @@ import {
 } from '@/components/pawz/customer/learn-sections';
 
 interface SharePayload {
-  shares: {
+  sharedLinks: {
     id: string;
     resourceType: string | null;
     shareType: string | null;
-    permissions: string | null;
     expiresAt: string | null;
     accessCount: number;
     createdAt: string | null;
   }[];
   studyGroups: {
     id: string;
-    courseId: string | null;
-    courseTitle: string | null;
     groupName: string;
     description: string | null;
     currentMembers: number;
     maxMembers: number | null;
-    memberRole: string | null;
-  }[];
-  announcements: {
-    id: string;
-    courseId: string | null;
-    courseTitle: string | null;
-    title: string;
-    body: string;
-    publishedAt: string | null;
+    myRole: string | null;
   }[];
 }
 
 export default function LearnSharePage() {
   const { data, unauthorized, pageError, loading, reload } = useLearnSection<SharePayload>('share');
-  const shares = data?.shares ?? [];
+  const shares = data?.sharedLinks ?? [];
   const groups = data?.studyGroups ?? [];
-  const announcements = data?.announcements ?? [];
   const blocked = unauthorized || !!pageError || loading;
-  const nothing = shares.length === 0 && groups.length === 0 && announcements.length === 0;
+  const nothing = shares.length === 0 && groups.length === 0;
 
   return (
     <LearnSectionShell
       active="share"
       title="Share"
-      intro="What you've shared, the study groups you're in, and school announcements."
+      intro="What you've shared and the study groups you're in."
     >
       <LearnSectionStates unauthorized={unauthorized} pageError={pageError} loading={loading} onRetry={reload} />
       {!blocked && nothing && (
@@ -73,7 +61,6 @@ export default function LearnSharePage() {
                     </span>
                     <span className="mt-0.5 block text-[12px] text-muted-foreground">
                       {s.shareType ? `${s.shareType.replaceAll('_', ' ')} · ` : ''}
-                      {s.permissions ? `${s.permissions} access · ` : ''}
                       Created {prettyDate(s.createdAt) ?? ''}
                       {s.expiresAt ? ` · expires ${prettyDate(s.expiresAt)}` : ''}
                     </span>
@@ -99,10 +86,11 @@ export default function LearnSharePage() {
                       {g.currentMembers}{g.maxMembers != null ? ` / ${g.maxMembers}` : ''} members
                     </span>
                   </div>
-                  <p className="mt-1 text-[12px] text-muted-foreground">
-                    {g.courseTitle ? `${g.courseTitle}` : ''}
-                    {g.memberRole ? ` · you're a ${g.memberRole}` : ''}
-                  </p>
+                  {g.myRole && (
+                    <p className="mt-1 text-[12px] text-muted-foreground">
+                      You&apos;re a {g.myRole}
+                    </p>
+                  )}
                   {g.description && (
                     <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">{g.description}</p>
                   )}
@@ -111,21 +99,6 @@ export default function LearnSharePage() {
             </section>
           )}
 
-          {announcements.length > 0 && (
-            <section aria-label="Announcements" className="space-y-2.5">
-              <h2 className="text-[15px] font-semibold text-foreground">Announcements</h2>
-              {announcements.map((a) => (
-                <article key={a.id} className="rounded-xl border bg-card p-5 shadow-sm">
-                  <h3 className="text-[14.5px] font-semibold text-foreground">{a.title}</h3>
-                  <p className="mt-0.5 text-[12px] text-muted-foreground">
-                    {a.courseTitle ? `${a.courseTitle} · ` : ''}
-                    {prettyDate(a.publishedAt) ?? ''}
-                  </p>
-                  <p className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-muted-foreground">{a.body}</p>
-                </article>
-              ))}
-            </section>
-          )}
         </div>
       )}
     </LearnSectionShell>

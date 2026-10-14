@@ -144,12 +144,11 @@ export async function GET() {
     order_id: string;
     status: string;
     reason_code: string | null;
-    tracking_number: string | null;
     requested_at: string;
     notes: string | null;
   }>(
     `SELECT id::text AS id, rma_number, order_id::text AS order_id, status::text AS status,
-            reason_code, tracking_number, requested_at::text AS requested_at, notes
+            reason_code, requested_at::text AS requested_at, notes
        FROM public.erp_return_authorizations
       WHERE tenant_id = $1 AND crm_customer_id = $2::uuid
       ORDER BY requested_at DESC
@@ -180,7 +179,6 @@ export async function GET() {
       statusLabel: STATUS_LABELS[r.status] ?? r.status,
       reasonCode: r.reason_code,
       reasonLabel: r.reason_code ? (REASON_LABELS[r.reason_code] ?? r.reason_code) : null,
-      trackingNumber: r.tracking_number,
       requestedAt: r.requested_at,
       notes: r.notes,
     })),

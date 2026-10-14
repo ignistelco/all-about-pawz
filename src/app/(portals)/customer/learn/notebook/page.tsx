@@ -1,6 +1,6 @@
 'use client';
 
-import { NotebookPen, Sparkles } from 'lucide-react';
+import { NotebookPen, Star } from 'lucide-react';
 import {
   LearnEmptyState,
   LearnSectionShell,
@@ -16,7 +16,7 @@ interface NotebookPayload {
     sectionId: string | null;
     title: string;
     contentFormat: string | null;
-    isAiAssisted: boolean;
+    isStarred: boolean;
     updatedAt: string | null;
   }[];
 }
@@ -66,9 +66,9 @@ export default function LearnNotebookPage() {
                     {prettyDate(p.updatedAt) ? `Updated ${prettyDate(p.updatedAt)}` : ''}
                   </span>
                 </span>
-                {p.isAiAssisted && (
+                {p.isStarred && (
                   <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
-                    <Sparkles className="size-3.5" /> AI assisted
+                    <Star className="size-3.5" /> Starred
                   </span>
                 )}
               </article>

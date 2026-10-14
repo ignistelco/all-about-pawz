@@ -14,10 +14,9 @@ interface AssignmentRow {
   title: string;
   instructions: string | null;
   assignmentType: string | null;
-  maxPoints: number | null;
-  dueDaysOffset: number | null;
-  requiresFile: boolean;
-  requiresText: boolean;
+  submissionType: string | null;
+  dueDate: string | null;
+  lateSubmissionAllowed: boolean;
   courseId: string;
   courseTitle: string;
   submission: { id: string; status: string | null; submittedAt: string | null } | null;
@@ -51,8 +50,9 @@ export default function LearnAssignmentsPage() {
                   <p className="mt-1 text-[12px] text-muted-foreground">
                     {a.courseTitle}
                     {a.assignmentType ? ` · ${a.assignmentType.replaceAll('_', ' ')}` : ''}
-                    {a.maxPoints != null ? ` · ${a.maxPoints} points` : ''}
-                    {a.dueDaysOffset != null ? ` · due ${a.dueDaysOffset} days after release` : ''}
+                    {a.submissionType ? ` · ${a.submissionType.replaceAll('_', ' ')}` : ''}
+                    {a.dueDate ? ` · due ${prettyDateTime(a.dueDate)}` : ''}
+                    {a.dueDate && a.lateSubmissionAllowed ? ' · late submissions accepted' : ''}
                   </p>
                 </div>
                 {a.submission ? (

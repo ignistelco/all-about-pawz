@@ -32,7 +32,6 @@ interface MyReturn {
   status: string;
   statusLabel: string;
   reasonLabel: string | null;
-  trackingNumber: string | null;
   requestedAt: string;
   notes: string | null;
 }
@@ -257,11 +256,6 @@ export default function CustomerReturnsPage() {
                       {r.statusLabel}
                     </span>
                   </div>
-                  {r.trackingNumber && (
-                    <p className="mt-2 text-[12.5px] text-muted-foreground">
-                      Return tracking: <span className="font-medium text-foreground">{r.trackingNumber}</span>
-                    </p>
-                  )}
                   {r.notes && (
                     <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">{r.notes}</p>
                   )}

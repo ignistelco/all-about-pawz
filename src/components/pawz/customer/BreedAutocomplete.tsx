@@ -13,10 +13,10 @@ import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 
 export interface BreedSuggestion {
-  id: number;
+  id: string;
   name: string;
   species: string | null;
-  sizeCategory: string | null;
+  breedGroup: string | null;
 }
 
 export function BreedAutocomplete({
@@ -71,7 +71,7 @@ export function BreedAutocomplete({
   };
 
   const pick = (b: BreedSuggestion) => {
-    onChange(b.name, String(b.id));
+    onChange(b.name, b.id);
     setOpen(false);
   };
 
@@ -92,7 +92,7 @@ export function BreedAutocomplete({
           // while the text is exactly the catalogued name.
           const stillPicked =
             breedId != null &&
-            suggestions.some((s) => String(s.id) === breedId && s.name === next);
+            suggestions.some((s) => s.id === breedId && s.name === next);
           onChange(next, stillPicked ? breedId : null);
           search(next);
         }}
@@ -141,7 +141,7 @@ export function BreedAutocomplete({
               >
                 <span className="font-medium">{b.name}</span>
                 <span className="shrink-0 text-[11px] capitalize text-muted-foreground">
-                  {[b.species, b.sizeCategory].filter(Boolean).join(' · ')}
+                  {[b.species, b.breedGroup].filter(Boolean).join(' · ')}
                 </span>
               </button>
             </li>
