@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import {
   LifeBuoy, RefreshCw, Search, Send, StickyNote, BellRing, ChevronLeft, ChevronRight,
   Inbox, UserX, User, Hourglass, Scale, CheckCheck, Filter,
@@ -427,6 +428,17 @@ export default function SupportDeskPage() {
           </button>
           <p className="mt-1 text-[11px] leading-snug text-stone-400">
             Real rollups from support_report_daily — volume, response times, SLA attainment, CSAT.
+          </p>
+        </div>
+        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
+          <Link
+            href="/admin/messages/settings"
+            className="block w-full rounded-md bg-stone-100 px-2 py-1.5 text-left text-[13px] text-stone-600 hover:bg-stone-200"
+          >
+            Configuration
+          </Link>
+          <p className="mt-1 text-[11px] leading-snug text-stone-400">
+            Teams, SLA policies, routing, escalation, automations, templates — the §10 tables the engines read.
           </p>
         </div>
       </aside>
