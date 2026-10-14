@@ -101,6 +101,20 @@ import { pgExec } from "@/lib/pg"
 //                                the vet's roster id ride in details.
 //                                The vet's patient LIST is their own
 //                                index and is not logged, per THE LINE.)
+//   demand.captured              (telemed_audit_log — §22.1: the
+//   demand.routed                  owner demand-capture writer in
+//                                growth.ts. A signed-in pet owner's
+//                                consented demand lead (vet_leads) is
+//                                captured — or an open lead refreshed —
+//                                and, when a directory practice
+//                                matches, routed to it. Keyed on the
+//                                lead: the lead id and the routed
+//                                practice id ride in details; there is
+//                                no consultation session. demand.routed
+//                                is the admin recruiting act (actor
+//                                admin) on the same store. The owner's
+//                                own lead LIST is their own index and
+//                                is not logged, per THE LINE.)
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.
