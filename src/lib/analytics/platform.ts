@@ -51,16 +51,22 @@
 //   records exactly as the Connect build left them).
 //
 //   SELLER ATTRIBUTION — THE BOUNDARY THAT GOVERNS I2: commerce_orders and
-//   commerce_order_items carry NO seller_id (§C's named finding) and no
-//   seller shipment store exists (pg_class: no seller_shipments in any
-//   schema; shipments ride commerce_shipping_labels unattributed). The
-//   tree-named rate KPIs (return_rate, inr_rate, late_shipment_rate) have
-//   no attributable denominator and are therefore DEFINED (configuration,
+//   commerce_order_items carry NO seller_id (§C's named finding). The
+//   designed attribution bridge DOES exist — public.seller_orders
+//   (seller_id, order_id, total, is_late) with seller_order_lines /
+//   seller_order_events — but it holds 0 rows and has NO writer anywhere
+//   (the same unpopulated-bridge family as §C's erp_orders mirror), and
+//   no seller shipment store exists (pg_class: no seller_shipments in any
+//   schema; seller_shipping_labels / seller_wfs_inbound_shipments are
+//   label/inbound stores, also 0 rows). The tree-named rate KPIs
+//   (return_rate, inr_rate, late_shipment_rate) therefore have no
+//   attributable denominator TODAY and are DEFINED (configuration,
 //   formula recorded) but NEVER COMPUTED — a 0/0 written as 0 would be a
-//   fabricated rate. Count facts whose populations are real (listings,
-//   disputes, violations, seller refunds, attributable negative reviews)
-//   ARE computed and recorded; a count of 0 over a real population is a
-//   true fact, stated as such.
+//   fabricated rate; they become computable the day the seller_orders
+//   bridge is populated. Count facts whose populations are real
+//   (listings, disputes, violations, seller refunds, attributable
+//   negative reviews) ARE computed and recorded; a count of 0 over a
+//   real population is a true fact, stated as such.
 // ---------------------------------------------------------------------------
 
 type PgClientLike = {
@@ -111,9 +117,9 @@ export const METRIC_DEFINITIONS: { key: string; name: string; formula: string; u
   { key: "refunds_issued_count", name: "Refunds issued", formula: "Count of the seller's seller_refunds with status 'completed'.", unit: "count", computable: true },
   { key: "refunds_issued_amount", name: "Refunds issued (amount)", formula: "Sum of amount over the seller's seller_refunds with status 'completed'.", unit: "USD", computable: true },
   { key: "negative_feedback_count", name: "Negative feedback", formula: "Count of reviews with rating 1–2 on products the seller lists (reviews joined through seller_listings.product_id).", unit: "count", computable: true },
-  { key: "return_rate", name: "Return rate", formula: "Seller-attributed return requests ÷ seller-attributed orders. NOT COMPUTED: commerce orders carry no seller attribution, so no honest denominator exists.", unit: "%", computable: false },
-  { key: "inr_rate", name: "Item-not-received rate", formula: "Item-not-received disputes ÷ seller-attributed orders. NOT COMPUTED: no seller-attributed order base exists.", unit: "%", computable: false },
-  { key: "late_shipment_rate", name: "Late shipment rate", formula: "Seller shipments shipped after their promised date ÷ seller shipments. NOT COMPUTED: no seller shipment store exists; shipments ride the commerce spine unattributed.", unit: "%", computable: false },
+  { key: "return_rate", name: "Return rate", formula: "Seller-attributed return requests ÷ seller-attributed orders. NOT COMPUTED: the designed attribution store (seller_orders) holds 0 rows and has no writer, and the commerce spine carries no seller attribution — no honest denominator exists.", unit: "%", computable: false },
+  { key: "inr_rate", name: "Item-not-received rate", formula: "Item-not-received disputes ÷ seller-attributed orders. NOT COMPUTED: the designed attribution store (seller_orders) holds 0 rows and has no writer.", unit: "%", computable: false },
+  { key: "late_shipment_rate", name: "Late shipment rate", formula: "Seller orders marked late (seller_orders.is_late) ÷ seller orders. NOT COMPUTED: seller_orders holds 0 rows and has no writer.", unit: "%", computable: false },
 ];
 
 /** Idempotent seed of the definition configuration for one tenant.

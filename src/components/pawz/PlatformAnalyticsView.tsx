@@ -198,8 +198,9 @@ export const PlatformAnalyticsView: React.FC = () => {
 
         <h3 className="font-semibold text-[12px] mt-3 mb-1">Defined but not computed</h3>
         <p className="text-[11px] text-muted-foreground">
-          {sellers.notComputableMetrics.join(' · ')} — commerce orders carry no seller attribution and no seller shipment store exists,
-          so no honest denominator exists; a rate is never written as a fabricated 0. Each definition&apos;s recorded formula states this.
+          {sellers.notComputableMetrics.join(' · ')} — the designed attribution store (seller_orders) holds 0 rows and has no writer,
+          and the commerce spine carries no seller attribution, so no honest denominator exists; a rate is never written as a fabricated 0.
+          Each definition&apos;s recorded formula states this.
         </p>
         <Note><Search className="w-3 h-3 inline" /> Search performance — {sellers.searchPerformance.derivation}</Note>
       </Section>

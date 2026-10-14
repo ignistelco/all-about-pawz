@@ -31,9 +31,10 @@ export const dynamic = "force-dynamic";
 //        (idempotent per day — a rerun replaces that day's rows), audited
 //        via writeSellerAudit as analytics.kpi_compute. The tree-named
 //        RATE KPIs (return_rate, inr_rate, late_shipment_rate) are defined
-//        but never computed: commerce orders carry no seller attribution
-//        and no seller shipment store exists, so no honest denominator
-//        exists (§C census; restated in each definition's formula text).
+//        but never computed: the designed attribution store (seller_orders)
+//        holds 0 rows and has no writer, and the commerce spine carries
+//        no seller attribution, so no honest denominator exists (§C
+//        census; restated in each definition's formula text).
 //        The writer NEVER touches seller_capabilities.pro_tier — no
 //        delivered text makes a computed KPI assign a payout tier, so
 //        the payout-delay derivation keeps resolving from the
