@@ -48,6 +48,13 @@ import { pgExec } from "@/lib/pg"
 //   vcpr.revoked                   virtual_vcprs writer; keyed on the
 //                                establishment session when there is
 //                                one, the VCPR id in details)
+//   insurance_claim.filed        (telemed_audit_log — §7.1: the
+//   insurance_claim.submitted      telemed_insurance_claims writer +
+//   insurance_claim.under_review   lifecycle, keyed on the claim's
+//   insurance_claim.approved       consultation session; the claim id
+//   insurance_claim.partially_approved  and amounts ride in details.
+//   insurance_claim.denied         The CHECK's 'paid' state has no
+//   insurance_claim.cancelled      writer — see insurance.ts's header)
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.
