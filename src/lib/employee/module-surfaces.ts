@@ -23,7 +23,10 @@
 // completion lineage): one grant, two surfaces, no second orders door.
 // Communications (§7.11) is the next phase — the employee face of the
 // customer-conversation record the customer portal reads (the M1 ↔ M9
-// contract: same record, two views).
+// contract: same record, two views). Reports (§7.12) follows — the
+// granted employee's windowed view of their own work and their shop's
+// day (M7 scoped to the person and the tenant, never the admin
+// analytics face).
 // ============================================================================
 
 export interface BuiltModuleSurface {
@@ -44,6 +47,7 @@ export const BUILT_MODULE_SURFACES: BuiltModuleSurface[] = [
   { code: "products_services", label: "Products & Services", href: "/employee/modules/products-services" },
   { code: "purchasing", label: "Purchasing", href: "/employee/modules/purchasing" },
   { code: "communications", label: "Communications", href: "/employee/modules/communications" },
+  { code: "reports", label: "Reports", href: "/employee/modules/reports" },
   { code: "support", label: "Support", href: "/employee/modules/support" },
 ];
 
