@@ -112,6 +112,15 @@ type TicketGrantRow = {
   revokedAt: string | null; revokedByName: string | null; active: boolean;
 };
 
+// §14 time entries on the open ticket (support_time_entries). The
+// block total is the ticket row's rollup; entries are the writer's
+// records — own entries editable, support.admin overrides.
+type TimeEntryRow = {
+  id: string; staffId: string; staffName: string | null;
+  seconds: number; billable: boolean; note: string | null;
+  createdAt: string; updatedAt: string; rowVersion: number;
+};
+
 // §18 compliance state for the open ticket (privacy record + DSAR
 // state, legal hold, redaction history).
 type TicketCompliance = {
@@ -547,6 +556,89 @@ export default function SupportDeskPage() {
       await loadGrants(detailId);
       await loadDetail(detailId);
     } catch (e: any) { flash(e.message); } finally { setGrantBusy(false); }
+  };
+
+  // §14 time entries load with the ticket. The list fetch resolves
+  // through §5 grants like the detail; mutations stay owner-tenant
+  // (the route explains itself when a shared ticket refuses).
+  const [timeEntries, setTimeEntries] = useState<TimeEntryRow[] | null>(null);
+  const [timeActor, setTimeActor] = useState<{ staffId: string | null; canAdmin: boolean }>({ staffId: null, canAdmin: false });
+  const [timeBusy, setTimeBusy] = useState(false);
+  const [teMin, setTeMin] = useState('');
+  const [teSec, setTeSec] = useState('');
+  const [teBillable, setTeBillable] = useState(false);
+  const [teNote, setTeNote] = useState('');
+  const [teEditId, setTeEditId] = useState<string | null>(null);
+  const [teEditMin, setTeEditMin] = useState('');
+  const [teEditSec, setTeEditSec] = useState('');
+  const [teEditBillable, setTeEditBillable] = useState(false);
+  const [teEditNote, setTeEditNote] = useState('');
+  const loadTimeEntries = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${id}/time-entries`);
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setTimeEntries(j.entries as TimeEntryRow[]);
+        setTimeActor({ staffId: j.actorStaffId ?? null, canAdmin: !!j.canAdmin });
+      } else setTimeEntries(null);
+    } catch { /* keep the last good state */ }
+  }, []);
+
+  useEffect(() => {
+    if (!detailId) { setTimeEntries(null); setTeEditId(null); return; }
+    loadTimeEntries(detailId);
+  }, [detailId, loadTimeEntries]);
+
+  const runLogTime = async () => {
+    if (!detailId) return;
+    const seconds = (parseInt(teMin || '0', 10) || 0) * 60 + (parseInt(teSec || '0', 10) || 0);
+    if (seconds <= 0) { flash('Enter the time worked — minutes and/or seconds.'); return; }
+    setTimeBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/time-entries`, { seconds, billable: teBillable, note: teNote.trim() || null });
+      if (r?.ok === false) throw new Error(r.error || 'Could not log time');
+      setTeMin(''); setTeSec(''); setTeBillable(false); setTeNote('');
+      flash('Time logged.');
+      await loadTimeEntries(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setTimeBusy(false); }
+  };
+
+  const startEditEntry = (e: TimeEntryRow) => {
+    setTeEditId(e.id);
+    setTeEditMin(String(Math.floor(e.seconds / 60)));
+    setTeEditSec(String(e.seconds % 60));
+    setTeEditBillable(e.billable);
+    setTeEditNote(e.note ?? '');
+  };
+
+  const runSaveEntry = async () => {
+    if (!detailId || !teEditId) return;
+    const seconds = (parseInt(teEditMin || '0', 10) || 0) * 60 + (parseInt(teEditSec || '0', 10) || 0);
+    if (seconds <= 0) { flash('Time must be more than zero — delete the entry instead if it should not exist.'); return; }
+    setTimeBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/time-entries/${teEditId}`, { seconds, billable: teEditBillable, note: teEditNote.trim() || null }, 'PATCH');
+      if (r?.ok === false) throw new Error(r.error || 'Could not save the entry');
+      setTeEditId(null);
+      flash('Time entry updated.');
+      await loadTimeEntries(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setTimeBusy(false); }
+  };
+
+  const runDeleteEntry = async (e: TimeEntryRow) => {
+    if (!detailId) return;
+    if (!window.confirm(`Delete this time entry (${fmtDuration(e.seconds)}${e.billable ? ', billable' : ''})? The deletion is recorded in the audit log.`)) return;
+    setTimeBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/time-entries/${e.id}`, {}, 'DELETE');
+      if (r?.ok === false) throw new Error(r.error || 'Could not delete the entry');
+      if (teEditId === e.id) setTeEditId(null);
+      flash('Time entry deleted.');
+      await loadTimeEntries(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setTimeBusy(false); }
   };
 
   const runCompliance = async (body: Record<string, unknown>, okMsg: string) => {
@@ -1852,13 +1944,81 @@ export default function SupportDeskPage() {
                   </div>
 
                   {/* §14 — time spent: the ticket row's rollup, the same
-                      column §17 reporting folds. The entry writer that
-                      maintains it awaits the support_time_entries store,
-                      so this reads 0m until time entries exist. */}
-                  <div>
+                      column §17 reporting folds, maintained by the
+                      support_time_entries writer (log/edit/delete
+                      below; every change reconciles the rollup and
+                      lands in the audit log). */}
+                  <div className="rounded-md border border-stone-200 p-3">
                     <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">Time spent</h3>
                     <p className="font-medium text-stone-700">{fmtDuration(detail.ticket.timeSpentSeconds ?? 0)}</p>
-                    <p className="text-xs text-stone-400">Agent time logged against this ticket. Time-entry logging is not yet enabled.</p>
+                    <p className="text-xs text-stone-400">Agent time logged against this ticket.</p>
+                    {timeEntries === null ? (
+                      <p className="mt-2 text-xs text-stone-400">Entries unavailable.</p>
+                    ) : (
+                      <>
+                        {timeEntries.length > 0 && (
+                          <ul className="mt-2 space-y-2 border-t border-stone-100 pt-2">
+                            {timeEntries.map((e) => (
+                              <li key={e.id} className="text-xs text-stone-600">
+                                {teEditId === e.id ? (
+                                  <div className="space-y-1.5">
+                                    <div className="flex items-center gap-1.5">
+                                      <input value={teEditMin} onChange={(ev) => setTeEditMin(ev.target.value)} inputMode="numeric" placeholder="min" className="w-14 rounded-md border border-stone-200 px-1.5 py-1" />
+                                      <span className="text-stone-400">m</span>
+                                      <input value={teEditSec} onChange={(ev) => setTeEditSec(ev.target.value)} inputMode="numeric" placeholder="sec" className="w-14 rounded-md border border-stone-200 px-1.5 py-1" />
+                                      <span className="text-stone-400">s</span>
+                                      <label className="ml-1 flex items-center gap-1">
+                                        <input type="checkbox" checked={teEditBillable} onChange={(ev) => setTeEditBillable(ev.target.checked)} /> Billable
+                                      </label>
+                                    </div>
+                                    <input value={teEditNote} onChange={(ev) => setTeEditNote(ev.target.value)} placeholder="Note (optional)" className="w-full rounded-md border border-stone-200 px-1.5 py-1" />
+                                    <div className="flex gap-1.5">
+                                      <button onClick={runSaveEntry} disabled={timeBusy} className="rounded-md bg-orange-600 px-2 py-1 text-[11px] text-white hover:bg-orange-700 disabled:opacity-50">Save</button>
+                                      <button onClick={() => setTeEditId(null)} disabled={timeBusy} className="rounded-md border border-stone-200 px-2 py-1 text-[11px] hover:bg-stone-50 disabled:opacity-50">Cancel</button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span>
+                                        <span className="font-medium text-stone-700">{fmtDuration(e.seconds)}</span>
+                                        {e.billable && <span className="ml-1.5 rounded bg-emerald-100 px-1 py-0.5 text-[10px] font-semibold text-emerald-800">BILLABLE</span>}
+                                        <span className="ml-1.5 text-stone-400">{e.staffName || 'Staff'}</span>
+                                      </span>
+                                      {(timeActor.canAdmin || timeActor.staffId === e.staffId) && detail.accessGrantLevel !== 'view' && (
+                                        <span className="flex gap-1">
+                                          <button onClick={() => startEditEntry(e)} disabled={timeBusy} className="rounded border border-stone-200 px-1.5 py-0.5 text-[11px] hover:bg-stone-50 disabled:opacity-50">Edit</button>
+                                          <button onClick={() => runDeleteEntry(e)} disabled={timeBusy} className="rounded border border-stone-200 px-1.5 py-0.5 text-[11px] text-red-600 hover:bg-red-50 disabled:opacity-50">Delete</button>
+                                        </span>
+                                      )}
+                                    </div>
+                                    {e.note && <p className="mt-0.5 text-stone-500">{e.note}</p>}
+                                    <p className="text-[11px] text-stone-400">{fmtFull(e.createdAt)}{e.rowVersion > 1 ? ' · edited' : ''}</p>
+                                  </>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {detail.accessGrantLevel !== 'view' && (timeActor.staffId ? (
+                          <div className="mt-2 space-y-1.5 border-t border-stone-100 pt-2">
+                            <div className="flex items-center gap-1.5">
+                              <input value={teMin} onChange={(ev) => setTeMin(ev.target.value)} inputMode="numeric" placeholder="min" className="w-14 rounded-md border border-stone-200 px-1.5 py-1 text-xs" />
+                              <span className="text-xs text-stone-400">m</span>
+                              <input value={teSec} onChange={(ev) => setTeSec(ev.target.value)} inputMode="numeric" placeholder="sec" className="w-14 rounded-md border border-stone-200 px-1.5 py-1 text-xs" />
+                              <span className="text-xs text-stone-400">s</span>
+                              <label className="ml-1 flex items-center gap-1 text-xs text-stone-600">
+                                <input type="checkbox" checked={teBillable} onChange={(ev) => setTeBillable(ev.target.checked)} /> Billable
+                              </label>
+                            </div>
+                            <input value={teNote} onChange={(ev) => setTeNote(ev.target.value)} placeholder="Note (optional)" className="w-full rounded-md border border-stone-200 px-1.5 py-1 text-xs" />
+                            <button onClick={runLogTime} disabled={timeBusy} className="rounded-md bg-orange-600 px-2.5 py-1 text-xs text-white hover:bg-orange-700 disabled:opacity-50">Log time</button>
+                          </div>
+                        ) : (
+                          <p className="mt-2 border-t border-stone-100 pt-2 text-xs text-stone-400">Time is logged under your staff record — this session has none.</p>
+                        ))}
+                      </>
+                    )}
                   </div>
 
                   {/* SLA + escalation — the ticket's real clocks, evaluated live */}
