@@ -1,155 +1,154 @@
 import { NextRequest, NextResponse } from "next/server"
-import { resolveTenantId } from "@/lib/admin-api";
+import { resolveTenantId } from "@/lib/admin-api"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import {
+  SUPPRESSION_CATEGORIES,
+  isSuppressionCategory,
+  composeSuppressionReason,
+} from "@/lib/sellers/listings-review"
 
 export const dynamic = "force-dynamic"
 
-// Seller product-listing review queue.
+// ---------------------------------------------------------------------------
+// B1 Catalog Review + B2 Suppressions — seller_listings (Admin tree §B).
 //
-// Reads the seller-listing link table (public.seller_listings exists live —
-// verified 2026-10-13 — with its own id, title, price and status columns).
-// We probe information_schema for the known candidate link tables (plus a
-// seller-ish column on commerce_catalog_items) and read the queue from
-// whatever we find. When nothing exists we return an empty queue with an
-// explanatory note — never a crash, never mock data. Approve/reject writes
-// the row's real status column (see POST).
-const LINK_TABLES = [
-  "commerce_seller_listings",
-  "marketplace_seller_listings",
-  "seller_listings",
-  "seller_products",
-  "vendor_listings",
-]
+// Sunny's text governs the shape (admin-portal-tree §B; admin data graph,
+// Shared Contract Registry): B1 writes `listings.status` (seller manages,
+// customer browses); B2 writes `listings.suppression_reason` ("Seller sees
+// reason; customer sees hidden"). The live store carrying both designed
+// columns is public.seller_listings (firsthand census, 2026-10-14):
+// status text DEFAULT 'draft' — the table's ONLY constraint is its PK, so
+// the vocabulary is the writers'/readers' contract, read firsthand:
+//   born 'pending_review' (seller imports attach writer) or 'draft'
+//   decided here: 'approved' | 'rejected'
+//   public legs require status='approved' AND no suppression_reason
+//     (src/lib/sellers/storefront.ts legs A — storefront + PDP door).
+// suppression_reason is free text, NULL/'' = not suppressed; the seller's
+// own suppression face reads it verbatim (GET /api/seller/catalog serves
+// the set where the reason is non-empty). NO writer of suppression_reason
+// existed before this route — B2's suppress/unsuppress below is the first.
+//
+// seller_listings carries NO reviewed_by/reviewed_at columns — reviewer
+// identity and time live in seller_audit_log via writeSellerAudit (the
+// lineage's audit idiom; vocabulary already carries listing.approved /
+// listing.rejected). Rejections and suppressions ALSO reach the seller
+// through seller_notifications (the M2 brand-decision precedent), because
+// the data graph's contract is that the seller SEES the reason.
+//
+// B1's review checks ride the queue rows as recorded facts — photo
+// presence (seller_listing_media count), title/description presence,
+// category presence (category_id), attribute/health signal
+// (health_score). Category REASSIGNMENT is not built here: categories
+// are B3's seat and B3 waits on Sunny's category-unification ruling.
+// ---------------------------------------------------------------------------
 
-const SELLER_TABLES = ["marketplace_sellers", "commerce_sellers", "sellers"]
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const ID_LIKE = ["catalog_item_id", "item_id", "product_id", "listing_id", "id"]
-const SELLER_ID_LIKE = ["seller_id", "vendor_id", "merchant_id"]
-const STATUS_LIKE = ["status", "state", "approval_status"]
-const CREATED_LIKE = ["created_at", "submitted_at", "created"]
-
-type PgClient = {
-  query: (text: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>
+type ListingRow = {
+  id: string
+  seller_id: string
+  seller_name: string | null
+  product_id: string | null
+  product_name: string | null
+  sku: string
+  title: string
+  description: string | null
+  brand: string | null
+  price: number | null
+  stock: number | null
+  status: string
+  suppression_reason: string | null
+  health_score: number | null
+  category_id: string | null
+  media_count: number
+  created_at: string
+  updated_at: string
 }
 
-async function tableColumns(c: PgClient, table: string): Promise<string[]> {
-  const r = await c.query(
-    `SELECT column_name FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = $1`,
-    [table],
-  )
-  return r.rows.map((row) => String(row.column_name))
-}
-
-async function firstExisting(c: PgClient, candidates: string[]): Promise<string | null> {
-  if (!candidates.length) return null
-  const placeholders = candidates.map((_, i) => `$${i + 1}`).join(",")
-  const r = await c.query(
-    `SELECT table_name FROM information_schema.tables
-      WHERE table_schema = 'public' AND table_name IN (${placeholders}) LIMIT 1`,
-    candidates,
-  )
-  return r.rows.length ? String(r.rows[0].table_name) : null
-}
-
-const pick = (cols: string[], wants: string[]) => wants.find((w) => cols.includes(w))
+const LISTING_SELECT = `
+  SELECT l.id::text AS id, l.seller_id::text AS seller_id,
+         s.display_name AS seller_name,
+         l.product_id::text AS product_id, ci.name AS product_name,
+         l.sku, l.title, l.description, l.brand,
+         l.price::float AS price, l.stock,
+         l.status, l.suppression_reason,
+         l.health_score::float AS health_score,
+         l.category_id::text AS category_id,
+         (SELECT count(*)::int FROM public.seller_listing_media m
+           WHERE m.listing_id = l.id AND m.tenant_id = l.tenant_id) AS media_count,
+         l.created_at::text AS created_at, l.updated_at::text AS updated_at
+    FROM public.seller_listings l
+    JOIN public.sellers s ON s.id = l.seller_id AND s.tenant_id = l.tenant_id
+    LEFT JOIN public.commerce_catalog_items ci
+      ON ci.id = l.product_id AND ci.tenant_id = l.tenant_id
+`
 
 export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("sellers", "read")
   if (denied) return denied
   const tenant = resolveTenantId(req)
+  const sp = req.nextUrl.searchParams
+  const status = (sp.get("status") || "").trim()
+  const q = (sp.get("q") || "").trim()
 
   const out = await withPg(async (c) => {
-    const linkTable = await firstExisting(c, LINK_TABLES)
-    const sellerTable = await firstExisting(c, SELLER_TABLES)
-
-    if (!linkTable) {
-      // Last resort: a seller column directly on the catalog item.
-      const itemCols = await tableColumns(c, "commerce_catalog_items")
-      const sellerCol = pick(itemCols, ["seller_id", "vendor_id", "merchant_id", "owner_id"])
-      if (!sellerCol) {
-        return {
-          rows: [],
-          note: "Seller-listing linkage is not configured — no review queue is available yet. Listings will appear here once the seller onboarding workflow is built.",
-        }
-      }
-      const { rows } = await c.query(
-        `SELECT ci.id, ci.name, ci.metadata->>'slug' AS slug,
-                ${sellerCol.includes("id") ? `"${sellerCol}"::text` : `"${sellerCol}"`} AS seller_ref,
-                'pending-review' AS status, ci.created_at
-           FROM public.commerce_catalog_items ci
-          WHERE ci.tenant_id = $1
-          ORDER BY ci.created_at DESC LIMIT 50`,
-        [tenant],
-      )
-      return {
-        rows: rows.map((r) => ({
-          id: String(r.id),
-          name: String(r.name ?? "Untitled"),
-          seller: r.seller_ref ? String(r.seller_ref) : "—",
-          price: null,
-          status: "pending-review",
-          submittedAt: r.created_at,
-        })),
-        note: "Read directly from commerce_catalog_items via its seller column; no review workflow table exists yet.",
-      }
-    }
-
-    // A link table exists — introspect its columns and read generically.
-    const cols = await tableColumns(c, linkTable)
-    // The row's identity is its own "id" when the table has one (seller_listings
-    // does) — product_id is the catalog reference, NOT the listing id; using it
-    // here sent approve/reject actions at the wrong row.
-    const itemIdCol = pick(cols, ["catalog_item_id", "item_id"])
-    const idCol = cols.includes("id") ? "id" : itemIdCol
-    const sellerIdCol = pick(cols, SELLER_ID_LIKE)
-    const statusCol = pick(cols, STATUS_LIKE)
-    const createdCol = pick(cols, CREATED_LIKE)
-    const priceCol = pick(cols, ["price", "unit_price", "list_price"])
-    const nameCol = pick(cols, ["title", "name", "product_name"])
-    const hasTenant = cols.includes("tenant_id")
-
-    const itemJoin = itemIdCol
-      ? `LEFT JOIN public.commerce_catalog_items ci ON ci.id = l."${itemIdCol}"`
-      : ""
-
-    let sellerJoin = ""
-    let sellerName = "'—' AS seller"
-    if (sellerIdCol && sellerTable) {
-      const sCols = await tableColumns(c, sellerTable)
-      const nameCol = pick(sCols, ["display_name", "name", "business_name", "store_name"])
-      if (nameCol) {
-        sellerJoin = `LEFT JOIN public."${sellerTable}" s ON s.id::text = l."${sellerIdCol}"::text`
-        sellerName = `COALESCE(s."${nameCol}", l."${sellerIdCol}"::text) AS seller`
-      }
-    }
-
     const { rows } = await c.query(
-      `SELECT l."${idCol ?? "id"}"::text AS listing_id,
-              ${itemJoin && nameCol ? `COALESCE(ci.name, l."${nameCol}")` : itemJoin ? "ci.name" : nameCol ? `l."${nameCol}"` : "'Untitled'"} AS name,
-              ${sellerName},
-              ${priceCol ? `l."${priceCol}"::float` : "NULL"} AS price,
-              ${statusCol ? `l."${statusCol}"` : "'pending-review'"} AS status,
-              ${createdCol ? `l."${createdCol}"` : "NULL"} AS submitted_at
-         FROM public."${linkTable}" l
-         ${itemJoin} ${sellerJoin}
-        ${hasTenant ? "WHERE l.tenant_id = $1" : ""}
-        ORDER BY ${createdCol ? `l."${createdCol}" DESC NULLS LAST` : "1"} LIMIT 50`,
-      hasTenant ? [tenant] : [],
+      `${LISTING_SELECT}
+        WHERE l.tenant_id = $1
+          AND ($2 = '' OR l.status = $2)
+          AND ($3 = '' OR l.title ILIKE '%' || $3 || '%' OR l.sku ILIKE '%' || $3 || '%'
+               OR s.display_name ILIKE '%' || $3 || '%')
+        ORDER BY CASE WHEN l.status = 'pending_review' THEN 0
+                      WHEN l.status = 'draft' THEN 1 ELSE 2 END,
+                 l.created_at DESC
+        LIMIT 200`,
+      [tenant, status, q],
     )
+    const countsRes = await c.query(
+      `SELECT status, count(*)::int AS n FROM public.seller_listings
+        WHERE tenant_id = $1 GROUP BY status`,
+      [tenant],
+    )
+    const suppRes = await c.query(
+      `SELECT count(*)::int AS n FROM public.seller_listings
+        WHERE tenant_id = $1 AND COALESCE(suppression_reason, '') <> ''`,
+      [tenant],
+    )
+    const counts: Record<string, number> = {}
+    for (const r of countsRes.rows as { status: string; n: number }[]) {
+      counts[String(r.status)] = Number(r.n)
+    }
     return {
-      rows: rows.map((r) => ({
-        id: String(r.listing_id),
-        name: String(r.name ?? "Untitled"),
-        seller: String(r.seller ?? "—"),
+      rows: (rows as ListingRow[]).map((r) => ({
+        id: r.id,
+        sellerId: r.seller_id,
+        seller: r.seller_name ?? "—",
+        productId: r.product_id,
+        productName: r.product_name,
+        name: r.title,
+        sku: r.sku,
+        description: r.description,
+        brand: r.brand,
         price: typeof r.price === "number" ? r.price : null,
-        status: String(r.status ?? "pending-review"),
-        submittedAt: r.submitted_at,
+        stock: r.stock,
+        status: r.status,
+        suppressionReason: r.suppression_reason || null,
+        healthScore: typeof r.health_score === "number" ? r.health_score : null,
+        categoryId: r.category_id,
+        mediaCount: Number(r.media_count ?? 0),
+        submittedAt: r.created_at,
+        updatedAt: r.updated_at,
       })),
-      note: `Review queue read from ${linkTable}.`,
+      counts,
+      suppressedCount: Number(suppRes.rows[0]?.n ?? 0),
+      note:
+        rows.length === 0
+          ? "No seller listings in this tenant yet. A seller's listing lands here the moment it is submitted (born pending_review), and decisions recorded here are the ones the public storefront and product pages honor."
+          : null,
     }
   })
 
@@ -157,62 +156,176 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(out)
 }
 
+const ACTIONS = ["approve", "reject", "suppress", "unsuppress"] as const
+type Action = (typeof ACTIONS)[number]
+
 export async function POST(req: NextRequest) {
   const denied = await requireModuleApi("sellers", "write")
   if (denied) return denied
   const b = await req.json().catch(() => ({}))
-  const action = b.action === "approve" || b.action === "reject" ? b.action : null
-  if (!action || !b.listingId) {
-    return NextResponse.json({ error: "Provide action (approve|reject) and listingId" }, { status: 400 })
+  const action = ACTIONS.includes(b.action) ? (b.action as Action) : null
+  const listingId = typeof b.listingId === "string" ? b.listingId : ""
+  if (!action || !UUID_RE.test(listingId)) {
+    return NextResponse.json(
+      { error: "Provide action (approve|reject|suppress|unsuppress) and a valid listingId" },
+      { status: 400 },
+    )
   }
+  const reason = typeof b.reason === "string" ? b.reason.trim() : ""
+  const category = typeof b.category === "string" ? b.category.trim() : ""
+  if (action === "reject" && !reason) {
+    return NextResponse.json(
+      { error: "A rejection requires a reason — the seller sees it (data graph B1/B2 contract)." },
+      { status: 400 },
+    )
+  }
+  if (action === "suppress" && !isSuppressionCategory(category)) {
+    return NextResponse.json(
+      {
+        error: `A suppression requires one of the tree's causes: ${SUPPRESSION_CATEGORIES.join(", ")}.`,
+      },
+      { status: 400 },
+    )
+  }
+
   const tenant = resolveTenantId(req)
   const actorId = await getActorIdFromRequest(req).catch(() => null)
   const ipAddress = requestIp(req)
-  const nextStatus = action === "approve" ? "approved" : "rejected"
+  const suppressionReason =
+    action === "suppress" ? composeSuppressionReason(category, reason) : null
 
-  // The review table exists live (public.seller_listings, with a status
-  // column) — record the decision on the row itself. The 501 below is kept
-  // only for the case where no writable review table can be resolved.
   const out = await withPg(async (c) => {
-    const linkTable = await firstExisting(c, LINK_TABLES)
-    if (!linkTable) return { notImplemented: true as const }
-    const cols = await tableColumns(c, linkTable)
-    const statusCol = pick(cols, STATUS_LIKE)
-    if (!statusCol || !cols.includes("id")) return { notImplemented: true as const }
-    const hasTenant = cols.includes("tenant_id")
-    const hasUpdated = cols.includes("updated_at")
-    const { rows } = await c.query(
-      `UPDATE public."${linkTable}"
-          SET "${statusCol}" = $1${hasUpdated ? ", updated_at = now()" : ""}
-        WHERE id::text = $2 ${hasTenant ? "AND tenant_id = $3" : ""}
-        RETURNING id::text AS id, "${statusCol}" AS status`,
-      hasTenant ? [nextStatus, String(b.listingId), tenant] : [nextStatus, String(b.listingId)],
+    const { rows: cur } = await c.query(
+      `SELECT id::text AS id, seller_id::text AS seller_id, title, status,
+              suppression_reason
+         FROM public.seller_listings
+        WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
+      [tenant, listingId],
     )
-    if (!rows[0]) return { error: "Listing not found" }
-    const sellerIdCol = pick(cols, SELLER_ID_LIKE)
-    let sellerRef: string | null = null
-    if (sellerIdCol) {
-      const s = await c.query(
-        `SELECT "${sellerIdCol}"::text AS seller_id FROM public."${linkTable}" WHERE id::text = $1`,
-        [String(b.listingId)],
-      )
-      sellerRef = s.rows[0]?.seller_id ? String(s.rows[0].seller_id) : null
+    const listing = cur[0] as
+      | { id: string; seller_id: string; title: string; status: string; suppression_reason: string | null }
+      | undefined
+    if (!listing) return { error: "Listing not found", status: 404 as const }
+
+    const suppressed = Boolean(listing.suppression_reason && listing.suppression_reason !== "")
+
+    // Guarded transitions — a decision only lands from the states it means.
+    if ((action === "approve" || action === "reject") && !["pending_review", "draft"].includes(listing.status)) {
+      return {
+        error: `Listing is already decided (${listing.status}) — review decisions land once, from the queue.`,
+        status: 409 as const,
+      }
     }
+    if (action === "suppress" && suppressed) {
+      return { error: "Listing is already suppressed.", status: 409 as const }
+    }
+    if (action === "unsuppress" && !suppressed) {
+      return { error: "Listing is not suppressed.", status: 409 as const }
+    }
+
+    let updated: Record<string, unknown> | undefined
+    if (action === "approve" || action === "reject") {
+      const nextStatus = action === "approve" ? "approved" : "rejected"
+      const { rows } = await c.query(
+        `UPDATE public.seller_listings
+            SET status = $3, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2::uuid AND status = $4
+          RETURNING id::text AS id, status`,
+        [tenant, listingId, nextStatus, listing.status],
+      )
+      updated = rows[0]
+    } else if (action === "suppress") {
+      const { rows } = await c.query(
+        `UPDATE public.seller_listings
+            SET suppression_reason = $3, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2::uuid
+            AND COALESCE(suppression_reason, '') = ''
+          RETURNING id::text AS id, status, suppression_reason`,
+        [tenant, listingId, suppressionReason],
+      )
+      updated = rows[0]
+    } else {
+      const { rows } = await c.query(
+        `UPDATE public.seller_listings
+            SET suppression_reason = NULL, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2::uuid
+            AND COALESCE(suppression_reason, '') <> ''
+          RETURNING id::text AS id, status, suppression_reason`,
+        [tenant, listingId],
+      )
+      updated = rows[0]
+    }
+    if (!updated) {
+      return { error: "Listing changed underneath this decision — reload and retry.", status: 409 as const }
+    }
+
     await writeSellerAudit(c, {
-      tenantId: tenant, sellerId: sellerRef, actorId, ipAddress,
-      action: `listing.${action}`, entityType: "seller_listing", entityId: String(b.listingId),
-      afterState: { listing_id: String(b.listingId), status: nextStatus, table: linkTable },
+      tenantId: tenant,
+      sellerId: listing.seller_id,
+      actorId,
+      ipAddress,
+      action:
+        action === "approve"
+          ? "listing.approved"
+          : action === "reject"
+            ? "listing.rejected"
+            : action === "suppress"
+              ? "listing.suppressed"
+              : "listing.unsuppressed",
+      entityType: "seller_listing",
+      entityId: listingId,
+      beforeState: { status: listing.status, suppression_reason: listing.suppression_reason },
+      afterState:
+        action === "approve" || action === "reject"
+          ? { status: updated.status, reason: action === "reject" ? reason : null }
+          : { suppression_reason: updated.suppression_reason ?? null },
     })
-    return { ok: true, listing: rows[0] }
+
+    // The seller sees the adverse decisions and their reasons (M2
+    // precedent; the data graph's read contract). Approvals stay silent —
+    // the listing simply goes live on the seller's own faces.
+    if (action === "reject") {
+      await c.query(
+        `INSERT INTO public.seller_notifications
+           (tenant_id, seller_id, notification_type, title, body, link)
+         VALUES ($1, $2::uuid, 'listing_review', $3, $4, '/seller/catalog')`,
+        [
+          tenant,
+          listing.seller_id,
+          `Listing rejected: ${listing.title}`,
+          `Your listing "${listing.title}" was rejected in catalog review: ${reason}`,
+        ],
+      )
+    } else if (action === "suppress") {
+      await c.query(
+        `INSERT INTO public.seller_notifications
+           (tenant_id, seller_id, notification_type, title, body, link)
+         VALUES ($1, $2::uuid, 'listing_suppression', $3, $4, '/seller/catalog/suppression')`,
+        [
+          tenant,
+          listing.seller_id,
+          `Listing suppressed: ${listing.title}`,
+          `Your listing "${listing.title}" has been suppressed and is hidden from the storefront. Reason: ${suppressionReason}. You can appeal through your governance surface.`,
+        ],
+      )
+    } else if (action === "unsuppress") {
+      await c.query(
+        `INSERT INTO public.seller_notifications
+           (tenant_id, seller_id, notification_type, title, body, link)
+         VALUES ($1, $2::uuid, 'listing_suppression', $3, $4, '/seller/catalog/suppression')`,
+        [
+          tenant,
+          listing.seller_id,
+          `Suppression lifted: ${listing.title}`,
+          `The suppression on your listing "${listing.title}" has been lifted.`,
+        ],
+      )
+    }
+
+    return { ok: true as const, listing: updated }
   })
 
   if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
-  if ("notImplemented" in out) {
-    return NextResponse.json(
-      { error: "Listing review workflow is not implemented yet — the action was not recorded." },
-      { status: 501 },
-    )
-  }
-  if ("error" in out) return NextResponse.json(out, { status: 404 })
+  if ("error" in out) return NextResponse.json({ error: out.error }, { status: out.status })
   return NextResponse.json(out)
 }
