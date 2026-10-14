@@ -151,6 +151,23 @@ export async function getTicketById(
   return r.rows[0] ? mapTicket(r.rows[0]) : null
 }
 
+/**
+ * The same read WITHOUT the tenant predicate (§5): the caller is
+ * grants.ts, which admits the row only when an ACTIVE access grant
+ * names the caller's tenant — the tenant check happens there, against
+ * the grants table, never by skipping it.
+ */
+export async function getTicketByIdAnyTenant(
+  client: any, ticketId: string,
+): Promise<SupportTicket | null> {
+  const r = await client.query(
+    `SELECT ${TICKET_COLS} FROM public.support_tickets
+      WHERE id = $1::uuid LIMIT 1`,
+    [ticketId],
+  )
+  return r.rows[0] ? mapTicket(r.rows[0]) : null
+}
+
 export interface CreateTicketInput {
   requesterType: SupportRequesterType
   requesterCustomerId?: string | null
