@@ -19,12 +19,12 @@ function isKnownPath(slug: string[]) {
 async function sourceData(params: PageProps["params"]) {
   const { slug } = await params
   if (slug.length === 1 && (slug[0] === "guides" || slug[0] === "dog-breeds")) {
-    permanentRedirect(`/${slug[0]}`)
+    permanentRedirect("/pawzsly-u")
   }
   if (!slug.length || !isKnownPath(slug)) notFound()
   const data = getGuideDataBySlug(slug[slug.length - 1], slug)
   if (!data) notFound()
-  const path = `/pawzsly-u/memphis${data.path}`
+  const path = `/pawzsly-u${data.path}`
   return { ...data, path, canonicalUrl: `${SITE_URL}${path}` } satisfies GuidePageData
 }
 

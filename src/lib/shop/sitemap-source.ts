@@ -80,6 +80,8 @@ const STATIC_ROUTES: RouteDef[] = [
   { path: "/veterinary-partners", label: "Veterinary Partners", pageType: "static", changeFrequency: "monthly", priority: 0.5 },
   { path: "/shop/brands", label: "Shop by Brand", pageType: "static", changeFrequency: "weekly", priority: 0.6 },
   { path: "/seller",     label: "Seller Program",     pageType: "seller",        changeFrequency: "monthly", priority: 0.5 },
+  // Pawzsly U — the unified article library home (articles follow as guide entries).
+  { path: "/pawzsly-u",  label: "Pawzsly U — Pet Care Library", pageType: "guide", changeFrequency: "monthly", priority: 0.7 },
 ]
 
 // Learning Academy routes
@@ -519,7 +521,7 @@ export async function buildSitemap(
       return { slug: segments[segments.length - 1], segments }
     }),
   ].map(({ slug, segments }) => {
-    const path = `/pawzsly-u/memphis/${segments.join("/")}`
+    const path = `/pawzsly-u/${segments.join("/")}`
     return {
       loc: `${BASE}${path}`,
       path,

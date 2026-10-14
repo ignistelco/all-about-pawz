@@ -59,7 +59,7 @@ const ALL_GUIDES: GuideEntry[] = [
       subcategory.items.map((item) => ({
         slug: item.slug,
         title: item.name,
-        href: `/pawzsly-u/memphis/${item.slug}`,
+        href: `/pawzsly-u/${item.slug}`,
       })),
     ),
   ),

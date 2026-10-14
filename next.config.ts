@@ -69,6 +69,22 @@ const nextConfig: NextConfig = {
       { source: "/grooming", destination: "/services", permanent: true },
       // (No "/policies" redirect: policies live on their OWN index at
       // /policies — they are not cataloged in the Help Center.)
+      // Pawzsly U unification — the article library lives in ONE place:
+      // /pawzsly-u (catalog) + /pawzsly-u/<slug|category path> (articles).
+      // The old /pawzsly-u/memphis/* canonicals and every /guides/* URL
+      // 308 to the same article in the unified library. The five two-segment
+      // /guides/<section>/<slug> rules must precede the generic :path* rule
+      // (their slugs are bare guide slugs, not category paths).
+      { source: "/pawzsly-u/memphis", destination: "/pawzsly-u", permanent: true },
+      { source: "/pawzsly-u/memphis/:path*", destination: "/pawzsly-u/:path*", permanent: true },
+      { source: "/dog-breeds", destination: "/pawzsly-u", permanent: true },
+      { source: "/guides", destination: "/pawzsly-u", permanent: true },
+      { source: "/guides/grooming/:slug", destination: "/pawzsly-u/:slug", permanent: true },
+      { source: "/guides/nutrition/:slug", destination: "/pawzsly-u/:slug", permanent: true },
+      { source: "/guides/health/:slug", destination: "/pawzsly-u/:slug", permanent: true },
+      { source: "/guides/buying-guides/:slug", destination: "/pawzsly-u/:slug", permanent: true },
+      { source: "/guides/local/:slug", destination: "/pawzsly-u/:slug", permanent: true },
+      { source: "/guides/:path*", destination: "/pawzsly-u/:path*", permanent: true },
     ];
   },
   images: {

@@ -54,7 +54,7 @@ export const FOOTER_NAV: FooterColumn[] = [
       ]},
       { label: "Veterinary Partners", href: "/veterinary-partners" },
       { label: "Pet Insurance", href: "/pet-insurance" },
-      { label: "Pawzsly U", href: "/pawzsly-u/memphis" },
+      { label: "Pawzsly U", href: "/pawzsly-u" },
     ],
   },
   {

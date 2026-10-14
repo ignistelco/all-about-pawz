@@ -143,7 +143,7 @@ export function SiteFooter() {
             <div className="mt-4 space-y-3">
               <Link href="/veterinary-partners" className="block text-base text-on-dark-muted hover:text-gold-deep">Veterinary Partners</Link>
               <Link href="/pet-insurance" className="block text-base text-on-dark-muted hover:text-gold-deep">Pet Insurance</Link>
-              <Link href="/pawzsly-u/memphis" className="block text-base text-on-dark-muted hover:text-gold-deep">Pawzsly U</Link>
+              <Link href="/pawzsly-u" className="block text-base text-on-dark-muted hover:text-gold-deep">Pawzsly U</Link>
             </div>
             {/* Owner-published footer links from the admin CMS
                 (menu_key 'footer') — renders nothing until published. */}

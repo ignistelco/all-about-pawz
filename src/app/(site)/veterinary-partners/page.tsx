@@ -105,7 +105,7 @@ export default function VeterinaryPartnersPage() {
           badge: "Partner program",
           title: "Join in three steps",
           body: "Introduce your practice, verify your license, then choose leads, telemedicine, or both.",
-          link: { label: "See Pawzsly U", href: "/pawzsly-u/memphis" },
+          link: { label: "See Pawzsly U", href: "/pawzsly-u" },
           cards: [
             { icon: Stethoscope, title: "Introduce your practice", points: ["Tell us about your clinic", "Choose your path — leads, telemedicine, or both"] },
             { icon: ShieldCheck, title: "Verify your license", points: ["We confirm credentials first", "Nothing is published unverified"] },
@@ -124,7 +124,7 @@ export default function VeterinaryPartnersPage() {
             { kicker: "Lead-only", quote: "Receive vet leads for the zip codes you serve — pet parents looking for a local clinic.", linkLabel: "Apply for leads", href: "#apply" },
             { kicker: "Telemedicine", quote: "Review leads, write case notes, answer Pawzsly questions, and start telemedicine sessions in the vet portal.", linkLabel: "Talk to our team", href: JOIN },
             { kicker: "Pawzsly", quote: "Pet parents describe symptoms to Pawzsly and get an urgency read. Cases that need a vet are routed to you.", linkLabel: "Talk to our team", href: JOIN },
-            { kicker: "Pawzsly U", quote: "Share your knowledge in our pet care education library, written for the Memphis community.", linkLabel: "Explore Pawzsly U", href: "/pawzsly-u/memphis" },
+            { kicker: "Pawzsly U", quote: "Share your knowledge in our pet care education library, written for the Memphis community.", linkLabel: "Explore Pawzsly U", href: "/pawzsly-u" },
           ],
         }}
         final={{

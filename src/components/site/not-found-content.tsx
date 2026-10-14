@@ -3,7 +3,7 @@ import { PageHeader } from "@/components/site/site-chrome"
 
 const ROUTES = [
   { href: "/", label: "HOME", primary: true },
-  { href: "/pawzsly-u/memphis", label: "PAWZSLY U" },
+  { href: "/pawzsly-u", label: "PAWZSLY U" },
   { href: "/shop", label: "SHOP" },
   { href: "/book/appointment", label: "BOOK AN APPOINTMENT" },
 ]
