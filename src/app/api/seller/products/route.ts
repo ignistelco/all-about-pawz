@@ -112,6 +112,16 @@ export async function POST(req: NextRequest) {
       // listed under with an approved authorization (the platform
       // decides who may sell a brand — no authorization, no listing).
       const gate = await brandGate(c, tenant, String(seller.id), brand)
+      if (gate.optOut && !gate.allowed) {
+        // Brand opt-out refusal — the opt-out layer decided this, and
+        // it overrides any seller authorization (Sunny's ordering).
+        return {
+          error: gate.optOut.strength === "ever"
+            ? `Brand opt-out: "${gate.brand?.name}" has opted out of being sold on this platform. A brand's opt-out overrides seller authorizations, so listings under this brand are not permitted.`
+            : `Brand opt-out: "${gate.brand?.name}" may only be sold with the brand's own approval. Your authorization is ${gate.authorizationStatus || "not on file"} — once an approved authorization is on file, you can list under this brand.`,
+          status: 403,
+        }
+      }
       if (gate.governed && !gate.allowed) {
         return {
           error: `Brand authorization required: "${gate.brand?.name}" is a registered brand, and your authorization is ${gate.authorizationStatus || "not on file"}. Request authorization under Brands → Authorizations — once the platform approves it, you can list under this brand.`,

@@ -23,6 +23,20 @@
 // flows through the sellers row (seller_id → sellers.tenant_id), and
 // the registry lookup is tenant-predicated here. RLS is disabled on
 // both tables in the live schema; these predicates are the control.
+//
+// BRAND OPT-OUT (Sunny's order, 2026-10-14): a brand's own opt-out —
+// recorded in public.brand_opt_outs (migration 20261060) — sits ABOVE
+// seller_brand_authorizations. An APPLIED opt-out is checked BEFORE
+// the authorization lookup and a seller's approved authorization never
+// overrides it: strength 'ever' refuses outright; strength
+// 'by_approval' refuses unless the seller holds an approved
+// authorization for the brand (the brand's recorded approval rides
+// this same authorization store — Sunny's ruling on the B4 proposal).
+// Opt-outs in any other state (filed / verified / rejected /
+// withdrawn) have no effect on the gate. The opt-out read carries the
+// tenant predicate in the statement (brand_opt_outs has RLS enabled
+// with zero policies; the app reads via the owner pool), and the
+// refusal names the opt-out only — claimant data is never surfaced.
 // ---------------------------------------------------------------------------
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -82,11 +96,18 @@ export async function resolveRegistryBrand(
   return (r.rows[0] as RegistryBrand) ?? null;
 }
 
+export type BrandOptOutStrength = "by_approval" | "ever";
+
 export interface BrandGateResult {
   governed: boolean;
   allowed: boolean;
   brand: RegistryBrand | null;
   authorizationStatus: string | null;
+  /** The APPLIED brand opt-out for this brand, when one exists in the
+   * seller's tenant. Non-null means the opt-out layer is engaged:
+   * 'ever' always refuses; 'by_approval' refuses unless the seller's
+   * authorization is approved (the outcome rides `allowed`). */
+  optOut: { strength: BrandOptOutStrength } | null;
 }
 
 /** May this seller list under this brand name right now? */
@@ -97,9 +118,24 @@ export async function brandGate(
   brandName: string | null | undefined,
 ): Promise<BrandGateResult> {
   const name = String(brandName || "").trim();
-  if (!name) return { governed: false, allowed: true, brand: null, authorizationStatus: null };
+  if (!name) return { governed: false, allowed: true, brand: null, authorizationStatus: null, optOut: null };
   const brand = await resolveRegistryBrand(c, tenant, name);
-  if (!brand) return { governed: false, allowed: true, brand: null, authorizationStatus: null };
+  if (!brand) return { governed: false, allowed: true, brand: null, authorizationStatus: null, optOut: null };
+
+  // Brand opt-out — ABOVE the authorization lookup (Sunny's ordering:
+  // an approved authorization never overrides the brand's own opt-out).
+  const oo = await c.query(
+    `SELECT strength FROM public.brand_opt_outs
+      WHERE tenant_id = $1 AND brand_id = $2::uuid AND status = 'applied'
+      LIMIT 1`,
+    [tenant, brand.id],
+  );
+  const optOutStrength = (oo.rows[0]?.strength as BrandOptOutStrength | undefined) ?? null;
+  const optOut = optOutStrength ? { strength: optOutStrength } : null;
+  if (optOutStrength === "ever") {
+    return { governed: true, allowed: false, brand, authorizationStatus: null, optOut };
+  }
+
   const r = await c.query(
     `SELECT status FROM public.seller_brand_authorizations
       WHERE seller_id = $1::uuid AND brand_id = $2::uuid
@@ -111,7 +147,10 @@ export async function brandGate(
     [sellerId, brand.id],
   );
   if (r.rows[0]) {
-    return { governed: true, allowed: true, brand, authorizationStatus: "approved" };
+    // Approved authorization. With a 'by_approval' opt-out applied,
+    // this approval IS the brand's recorded consent — the only key
+    // that opens a by-approval brand — so the gate passes.
+    return { governed: true, allowed: true, brand, authorizationStatus: "approved", optOut };
   }
   const latest = await c.query(
     `SELECT status FROM public.seller_brand_authorizations
@@ -125,6 +164,7 @@ export async function brandGate(
     allowed: false,
     brand,
     authorizationStatus: (latest.rows[0]?.status as string) ?? null,
+    optOut,
   };
 }
 

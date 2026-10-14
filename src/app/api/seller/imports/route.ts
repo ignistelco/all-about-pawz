@@ -135,6 +135,16 @@ export async function POST(req: NextRequest) {
         try {
           // 1. Brand gate.
           const gate = await brandGate(c, tenant, sellerId, brand);
+          if (gate.optOut && !gate.allowed) {
+            // Brand opt-out refusal — overrides any seller authorization.
+            errors.push({
+              row: i + 1,
+              error: gate.optOut.strength === "ever"
+                ? `Brand opt-out: "${gate.brand?.name}" has opted out of being sold on this platform. A brand's opt-out overrides seller authorizations, so listings under this brand are not permitted. This row was not imported.`
+                : `Brand opt-out: "${gate.brand?.name}" may only be sold with the brand's own approval, and your authorization is ${gate.authorizationStatus || "not on file"}. This row was not imported.`,
+            });
+            continue;
+          }
           if (gate.governed && !gate.allowed) {
             errors.push({
               row: i + 1,

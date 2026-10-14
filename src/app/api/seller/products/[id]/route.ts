@@ -80,6 +80,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         // Brand gate (same rule as listing creation): moving a listing
         // under a registered brand requires an approved authorization.
         const gate = await brandGate(c, tenant, String(sellerId), String(body.brand || ""))
+        if (gate.optOut && !gate.allowed) {
+          // Brand opt-out refusal — overrides any seller authorization.
+          return {
+            error: gate.optOut.strength === "ever"
+              ? `Brand opt-out: "${gate.brand?.name}" has opted out of being sold on this platform. A brand's opt-out overrides seller authorizations, so listings under this brand are not permitted.`
+              : `Brand opt-out: "${gate.brand?.name}" may only be sold with the brand's own approval, and your authorization is ${gate.authorizationStatus || "not on file"}.`,
+            status: 403,
+          }
+        }
         if (gate.governed && !gate.allowed) {
           return {
             error: `Brand authorization required: "${gate.brand?.name}" is a registered brand, and your authorization is ${gate.authorizationStatus || "not on file"}.`,
