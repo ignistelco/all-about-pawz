@@ -1,0 +1,50 @@
+-- 20261063 — THE VCPR GATE AT VET SIGN-UP: conversion stamps on
+-- vet_partner_applications.
+--
+-- RECORD ONLY (Sunny's ruling, refined 2026-10-14): schema applies
+-- directly in Supabase; this file is the branch record of the DDL that
+-- was executed live via the Management API under this number.
+--
+-- SUNNY'S RULING (2026-10-14 ~18:13 CDT, verbatim): "we need to put the
+-- vcpr gate if a vet try's to sign up with a state that bans telemedice
+-- we automatically convert them as a referral partner or waitlist"
+-- At sign-up, a telemedicine applicant whose recorded states ALL bar
+-- virtual VCPR does not proceed toward bookable credentialing: the
+-- application is AUTOMATICALLY converted — referral-partner standing
+-- (primary; it is the useful seat today) with the telemedicine
+-- waitlist riding as recorded state on the same record. No dead end,
+-- no human step in the conversion itself.
+--
+-- EVIDENCE (live information_schema / pg_constraint reads, 2026-10-14,
+-- firsthand — the CODIFY RULE: his text is the ruling):
+--   * public.vet_partner_applications (17 cols): state (practice
+--     state) + license_state are the recorded state fields the gate
+--     resolves; partner_type CHECK (lead_only | telemedicine);
+--     status is free text DEFAULT 'new' (no CHECK) — the conversion
+--     names itself in status ('converted_referral') with no CHECK
+--     to amend. RLS enabled.
+--   * public.state_vcpr_rules (51 rows) is the ONE policy source —
+--     the same virtual_vcpr_allowed column the §19 booking gate
+--     (customer.ts getVcprRule) and the VCPR writer enforce. Allowed
+--     in 11: AZ CA DC FL ID NJ OH RI VA VT WA. Barred in 40, incl. TN.
+--   * The referral-partner standing rides THIS record, not the
+--     vet_referrals directory: directory region is NOT NULL with no
+--     default and a local-slug vocabulary (memphis / west_tn /
+--     east_arkansas / north_mississippi) an application cannot
+--     supply — a listing would fabricate it. The waitlist rides this
+--     record too: crm_waitlist is the GROOMING booking waitlist
+--     (customer_id NOT NULL, composite FK to crm_customers) and
+--     cannot seat a vet applicant.
+--
+-- The stamps: converted_at names WHEN the intake gate converted the
+-- application; telemedicine_waitlisted_at names WHEN the applicant
+-- joined the telemedicine waitlist for their (barred) state(s) — the
+-- re-check seam reads waitlisted rows BY STATE off the recorded
+-- state/license_state columns, so a rules change finds them with no
+-- second store. The conversion act itself is audited in
+-- telemed_audit_log (vet_application.converted_referral, actor
+-- system) with the evaluated state set in details.
+
+ALTER TABLE public.vet_partner_applications
+  ADD COLUMN IF NOT EXISTS converted_at timestamptz,
+  ADD COLUMN IF NOT EXISTS telemedicine_waitlisted_at timestamptz;

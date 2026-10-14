@@ -165,6 +165,20 @@ import { pgExec } from "@/lib/pg"
 //                                year, and status; an 'issued' record
 //                                requires the artifact URL, the M4/E3
 //                                rule. Actors are admin.)
+//   vet_application.converted_referral
+//                                (telemed_audit_log — THE VCPR GATE AT
+//                                SIGN-UP, signup-gate.ts: at intake, a
+//                                telemedicine application whose
+//                                recorded states ALL bar virtual VCPR
+//                                in state_vcpr_rules is automatically
+//                                converted — referral-partner standing
+//                                + telemedicine waitlist on the one
+//                                application record (Sunny's ruling,
+//                                2026-10-14). Actor is system (the
+//                                gate act itself; no human step).
+//                                Details carry the application id and
+//                                the evaluated state set. There is no
+//                                consultation session.)
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.

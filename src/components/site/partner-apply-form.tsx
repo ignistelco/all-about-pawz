@@ -39,6 +39,10 @@ export function PartnerApplyForm({
   const [values, setValues] = useState<Record<string, string>>({})
   const [status, setStatus] = useState<"idle" | "sending" | "ok" | "error">("idle")
   const [error, setError] = useState("")
+  // A server-supplied result notice (e.g. the VCPR sign-up gate's
+  // conversion message) replaces the static success copy when the
+  // endpoint returns one; otherwise the props render exactly as before.
+  const [serverNotice, setServerNotice] = useState<{ title: string; body: string } | null>(null)
 
   const set = (name: string, v: string) => setValues((p) => ({ ...p, [name]: v }))
 
@@ -46,6 +50,7 @@ export function PartnerApplyForm({
     e.preventDefault()
     setStatus("sending")
     setError("")
+    setServerNotice(null)
     try {
       const res = await fetch(endpoint, {
         method: "POST",
@@ -54,6 +59,9 @@ export function PartnerApplyForm({
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.error || "Submission failed. Please try again.")
+      if (typeof data?.resultTitle === "string" && typeof data?.resultBody === "string") {
+        setServerNotice({ title: data.resultTitle, body: data.resultBody })
+      }
       setStatus("ok")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submission failed. Please try again.")
@@ -64,8 +72,8 @@ export function PartnerApplyForm({
   if (status === "ok") {
     return (
       <div id={id} className="rounded-lg border border-green-700/30 bg-green-50 p-5" role="status">
-        <p className="text-sm font-extrabold text-stone-950">{successTitle}</p>
-        <p className="mt-1 text-sm text-stone-700">{successBody}</p>
+        <p className="text-sm font-extrabold text-stone-950">{serverNotice?.title ?? successTitle}</p>
+        <p className="mt-1 text-sm text-stone-700">{serverNotice?.body ?? successBody}</p>
       </div>
     )
   }
