@@ -10,7 +10,9 @@ import { cn } from '@/lib/utils';
 // floor's view of the same commerce_orders the admin works in Orders &
 // POS: queue, status groupings, and search by order / buyer / tracking.
 // Read-only: interventions live in the admin portal. Real rows only —
-// an empty queue is an empty queue.
+// an empty queue is an empty queue. PERMISSION-GATED (Sunny, 2026-10-14):
+// the API requires an admin-granted Orders module permission; without it
+// this page renders the not-granted state and shows nothing else.
 // ============================================================================
 
 interface OrderItem {
@@ -82,6 +84,7 @@ export default function EmployeeOrdersPage() {
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notGranted, setNotGranted] = useState(false);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -92,7 +95,16 @@ export default function EmployeeOrdersPage() {
       if (q.trim()) params.set('q', q.trim());
       const res = await fetch(`/api/employee/orders?${params.toString()}`, { cache: 'no-store' });
       const j = await res.json().catch(() => ({}));
+      // 403 = the Orders module is not granted to this employee (the API
+      // returns no order data in that case) — render the honest
+      // not-granted state, not an error and not an empty queue.
+      if (res.status === 403) {
+        setNotGranted(true);
+        setOrders([]);
+        return;
+      }
       if (!res.ok) throw new Error(j.error || 'Failed to load orders');
+      setNotGranted(false);
       setOrders(Array.isArray(j.orders) ? j.orders : []);
       if (j.counts) setCounts(j.counts);
     } catch (e) {
@@ -117,6 +129,17 @@ export default function EmployeeOrdersPage() {
         </p>
       </div>
 
+      {notGranted ? (
+        <div className="bg-card border border-border rounded-xl shadow-card p-8 text-center">
+          <Receipt className="size-8 mx-auto text-muted-foreground/50" />
+          <p className="text-[14px] font-medium text-foreground mt-3">Orders module not granted</p>
+          <p className="text-[13px] text-muted-foreground mt-1">
+            The shop order queue is a granted module. An admin can grant you the Orders module
+            from Admin → Staff — once it&rsquo;s granted, the queue appears here.
+          </p>
+        </div>
+      ) : (
+      <>
       <div className="flex flex-wrap items-center gap-2">
         {VIEWS.map((v) => (
           <button
@@ -229,6 +252,8 @@ export default function EmployeeOrdersPage() {
             </div>
           ))}
         </div>
+      )}
+      </>
       )}
     </div>
   );

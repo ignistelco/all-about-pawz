@@ -214,13 +214,19 @@ export default function GroomerDashboardPage() {
           <span className="text-[13px] font-medium text-foreground">Shop floor</span>
         </div>
         <div className="p-4 flex flex-wrap gap-2">
-          <Link
-            href="/employee/orders"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-background text-[12px] font-medium text-foreground hover:border-primary/40 hover:text-primary transition-colors"
-          >
-            <Receipt className="size-3.5" /> Orders — shop order queue
-            <ArrowRight className="size-3.5" />
-          </Link>
+          {/* Orders is a granted module (Sunny, 2026-10-14): like every
+              granted surface in this portal it is hidden until granted —
+              the grant view above (GET /api/employee/modules) is the
+              source, and /api/employee/orders enforces it server-side. */}
+          {modules.some((m) => m.code === 'orders') && (
+            <Link
+              href="/employee/orders"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-background text-[12px] font-medium text-foreground hover:border-primary/40 hover:text-primary transition-colors"
+            >
+              <Receipt className="size-3.5" /> Orders — shop order queue
+              <ArrowRight className="size-3.5" />
+            </Link>
+          )}
           <Link
             href="/employee/notifications"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-background text-[12px] font-medium text-foreground hover:border-primary/40 hover:text-primary transition-colors"

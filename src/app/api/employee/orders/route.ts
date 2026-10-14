@@ -18,6 +18,17 @@ import { employeeUserId } from "@/lib/employee/staff";
 // crm_staff row in that tenant (the same staff resolution every other
 // /api/employee route uses); anyone else gets an honest empty queue.
 //
+// PERMISSION GATE (Sunny, 2026-10-14): holding a staff row is identity,
+// not entitlement — the order queue is BEYOND the employee shell's native
+// functions, so it additionally requires an admin-granted ORDERS module
+// permission. The check mirrors the platform gate (requireModuleApi in
+// src/lib/admin/modules.ts) over the same store the admin grant flow
+// writes (POST /api/admin/permissions → platform_module_permissions):
+// a grant row for this staff member with module_code 'orders' at read
+// level or above ('none' is not a grant); an 'owner' staff record is
+// full access, as in requireModuleApi. Staff without the grant get a
+// 403 and no order data — never an empty queue dressed as entitlement.
+//
 // READ-ONLY by design: interventions (C2 force cancel / force refund /
 // reroute) stay admin-side. SLA-breach thresholds are NOT computed here —
 // no SLA config store exists for orders, and an invented threshold would
@@ -57,10 +68,23 @@ export async function GET(req: NextRequest) {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
 
-      // Gate: the caller is staff of THIS tenant (session-authoritative id,
-      // resolved to the tenant's own crm_staff row — the B.7 pattern).
+      // Gate, leg 1 — identity: the caller is staff of THIS tenant
+      // (session-authoritative id, resolved to the tenant's own crm_staff
+      // row — the B.7 pattern). The same statement resolves leg 2's inputs:
+      // the staff role and whether an 'orders' grant row exists at read
+      // level or above (the requireModuleApi join, anchored on staff_id —
+      // the grant readers never tenant-filter the join; the staff row
+      // above is already tenant-predicated).
       const s = await client.query(
-        `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
+        `SELECT s.id::text AS id, s.role,
+                EXISTS (
+                  SELECT 1 FROM public.platform_module_permissions p
+                   WHERE p.staff_id = s.id AND p.module_code = 'orders'
+                     AND p.access_level IN ('read', 'write', 'full')
+                ) AS orders_granted
+           FROM public.crm_staff s
+          WHERE s.tenant_id = $1 AND s.user_id = $2::uuid
+          LIMIT 1`,
         [tenant, userId],
       );
       if (!s.rows[0]) {
@@ -68,6 +92,22 @@ export async function GET(req: NextRequest) {
           orders: [],
           counts: { total: 0, unpaid: 0, to_fulfill: 0, shipped: 0, draft: 0 },
         });
+      }
+
+      // Gate, leg 2 — entitlement: an admin-granted Orders module
+      // permission ('owner' staff records are full access, mirroring
+      // requireModuleApi). No grant → 403 with an honest body and NO
+      // order data in the payload.
+      const staffRow = s.rows[0];
+      if (staffRow.role !== "owner" && staffRow.orders_granted !== true) {
+        return NextResponse.json(
+          {
+            error:
+              "The Orders module is not granted to you. An admin can grant it from Admin → Staff.",
+            granted: false,
+          },
+          { status: 403 },
+        );
       }
 
       const counts = await client.query(

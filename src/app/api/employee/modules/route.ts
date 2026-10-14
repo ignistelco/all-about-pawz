@@ -6,14 +6,18 @@ import { employeeUserId } from "@/lib/employee/staff";
 // ============================================================================
 // GET /api/employee/modules — B.7.7 Permission-Based Modules, employee side.
 //
-// The twelve modules an employee can be granted (Master Tree B.7.7) are
+// The modules an employee can be granted (Master Tree B.7.7) are
 // grant rows in platform_module_permissions, assigned per staff member in
 // Admin → Staff; the admin APIs enforce them via requireModuleApi. This
-// endpoint is the employee's own view of that truth: which of the twelve
+// endpoint is the employee's own view of that truth: which of them
 // they hold, and at what level. Additive model — an ungranted module is
 // simply absent, and 'none' rows are not grants. Modules themselves open
 // in the admin portal (the standing role model routes admin-scope work
 // there); this surface never invents access the grant store doesn't hold.
+// 'orders' rides the same store (the admin grant list carries it as
+// "Orders & Fulfillment") and is listed here because the employee Orders
+// surface (Admin Data Graph C1, gated per Sunny 2026-10-14) keys its
+// dashboard entry off this view — the API route enforces the grant.
 // ============================================================================
 
 const EMPLOYEE_MODULES: { code: string; label: string }[] = [
@@ -24,6 +28,7 @@ const EMPLOYEE_MODULES: { code: string; label: string }[] = [
   { code: "deposits", label: "Deposits" },
   { code: "refunds_disputes", label: "Refunds & Disputes" },
   { code: "gift_cards_credits", label: "Gift Cards & Credits" },
+  { code: "orders", label: "Orders" },
   { code: "inventory", label: "Inventory" },
   { code: "products_services", label: "Products & Services" },
   { code: "purchasing", label: "Purchasing" },
