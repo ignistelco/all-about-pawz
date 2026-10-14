@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { PortalThemeSetting } from '@/components/pawz/settings/PortalThemeSetting';
 
 // ============================================================================
 // Customer Settings — wired to the real account endpoints:
@@ -13,6 +14,8 @@ import { Switch } from '@/components/ui/switch';
 //                  is the sign-in identity and is read-only here)
 //   Notifications  GET/PATCH /api/customer/preferences (the four real
 //                  opt-in columns on the customer record)
+//   Appearance     the shared PortalThemeSetting (GET/PUT
+//                  /api/account/theme — the user's band + sidebar color)
 //   Security       sign-out; password changes go through the sign-in
 //                  page's recovery flow.
 // "Saved" shows only when the server confirms; failures surface.
@@ -199,6 +202,9 @@ export default function CustomerSettingsPage() {
           </div>
         </div>
       </section>
+
+      {/* Appearance — the shared per-user portal theme (band + sidebar) */}
+      <PortalThemeSetting />
 
       {/* Security */}
       <section className="rounded-lg border bg-card p-6">

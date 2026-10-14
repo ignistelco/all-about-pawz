@@ -7,6 +7,7 @@ import {
 import Link from 'next/link';
 import { useAppStore } from '@/lib/store';
 import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
+import { PortalThemeSetting } from '@/components/pawz/settings/PortalThemeSetting';
 
 // ============================================================================
 // HR & Profile — the employee's own HR surface, all real:
@@ -21,6 +22,9 @@ import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 //                                 commission from the real ledgers
 //   time clock (SA-132/133)       ClockWidget → crm_staff_time_clock_entries
 //   incident reports (SA-138)     /api/employee/incidents (crm_staff_incident_reports)
+//   appearance                    the shared PortalThemeSetting (GET/PUT
+//                                 /api/account/theme — the user's band +
+//                                 sidebar color, keyed to their account)
 // Pay, role, and identity are manager-set and read-only here.
 // ============================================================================
 
@@ -634,6 +638,10 @@ export default function EmployeeHrPage() {
           </div>
         </>
       )}
+
+      {/* Appearance — per-account, so it renders whether or not a staff
+          profile is linked yet: the shared portal theme setting. */}
+      <PortalThemeSetting />
     </div>
   );
 }
