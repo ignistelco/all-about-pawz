@@ -13,7 +13,10 @@
 // endpoint itself is untouched. The Support surface is the §7 doors
 // ruling's phase 2 (Sunny, 2026-10-14: support work lives in the
 // employee portal) — its grant is the platform's 'support' module, the
-// desk's own code, resolved through the same store.
+// desk's own code, resolved through the same store. The AR cluster
+// (§7.3–7.7: payments, invoices, deposits, refunds_disputes,
+// gift_cards_credits) is phase 4 — one grant code per leaf, resolved
+// through the same store.
 // ============================================================================
 
 export interface BuiltModuleSurface {
@@ -25,6 +28,11 @@ export interface BuiltModuleSurface {
 export const BUILT_MODULE_SURFACES: BuiltModuleSurface[] = [
   { code: "customers", label: "Customers", href: "/employee/modules/customers" },
   { code: "appointments", label: "Appointments", href: "/employee/modules/appointments" },
+  { code: "payments", label: "Payments", href: "/employee/modules/payments" },
+  { code: "invoices", label: "Invoices", href: "/employee/modules/invoices" },
+  { code: "deposits", label: "Deposits", href: "/employee/modules/deposits" },
+  { code: "refunds_disputes", label: "Refunds & Disputes", href: "/employee/modules/refunds-disputes" },
+  { code: "gift_cards_credits", label: "Gift Cards & Credits", href: "/employee/modules/gift-cards-credits" },
   { code: "support", label: "Support", href: "/employee/modules/support" },
 ];
 
