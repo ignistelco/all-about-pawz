@@ -741,7 +741,7 @@ export async function runRetention(
     `UPDATE public.support_jobs
         SET status = $3, finished_at = now(), payload = $2::jsonb, updated_at = now()
       WHERE tenant_id = $1::uuid AND id = $4::uuid`,
-    [tenantId, JSON.stringify(summary), failures.length > 0 ? "failed" : "completed", jobId],
+    [tenantId, JSON.stringify(summary), failures.length > 0 ? "failed" : "succeeded", jobId],
   )
   await auditComplianceChange(c, tenantId, actor, "support_retention", jobId, "retention_purged",
     null,
