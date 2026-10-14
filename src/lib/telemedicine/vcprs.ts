@@ -36,15 +36,21 @@ export type { TelemedVetActor, VcprRule }
 // Everything below was read from the live schema (information_schema +
 // pg_constraint, 2026-10-14), not inferred:
 //
-//   virtual_vcprs — id, tenant_id (FK → tenants), client_id (NO FK —
-//     the clinical family's logical identity link; the gate passes the
-//     customer's crm_customers id), vet_id (NO FK — the establishing
-//     vet's veterinarians id), pet_id (FK → crm_pets), state_code
-//     char(2), established_at (default now()), expires_at (default
-//     now() + 1 year), establishment_session_id (FK →
-//     consultation_sessions, nullable), is_active (default true),
-//     created_at. UNIQUE (tenant_id, client_id, vet_id, pet_id,
-//     establishment_session_id).
+//   virtual_vcprs — id, tenant_id, client_id, vet_id, pet_id,
+//     state_code char(2), established_at (default now()), expires_at
+//     (default now() + 1 year), establishment_session_id (nullable),
+//     is_active (default true), created_at. The store's ONLY
+//     constraints are its PRIMARY KEY and ONE foreign key: vet_id →
+//     veterinarians(id). tenant_id, client_id, pet_id and
+//     establishment_session_id are LOGICAL links with no FK — the
+//     clinical family's identity pattern (the gate passes the
+//     customer's crm_customers id as client_id). Both halves proven
+//     behaviorally against the live table (2026-10-14): a bad vet_id
+//     is refused 23503 naming virtual_vcprs_vet_id_fkey; rows land
+//     with nonexistent tenant/client/pet/session values. There is NO
+//     unique constraint — the duplicate discipline below is app-level,
+//     and the writer's own session + ownership checks are the only
+//     integrity the record has.
 //
 //   THE GATE'S OWN READ (customer.ts activeVcprFor — the predicate this
 //   writer must satisfy, verbatim):
@@ -84,9 +90,11 @@ export type { TelemedVetActor, VcprRule }
 //
 //   DUPLICATES: establishing again for the same (client, pet, vet)
 //   while an active record stands returns that record unchanged — no
-//   second row, no audit row (nothing mutated). A different vet's
-//   active record does not block: the gate reads any active record for
-//   the pet and books the follow-up with THAT record's vet.
+//   second row, no audit row (nothing mutated). This discipline is
+//   app-level: the store carries no unique constraint to lean on. A
+//   different vet's active record does not block: the gate reads any
+//   active record for the pet and books the follow-up with THAT
+//   record's vet.
 //
 //   REVOKE / EXPIRE: the store's vocabulary is is_active + expires_at.
 //   Expiry is read-time (the gate's own semantics — an elapsed
