@@ -55,6 +55,7 @@ import {
   QuizzesPortalPanel,
   ReviewsPortalPanel,
 } from '@/components/pawz/LmsAssessmentSurfaces';
+import { LEARN_SECTIONS } from '@/components/pawz/customer/learn-sections';
 import { AchievementsPortalPanel } from '@/components/pawz/LmsSkillsSurfaces';
 import { AiTutorPortalPanel } from '@/components/pawz/LmsAiTeachingSurfaces';
 
@@ -273,6 +274,24 @@ export default function LearnPage() {
           progress, no separate sign-in.
         </p>
       </div>
+
+      {/* Classroom sections — the pages behind the canvas components
+          (§6.16 dock): each destination is a real page on real data. */}
+      <nav aria-label="Learning Center sections" className="flex flex-wrap gap-1.5">
+        {LEARN_SECTIONS.filter((s) => s.key !== 'home').map((s) => {
+          const Icon = s.icon;
+          return (
+            <Link
+              key={s.key}
+              href={s.href}
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-[12px] font-semibold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+            >
+              <Icon className="size-3.5" aria-hidden="true" />
+              {s.label}
+            </Link>
+          );
+        })}
+      </nav>
 
       {loading ? (
         <div className="space-y-4" aria-busy="true">
