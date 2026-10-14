@@ -56,6 +56,13 @@ function BookForm() {
   const [mode, setMode] = useState<'book' | 'request'>(
     searchParams.get('mode') === 'book' ? 'book' : 'request',
   );
+  // §2.1 handoff: arriving from Pawzsly tele-triage ("Book a Dr") carries
+  // the triage session id — it files with the consult so the session
+  // links to the record and the vet gets the intake (see the note in the
+  // form). Uuid-shaped only; anything else is ignored.
+  const triageParam = searchParams.get('triage');
+  const triageSessionId =
+    triageParam && /^[0-9a-f-]{36}$/i.test(triageParam) ? triageParam : null;
   const [pets, setPets] = useState<TelemedPet[]>([]);
   const [shopOnlyPets, setShopOnlyPets] = useState<ShopOnlyPet[]>([]);
   const [hasCustomerRecord, setHasCustomerRecord] = useState(true);
@@ -134,6 +141,7 @@ function BookForm() {
           chiefComplaint,
           urgencyLevel: urgency,
           scheduledAt: scheduledAt || undefined,
+          triageSessionId: triageSessionId || undefined,
           consent: true,
         }),
       });
@@ -221,6 +229,14 @@ function BookForm() {
           </button>
         ))}
       </div>
+
+      {triageSessionId && (
+        <div className="border border-primary/30 bg-primary/5 rounded-xl p-4 text-[13px]">
+          From Pawzsly tele-triage: the symptoms you shared there will be attached to this
+          consult, so the vet sees them at intake. Pawzsly collected them — the vet makes
+          the clinical call.
+        </div>
+      )}
 
       {!hasCustomerRecord && (
         <div className="border border-warning/30 bg-warning/10 rounded-xl p-4 text-[13px]">

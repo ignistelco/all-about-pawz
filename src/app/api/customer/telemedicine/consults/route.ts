@@ -4,7 +4,9 @@ import {
   activeVcprFor,
   bookConsult,
   ensureCrmPetForDog,
+  getMyConsult,
   getVcprRule,
+  linkTriageSessionToConsult,
   listMyConsults,
   listTelemedVets,
   ownedCrmPet,
@@ -86,6 +88,17 @@ export async function POST(req: NextRequest) {
   const urgencyLevel = URGENCIES.includes(body?.urgencyLevel)
     ? body.urgencyLevel
     : "ROUTINE"
+  // §2.1 handoff (optional): the Pawzsly tele-triage session this
+  // consult originates from — Pawzsly's "Book a Dr" carries it in. The
+  // symptoms pass to the vet by LINKING that session to the consult
+  // record (triage_sessions.consultation_id), never by copying text
+  // into the complaint. Uuid-shaped only; possession of the id is the
+  // credential (the session-token model the triage store runs on).
+  const triageSessionId =
+    typeof body?.triageSessionId === "string" &&
+    /^[0-9a-f-]{36}$/i.test(body.triageSessionId)
+      ? body.triageSessionId
+      : null
   if (body?.consent !== true) {
     return NextResponse.json(
       { error: "Telemedicine consent is required to book a consult." },
@@ -165,7 +178,24 @@ export async function POST(req: NextRequest) {
       vcprId,
     })
     if (!consult) return { error: "The consult couldn’t be saved.", status: 500 }
-    return { consult }
+    // §2.1 handoff: link the originating triage session so its intake
+    // rides this record to the vet. A link that doesn't land never
+    // blocks the consult — triageLinked reports what actually happened,
+    // and the response re-reads the record so a landed link is visible
+    // in triageIntake immediately.
+    let triageLinked = false
+    if (triageSessionId) {
+      triageLinked = await linkTriageSessionToConsult(
+        client,
+        triageSessionId,
+        consult.id,
+      )
+      if (triageLinked) {
+        const refreshed = await getMyConsult(client, identity, consult.id)
+        return { consult: refreshed ?? consult, triageLinked }
+      }
+    }
+    return { consult, triageLinked }
   })
 
   if (!result) {
@@ -181,5 +211,8 @@ export async function POST(req: NextRequest) {
       { status: result.status },
     )
   }
-  return NextResponse.json({ consult: result.consult }, { status: 201 })
+  return NextResponse.json(
+    { consult: result.consult, triageLinked: result.triageLinked },
+    { status: 201 },
+  )
 }

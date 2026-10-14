@@ -50,6 +50,30 @@ export function buildRecordPacketHtml(packet: ConsultPacket): string {
        <p class="muted">Finalized ${esc(fmtDate(soap.finalizedAt))}</p>`
     : `<h2>Vet's notes (SOAP)</h2>
        <p class="muted">The vet's finalized notes aren't on this record yet.</p>`
+  // §2.1 handoff: when this consult grew out of a Pawzsly tele-triage
+  // session, the intake the owner shared there rides the record — this
+  // packet is where the vet reads it. Triage hands off, it doesn't
+  // diagnose: the symptoms are the owner's, the clinical call is the
+  // vet's, and the packet says so.
+  const intakeBlock = consult.triageIntake
+    ? `<h2>Intake — from Pawzsly tele-triage</h2>
+       <p>${esc(consult.triageIntake.symptomsText)}</p>
+       ${
+         consult.triageIntake.redFlags.length
+           ? `<p><strong>Red flags noted:</strong> ${esc(consult.triageIntake.redFlags.join(", "))}</p>`
+           : ""
+       }
+       ${
+         consult.triageIntake.aiRecommendation
+           ? `<p><strong>AI triage note:</strong> ${esc(consult.triageIntake.aiRecommendation)}</p>`
+           : ""
+       }
+       <p class="muted">Collected by Pawzsly AI tele-triage and handed off at intake${
+         consult.triageIntake.aiUrgency
+           ? ` · AI urgency at intake: ${esc(consult.triageIntake.aiUrgency)}`
+           : ""
+       }. Pawzsly doesn't diagnose — the veterinarian makes the clinical call.</p>`
+    : ""
   const rxBlock =
     prescriptions.length === 0
       ? `<h2>Prescriptions</h2><p class="muted">No prescriptions were written under this consult.</p>`
@@ -90,6 +114,7 @@ export function buildRecordPacketHtml(packet: ConsultPacket): string {
   <tr><td class="k">Reason</td><td>${esc(consult.chiefComplaint) || "—"}</td></tr>
   <tr><td class="k">Consult fee on record</td><td>${esc(feeLabel(consult.grossConsultFeeCents, consult.currency))}</td></tr>
 </table>
+${intakeBlock}
 ${soapBlock}
 ${rxBlock}
 <p class="muted" style="margin-top:32px">This record was generated from your All About Pawz account on ${esc(fmtDate(new Date().toISOString()))}. It contains only the consult data on file — contact the salon if anything looks incomplete.</p>
