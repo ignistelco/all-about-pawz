@@ -24,7 +24,18 @@ interface Booking {
   preferredTimeEnd: string | null;
   preferredShampoo: string | null;
   preferredCutStyle: string | null;
+  specialHandling: string | null;
+  preferredPaymentMethod: string | null;
 }
+
+const PAYMENT_METHOD_OPTIONS: { value: string; label: string }[] = [
+  { value: '', label: 'No preference' },
+  { value: 'card_on_file', label: 'Card on file' },
+  { value: 'card', label: 'Card at the salon' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'check', label: 'Check' },
+  { value: 'gift_card', label: 'Gift card' },
+];
 
 const COMMS_ROWS: { key: keyof Comms; label: string; hint: string }[] = [
   { key: 'transactionalEmail', label: 'Appointment reminders by email', hint: 'Confirmations, reminders, and receipts for your bookings.' },
@@ -47,6 +58,7 @@ export default function CommunicationPreferencesPage() {
   const [comms, setComms] = useState<Comms>({ transactionalEmail: true, transactionalSms: false, marketingEmail: false, marketingSms: false });
   const [booking, setBooking] = useState<Booking>({
     preferredGroomerId: null, preferredDays: [], preferredTimeStart: null, preferredTimeEnd: null, preferredShampoo: null, preferredCutStyle: null,
+    specialHandling: null, preferredPaymentMethod: null,
   });
   const [groomers, setGroomers] = useState<{ id: string; name: string }[]>([]);
   const [saving, setSaving] = useState(false);
@@ -206,6 +218,30 @@ export default function CommunicationPreferencesPage() {
                   className={inputCls}
                   placeholder="e.g. Teddy bear cut, short in summer"
                 />
+              </div>
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Special handling</label>
+              <textarea
+                value={booking.specialHandling || ''}
+                onChange={(e) => setBooking((b) => ({ ...b, specialHandling: e.target.value || null }))}
+                className={inputCls}
+                rows={2}
+                placeholder="Anything the grooming team should know — anxiety, sensitivity, handling notes"
+              />
+            </div>
+            <div className="grid md:grid-cols-2 gap-4">
+              <div>
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Preferred payment method</label>
+                <select
+                  value={booking.preferredPaymentMethod || ''}
+                  onChange={(e) => setBooking((b) => ({ ...b, preferredPaymentMethod: e.target.value || null }))}
+                  className={inputCls}
+                >
+                  {PAYMENT_METHOD_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
               </div>
             </div>
           </div>

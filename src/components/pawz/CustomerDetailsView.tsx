@@ -73,6 +73,135 @@ function ServiceProfileTab({ customerId }: { customerId: string }) {
   );
 }
 
+// Customer Settings — everything the customer can set in their own
+// portal, read back from the SAME stores the customer writes (GET
+// /api/admin/crm/customers/[id]/settings): communication opt-ins,
+// booking + pet-service preferences (groomer, days, time window,
+// shampoo, cut, special handling), preferred payment method, saved
+// cards, and the address book. Sunny's ruling (2026-10-14): a setting
+// the customer writes that staff cannot see is a broken contract.
+const SETTINGS_PAYMENT_LABELS: Record<string, string> = {
+  card_on_file: 'Card on file',
+  card: 'Card at the salon',
+  cash: 'Cash',
+  check: 'Check',
+  gift_card: 'Gift card',
+};
+
+function CustomerSettingsPanel({ customerId }: { customerId: string }) {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  React.useEffect(() => {
+    if (!customerId) { setLoading(false); return; }
+    fetch(`/api/admin/crm/customers/${customerId}/settings`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('load failed'))))
+      .then((d) => setData(d?.data || null))
+      .catch(() => setFailed(true))
+      .finally(() => setLoading(false));
+  }, [customerId]);
+
+  if (loading) return <div className="p-8 text-muted-foreground">Loading customer settings…</div>;
+  if (failed || !data) return <div className="p-8 text-muted-foreground">Customer settings could not be loaded.</div>;
+
+  const onOff = (v: boolean) => (v ? 'On' : 'Off');
+  const dayLabel = (d: string) => d.charAt(0).toUpperCase() + d.slice(1, 3);
+  const timeWindow = data.booking.preferredTimeStart || data.booking.preferredTimeEnd
+    ? `${data.booking.preferredTimeStart || '…'} – ${data.booking.preferredTimeEnd || '…'}`
+    : '—';
+  const cardStateText: Record<string, string> = {
+    stripe_not_configured: 'Card management unavailable (processor not configured)',
+    no_stripe_customer: 'No card account yet — cards appear after the first saved-card payment',
+    no_cards: 'No saved cards',
+    stripe_error: 'Saved cards could not be loaded from the processor',
+  };
+
+  const sections: { title: string; rows: [string, string][] }[] = [
+    {
+      title: 'Communication Preferences (set by the customer)',
+      rows: [
+        ['Appointment emails', onOff(!!data.comms.transactionalEmail)],
+        ['Appointment texts', onOff(!!data.comms.transactionalSms)],
+        ['Promotions by email', onOff(!!data.comms.marketingEmail)],
+        ['Promotions by text', onOff(!!data.comms.marketingSms)],
+        ...(data.comms.preferredContactMethod
+          ? [['Preferred contact method', String(data.comms.preferredContactMethod)] as [string, string]]
+          : []),
+      ],
+    },
+    {
+      title: 'Booking & Pet Service Preferences',
+      rows: [
+        ['Preferred Groomer', data.booking.preferredGroomerName || '—'],
+        ['Preferred Days', data.booking.preferredDays?.length ? data.booking.preferredDays.map(dayLabel).join(', ') : '—'],
+        ['Preferred Time Window', timeWindow],
+        ['Preferred Shampoo', data.booking.preferredShampoo || '—'],
+        ['Preferred Cut Style', data.booking.preferredCutStyle || '—'],
+        ['Special Handling', data.booking.specialHandling || '—'],
+      ],
+    },
+    {
+      title: 'Payment',
+      rows: [
+        ['Preferred Payment Method', data.booking.preferredPaymentMethod ? (SETTINGS_PAYMENT_LABELS[data.booking.preferredPaymentMethod] || data.booking.preferredPaymentMethod) : '—'],
+        ...(data.cards.state === 'ok'
+          ? data.cards.cards.map((c: any) => [
+              'Saved Card',
+              `${c.brand} •••• ${c.last4}${c.expMonth ? ` (exp ${c.expMonth}/${c.expYear})` : ''}${c.isDefault ? ' — default' : ''}`,
+            ] as [string, string])
+          : [['Saved Cards', cardStateText[data.cards.state] || '—'] as [string, string]]),
+      ],
+    },
+  ];
+
+  return (
+    <div className="p-6 sm:p-8 max-w-4xl mx-auto" data-purpose="customer-settings-view">
+      <h3 className="text-lg font-bold mb-1">Customer Settings</h3>
+      <p className="text-[12px] text-muted-foreground mb-4">
+        What {data.contact?.email || 'this customer'} has set in their own portal — shown from the same records their portal writes.
+      </p>
+      <div className="space-y-4">
+        {sections.map((s) => (
+          <div key={s.title} className="bg-card border border-border rounded-lg overflow-hidden">
+            <div className="px-4 py-2.5 bg-muted/40 border-b border-border text-[12px] font-bold uppercase tracking-wider text-muted-foreground">{s.title}</div>
+            <div className="divide-y divide-border/10">
+              {s.rows.map(([label, value]) => (
+                <div key={label + value} className="flex items-start justify-between gap-6 px-4 py-3">
+                  <span className="text-[13px] text-muted-foreground font-medium">{label}</span>
+                  <span className="text-[13px] font-semibold text-foreground text-right whitespace-pre-wrap">{value}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+        <div className="bg-card border border-border rounded-lg overflow-hidden">
+          <div className="px-4 py-2.5 bg-muted/40 border-b border-border text-[12px] font-bold uppercase tracking-wider text-muted-foreground">Address Book</div>
+          {Array.isArray(data.addresses) && data.addresses.length > 0 ? (
+            <div className="divide-y divide-border/10">
+              {data.addresses.map((a: any) => (
+                <div key={a.id} className="px-4 py-3 text-[13px]">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-foreground capitalize">{a.addressType || 'Address'}</span>
+                    {a.isDefault && <span className="text-[11px] bg-primary/10 text-primary px-2 py-0.5 rounded-full font-semibold">Default</span>}
+                  </div>
+                  <div className="text-muted-foreground mt-0.5">
+                    {[a.name, a.company, a.line1, a.line2, [a.city, a.state].filter(Boolean).join(', '), a.postalCode, a.countryCode, a.phone]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="px-4 py-3 text-[13px] text-muted-foreground">No saved addresses.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ---- Customer Intelligence (B.1.6 metrics, B.1.7 health, B.1.8 stages,
 // B.1.9 behavioral, B.1.10 operational, B.1.11 marketing) — real data from
 // GET /api/admin/crm/customers/[crmId]/metrics (customer-metrics +
@@ -512,7 +641,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   // customer's STORED opt-in state for the Opt In/Out modal — both are
   // loaded when their modal opens, never defaulted or hardcoded.
   const [campaignOptions, setCampaignOptions] = useState<any[]>([]);
-  const [optInPrefs, setOptInPrefs] = useState<{ sms: boolean; email: boolean; marketing: boolean } | null>(null);
+  const [optInPrefs, setOptInPrefs] = useState<{ sms: boolean; email: boolean; marketing: boolean; marketingSms: boolean } | null>(null);
   // Upload Document modal form state (real file upload).
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadName, setUploadName] = useState('');
@@ -830,6 +959,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           sms: !!c.transactional_sms_opt_in,
           email: !!c.transactional_email_opt_in,
           marketing: !!c.marketing_email_opt_in,
+          marketingSms: !!c.marketing_sms_opt_in,
         });
       })
       .catch(() => {});
@@ -3475,7 +3605,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
        * TAB: SERVICE PROFILE (1.20)
        * ----------------------------------------------------------- */}
       {activeTab === 'Service Profile' && (
-        <ServiceProfileTab customerId={crmId || profile.id} />
+        <>
+          <ServiceProfileTab customerId={crmId || profile.id} />
+          <CustomerSettingsPanel customerId={crmId || profile.id} />
+        </>
       )}
 
       {/* -------------------------------------------------------------
@@ -4674,6 +4807,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 transactional_sms_opt_in: prefs.sms,
                 transactional_email_opt_in: prefs.email,
                 marketing_email_opt_in: prefs.marketing,
+                marketing_sms_opt_in: prefs.marketingSms,
               }),
             });
             const j = await res.json().catch(() => ({}));
