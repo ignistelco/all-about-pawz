@@ -6,6 +6,7 @@ import Link from 'next/link';
 import {
   LifeBuoy, RefreshCw, Search, Send, StickyNote, BellRing, ChevronLeft, ChevronRight,
   Inbox, UserX, User, Hourglass, Scale, CheckCheck, Filter, Paperclip, Download, Link2,
+  ShieldCheck,
 } from 'lucide-react';
 import SupportNotificationsPanel from './notifications-panel';
 
@@ -95,6 +96,17 @@ type SupportRelationRow = {
   id: string; relationType: string; direction: 'outgoing' | 'incoming';
   otherTicketId: string; otherRef: string | null;
   otherSubject: string | null; otherStatus: string | null; createdAt: string;
+};
+
+// §18 compliance state for the open ticket (privacy record + DSAR
+// state, legal hold, redaction history).
+type TicketCompliance = {
+  visibilityLevel: string;
+  legalHold: boolean;
+  caseStatus: string | null;
+  privacy: Record<string, any> | null;
+  dsarState: string | null;
+  redactions: { id: string; detail: Record<string, unknown>; at: string }[];
 };
 
 const LINK_TYPE_OPTIONS: { value: string; label: string; hint: string }[] = [
@@ -423,6 +435,52 @@ export default function SupportDeskPage() {
     loadLinks(detailId);
     loadRelations(detailId);
   }, [detailId, loadLinks, loadRelations]);
+
+  // §18 compliance loads with the ticket, like links & relations.
+  const [compliance, setCompliance] = useState<TicketCompliance | null>(null);
+  const [complianceBusy, setComplianceBusy] = useState(false);
+  const loadCompliance = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${id}/compliance`);
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && j.compliance) setCompliance(j.compliance as TicketCompliance);
+    } catch { /* keep the last good state */ }
+  }, []);
+
+  useEffect(() => {
+    if (!detailId) { setCompliance(null); return; }
+    loadCompliance(detailId);
+  }, [detailId, loadCompliance]);
+
+  const runCompliance = async (body: Record<string, unknown>, okMsg: string) => {
+    if (!detailId) return;
+    setComplianceBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/compliance`, body);
+      if (r?.ok === false) throw new Error(r.error || 'Compliance action failed');
+      if (body.action === 'dsar_export' && r.export) {
+        const blob = new Blob([JSON.stringify(r.export, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `dsar-export-${detail?.ticket.ticketRef || detailId}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+      flash(okMsg);
+      await loadCompliance(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setComplianceBusy(false); }
+  };
+
+  const redactMessageUi = async (messageId: string) => {
+    const reason = window.prompt('Reason for redacting this message (recorded in the audit trail):') ?? null;
+    if (reason === null) return;
+    await runCompliance(
+      { action: 'redact_message', messageId, reason: reason || null },
+      'Message redacted — content replaced with a marker; the redaction is in the ticket trail.',
+    );
+  };
 
   const uploadAttachment = async (file: File) => {
     if (!detailId) return;
@@ -1085,6 +1143,18 @@ export default function SupportDeskPage() {
                         <div className="mb-0.5 flex items-center gap-2 text-[11px] text-stone-400">
                           <span>{m.internal ? 'Internal note' : m.from === 'requester' ? (detail.ticket.requesterName || 'Requester') : 'Support'}</span>
                           <span>·</span><span>{m.channel}</span><span>·</span><span>{fmtFull(m.at)}</span>
+                          {m.text === '[REDACTED]' ? (
+                            <span className="rounded bg-red-100 px-1 py-px font-medium text-red-700">Redacted</span>
+                          ) : (
+                            <button
+                              onClick={() => redactMessageUi(m.id)}
+                              disabled={complianceBusy}
+                              title="§18 redaction: replace this message's content with a marker (audited, row kept)"
+                              className="ml-auto font-medium text-red-600 underline decoration-dotted underline-offset-2 hover:text-red-800 disabled:opacity-50"
+                            >
+                              Redact
+                            </button>
+                          )}
                         </div>
                         <p className="whitespace-pre-wrap text-stone-700">{m.text}</p>
                       </div>
@@ -1646,6 +1716,91 @@ export default function SupportDeskPage() {
                         Enforcement (unpublishing a listing, seller strikes) runs through Trust &amp; Safety —
                         if this becomes a seller violation, open the governance case there; this ticket stays the case file.
                       </p>
+                    </div>
+                  )}
+
+                  {/* §18 Compliance & privacy — redaction history, legal
+                      hold, and the DSAR workflow over the §6 privacy
+                      record. Every action is gated on support.privacy
+                      and lands in the ticket trail + audit log. */}
+                  {compliance && (
+                    <div className="rounded-md border border-red-200 bg-red-50/50 p-3">
+                      <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-red-700"><ShieldCheck className="h-3.5 w-3.5" /> Compliance &amp; privacy</h3>
+                      <dl className="space-y-1 text-xs text-stone-600">
+                        <div><dt className="inline font-medium">Visibility:</dt> <dd className="inline">{compliance.visibilityLevel}</dd></div>
+                        <div><dt className="inline font-medium">Legal hold:</dt> <dd className="inline">{compliance.legalHold ? <span className="font-semibold text-red-700">ON — deletion and retention purge are blocked</span> : 'off'}</dd></div>
+                        <div><dt className="inline font-medium">Redactions:</dt> <dd className="inline">{compliance.redactions.length} on this ticket</dd></div>
+                      </dl>
+                      {compliance.privacy ? (
+                        <div className="mt-2 border-t border-red-100 pt-2">
+                          <p className="text-xs text-stone-600">
+                            <span className="font-medium">Privacy request:</span> {String(compliance.privacy.request_type).replace(/_/g, ' ')}
+                            {' · '}<span className="rounded bg-white px-1 py-px font-medium text-red-700">{(compliance.dsarState || '').replace(/_/g, ' ')}</span>
+                            {compliance.privacy.identity_verified_at ? ` · identity verified ${fmt(compliance.privacy.identity_verified_at)}` : ' · identity not verified'}
+                            {compliance.privacy.statutory_due_at ? ` · due ${fmtFull(compliance.privacy.statutory_due_at)}` : ''}
+                            {compliance.privacy.outcome ? ` · outcome: ${compliance.privacy.outcome}` : ''}
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {compliance.dsarState === 'received' && (
+                              <button
+                                disabled={complianceBusy}
+                                onClick={async () => {
+                                  const method = window.prompt('Verification method (e.g. account sign-in, government ID):');
+                                  if (!method) return;
+                                  await runCompliance({ action: 'dsar_verify', method }, 'Identity verified — the request can now be fulfilled.');
+                                }}
+                                className="rounded bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                              >Verify identity</button>
+                            )}
+                            {compliance.dsarState === 'identity_verified' && (
+                              <>
+                                <button
+                                  disabled={complianceBusy}
+                                  onClick={() => runCompliance({ action: 'dsar_export' }, 'Data-subject export generated and downloaded; the generation is in the fulfillment log.')}
+                                  className="rounded border border-red-200 bg-white px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                >Generate export</button>
+                                {compliance.privacy.request_type === 'deletion' && (
+                                  <button
+                                    disabled={complianceBusy}
+                                    onClick={async () => {
+                                      if (!window.confirm('Fulfill this deletion request? The subject\'s tickets are soft-deleted, message content is redacted, and snapshots are anonymized. A legal hold on any of the subject\'s cases blocks this.')) return;
+                                      await runCompliance({ action: 'dsar_deletion' }, 'Deletion fulfilled — tickets soft-deleted and content redacted.');
+                                    }}
+                                    className="rounded bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                                  >Fulfill deletion</button>
+                                )}
+                                <button
+                                  disabled={complianceBusy}
+                                  onClick={async () => {
+                                    const outcome = window.prompt('Close outcome — one of: fulfilled, denied, partially_fulfilled');
+                                    if (!outcome) return;
+                                    await runCompliance({ action: 'dsar_close', outcome }, 'Privacy request closed.');
+                                  }}
+                                  className="rounded border border-stone-200 bg-white px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-50 disabled:opacity-50"
+                                >Close request</button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ) : detail.ticket.category === 'privacy_request' ? (
+                        <div className="mt-2 border-t border-red-100 pt-2">
+                          <p className="text-xs text-stone-500">No privacy record opened on this ticket yet.</p>
+                          <button
+                            disabled={complianceBusy}
+                            onClick={async () => {
+                              const requestType = window.prompt('Request type — one of: access, deletion, correction, opt_out');
+                              if (!requestType) return;
+                              setComplianceBusy(true);
+                              try {
+                                await post(`/api/admin/support/tickets/${detailId}/privacy`, { requestType });
+                                flash('Privacy record opened.');
+                                await loadCompliance(detailId!);
+                              } catch (e: any) { flash(e.message); } finally { setComplianceBusy(false); }
+                            }}
+                            className="mt-1.5 rounded border border-red-200 bg-white px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                          >Open privacy record</button>
+                        </div>
+                      ) : null}
                     </div>
                   )}
                 </div>

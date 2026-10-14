@@ -13,6 +13,7 @@ import { getRawTicketRow, runTicketAutomations } from "@/lib/support/intake"
 import { loadSlaEvaluation } from "@/lib/support/sla"
 import { iso } from "@/lib/support/engine-shared"
 import { maybeSendSmsReply } from "@/lib/support/twilio"
+import { noteConfidentialAccess } from "@/lib/support/compliance"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -63,6 +64,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     // live (pause-aware), its escalation trail, and any engine drafts
     // waiting for a human to send — all from the real rows.
     const raw = await getRawTicketRow(c, tenant, ticket.id)
+    // §18: reading a CONFIDENTIAL ticket on the desk is itself a
+    // compliance event — the access lands in the ticket's own trail.
+    if ((raw as any)?.visibility_level === "confidential") {
+      const staff = await resolveActingStaff().catch(() => null)
+      await noteConfidentialAccess(c, tenant, ticket.id, staff?.staffId ?? null, staff?.name ?? null).catch(() => {})
+    }
     const slaLoaded = raw ? await loadSlaEvaluation(c, tenant, raw).catch(() => null) : null
     let teamName: string | null = null
     if (raw?.assigned_team_id) {

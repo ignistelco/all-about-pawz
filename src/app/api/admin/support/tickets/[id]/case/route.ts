@@ -8,6 +8,7 @@ import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import {
   RegulatedError, getCaseDetails, upsertCaseDetails, type RegulatedActor,
 } from "@/lib/support/regulated"
+import { noteLegalHoldChange } from "@/lib/support/compliance"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -74,6 +75,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       const tenant = resolveTenantId(req)
       const ticket = await getTicketById(c, tenant, id)
       if (!ticket) return NextResponse.json({ ok: false, error: "Ticket not found" }, { status: 404 })
+      const before = payload.legalHold !== undefined
+        ? await getCaseDetails(c, tenant, ticket.id)
+        : null
       const caseDetails = await upsertCaseDetails(c, tenant, ticket.id, {
         caseType: payload.caseType,
         deadlineAt: payload.deadlineAt,
@@ -81,6 +85,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         payload: payload.payload,
         legalHold: payload.legalHold === true ? true : payload.legalHold === false ? false : undefined,
       }, actor)
+      // §18: a legal-hold toggle joins the ticket's own trail (the
+      // events vocabulary's 'legal_hold_set'), beside the audit row.
+      if (before && before.legal_hold !== caseDetails.legal_hold) {
+        await noteLegalHoldChange(c, tenant, ticket.id, caseDetails.legal_hold === true, actor.staffId, null).catch(() => {})
+      }
       return NextResponse.json({ ok: true, case: caseDetails })
     })
     return out ?? NextResponse.json({ ok: false, error: "Database unavailable" }, { status: 500 })
