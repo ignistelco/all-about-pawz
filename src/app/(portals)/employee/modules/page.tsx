@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowRight, KeyRound, Loader2 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import {
   ModuleDoorRows,
@@ -75,6 +76,26 @@ export default function EmployeeModulesPage() {
             assigns to you — customers, invoices, inventory — appears here as a regular page.
           </p>
         )}
+      </div>
+
+      {/* §7.13 Permission Settings stands for everyone — it is the view OF
+          the assignments, so it can't itself be an assignment. */}
+      <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
+        <Link
+          href="/employee/modules/permission-settings"
+          className="flex items-center gap-4 px-4 py-3 hover:bg-muted/40 transition-colors"
+        >
+          <div className="size-9 rounded-lg bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
+            <KeyRound className="size-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-medium text-foreground">Permission Settings</div>
+            <div className="text-[12px] text-muted-foreground">
+              See every area of your portal and the level you hold in each.
+            </div>
+          </div>
+          <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
+        </Link>
       </div>
     </div>
   );

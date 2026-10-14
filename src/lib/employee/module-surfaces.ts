@@ -26,7 +26,14 @@
 // contract: same record, two views). Reports (§7.12) follows — the
 // granted employee's windowed view of their own work and their shop's
 // day (M7 scoped to the person and the tenant, never the admin
-// analytics face).
+// analytics face). Permission Settings (§7.13) closes the §7 list —
+// it is the one surface whose subject is the grant state itself: every
+// staff member's own read-only view of what they hold, at what level,
+// and who assigned it. Its code is NOT a grant code (the grant store's
+// CHECK carries no 'permission_settings'; a person cannot be assigned
+// the right to see their own assignments) — the surface stands for
+// everyone, reached from the modules index as an ordinary door, and
+// the GET route behind it enforces staff identity, not a grant.
 // ============================================================================
 
 export interface BuiltModuleSurface {
@@ -49,6 +56,7 @@ export const BUILT_MODULE_SURFACES: BuiltModuleSurface[] = [
   { code: "communications", label: "Communications", href: "/employee/modules/communications" },
   { code: "reports", label: "Reports", href: "/employee/modules/reports" },
   { code: "support", label: "Support", href: "/employee/modules/support" },
+  { code: "permission_settings", label: "Permission Settings", href: "/employee/modules/permission-settings" },
 ];
 
 export function builtSurfaceFor(code: string): BuiltModuleSurface | undefined {
