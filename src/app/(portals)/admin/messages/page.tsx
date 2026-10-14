@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   LifeBuoy, RefreshCw, Search, Send, StickyNote, BellRing, ChevronLeft, ChevronRight,
-  Inbox, UserX, User, Hourglass, Scale, CheckCheck, Filter,
+  Inbox, UserX, User, Hourglass, Scale, CheckCheck, Filter, Paperclip, Download,
 } from 'lucide-react';
 
 // ============================================================================
@@ -61,6 +61,26 @@ type Detail = {
     lastEvent: { type: string; at: string } | null;
   } | null;
   drafts: EngineDraft[];
+};
+
+type SupportAttachmentRow = {
+  id: string; filename: string | null; mimeDetected: string | null;
+  sizeBytes: number | null; visibility: string; scanStatus: string;
+  uploadedByStaffId: string | null; createdAt: string;
+};
+
+const SCAN_BADGE: Record<string, { label: string; cls: string }> = {
+  pending: { label: 'Awaiting scan', cls: 'bg-amber-100 text-amber-800' },
+  clean: { label: 'Scan clean', cls: 'bg-emerald-100 text-emerald-800' },
+  infected: { label: 'Scan failed — infected', cls: 'bg-red-100 text-red-700' },
+  failed: { label: 'Scan failed', cls: 'bg-red-100 text-red-700' },
+};
+
+const fmtBytes = (n: number | null) => {
+  if (n === null || n === undefined) return '—';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 };
 
 type ComposerShelf = {
@@ -183,6 +203,10 @@ export default function SupportDeskPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [searchDraft, setSearchDraft] = useState(filters.q);
   const [shelf, setShelf] = useState<ComposerShelf | null>(null);
+  const [attachments, setAttachments] = useState<SupportAttachmentRow[]>([]);
+  const [attachVisibility, setAttachVisibility] = useState<'public' | 'internal'>('public');
+  const [attachBusy, setAttachBusy] = useState(false);
+  const attachInputRef = useRef<HTMLInputElement>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [showReport, setShowReport] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -242,6 +266,60 @@ export default function SupportDeskPage() {
       .catch(() => {});
     return () => { live = false; };
   }, [detailId]);
+
+  // §7 attachments load with the ticket, internal files included. A
+  // file downloads only once its scan is clean; until then its state
+  // is shown as it is ("Awaiting scan" is a real state, not a delay).
+  const loadAttachments = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${id}/attachments`);
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(j.attachments)) setAttachments(j.attachments);
+    } catch { /* keep the last good list */ }
+  }, []);
+
+  useEffect(() => {
+    if (!detailId) { setAttachments([]); return; }
+    loadAttachments(detailId);
+  }, [detailId, loadAttachments]);
+
+  const uploadAttachment = async (file: File) => {
+    if (!detailId) return;
+    setAttachBusy(true);
+    try {
+      const fd = new FormData();
+      fd.set('file', file);
+      fd.set('visibility', attachVisibility);
+      const res = await fetch(`/api/admin/support/tickets/${detailId}/attachments`, { method: 'POST', body: fd });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Upload failed');
+      flash(`Attached "${file.name}" — awaiting its security scan before it can be downloaded.`);
+      await loadAttachments(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setAttachBusy(false); }
+  };
+
+  const downloadAttachment = async (a: SupportAttachmentRow) => {
+    if (!detailId) return;
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${detailId}/attachments/${a.id}`);
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Download failed');
+      if (j.url) window.open(j.url, '_blank', 'noopener');
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); }
+  };
+
+  const rescanAttachment = async (a: SupportAttachmentRow) => {
+    if (!detailId) return;
+    setAttachBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/attachments/${a.id}`, { action: 'rescan' });
+      if (r?.ok === false) throw new Error(r.error || 'Rescan failed');
+      flash(`"${a.filename || 'Attachment'}" is back in the scan queue.`);
+      await loadAttachments(detailId);
+    } catch (e: any) { flash(e.message); } finally { setAttachBusy(false); }
+  };
 
   const flash = (msg: string) => { setNotice(msg); setTimeout(() => setNotice(null), 5000); };
 
@@ -799,6 +877,77 @@ export default function SupportDeskPage() {
                       </ul>
                     </div>
                   )}
+
+                  {/* §7 Attachments — files live on the ticket. Nothing
+                      downloads until its security scan is clean; the
+                      state shown is the state in the database. */}
+                  <div className="mt-4 border-t border-stone-100 pt-3">
+                    <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-stone-400">
+                      Attachments{attachments.length > 0 ? ` (${attachments.length})` : ''}
+                    </h3>
+                    {attachments.length === 0 ? (
+                      <p className="text-[13px] text-stone-400">No files attached to this ticket yet.</p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {attachments.map((a) => {
+                          const badge = SCAN_BADGE[a.scanStatus] || SCAN_BADGE.pending;
+                          const canDownload = a.scanStatus === 'clean';
+                          return (
+                            <li key={a.id} className="flex flex-wrap items-center gap-2 rounded-md border border-stone-100 px-2.5 py-1.5 text-[13px]">
+                              <Paperclip className="h-3.5 w-3.5 text-stone-400" />
+                              <span className="font-medium text-stone-700">{a.filename || 'Untitled file'}</span>
+                              <span className="text-stone-400">{fmtBytes(a.sizeBytes)}</span>
+                              <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${a.visibility === 'public' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}`}>
+                                {a.visibility === 'public' ? 'Visible to requester' : 'Internal'}
+                              </span>
+                              <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${badge.cls}`}>{badge.label}</span>
+                              <span className="ml-auto inline-flex items-center gap-1.5">
+                                {a.scanStatus === 'failed' && (
+                                  <button onClick={() => rescanAttachment(a)} disabled={attachBusy} className="rounded border border-stone-200 bg-white px-2 py-0.5 text-stone-600 disabled:opacity-50">Rescan</button>
+                                )}
+                                <button
+                                  onClick={() => downloadAttachment(a)}
+                                  disabled={!canDownload}
+                                  title={canDownload ? 'Download (signed link, 15 minutes)' : badge.label === 'Awaiting scan' ? 'Awaiting scan — downloads open once the scan is clean' : 'This file cannot be downloaded — it did not pass its security scan'}
+                                  className="inline-flex items-center gap-1 rounded bg-stone-800 px-2 py-0.5 text-white disabled:opacity-40"
+                                >
+                                  <Download className="h-3.5 w-3.5" /> Download
+                                </button>
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[13px]">
+                      <select
+                        value={attachVisibility}
+                        onChange={(e) => setAttachVisibility(e.target.value as 'public' | 'internal')}
+                        className="rounded-md border border-stone-200 px-2 py-1"
+                      >
+                        <option value="public">Visible to requester</option>
+                        <option value="internal">Internal only</option>
+                      </select>
+                      <input
+                        ref={attachInputRef}
+                        type="file"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (f) uploadAttachment(f);
+                        }}
+                      />
+                      <button
+                        onClick={() => attachInputRef.current?.click()}
+                        disabled={attachBusy}
+                        className="inline-flex items-center gap-1 rounded-md bg-stone-100 px-2.5 py-1 text-stone-700 hover:bg-stone-200 disabled:opacity-50"
+                      >
+                        <Paperclip className="h-3.5 w-3.5" /> {attachBusy ? 'Attaching…' : 'Attach file'}
+                      </button>
+                      <span className="text-[11px] text-stone-400">10 MB per file · 50 MB per ticket · executables and scripts are blocked · new files download after their security scan.</span>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Meta rail */}
