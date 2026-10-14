@@ -25,6 +25,11 @@ export type ModuleCode =
   // "ai_ops" gates AI Ops (Master Tree B.11: models, prompts, evals,
   // incidents, cost) — added by migration 20261031_ai_ops_module_code.sql.
   | "ai_ops"
+  // "telemed" gates the Telemedicine credentialing desk (Telemedicine
+  // Portal tree §1.3/§1.4) — the DB CHECK already carries 'telemed' and
+  // 'vet' (29 codes, migration 20261040 on the telemed foundation work);
+  // the union lagged the database.
+  | "telemed"
 
 /** Runtime list of every grantable module code — must stay in lockstep with
  * the ModuleCode union above AND the platform_module_permissions
@@ -36,7 +41,7 @@ export const MODULE_CODES: ModuleCode[] = [
   "inventory", "invoices", "lms", "marketing", "orders", "payments",
   "policies", "products_services", "purchasing", "refunds_disputes",
   "reports", "sellers", "shipping", "staff_groomer_management", "support",
-  "trust_safety",
+  "telemed", "trust_safety",
 ]
 export type AccessLevel = "read" | "write" | "full"
 

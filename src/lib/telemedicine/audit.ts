@@ -62,6 +62,19 @@ import { pgExec } from "@/lib/pg"
 //                                itself is stamped by bookConsult at
 //                                creation — consult.created covers
 //                                that act; §10.3's log is the read.)
+//   quality_flag.raised          (telemed_audit_log — §11: the
+//   quality_flag.acknowledged      telemed_quality_flags writer in
+//   quality_flag.resolved          quality.ts; actor_type tells the
+//   quality_flag.dismissed         raiser apart — admin (clinical ops)
+//                                or vet (a peer review, flag_type
+//                                'peer_review'). Keyed on the flag's
+//                                session when the target carries one;
+//                                the flag id rides in details always.)
+//   incident.reported            (telemed_audit_log — §11.3: the
+//   incident.review_started        telemed_incidents writer in
+//   incident.resolved              quality.ts; keyed on the incident's
+//   incident.closed                session when it carries one, the
+//                                incident id in details always.)
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.
