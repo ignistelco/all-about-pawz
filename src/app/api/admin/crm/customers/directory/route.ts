@@ -18,8 +18,18 @@ export const dynamic = "force-dynamic";
 //                   payments ledger is the only source that proves any
 //                   value; where it proves none, the value is 0 — never
 //                   stitched from the shop store's totalSpent.
-//   balance       → crm_customers.outstanding_balance (real column;
-//                   every row is currently 0, so $0.00 is honest).
+//   balance       → COMPUTED, the same figure the customer detail
+//                   view shows (customer-metrics.ts →
+//                   computeOutstandingBalance): SUM(total − paid −
+//                   credited − deposit_paid) over OPEN
+//                   acct_ar_invoices for the customer's stored-key
+//                   identity set { crm_customers.id,
+//                   crm_customers.source_customer_id } — matched
+//                   directly on the invoice, or via the AR customer
+//                   whose external_customer_id is one of those ids.
+//                   The crm_customers.outstanding_balance column is
+//                   not maintained and disagreed with the detail page
+//                   (list said $0 while the detail showed real AR).
 //   pets          → crm_customer_pets → crm_pets.
 //   lastVisit     → MAX(starts_at) of completed appointments, falling
 //                   back to crm_customers.last_visit_at.
@@ -41,7 +51,14 @@ export async function GET(req: NextRequest) {
               c.address_line1, c.city, c.state, c.postal_code,
               c.lifecycle_stage, c.customer_type, c.is_active,
               c.created_at, c.customer_since,
-              COALESCE(c.outstanding_balance, 0)::float8 AS balance,
+              COALESCE((SELECT SUM(i.total - i.amount_paid - i.amount_credited - i.deposit_paid)
+                          FROM public.acct_ar_invoices i
+                         WHERE i.tenant_id = c.tenant_id
+                           AND i.status NOT IN ('paid','void','cancelled','closed','rejected')
+                           AND (i.source_customer_id = ANY(ARRAY[c.id::text, c.source_customer_id::text])
+                                OR i.customer_id IN (SELECT ac.id FROM public.acct_customers ac
+                                                      WHERE ac.tenant_id = c.tenant_id
+                                                        AND ac.external_customer_id = ANY(ARRAY[c.id::text, c.source_customer_id::text])))), 0)::float8 AS balance,
               c.lead_source_id::text AS lead_source_id,
               c.preferred_location_id::text AS location_id,
               (SELECT l.name FROM public.crm_locations l WHERE l.id = c.preferred_location_id) AS location_name,

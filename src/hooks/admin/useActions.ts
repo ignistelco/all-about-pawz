@@ -418,8 +418,15 @@ export const usePrintShippingLabel = () =>
   comHook<{ order_id: string; carrier?: string; label_provider?: "shippo" | "usps"; weight_lb?: number }>("com_shipping_label");
 export const usePrintBatchSlips = () =>
   comHook<{ order_ids: string[] }>("com_batch_slips");
+// Postage is strictly PER-ORDER: the com_print_postage_labels action
+// serves one order_id (it returns the existing label or buys that one
+// order's label after staff confirmation). There is NO batch postage
+// call — the old { order_ids } contract could only ever 400 against
+// that single-order action. Multi-order postage is the Fulfillment
+// page's queue walk through ShippingLabelModal, one confirmed order
+// at a time.
 export const usePrintPostageLabels = () =>
-  comHook<{ order_ids: string[] }>("com_print_postage_labels");
+  comHook<{ order_id: string; replace?: boolean }>("com_print_postage_labels");
 export const useShippingRates = () =>
   comHook<{ order_id?: string; to_zip?: string; weight_lb?: number }>("com_shipping_rates");
 export const useResendFulfillmentAlert = () =>
