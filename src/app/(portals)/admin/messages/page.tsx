@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   LifeBuoy, RefreshCw, Search, Send, StickyNote, BellRing, ChevronLeft, ChevronRight,
-  Inbox, UserX, User, Hourglass, Scale, CheckCheck, Filter, Paperclip, Download,
+  Inbox, UserX, User, Hourglass, Scale, CheckCheck, Filter, Paperclip, Download, Link2,
 } from 'lucide-react';
 import SupportNotificationsPanel from './notifications-panel';
 
@@ -83,6 +83,37 @@ type SupportAuthority = {
   staffId: string | null; role: string | null;
   supportLevel: string; canApprove: boolean;
 };
+
+// §8 links & relations (support_links / support_ticket_relations).
+type SupportLinkRow = {
+  id: string; linkType: string; targetId: string | null;
+  targetLabel: string | null; targetDetail: string | null;
+  createdByName: string | null; createdAt: string;
+};
+
+type SupportRelationRow = {
+  id: string; relationType: string; direction: 'outgoing' | 'incoming';
+  otherTicketId: string; otherRef: string | null;
+  otherSubject: string | null; otherStatus: string | null; createdAt: string;
+};
+
+const LINK_TYPE_OPTIONS: { value: string; label: string; hint: string }[] = [
+  { value: 'order', label: 'Order', hint: 'commerce order id' },
+  { value: 'payment', label: 'Payment', hint: 'payment id' },
+  { value: 'listing', label: 'Listing', hint: 'seller listing id' },
+  { value: 'seller', label: 'Seller', hint: 'seller id' },
+  { value: 'appointment', label: 'Appointment', hint: 'appointment id' },
+  { value: 'prescription', label: 'Prescription', hint: 'prescription id' },
+];
+
+const RELATION_TYPE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'duplicate_of', label: 'Duplicate of' },
+  { value: 'related_to', label: 'Related to' },
+  { value: 'parent_of', label: 'Parent of' },
+  { value: 'child_of', label: 'Child of' },
+  { value: 'problem_of', label: 'Problem of' },
+  { value: 'incident_of', label: 'Incident of' },
+];
 
 const ACTION_BADGE: Record<string, { label: string; cls: string }> = {
   requested: { label: 'Awaiting approval', cls: 'bg-amber-100 text-amber-800' },
@@ -250,6 +281,15 @@ export default function SupportDeskPage() {
   const [newActionTarget, setNewActionTarget] = useState('');
   const [rejectingActionId, setRejectingActionId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  // §8 links & relations
+  const [ticketLinks, setTicketLinks] = useState<SupportLinkRow[]>([]);
+  const [ticketRelations, setTicketRelations] = useState<SupportRelationRow[]>([]);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [newLinkType, setNewLinkType] = useState('order');
+  const [newLinkTarget, setNewLinkTarget] = useState('');
+  const [newRelationType, setNewRelationType] = useState('related_to');
+  const [newRelationTicket, setNewRelationTicket] = useState('');
+  const [newRelationRef, setNewRelationRef] = useState('');
   const attachInputRef = useRef<HTMLInputElement>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [showReport, setShowReport] = useState(false);
@@ -343,6 +383,29 @@ export default function SupportDeskPage() {
     loadActions(detailId);
   }, [detailId, loadActions]);
 
+  // §8 links & relations load with the ticket, like attachments.
+  const loadLinks = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${id}/links`);
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(j.links)) setTicketLinks(j.links);
+    } catch { /* keep the last good list */ }
+  }, []);
+
+  const loadRelations = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${id}/relations`);
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(j.relations)) setTicketRelations(j.relations);
+    } catch { /* keep the last good list */ }
+  }, []);
+
+  useEffect(() => {
+    if (!detailId) { setTicketLinks([]); setTicketRelations([]); return; }
+    loadLinks(detailId);
+    loadRelations(detailId);
+  }, [detailId, loadLinks, loadRelations]);
+
   const uploadAttachment = async (file: File) => {
     if (!detailId) return;
     setAttachBusy(true);
@@ -417,6 +480,58 @@ export default function SupportDeskPage() {
       await loadActions(detailId);
       await loadDetail(detailId);
     } catch (e: any) { flash(e.message); } finally { setActionBusy(false); }
+  };
+
+  const addLink = async () => {
+    if (!detailId || !newLinkTarget.trim()) return;
+    setLinkBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/links`, {
+        linkType: newLinkType, targetId: newLinkTarget.trim(),
+      });
+      flash(r.created ? 'Link added.' : 'That link is already on this ticket.');
+      setNewLinkTarget('');
+      await loadLinks(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setLinkBusy(false); }
+  };
+
+  const removeLink = async (l: SupportLinkRow) => {
+    if (!detailId) return;
+    setLinkBusy(true);
+    try {
+      await post(`/api/admin/support/tickets/${detailId}/links/${l.id}`, {}, 'DELETE');
+      flash('Link removed.');
+      await loadLinks(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setLinkBusy(false); }
+  };
+
+  const addRelation = async () => {
+    if (!detailId) return;
+    const ref = newRelationRef.trim();
+    if (!ref && !newRelationTicket) { flash('Pick a ticket from the queue or enter its SUP ref.'); return; }
+    setLinkBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/relations`, ref
+        ? { relatedTicketRef: ref, relationType: newRelationType }
+        : { relatedTicketId: newRelationTicket, relationType: newRelationType });
+      flash(r.created ? 'Relation added.' : 'That relation already exists.');
+      setNewRelationRef(''); setNewRelationTicket('');
+      await loadRelations(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setLinkBusy(false); }
+  };
+
+  const removeRelation = async (r: SupportRelationRow) => {
+    if (!detailId) return;
+    setLinkBusy(true);
+    try {
+      await post(`/api/admin/support/tickets/${detailId}/relations/${r.id}`, {}, 'DELETE');
+      flash('Relation removed.');
+      await loadRelations(detailId);
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setLinkBusy(false); }
   };
 
   const flash = (msg: string) => { setNotice(msg); setTimeout(() => setNotice(null), 5000); };
@@ -1189,6 +1304,139 @@ export default function SupportDeskPage() {
                       {ACTION_TYPES.find((t) => t.value === newActionType)?.executor === false
                         ? 'This action type has no executor in the platform: approval is recorded, and the action itself must be carried out in its owning module — the record will show it as failed with that reason rather than executed.'
                         : 'Approved actions execute through the owning module (refunds ledger, store credits, listing review) — the full trail stays on this ticket.'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* §8 Links & relations — the ticket's typed links to
+                    platform objects (support_links) and its relations
+                    to other tickets (support_ticket_relations). Every
+                    add is validated server-side against the real
+                    target row; every removal lands on the event
+                    trail. Relations join tickets in the same tenant. */}
+                <div className="border-t border-stone-100 p-4">
+                  <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-400">
+                    <Link2 className="h-3.5 w-3.5" />
+                    Links &amp; relations{(ticketLinks.length + ticketRelations.length) > 0 ? ` (${ticketLinks.length + ticketRelations.length})` : ''}
+                  </h3>
+                  <div className="space-y-2">
+                    {ticketLinks.length === 0 && ticketRelations.length === 0 && (
+                      <p className="text-[12px] text-stone-400">Nothing linked yet — connect this case to the order, payment, listing or ticket it is about.</p>
+                    )}
+                    {ticketLinks.map((l) => (
+                      <div key={l.id} className="flex flex-wrap items-center gap-1.5 rounded-md border border-stone-200 px-2.5 py-2 text-[12px]">
+                        <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-stone-500">
+                          {LINK_TYPE_OPTIONS.find((t) => t.value === l.linkType)?.label ?? l.linkType}
+                        </span>
+                        <span className="font-medium text-stone-800">{l.targetLabel ?? l.targetId ?? '—'}</span>
+                        {l.targetDetail && <span className="text-stone-500">{l.targetDetail}</span>}
+                        {!l.targetLabel && <span className="text-stone-400">(target no longer visible)</span>}
+                        <span className="text-[11px] text-stone-400">{l.createdByName ? `by ${l.createdByName} · ` : ''}{new Date(l.createdAt).toLocaleString()}</span>
+                        <button
+                          onClick={() => removeLink(l)}
+                          disabled={linkBusy}
+                          className="ml-auto rounded-md bg-stone-100 px-2 py-1 text-[12px] text-stone-600 hover:bg-stone-200 disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                    {ticketRelations.map((r) => (
+                      <div key={r.id} className="flex flex-wrap items-center gap-1.5 rounded-md border border-stone-200 px-2.5 py-2 text-[12px]">
+                        <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-700">
+                          {RELATION_TYPE_OPTIONS.find((t) => t.value === r.relationType)?.label ?? r.relationType}
+                        </span>
+                        <span className="font-mono text-[11px] text-stone-500">{r.direction === 'incoming' ? '←' : '→'} {r.otherRef ?? '—'}</span>
+                        <span className="font-medium text-stone-800">{r.otherSubject ?? ''}</span>
+                        {r.otherStatus && <span className="text-stone-500">{r.otherStatus}</span>}
+                        <span className="text-[11px] text-stone-400">{new Date(r.createdAt).toLocaleString()}</span>
+                        <button
+                          onClick={() => removeRelation(r)}
+                          disabled={linkBusy}
+                          className="ml-auto rounded-md bg-stone-100 px-2 py-1 text-[12px] text-stone-600 hover:bg-stone-200 disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                    <div className="flex flex-wrap items-end gap-1.5 pt-1">
+                      <label className="flex flex-col gap-0.5">
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Link type</span>
+                        <select
+                          value={newLinkType}
+                          onChange={(e) => setNewLinkType(e.target.value)}
+                          className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                        >
+                          {LINK_TYPE_OPTIONS.map((t) => (
+                            <option key={t.value} value={t.value}>{t.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="flex min-w-40 flex-1 flex-col gap-0.5">
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">
+                          {LINK_TYPE_OPTIONS.find((t) => t.value === newLinkType)?.hint ?? 'target id'}
+                        </span>
+                        <input
+                          value={newLinkTarget}
+                          onChange={(e) => setNewLinkTarget(e.target.value)}
+                          placeholder={LINK_TYPE_OPTIONS.find((t) => t.value === newLinkType)?.hint}
+                          className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                        />
+                      </label>
+                      <button
+                        onClick={addLink}
+                        disabled={linkBusy || !newLinkTarget.trim()}
+                        className="rounded-md bg-stone-900 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-stone-700 disabled:opacity-50"
+                      >
+                        {linkBusy ? 'Working…' : 'Add link'}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-end gap-1.5">
+                      <label className="flex flex-col gap-0.5">
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Relation</span>
+                        <select
+                          value={newRelationType}
+                          onChange={(e) => setNewRelationType(e.target.value)}
+                          className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                        >
+                          {RELATION_TYPE_OPTIONS.map((t) => (
+                            <option key={t.value} value={t.value}>{t.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="flex min-w-40 flex-1 flex-col gap-0.5">
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">Ticket (from the queue)</span>
+                        <select
+                          value={newRelationTicket}
+                          onChange={(e) => setNewRelationTicket(e.target.value)}
+                          className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                        >
+                          <option value="">Choose a ticket…</option>
+                          {(data?.tickets ?? []).filter((t) => t.id !== detailId).map((t) => (
+                            <option key={t.id} value={t.id}>{t.ticketRef} — {t.subject}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="flex flex-col gap-0.5">
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-stone-400">…or by ref</span>
+                        <input
+                          value={newRelationRef}
+                          onChange={(e) => setNewRelationRef(e.target.value)}
+                          placeholder="SUP-0000"
+                          className="w-28 rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                        />
+                      </label>
+                      <button
+                        onClick={addRelation}
+                        disabled={linkBusy || (!newRelationTicket && !newRelationRef.trim())}
+                        className="rounded-md bg-stone-900 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-stone-700 disabled:opacity-50"
+                      >
+                        {linkBusy ? 'Working…' : 'Add relation'}
+                      </button>
+                    </div>
+                    <p className="text-[11px] leading-snug text-stone-400">
+                      Links point at this tenant&apos;s own orders, payments, listings, sellers, appointments and prescriptions — the target must exist.
+                      Relations join tickets in the same tenant; the merge workflow (mark as duplicate) stays on the ticket&apos;s own controls.
                     </p>
                   </div>
                 </div>
