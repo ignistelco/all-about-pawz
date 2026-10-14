@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, Store } from 'lucide-react';
+import { Inbox, Search, Store } from 'lucide-react';
 
 type Seller = {
   id: string;
@@ -16,19 +16,45 @@ type Seller = {
   created_at: string;
 };
 
-type Counts = { all: number; pending: number; approved: number; suspended: number; rejected: number };
+type Application = {
+  id: string;
+  business_name: string;
+  contact_name: string;
+  email: string;
+  phone: string | null;
+  partner_type: string;
+  status: string;
+  notes: string | null;
+  created_at: string;
+  filed_type: string | null;
+};
 
-const STATUSES = ['all', 'pending', 'approved', 'suspended', 'rejected'] as const;
+type Counts = { all: number; applied: number; approved: number; suspended: number; closed: number; applications: number };
+
+// The sellers.status lifecycle — 'applied' is an application awaiting a
+// decision; rejection lives on the application record, never here.
+const STATUSES = ['all', 'applied', 'approved', 'suspended', 'closed'] as const;
+
+// Sunny's seller types (Tree A, Step 4) an application can be approved under.
+const TYPE_OPTIONS = [
+  { value: 'manufacturer_brand', label: 'Manufacturer brand' },
+  { value: 'supplier', label: 'Supplier' },
+  { value: 'reseller', label: 'Reseller' },
+  { value: 'drop_shipper', label: 'Drop shipper' },
+];
 
 export function SellerStatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
     approved: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
-    pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
+    applied: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
+    new: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
+    submitted: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
     suspended: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
+    closed: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
     rejected: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
   };
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${styles[status] || styles.rejected}`}>
+    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${styles[status] || styles.closed}`}>
       {status}
     </span>
   );
@@ -37,49 +63,75 @@ export function SellerStatusBadge({ status }: { status: string }) {
 export default function SellersPage() {
   const router = useRouter();
   const [sellers, setSellers] = useState<Seller[]>([]);
-  const [counts, setCounts] = useState<Counts>({ all: 0, pending: 0, approved: 0, suspended: 0, rejected: 0 });
+  const [applications, setApplications] = useState<Application[]>([]);
+  const [counts, setCounts] = useState<Counts>({ all: 0, applied: 0, approved: 0, suspended: 0, closed: 0, applications: 0 });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<string>('all');
   const [stype, setStype] = useState<string>('all');
   const [types, setTypes] = useState<string[]>([]);
+  const [appTypes, setAppTypes] = useState<Record<string, string>>({});
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [acting, setActing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  const load = () => {
     setLoading(true);
     const params = new URLSearchParams();
     if (search.trim()) params.set('q', search.trim());
     if (status !== 'all') params.set('status', status);
     if (stype !== 'all') params.set('type', stype);
-    fetch(`/api/admin/sellers?${params.toString()}`)
+    return fetch(`/api/admin/sellers?${params.toString()}`)
       .then(r => r.json())
       .then(d => {
-        if (cancelled) return;
         setSellers(Array.isArray(d.rows) ? d.rows : []);
+        setApplications(Array.isArray(d.applications) ? d.applications : []);
         if (d.counts) setCounts(d.counts);
         if (Array.isArray(d.types)) setTypes(d.types);
       })
-      .catch(() => { if (!cancelled) setSellers([]); })
-      .finally(() => { if (!cancelled) setLoading(false); });
+      .catch(() => { setSellers([]); setApplications([]); })
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    load().then(() => { if (cancelled) setLoading(false); });
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, stype]);
 
   const onSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    const params = new URLSearchParams();
-    if (search.trim()) params.set('q', search.trim());
-    if (status !== 'all') params.set('status', status);
-    if (stype !== 'all') params.set('type', stype);
-    fetch(`/api/admin/sellers?${params.toString()}`)
-      .then(r => r.json())
-      .then(d => {
-        setSellers(Array.isArray(d.rows) ? d.rows : []);
-        if (d.counts) setCounts(d.counts);
-        if (Array.isArray(d.types)) setTypes(d.types);
-      })
-      .catch(() => setSellers([]))
-      .finally(() => setLoading(false));
+    load();
+  };
+
+  const decide = async (applicationId: string, action: 'approve_application' | 'reject_application') => {
+    setActing(true);
+    setError(null);
+    try {
+      const body: Record<string, string> = { action, application_id: applicationId };
+      if (action === 'approve_application') {
+        const t = appTypes[applicationId];
+        if (t) body.seller_type = t;
+      } else {
+        if (reason.trim()) body.reason = reason.trim();
+      }
+      const r = await fetch('/api/admin/sellers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error || 'Action failed');
+      setRejecting(null);
+      setReason('');
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Action failed');
+    } finally {
+      setActing(false);
+    }
   };
 
   return (
@@ -90,6 +142,96 @@ export default function SellersPage() {
         </h1>
         <p className="text-[13px] text-muted-foreground mt-1">Review marketplace seller applications and manage seller accounts.</p>
       </div>
+
+      {/* A1 · Seller Queue — applications awaiting a decision */}
+      <section className="bg-card border border-border rounded-xl">
+        <div className="flex items-center gap-2 px-5 py-4 border-b border-border">
+          <Inbox className="size-4 text-muted-foreground" />
+          <h2 className="text-[14px] font-semibold">Application Queue</h2>
+          <span className="text-[12px] text-muted-foreground">
+            {counts.applications} awaiting a decision
+          </span>
+        </div>
+        {error && <div className="px-5 pt-3 text-[13px] text-red-600">{error}</div>}
+        {loading ? (
+          <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div>
+        ) : applications.length === 0 ? (
+          <p className="px-5 py-6 text-[13px] text-muted-foreground">
+            No applications are waiting. New seller applications filed on the site or at onboarding Step 4 appear here.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {applications.map(a => {
+              const chosen = appTypes[a.id] ?? a.filed_type ?? '';
+              return (
+                <li key={a.id} className="px-5 py-4 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="text-[14px] font-medium">{a.business_name}</div>
+                      <div className="text-[12px] text-muted-foreground">
+                        {a.contact_name} · {a.email}{a.phone ? ` · ${a.phone}` : ''} · filed{' '}
+                        {a.created_at ? new Date(a.created_at).toLocaleDateString() : '—'}
+                      </div>
+                    </div>
+                    <SellerStatusBadge status={a.status} />
+                  </div>
+                  {a.notes && (
+                    <p className="text-[12px] text-muted-foreground whitespace-pre-line bg-muted/50 rounded-lg px-3 py-2">
+                      {a.notes}
+                    </p>
+                  )}
+                  {rejecting === a.id ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        value={reason}
+                        onChange={e => setReason(e.target.value)}
+                        placeholder="Reason for rejection (recorded on the application)"
+                        className="flex-1 min-w-[240px] border border-border rounded-lg px-3 py-2 text-[13px] bg-card"
+                      />
+                      <button disabled={acting} onClick={() => decide(a.id, 'reject_application')}
+                        className="px-3.5 py-2 bg-red-600 text-white rounded-lg text-[13px] font-semibold hover:bg-red-700 cursor-pointer disabled:opacity-50">
+                        Confirm rejection
+                      </button>
+                      <button disabled={acting} onClick={() => { setRejecting(null); setReason(''); }}
+                        className="px-3.5 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer disabled:opacity-50">
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={chosen}
+                        disabled={acting}
+                        onChange={e => setAppTypes(t => ({ ...t, [a.id]: e.target.value }))}
+                        className="border border-border rounded-lg px-2 py-2 text-[13px] bg-card"
+                        title="Seller type to approve under"
+                      >
+                        <option value="">Seller type…</option>
+                        {TYPE_OPTIONS.map(o => (
+                          <option key={o.value} value={o.value}>{o.label}</option>
+                        ))}
+                      </select>
+                      <button disabled={acting || !chosen} onClick={() => decide(a.id, 'approve_application')}
+                        className="px-3.5 py-2 bg-emerald-600 text-white rounded-lg text-[13px] font-semibold hover:bg-emerald-700 cursor-pointer disabled:opacity-50">
+                        Approve
+                      </button>
+                      <button disabled={acting} onClick={() => setRejecting(a.id)}
+                        className="px-3.5 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer disabled:opacity-50">
+                        Reject
+                      </button>
+                      {a.filed_type && (
+                        <span className="text-[12px] text-muted-foreground">
+                          Filed as {a.filed_type.replace(/_/g, ' ')}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       <div className="flex flex-wrap items-center gap-3">
         <form onSubmit={onSearch} className="relative flex-1 min-w-[220px] max-w-sm">
@@ -142,7 +284,7 @@ export default function SellersPage() {
           <Store className="size-10 mx-auto text-muted-foreground/40" />
           <p className="text-[14px] font-medium text-foreground mt-3">No sellers found</p>
           <p className="text-[13px] text-muted-foreground mt-1">
-            {search || status !== 'all' ? 'Try a different search or status filter.' : 'Seller applications will appear here once the marketplace onboarding opens.'}
+            {search || status !== 'all' ? 'Try a different search or status filter.' : 'Approved seller applications land here as seller accounts.'}
           </p>
         </div>
       ) : (
