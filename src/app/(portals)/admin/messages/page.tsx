@@ -26,7 +26,21 @@ type Ticket = {
   firstPublicReplyAt: string | null; mergedIntoId: string | null;
   metadata: Record<string, unknown>;
   lastMessageAt: string | null; createdAt: string; resolvedAt: string | null; closedAt: string | null;
+  // Engine state (rewire) — the ticket's real stamped fields.
+  visibilityLevel?: string;
+  assignedTeamId?: string | null; teamName?: string | null;
+  slaPolicyId?: string | null;
+  firstResponseDueAt?: string | null; nextReplyDueAt?: string | null;
+  resolutionDueAt?: string | null;
+  firstResponseBreachedAt?: string | null; resolutionBreachedAt?: string | null;
 };
+
+type SlaClock = {
+  dueAt: string | null; state: string;
+  elapsedMinutes: number | null; remainingMinutes: number | null; breachedAt: string | null;
+};
+
+type EngineDraft = { id: string; body: string; metadata: Record<string, unknown>; createdAt: string };
 
 type QueueResp = {
   tickets: Ticket[]; total: number; page: number; pageSize: number;
@@ -39,6 +53,34 @@ type Detail = {
   messages: { id: string; from: string; channel: string; text: string; internal: boolean; at: string }[];
   events: { id: string; type: string; actorLabel: string | null; detail: Record<string, unknown>; at: string }[];
   dmca: Record<string, any> | null;
+  sla: { policyId: string; firstResponse: SlaClock; resolution: SlaClock; pausedNow: boolean } | null;
+  escalation: {
+    firstResponseBreachedAt: string | null; resolutionBreachedAt: string | null;
+    warnings: number; breaches: number; escalations: number;
+    lastEvent: { type: string; at: string } | null;
+  } | null;
+  drafts: EngineDraft[];
+};
+
+type ComposerShelf = {
+  macros: { id: string; name: string; description: string | null; scope: string }[];
+  cannedReplies: { id: string; title: string; scope: string }[];
+  templates: { code: string; name: string; channel: string; scope: string; locked: boolean }[];
+};
+
+type ReportMetrics = {
+  ticketsCreated: number; ticketsResolved: number; ticketsReopened: number;
+  reopenRate: number | null; avgFirstResponseMinutes: number | null;
+  avgResolutionMinutes: number | null; slaDue: number; slaMet: number;
+  slaBreached: number; slaAttainmentPct: number | null;
+  csatResponses: number; csatAvg: number | null;
+  backlogOpenEnd: number | null;
+};
+
+type Report = {
+  from: string; to: string; totals: ReportMetrics;
+  byCategory: { category: string; metrics: ReportMetrics }[];
+  byTeam: { teamId: string; teamName: string | null; metrics: ReportMetrics }[];
 };
 
 const STATUS_STYLE: Record<string, string> = {
@@ -67,6 +109,47 @@ const fmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
 const fmtFull = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+
+// The queue's SLA badge — derived ONLY from the ticket's stamped due /
+// breach fields (never invented): breach stamps win, then the live
+// first-response clock until the first reply lands, then resolution.
+function slaBadge(t: Ticket): { text: string; cls: string } | null {
+  if (t.firstResponseBreachedAt && !t.firstPublicReplyAt)
+    return { text: 'First response breached', cls: 'bg-red-100 text-red-700' };
+  if (t.resolutionBreachedAt && t.status !== 'resolved' && t.status !== 'closed')
+    return { text: 'Resolution breached', cls: 'bg-red-100 text-red-700' };
+  if (t.resolutionBreachedAt)
+    return { text: 'Resolved after breach', cls: 'bg-red-50 text-red-600' };
+  const now = Date.now();
+  if (!t.firstPublicReplyAt && t.firstResponseDueAt) {
+    const due = new Date(t.firstResponseDueAt).getTime();
+    if (due < now) return { text: 'First response overdue', cls: 'bg-red-50 text-red-600' };
+    return { text: `First response due ${fmt(t.firstResponseDueAt)}`, cls: due - now < 3600000 ? 'bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-500' };
+  }
+  if ((t.status === 'open' || t.status === 'pending') && t.resolutionDueAt) {
+    const due = new Date(t.resolutionDueAt).getTime();
+    if (due < now) return { text: 'Resolution overdue', cls: 'bg-red-50 text-red-600' };
+    return { text: `Resolution due ${fmt(t.resolutionDueAt)}`, cls: due - now < 3600000 ? 'bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-500' };
+  }
+  return null;
+}
+
+function visibilityBadge(level?: string) {
+  if (level === 'confidential')
+    return <span className="ml-1.5 rounded bg-red-600 px-1 py-0.5 font-sans text-[10px] font-semibold text-white">CONFIDENTIAL</span>;
+  if (level === 'restricted')
+    return <span className="ml-1.5 rounded bg-amber-500 px-1 py-0.5 font-sans text-[10px] font-semibold text-white">RESTRICTED</span>;
+  return null;
+}
+
+const SLA_STATE_STYLE: Record<string, string> = {
+  met: 'bg-emerald-100 text-emerald-800',
+  breached: 'bg-red-100 text-red-700',
+  warning: 'bg-amber-100 text-amber-800',
+  ok: 'bg-sky-100 text-sky-800',
+  paused: 'bg-violet-100 text-violet-800',
+  none: 'bg-stone-100 text-stone-500',
+};
 
 export default function SupportDeskPage() {
   const router = useRouter();
@@ -98,6 +181,9 @@ export default function SupportDeskPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [searchDraft, setSearchDraft] = useState(filters.q);
+  const [shelf, setShelf] = useState<ComposerShelf | null>(null);
+  const [report, setReport] = useState<Report | null>(null);
+  const [showReport, setShowReport] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const qs = useMemo(() => {
@@ -144,6 +230,18 @@ export default function SupportDeskPage() {
     return () => clearInterval(t);
   }, [detailId, loadDetail]);
 
+  // The composer's engine shelf (macros / canned replies / templates)
+  // loads with the ticket — effective config for this tenant.
+  useEffect(() => {
+    if (!detailId) { setShelf(null); return; }
+    let live = true;
+    fetch(`/api/admin/support/tickets/${detailId}/composer`)
+      .then((r) => r.json())
+      .then((j) => { if (live && j && !j.error) setShelf(j); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [detailId]);
+
   const flash = (msg: string) => { setNotice(msg); setTimeout(() => setNotice(null), 5000); };
 
   const post = async (url: string, body: unknown, method = 'POST') => {
@@ -188,6 +286,69 @@ export default function SupportDeskPage() {
       flash(r.emailed ? 'Reminder emailed to the requester.' : 'Reminder recorded on the ticket (no email address on file, or delivery failed).');
       await loadDetail(detailId);
     } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
+
+  // Composer engine shelf — engines draft, humans send: canned replies
+  // and templates render INTO the composer; a macro applies its field
+  // actions and returns its reply as a draft loaded here for review.
+  const insertCanned = async (cannedReplyId: string) => {
+    if (!detailId || !cannedReplyId) return;
+    setBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/composer`, { kind: 'canned', cannedReplyId });
+      setComposerKind('reply');
+      setComposer(r.body || '');
+      flash('Canned reply loaded as a draft — review it, then Send reply.');
+    } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
+
+  const insertTemplate = async (code: string) => {
+    if (!detailId || !code) return;
+    setBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/composer`, { kind: 'template', code });
+      setComposerKind('reply');
+      setComposer(r.body || '');
+      flash(r.locked
+        ? 'Locked master template loaded as a draft — statutory wording, review and send as-is.'
+        : 'Template loaded as a draft — review it, then Send reply.');
+    } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
+
+  const applyMacroById = async (macroId: string) => {
+    if (!detailId || !macroId) return;
+    setBusy(true);
+    try {
+      const r = await post(`/api/admin/support/tickets/${detailId}/composer`, { kind: 'macro', macroId });
+      const applied = (r.applied || []).filter((a: any) => a.type !== 'reply').map((a: any) => a.type.replace(/_/g, ' '));
+      if (r.drafts && r.drafts.length > 0) {
+        setComposerKind('reply');
+        setComposer(r.drafts[0].body || '');
+        flash(`Macro "${r.macro?.name}" applied${applied.length ? ` (${applied.join(', ')})` : ''} — ${r.drafts.length} draft${r.drafts.length === 1 ? '' : 's'} produced; the first is loaded in the composer for review. Nothing has been sent.`);
+      } else {
+        flash(`Macro "${r.macro?.name}" applied${applied.length ? ` (${applied.join(', ')})` : ''}.`);
+      }
+      await loadDetail(detailId);
+      loadQueue(true);
+    } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
+
+  const dismissDraft = async (draftId: string) => {
+    if (!detailId) return;
+    setBusy(true);
+    try {
+      await post(`/api/admin/support/tickets/${detailId}/composer`, { kind: 'delete_draft', draftId });
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
+
+  const loadReport = async () => {
+    try {
+      const res = await fetch('/api/admin/support/reporting?days=30');
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load reporting');
+      setReport(json);
+    } catch (e: any) { flash(e.message); }
   };
 
   const applyBulk = async (patch: Record<string, unknown>) => {
@@ -257,6 +418,17 @@ export default function SupportDeskPage() {
             Franchise tickets stay scoped to their tenant; the master desk can widen.
           </p>
         </div>
+        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
+          <button
+            onClick={() => { const next = !showReport; setShowReport(next); if (next && !report) loadReport(); }}
+            className="w-full rounded-md bg-stone-100 px-2 py-1.5 text-left text-[13px] text-stone-600 hover:bg-stone-200"
+          >
+            {showReport ? 'Hide reporting' : 'Reporting — last 30 days'}
+          </button>
+          <p className="mt-1 text-[11px] leading-snug text-stone-400">
+            Real rollups from support_report_daily — volume, response times, SLA attainment, CSAT.
+          </p>
+        </div>
       </aside>
 
       {/* Queue + detail */}
@@ -303,6 +475,7 @@ export default function SupportDeskPage() {
             <option value="recent">Recent activity</option>
             <option value="oldest">Oldest activity</option>
             <option value="priority">Priority first</option>
+            <option value="sla">SLA due first</option>
             <option value="created_desc">Newest first</option>
             <option value="created_asc">Oldest first</option>
           </select>
@@ -313,6 +486,49 @@ export default function SupportDeskPage() {
 
         {notice && <div className="border-b border-emerald-100 bg-emerald-50 px-4 py-2 text-[13px] text-emerald-800">{notice}</div>}
         {error && <div className="border-b border-red-100 bg-red-50 px-4 py-2 text-[13px] text-red-700">{error}</div>}
+
+        {/* Reporting — §17 metrics from the real rollups */}
+        {showReport && (
+          <div className="border-b border-stone-200 bg-stone-50 px-4 py-3">
+            {!report ? (
+              <p className="text-[13px] text-stone-400">Loading reporting…</p>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+                  {[
+                    { label: 'Created', value: String(report.totals.ticketsCreated) },
+                    { label: 'Resolved', value: String(report.totals.ticketsResolved) },
+                    { label: 'Avg first response', value: report.totals.avgFirstResponseMinutes == null ? '—' : `${Math.round(report.totals.avgFirstResponseMinutes)} min` },
+                    { label: 'Avg resolution', value: report.totals.avgResolutionMinutes == null ? '—' : `${Math.round(report.totals.avgResolutionMinutes)} min` },
+                    { label: 'SLA attainment', value: report.totals.slaAttainmentPct == null ? '—' : `${report.totals.slaAttainmentPct}%`, sub: `${report.totals.slaMet}/${report.totals.slaDue} met · ${report.totals.slaBreached} breached` },
+                    { label: 'CSAT', value: report.totals.csatAvg == null ? '—' : String(report.totals.csatAvg), sub: report.totals.csatResponses ? `${report.totals.csatResponses} responses` : 'no responses yet' },
+                    { label: 'Backlog (open end)', value: report.totals.backlogOpenEnd == null ? '—' : String(report.totals.backlogOpenEnd), sub: `reopened ${report.totals.ticketsReopened}` },
+                  ].map((card) => (
+                    <div key={card.label} className="rounded-md border border-stone-200 bg-white px-3 py-2">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-stone-400">{card.label}</p>
+                      <p className="text-lg font-semibold text-stone-800">{card.value}</p>
+                      {card.sub && <p className="text-[11px] text-stone-400">{card.sub}</p>}
+                    </div>
+                  ))}
+                </div>
+                {report.byCategory.length > 0 && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
+                    {report.byCategory.map((row) => (
+                      <span key={row.category}>
+                        <span className="font-medium text-stone-600">{CATEGORY_LABEL[row.category] || row.category}:</span>{' '}
+                        {row.metrics.ticketsCreated} created · {row.metrics.ticketsResolved} resolved
+                        {row.metrics.slaAttainmentPct != null ? ` · SLA ${row.metrics.slaAttainmentPct}%` : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {report.totals.ticketsCreated === 0 && (
+                  <p className="text-xs text-stone-400">No tickets in this window yet — the numbers above are the real rollups, and they are zero.</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Bulk action bar */}
         {selected.size > 0 && (
@@ -362,14 +578,15 @@ export default function SupportDeskPage() {
                 <th className="px-2 py-2">Dept</th>
                 <th className="px-2 py-2">Priority</th>
                 <th className="px-2 py-2">Status</th>
+                <th className="px-2 py-2">SLA</th>
                 <th className="px-2 py-2">Assignee</th>
                 <th className="px-2 py-2">Last activity</th>
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan={9} className="px-4 py-10 text-center text-stone-400">Loading the queue…</td></tr>}
+              {loading && <tr><td colSpan={10} className="px-4 py-10 text-center text-stone-400">Loading the queue…</td></tr>}
               {!loading && data && data.tickets.length === 0 && (
-                <tr><td colSpan={9} className="px-4 py-12 text-center">
+                <tr><td colSpan={10} className="px-4 py-12 text-center">
                   <LifeBuoy className="mx-auto mb-2 h-6 w-6 text-stone-300" />
                   <p className="font-medium text-stone-600">No tickets here</p>
                   <p className="mx-auto mt-1 max-w-md text-stone-400">
@@ -394,6 +611,7 @@ export default function SupportDeskPage() {
                   <td className="whitespace-nowrap px-2 py-2 font-mono text-xs text-stone-500">
                     {t.ticketRef}
                     {t.status === 'open' && !t.firstPublicReplyAt && <span className="ml-1.5 rounded bg-sky-600 px-1 py-0.5 font-sans text-[10px] font-semibold text-white">NEW</span>}
+                    {visibilityBadge(t.visibilityLevel)}
                   </td>
                   <td className="max-w-[300px] px-2 py-2">
                     <div className="truncate font-medium text-stone-800">{t.subject}</div>
@@ -408,6 +626,11 @@ export default function SupportDeskPage() {
                   <td className="px-2 py-2 text-stone-600">{CATEGORY_LABEL[t.category] || t.category}</td>
                   <td className="px-2 py-2"><span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${PRIORITY_STYLE[t.priority] || ''}`}>{t.priority}</span></td>
                   <td className="px-2 py-2"><span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_STYLE[t.status] || ''}`}>{t.status}</span></td>
+                  <td className="px-2 py-2">
+                    {(() => { const b = slaBadge(t); return b
+                      ? <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${b.cls}`}>{b.text}</span>
+                      : <span className="text-stone-300">—</span>; })()}
+                  </td>
                   <td className="px-2 py-2 text-stone-600">{t.assigneeName || <span className="text-stone-400">Unassigned</span>}</td>
                   <td className="whitespace-nowrap px-2 py-2 text-stone-500">{fmt(t.lastMessageAt || t.createdAt)}</td>
                 </tr>
@@ -439,6 +662,8 @@ export default function SupportDeskPage() {
                     <span className="font-mono text-xs text-stone-400">{detail.ticket.ticketRef}</span>
                     <h2 className="text-[15px] font-semibold text-stone-800">{detail.ticket.subject}</h2>
                     <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_STYLE[detail.ticket.status] || ''}`}>{detail.ticket.status}</span>
+                    {visibilityBadge(detail.ticket.visibilityLevel)}
+                    {detail.ticket.teamName && <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[11px] text-stone-500">Team: {detail.ticket.teamName}</span>}
                     <button onClick={() => setDetailId(null)} className="ml-auto text-[13px] text-stone-400 underline">Close</button>
                   </div>
                   <p className="mb-3 text-xs text-stone-400">
@@ -462,6 +687,30 @@ export default function SupportDeskPage() {
                     {detail.messages.length === 0 && <p className="text-[13px] text-stone-400">No messages on this ticket yet.</p>}
                   </div>
 
+                  {/* Engine drafts — produced by automations, waiting for
+                      a human to review, load, and send (or dismiss). */}
+                  {detail.drafts.length > 0 && (
+                    <div className="mt-4 space-y-2 border-t border-stone-100 pt-3">
+                      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">
+                        Engine drafts — review before sending
+                      </h3>
+                      {detail.drafts.map((d) => (
+                        <div key={d.id} className="rounded-md border border-violet-200 bg-violet-50/50 px-3 py-2 text-[13px]">
+                          <p className="whitespace-pre-wrap text-stone-700">{d.body}</p>
+                          <div className="mt-1.5 flex items-center gap-2 text-[11px] text-stone-400">
+                            <span>
+                              Drafted {fmtFull(d.createdAt)}
+                              {typeof (d.metadata as any)?.automation_name === 'string' ? ` by automation "${String((d.metadata as any).automation_name)}"` : ''}
+                              {' '}— not sent.
+                            </span>
+                            <button onClick={() => { setComposerKind('reply'); setComposer(d.body); }} className="ml-auto rounded bg-violet-600 px-2 py-0.5 text-white hover:bg-violet-700">Load into composer</button>
+                            <button onClick={() => dismissDraft(d.id)} disabled={busy} className="rounded border border-stone-200 bg-white px-2 py-0.5 text-stone-500 disabled:opacity-50">Dismiss</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {/* Composer */}
                   <div className="mt-4 border-t border-stone-100 pt-3">
                     <div className="mb-2 flex gap-1">
@@ -469,6 +718,46 @@ export default function SupportDeskPage() {
                       <button onClick={() => setComposerKind('note')} className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[13px] ${composerKind === 'note' ? 'bg-amber-500 text-white' : 'bg-stone-100 text-stone-600'}`}><StickyNote className="h-3.5 w-3.5" /> Internal note</button>
                       <button onClick={remind} disabled={busy || detail.ticket.status === 'resolved' || detail.ticket.status === 'closed'} className="ml-auto inline-flex items-center gap-1 rounded-md bg-stone-100 px-2 py-1 text-[13px] text-stone-600 disabled:opacity-40"><BellRing className="h-3.5 w-3.5" /> Send reminder</button>
                     </div>
+                    {/* Engine shelf — macros / canned replies / templates as drafts */}
+                    {shelf && (shelf.macros.length > 0 || shelf.cannedReplies.length > 0 || shelf.templates.length > 0) && (
+                      <div className="mb-2 flex flex-wrap items-center gap-2 text-[13px]">
+                        <span className="text-[11px] font-medium uppercase tracking-wide text-stone-400">Drafts from</span>
+                        {shelf.cannedReplies.length > 0 && (
+                          <select
+                            defaultValue=""
+                            disabled={busy}
+                            onChange={(e) => { if (e.target.value) insertCanned(e.target.value); e.target.value = ''; }}
+                            className="rounded-md border border-stone-200 px-2 py-1"
+                          >
+                            <option value="">Canned reply…</option>
+                            {shelf.cannedReplies.map((r) => <option key={r.id} value={r.id}>{r.title}{r.scope === 'master' ? ' (master)' : ''}</option>)}
+                          </select>
+                        )}
+                        {shelf.templates.length > 0 && (
+                          <select
+                            defaultValue=""
+                            disabled={busy}
+                            onChange={(e) => { if (e.target.value) insertTemplate(e.target.value); e.target.value = ''; }}
+                            className="rounded-md border border-stone-200 px-2 py-1"
+                          >
+                            <option value="">Template…</option>
+                            {shelf.templates.map((t) => <option key={t.code} value={t.code}>{t.name}{t.locked ? ' 🔒 locked' : ''}</option>)}
+                          </select>
+                        )}
+                        {shelf.macros.length > 0 && (
+                          <select
+                            defaultValue=""
+                            disabled={busy}
+                            onChange={(e) => { if (e.target.value) applyMacroById(e.target.value); e.target.value = ''; }}
+                            className="rounded-md border border-stone-200 px-2 py-1"
+                          >
+                            <option value="">Apply macro…</option>
+                            {shelf.macros.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                          </select>
+                        )}
+                        <span className="text-[11px] text-stone-400">Engines draft — you send.</span>
+                      </div>
+                    )}
                     <textarea
                       value={composer}
                       onChange={(e) => setComposer(e.target.value)}
@@ -537,6 +826,50 @@ export default function SupportDeskPage() {
                       <option value="">Unassigned</option>
                       {(data?.assignees || []).map((a) => <option key={a.id} value={a.id}>{a.display_name}</option>)}
                     </select>
+                  </div>
+
+                  {/* SLA + escalation — the ticket's real clocks, evaluated live */}
+                  <div className="rounded-md border border-stone-200 p-3">
+                    <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">SLA &amp; escalation</h3>
+                    {!detail.sla ? (
+                      <p className="text-xs text-stone-400">
+                        No SLA policy stamped on this ticket
+                        {detail.ticket.resolutionDueAt ? '' : ' — routing assigns one at intake when a rule or category default names a policy.'}
+                      </p>
+                    ) : (
+                      <dl className="space-y-1.5 text-xs text-stone-600">
+                        <div className="flex items-center justify-between gap-2">
+                          <dt>First response</dt>
+                          <dd className="flex items-center gap-1.5">
+                            <span className="text-stone-400">{fmt(detail.sla.firstResponse.dueAt)}</span>
+                            <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${SLA_STATE_STYLE[detail.sla.firstResponse.state] || ''}`}>{detail.sla.firstResponse.state}</span>
+                          </dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <dt>Resolution</dt>
+                          <dd className="flex items-center gap-1.5">
+                            <span className="text-stone-400">{fmt(detail.sla.resolution.dueAt)}</span>
+                            <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${SLA_STATE_STYLE[detail.sla.resolution.state] || ''}`}>{detail.sla.resolution.state}</span>
+                          </dd>
+                        </div>
+                        {detail.sla.pausedNow && <div className="text-violet-600">Clock paused (pending / on hold) — pause time is excluded from the resolution clock.</div>}
+                        {detail.ticket.nextReplyDueAt && <div><dt className="inline font-medium">Next reply due:</dt> <dd className="inline">{fmtFull(detail.ticket.nextReplyDueAt)}</dd></div>}
+                      </dl>
+                    )}
+                    {detail.escalation && (detail.escalation.warnings > 0 || detail.escalation.breaches > 0 || detail.escalation.escalations > 0 || detail.escalation.firstResponseBreachedAt || detail.escalation.resolutionBreachedAt) ? (
+                      <div className="mt-2 border-t border-stone-100 pt-2 text-xs text-stone-600">
+                        {detail.escalation.firstResponseBreachedAt && <p className="text-red-600">First response breached {fmtFull(detail.escalation.firstResponseBreachedAt)}.</p>}
+                        {detail.escalation.resolutionBreachedAt && <p className="text-red-600">Resolution breached {fmtFull(detail.escalation.resolutionBreachedAt)}.</p>}
+                        <p>
+                          {detail.escalation.warnings} warning{detail.escalation.warnings === 1 ? '' : 's'} ·{' '}
+                          {detail.escalation.breaches} breach event{detail.escalation.breaches === 1 ? '' : 's'} ·{' '}
+                          {detail.escalation.escalations} escalation{detail.escalation.escalations === 1 ? '' : 's'}
+                          {detail.escalation.lastEvent ? ` — last: ${detail.escalation.lastEvent.type.replace(/_/g, ' ')} ${fmt(detail.escalation.lastEvent.at)}` : ''}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="mt-2 border-t border-stone-100 pt-2 text-xs text-stone-400">No warnings, breaches, or escalations on this ticket.</p>
+                    )}
                   </div>
 
                   {detail.dmca && (

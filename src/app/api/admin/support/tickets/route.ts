@@ -24,6 +24,7 @@ const SORTS: Record<string, string> = {
   created_desc: "t.created_at DESC",
   created_asc: "t.created_at ASC",
   priority: "CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END ASC, COALESCE(t.last_message_at, t.created_at) DESC",
+  sla: "COALESCE(t.resolution_due_at, t.first_response_due_at) ASC NULLS LAST, t.created_at ASC",
 }
 
 export async function GET(req: NextRequest) {
