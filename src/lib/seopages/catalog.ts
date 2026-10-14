@@ -3,6 +3,7 @@ import {
   PRODUCT_CATEGORIES,
   getProductCategoryPaths,
 } from './taxonomy-data';
+import { WRITTEN_GUIDE_SLUGS } from './written-guide-slugs';
 import type { CategoryNode } from './types';
 
 // ---------------------------------------------------------------------------
@@ -23,6 +24,12 @@ export interface CatalogEntry {
   /** Pill / sidebar group: a guide pillar name, or "Supplies" for category pages. */
   group: string;
   kind: 'Guide' | 'Supplies';
+  /**
+   * True when the topic carries a full written article body (SHOP_SEO_COPY
+   * guide entries) that the article page renders as its content, as opposed
+   * to resolver-generated copy. Always false for Supplies entries.
+   */
+  hasWrittenBody: boolean;
 }
 
 export interface CatalogTopic {
@@ -65,6 +72,7 @@ export function getCatalogEntries(): CatalogEntry[] {
           href: `${PAWZSLY_U_ROOT}/${item.slug}`,
           group: pillar.pillar,
           kind: 'Guide',
+          hasWrittenBody: WRITTEN_GUIDE_SLUGS.has(item.slug),
         });
       });
     });
@@ -78,6 +86,7 @@ export function getCatalogEntries(): CatalogEntry[] {
       href: `${PAWZSLY_U_ROOT}${path}`,
       group: 'Supplies',
       kind: 'Supplies',
+      hasWrittenBody: false,
     });
   });
 

@@ -97,9 +97,11 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({
               id={section.id}
               className="scroll-mt-28 pt-6 border-t border-stone-300 first:border-t-0 first:pt-0"
             >
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-stone-950 tracking-tight mb-4">
-                {section.title}
-              </h2>
+              {section.title && (
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-stone-950 tracking-tight mb-4">
+                  {section.title}
+                </h2>
+              )}
 
               <p className="text-base text-stone-700 leading-relaxed mb-6">
                 {section.content}

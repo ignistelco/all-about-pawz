@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { notFound, permanentRedirect } from "next/navigation"
 import { SeoPageTemplate } from "@/components/seopages/SeoPageTemplate"
 import { getAllSlugs, getGuideDataBySlug, getProductCategoryPaths } from "@/lib/seopages/taxonomy-data"
+import { applyWrittenGuideBody } from "@/lib/seopages/written-guides"
 import type { GuidePageData } from "@/lib/seopages/types"
 import { SITE_URL } from "@/lib/site-url"
 
@@ -22,8 +23,11 @@ async function sourceData(params: PageProps["params"]) {
     permanentRedirect("/pawzsly-u")
   }
   if (!slug.length || !isKnownPath(slug)) notFound()
-  const data = getGuideDataBySlug(slug[slug.length - 1], slug)
-  if (!data) notFound()
+  const resolved = getGuideDataBySlug(slug[slug.length - 1], slug)
+  if (!resolved) notFound()
+  // Guide topics with a written SEO body render that body as the article;
+  // everything else (the other guides, all category pages) is unchanged.
+  const data = slug.length === 1 ? applyWrittenGuideBody(resolved, slug[0]) : resolved
   const path = `/pawzsly-u${data.path}`
   return { ...data, path, canonicalUrl: `${SITE_URL}${path}` } satisfies GuidePageData
 }
