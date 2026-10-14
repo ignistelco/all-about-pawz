@@ -1256,16 +1256,20 @@ export const CampaignModal: React.FC<{
 export const OptInOutModal: React.FC<{
   isOpen: boolean;
   onClose: () => void;
-  initialPrefs?: { sms: boolean; email: boolean; marketing: boolean } | null;
-  onSave: (prefs: { sms: boolean; email: boolean; marketing: boolean }) => boolean | Promise<boolean>;
+  initialPrefs?: { sms: boolean; email: boolean; marketing: boolean; marketingSms: boolean } | null;
+  onSave: (prefs: { sms: boolean; email: boolean; marketing: boolean; marketingSms: boolean }) => boolean | Promise<boolean>;
 }> = ({ isOpen, onClose, initialPrefs, onSave }) => {
   // Toggles seed from the customer's STORED opt-in columns (loaded by
   // the parent when the modal opens) — the old all-true defaults
   // misrepresented consent that was never given. Unloaded → all off
-  // with a loading note, never invented consent.
+  // with a loading note, never invented consent. All four flags the
+  // customer can set in their portal are here (transactional SMS/email
+  // + marketing email/SMS) — marketing SMS was previously missing, so
+  // a consent the customer had set was invisible to staff.
   const [sms, setSms] = useState(false);
   const [email, setEmail] = useState(false);
   const [marketing, setMarketing] = useState(false);
+  const [marketingSms, setMarketingSms] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -1273,6 +1277,7 @@ export const OptInOutModal: React.FC<{
       setSms(initialPrefs.sms);
       setEmail(initialPrefs.email);
       setMarketing(initialPrefs.marketing);
+      setMarketingSms(initialPrefs.marketingSms);
     }
   }, [isOpen, initialPrefs]);
 
@@ -1331,6 +1336,19 @@ export const OptInOutModal: React.FC<{
             />
           </label>
 
+          <label className="flex items-center justify-between p-3 bg-muted/40 rounded-xl border border-border cursor-pointer">
+            <div>
+              <div className="font-semibold text-foreground">Promotions by Text</div>
+              <div className="text-muted-foreground/70 text-[11px]">Occasional offers by SMS</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={marketingSms}
+              onChange={(e) => setMarketingSms(e.target.checked)}
+              className="accent-indigo-600 w-4 h-4"
+            />
+          </label>
+
           {!initialPrefs && (
             <p className="text-muted-foreground text-[12px]">Stored preferences could not be loaded — toggles start off. Saving writes the values shown.</p>
           )}
@@ -1341,7 +1359,7 @@ export const OptInOutModal: React.FC<{
               disabled={saving}
               onClick={async () => {
                 setSaving(true);
-                const ok = await onSave({ sms, email, marketing });
+                const ok = await onSave({ sms, email, marketing, marketingSms });
                 setSaving(false);
                 if (ok) onClose();
               }}

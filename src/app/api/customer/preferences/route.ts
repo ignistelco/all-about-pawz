@@ -14,7 +14,8 @@ export const dynamic = "force-dynamic"
 //   GET   → communication opt-ins (crm_customers columns — the same flags
 //           the reminder engine reads), booking preferences
 //           (crm_customer_preferences: preferred groomer, days, time
-//           window, shampoo, cut style), and the active groomer list for
+//           window, shampoo, cut style, special handling notes,
+//           preferred payment method), and the active groomer list for
 //           the preferred-groomer picker.
 //   PATCH → writes exactly those stores. Nothing here is cosmetic: the
 //           toggles land on the customer record, the booking preferences
@@ -51,7 +52,8 @@ export async function GET(req: NextRequest) {
       const prefs = await client.query(
         `SELECT preferred_days, preferred_time_start::text AS preferred_time_start,
                 preferred_time_end::text AS preferred_time_end,
-                preferred_shampoo, preferred_cut_style,
+                preferred_shampoo, preferred_cut_style, special_handling_notes,
+                preferred_payment_method,
                 preferred_groomer_id::text AS preferred_groomer_id
            FROM public.crm_customer_preferences WHERE customer_id = $1::uuid`,
         [crm.id],
@@ -79,6 +81,8 @@ export async function GET(req: NextRequest) {
           preferredTimeEnd: p.preferred_time_end ? String(p.preferred_time_end).slice(0, 5) : "",
           preferredShampoo: p.preferred_shampoo || "",
           preferredCutStyle: p.preferred_cut_style || "",
+          specialHandling: p.special_handling_notes || "",
+          preferredPaymentMethod: p.preferred_payment_method || "",
         },
         groomers: groomers.rows.map((g: any) => ({ id: g.id, name: g.display_name })),
       })
@@ -128,7 +132,8 @@ export async function PATCH(req: NextRequest) {
         // fields present — including an explicit empty — are written.
         const existing = await client.query(
           `SELECT preferred_days, preferred_time_start::text AS ts, preferred_time_end::text AS te,
-                  preferred_shampoo, preferred_cut_style, preferred_groomer_id::text AS groomer
+                  preferred_shampoo, preferred_cut_style, special_handling_notes,
+                  preferred_payment_method, preferred_groomer_id::text AS groomer
              FROM public.crm_customer_preferences WHERE customer_id = $1::uuid`,
           [crm.id],
         )
@@ -163,21 +168,30 @@ export async function PATCH(req: NextRequest) {
         const cutStyle = b.preferredCutStyle !== undefined
           ? (String(b.preferredCutStyle || "").slice(0, 200) || null)
           : (ex.preferred_cut_style || null)
+        const specialHandling = b.specialHandling !== undefined
+          ? (String(b.specialHandling || "").slice(0, 500) || null)
+          : (ex.special_handling_notes || null)
+        const paymentMethod = b.preferredPaymentMethod !== undefined
+          ? (String(b.preferredPaymentMethod || "").slice(0, 50) || null)
+          : (ex.preferred_payment_method || null)
 
         await client.query(
           `INSERT INTO public.crm_customer_preferences
              (customer_id, tenant_id, preferred_days, preferred_time_start, preferred_time_end,
-              preferred_shampoo, preferred_cut_style, preferred_groomer_id, updated_at)
-           VALUES ($1::uuid, $2, $3, $4::time, $5::time, $6, $7, $8::uuid, now())
+              preferred_shampoo, preferred_cut_style, special_handling_notes,
+              preferred_payment_method, preferred_groomer_id, updated_at)
+           VALUES ($1::uuid, $2, $3, $4::time, $5::time, $6, $7, $8, $9, $10::uuid, now())
            ON CONFLICT (customer_id) DO UPDATE SET
              preferred_days = EXCLUDED.preferred_days,
              preferred_time_start = EXCLUDED.preferred_time_start,
              preferred_time_end = EXCLUDED.preferred_time_end,
              preferred_shampoo = EXCLUDED.preferred_shampoo,
              preferred_cut_style = EXCLUDED.preferred_cut_style,
+             special_handling_notes = EXCLUDED.special_handling_notes,
+             preferred_payment_method = EXCLUDED.preferred_payment_method,
              preferred_groomer_id = EXCLUDED.preferred_groomer_id,
              updated_at = now()`,
-          [crm.id, tenant, days, timeStart, timeEnd, shampoo, cutStyle, groomerId],
+          [crm.id, tenant, days, timeStart, timeEnd, shampoo, cutStyle, specialHandling, paymentMethod, groomerId],
         )
         // The customer record carries the same preferred groomer (the CRM
         // reads it from there) — keep the two stores in agreement.
