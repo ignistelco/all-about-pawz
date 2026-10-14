@@ -1,0 +1,96 @@
+import { NextResponse } from "next/server";
+import { withPg } from "@/lib/crm/enterprise";
+import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+
+export const dynamic = "force-dynamic";
+
+// GET /api/seller/catalog — the seller-side catalog governance record
+// (data graph B): the review-queue view of their listings in
+// seller_listings — including suppression_reason (B2: a suppressed listing
+// and its reason must be visible to the seller) and health_score (listing
+// quality) — plus variant groups, listing media, the tenant category tree
+// with the seller's category permissions/approvals (B3), brand
+// authorizations (B4), catalog import history, and their product feed
+// items. The storefront listing editor itself runs on
+// /api/seller/products (commerce_catalog_items); this route serves the
+// governed seller_* record around it.
+export async function GET() {
+  try {
+    const sc = await sellerContext();
+    if (!sc.ok) {
+      const err = sellerContextError(sc.reason);
+      return NextResponse.json({ error: err.error }, { status: err.status });
+    }
+    const { tenant, sellerId } = sc.ctx;
+
+    const out = await withPg(async (c) => {
+      const [
+        listings,
+        variantGroups,
+        categoryPermissions,
+        imports,
+        brands,
+        feedItems,
+      ] = await Promise.all([
+        scopedRows(c, "seller_listings", sellerId),
+        scopedRows(c, "seller_variant_groups", sellerId),
+        scopedRows(c, "seller_category_permissions", sellerId),
+        scopedRows(c, "seller_catalog_imports", sellerId),
+        scopedRows(c, "seller_brand_authorizations", sellerId),
+        scopedRows(c, "seller_feed_items", sellerId),
+      ]);
+
+      const listingIds = listings
+        .map((l) => (l as Record<string, unknown>).id)
+        .filter((v): v is string => typeof v === "string");
+
+      const [mediaRes, categoriesRes, approvalsRes] = await Promise.all([
+        listingIds.length
+          ? c.query(
+              `SELECT id, listing_id, url, alt_text, sort_order, is_primary, created_at
+                 FROM public.seller_listing_media
+                WHERE tenant_id = $1 AND listing_id = ANY($2::uuid[])
+                ORDER BY sort_order ASC`,
+              [tenant, listingIds],
+            )
+          : Promise.resolve({ rows: [] as unknown[] }),
+        c.query(
+          `SELECT id, parent_id, name, slug, sort_order, is_active
+             FROM public.seller_catalog_categories
+            WHERE tenant_id = $1
+            ORDER BY sort_order ASC, name ASC`,
+          [tenant],
+        ),
+        c.query(
+          `SELECT seller_id, node_id, status, reviewed_at
+             FROM public.seller_category_approvals
+            WHERE seller_id = $1::uuid
+            ORDER BY reviewed_at DESC NULLS LAST`,
+          [sellerId],
+        ),
+      ]);
+
+      return {
+        listings,
+        variantGroups,
+        media: mediaRes.rows,
+        categories: categoriesRes.rows,
+        categoryPermissions,
+        categoryApprovals: approvalsRes.rows,
+        imports,
+        brands,
+        feedItems,
+      };
+    });
+
+    if (!out) {
+      return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+    }
+    return NextResponse.json(out);
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to load catalog" },
+      { status: 500 },
+    );
+  }
+}
