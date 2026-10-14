@@ -24,6 +24,7 @@ export type DawgNavSection =
   | "supplier-orders"
   | "products"
   | "categories"
+  | "catalog"
   | "brands"
   | "filters"
   | "promotions"
