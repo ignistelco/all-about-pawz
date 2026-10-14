@@ -3,7 +3,8 @@ import { resolveTenantId } from "@/lib/admin-api"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import {
-  buildDailyRollups, getSupportMetrics, listRollupKeys,
+  buildDailyRollups, getSupportMetrics, listRollupKeys, listRollupTenants,
+  getBacklogAge, getWorkload,
   type SupportMetricsResult,
 } from "@/lib/support/reporting"
 
@@ -13,8 +14,16 @@ export const dynamic = "force-dynamic"
 // ============================================================================
 // GET /api/admin/support/reporting — the desk's §17 reporting surface.
 // Reads support_report_daily (the step-5 materialized rollups) through
-// the one canonical reader (getSupportMetrics): totals + per-category
-// and per-team breakdowns, averages derived from sums/counts at read.
+// the one canonical reader (getSupportMetrics): totals + per-category,
+// per-team, and per-channel breakdowns (B9), averages derived from
+// sums/counts at read. Backlog age and workload are point-in-time
+// §17 metrics, read live from the spine for the resolved tenant.
+//
+// Franchise rollup (§17): the rollups are tenant-keyed. A franchisee
+// reads only its own tenant. The MASTER tenant's desk may pass
+// scope=all — the same widening condition the ticket queue uses —
+// to also receive a per-tenant totals breakdown (byTenant). No other
+// caller can widen, and the point-in-time reads never widen.
 //
 // Freshness: the rollup is a rebuild, not an increment — this endpoint
 // re-materializes yesterday and today (UTC) for the tenant before
@@ -74,8 +83,34 @@ export async function GET(req: NextRequest) {
         metrics: await getSupportMetrics(c, tenant, { ...range, teamId }),
       })
     }
+    const byChannel: { channel: string; metrics: SupportMetricsResult }[] = []
+    for (const channel of keys.channels) {
+      byChannel.push({ channel, metrics: await getSupportMetrics(c, tenant, { ...range, channel }) })
+    }
 
-    return NextResponse.json({ from, to, totals, byCategory, byTeam })
+    // Point-in-time §17 metrics for the resolved tenant.
+    const backlogAge = await getBacklogAge(c, tenant)
+    const workload = await getWorkload(c, tenant, range)
+
+    // Franchise rollup: per-tenant totals, only under the desk's
+    // master-scope widening (same condition as the ticket queue).
+    const scopeAll = sp.get("scope") === "all" && tenant === (process.env.SUPABASE_TENANT_ID || "")
+    const byTenant: { tenantId: string; tenantName: string | null; metrics: SupportMetricsResult }[] = []
+    if (scopeAll) {
+      for (const tenantId of await listRollupTenants(c, range)) {
+        const nameRes = await c.query(
+          `SELECT name FROM public.tenants WHERE id = $1::uuid LIMIT 1`,
+          [tenantId],
+        ).catch(() => ({ rows: [] as any[] }))
+        byTenant.push({
+          tenantId,
+          tenantName: nameRes.rows[0]?.name ?? null,
+          metrics: await getSupportMetrics(c, tenantId, range),
+        })
+      }
+    }
+
+    return NextResponse.json({ from, to, totals, byCategory, byTeam, byChannel, backlogAge, workload, byTenant })
   })
   return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 })
 }

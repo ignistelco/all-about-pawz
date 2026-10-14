@@ -158,6 +158,8 @@ type ReportMetrics = {
   avgResolutionMinutes: number | null; slaDue: number; slaMet: number;
   slaBreached: number; slaAttainmentPct: number | null;
   csatResponses: number; csatAvg: number | null;
+  messages: number; publicReplies: number;
+  repliesPerResolvedTicket: number | null;
   backlogOpenEnd: number | null;
 };
 
@@ -165,6 +167,24 @@ type Report = {
   from: string; to: string; totals: ReportMetrics;
   byCategory: { category: string; metrics: ReportMetrics }[];
   byTeam: { teamId: string; teamName: string | null; metrics: ReportMetrics }[];
+  byChannel: { channel: string; metrics: ReportMetrics }[];
+  backlogAge: {
+    openCount: number; oldestAgeMinutes: number | null;
+    avgAgeMinutes: number | null; oldestTicketRef: string | null;
+  } | null;
+  workload: {
+    staffId: string | null; staffName: string | null;
+    open: number; pending: number; urgentOpen: number;
+    resolvedInRange: number; avgResolutionMinutes: number | null;
+  }[];
+  byTenant: { tenantId: string; tenantName: string | null; metrics: ReportMetrics }[];
+};
+
+const fmtAge = (min: number | null) => {
+  if (min == null) return '—';
+  if (min >= 1440) return `${Math.floor(min / 1440)}d ${Math.floor((min % 1440) / 60)}h`;
+  if (min >= 60) return `${Math.floor(min / 60)}h ${Math.round(min % 60)}m`;
+  return `${Math.round(min)}m`;
 };
 
 const STATUS_STYLE: Record<string, string> = {
@@ -634,7 +654,7 @@ export default function SupportDeskPage() {
 
   const loadReport = async () => {
     try {
-      const res = await fetch('/api/admin/support/reporting?days=30');
+      const res = await fetch('/api/admin/support/reporting?days=30&scope=all');
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to load reporting');
       setReport(json);
@@ -807,6 +827,15 @@ export default function SupportDeskPage() {
               <p className="text-[13px] text-stone-400">Loading reporting…</p>
             ) : (
               <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-stone-400">{report.from} → {report.to} · rollups + live backlog/workload</p>
+                  <a
+                    href={`/api/admin/support/reporting/export?from=${report.from}&to=${report.to}`}
+                    className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-xs text-stone-600 hover:bg-stone-50"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Export CSV
+                  </a>
+                </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
                   {[
                     { label: 'Created', value: String(report.totals.ticketsCreated) },
@@ -815,7 +844,7 @@ export default function SupportDeskPage() {
                     { label: 'Avg resolution', value: report.totals.avgResolutionMinutes == null ? '—' : `${Math.round(report.totals.avgResolutionMinutes)} min` },
                     { label: 'SLA attainment', value: report.totals.slaAttainmentPct == null ? '—' : `${report.totals.slaAttainmentPct}%`, sub: `${report.totals.slaMet}/${report.totals.slaDue} met · ${report.totals.slaBreached} breached` },
                     { label: 'CSAT', value: report.totals.csatAvg == null ? '—' : String(report.totals.csatAvg), sub: report.totals.csatResponses ? `${report.totals.csatResponses} responses` : 'no responses yet' },
-                    { label: 'Backlog (open end)', value: report.totals.backlogOpenEnd == null ? '—' : String(report.totals.backlogOpenEnd), sub: `reopened ${report.totals.ticketsReopened}` },
+                    { label: 'Backlog (open end)', value: report.totals.backlogOpenEnd == null ? '—' : String(report.totals.backlogOpenEnd), sub: `reopened ${report.totals.ticketsReopened} · reopen rate ${report.totals.reopenRate == null ? '—' : report.totals.reopenRate}` },
                   ].map((card) => (
                     <div key={card.label} className="rounded-md border border-stone-200 bg-white px-3 py-2">
                       <p className="text-[11px] font-medium uppercase tracking-wide text-stone-400">{card.label}</p>
@@ -831,6 +860,69 @@ export default function SupportDeskPage() {
                         <span className="font-medium text-stone-600">{CATEGORY_LABEL[row.category] || row.category}:</span>{' '}
                         {row.metrics.ticketsCreated} created · {row.metrics.ticketsResolved} resolved
                         {row.metrics.slaAttainmentPct != null ? ` · SLA ${row.metrics.slaAttainmentPct}%` : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {report.byTeam.length > 0 && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
+                    <span className="font-medium text-stone-600">Teams:</span>
+                    {report.byTeam.map((row) => (
+                      <span key={row.teamId}>
+                        <span className="font-medium text-stone-600">{row.teamName || row.teamId}:</span>{' '}
+                        {row.metrics.ticketsCreated} created · {row.metrics.ticketsResolved} resolved
+                        {row.metrics.slaAttainmentPct != null ? ` · SLA ${row.metrics.slaAttainmentPct}%` : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {report.byChannel.length > 0 && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
+                    <span className="font-medium text-stone-600">Channels:</span>
+                    {report.byChannel.map((row) => (
+                      <span key={row.channel}>
+                        <span className="font-medium text-stone-600">{row.channel}:</span>{' '}
+                        {row.metrics.ticketsCreated} created · {row.metrics.ticketsResolved} resolved
+                        {row.metrics.csatAvg != null ? ` · CSAT ${row.metrics.csatAvg}` : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {report.byTenant.length > 0 && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
+                    <span className="font-medium text-stone-600">Tenants:</span>
+                    {report.byTenant.map((row) => (
+                      <span key={row.tenantId}>
+                        <span className="font-medium text-stone-600">{row.tenantName || row.tenantId}:</span>{' '}
+                        {row.metrics.ticketsCreated} created · {row.metrics.ticketsResolved} resolved
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
+                  <span>
+                    <span className="font-medium text-stone-600">Replies per resolved ticket:</span>{' '}
+                    {report.totals.repliesPerResolvedTicket == null ? '—' : report.totals.repliesPerResolvedTicket}
+                    {' '}({report.totals.publicReplies} public replies · {report.totals.messages} messages)
+                  </span>
+                  {report.backlogAge && (
+                    <span>
+                      <span className="font-medium text-stone-600">Backlog age:</span>{' '}
+                      {report.backlogAge.openCount} open now · oldest {fmtAge(report.backlogAge.oldestAgeMinutes)}
+                      {report.backlogAge.oldestTicketRef ? ` (${report.backlogAge.oldestTicketRef})` : ''}
+                      {' '}· average {fmtAge(report.backlogAge.avgAgeMinutes)}
+                    </span>
+                  )}
+                </div>
+                {report.workload.length > 0 && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
+                    <span className="font-medium text-stone-600">Workload:</span>
+                    {report.workload.map((w) => (
+                      <span key={w.staffId || 'unassigned'}>
+                        <span className="font-medium text-stone-600">{w.staffName || (w.staffId ? w.staffId : 'Unassigned')}:</span>{' '}
+                        {w.open} open · {w.pending} pending
+                        {w.urgentOpen ? ` · ${w.urgentOpen} urgent` : ''}
+                        {' '}· {w.resolvedInRange} resolved in window
                       </span>
                     ))}
                   </div>
