@@ -38,6 +38,12 @@ import { pgExec } from "@/lib/pg"
 //   prescription.fulfillment_accepted   every module-4 mutation is tagged
 //   prescription.fulfillment_shipped    with the prescription id)
 //   prescription.fulfillment_delivered
+//   referral.created             (telemed_audit_log — module 5: the
+//   referral.sent                  referral writer + lifecycle, keyed on
+//   referral.accepted              the referral's consultation session;
+//   referral.declined              the referral id rides in details)
+//   referral.completed
+//   referral.cancelled
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.
