@@ -1728,7 +1728,7 @@ export default function SupportDeskPage() {
                       <h3 className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-red-700"><ShieldCheck className="h-3.5 w-3.5" /> Compliance &amp; privacy</h3>
                       <dl className="space-y-1 text-xs text-stone-600">
                         <div><dt className="inline font-medium">Visibility:</dt> <dd className="inline">{compliance.visibilityLevel}</dd></div>
-                        <div><dt className="inline font-medium">Legal hold:</dt> <dd className="inline">{compliance.legalHold ? <span className="font-semibold text-red-700">ON — deletion and retention purge are blocked</span> : 'off'}</dd></div>
+                        <div><dt className="inline font-medium">Legal hold:</dt> <dd className="inline">{compliance.legalHold ? <span className="font-semibold text-red-700">ON — this record is retained under legal hold (deletion erases around it; retention purge skips it)</span> : 'off'}</dd></div>
                         <div><dt className="inline font-medium">Redactions:</dt> <dd className="inline">{compliance.redactions.length} on this ticket</dd></div>
                       </dl>
                       {compliance.privacy ? (
@@ -1763,7 +1763,7 @@ export default function SupportDeskPage() {
                                   <button
                                     disabled={complianceBusy}
                                     onClick={async () => {
-                                      if (!window.confirm('Fulfill this deletion request? The subject\'s tickets are soft-deleted, message content is redacted, and snapshots are anonymized. A legal hold on any of the subject\'s cases blocks this.')) return;
+                                      if (!window.confirm('Fulfill this deletion request? Erasable tickets are soft-deleted, message content is redacted, and snapshots are anonymized. Records under a legal hold are NOT erased — they are retained, and the request closes as partly fulfilled with the hold recorded as the reason.')) return;
                                       await runCompliance({ action: 'dsar_deletion' }, 'Deletion fulfilled — tickets soft-deleted and content redacted.');
                                     }}
                                     className="rounded bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"

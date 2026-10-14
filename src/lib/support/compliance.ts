@@ -26,8 +26,12 @@
 //      guards the transitions, generates the data-subject export from
 //      the subject's real rows, and fulfills deletion as soft-delete +
 //      message redaction + snapshot anonymization (§0: hard delete is
-//      the retention job's alone). A legal hold anywhere on the
-//      subject's cases blocks deletion outright.
+//      the retention job's alone). Legal hold is reconciled, not a
+//      wall (Sunny, 2026-10-14): a deletion erases what is erasable
+//      and RETAINS the records under hold, closing as
+//      partially_fulfilled with the held refs and the hold itself
+//      recorded as the reason — the resolution the customer-facing
+//      intake describes before the subject ever files.
 //   3. RETENTION — the §13 'retention' job type and §0's "hard delete
 //      only via retention job" had no runner and no schedule. The
 //      schedule is read from policy_settings (scope 'support', keys
@@ -424,19 +428,23 @@ export async function generateDsarExport(
 
 /**
  * Deletion fulfillment. Guards: the request is a deletion request,
- * identity is verified, the request is open, and NO case on any of
- * the subject's tickets is under legal hold (§18: legal_hold blocks
- * deletion). Fulfillment redacts every message body, anonymizes the
- * ticket requester snapshots, soft-deletes the tickets (§0 — hard
- * delete belongs to retention), and anonymizes the contact row. The
- * rows remain as the audit skeleton; the person's data does not.
+ * identity is verified, and the request is open. Fulfillment redacts
+ * every erasable message body, anonymizes the erasable tickets'
+ * requester snapshots, and soft-deletes them (§0 — hard delete
+ * belongs to retention). THE LEGAL-HOLD RECONCILIATION: a subject
+ * ticket whose case is under legal hold is NOT erased — not its
+ * messages, not its snapshots, not its row — and the request closes
+ * as partially_fulfilled with the held refs and the hold recorded as
+ * the stated reason, exactly as the customer intake copy promises.
+ * The contact row is anonymized only when nothing is held: while a
+ * held record stands, the identity spine it references stays intact.
  */
 export async function fulfillDsarDeletion(
   c: Db,
   tenantId: string,
   ticket: TicketRef & { contactId?: string | null },
   actor: RegulatedActor,
-): Promise<{ ticketsSoftDeleted: number; messagesRedacted: number; refs: string[] }> {
+): Promise<{ ticketsSoftDeleted: number; messagesRedacted: number; refs: string[]; retainedUnderLegalHold: string[]; outcome: string }> {
   const details = await getPrivacyDetails(c, tenantId, ticket.id)
   if (!details) throw new ComplianceError(404, "No privacy request record on this ticket")
   if (details.request_type !== "deletion") {
@@ -455,13 +463,12 @@ export async function fulfillDsarDeletion(
       WHERE cd.tenant_id = $1::uuid AND cd.ticket_id = ANY($2::uuid[]) AND cd.legal_hold`,
     [tenantId, ids],
   )
-  if (holds.rows.length > 0) {
-    throw new ComplianceError(409,
-      `Legal hold blocks deletion on: ${holds.rows.map((r: any) => r.ticket_ref).join(", ")}`)
-  }
+  const heldRefs = holds.rows.map((r: any) => String(r.ticket_ref))
+  const heldSet = new Set(heldRefs)
+  const erasable = subjects.filter((t) => !heldSet.has(t.ticket_ref))
 
   let messagesRedacted = 0
-  for (const t of subjects) {
+  for (const t of erasable) {
     const upd = await c.query(
       `UPDATE public.crm_messages
           SET body = $3, body_text = $3, body_html = NULL,
@@ -488,7 +495,9 @@ export async function fulfillDsarDeletion(
       [tenantId, t.id, DSAR_DELETED_MARKER],
     )
   }
-  if (ticket.contactId) {
+  // The contact spine is anonymized only when nothing stands under
+  // hold — a held record keeps the identity it references.
+  if (ticket.contactId && heldRefs.length === 0) {
     await c.query(
       `UPDATE public.support_contacts
           SET display_name = $3, email_normalized = NULL, phone_normalized = NULL,
@@ -497,22 +506,34 @@ export async function fulfillDsarDeletion(
       [tenantId, ticket.contactId, DSAR_DELETED_MARKER],
     )
   }
+  const outcome = heldRefs.length > 0 ? "partially_fulfilled" : "fulfilled"
   await upsertPrivacyDetails(c, tenantId, ticket.id, {
-    outcome: "fulfilled",
-    fulfillmentNote: `Deletion fulfilled: ${subjects.length} ticket(s) soft-deleted, ${messagesRedacted} message(s) redacted, snapshots + contact anonymized`,
+    outcome,
+    fulfillmentNote: heldRefs.length > 0
+      ? `Deletion fulfilled in part: ${erasable.length} ticket(s) soft-deleted, ${messagesRedacted} message(s) redacted. RETAINED UNDER LEGAL HOLD: ${heldRefs.join(", ")} — those records are kept under legal obligation and were not erased.`
+      : `Deletion fulfilled: ${erasable.length} ticket(s) soft-deleted, ${messagesRedacted} message(s) redacted, snapshots + contact anonymized`,
   }, actor)
   await logTicketEvent(c, tenantId, ticket.id, {
     type: "field_changed",
     actorStaffId: actor.staffId,
-    detail: { field: "privacy_request", transition: "deletion_fulfilled", tickets: subjects.length, messages: messagesRedacted },
+    detail: {
+      field: "privacy_request", transition: "deletion_fulfilled", outcome,
+      tickets: erasable.length, messages: messagesRedacted, retained_under_legal_hold: heldRefs,
+    },
   }).catch(() => {})
   await auditComplianceChange(c, tenantId, actor, "privacy_request_details", details.id,
     "dsar_deletion_fulfilled", null,
-    { tickets: subjects.length, messages_redacted: messagesRedacted, refs: subjects.map((t) => t.ticket_ref) })
+    {
+      tickets: erasable.length, messages_redacted: messagesRedacted,
+      refs: erasable.map((t) => t.ticket_ref), outcome,
+      retained_under_legal_hold: heldRefs,
+    })
   return {
-    ticketsSoftDeleted: subjects.length,
+    ticketsSoftDeleted: erasable.length,
     messagesRedacted,
-    refs: subjects.map((t) => t.ticket_ref),
+    refs: erasable.map((t) => t.ticket_ref),
+    retainedUnderLegalHold: heldRefs,
+    outcome,
   }
 }
 

@@ -33,7 +33,9 @@ export const dynamic = "force-dynamic"
 // idiom for — a read-only staff grant cannot run a §18 action.
 // Redaction replaces content with a marker and keeps the row; DSAR
 // deletion soft-deletes + anonymizes (§0: hard delete is retention's
-// alone) and is blocked outright by any legal hold on the subject.
+// alone) and reconciles legal hold — held records are retained, the
+// rest erased, the request closing partially_fulfilled with the hold
+// recorded as the reason.
 // ============================================================================
 
 async function actorFor(req: NextRequest): Promise<RegulatedActor> {
