@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, LifeBuoy, Loader2, Lock, NotebookPen, Send, Sparkles } from 'lucide-react';
+import { ArrowLeft, LifeBuoy, Loader2, Lock, NotebookPen, Paperclip, Send, Sparkles } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -55,6 +55,33 @@ interface TicketEvent {
   at: string;
 }
 
+interface AttachmentRow {
+  id: string;
+  filename: string | null;
+  sizeBytes: number | null;
+  visibility: string;
+  scanStatus: string;
+  createdAt: string;
+}
+
+const fmtSize = (n: number | null) =>
+  n === null || n === undefined
+    ? ''
+    : n < 1024
+      ? `${n} B`
+      : n < 1024 * 1024
+        ? `${(n / 1024).toFixed(1)} KB`
+        : `${(n / (1024 * 1024)).toFixed(1)} MB`;
+
+const scanLabel = (s: string) =>
+  s === 'clean'
+    ? 'Scan clean'
+    : s === 'infected'
+      ? 'Scan failed — infected'
+      : s === 'failed'
+        ? 'Scan failed'
+        : 'Awaiting scan';
+
 interface Assignee { id: string; display_name: string | null; role: string | null }
 
 const TZ = 'America/Chicago';
@@ -87,6 +114,10 @@ export default function EmployeeSupportTicketPage() {
   const [regulated, setRegulated] = useState<Record<string, unknown> | null>(null);
   const [regulatedRestricted, setRegulatedRestricted] = useState<{ code: string } | null>(null);
   const [assignees, setAssignees] = useState<Assignee[]>([]);
+  const [attachments, setAttachments] = useState<AttachmentRow[]>([]);
+  const [attachFile, setAttachFile] = useState<File | null>(null);
+  const [attachVisibility, setAttachVisibility] = useState<'internal' | 'public'>('internal');
+  const [attachBusy, setAttachBusy] = useState(false);
   const [accessLevel, setAccessLevel] = useState('read');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -121,6 +152,9 @@ export default function EmployeeSupportTicketPage() {
       setRegulatedRestricted(j.regulatedRestricted ?? null);
       setAssignees(Array.isArray(j.assignees) ? j.assignees : []);
       if (typeof j.accessLevel === 'string') setAccessLevel(j.accessLevel);
+      const ares = await fetch(`/api/employee/modules/support/${ticketId}/attachments?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' });
+      const aj = await ares.json().catch(() => ({}));
+      if (ares.ok) setAttachments(Array.isArray(aj.attachments) ? aj.attachments : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load the ticket');
     } finally {
@@ -167,6 +201,58 @@ export default function EmployeeSupportTicketPage() {
       setError(e instanceof Error ? e.message : 'Failed to send');
     } finally {
       setSending(false);
+    }
+  };
+
+  const uploadAttachment = async () => {
+    if (!ticketId || !attachFile || !userId) return;
+    setAttachBusy(true);
+    setNotice(null);
+    try {
+      const form = new FormData();
+      form.set('file', attachFile);
+      form.set('visibility', attachVisibility);
+      const res = await fetch(`/api/employee/modules/support/${ticketId}/attachments?user_id=${encodeURIComponent(userId)}`, {
+        method: 'POST',
+        body: form,
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Attach failed');
+      setAttachFile(null);
+      setNotice('File attached. Downloads open once its security scan is clean.');
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Attach failed');
+    } finally {
+      setAttachBusy(false);
+    }
+  };
+
+  const downloadAttachment = async (a: AttachmentRow) => {
+    if (!ticketId || !userId) return;
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/employee/modules/support/${ticketId}/attachments/${a.id}?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Download failed');
+      if (typeof j.url === 'string') window.open(j.url, '_blank', 'noopener');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Download failed');
+    }
+  };
+
+  const rescanAttachment = async (a: AttachmentRow) => {
+    if (!ticketId) return;
+    setAttachBusy(true);
+    setNotice(null);
+    try {
+      await api(`/api/employee/modules/support/${ticketId}/attachments/${a.id}`, 'POST', { action: 'rescan' });
+      setNotice('Scan re-run requested — the file is awaiting its scan again.');
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Rescan failed');
+    } finally {
+      setAttachBusy(false);
     }
   };
 
@@ -412,6 +498,92 @@ export default function EmployeeSupportTicketPage() {
             </div>
           ))}
         </div>
+      </div>
+
+      <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
+        <div className="px-4 py-3 border-b border-border">
+          <p className="text-[13px] font-semibold text-foreground flex items-center gap-1.5">
+            <Paperclip className="size-3.5" /> Attachments
+            {attachments.length > 0 && <span className="text-muted-foreground font-normal">· {attachments.length}</span>}
+          </p>
+        </div>
+        <div className="divide-y divide-border">
+          {attachments.length === 0 && (
+            <p className="px-4 py-6 text-[13px] text-muted-foreground">No files attached to this ticket yet.</p>
+          )}
+          {attachments.map((a) => (
+            <div key={a.id} className="px-4 py-3 flex items-center gap-3 flex-wrap">
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-medium text-foreground truncate">{a.filename || 'Untitled file'}</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {[fmtSize(a.sizeBytes), a.visibility === 'public' ? 'Shared with the requester' : 'Internal — staff only', fmtWhen(a.createdAt)].filter(Boolean).join(' · ')}
+                </p>
+              </div>
+              <span
+                className={cn(
+                  'inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase',
+                  a.scanStatus === 'clean'
+                    ? 'bg-success/10 text-success border-success/20'
+                    : a.scanStatus === 'pending'
+                      ? 'bg-warning/10 text-warning border-warning/20'
+                      : 'bg-destructive/10 text-destructive border-destructive/20',
+                )}
+              >
+                {scanLabel(a.scanStatus)}
+              </span>
+              {a.scanStatus === 'clean' && (
+                <button
+                  onClick={() => downloadAttachment(a)}
+                  className="px-2.5 py-1.5 rounded-lg bg-primary text-primary-foreground text-[12px] font-semibold cursor-pointer"
+                >
+                  Download
+                </button>
+              )}
+              {a.scanStatus !== 'clean' && a.scanStatus !== 'failed' && (
+                <span className="text-[11px] text-muted-foreground">Downloads open once the scan is clean.</span>
+              )}
+              {a.scanStatus === 'failed' && canWrite && (
+                <button
+                  onClick={() => rescanAttachment(a)}
+                  disabled={attachBusy}
+                  className="px-2.5 py-1.5 rounded-lg border border-border text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Re-run scan
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        {canWrite && (
+          <div className="px-4 py-3 border-t border-border flex items-end gap-3 flex-wrap">
+            <label className="block">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Attach a file</span>
+              <input
+                type="file"
+                key={attachFile ? 'picked' : 'empty'}
+                onChange={(e) => setAttachFile(e.target.files?.[0] ?? null)}
+                className="mt-1 block text-[12px] text-muted-foreground file:mr-2 file:rounded-lg file:border file:border-border file:bg-background file:px-2.5 file:py-1.5 file:text-[12px] file:font-semibold file:text-foreground"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Visible to</span>
+              <select value={attachVisibility} onChange={(e) => setAttachVisibility(e.target.value === 'public' ? 'public' : 'internal')} className={cn(selectCls, 'mt-1 block')}>
+                <option value="internal">Staff only</option>
+                <option value="public">The requester too</option>
+              </select>
+            </label>
+            <button
+              onClick={uploadAttachment}
+              disabled={!attachFile || attachBusy}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-primary-foreground text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+            >
+              <Paperclip className="size-3.5" /> {attachBusy ? 'Attaching…' : 'Attach file'}
+            </button>
+            <p className="text-[11px] text-muted-foreground w-full">
+              Up to 10 MB per file, 50 MB per ticket. Executables and scripts are blocked. Files download only after a clean security scan.
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
