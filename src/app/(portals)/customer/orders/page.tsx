@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ShoppingBag, Package, Truck, CircleDollarSign, CreditCard } from 'lucide-react';
+import Link from 'next/link';
+import { ShoppingBag, Package, Truck, CircleDollarSign, CreditCard, ReceiptText, Undo2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface OrderItem {
@@ -68,6 +69,27 @@ export default function CustomerOrdersPage() {
         <p className="text-[13px] text-muted-foreground mt-1">
           Your shop purchases, order status, and tracking — all in one place.
         </p>
+        {/* §2.9 Start a Return + the refund/dispute and tax reads. */}
+        <nav aria-label="Returns, refunds, and taxes" className="mt-4 flex flex-wrap gap-2">
+          <Link
+            href="/customer/orders/returns"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-[12px] font-semibold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+          >
+            <Undo2 className="size-3.5" aria-hidden="true" /> Start a Return
+          </Link>
+          <Link
+            href="/customer/orders/refunds"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-[12px] font-semibold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+          >
+            <CircleDollarSign className="size-3.5" aria-hidden="true" /> Refunds &amp; Disputes
+          </Link>
+          <Link
+            href="/customer/orders/taxes"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-[12px] font-semibold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+          >
+            <ReceiptText className="size-3.5" aria-hidden="true" /> Tax Summary
+          </Link>
+        </nav>
       </div>
 
       {/* KPI tiles */}
