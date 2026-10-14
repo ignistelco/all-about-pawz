@@ -32,6 +32,12 @@ import { pgExec } from "@/lib/pg"
 //                                (details.recipient + details.messageId)
 //   prescription.transfer_requested   (pharmacy_audit_log)
 //   prescription.refill_requested     (pharmacy_audit_log)
+//   prescription.authored             (pharmacy_audit_log — module 4:
+//   prescription.transmitted            the vet-side Rx writer + the
+//   prescription.cancelled              fulfillment partner's progression;
+//   prescription.fulfillment_accepted   every module-4 mutation is tagged
+//   prescription.fulfillment_shipped    with the prescription id)
+//   prescription.fulfillment_delivered
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.
