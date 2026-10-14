@@ -8,9 +8,10 @@
 // in the UI is not the gate.
 //
 // What a backup is: a point-in-time JSON snapshot of the tenant's rows from
-// the core operational tables (BACKUP_TABLES below — every one verified as a
-// base table carrying tenant_id), plus a manifest (tenant, timestamp,
-// per-table row counts, total rows, sha256). The archive is uploaded to the
+// the core operational tables (BACKUP_TABLE_SPECS below — each table scoped
+// the way it actually carries tenancy: its own tenant_id, a parent row, or
+// platform-global), plus a manifest (tenant, timestamp, per-table row
+// counts, total rows, sha256). The archive is uploaded to the
 // PRIVATE `tenant-backups` storage bucket at <tenant_id>/<timestamp>.json
 // and recorded in public.platform_backups. A backup is only ever marked
 // 'completed' after the archive object is confirmed stored; any failure
@@ -38,65 +39,114 @@ export class BackupNotEntitledError extends Error {
   }
 }
 
-// Core operational tables exported for every tenant backup. All verified
-// live (2026-10-13) as base tables in `public` carrying a tenant_id column.
+// Core operational tables exported for every tenant backup, each with the
+// rule for how its rows belong to a tenant. The rule is per-table because
+// tenancy is per-table in this schema — determined from information_schema
+// live (2026-10-14), never assumed:
+//
+//   scope "tenant" — the table carries its own tenant_id column; rows are
+//     filtered tenant_id = <tenant>. 43 of the 44 tables below.
+//   scope "parent" — the table carries NO tenant_id; its rows belong to a
+//     tenant through a parent row. The engine fetches the parent table's
+//     tenant-scoped ids first (the parent must appear earlier in this
+//     list) and selects this table's rows by its FK to that parent.
+//     acct_ar_invoice_lines is the one such table today: its lines scope
+//     through invoice_id → acct_ar_invoices.tenant_id. (Verified live:
+//     lines has no tenant_id column; its invoice_id FK references
+//     acct_ar_invoices.id. Filtering it by tenant_id is what killed the
+//     2026-10-14 nightly run — platform_backups 2322b522, SQL 42703.)
+//   scope "global" — the table is platform-global and carries no tenancy
+//     at all; the whole table is snapshotted. NO table in this list is
+//     global today; the strategy exists so a future global table is
+//     scoped explicitly here instead of being silently tenant-filtered
+//     (which would snapshot zero rows and record a false 0 in the
+//     manifest) or silently dropped.
+//
+// Before any data moves, runTenantBackup PROBES every spec against the
+// live schema through PostgREST (the scoping column must exist). A table
+// whose rule no longer matches the schema fails the whole run loudly —
+// the backup record names every unscopable table — instead of dying
+// mid-list with the remaining tables unproven, or worse, completing with
+// a table quietly missing from the manifest.
+//
 // Order is stable so archives diff cleanly.
-export const BACKUP_TABLES = [
+export interface BackupTableSpec {
+  table: string;
+  scope: "tenant" | "parent" | "global";
+  /** scope "parent" only: the FK column on this table referencing the parent. */
+  parentKey?: string;
+  /** scope "parent" only: the table (earlier in this list) whose tenant-scoped row ids scope this table. */
+  parentTable?: string;
+}
+
+export const BACKUP_TABLE_SPECS: readonly BackupTableSpec[] = [
   // CRM
-  "crm_customers",
-  "crm_pets",
-  "crm_customer_pets",
-  "crm_appointments",
-  "crm_appointment_pets",
-  "crm_appointment_services",
-  "crm_services",
-  "crm_service_packages",
-  "crm_staff",
-  "crm_documents",
-  "crm_notes",
-  "crm_activity",
-  "crm_messages",
-  "crm_leads",
-  "crm_grooming_records",
+  { table: "crm_customers", scope: "tenant" },
+  { table: "crm_pets", scope: "tenant" },
+  { table: "crm_customer_pets", scope: "tenant" },
+  { table: "crm_appointments", scope: "tenant" },
+  { table: "crm_appointment_pets", scope: "tenant" },
+  { table: "crm_appointment_services", scope: "tenant" },
+  { table: "crm_services", scope: "tenant" },
+  { table: "crm_service_packages", scope: "tenant" },
+  { table: "crm_staff", scope: "tenant" },
+  { table: "crm_documents", scope: "tenant" },
+  { table: "crm_notes", scope: "tenant" },
+  { table: "crm_activity", scope: "tenant" },
+  { table: "crm_messages", scope: "tenant" },
+  { table: "crm_leads", scope: "tenant" },
+  { table: "crm_grooming_records", scope: "tenant" },
   // Shop storefront records
-  "customers",
-  "dogs",
-  "bookings",
+  { table: "customers", scope: "tenant" },
+  { table: "dogs", scope: "tenant" },
+  { table: "bookings", scope: "tenant" },
   // Commerce
-  "commerce_orders",
-  "commerce_order_items",
-  "commerce_payments",
-  "commerce_sales",
-  "commerce_deposits",
-  "commerce_refunds",
-  "commerce_gift_cards",
-  "commerce_shipping_labels",
-  "commerce_catalog_items",
+  { table: "commerce_orders", scope: "tenant" },
+  { table: "commerce_order_items", scope: "tenant" },
+  { table: "commerce_payments", scope: "tenant" },
+  { table: "commerce_sales", scope: "tenant" },
+  { table: "commerce_deposits", scope: "tenant" },
+  { table: "commerce_refunds", scope: "tenant" },
+  { table: "commerce_gift_cards", scope: "tenant" },
+  { table: "commerce_shipping_labels", scope: "tenant" },
+  { table: "commerce_catalog_items", scope: "tenant" },
   // Invoicing (single invoice record — enterprise AR; the duplicate
   // storefront invoices/invoice_items tables were consolidated into
   // these and dropped 2026-10-13)
-  "acct_ar_invoices",
-  "acct_ar_invoice_lines",
-  "acct_ar_receipts",
+  { table: "acct_ar_invoices", scope: "tenant" },
+  // Lines carry no tenant_id — they belong to a tenant through their
+  // invoice (invoice_id → acct_ar_invoices). See the scope rules above.
+  { table: "acct_ar_invoice_lines", scope: "parent", parentKey: "invoice_id", parentTable: "acct_ar_invoices" },
+  { table: "acct_ar_receipts", scope: "tenant" },
   // Communications
-  "communications",
-  "email_messages",
-  "customer_notifications",
+  { table: "communications", scope: "tenant" },
+  { table: "email_messages", scope: "tenant" },
+  { table: "customer_notifications", scope: "tenant" },
   // Accounting core (the books)
-  "acct_chart_of_accounts",
-  "acct_journal_entries",
-  "acct_journal_lines",
-  "acct_bank_accounts",
+  { table: "acct_chart_of_accounts", scope: "tenant" },
+  { table: "acct_journal_entries", scope: "tenant" },
+  { table: "acct_journal_lines", scope: "tenant" },
+  { table: "acct_bank_accounts", scope: "tenant" },
   // Inventory + purchasing
-  "erp_inventory_balances",
-  "erp_inventory_movements",
-  "erp_purchase_orders",
-  "erp_purchase_order_lines",
+  { table: "erp_inventory_balances", scope: "tenant" },
+  { table: "erp_inventory_movements", scope: "tenant" },
+  { table: "erp_purchase_orders", scope: "tenant" },
+  { table: "erp_purchase_order_lines", scope: "tenant" },
   // Tenant operations
-  "order_cases",
-  "ship_from_addresses",
-  "tenant_locations",
-] as const;
+  { table: "order_cases", scope: "tenant" },
+  { table: "ship_from_addresses", scope: "tenant" },
+  { table: "tenant_locations", scope: "tenant" },
+];
+
+/** The ordered table names, derived from the specs (kept for callers that only need the list). */
+export const BACKUP_TABLES: readonly string[] = BACKUP_TABLE_SPECS.map((s) => s.table);
+
+/** One-line description of a spec's scoping rule, recorded in manifests and failure rows. */
+export function describeScope(spec: BackupTableSpec): string {
+  if (spec.scope === "tenant") return "tenant_id";
+  if (spec.scope === "parent") return `parent:${spec.parentTable}.${spec.parentKey}`;
+  return "global";
+}
 
 const PAGE_SIZE = 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -177,13 +227,15 @@ export async function listEntitledTenants(): Promise<Array<{ id: string; name: s
 // Reads
 // ---------------------------------------------------------------------------
 
-/** Every row a tenant owns in one table, paginated past the PostgREST cap. */
-async function fetchTenantRows(table: string, tenantId: string): Promise<Record<string, unknown>[]> {
+/** Every row matching one PostgREST filter (or the whole table when null), paginated past the cap. */
+async function fetchPagedRows(table: string, filter: string | null): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = [];
   let offset = 0;
   for (;;) {
     const page = await restJson<Record<string, unknown>[]>(
-      `${table}?tenant_id=eq.${encodeURIComponent(tenantId)}&select=*&limit=${PAGE_SIZE}&offset=${offset}`,
+      filter
+        ? `${table}?${filter}&select=*&limit=${PAGE_SIZE}&offset=${offset}`
+        : `${table}?select=*&limit=${PAGE_SIZE}&offset=${offset}`,
     );
     const rows = Array.isArray(page) ? page : [];
     out.push(...rows);
@@ -191,6 +243,59 @@ async function fetchTenantRows(table: string, tenantId: string): Promise<Record<
     offset += PAGE_SIZE;
   }
   return out;
+}
+
+/** Rows of a tenant-scoped table belonging to the tenant (its own tenant_id column). */
+async function fetchTenantRows(table: string, tenantId: string): Promise<Record<string, unknown>[]> {
+  return fetchPagedRows(table, `tenant_id=eq.${encodeURIComponent(tenantId)}`);
+}
+
+/**
+ * Rows of a parent-scoped table belonging to the tenant: the rows whose FK
+ * points at one of the parent table's tenant-scoped rows. Parent ids are
+ * chunked so the in.(...) filter stays well inside URL limits.
+ */
+async function fetchParentRows(spec: BackupTableSpec, parentIds: string[]): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = [];
+  const CHUNK = 200;
+  for (let i = 0; i < parentIds.length; i += CHUNK) {
+    const chunk = parentIds.slice(i, i + CHUNK);
+    out.push(...(await fetchPagedRows(spec.table, `${spec.parentKey}=in.(${chunk.join(",")})`)));
+  }
+  return out;
+}
+
+/**
+ * Preflight: probe every spec's scoping column against the live schema
+ * through PostgREST itself (select the column, limit 0 — a missing column
+ * is a 400). ALL failures are collected and thrown together, naming every
+ * unscopable table, so a schema drift fails the run at minute zero with
+ * the full list instead of dying at the first bad table with the rest of
+ * the list unproven. A parent spec also requires its parent table to be
+ * listed (and listed earlier — the run fetches in list order).
+ */
+async function assertSpecsScopable(): Promise<void> {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const spec of BACKUP_TABLE_SPECS) {
+    const column = spec.scope === "tenant" ? "tenant_id" : spec.scope === "parent" ? spec.parentKey : null;
+    if (spec.scope === "parent" && (!spec.parentKey || !spec.parentTable || !seen.has(spec.parentTable))) {
+      problems.push(`${spec.table}: parent scope requires parentKey and a parentTable listed earlier (got parentTable=${spec.parentTable ?? "none"})`);
+      seen.add(spec.table);
+      continue;
+    }
+    if (column) {
+      try {
+        await restJson(`${spec.table}?select=${encodeURIComponent(column)}&limit=0`);
+      } catch (e) {
+        problems.push(`${spec.table}: cannot scope by ${describeScope(spec)} — probe of column ${column} failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    seen.add(spec.table);
+  }
+  if (problems.length > 0) {
+    throw new Error(`Backup table scoping does not match the live schema (${problems.length} problem${problems.length === 1 ? "" : "s"}): ${problems.join(" | ")}`);
+  }
 }
 
 export async function listTenantBackups(tenantId: string, limit = 50): Promise<BackupRow[]> {
@@ -288,14 +393,34 @@ export async function runTenantBackup(tenantId: string, opts: RunBackupOptions =
     record = await insertBackupRow(baseRow);
   }
 
+  // Declared outside the try so a failed run's record can still carry the
+  // partial row counts — the manifest accounting for every table it reached.
+  const data: Record<string, Record<string, unknown>[]> = {};
+  const rowCounts: Record<string, number> = {};
+  let totalRows = 0;
   try {
-    const data: Record<string, Record<string, unknown>[]> = {};
-    const rowCounts: Record<string, number> = {};
-    let totalRows = 0;
-    for (const table of BACKUP_TABLES) {
-      const rows = await fetchTenantRows(table, tenantId);
-      data[table] = rows;
-      rowCounts[table] = rows.length;
+    // Every spec must match the live schema before any data moves.
+    await assertSpecsScopable();
+
+    for (const spec of BACKUP_TABLE_SPECS) {
+      let rows: Record<string, unknown>[];
+      try {
+        if (spec.scope === "tenant") {
+          rows = await fetchTenantRows(spec.table, tenantId);
+        } else if (spec.scope === "parent") {
+          const parentRows = data[spec.parentTable as string] || [];
+          const parentIds = parentRows.map((r) => String(r.id)).filter((v) => UUID_RE.test(v));
+          rows = await fetchParentRows(spec, parentIds);
+        } else {
+          rows = await fetchPagedRows(spec.table, null);
+        }
+      } catch (e) {
+        throw new Error(
+          `Backup table ${spec.table} (scope: ${describeScope(spec)}) failed: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+      data[spec.table] = rows;
+      rowCounts[spec.table] = rows.length;
       totalRows += rows.length;
     }
 
@@ -309,7 +434,14 @@ export async function runTenantBackup(tenantId: string, opts: RunBackupOptions =
       created_at: completedAt.toISOString(),
       source: opts.source || "manual",
       snapshot: "full",
-      manifest: { tables: rowCounts, total_rows: totalRows, table_count: BACKUP_TABLES.length },
+      manifest: {
+        tables: rowCounts,
+        // How each table was scoped, so the archive itself records the
+        // tenancy rule every count was produced under.
+        scopes: Object.fromEntries(BACKUP_TABLE_SPECS.map((s) => [s.table, describeScope(s)])),
+        total_rows: totalRows,
+        table_count: BACKUP_TABLE_SPECS.length,
+      },
       data,
     };
     const body = Buffer.from(JSON.stringify(archive), "utf8");
@@ -343,12 +475,15 @@ export async function runTenantBackup(tenantId: string, opts: RunBackupOptions =
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    // Best-effort: record the failure truthfully. The original error is what
-    // propagates either way.
+    // Best-effort: record the failure truthfully — the error names the
+    // table (or every unscopable table, from preflight), and the partial
+    // row_counts account for the tables snapshotted before the failure.
+    // The original error is what propagates either way.
     await updateBackupRow(record.id, {
       status: "failed",
       completed_at: new Date().toISOString(),
       error_message: message.slice(0, 1000),
+      row_counts: rowCounts,
     }).catch(() => null);
     const wrapped = new Error(message) as Error & { backupId?: string };
     wrapped.backupId = record.id;
