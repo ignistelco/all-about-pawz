@@ -70,7 +70,10 @@ export type DawgNavSection =
   | "advertising"
   | "performance"
   | "communication"
-  | "account";
+  | "account"
+  | "tax"
+  | "brands"
+  | "success";
 
 export type Area = {
   area: string;

@@ -58,6 +58,7 @@ import {
   Plus,
   Minus,
   Boxes,
+  Bot,
   Gauge,
   Megaphone,
   Rocket,
@@ -291,8 +292,9 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
         category: 'CATALOG',
         categoryDefaultSection: 'catalog',
         items: [
-          { id: 'catalog', label: 'Catalog', icon: Package },
+          { id: 'catalog', label: 'Products', icon: Package },
           { id: 'inventory', label: 'Inventory', icon: Boxes },
+          { id: 'brands', label: 'Brands', icon: Award },
         ],
       },
       {
@@ -309,6 +311,7 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
         categoryDefaultSection: 'payments',
         items: [
           { id: 'payments', label: 'Payments', icon: Wallet },
+          { id: 'tax', label: 'Tax', icon: Landmark },
           { id: 'pricing', label: 'Pricing', icon: BadgeDollarSign },
           { id: 'promotions', label: 'Promotions', icon: Tag },
           { id: 'advertising', label: 'Advertising', icon: Megaphone },
@@ -321,6 +324,8 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
           { id: 'analytics', label: 'Analytics', icon: BarChart3 },
           { id: 'performance', label: 'Performance', icon: Gauge },
           { id: 'reports', label: 'Reports', icon: ClipboardList },
+          { id: 'success', label: 'Success Hub', icon: Rocket },
+          { id: 'ai-ops', label: 'AI Ops', icon: Bot },
         ],
       },
       {
@@ -329,8 +334,8 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
         items: [
           { id: 'governance', label: 'Governance', icon: ShieldCheck },
           { id: 'communication', label: 'Messages', icon: MessageSquare },
-          { id: 'account', label: 'Account', icon: Users },
-          { id: 'docs', label: 'Help Center', icon: BookOpen },
+          { id: 'account', label: 'Settings', icon: Users },
+          { id: 'docs', label: 'Seller U', icon: BookOpen },
         ],
       },
     ],

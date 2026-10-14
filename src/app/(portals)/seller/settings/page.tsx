@@ -1,2 +1,5 @@
 import { redirect } from "next/navigation"
-export default function Redirect() { redirect("/seller/account/profile") }
+
+export default function SettingsIndexPage() {
+  redirect("/seller/settings/profile")
+}

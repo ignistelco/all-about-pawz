@@ -43,27 +43,33 @@ export interface SellerShellData {
   } | null;
 }
 
-/** Section id → route the sidebar navigates to. */
+/** Section id → route the sidebar navigates to. Hrefs follow Tree A —
+ * the seller application's own map (products, settings, messages,
+ * reports, advertising as first-class sections). */
 export const SELLER_SECTION_HREFS: Partial<Record<DawgNavSection, string>> = {
   dashboard: "/seller/dashboard",
-  onboarding: "/seller/onboarding/overview",
-  catalog: "/seller/catalog/overview",
+  onboarding: "/seller/onboarding/step-1",
+  catalog: "/seller/products",
   inventory: "/seller/inventory/overview",
   orders: "/seller/orders/inbox",
   returns: "/seller/returns/overview",
   shipping: "/seller/shipping/templates",
   payments: "/seller/payments/overview",
+  tax: "/seller/tax/identity",
   pricing: "/seller/pricing/overview",
-  promotions: "/seller/pricing/promotions",
-  advertising: "/seller/advertising",
+  promotions: "/seller/promotions/pricing",
+  advertising: "/seller/advertising/business",
   analytics: "/seller/analytics/sales",
   performance: "/seller/performance/overview",
-  reports: "/seller/analytics/reports",
+  reports: "/seller/reports",
   governance: "/seller/governance/violations",
-  communication: "/seller/communication/inbox",
-  account: "/seller/account/profile",
+  brands: "/seller/brands/registry",
+  "ai-ops": "/seller/ai-ops/disclosures",
+  communication: "/seller/messages/inbox",
+  success: "/seller/success",
+  account: "/seller/settings/profile",
   docs: "/seller/docs",
-  settings: "/seller/account/profile",
+  settings: "/seller/settings/profile",
 };
 
 /** Every section the full (approved) seller center exposes, in nav order. */
@@ -75,6 +81,7 @@ export const SELLER_ALL_SECTIONS: DawgNavSection[] = [
   "returns",
   "shipping",
   "payments",
+  "tax",
   "pricing",
   "promotions",
   "advertising",
@@ -82,7 +89,10 @@ export const SELLER_ALL_SECTIONS: DawgNavSection[] = [
   "performance",
   "reports",
   "governance",
+  "brands",
+  "ai-ops",
   "communication",
+  "success",
   "account",
   "docs",
 ];

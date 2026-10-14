@@ -43,7 +43,10 @@ export async function GET() {
 }
 
 const RANGE_DAYS: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90, "12m": 365 };
-const REPORT_TYPES = ["sales", "orders", "inventory", "payouts", "returns", "traffic"] as const;
+const REPORT_TYPES = [
+  "sales", "orders", "inventory", "payouts", "returns", "traffic",
+  "catalog", "pricing", "assortment", "fulfillment",
+] as const;
 
 // POST /api/seller/analytics — run a report now. Creates the definition
 // (first use) and a run row, computes the summary from the seller's real
@@ -130,6 +133,54 @@ export async function POST(req: NextRequest) {
              (SELECT COUNT(*)::int FROM public.seller_refunds
                WHERE tenant_id = $1 AND seller_id = $2::uuid
                  AND created_at >= now() - ($3 || ' days')::interval) AS refunds`,
+          [tenant, sellerId, String(days)],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
+      } else if (reportType === "catalog") {
+        const r = await c.query(
+          `SELECT COUNT(*)::int AS listings,
+                  COUNT(*) FILTER (WHERE metadata->>'status' = 'active')::int AS active,
+                  COUNT(*) FILTER (WHERE metadata->>'status' = 'pending_review')::int AS pending_review,
+                  COUNT(DISTINCT brand)::int AS brands
+             FROM public.commerce_catalog_items
+            WHERE tenant_id = $1 AND metadata->>'seller_id' = $2`,
+          [tenant, sellerId],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
+      } else if (reportType === "pricing") {
+        const r = await c.query(
+          `SELECT
+             (SELECT COUNT(*)::int FROM public.commerce_catalog_items ci
+               WHERE ci.tenant_id = $1 AND ci.metadata->>'seller_id' = $2
+                 AND EXISTS (SELECT 1 FROM public.commerce_prices p WHERE p.catalog_item_id = ci.id)) AS priced_listings,
+             (SELECT COUNT(*)::int FROM public.seller_autoprice_rules
+               WHERE tenant_id = $1 AND seller_id = $2::uuid AND is_active) AS active_autoprice_rules,
+             (SELECT COUNT(*)::int FROM public.commerce_promotions
+               WHERE tenant_id = $1 AND active) AS active_promotions`,
+          [tenant, sellerId],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
+      } else if (reportType === "assortment") {
+        const r = await c.query(
+          `SELECT
+             (SELECT COUNT(DISTINCT brand)::int FROM public.commerce_catalog_items
+               WHERE tenant_id = $1 AND metadata->>'seller_id' = $2 AND brand IS NOT NULL AND brand <> '') AS brands_carried,
+             (SELECT COUNT(*)::int FROM public.seller_category_permissions
+               WHERE tenant_id = $1 AND seller_id = $2::uuid AND is_allowed) AS categories_granted,
+             (SELECT COUNT(*)::int FROM public.seller_brand_authorizations
+               WHERE seller_id = $2::uuid AND status = 'approved') AS brand_authorizations`,
+          [tenant, sellerId],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
+      } else if (reportType === "fulfillment") {
+        const r = await c.query(
+          `SELECT COUNT(*)::int AS orders,
+                  COUNT(*) FILTER (WHERE status IN ('shipped','in_transit','delivered'))::int AS shipped_or_beyond,
+                  COUNT(*) FILTER (WHERE is_late)::int AS late,
+                  COUNT(*) FILTER (WHERE status = 'delivered')::int AS delivered
+             FROM public.seller_orders
+            WHERE tenant_id = $1 AND seller_id = $2::uuid
+              AND created_at >= now() - ($3 || ' days')::interval`,
           [tenant, sellerId, String(days)],
         );
         summary = r.rows[0] as Record<string, unknown>;

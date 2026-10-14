@@ -131,8 +131,16 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
 
   // Active section follows the route (segment after /seller) when it maps
   // to a seller-center section — direct visits and in-page links highlight
-  // correctly, not just sidebar clicks.
-  const pathSection = (pathname || '').split('/')[2] as DawgNavSection | undefined;
+  // correctly, not just sidebar clicks. Tree A segment aliases map onto
+  // their nav sections (products→catalog, messages→communication,
+  // settings→account, catalog/account/communication keep their own ids).
+  const SEGMENT_ALIASES: Partial<Record<string, DawgNavSection>> = {
+    products: "catalog",
+    messages: "communication",
+    settings: "account",
+  };
+  const rawSegment = (pathname || '').split('/')[2];
+  const pathSection = (SEGMENT_ALIASES[rawSegment || ""] || rawSegment) as DawgNavSection | undefined;
   const effectiveSection: DawgNavSection =
     pathSection && SELLER_SECTION_HREFS[pathSection] ? pathSection : activeSection;
 

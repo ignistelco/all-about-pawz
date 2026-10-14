@@ -119,7 +119,7 @@ export default function SellerDashboardPage() {
           </div>
           <Progress value={(progress.completedCount / Math.max(progress.totalSteps, 1)) * 100} />
           <div className="mt-4 flex flex-wrap gap-2">
-            {ONBOARDING_STEPS.filter((s) => s.slug !== "overview").map((s) => {
+            {ONBOARDING_STEPS.map((s) => {
               const done = progress.completedSteps.has(s.slug)
               return (
                 <Link

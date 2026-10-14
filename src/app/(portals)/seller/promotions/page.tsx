@@ -1,2 +1,5 @@
 import { redirect } from "next/navigation"
-export default function Redirect() { redirect("/seller/pricing/promotions") }
+
+export default function PromotionsIndexPage() {
+  redirect("/seller/promotions/pricing")
+}
