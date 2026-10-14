@@ -6,7 +6,8 @@ import {
   appendTicketMessage, getTicketById, listTicketEvents, listTicketMessages, logTicketEvent,
   SUPPORT_CATEGORIES, type SupportCategory, type SupportPriority, type SupportTicketStatus,
 } from "@/lib/support/tickets"
-import { notifyTicketReply, notifyTicketResolved } from "@/lib/support/notify"
+import { notifyTicketReplyDetailed, notifyTicketResolved } from "@/lib/support/notify"
+import { registerThreadKeys } from "@/lib/support/channels"
 import { notifyAssignment } from "@/lib/support/notifications"
 import { resolveActingStaff } from "@/lib/support/actor"
 import { getRawTicketRow, runTicketAutomations } from "@/lib/support/intake"
@@ -236,7 +237,30 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         ).then(() => { bell = true }).catch(() => {})
       }
     }
-    const emailed = await notifyTicketReply(ticket, text)
+    // §3 outbound threading: the send carries the ticket's ingest
+    // Reply-To plus References/In-Reply-To pointing at the requester's
+    // latest inbound message id; the Resend id is stamped on the
+    // outbound row (provider_message_id — an id a reply can match),
+    // and the ticket ref becomes a channel thread key for this
+    // conversation so a plus-addressed answer resolves even if every
+    // header is stripped in transit.
+    const lastInbound = await c.query(
+      `SELECT rfc822_message_id FROM public.crm_messages
+        WHERE conversation_id = $1::uuid AND direction = 'inbound' AND rfc822_message_id IS NOT NULL
+        ORDER BY created_at DESC LIMIT 1`,
+      [ticket.conversationId],
+    ).catch(() => ({ rows: [] as any[] }))
+    const sentMail = await notifyTicketReplyDetailed(ticket, text, {
+      inReplyToId: lastInbound.rows[0]?.rfc822_message_id ?? null,
+    })
+    const emailed = sentMail.sent
+    if (sentMail.messageId) {
+      await c.query(
+        `UPDATE public.crm_messages SET provider = 'resend', provider_message_id = $2 WHERE id = $1::uuid`,
+        [msg.id, sentMail.messageId],
+      ).catch(() => {})
+    }
+    await registerThreadKeys(c, tenant, ticket.conversationId, [ticket.ticketRef])
     const sms = await maybeSendSmsReply(c, ticket, text)
 
     return NextResponse.json({ ok: true, kind, messageId: msg.id, bell, emailed, sms })

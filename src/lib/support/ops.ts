@@ -22,18 +22,19 @@
 //     it in 'queued' forever — no consumer would ever pick it up. The
 //     action arrives with the job-worker build (named follow-on), and
 //     until then this surface is READ-ONLY by design, not by omission.
-//   - Five of the seven types have vocabulary slots and NO producer yet
-//     (auto_close, email_ingest_retry, csat_dispatch, virus_scan,
-//     webhook_delivery): their counts read zero because nothing writes
-//     them, and the surface says so rather than implying flow.
+//   - Four of the seven types have vocabulary slots and NO producer yet
+//     (auto_close, csat_dispatch, virus_scan, webhook_delivery): their
+//     counts read zero because nothing writes them, and the surface
+//     says so rather than implying flow.
 //
 // §13's failed-ingest quarantine = this ledger's email_ingest_retry rows
-// in failed/dead_letter (inbound mail never silently dropped). The
-// inbound email ingest pipeline itself (§3) is UNBUILT — no producer can
-// file those jobs today — so the quarantine reads honestly empty until
-// ingest exists. (The table literally named `quarantine` in the live DB
-// is the SUPPLIER feed's product quarantine — kole-sync.ts writes it;
-// it is not a support store and is never read here.)
+// in failed/dead_letter (inbound mail never silently dropped). The §3
+// inbound email ingest (B14, channels.ts) is the producer: mail that
+// cannot be filed — unparseable, blocked, bounce-shaped, unknown
+// domain, body-fetch failure — is held here with its reason. (The
+// table literally named `quarantine` in the live DB is the SUPPLIER
+// feed's product quarantine — kole-sync.ts writes it; it is not a
+// support store and is never read here.)
 // ===========================================================================
 
 export const JOB_TYPES = [
@@ -58,6 +59,7 @@ export const JOB_STATUSES = [
 export const JOB_PRODUCERS: Record<string, string> = {
   sla_sweep: "Support sweep cron (hourly) — records its own per-tenant runs",
   retention: "§18 retention — a run records itself in the sweep's idiom",
+  email_ingest_retry: "§3 inbound email ingest — a held delivery records itself here with its reason (the §13 quarantine)",
 }
 
 /** A 'running' job older than this is stuck (see header: producers are synchronous). */
