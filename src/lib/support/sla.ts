@@ -310,6 +310,51 @@ export interface SlaEvaluation {
   pauseIntervals: { start: string; end: string | null }[]
 }
 
+/**
+ * Load everything evaluateTicketSla needs for one ticket (its stamped
+ * policy, that policy's business-hours calendar + holidays, and the
+ * ticket's event stream for pause derivation) and evaluate it. The
+ * desk detail reads through here; a ticket with no policy stamped
+ * evaluates to null — no SLA is an honest state, not an error.
+ */
+export async function loadSlaEvaluation(
+  db: SupportDb,
+  tenantId: string,
+  ticket: SupportTicketRow,
+  now: Date = new Date(),
+): Promise<{ policy: SlaPolicyRow; evaluation: SlaEvaluation } | null> {
+  if (!ticket.sla_policy_id) return null
+  const { rows: policies } = await db.query<SlaPolicyRow>(
+    `SELECT * FROM public.support_sla_policies WHERE id = $1::uuid LIMIT 1`,
+    [ticket.sla_policy_id],
+  )
+  const policy = policies[0]
+  if (!policy) return null
+  let def: BusinessHoursDef | null = null
+  let holidays = new Set<string>()
+  if (policy.business_hours_id) {
+    const { rows: hoursRows } = await db.query<BusinessHoursRow>(
+      `SELECT * FROM public.support_business_hours WHERE id = $1::uuid LIMIT 1`,
+      [policy.business_hours_id],
+    )
+    if (hoursRows[0]) def = parseBusinessHours(hoursRows[0])
+    const { rows: holidayRows } = await db.query<{ holiday_date: string; business_hours_id: string }>(
+      `SELECT holiday_date::text AS holiday_date, business_hours_id::text AS business_hours_id
+         FROM public.support_holidays WHERE business_hours_id = $1::uuid`,
+      [policy.business_hours_id],
+    )
+    holidays = holidayDateSet(holidayRows, policy.business_hours_id)
+  }
+  const { rows: events } = await db.query<{ event_type: string; created_at: string }>(
+    `SELECT event_type, created_at::text AS created_at
+       FROM public.support_ticket_events
+      WHERE tenant_id = $1::uuid AND ticket_id = $2::uuid
+      ORDER BY created_at ASC`,
+    [tenantId, ticket.id],
+  )
+  return { policy, evaluation: evaluateTicketSla(ticket, policy, def, holidays, events, now) }
+}
+
 export function evaluateTicketSla(
   ticket: SupportTicketRow,
   policy: SlaPolicyRow | null,

@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { getTicketById, logTicketEvent } from "@/lib/support/tickets"
 import { resolveActingStaff } from "@/lib/support/actor"
+import { runTicketAutomations } from "@/lib/support/intake"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
           type: e.type, actorStaffId: staff?.staffId ?? null, actorLabel: staff?.name ?? null, detail: e.detail,
         }).catch(() => {})
       }
+      await runTicketAutomations(c, tenant, ticket.id, "ticket_updated").catch(() => {})
       updated++
     }
     return NextResponse.json({ ok: true, updated })

@@ -53,6 +53,10 @@ export interface AutomationRun {
   dryRun: boolean
   applied: string[]
   drafts: number
+  /** The reply drafts themselves (desk rewire: persisted to
+   *  support_drafts by the intake orchestration — engines draft,
+   *  humans send). Empty for unmatched and dry-run runs. */
+  draftBodies: { body: string; subject: string | null; missing: string[] }[]
   skipped: { type: string; reason: string }[]
 }
 
@@ -110,7 +114,7 @@ export async function runAutomations(
     if (!matched) {
       runs.push({
         automationId: automation.id, name: automation.name, matched: false,
-        dryRun: automation.dry_run, applied: [], drafts: 0, skipped: [],
+        dryRun: automation.dry_run, applied: [], drafts: 0, draftBodies: [], skipped: [],
       })
       continue
     }
@@ -141,6 +145,7 @@ export async function runAutomations(
       dryRun: runDry,
       applied: result.applied.map((x) => x.type),
       drafts: result.drafts.length,
+      draftBodies: runDry ? [] : result.drafts,
       skipped: result.skipped,
     })
   }

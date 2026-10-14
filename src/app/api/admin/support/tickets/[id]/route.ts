@@ -8,6 +8,9 @@ import {
 } from "@/lib/support/tickets"
 import { notifyTicketReply, notifyTicketResolved } from "@/lib/support/notify"
 import { resolveActingStaff } from "@/lib/support/actor"
+import { getRawTicketRow, runTicketAutomations } from "@/lib/support/intake"
+import { loadSlaEvaluation } from "@/lib/support/sla"
+import { iso } from "@/lib/support/engine-shared"
 import { maybeSendSmsReply } from "@/lib/support/twilio"
 
 export const runtime = "nodejs"
@@ -54,7 +57,61 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       ).catch(() => ({ rows: [] as any[] }))
       dmca = d.rows[0] ?? null
     }
-    return NextResponse.json({ ticket, messages, events, dmca })
+
+    // Engine state (rewire): the ticket's stamped SLA clocks evaluated
+    // live (pause-aware), its escalation trail, and any engine drafts
+    // waiting for a human to send — all from the real rows.
+    const raw = await getRawTicketRow(c, tenant, ticket.id)
+    const slaLoaded = raw ? await loadSlaEvaluation(c, tenant, raw).catch(() => null) : null
+    let teamName: string | null = null
+    if (raw?.assigned_team_id) {
+      const t = await c.query(
+        `SELECT name FROM public.support_teams WHERE id = $1::uuid LIMIT 1`,
+        [raw.assigned_team_id],
+      ).catch(() => ({ rows: [] as any[] }))
+      teamName = t.rows[0]?.name ?? null
+    }
+    const draftsRes = await c.query(
+      `SELECT id::text AS id, body, metadata, created_at::text AS created_at
+         FROM public.support_drafts
+        WHERE tenant_id = $1 AND ticket_id = $2::uuid
+        ORDER BY created_at ASC`,
+      [tenant, ticket.id],
+    ).catch(() => ({ rows: [] as any[] }))
+    const escalationEvents = events.filter((e) =>
+      ["sla_warning", "sla_breached", "escalated", "escalated_to_master"].includes(e.type))
+    const engineTicket = {
+      ...ticket,
+      visibilityLevel: (raw as any)?.visibility_level ?? "standard",
+      assignedTeamId: raw?.assigned_team_id ?? null,
+      teamName,
+      slaPolicyId: raw?.sla_policy_id ?? null,
+      firstResponseDueAt: iso(raw?.first_response_due_at),
+      nextReplyDueAt: iso(raw?.next_reply_due_at),
+      resolutionDueAt: iso(raw?.resolution_due_at),
+      firstResponseBreachedAt: iso(raw?.first_response_breached_at),
+      resolutionBreachedAt: iso(raw?.resolution_breached_at),
+    }
+    return NextResponse.json({
+      ticket: engineTicket,
+      messages,
+      events,
+      dmca,
+      sla: slaLoaded
+        ? { policyId: slaLoaded.policy.id, ...slaLoaded.evaluation }
+        : null,
+      escalation: {
+        firstResponseBreachedAt: engineTicket.firstResponseBreachedAt,
+        resolutionBreachedAt: engineTicket.resolutionBreachedAt,
+        warnings: escalationEvents.filter((e) => e.type === "sla_warning").length,
+        breaches: escalationEvents.filter((e) => e.type === "sla_breached").length,
+        escalations: escalationEvents.filter((e) => e.type === "escalated" || e.type === "escalated_to_master").length,
+        lastEvent: escalationEvents.length > 0 ? escalationEvents[escalationEvents.length - 1] : null,
+      },
+      drafts: draftsRes.rows.map((d: any) => ({
+        id: d.id, body: d.body, metadata: d.metadata ?? {}, createdAt: d.created_at,
+      })),
+    })
   })
   return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 })
 }
@@ -233,6 +290,11 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       await logTicketEvent(c, tenant, ticket.id, {
         type: e.type, actorStaffId: staff?.staffId ?? null, actorLabel: staff?.name ?? null, detail: e.detail,
       }).catch(() => {})
+    }
+    // The ticket_updated automations see every desk-driven change
+    // (fail-soft — an engine failure never fails the desk action).
+    if (events.length > 0) {
+      await runTicketAutomations(c, tenant, ticket.id, "ticket_updated").catch(() => {})
     }
 
     const updated = await getTicketById(c, tenant, id)

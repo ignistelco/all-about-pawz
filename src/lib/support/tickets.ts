@@ -17,7 +17,16 @@
 //
 // Statuses: open → pending → resolved → closed (the CHECK on
 // public.support_tickets). Priorities: low / normal / high / urgent.
+//
+// Desk rewire (§20 step 6): creation runs the routing engine (skills-
+// based assignment + SLA due-time stamping) and the ticket_created
+// automations through intake.ts, and an inbound message runs the
+// message_received automations — every intake path comes through
+// createTicket/appendTicketMessage, so no path bypasses the engines.
+// The hooks are fail-soft: an engine failure never fails an intake.
 // ============================================================================
+
+import { routeNewTicket, runTicketAutomations } from "./intake"
 
 export type SupportRequesterType =
   | "customer" | "employee" | "seller" | "vet" | "pharmacy" | "franchise" | "external"
@@ -187,6 +196,10 @@ export async function createTicket(
     actorLabel: input.requesterName || input.requesterEmail || input.requesterType,
     detail: { requesterType: input.requesterType, category: ticket.category },
   }).catch(() => {})
+  // Routing + SLA stamping + ticket_created automations (fail-soft —
+  // the returned row is the as-created ticket; routing's writes land
+  // on the stored row and its events).
+  await routeNewTicket(client, tenant, ticket.id).catch(() => {})
   return ticket
 }
 
@@ -251,6 +264,12 @@ export async function appendTicketMessage(
     `UPDATE public.crm_conversations SET last_message_at = now(), updated_at = now() WHERE id = $1::uuid`,
     [ticket.conversationId],
   ).catch(() => {})
+  // A message RECEIVED from the requester runs the message_received
+  // automations (fail-soft). Outbound staff writes do not — the trigger
+  // is the requester's move, not ours.
+  if (input.direction === "inbound") {
+    await runTicketAutomations(client, tenant, ticket.id, "message_received").catch(() => {})
+  }
   return { id: ins.rows[0].id, at: ins.rows[0].at }
 }
 
