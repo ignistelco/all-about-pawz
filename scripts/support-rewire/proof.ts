@@ -100,7 +100,7 @@ const db: SupportDb = {
     const rendered = sql.replace(/\$(\d+)/g, (_m, n) =>
       literal(params[Number(n) - 1]),
     )
-    return { rows: await rawQuery(rendered) } as Promise<never>
+    return { rows: await rawQuery(rendered) } as unknown as Promise<never>
   },
 }
 const q = async (sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> =>

@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server"
 import { resolveTenantId } from "@/lib/admin-api"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
-import { buildDailyRollups, getSupportMetrics, listRollupKeys } from "@/lib/support/reporting"
+import {
+  buildDailyRollups, getSupportMetrics, listRollupKeys,
+  type SupportMetricsResult,
+} from "@/lib/support/reporting"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -55,11 +58,11 @@ export async function GET(req: NextRequest) {
     const totals = await getSupportMetrics(c, tenant, range)
     const keys = await listRollupKeys(c, tenant, range)
 
-    const byCategory = []
+    const byCategory: { category: string; metrics: SupportMetricsResult }[] = []
     for (const category of keys.categories) {
       byCategory.push({ category, metrics: await getSupportMetrics(c, tenant, { ...range, category }) })
     }
-    const byTeam = []
+    const byTeam: { teamId: string; teamName: string | null; metrics: SupportMetricsResult }[] = []
     for (const teamId of keys.teamIds) {
       const nameRes = await c.query(
         `SELECT name FROM public.support_teams WHERE id = $1::uuid LIMIT 1`,
