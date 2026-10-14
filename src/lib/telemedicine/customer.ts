@@ -2,6 +2,11 @@ import "server-only"
 import type pg from "pg"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import type { ConsultPacket } from "@/lib/telemedicine/packet-types"
+import {
+  getVideoSettingsState,
+  shapeVideoDoor,
+  type SessionVideoDoor,
+} from "@/lib/telemedicine/video"
 
 // ============================================================================
 // telemedicine/customer.ts — Customer Portal §19 · PET OWNER EXPERIENCE
@@ -408,19 +413,26 @@ export interface ConsultRecord {
   currency: string
   soapFinalizedAt: string | null
   createdAt: string
+  /** §2.4.1's owner-side video door. Host URL is never selected here. */
+  video: SessionVideoDoor
 }
 
 const CONSULT_SELECT = `
   SELECT s.id, s.vet_id, s.pet_id, s.patient_state, s.scheduled_at, s.status,
          s.urgency_level, s.chief_complaint, s.gross_consult_fee_cents,
          s.currency, s.soap_finalized_at, s.created_at,
+         s.video_provider, s.video_meeting_id, s.video_join_url,
+         s.video_recorded_at, s.consent_recording, s.consent_at,
          COALESCE(v.display_name, NULLIF(TRIM(COALESCE(v.first_name,'') || ' ' || COALESCE(v.last_name,'')), '')) AS vet_name,
          p.name AS pet_name
     FROM public.consultation_sessions s
     LEFT JOIN public.veterinarians v ON v.id = s.vet_id
     LEFT JOIN public.crm_pets p ON p.id = s.pet_id`
 
-function shapeConsult(r: any): ConsultRecord {
+function shapeConsult(
+  r: any,
+  configuredVideoProvider: "zoom" | "google_meet" | null = null,
+): ConsultRecord {
   return {
     id: r.id,
     vetId: r.vet_id ?? null,
@@ -436,7 +448,28 @@ function shapeConsult(r: any): ConsultRecord {
     currency: String(r.currency || "USD").trim(),
     soapFinalizedAt: r.soap_finalized_at ?? null,
     createdAt: r.created_at,
+    video: shapeVideoDoor(
+      {
+        status: r.status,
+        video_provider: r.video_provider ?? null,
+        video_meeting_id: r.video_meeting_id ?? null,
+        video_join_url: r.video_join_url ?? null,
+        video_host_url: null,
+        video_recorded_at: r.video_recorded_at ?? null,
+        consent_recording: r.consent_recording ?? null,
+        consent_at: r.consent_at ?? null,
+      },
+      configuredVideoProvider,
+      "pet_owner",
+    ),
   }
+}
+
+async function configuredVideoProvider(
+  client: pg.Client,
+): Promise<"zoom" | "google_meet" | null> {
+  const state = await getVideoSettingsState(client, MASTER_TENANT())
+  return state.configured ? state.provider : null
 }
 
 /** The customer's own consults (tenant + client predicates in SQL). */
@@ -451,7 +484,9 @@ export async function listMyConsults(
       ORDER BY s.created_at DESC`,
     [MASTER_TENANT(), identity.crmCustomerId],
   )
-  return res.rows.map(shapeConsult)
+  if (res.rows.length === 0) return []
+  const provider = await configuredVideoProvider(client)
+  return res.rows.map((r: any) => shapeConsult(r, provider))
 }
 
 /** One of the customer's consults by id (ownership enforced in SQL). */
@@ -466,7 +501,9 @@ export async function getMyConsult(
       WHERE s.tenant_id = $1 AND s.client_id = $2 AND s.id = $3 LIMIT 1`,
     [MASTER_TENANT(), identity.crmCustomerId, sessionId],
   )
-  return res.rows[0] ? shapeConsult(res.rows[0]) : null
+  if (!res.rows[0]) return null
+  const provider = await configuredVideoProvider(client)
+  return shapeConsult(res.rows[0], provider)
 }
 
 export interface BookConsultInput {

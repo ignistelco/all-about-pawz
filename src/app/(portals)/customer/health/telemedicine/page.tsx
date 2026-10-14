@@ -9,6 +9,7 @@ import {
   Building2,
   Pill,
   ChevronRight,
+  Video,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -36,6 +37,12 @@ interface Consult {
   grossConsultFeeCents: number;
   currency: string;
   createdAt: string;
+  video?: {
+    state: 'recorded' | 'not_configured' | 'awaiting_start';
+    provider: 'zoom' | 'google_meet' | null;
+    joinUrl: string | null;
+    meetingRecordedAt: string | null;
+  };
 }
 
 const fmtDate = (iso: string | null) => {
@@ -151,6 +158,24 @@ export default function TelemedicineHomePage() {
                     {c.patientState}
                     {c.chiefComplaint ? ` · ${c.chiefComplaint}` : ''}
                   </p>
+                  {c.video?.state === 'recorded' && c.video.joinUrl ? (
+                    <a
+                      href={c.video.joinUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 mt-2 text-[12px] font-medium text-primary hover:underline"
+                    >
+                      <Video className="size-3.5" /> Join video visit
+                    </a>
+                  ) : c.video?.state === 'awaiting_start' ? (
+                    <p className="text-[12px] text-muted-foreground mt-2">
+                      Your video link will appear here when your vet starts the visit.
+                    </p>
+                  ) : c.video?.state === 'not_configured' ? (
+                    <p className="text-[12px] text-muted-foreground mt-2">
+                      Video calling isn&apos;t set up yet — the care team will contact you about this visit.
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="text-[12px] tabular-nums text-muted-foreground">

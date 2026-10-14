@@ -179,6 +179,21 @@ import { pgExec } from "@/lib/pg"
 //                                Details carry the application id and
 //                                the evaluated state set. There is no
 //                                consultation session.)
+//   video.meeting_recorded       (telemed_audit_log — §2.4.1: the
+//                                video provider plug in video.ts — a
+//                                minted meeting's facts recorded on
+//                                the session. Details carry provider
+//                                + meeting id — NEVER a join/host
+//                                URL: a meeting link is a bearer
+//                                credential for the room.)
+//   video_settings.updated       (telemed_audit_log — §2.4.1: the
+//   video_settings.cleared         admin settings acts on
+//                                telemed_video_settings
+//                                (20261065). There is no consultation
+//                                session; details carry provider +
+//                                enabled + the NAMES of credential
+//                                fields that changed — NEVER a
+//                                value, never a mask.)
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.
