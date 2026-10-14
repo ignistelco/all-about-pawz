@@ -49,7 +49,10 @@ export type { TelemedVetActor }
 //     (pet_id, vaccine_type_id → crm_vaccine_types {name, code,
 //     validity_days, is_required}, administered_on, expires_on,
 //     lot_number, veterinarian_name, document_id, status, notes).
-//     0 rows live; zero vet-side readers before this lib.
+//     status CHECK (pg_constraint, firsthand): current | expiring |
+//     expired | pending | waived | unknown — a currency vocabulary.
+//     Composite FKs (tenant_id, pet_id) → crm_pets. 0 rows live; zero
+//     vet-side readers before this lib.
 //
 //   §3.3.3 Medications — NO pet-medications store exists in any schema,
 //     and the platform's only medication-named column is
