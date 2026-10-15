@@ -23,11 +23,7 @@ export default function DisputesPage() {
         <SellerEmptyState
           icon={ShieldAlert}
           title="No disputes"
-          description={
-            data.tables.disputes
-              ? "No chargebacks or payment disputes have been filed against your orders."
-              : "Dispute records aren't wired to this portal yet. Once connected, chargebacks and payment disputes will be listed here."
-          }
+          description="No chargebacks or payment disputes have been filed against your orders."
         />
       ) : (
         <div className="overflow-x-auto rounded-xl border bg-card">

@@ -1,0 +1,211 @@
+import { NextRequest, NextResponse } from "next/server";
+import { withPg } from "@/lib/crm/enterprise";
+import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+
+export const dynamic = "force-dynamic";
+
+// GET /api/seller/analytics — the seller's analytics record: metric facts
+// (seller_metric_facts), generated insights, saved report definitions and
+// their runs. NOTE the honest state of this layer (data-graph I3): the
+// metric-facts writer does not exist yet, so facts/insights are empty
+// until the platform instrumentation lands — the surfaces render them
+// truthfully instead of fabricating numbers. Report RUNS, by contrast,
+// execute here against the seller's real orders/returns/inventory rows.
+export async function GET() {
+  try {
+    const sc = await sellerContext();
+    if (!sc.ok) {
+      const err = sellerContextError(sc.reason);
+      return NextResponse.json({ error: err.error }, { status: err.status });
+    }
+    const { sellerId } = sc.ctx;
+
+    const out = await withPg(async (c) => {
+      const [facts, insights, definitions, runs] = await Promise.all([
+        scopedRows(c, "seller_metric_facts", sellerId, "measured_at DESC"),
+        scopedRows(c, "seller_insights", sellerId),
+        scopedRows(c, "seller_report_definitions", sellerId),
+        scopedRows(c, "seller_report_runs", sellerId),
+      ]);
+      return { facts, insights, definitions, runs };
+    });
+
+    if (!out) {
+      return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+    }
+    return NextResponse.json(out);
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to load analytics" },
+      { status: 500 },
+    );
+  }
+}
+
+const RANGE_DAYS: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90, "12m": 365 };
+const REPORT_TYPES = [
+  "sales", "orders", "inventory", "payouts", "returns", "traffic",
+  "catalog", "pricing", "assortment", "fulfillment",
+] as const;
+
+// POST /api/seller/analytics — run a report now. Creates the definition
+// (first use) and a run row, computes the summary from the seller's real
+// rows, and closes the run as completed with finished_at set. 'traffic'
+// has no connected seller data source, so its run closes as failed with
+// the reason recorded on the row — the run history tells the truth.
+export async function POST(req: NextRequest) {
+  try {
+    const sc = await sellerContext();
+    if (!sc.ok) {
+      const err = sellerContextError(sc.reason);
+      return NextResponse.json({ error: err.error }, { status: err.status });
+    }
+    const { tenant, sellerId } = sc.ctx;
+
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const reportType = typeof body.report_type === "string" ? body.report_type : "";
+    const range = typeof body.date_range === "string" ? body.date_range : "30d";
+    if (!REPORT_TYPES.includes(reportType as (typeof REPORT_TYPES)[number])) {
+      return NextResponse.json({ error: "Unknown report_type" }, { status: 400 });
+    }
+    const days = RANGE_DAYS[range] ?? 30;
+
+    const out = await withPg(async (c) => {
+      const name = `${reportType[0].toUpperCase()}${reportType.slice(1)} report — last ${days} days`;
+      const defIns = await c.query(
+        `INSERT INTO public.seller_report_definitions
+           (tenant_id, seller_id, name, report_type, definition)
+         VALUES ($1, $2::uuid, $3, $4, $5::jsonb)
+         RETURNING id`,
+        [tenant, sellerId, name, reportType, JSON.stringify({ date_range: range, days })],
+      );
+      const reportId = (defIns.rows[0] as { id: string }).id;
+
+      const runIns = await c.query(
+        `INSERT INTO public.seller_report_runs
+           (tenant_id, seller_id, report_id, status, started_at)
+         VALUES ($1, $2::uuid, $3::uuid, 'running', now())
+         RETURNING id`,
+        [tenant, sellerId, reportId],
+      );
+      const runId = (runIns.rows[0] as { id: string }).id;
+
+      let summary: Record<string, unknown> = {};
+      let failure: string | null = null;
+
+      if (reportType === "sales" || reportType === "orders") {
+        const r = await c.query(
+          `SELECT COUNT(*)::int AS orders,
+                  COALESCE(SUM(total_cents), 0)::bigint AS revenue_cents
+             FROM public.commerce_orders
+            WHERE metadata->>'seller_id' = $1
+              AND created_at >= now() - ($2 || ' days')::interval`,
+          [sellerId, String(days)],
+        );
+        const row = r.rows[0] as Record<string, unknown>;
+        summary = { orders: row.orders, revenue_cents: Number(row.revenue_cents ?? 0) };
+      } else if (reportType === "inventory") {
+        const r = await c.query(
+          `SELECT COUNT(*)::int AS skus,
+                  COALESCE(SUM(available), 0)::int AS units_available,
+                  COALESCE(SUM(reserved), 0)::int AS units_reserved
+             FROM public.seller_inventory
+            WHERE tenant_id = $1 AND seller_id = $2::uuid`,
+          [tenant, sellerId],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
+      } else if (reportType === "payouts") {
+        const r = await c.query(
+          `SELECT COUNT(*)::int AS payouts,
+                  COALESCE(SUM(amount), 0)::numeric AS total_paid
+             FROM public.seller_payouts
+            WHERE tenant_id = $1 AND seller_id = $2::uuid AND status = 'paid'
+              AND created_at >= now() - ($3 || ' days')::interval`,
+          [tenant, sellerId, String(days)],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
+      } else if (reportType === "returns") {
+        const r = await c.query(
+          `SELECT
+             (SELECT COUNT(*)::int FROM public.seller_return_requests
+               WHERE tenant_id = $1 AND seller_id = $2::uuid
+                 AND created_at >= now() - ($3 || ' days')::interval) AS requests,
+             (SELECT COUNT(*)::int FROM public.seller_refunds
+               WHERE tenant_id = $1 AND seller_id = $2::uuid
+                 AND created_at >= now() - ($3 || ' days')::interval) AS refunds`,
+          [tenant, sellerId, String(days)],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
+      } else if (reportType === "catalog") {
+        const r = await c.query(
+          `SELECT COUNT(*)::int AS listings,
+                  COUNT(*) FILTER (WHERE metadata->>'status' = 'active')::int AS active,
+                  COUNT(*) FILTER (WHERE metadata->>'status' = 'pending_review')::int AS pending_review,
+                  COUNT(DISTINCT brand)::int AS brands
+             FROM public.commerce_catalog_items
+            WHERE tenant_id = $1 AND metadata->>'seller_id' = $2`,
+          [tenant, sellerId],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
+      } else if (reportType === "pricing") {
+        const r = await c.query(
+          `SELECT
+             (SELECT COUNT(*)::int FROM public.commerce_catalog_items ci
+               WHERE ci.tenant_id = $1 AND ci.metadata->>'seller_id' = $2
+                 AND EXISTS (SELECT 1 FROM public.commerce_prices p WHERE p.catalog_item_id = ci.id)) AS priced_listings,
+             (SELECT COUNT(*)::int FROM public.seller_autoprice_rules
+               WHERE tenant_id = $1 AND seller_id = $2::uuid AND is_active) AS active_autoprice_rules,
+             (SELECT COUNT(*)::int FROM public.commerce_promotions
+               WHERE tenant_id = $1 AND active) AS active_promotions`,
+          [tenant, sellerId],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
+      } else if (reportType === "assortment") {
+        const r = await c.query(
+          `SELECT
+             (SELECT COUNT(DISTINCT brand)::int FROM public.commerce_catalog_items
+               WHERE tenant_id = $1 AND metadata->>'seller_id' = $2 AND brand IS NOT NULL AND brand <> '') AS brands_carried,
+             (SELECT COUNT(*)::int FROM public.seller_category_permissions
+               WHERE tenant_id = $1 AND seller_id = $2::uuid AND is_allowed) AS categories_granted,
+             (SELECT COUNT(*)::int FROM public.seller_brand_authorizations
+               WHERE seller_id = $2::uuid AND status = 'approved') AS brand_authorizations`,
+          [tenant, sellerId],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
+      } else if (reportType === "fulfillment") {
+        const r = await c.query(
+          `SELECT COUNT(*)::int AS orders,
+                  COUNT(*) FILTER (WHERE status IN ('shipped','in_transit','delivered'))::int AS shipped_or_beyond,
+                  COUNT(*) FILTER (WHERE is_late)::int AS late,
+                  COUNT(*) FILTER (WHERE status = 'delivered')::int AS delivered
+             FROM public.seller_orders
+            WHERE tenant_id = $1 AND seller_id = $2::uuid
+              AND created_at >= now() - ($3 || ' days')::interval`,
+          [tenant, sellerId, String(days)],
+        );
+        summary = r.rows[0] as Record<string, unknown>;
+      } else {
+        failure = "No storefront traffic data source is connected for sellers yet.";
+      }
+
+      await c.query(
+        `UPDATE public.seller_report_runs
+            SET status = $1, error_message = $2, finished_at = now()
+          WHERE id = $3::uuid`,
+        [failure ? "failed" : "completed", failure, runId],
+      );
+
+      return { runId, reportId, status: failure ? "failed" : "completed", summary, failure };
+    });
+
+    if (!out) {
+      return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+    }
+    return NextResponse.json({ ok: true, ...out }, { status: 201 });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to run report" },
+      { status: 500 },
+    );
+  }
+}

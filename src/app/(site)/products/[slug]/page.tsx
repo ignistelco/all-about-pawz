@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation"
 import type { Metadata } from "next"
 import { loadPdpData } from "@/lib/shop/pdp"
+import { loadProductSellers } from "@/lib/sellers/storefront"
 import { buildNavFromTaxonomyDb } from "@/lib/shop/taxonomy-db"
 import type { PdpData } from "@/lib/shop/taxonomy-db"
 import { cleanText } from "@/lib/shop/clean-text"
@@ -78,6 +79,15 @@ export default async function ProductPage({ params }: Params) {
   const { slug } = await params
   const product = await loadPdpData(slug)
   if (!product) notFound()
+
+  // Seller-attribution door: approved sellers this product belongs to
+  // (governed listing or the seller's own catalog item), each linking
+  // to their storefront. Empty for the house catalog — the buy box
+  // renders nothing. A failed read must never break the PDP.
+  const sellers = await loadProductSellers(product.id).catch((err) => {
+    console.error("[pdp] loadProductSellers failed:", err)
+    return []
+  })
 
   const buyBoxProduct: BuyBoxProduct = {
     id: product.id,
@@ -197,6 +207,7 @@ export default async function ProductPage({ params }: Params) {
     <>
       <PdpOwnerDesign
         product={buyBoxProduct}
+        sellers={sellers}
         images={product.media.slice(0, 8).map((m) => ({ url: m.url, alt: m.alt }))}
         alsoBought={product.alsoBought || []}
         mayLike={picks}

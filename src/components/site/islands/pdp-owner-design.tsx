@@ -21,6 +21,7 @@ import {
   Info,
 } from "lucide-react"
 import type { BuyBoxProduct } from "./product-detail"
+import type { ProductSeller } from "@/lib/sellers/storefront"
 import { ExpressCheckoutButtons } from "./product-detail"
 import { useCart } from "@/lib/wizard/cart-store"
 import type { PdpOption } from "@/lib/shop/taxonomy-db"
@@ -78,12 +79,16 @@ export function PdpOwnerDesign({
   alsoBought = [],
   mayLike = [],
   petCategories = [],
+  sellers = [],
 }: {
   product: BuyBoxProduct
   images: { url: string; alt: string | null }[]
   alsoBought?: RecItem[]
   mayLike?: RecItem[]
   petCategories?: { name: string; path: string }[]
+  /** Approved sellers this product is attributable to (PDP door).
+   * Empty → no "Sold by" line renders. */
+  sellers?: ProductSeller[]
 }) {
   const [qty, setQty] = useState(1)
   /** Selected variant from the product's own variant rows — null = base product. */
@@ -160,6 +165,23 @@ export function PdpOwnerDesign({
               Bestseller
             </span>
           </div>
+
+          {/* Sold by — the seller-attribution door to /seller/{slug}.
+              Renders only when an approved seller is attributable to
+              this product; the house catalog shows nothing. */}
+          {sellers.length > 0 && (
+            <p className="mt-2 text-[12px] text-[#455367]">
+              Sold by{" "}
+              {sellers.map((s, i) => (
+                <span key={s.id}>
+                  {i > 0 && ", "}
+                  <Link href={`/seller/${s.slug}`} className="font-semibold text-[#101820] hover:underline">
+                    {s.displayName}
+                  </Link>
+                </span>
+              ))}
+            </p>
+          )}
 
           <h1 className="mb-[7px] mt-3 text-[26px] leading-[1.12] tracking-[-0.8px]" style={{ fontWeight: 850 }}>
             {cleanProductName(product.name)}

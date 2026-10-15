@@ -62,11 +62,7 @@ export default function ShippingTemplatesPage() {
         <SellerEmptyState
           icon={Package}
           title="No shipping templates"
-          description={
-            data.tables.shipping_templates
-              ? "Create a template to reuse shipping rates and services across your listings."
-              : "The shipping_templates table isn't wired yet, so templates can't be listed or saved. Once it's connected, you'll manage your rate presets here."
-          }
+          description="Create a template to reuse shipping rates and services across your listings."
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

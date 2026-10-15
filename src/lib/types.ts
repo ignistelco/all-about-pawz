@@ -19,6 +19,7 @@ export type DawgNavSection =
   | "order-details"
   | "inventory"
   | "shipping"
+  | "live"
   | "returns"
   | "purchase-orders"
   | "supplier-orders"
@@ -63,7 +64,19 @@ export type DawgNavSection =
   | "docs"
   | "ai-ops"
   | "audit"
-  | "profile";
+  | "profile"
+  // Seller Center sections (B.16 shell) — ids are the /seller route segments.
+  | "onboarding"
+  | "catalog"
+  | "pricing"
+  | "governance"
+  | "advertising"
+  | "performance"
+  | "communication"
+  | "account"
+  | "tax"
+  | "brands"
+  | "success";
 
 export type Area = {
   area: string;

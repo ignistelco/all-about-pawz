@@ -28,10 +28,17 @@ export async function GET(req: NextRequest) {
       const seller = sellerRes.rows[0]
       if (!seller) return { orders: [] }
 
+      // seller_orders carries the fulfillment record the platform keeps per
+      // seller order (fraud score, lateness against the delivery promise);
+      // merge its is_late flag so the Late Shipments surface reads truth
+      // instead of guessing from dates.
       const { rows } = await c.query(
         `SELECT o.id, o.total_cents, o.status, o.payment_status, o.fulfillment_status,
-                o.created_at, o.customer_email
+                o.created_at, o.customer_email,
+                COALESCE(so.is_late, false) AS is_late
            FROM public.commerce_orders o
+           LEFT JOIN public.seller_orders so
+             ON so.order_id::text = o.id::text AND so.seller_id = $1::uuid
           WHERE o.metadata->>'seller_id' = $1
             AND ($2 = '' OR o.status = $2 OR o.fulfillment_status = $2)
           ORDER BY o.created_at DESC

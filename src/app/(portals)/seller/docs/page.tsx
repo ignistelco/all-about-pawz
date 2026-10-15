@@ -1,36 +1,40 @@
-"use client"
+'use client'
+
+// Seller U — the seller help library entry (Tree A: /seller/docs).
+// Articles live in the Document Center's seller library
+// (seller_doc_articles, grouped by doc domain) via /api/seller/docs.
+// The article catalog itself is authored in the Document Center
+// (Tree B); until articles are published, this entry is an honest
+// empty library with working search — not a fake category grid.
 
 import { useState } from "react"
 import { BookOpen, Search } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import { SellerLoadError, SellerLoading, field, useSellerApi } from "@/components/pawz/seller/SellerData"
 
-// No seller help articles exist yet — categories are structural placeholders with zero articles.
-const CATEGORIES = [
-  { id: "getting-started", label: "Getting Started", description: "Onboarding, account setup, and first steps." },
-  { id: "listings", label: "Listings & Catalog", description: "Creating and managing product listings." },
-  { id: "orders", label: "Orders & Fulfillment", description: "Processing orders, shipping, and tracking." },
-  { id: "payments", label: "Payments & Payouts", description: "Fees, payout schedules, and refunds." },
-  { id: "policies", label: "Policies & Compliance", description: "Marketplace rules and requirements." },
-  { id: "troubleshooting", label: "Troubleshooting", description: "Fixing common problems." },
-]
+type DocsData = { articles: Record<string, unknown>[] }
 
 export default function DocsPage() {
+  const { data, loading, error } = useSellerApi<DocsData>("/api/seller/docs")
   const [query, setQuery] = useState("")
 
-  const filtered = CATEGORIES.filter(
-    (c) =>
-      c.label.toLowerCase().includes(query.toLowerCase()) ||
-      c.description.toLowerCase().includes(query.toLowerCase())
+  const articles = (data?.articles ?? []).filter((a) =>
+    `${field(a, "title")} ${field(a, "domain_name")}`.toLowerCase().includes(query.toLowerCase())
   )
+  const byDomain = new Map<string, Record<string, unknown>[]>()
+  for (const a of articles) {
+    const key = field(a, "domain_name") !== "—" ? field(a, "domain_name") : "General"
+    byDomain.set(key, [...(byDomain.get(key) ?? []), a])
+  }
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-4xl space-y-6">
       <SellerPageHeader
-        title="Seller Help Center"
-        description="Guides and articles for selling on All About Pawz."
+        title="Seller U"
+        description="Guides and articles for selling on All About Pawz — the seller library of the Document Center."
       />
 
-      <div className="relative mb-6">
+      <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <input
           value={query}
@@ -40,35 +44,41 @@ export default function DocsPage() {
         />
       </div>
 
-      {filtered.length === 0 ? (
-        <div className="rounded-xl border bg-card p-6">
-          <SellerEmptyState
-            icon={Search}
-            title="No results"
-            description={`Nothing matches "${query}". Try a different search term.`}
-          />
-        </div>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((c) => (
-            <div key={c.id} className="rounded-xl border bg-card p-5">
-              <p className="font-semibold">{c.label}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{c.description}</p>
-              <p className="mt-3 text-xs text-muted-foreground">0 articles</p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="mt-8 rounded-xl border bg-card p-6">
+      {loading ? (
+        <SellerLoading />
+      ) : error || !data ? (
+        <SellerLoadError message={error} />
+      ) : data.articles.length === 0 ? (
         <SellerEmptyState
           icon={BookOpen}
-          title="Seller articles coming soon"
-          description="Seller-specific help articles aren't published yet. In the meantime, the general help center may answer your question."
-          actionLabel="Visit help center"
-          actionHref="/customer/help"
+          title="The library is being stocked"
+          description="No seller articles are published yet. Seller U fills in as the Document Center's seller library is authored — guides for onboarding, listings, shipping, payments, and policy will land here, searchable from this page."
         />
-      </div>
+      ) : articles.length === 0 ? (
+        <SellerEmptyState
+          icon={Search}
+          title="No articles match your search"
+          description="Try a different term — or clear the search to browse the whole library."
+        />
+      ) : (
+        [...byDomain.entries()].map(([domain, items]) => (
+          <section key={domain} className="space-y-3">
+            <h3 className="font-semibold">{domain}</h3>
+            <div className="divide-y rounded-xl border bg-card">
+              {items.map((a) => (
+                <article key={String(a.id)} className="px-5 py-4">
+                  <h4 className="font-medium">{field(a, "title")}</h4>
+                  {field(a, "body") !== "—" && (
+                    <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm text-muted-foreground">
+                      {field(a, "body")}
+                    </p>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+        ))
+      )}
     </div>
   )
 }

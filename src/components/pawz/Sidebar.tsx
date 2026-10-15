@@ -57,6 +57,14 @@ import {
   Store,
   Plus,
   Minus,
+  Boxes,
+  Bot,
+  Gauge,
+  Megaphone,
+  Radio,
+  Rocket,
+  ClipboardList,
+  BadgeDollarSign,
 } from 'lucide-react';
 import {
   Tooltip,
@@ -85,8 +93,13 @@ import { cn } from '@/lib/utils';
 //                mechanism unchanged.
 //   groomer    — GROOMER STATION: station dashboard, assigned appointments,
 //                shifts, handling notes, style records
-//   seller  — SELLER: desk dashboard, check-in, today's appointments,
-//                customers, pets, quick POS, schedule, phone messages
+//   seller  — SELLER CENTER: the real seller-center tree (dashboard,
+//                onboarding, catalog, inventory, orders, returns, shipping,
+//                payments, pricing, analytics, performance, governance,
+//                communication, account). Which sections render is driven
+//                by the seller's database state — the layout passes
+//                visibleSections from GET /api/seller/shell (applicants
+//                see onboarding + support only until activated).
 //   lms        — LEARNING CENTER: my learning, catalog, in progress,
 //                completed, certificates, resources
 // ============================================================================
@@ -108,6 +121,15 @@ interface SidebarProps {
   /** Customer variant only: fires the pinned Sign Out button (POST logout,
    * then redirect). Other variants ignore it. */
   onSignOut?: () => void;
+  /** Seller variant only: when provided, only these sections render —
+   * the seller layout derives them from the seller's database state
+   * (onboarding status + capability grants via /api/seller/shell), so an
+   * applicant's shell shows no marketplace sections until activation.
+   * Other variants ignore it and render their full groups. */
+  visibleSections?: DawgNavSection[];
+  /** Seller variant only: live count badges per section id (open
+   * violations, unread notifications). Other variants ignore it. */
+  sectionBadges?: Partial<Record<DawgNavSection, string>>;
 }
 
 interface NavGroup {
@@ -257,20 +279,65 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
   },
 
   seller: {
-    subtitle: 'Seller',
+    subtitle: 'Seller Center',
     groups: [
       {
-        category: 'SELLER',
+        category: 'SELLER CENTER',
         categoryDefaultSection: 'dashboard',
         items: [
-          { id: 'dashboard', label: 'Desk Dashboard', icon: LayoutGrid },
-          { id: 'check-in', label: 'Check-In / Walk-In', icon: UserCheck },
-          { id: 'appointments', label: "Today's Appointments", icon: ClipboardCheck },
-          { id: 'customers', label: 'Customers', icon: Users },
-          { id: 'pets', label: 'Pets & Patients', icon: PawPrint },
-          { id: 'orders', label: 'Quick POS', icon: Receipt },
-          { id: 'schedule', label: 'Schedule & Shifts', icon: CalendarClock },
-          { id: 'phone-messages', label: 'Phone Messages', icon: Phone },
+          { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
+          { id: 'onboarding', label: 'Onboarding', icon: Rocket },
+        ],
+      },
+      {
+        category: 'CATALOG',
+        categoryDefaultSection: 'catalog',
+        items: [
+          { id: 'catalog', label: 'Products', icon: Package },
+          { id: 'inventory', label: 'Inventory', icon: Boxes },
+          { id: 'brands', label: 'Brands', icon: Award },
+        ],
+      },
+      {
+        category: 'SALES',
+        categoryDefaultSection: 'orders',
+        items: [
+          { id: 'orders', label: 'Orders', icon: Receipt },
+          { id: 'returns', label: 'Returns', icon: RotateCcw },
+          { id: 'shipping', label: 'Shipping', icon: Truck },
+        ],
+      },
+      {
+        category: 'MONEY',
+        categoryDefaultSection: 'payments',
+        items: [
+          { id: 'payments', label: 'Payments', icon: Wallet },
+          { id: 'tax', label: 'Tax', icon: Landmark },
+          { id: 'pricing', label: 'Pricing', icon: BadgeDollarSign },
+          { id: 'promotions', label: 'Promotions', icon: Tag },
+          { id: 'advertising', label: 'Advertising', icon: Megaphone },
+          { id: 'live', label: 'Go Live', icon: Radio },
+        ],
+      },
+      {
+        category: 'GROWTH',
+        categoryDefaultSection: 'analytics',
+        items: [
+          { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+          { id: 'performance', label: 'Performance', icon: Gauge },
+          { id: 'reports', label: 'Reports', icon: ClipboardList },
+          { id: 'success', label: 'Success Hub', icon: Rocket },
+          { id: 'ai-ops', label: 'AI Ops', icon: Bot },
+        ],
+      },
+      {
+        category: 'ACCOUNT',
+        categoryDefaultSection: 'account',
+        items: [
+          { id: 'governance', label: 'Governance', icon: ShieldCheck },
+          { id: 'communication', label: 'Messages', icon: MessageSquare },
+          { id: 'account', label: 'Settings', icon: Users },
+          { id: 'docs', label: 'Seller U', icon: BookOpen },
         ],
       },
     ],
@@ -392,6 +459,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
   variant = 'admin',
   onSignOut,
+  visibleSections,
+  sectionBadges,
 }) => {
   const pathname = usePathname();
   const [showLocationMenu, setShowLocationMenu] = React.useState(false);
@@ -418,7 +487,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : [];
 
   const config = VARIANT_CONFIG[variant];
-  const navGroups = config.groups ?? [];
+  // Seller shell: the layout passes the sections the seller's database
+  // state makes visible (see lib/sellers/nav.ts). Filtering happens here
+  // so every other variant renders its groups untouched; empty groups
+  // drop out, and live count badges layer onto the static item defs.
+  const navGroups: NavGroup[] =
+    variant === 'seller' && visibleSections
+      ? (config.groups ?? [])
+          .map((group) => ({
+            ...group,
+            items: group.items
+              .filter((item) => visibleSections.includes(item.id))
+              .map((item) => ({
+                ...item,
+                badge: sectionBadges?.[item.id] ?? item.badge,
+              })),
+          }))
+          .filter((group) => group.items.length > 0)
+      : (config.groups ?? []);
 
   const navButtonClass = (isActive: boolean) =>
     cn(
