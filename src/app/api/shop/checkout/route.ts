@@ -399,7 +399,10 @@ export async function POST(req: NextRequest) {
     const customerName =
       [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim() ||
       String(email).split("@")[0]
-    sendOrderPlacedAlert({
+    // Awaited (still failure-isolated by .catch): on serverless the
+    // response returning can freeze the invocation before a
+    // fire-and-forget send finishes, leaving the alert stuck QUEUED.
+    await sendOrderPlacedAlert({
       customerId: customer?.id,
       customerName,
       email: String(email),
