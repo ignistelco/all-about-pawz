@@ -95,7 +95,7 @@ export function ShopFlyout({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[60] flex h-screen w-screen bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Shop departments">
-      <div className="relative flex w-[200px] shrink-0 flex-col overflow-y-auto border-r border-stone-200 bg-[#f1f2ed] px-4 py-7 sm:w-[270px] sm:px-6">
+      <div className="relative flex w-[200px] shrink-0 flex-col overflow-y-auto border-r border-stone-200 bg-white px-4 py-7 sm:w-[270px] sm:px-6">
         <button
           onClick={onClose}
           aria-label="Close mega menu"
