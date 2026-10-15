@@ -5,6 +5,12 @@ import { partnerApplicationFollowup } from "@/lib/partner-application-followup"
 
 // POST /api/partner-applications/seller — public seller/manufacturer/brand intake.
 // Writes a seller_partner_applications row (status "new").
+// seller_partner_applications has no website / product_categories /
+// production_capacity / brand_names columns — its structured columns are
+// business_name / contact_name / email / phone / partner_type / status /
+// notes. The extra filing facts ride in `notes` as a labeled summary (the
+// pattern the seller-onboarding build uses); the structured detail is
+// filed by the seller at Step 4 into seller_onboarding_state.data.
 // If the table does not exist yet, answers 503 honestly (no mocked success).
 
 export const dynamic = "force-dynamic"
@@ -34,25 +40,30 @@ export async function POST(req: NextRequest) {
   }
   if (!emailOk(email)) return NextResponse.json({ error: "Enter a valid email." }, { status: 400 })
 
+  const website = str(b.website, 200)
+  const productCategories = str(b.productCategories, 1000)
+  const productionCapacity = str(b.productionCapacity, 1000)
+  const brandNames = str(b.brandNames, 500)
+
+  // No applicant data is discarded: the fields without columns are
+  // composed into the filing summary that rides in `notes`.
+  const notes = [
+    "Seller application filed from the public seller application form.",
+    website ? `Website: ${website}` : null,
+    productCategories ? `Product categories: ${productCategories}` : null,
+    productionCapacity ? `Production capacity: ${productionCapacity}` : null,
+    brandNames ? `Brand names: ${brandNames}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n")
+
   try {
     const r = await pgQueryStrict<{ id: string }>(
       `insert into seller_partner_applications
-         (tenant_id, business_name, contact_name, email, phone, website,
-          product_categories, production_capacity, brand_names, partner_type)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         (tenant_id, business_name, contact_name, email, phone, partner_type, notes)
+       values ($1,$2,$3,$4,$5,$6,$7)
        returning id`,
-      [
-        tenantId(),
-        businessName,
-        contactName,
-        email,
-        phone || null,
-        str(b.website, 200) || null,
-        str(b.productCategories, 1000) || null,
-        str(b.productionCapacity, 1000) || null,
-        str(b.brandNames, 500) || null,
-        partnerType,
-      ],
+      [tenantId(), businessName, contactName, email, phone || null, partnerType, notes],
     )
     const id = r[0]?.id ?? null
     if (id) {
