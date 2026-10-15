@@ -256,6 +256,11 @@ export function vetTrackStage(
 ): TrackStage {
   if (!app) return "not_started";
   if (app.status === "rejected") return "rejected";
+  // A vet converted at the VCPR sign-up gate stands as a referral
+  // partner (signup-gate.ts §5.1) — conversion completes their track,
+  // exactly like approval completes a lead-only partner's; they never
+  // enter credentialing.
+  if (app.status === "converted_referral") return "active";
   if (app.status === "approved") {
     if (app.partner_type !== "telemedicine") return "active";
     if (vet?.status === "active" && vet?.credential_status === "VERIFIED") return "active";

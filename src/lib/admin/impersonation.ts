@@ -123,7 +123,7 @@ export async function resolveImpersonationTarget(
   if (!UUID_RE.test(targetId)) return null
   const { rows } = await client.query(
     `SELECT id::text AS id, display_name, status, user_id::text AS user_id
-       FROM public.veterinarians
+       FROM clinical.veterinarians
       WHERE tenant_id = $1::uuid AND id = $2::uuid`,
     [tenantId, targetId],
   )
@@ -196,7 +196,7 @@ export async function searchImpersonationTargets(
   }
   const { rows } = await client.query(
     `SELECT id::text AS id, display_name, status, user_id::text AS user_id
-       FROM public.veterinarians
+       FROM clinical.veterinarians
       WHERE tenant_id = $1::uuid AND ($2 = '' OR display_name ILIKE $3)
       ORDER BY display_name LIMIT 20`,
     [tenantId, q, like],

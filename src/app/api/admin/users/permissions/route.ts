@@ -108,11 +108,11 @@ function roleScope(role: string): string {
   return "internal";
 }
 
-async function tableExists(client: any, table: string): Promise<boolean> {
+async function tableExists(client: any, table: string, schema = "public"): Promise<boolean> {
   try {
     const r = await client.query(
-      `SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=$1 LIMIT 1`,
-      [table],
+      `SELECT 1 FROM information_schema.tables WHERE table_schema=$2 AND table_name=$1 LIMIT 1`,
+      [table, schema],
     );
     return r.rows.length > 0;
   } catch {
@@ -204,16 +204,16 @@ export async function GET(req: NextRequest) {
             }
           }
 
-          if (pu.role_type === "vet" && (await tableExists(client, "vet_profiles"))) {
+          if (pu.role_type === "vet" && (await tableExists(client, "vet_profiles", "clinical"))) {
             const v = await client.query(
-              `SELECT license_number, license_state, specialty, clinic_name, status FROM public.vet_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
+              `SELECT license_number, license_state, specialty, clinic_name, status FROM clinical.vet_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
               [portalUserId],
             );
             detail.vetProfile = v.rows[0] || null;
           }
-          if (pu.role_type === "pharmacy" && (await tableExists(client, "pharmacy_profiles"))) {
+          if (pu.role_type === "pharmacy" && (await tableExists(client, "pharmacy_profiles", "clinical"))) {
             const p = await client.query(
-              `SELECT license_number, license_state, pharmacy_name, status FROM public.pharmacy_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
+              `SELECT license_number, license_state, pharmacy_name, status FROM clinical.pharmacy_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
               [portalUserId],
             );
             detail.pharmacyProfile = p.rows[0] || null;
@@ -427,7 +427,7 @@ export async function PUT(req: NextRequest) {
       // Vet / pharmacy profiles.
       if (roleType === "vet" && vetProfile) {
         await client.query(
-          `INSERT INTO public.vet_profiles (tenant_id, portal_user_id, license_number, license_state, specialty, clinic_name, status)
+          `INSERT INTO clinical.vet_profiles (tenant_id, portal_user_id, license_number, license_state, specialty, clinic_name, status)
            VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7)
            ON CONFLICT (tenant_id, portal_user_id)
            DO UPDATE SET license_number=EXCLUDED.license_number, license_state=EXCLUDED.license_state,
@@ -437,7 +437,7 @@ export async function PUT(req: NextRequest) {
       }
       if (roleType === "pharmacy" && pharmacyProfile) {
         await client.query(
-          `INSERT INTO public.pharmacy_profiles (tenant_id, portal_user_id, license_number, license_state, pharmacy_name, status)
+          `INSERT INTO clinical.pharmacy_profiles (tenant_id, portal_user_id, license_number, license_state, pharmacy_name, status)
            VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6)
            ON CONFLICT (tenant_id, portal_user_id)
            DO UPDATE SET license_number=EXCLUDED.license_number, license_state=EXCLUDED.license_state,

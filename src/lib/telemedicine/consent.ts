@@ -104,10 +104,10 @@ const CONSENT_SELECT = `
          vc.established_at AS vcpr_established_at,
          vc.expires_at AS vcpr_expires_at,
          vc.is_active AS vcpr_is_active, vc.vet_id AS vcpr_vet_id
-    FROM public.consultation_sessions s
-    LEFT JOIN public.veterinarians v ON v.id = s.vet_id
+    FROM clinical.consultation_sessions s
+    LEFT JOIN clinical.veterinarians v ON v.id = s.vet_id
     LEFT JOIN public.crm_pets p ON p.id = s.pet_id
-    LEFT JOIN public.virtual_vcprs vc ON vc.id = s.vcpr_id`
+    LEFT JOIN clinical.virtual_vcprs vc ON vc.id = s.vcpr_id`
 
 function shapeConsentEntry(r: any): ConsentLogEntry {
   return {
@@ -214,7 +214,7 @@ export async function setRecordingConsent(
   if (!identity.crmCustomerId) return { ok: false, error: "consult_not_found" }
   const cur = await client.query(
     `SELECT id, pet_id, status, consent_recording
-       FROM public.consultation_sessions
+       FROM clinical.consultation_sessions
       WHERE tenant_id = $1 AND client_id = $2 AND id = $3 LIMIT 1`,
     [MASTER_TENANT(), identity.crmCustomerId, sessionId],
   )
@@ -229,7 +229,7 @@ export async function setRecordingConsent(
     return { ok: true, entry, changed: false }
   }
   const upd = await client.query(
-    `UPDATE public.consultation_sessions
+    `UPDATE clinical.consultation_sessions
         SET consent_recording = $4, updated_at = now()
       WHERE tenant_id = $1 AND client_id = $2 AND id = $3
         AND status IN ('booked', 'in_progress')

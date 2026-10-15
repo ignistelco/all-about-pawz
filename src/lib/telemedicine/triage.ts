@@ -175,17 +175,17 @@ const TRIAGE_SELECT = `
          rf.id AS referral_id, rf.external_practice_name AS referral_practice,
          rf.specialty AS referral_specialty, rf.status AS referral_status,
          rf.sent_at AS referral_sent_at
-    FROM public.triage_sessions t
+    FROM clinical.triage_sessions t
     LEFT JOIN public.crm_pets p
       ON p.id = t.pet_id AND p.tenant_id = t.tenant_id
-    LEFT JOIN public.consultation_sessions cs
+    LEFT JOIN clinical.consultation_sessions cs
       ON cs.id = t.consultation_id AND cs.tenant_id = t.tenant_id
-    LEFT JOIN public.veterinarians v ON v.id = cs.vet_id
+    LEFT JOIN clinical.veterinarians v ON v.id = cs.vet_id
     LEFT JOIN public.crm_pets cp
       ON cp.id = cs.pet_id AND cp.tenant_id = cs.tenant_id
     LEFT JOIN LATERAL (
       SELECT r.id, r.external_practice_name, r.specialty, r.status, r.sent_at
-        FROM public.telemed_referrals r
+        FROM clinical.telemed_referrals r
        WHERE r.session_id = t.consultation_id AND r.tenant_id = t.tenant_id
        ORDER BY r.created_at DESC
        LIMIT 1
@@ -284,7 +284,7 @@ export async function listTriageQueue(
   const cnt = await client.query(
     `SELECT COALESCE(UPPER(ai_urgency), 'UNKNOWN') AS tier, COUNT(*)::int AS n,
             COUNT(*) FILTER (WHERE consultation_id IS NULL)::int AS unlinked
-       FROM public.triage_sessions
+       FROM clinical.triage_sessions
       WHERE tenant_id = $1
       GROUP BY COALESCE(UPPER(ai_urgency), 'UNKNOWN')`,
     [tenant],

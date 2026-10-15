@@ -41,7 +41,7 @@ import {
 //
 // §22.1 — the leaf is TWO mechanisms, one buildable, one gated:
 //   (a) OWNER DEMAND → VET RECRUITING (BUILT, this module). The designed
-//       store is public.vet_leads (read firsthand): owner_name /
+//       store is clinical.vet_leads (read firsthand): owner_name /
 //       owner_phone / owner_email / owner_zip, pet_name / pet_species /
 //       pet_breed, urgency (NOT NULL, no CHECK — writer vocabulary),
 //       symptoms_summary, ai_recommendation, consent_to_contact
@@ -222,8 +222,8 @@ async function getLead(
 ): Promise<DemandLead | null> {
   const res = await client.query(
     `SELECT ${LEAD_COLS}
-       FROM public.vet_leads l
-       LEFT JOIN public.vet_referrals r ON r.id = l.vet_referral_id
+       FROM clinical.vet_leads l
+       LEFT JOIN clinical.vet_referrals r ON r.id = l.vet_referral_id
       WHERE l.tenant_id = $1 AND l.id = $2::uuid
       LIMIT 1`,
     [tenant, leadId],
@@ -255,7 +255,7 @@ async function matchPractice(
   if (!st && !zip3) return null
   const res = await client.query(
     `SELECT id, practice_name, address_city, address_state
-       FROM public.vet_referrals
+       FROM clinical.vet_referrals
       WHERE tenant_id = $1 AND is_active = true
         AND (
           ($2::text IS NOT NULL AND upper(address_state) = upper($2))
@@ -291,7 +291,7 @@ async function routeLead(
   const match = await matchPractice(client, tenant, state, lead.ownerZip)
   if (!match) return { routed: false, reason: "no_practice_match", lead }
   await client.query(
-    `UPDATE public.vet_leads
+    `UPDATE clinical.vet_leads
         SET vet_referral_id = $3::uuid, sent_to_vet_at = now(),
             status = 'sent', updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid AND status IN ('new', 'sent')`,
@@ -382,7 +382,7 @@ export async function captureDemandLead(
   }
 
   const open = await client.query(
-    `SELECT id FROM public.vet_leads
+    `SELECT id FROM clinical.vet_leads
       WHERE tenant_id = $1 AND lower(owner_email) = $2
         AND status IN ('new', 'sent')
       ORDER BY created_at DESC
@@ -394,7 +394,7 @@ export async function captureDemandLead(
   let lead: DemandLead | null = null
   if (open.rows[0]?.id) {
     const upd = await client.query(
-      `UPDATE public.vet_leads
+      `UPDATE clinical.vet_leads
           SET owner_name = $3, owner_phone = $4, owner_zip = $5,
               pet_name = $6, pet_species = $7, pet_breed = $8,
               symptoms_summary = $9, consent_to_contact = true,
@@ -416,7 +416,7 @@ export async function captureDemandLead(
     lead = upd.rows[0] ? await getLead(client, tenant, upd.rows[0].id) : null
   } else {
     const ins = await client.query(
-      `INSERT INTO public.vet_leads
+      `INSERT INTO clinical.vet_leads
          (tenant_id, owner_name, owner_phone, owner_email, owner_zip,
           pet_name, pet_species, pet_breed, urgency, symptoms_summary,
           consent_to_contact, consent_at, status, is_billable)
@@ -485,8 +485,8 @@ export async function listMyDemandLeads(
   const tenant = MASTER_TENANT()
   const res = await client.query(
     `SELECT ${LEAD_COLS}
-       FROM public.vet_leads l
-       LEFT JOIN public.vet_referrals r ON r.id = l.vet_referral_id
+       FROM clinical.vet_leads l
+       LEFT JOIN clinical.vet_referrals r ON r.id = l.vet_referral_id
       WHERE l.tenant_id = $1 AND lower(l.owner_email) = $2
       ORDER BY l.created_at DESC
       LIMIT 50`,
@@ -509,21 +509,21 @@ export async function listDemandQueue(
 ): Promise<DemandQueue> {
   const leadsRes = await client.query(
     `SELECT ${LEAD_COLS}
-       FROM public.vet_leads l
-       LEFT JOIN public.vet_referrals r ON r.id = l.vet_referral_id
+       FROM clinical.vet_leads l
+       LEFT JOIN clinical.vet_referrals r ON r.id = l.vet_referral_id
       WHERE l.tenant_id = $1
       ORDER BY l.created_at DESC
       LIMIT 200`,
     [tenant],
   )
   const statusRes = await client.query(
-    `SELECT status, count(*)::int AS n FROM public.vet_leads
+    `SELECT status, count(*)::int AS n FROM clinical.vet_leads
       WHERE tenant_id = $1 GROUP BY status ORDER BY status`,
     [tenant],
   )
   const zipRes = await client.query(
     `SELECT substr(owner_zip, 1, 3) AS zip3, count(*)::int AS n
-       FROM public.vet_leads
+       FROM clinical.vet_leads
       WHERE tenant_id = $1 AND status = 'new' AND vet_referral_id IS NULL
         AND owner_zip IS NOT NULL AND length(owner_zip) >= 3
       GROUP BY substr(owner_zip, 1, 3)

@@ -110,12 +110,12 @@ export async function resolveTelemedContext(
       [user.authUserId],
     ),
     pgQuery<VeterinarianRow>(
-      `SELECT ${VET_COLS} FROM public.veterinarians WHERE user_id = $1::uuid ORDER BY created_at ASC LIMIT 1`,
+      `SELECT ${VET_COLS} FROM clinical.veterinarians WHERE user_id = $1::uuid ORDER BY created_at ASC LIMIT 1`,
       [user.authUserId],
     ),
     email
       ? pgQuery<VetApplicationRow>(
-          `SELECT ${VET_APP_COLS} FROM public.vet_partner_applications
+          `SELECT ${VET_APP_COLS} FROM clinical.vet_partner_applications
             WHERE tenant_id = $1 AND lower(email) = $2
             ORDER BY created_at DESC LIMIT 1`,
           [tenantId, email],
@@ -123,7 +123,7 @@ export async function resolveTelemedContext(
       : Promise.resolve([] as VetApplicationRow[]),
     email
       ? pgQuery<PharmacyApplicationRow>(
-          `SELECT ${PHARM_APP_COLS} FROM public.pharmacy_partner_applications
+          `SELECT ${PHARM_APP_COLS} FROM clinical.pharmacy_partner_applications
             WHERE tenant_id = $1 AND lower(email) = $2
             ORDER BY created_at DESC LIMIT 1`,
           [tenantId, email],
@@ -154,11 +154,11 @@ export async function resolveTelemedContext(
         [portalUser.id],
       ),
       pgQuery<VetProfileRow>(
-        `SELECT ${VET_PROFILE_COLS} FROM public.vet_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
+        `SELECT ${VET_PROFILE_COLS} FROM clinical.vet_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
         [portalUser.id],
       ),
       pgQuery<PharmacyProfileRow>(
-        `SELECT ${PHARM_PROFILE_COLS} FROM public.pharmacy_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
+        `SELECT ${PHARM_PROFILE_COLS} FROM clinical.pharmacy_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
         [portalUser.id],
       ),
     ]);
@@ -207,7 +207,7 @@ export async function loadVetApplication(
   id: string,
 ): Promise<VetApplicationRow | null> {
   const rows = await pgQuery<VetApplicationRow>(
-    `SELECT ${VET_APP_COLS} FROM public.vet_partner_applications
+    `SELECT ${VET_APP_COLS} FROM clinical.vet_partner_applications
       WHERE id = $1::uuid AND tenant_id = $2 LIMIT 1`,
     [id, tenant],
   );
@@ -219,7 +219,7 @@ export async function loadPharmacyApplication(
   id: string,
 ): Promise<PharmacyApplicationRow | null> {
   const rows = await pgQuery<PharmacyApplicationRow>(
-    `SELECT ${PHARM_APP_COLS} FROM public.pharmacy_partner_applications
+    `SELECT ${PHARM_APP_COLS} FROM clinical.pharmacy_partner_applications
       WHERE id = $1::uuid AND tenant_id = $2 LIMIT 1`,
     [id, tenant],
   );
@@ -231,7 +231,7 @@ export async function loadVeterinarianByApplication(
   applicationId: string,
 ): Promise<VeterinarianRow | null> {
   const rows = await pgQuery<VeterinarianRow>(
-    `SELECT ${VET_COLS} FROM public.veterinarians
+    `SELECT ${VET_COLS} FROM clinical.veterinarians
       WHERE source_application_id = $1::uuid AND tenant_id = $2 LIMIT 1`,
     [applicationId, tenant],
   );
@@ -240,7 +240,7 @@ export async function loadVeterinarianByApplication(
 
 export async function loadLicenses(vetId: string): Promise<LicenseRow[]> {
   return pgQuery<LicenseRow>(
-    `SELECT ${LICENSE_COLS} FROM public.veterinarian_licenses
+    `SELECT ${LICENSE_COLS} FROM clinical.veterinarian_licenses
       WHERE vet_id = $1::uuid ORDER BY state_code, created_at`,
     [vetId],
   );

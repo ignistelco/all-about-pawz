@@ -70,15 +70,15 @@ import { writeTelemedAudit } from "@/lib/telemedicine/audit"
 //
 // CENSUS (firsthand, 2026-10-14 — foreground catalog reads + code
 // reads on this lineage; every claim read, not delivered):
-//   * public.vet_partner_applications — 17 columns at census; PK +
+//   * clinical.vet_partner_applications — 17 columns at census; PK +
 //     partner_type CHECK (lead_only | telemedicine) are its ONLY
 //     constraints; status is free text DEFAULT 'new' (no CHECK);
 //     RLS enabled. Columns converted_at + telemedicine_waitlisted_at
 //     were added live under bookkeeping 20261063 (the .sql on this
 //     branch is the RECORD only — schema applies in Supabase).
-//   * public.state_vcpr_rules — 51 rows; virtual_vcpr_allowed TRUE in
+//   * clinical.state_vcpr_rules — 51 rows; virtual_vcpr_allowed TRUE in
 //     11 (AZ CA DC FL ID NJ OH RI VA VT WA), FALSE in 40 incl. TN.
-//   * public.vet_referrals — 69 rows (the §5.1 directory); region
+//   * clinical.vet_referrals — 69 rows (the §5.1 directory); region
 //     NOT NULL with no default (see above).
 //   * public.crm_waitlist — 3 rows (grooming; see above).
 //   * The gate applies to partner_type 'telemedicine' ONLY. A
@@ -129,7 +129,7 @@ export async function evaluateVcprSignupGate(
   const placeholders = codes.map((_, i) => `$${i + 1}`).join(", ")
   const res = await client.query(
     `SELECT state_code, state_name, virtual_vcpr_allowed
-       FROM public.state_vcpr_rules
+       FROM clinical.state_vcpr_rules
       WHERE state_code IN (${placeholders})`,
     codes,
   )
@@ -169,7 +169,7 @@ export async function convertVetApplication(
   },
 ): Promise<boolean> {
   const res = await client.query(
-    `UPDATE public.vet_partner_applications
+    `UPDATE clinical.vet_partner_applications
         SET status = $3,
             converted_at = now(),
             telemedicine_waitlisted_at = now()
@@ -256,7 +256,7 @@ const APPLICATION_SELECT = `
          state, zip, zip_codes_served, license_number, license_state,
          partner_type, status, notes, converted_at,
          telemedicine_waitlisted_at, created_at
-    FROM public.vet_partner_applications`
+    FROM clinical.vet_partner_applications`
 
 function rowToApplication(r: any): VetApplicationRecord {
   return {
@@ -400,7 +400,7 @@ export async function readSignupGateDesk(
            count(*) FILTER (WHERE converted_at IS NOT NULL)::int AS converted_n,
            count(*) FILTER (WHERE telemedicine_waitlisted_at IS NOT NULL)::int AS waitlist_n,
            count(*) FILTER (WHERE partner_type = 'lead_only')::int AS lead_only_n
-          FROM public.vet_partner_applications
+          FROM clinical.vet_partner_applications
           WHERE tenant_id = $1::uuid`,
         [tenantId],
       ),

@@ -102,7 +102,7 @@ export async function listOwnerTelemedNotifications(
        FROM public.customer_notifications
       WHERE tenant_id = $1 AND "customerId" = $2
         AND "relatedId" IN (
-          SELECT id::text FROM public.consultation_sessions
+          SELECT id::text FROM clinical.consultation_sessions
            WHERE tenant_id = $1 AND client_id = $3::uuid
         )
       ORDER BY "createdAt" DESC

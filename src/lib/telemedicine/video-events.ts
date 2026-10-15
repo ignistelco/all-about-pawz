@@ -83,7 +83,7 @@ export async function listZoomWebhookCandidates(
 ): Promise<ZoomWebhookCandidate[]> {
   const res = await client.query(
     `SELECT tenant_id::text AS tenant_id, zoom_webhook_secret_token
-       FROM public.telemed_video_settings
+       FROM clinical.telemed_video_settings
       WHERE provider = 'zoom'
         AND is_enabled = true
         AND zoom_webhook_secret_token IS NOT NULL
@@ -179,7 +179,7 @@ export async function applyZoomEvent(
 
   const found = await client.query(
     `SELECT id::text AS id, pet_id::text AS pet_id
-       FROM public.consultation_sessions
+       FROM clinical.consultation_sessions
       WHERE tenant_id = $1 AND video_provider = 'zoom'
         AND video_meeting_id = $2
       LIMIT 1`,
@@ -196,7 +196,7 @@ export async function applyZoomEvent(
   if (input.event === "meeting.started") {
     const stamp = eventStamp(input.payload, "start_time")
     await client.query(
-      `UPDATE public.consultation_sessions
+      `UPDATE clinical.consultation_sessions
           SET video_started_at = COALESCE(video_started_at, $3::timestamptz, now()),
               updated_at = now()
         WHERE tenant_id = $1 AND id = $2`,
@@ -207,7 +207,7 @@ export async function applyZoomEvent(
   } else if (input.event === "meeting.ended") {
     const stamp = eventStamp(input.payload, "end_time")
     await client.query(
-      `UPDATE public.consultation_sessions
+      `UPDATE clinical.consultation_sessions
           SET video_ended_at = COALESCE(video_ended_at, $3::timestamptz, now()),
               updated_at = now()
         WHERE tenant_id = $1 AND id = $2`,

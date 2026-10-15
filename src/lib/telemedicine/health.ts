@@ -104,14 +104,14 @@ async function totalOf(
 ): Promise<number> {
   // `table` is one of this module's own constants — never caller input.
   const res = await client.query(
-    `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
+    `SELECT count(*)::int AS n FROM clinical.${table} WHERE tenant_id = $1`,
     [tenantId],
   )
   return Number(res.rows[0]?.n) || 0
 }
 
 const byStatus = (table: string) =>
-  `SELECT status AS key, count(*)::int AS count FROM public.${table}
+  `SELECT status AS key, count(*)::int AS count FROM clinical.${table}
     WHERE tenant_id = $1 AND status IS NOT NULL
     GROUP BY status ORDER BY count DESC, status ASC`
 
@@ -125,14 +125,14 @@ export async function getTelemedPlatformHealth(
             count(*) FILTER (WHERE is_active AND is_emergency)::int AS emergency,
             count(*) FILTER (WHERE is_active AND is_24hr)::int AS open_24hr,
             count(*) FILTER (WHERE is_active AND latitude IS NOT NULL AND longitude IS NOT NULL)::int AS geocoded
-       FROM public.vet_referrals WHERE tenant_id = $1`,
+       FROM clinical.vet_referrals WHERE tenant_id = $1`,
     [tenantId],
   )
   const dirRow = dir.rows[0] || {}
   const directoryByState = await groupCount(
     client,
     `SELECT address_state AS key, count(*)::int AS count
-       FROM public.vet_referrals
+       FROM clinical.vet_referrals
       WHERE tenant_id = $1 AND is_active AND address_state IS NOT NULL
       GROUP BY address_state ORDER BY count DESC, address_state ASC`,
     [tenantId],
@@ -142,7 +142,7 @@ export async function getTelemedPlatformHealth(
     `SELECT count(*)::int AS states,
             count(*) FILTER (WHERE virtual_vcpr_allowed)::int AS virtual_allowed,
             count(*) FILTER (WHERE allows_controlled_substances)::int AS controlled_allowed
-       FROM public.state_vcpr_rules`,
+       FROM clinical.state_vcpr_rules`,
   )
   const vcprRow = vcpr.rows[0] || {}
   const vcprStates = Number(vcprRow.states) || 0
@@ -172,7 +172,7 @@ export async function getTelemedPlatformHealth(
   ] = await Promise.all([
     groupCount(
       client,
-      `SELECT credential_status AS key, count(*)::int AS count FROM public.veterinarians
+      `SELECT credential_status AS key, count(*)::int AS count FROM clinical.veterinarians
         WHERE tenant_id = $1 AND credential_status IS NOT NULL
         GROUP BY credential_status ORDER BY count DESC, credential_status ASC`,
       [tenantId],
@@ -184,14 +184,14 @@ export async function getTelemedPlatformHealth(
     groupCount(client, byStatus("prescriptions"), [tenantId]),
     groupCount(
       client,
-      `SELECT pharmacy_status AS key, count(*)::int AS count FROM public.prescriptions
+      `SELECT pharmacy_status AS key, count(*)::int AS count FROM clinical.prescriptions
         WHERE tenant_id = $1 AND pharmacy_status IS NOT NULL
         GROUP BY pharmacy_status ORDER BY count DESC, pharmacy_status ASC`,
       [tenantId],
     ),
     groupCount(
       client,
-      `SELECT ai_urgency AS key, count(*)::int AS count FROM public.triage_sessions
+      `SELECT ai_urgency AS key, count(*)::int AS count FROM clinical.triage_sessions
         WHERE tenant_id = $1 AND ai_urgency IS NOT NULL
         GROUP BY ai_urgency ORDER BY count DESC, ai_urgency ASC`,
       [tenantId],

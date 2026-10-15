@@ -61,11 +61,11 @@ export type { PharmacyPartner, TelemedVetActor }
 //   Sunny's schema call, and this lib does not invent the store.
 //
 //   §12.2's DATA HALF EXISTS — FOR THE PHARMACY ONLY.
-//   public.pharmacy_profiles carries (firsthand) insurance_provider,
+//   clinical.pharmacy_profiles carries (firsthand) insurance_provider,
 //   insurance_policy_number, insurance_expires_at — the fulfillment
 //   partner's professional liability on file, riding the §1.7
 //   credentialing packet. Before this lib those columns had ZERO code
-//   readers anywhere. public.vet_profiles carries NO insurance columns
+//   readers anywhere. clinical.vet_profiles carries NO insurance columns
 //   (firsthand: id, tenant_id, portal_user_id, license_number,
 //   license_state, license_expires_at, specialty, clinic_name, status,
 //   created_at, updated_at) — the vet side of §12.2 has no store, and
@@ -179,7 +179,7 @@ export async function getPharmacyLiabilityStanding(
 ): Promise<LiabilityStanding> {
   const res = await client.query(
     `SELECT insurance_provider, insurance_policy_number, insurance_expires_at
-       FROM public.pharmacy_profiles
+       FROM clinical.pharmacy_profiles
       WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
     [tenantId, partner.id],
   )
@@ -226,7 +226,7 @@ export async function getTenantPartnerLiability(
   tenantId: string,
 ): Promise<{ pharmacyName: string; liability: LiabilityStanding } | null> {
   const res = await client.query(
-    `SELECT id, pharmacy_name FROM public.pharmacy_profiles
+    `SELECT id, pharmacy_name FROM clinical.pharmacy_profiles
       WHERE tenant_id = $1 ORDER BY created_at ASC LIMIT 1`,
     [tenantId],
   )

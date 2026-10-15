@@ -41,12 +41,12 @@ export async function GET(req: NextRequest) {
         `SELECT a.id, a.tenant_id, a.practice_name, a.contact_name, a.email, a.phone,
                 a.address, a.city, a.state, a.zip, a.zip_codes_served, a.license_number,
                 a.license_state, a.partner_type, a.status, a.notes, a.created_at,
-                (SELECT count(*)::int FROM public.veterinarian_licenses l
+                (SELECT count(*)::int FROM clinical.veterinarian_licenses l
                   WHERE l.vet_id = v.id) AS license_count,
-                (SELECT count(*)::int FROM public.veterinarian_licenses l
+                (SELECT count(*)::int FROM clinical.veterinarian_licenses l
                   WHERE l.vet_id = v.id AND l.verified_at IS NOT NULL) AS verified_license_count
-           FROM public.vet_partner_applications a
-           LEFT JOIN public.veterinarians v
+           FROM clinical.vet_partner_applications a
+           LEFT JOIN clinical.veterinarians v
              ON v.source_application_id = a.id AND v.tenant_id = a.tenant_id
           WHERE a.tenant_id = $1
           ORDER BY a.created_at DESC
@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
         `SELECT id, tenant_id, pharmacy_name, pharmacist_name, email, phone, address,
                 city, state, zip, zip_codes_served, license_number, license_state,
                 partner_type, status, notes, created_at
-           FROM public.pharmacy_partner_applications
+           FROM clinical.pharmacy_partner_applications
           WHERE tenant_id = $1
           ORDER BY created_at DESC
           LIMIT 200`,
@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
         `SELECT id, tenant_id, user_id, first_name, last_name, display_name, specialties,
                 credential_status, credential_verified_at, malpractice_policy_number,
                 malpractice_expires_at, status, source_application_id, created_at, updated_at
-           FROM public.veterinarians WHERE tenant_id = $1`,
+           FROM clinical.veterinarians WHERE tenant_id = $1`,
         [tenant],
       ),
       pgQuery<PharmacyProfileRow & { app_email: string | null }>(
@@ -77,7 +77,7 @@ export async function GET(req: NextRequest) {
                 p.insurance_provider, p.insurance_policy_number, p.insurance_expires_at,
                 p.w9_on_file, p.w9_received_at, p.created_at, p.updated_at,
                 pu.email AS app_email
-           FROM public.pharmacy_profiles p
+           FROM clinical.pharmacy_profiles p
            LEFT JOIN public.portal_users pu ON pu.id = p.portal_user_id
           WHERE p.tenant_id = $1`,
         [tenant],

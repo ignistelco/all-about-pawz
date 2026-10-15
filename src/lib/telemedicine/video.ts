@@ -23,7 +23,7 @@ import {
 // — the room is this leg; the transport is the plugged provider.
 //
 // THE STORE (migration 20261065, created live; .sql is the record):
-// public.telemed_video_settings — ONE row per tenant (UNIQUE
+// clinical.telemed_video_settings — ONE row per tenant (UNIQUE
 // tenant_id, FK → tenants). Census that decided it (firsthand,
 // 2026-10-14): franchise_email_settings is the dedicated per-tenant
 // credential-table precedent (its API returns configured + last-4
@@ -170,7 +170,7 @@ const SETTINGS_SELECT = `
          zoom_client_secret, zoom_webhook_secret_token,
          google_client_id, google_client_secret,
          google_refresh_token, updated_at
-    FROM public.telemed_video_settings
+    FROM clinical.telemed_video_settings
    WHERE tenant_id = $1 LIMIT 1`
 
 async function readSettingsRow(
@@ -294,21 +294,21 @@ export async function saveVideoSettingsDetailed(
     if (next !== null && next !== oldValue) changedFields.push(field)
   }
   await client.query(
-    `INSERT INTO public.telemed_video_settings
+    `INSERT INTO clinical.telemed_video_settings
        (tenant_id, provider, is_enabled, zoom_account_id, zoom_client_id,
         zoom_client_secret, zoom_webhook_secret_token, google_client_id,
         google_client_secret, google_refresh_token)
      VALUES ($1::uuid, $2, COALESCE($3, false), $4, $5, $6, $7, $8, $9, $10)
      ON CONFLICT (tenant_id) DO UPDATE SET
-       provider = CASE WHEN $11 THEN $2 ELSE public.telemed_video_settings.provider END,
-       is_enabled = CASE WHEN $12 THEN COALESCE($3, public.telemed_video_settings.is_enabled) ELSE public.telemed_video_settings.is_enabled END,
-       zoom_account_id = COALESCE($4, public.telemed_video_settings.zoom_account_id),
-       zoom_client_id = COALESCE($5, public.telemed_video_settings.zoom_client_id),
-       zoom_client_secret = COALESCE($6, public.telemed_video_settings.zoom_client_secret),
-       zoom_webhook_secret_token = COALESCE($7, public.telemed_video_settings.zoom_webhook_secret_token),
-       google_client_id = COALESCE($8, public.telemed_video_settings.google_client_id),
-       google_client_secret = COALESCE($9, public.telemed_video_settings.google_client_secret),
-       google_refresh_token = COALESCE($10, public.telemed_video_settings.google_refresh_token),
+       provider = CASE WHEN $11 THEN $2 ELSE clinical.telemed_video_settings.provider END,
+       is_enabled = CASE WHEN $12 THEN COALESCE($3, clinical.telemed_video_settings.is_enabled) ELSE clinical.telemed_video_settings.is_enabled END,
+       zoom_account_id = COALESCE($4, clinical.telemed_video_settings.zoom_account_id),
+       zoom_client_id = COALESCE($5, clinical.telemed_video_settings.zoom_client_id),
+       zoom_client_secret = COALESCE($6, clinical.telemed_video_settings.zoom_client_secret),
+       zoom_webhook_secret_token = COALESCE($7, clinical.telemed_video_settings.zoom_webhook_secret_token),
+       google_client_id = COALESCE($8, clinical.telemed_video_settings.google_client_id),
+       google_client_secret = COALESCE($9, clinical.telemed_video_settings.google_client_secret),
+       google_refresh_token = COALESCE($10, clinical.telemed_video_settings.google_refresh_token),
        updated_at = now()`,
     [
       input.tenantId,
@@ -345,7 +345,7 @@ export async function clearVideoSettings(
   tenantId: string,
 ): Promise<boolean> {
   const res = await client.query(
-    `DELETE FROM public.telemed_video_settings WHERE tenant_id = $1::uuid`,
+    `DELETE FROM clinical.telemed_video_settings WHERE tenant_id = $1::uuid`,
     [tenantId],
   )
   return (res.rowCount ?? 0) > 0
@@ -626,15 +626,15 @@ const SESSION_VIDEO_SELECT = `
   SELECT s.status, s.video_provider, s.video_meeting_id, s.video_join_url,
          s.video_host_url, s.video_recorded_at, s.consent_recording,
          s.consent_at, s.pet_id, s.video_attendance_recorded_at,
-         EXISTS (SELECT 1 FROM public.consultation_chat_transcripts t
+         EXISTS (SELECT 1 FROM clinical.consultation_chat_transcripts t
                   WHERE t.tenant_id = s.tenant_id
                     AND t.consultation_session_id = s.id)
            AS chat_transcript_recorded,
-         (SELECT count(*) FROM public.consultation_video_participants p
+         (SELECT count(*) FROM clinical.consultation_video_participants p
            WHERE p.tenant_id = s.tenant_id
              AND p.consultation_session_id = s.id)
            AS video_participant_count
-    FROM public.consultation_sessions s
+    FROM clinical.consultation_sessions s
    WHERE s.tenant_id = $1 AND s.id = $2`
 
 /**
@@ -700,7 +700,7 @@ export async function prepareSessionVideo(
             s.video_host_url, s.video_recorded_at, s.consent_recording,
             s.consent_at, s.scheduled_at, s.chief_complaint, s.pet_id,
             p.name AS pet_name
-       FROM public.consultation_sessions s
+       FROM clinical.consultation_sessions s
        LEFT JOIN public.crm_pets p ON p.id = s.pet_id
       WHERE s.tenant_id = $1 AND s.id = $2 LIMIT 1`,
     [input.tenantId, input.sessionId],
@@ -769,7 +769,7 @@ export async function recordSessionVideo(
     return { ok: false, error: "bad_provider_response" }
   }
   const upd = await client.query(
-    `UPDATE public.consultation_sessions
+    `UPDATE clinical.consultation_sessions
         SET video_provider = $3, video_meeting_id = $4, video_join_url = $5,
             video_host_url = $6, video_recorded_at = now(), updated_at = now()
       WHERE tenant_id = $1 AND id = $2
@@ -790,7 +790,7 @@ export async function recordSessionVideo(
   const row = upd.rows[0]
   if (!row) {
     const cur = await client.query(
-      `SELECT status, video_meeting_id FROM public.consultation_sessions
+      `SELECT status, video_meeting_id FROM clinical.consultation_sessions
         WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
       [input.tenantId, input.sessionId],
     )

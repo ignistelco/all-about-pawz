@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const r = await pgQueryStrict<{ id: string }>(
-      `insert into vet_partner_applications
+      `insert into clinical.vet_partner_applications
          (tenant_id, practice_name, contact_name, email, phone, address, city, state, zip,
           zip_codes_served, license_number, license_state, partner_type)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)

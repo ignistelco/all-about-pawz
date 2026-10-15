@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 // ============================================================================
 // GET /api/telemed/state-rules — scope of practice by state (§1.5), read
-// straight off public.state_vcpr_rules: the same substrate the §19
+// straight off clinical.state_vcpr_rules: the same substrate the §19
 // booking gate enforces (a state's virtual-VCPR rule is shown to the pet
 // owner before a consult can be booked). Platform reference data — no
 // tenant column, 51 rows (50 states + DC) — read-only here; the rules
@@ -48,7 +48,7 @@ export async function GET() {
               max_non_antimicrobial_days, max_antimicrobial_days, max_flea_tick_days,
               allows_controlled_substances, allows_compounding, allows_extra_label_use,
               notes, legal_reviewed, legal_reviewed_at
-         FROM public.state_vcpr_rules
+         FROM clinical.state_vcpr_rules
         ORDER BY state_code`,
     );
     return noStore({ rules, total: rules.length });

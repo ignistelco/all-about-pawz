@@ -117,7 +117,7 @@ const INSURANCE_CLAIM_SELECT = `
          c.claim_number, c.amount_claimed_cents, c.amount_approved_cents,
          c.status, c.submitted_at, c.decided_at, c.denial_reason, c.notes,
          c.created_at, c.updated_at
-    FROM public.telemed_insurance_claims c`
+    FROM clinical.telemed_insurance_claims c`
 
 function shapeInsuranceClaim(r: any): InsuranceClaim {
   return {
@@ -204,7 +204,7 @@ export async function createInsuranceClaim(
 ): Promise<CreateInsuranceClaimResult> {
   const sRes = await client.query(
     `SELECT id, pet_id::text AS pet_id, client_id::text AS client_id, status
-       FROM public.consultation_sessions
+       FROM clinical.consultation_sessions
       WHERE tenant_id = $1 AND id = $2::uuid AND vet_id = $3::uuid LIMIT 1`,
     [MASTER_TENANT(), input.sessionId, vet.id],
   )
@@ -214,7 +214,7 @@ export async function createInsuranceClaim(
     return { ok: false, error: "consult_not_completed", status: session.status }
   }
   const ins = await client.query(
-    `INSERT INTO public.telemed_insurance_claims
+    `INSERT INTO clinical.telemed_insurance_claims
        (tenant_id, session_id, pet_id, client_id, insurer_name,
         policy_number, claim_number, amount_claimed_cents, notes, status)
      VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, 'draft')
@@ -258,7 +258,7 @@ export async function getVetInsuranceClaim(
 ): Promise<InsuranceClaim | null> {
   const res = await client.query(
     `${INSURANCE_CLAIM_SELECT}
-       JOIN public.consultation_sessions s ON s.id = c.session_id
+       JOIN clinical.consultation_sessions s ON s.id = c.session_id
       WHERE c.tenant_id = $1 AND c.id = $2::uuid AND s.vet_id = $3::uuid
       LIMIT 1`,
     [MASTER_TENANT(), claimId, vet.id],
@@ -274,7 +274,7 @@ export async function listVetInsuranceClaims(
 ): Promise<InsuranceClaim[]> {
   const params: unknown[] = [MASTER_TENANT(), vet.id]
   let sql = `${INSURANCE_CLAIM_SELECT}
-       JOIN public.consultation_sessions s ON s.id = c.session_id
+       JOIN clinical.consultation_sessions s ON s.id = c.session_id
       WHERE c.tenant_id = $1 AND s.vet_id = $2::uuid`
   if (sessionId) {
     params.push(sessionId)
@@ -304,11 +304,11 @@ export async function submitInsuranceClaim(
     return { ok: false, error: "bad_state", status: current.status }
   }
   await client.query(
-    `UPDATE public.telemed_insurance_claims
+    `UPDATE clinical.telemed_insurance_claims
         SET status = 'submitted', submitted_at = now(),
             claim_number = COALESCE($4, claim_number), updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid
-        AND session_id IN (SELECT id FROM public.consultation_sessions
+        AND session_id IN (SELECT id FROM clinical.consultation_sessions
                             WHERE tenant_id = $1 AND vet_id = $3::uuid)`,
     [MASTER_TENANT(), claimId, vet.id, claimNumber ?? null],
   )
@@ -367,14 +367,14 @@ export async function advanceInsuranceClaim(
   const current = await getVetInsuranceClaim(client, vet, claimId)
   if (!current) return { ok: false, error: "not_found" }
   const notes = input.notes?.trim() ? input.notes.trim() : null
-  const ownPredicate = `session_id IN (SELECT id FROM public.consultation_sessions
+  const ownPredicate = `session_id IN (SELECT id FROM clinical.consultation_sessions
                             WHERE tenant_id = $1 AND vet_id = $3::uuid)`
   if (action === "review") {
     if (current.status !== "submitted") {
       return { ok: false, error: "bad_state", status: current.status }
     }
     await client.query(
-      `UPDATE public.telemed_insurance_claims
+      `UPDATE clinical.telemed_insurance_claims
           SET status = 'under_review', notes = COALESCE($4, notes),
               updated_at = now()
         WHERE tenant_id = $1 AND id = $2::uuid AND ${ownPredicate}`,
@@ -393,7 +393,7 @@ export async function advanceInsuranceClaim(
     if (amount == null) return { ok: false, error: "amount_required" }
     const nextStatus = action === "approve" ? "approved" : "partially_approved"
     await client.query(
-      `UPDATE public.telemed_insurance_claims
+      `UPDATE clinical.telemed_insurance_claims
           SET status = $4, amount_approved_cents = $5, decided_at = now(),
               notes = COALESCE($6, notes), updated_at = now()
         WHERE tenant_id = $1 AND id = $2::uuid AND ${ownPredicate}`,
@@ -408,7 +408,7 @@ export async function advanceInsuranceClaim(
       : null
     if (!denialReason) return { ok: false, error: "reason_required" }
     await client.query(
-      `UPDATE public.telemed_insurance_claims
+      `UPDATE clinical.telemed_insurance_claims
           SET status = 'denied', denial_reason = $4, decided_at = now(),
               notes = COALESCE($5, notes), updated_at = now()
         WHERE tenant_id = $1 AND id = $2::uuid AND ${ownPredicate}`,
@@ -451,10 +451,10 @@ export async function cancelInsuranceClaim(
     return { ok: false, error: "bad_state", status: current.status }
   }
   await client.query(
-    `UPDATE public.telemed_insurance_claims
+    `UPDATE clinical.telemed_insurance_claims
         SET status = 'cancelled', updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid
-        AND session_id IN (SELECT id FROM public.consultation_sessions
+        AND session_id IN (SELECT id FROM clinical.consultation_sessions
                             WHERE tenant_id = $1 AND vet_id = $3::uuid)`,
     [MASTER_TENANT(), claimId, vet.id],
   )

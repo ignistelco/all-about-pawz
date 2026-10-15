@@ -117,8 +117,8 @@ const VET_REFERRAL_SELECT = `
          r.external_practice_name, r.specialty, r.reason, r.urgency,
          r.status, r.sent_at, r.completed_at, r.outcome_notes,
          r.created_at, r.updated_at
-    FROM public.telemed_referrals r
-    LEFT JOIN public.vet_referrals p ON p.id = r.practice_id`
+    FROM clinical.telemed_referrals r
+    LEFT JOIN clinical.vet_referrals p ON p.id = r.practice_id`
 
 function shapeVetReferral(r: any): VetReferral {
   return {
@@ -218,7 +218,7 @@ export async function createReferral(
   const sRes = await client.query(
     `SELECT id, pet_id::text AS pet_id, client_id::text AS client_id,
             vcpr_id, status
-       FROM public.consultation_sessions
+       FROM clinical.consultation_sessions
       WHERE tenant_id = $1 AND id = $2::uuid AND vet_id = $3::uuid LIMIT 1`,
     [MASTER_TENANT(), input.sessionId, vet.id],
   )
@@ -231,7 +231,7 @@ export async function createReferral(
   let externalPracticeName: string | null = null
   if (input.practiceId) {
     const pRes = await client.query(
-      `SELECT id FROM public.vet_referrals
+      `SELECT id FROM clinical.vet_referrals
         WHERE tenant_id = $1 AND id = $2::uuid AND is_active = true LIMIT 1`,
       [MASTER_TENANT(), input.practiceId],
     )
@@ -241,7 +241,7 @@ export async function createReferral(
     externalPracticeName = String(input.externalPracticeName || "").trim()
   }
   const ins = await client.query(
-    `INSERT INTO public.telemed_referrals
+    `INSERT INTO clinical.telemed_referrals
        (tenant_id, session_id, vcpr_id, pet_id, client_id, referring_vet_id,
         practice_id, external_practice_name, specialty, reason, urgency,
         status)
@@ -329,7 +329,7 @@ export async function sendReferral(
     return { ok: false, error: "bad_state", status: current.status }
   }
   await client.query(
-    `UPDATE public.telemed_referrals
+    `UPDATE clinical.telemed_referrals
         SET status = 'sent', sent_at = now(), updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid AND referring_vet_id = $3::uuid`,
     [MASTER_TENANT(), referralId, vet.id],
@@ -374,7 +374,7 @@ export async function advanceReferral(
       return { ok: false, error: "bad_state", status: current.status }
     }
     await client.query(
-      `UPDATE public.telemed_referrals
+      `UPDATE clinical.telemed_referrals
           SET status = 'accepted', updated_at = now()
         WHERE tenant_id = $1 AND id = $2::uuid AND referring_vet_id = $3::uuid`,
       [MASTER_TENANT(), referralId, vet.id],
@@ -384,7 +384,7 @@ export async function advanceReferral(
       return { ok: false, error: "bad_state", status: current.status }
     }
     await client.query(
-      `UPDATE public.telemed_referrals
+      `UPDATE clinical.telemed_referrals
           SET status = 'declined', outcome_notes = COALESCE($4, outcome_notes),
               updated_at = now()
         WHERE tenant_id = $1 AND id = $2::uuid AND referring_vet_id = $3::uuid`,
@@ -395,7 +395,7 @@ export async function advanceReferral(
       return { ok: false, error: "bad_state", status: current.status }
     }
     await client.query(
-      `UPDATE public.telemed_referrals
+      `UPDATE clinical.telemed_referrals
           SET status = 'completed', completed_at = now(),
               outcome_notes = COALESCE($4, outcome_notes), updated_at = now()
         WHERE tenant_id = $1 AND id = $2::uuid AND referring_vet_id = $3::uuid`,
@@ -436,7 +436,7 @@ export async function cancelReferral(
     return { ok: false, error: "bad_state", status: current.status }
   }
   await client.query(
-    `UPDATE public.telemed_referrals
+    `UPDATE clinical.telemed_referrals
         SET status = 'cancelled', updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid AND referring_vet_id = $3::uuid`,
     [MASTER_TENANT(), referralId, vet.id],
@@ -484,7 +484,7 @@ export async function matchLocalPractices(
   sessionId: string,
 ): Promise<ReferralMatch | null> {
   const sRes = await client.query(
-    `SELECT patient_state FROM public.consultation_sessions
+    `SELECT patient_state FROM clinical.consultation_sessions
       WHERE tenant_id = $1 AND id = $2::uuid AND vet_id = $3::uuid LIMIT 1`,
     [MASTER_TENANT(), sessionId, vet.id],
   )
@@ -496,7 +496,7 @@ export async function matchLocalPractices(
     `SELECT id, practice_name, address_city, address_state, address_zip,
             region, phone, website, is_emergency, is_24hr, specialties,
             hours_summary
-       FROM public.vet_referrals
+       FROM clinical.vet_referrals
       WHERE tenant_id = $1 AND is_active = true AND address_state = $2
       ORDER BY is_emergency DESC, is_24hr DESC, practice_name ASC
       LIMIT 200`,

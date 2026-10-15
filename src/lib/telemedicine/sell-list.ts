@@ -156,7 +156,7 @@ export async function getOwnPresentation(
   vet: TelemedVetActor,
 ): Promise<VetPresentation | null> {
   const res = await client.query(
-    `SELECT ${PRESENTATION_COLS} FROM public.veterinarians
+    `SELECT ${PRESENTATION_COLS} FROM clinical.veterinarians
       WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
     [MASTER_TENANT(), vet.id],
   )
@@ -234,7 +234,7 @@ export async function updateOwnPresentation(
   }
   if (!sets.length) return { ok: false, error: "nothing_to_update" }
   const res = await client.query(
-    `UPDATE public.veterinarians
+    `UPDATE clinical.veterinarians
         SET ${sets.join(", ")}, updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid
       RETURNING ${PRESENTATION_COLS}`,
@@ -290,7 +290,7 @@ export async function listOwnShifts(
   vet: TelemedVetActor,
 ): Promise<VetShift[]> {
   const res = await client.query(
-    `SELECT ${SHIFT_COLS} FROM public.vet_shifts
+    `SELECT ${SHIFT_COLS} FROM clinical.vet_shifts
       WHERE vet_id = $1::uuid
       ORDER BY start_time ASC`,
     [vet.id],
@@ -321,12 +321,12 @@ export async function declareShift(
     return { ok: false, error: "invalid_window" }
   }
   const tenant = await client.query(
-    `SELECT tenant_id FROM public.veterinarians WHERE id = $1::uuid LIMIT 1`,
+    `SELECT tenant_id FROM clinical.veterinarians WHERE id = $1::uuid LIMIT 1`,
     [vet.id],
   )
   if (!tenant.rows[0]) return { ok: false, error: "not_found" }
   const res = await client.query(
-    `INSERT INTO public.vet_shifts
+    `INSERT INTO clinical.vet_shifts
        (vet_id, tenant_id, state_code, start_time, end_time, is_booked)
      VALUES ($1::uuid, $2::uuid, $3, $4::timestamptz, $5::timestamptz, false)
      RETURNING ${SHIFT_COLS}`,
@@ -374,7 +374,7 @@ export async function removeShift(
   shiftId: string,
 ): Promise<RemoveShiftResult> {
   const existing = await client.query(
-    `SELECT ${SHIFT_COLS} FROM public.vet_shifts
+    `SELECT ${SHIFT_COLS} FROM clinical.vet_shifts
       WHERE id = $1::uuid AND vet_id = $2::uuid LIMIT 1`,
     [shiftId, vet.id],
   )
@@ -384,7 +384,7 @@ export async function removeShift(
     return { ok: false, error: "booked" }
   }
   await client.query(
-    `DELETE FROM public.vet_shifts WHERE id = $1::uuid AND vet_id = $2::uuid`,
+    `DELETE FROM clinical.vet_shifts WHERE id = $1::uuid AND vet_id = $2::uuid`,
     [shiftId, vet.id],
   )
   await writeTelemedAudit(client, {
@@ -428,7 +428,7 @@ export async function getPublicVetPresentation(
   vetId: string,
 ): Promise<PublicVetPresentation | null> {
   const res = await client.query(
-    `SELECT ${PRESENTATION_COLS} FROM public.veterinarians
+    `SELECT ${PRESENTATION_COLS} FROM clinical.veterinarians
       WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
     [MASTER_TENANT(), vetId],
   )
@@ -437,7 +437,7 @@ export async function getPublicVetPresentation(
   const presentation = shapePresentation(row)
   if (!presentation.presentsPublicly) return null
   const windows = await client.query(
-    `SELECT id, state_code, start_time, end_time FROM public.vet_shifts
+    `SELECT id, state_code, start_time, end_time FROM clinical.vet_shifts
       WHERE vet_id = $1::uuid AND is_booked = false AND end_time > now()
       ORDER BY start_time ASC LIMIT 50`,
     [vetId],

@@ -16,7 +16,7 @@ import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit"
 // vet-keyed with the vet FK the telemed stores carry. The table is
 // PER-VET, so a send fans out one row per recipient.
 //
-// POPULATION: the tenant's bookable roster — public.veterinarians rows of
+// POPULATION: the tenant's bookable roster — clinical.veterinarians rows of
 // the tenant. The roster holds 0 rows today, so a send honestly reaches
 // nobody and refuses with that stated (the composer face shows the roster
 // count). No vet-side reader exists yet — the telemedicine portal's
@@ -40,7 +40,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const VETS_SQL = `
   SELECT id::text AS id, display_name, status
-    FROM public.veterinarians
+    FROM clinical.veterinarians
    WHERE tenant_id = $1
    ORDER BY display_name ASC NULLS LAST`
 
@@ -57,14 +57,14 @@ const RECENT_SQL = `
 const INSERT_ALL_SQL = `
   INSERT INTO public.vet_notifications (tenant_id, vet_id, notification_type, title, body, link)
   SELECT $1::uuid, v.id, $2, $3, $4, $5
-    FROM public.veterinarians v
+    FROM clinical.veterinarians v
    WHERE v.tenant_id = $1::uuid
   RETURNING id`
 
 const INSERT_SELECTED_SQL = `
   INSERT INTO public.vet_notifications (tenant_id, vet_id, notification_type, title, body, link)
   SELECT $1::uuid, v.id, $2, $3, $4, $5
-    FROM public.veterinarians v
+    FROM clinical.veterinarians v
    WHERE v.tenant_id = $1::uuid AND v.id = ANY($6::uuid[])
   RETURNING id`
 

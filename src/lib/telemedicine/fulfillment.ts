@@ -136,8 +136,8 @@ const RX_SELECT = `
          rx.status, rx.pharmacy_partner, rx.pharmacy_status,
          rx.pharmacy_order_id, rx.tracking_number, rx.created_at,
          rx.updated_at, s.pet_id::text AS pet_id, s.patient_state
-    FROM public.prescriptions rx
-    JOIN public.consultation_sessions s ON s.id = rx.session_id`
+    FROM clinical.prescriptions rx
+    JOIN clinical.consultation_sessions s ON s.id = rx.session_id`
 
 function shapeRx(r: any): VetPrescription {
   return {
@@ -215,7 +215,7 @@ export async function getRxVerification(
 ): Promise<RxVerification | null> {
   const res = await client.query(
     `SELECT portal_user_id::text AS portal_user_id, reason, created_at
-       FROM public.pharmacy_audit_log
+       FROM clinical.pharmacy_audit_log
       WHERE tenant_id = $1 AND prescription_id = $2::uuid
         AND action = 'prescription.fulfillment_verified'
       ORDER BY created_at DESC LIMIT 1`,
@@ -308,7 +308,7 @@ const INCIDENT_SELECT = `
          severity, description, contains_phi, status,
          reviewed_by::text AS reviewed_by, reviewed_at, resolution_notes,
          created_at, updated_at
-    FROM public.telemed_incidents`
+    FROM clinical.telemed_incidents`
 
 function shapeIncident(r: any): TelemedIncident {
   return {
@@ -374,7 +374,7 @@ async function insertAdverseEvent(
   const description = String(input.description || "").trim().slice(0, 4000)
   if (description.length < 3) return { ok: false, error: "description_required" }
   const ins = await client.query(
-    `INSERT INTO public.telemed_incidents
+    `INSERT INTO clinical.telemed_incidents
        (tenant_id, session_id, prescription_id, reporter_type,
         reporter_vet_id, reporter_user_id, incident_type, severity,
         description, contains_phi, status)

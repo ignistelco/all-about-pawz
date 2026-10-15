@@ -89,13 +89,13 @@ async function subjectLabels(c: any, tenant: string, tasks: Row[]): Promise<Map<
       fill(rows, (r) => `Chat — ${r.title ?? "session"}`);
     } else if (type === "triage_session") {
       const { rows } = await c.query(
-        `SELECT id, ai_urgency, escalated_to_booking, created_at FROM public.triage_sessions WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+        `SELECT id, ai_urgency, escalated_to_booking, created_at FROM clinical.triage_sessions WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
         [tenant, ids],
       );
       fill(rows, (r) => `Triage ${r.ai_urgency ?? "—"}${r.escalated_to_booking ? " · escalated to booking" : ""} (${String(r.created_at ?? "").slice(0, 10)})`);
     } else if (type === "vet_lead") {
       const { rows } = await c.query(
-        `SELECT id, owner_name, pet_name, status FROM public.vet_leads WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+        `SELECT id, owner_name, pet_name, status FROM clinical.vet_leads WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
         [tenant, ids],
       );
       fill(rows, (r) => `Lead — ${r.owner_name ?? "owner"}${r.pet_name ? ` · ${r.pet_name}` : ""} (${r.status ?? "—"})`);

@@ -126,7 +126,7 @@ export async function POST(
 
     const setAppStatus = async (status: string, auditAction: string, summary: string) => {
       await pgQueryStrict(
-        `UPDATE public.vet_partner_applications SET status = $2
+        `UPDATE clinical.vet_partner_applications SET status = $2
           WHERE id = $1::uuid AND tenant_id = $3`,
         [id, status, tenant],
       );
@@ -183,7 +183,7 @@ export async function POST(
         // last_name) — inserting into it is rejected by Postgres, so the
         // roster record is created from the name parts only.
         const rows = await pgQueryStrict<{ id: string }>(
-          `INSERT INTO public.veterinarians
+          `INSERT INTO clinical.veterinarians
              (tenant_id, user_id, first_name, last_name, source_application_id)
            VALUES ($1, $2, $3, $4, $5::uuid)
            RETURNING id`,
@@ -216,7 +216,7 @@ export async function POST(
           return NextResponse.json({ error: "issued_at must be YYYY-MM-DD." }, { status: 400 });
         }
         const rows = await pgQueryStrict<{ id: string }>(
-          `INSERT INTO public.veterinarian_licenses
+          `INSERT INTO clinical.veterinarian_licenses
              (vet_id, tenant_id, state_code, license_number, license_status, issued_at, expires_at)
            VALUES ($1::uuid, $2, $3, $4, 'PENDING', $5::date, $6::date)
            RETURNING id`,
@@ -239,7 +239,7 @@ export async function POST(
           return NextResponse.json({ error: "license_id is required." }, { status: 400 });
         }
         const rows = await pgQueryStrict<{ id: string; license_status: string }>(
-          `UPDATE public.veterinarian_licenses
+          `UPDATE clinical.veterinarian_licenses
               SET verified_at = now(),
                   license_status = CASE WHEN license_status = 'PENDING' THEN 'ACTIVE' ELSE license_status END
             WHERE id = $1::uuid AND vet_id = $2::uuid
@@ -265,7 +265,7 @@ export async function POST(
           return NextResponse.json({ error: "malpractice_expires_at must be YYYY-MM-DD." }, { status: 400 });
         }
         await pgQueryStrict(
-          `UPDATE public.veterinarians
+          `UPDATE clinical.veterinarians
               SET malpractice_policy_number = $2, malpractice_expires_at = $3::date, updated_at = now()
             WHERE id = $1::uuid AND tenant_id = $4`,
           [vet.id, policy, expires, tenant],
@@ -293,7 +293,7 @@ export async function POST(
           );
         }
         await pgQueryStrict(
-          `UPDATE public.veterinarians
+          `UPDATE clinical.veterinarians
               SET credential_status = 'VERIFIED', credential_verified_at = now(), updated_at = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
           [vet.id, tenant],
@@ -311,7 +311,7 @@ export async function POST(
       case "reject_credential": {
         const vet = requireVet();
         await pgQueryStrict(
-          `UPDATE public.veterinarians
+          `UPDATE clinical.veterinarians
               SET credential_status = 'REJECTED', credential_verified_at = NULL, updated_at = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
           [vet.id, tenant],
@@ -332,7 +332,7 @@ export async function POST(
           return NextResponse.json({ error: "Activation requires a VERIFIED credential." }, { status: 422 });
         }
         await pgQueryStrict(
-          `UPDATE public.veterinarians SET status = 'active', updated_at = now()
+          `UPDATE clinical.veterinarians SET status = 'active', updated_at = now()
             WHERE id = $1::uuid AND tenant_id = $2`,
           [vet.id, tenant],
         );

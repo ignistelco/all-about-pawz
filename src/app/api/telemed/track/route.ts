@@ -120,7 +120,7 @@ export async function PATCH(req: NextRequest) {
     // provisioned the partner record; there is nothing to write to.
     if (ctx.pharmacyProfile) {
       const rows = await pgQueryStrict<{ id: string }>(
-        `UPDATE public.pharmacy_profiles
+        `UPDATE clinical.pharmacy_profiles
             SET dea_number = $2, dea_expires_at = $3::date,
                 vet_vipps_accredited = $4, vet_vipps_expires_at = $5::date,
                 insurance_provider = $6, insurance_policy_number = $7,

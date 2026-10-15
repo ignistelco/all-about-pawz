@@ -69,7 +69,7 @@ export type { TelemedVetActor }
 //   gl_journal_entry_id — the GL seat this program does not take).
 //   Per the CODIFY RULE (Sunny, 2026-10-14: his text IS the ruling —
 //   a tree-designed store gets designed from the tree and built),
-//   public.telemed_vet_payouts was CREATED LIVE under bookkeeping
+//   clinical.telemed_vet_payouts was CREATED LIVE under bookkeeping
 //   number 20261062 (the .sql is a branch RECORD only; schema applies
 //   in Supabase), designed from the tree + the platform's own payout
 //   precedents (seller_payouts' per-payee grain, acct_payouts'
@@ -121,7 +121,7 @@ export type { TelemedVetActor }
 //   17.4 TAX HANDLING & 1099 — NO vet tax register existed; the
 //   platform's designed payee-register shape is seller_tax_documents
 //   (doc_type, tax_year, document_url, status — M4/E3's desk).
-//   public.telemed_vet_tax_documents was created in the same 20261062
+//   clinical.telemed_vet_tax_documents was created in the same 20261062
 //   step, mirroring that shape vet-keyed (+ the vet FK telemed
 //   stores carry). Document vocabulary, following the E3 precedent
 //   (the register records the documents the payee relationship
@@ -196,10 +196,10 @@ const PAYOUT_SELECT = `
          p.session_id, p.status AS charge_status, p.paid_at AS charge_paid_at,
          p.stripe_transfer_id AS charge_transfer_id,
          s.pet_id, s.client_id
-    FROM public.telemed_vet_payouts po
-    JOIN public.consultation_payments p
+    FROM clinical.telemed_vet_payouts po
+    JOIN clinical.consultation_payments p
       ON p.id = po.payment_id AND p.tenant_id = po.tenant_id
-    JOIN public.consultation_sessions s
+    JOIN clinical.consultation_sessions s
       ON s.id = p.session_id AND s.tenant_id = po.tenant_id`
 
 export interface VetPayout {
@@ -299,8 +299,8 @@ export async function scheduleVetPayout(
   const ch = await client.query(
     `SELECT p.id, p.status, p.vet_payout_cents, p.currency, p.paid_at,
             p.session_id, s.vet_id, s.pet_id
-       FROM public.consultation_payments p
-       JOIN public.consultation_sessions s
+       FROM clinical.consultation_payments p
+       JOIN clinical.consultation_sessions s
          ON s.id = p.session_id AND s.tenant_id = p.tenant_id
       WHERE p.tenant_id = $1 AND p.id = $2::uuid`,
     [tenantId, paymentId],
@@ -312,7 +312,7 @@ export async function scheduleVetPayout(
   }
   if (!c.paid_at) return { ok: false, error: "paid_at_missing" }
   const existing = await client.query(
-    `SELECT id FROM public.telemed_vet_payouts
+    `SELECT id FROM clinical.telemed_vet_payouts
       WHERE tenant_id = $1 AND payment_id = $2::uuid`,
     [tenantId, paymentId],
   )
@@ -324,7 +324,7 @@ export async function scheduleVetPayout(
     new Date(c.paid_at).getTime() + delayDays * 24 * 60 * 60 * 1000,
   ).toISOString()
   const ins = await client.query(
-    `INSERT INTO public.telemed_vet_payouts
+    `INSERT INTO clinical.telemed_vet_payouts
        (tenant_id, vet_id, payment_id, amount_cents, currency, delay_days,
         status, scheduled_release_at)
      VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, 'scheduled', $7::timestamptz)
@@ -342,7 +342,7 @@ export async function scheduleVetPayout(
   )
   if (!ins.rows[0]) {
     const raced = await client.query(
-      `SELECT id FROM public.telemed_vet_payouts
+      `SELECT id FROM clinical.telemed_vet_payouts
         WHERE tenant_id = $1 AND payment_id = $2::uuid`,
       [tenantId, paymentId],
     )
@@ -422,7 +422,7 @@ export async function transitionVetPayout(
     return { ok: false, error: "reason_required" }
   }
   const upd = await client.query(
-    `UPDATE public.telemed_vet_payouts
+    `UPDATE clinical.telemed_vet_payouts
         SET status = $3,
             frozen_at = CASE WHEN $3 = 'frozen' THEN now()
                              WHEN $3 = 'scheduled' THEN NULL ELSE frozen_at END,
@@ -474,7 +474,7 @@ export async function transitionVetPayout(
     // The release-after-hold contract: send the held net back to the
     // vet's connected account as a fresh transfer.
     const vetRes = await client.query(
-      `SELECT stripe_connected_account_id FROM public.veterinarians
+      `SELECT stripe_connected_account_id FROM clinical.veterinarians
         WHERE tenant_id = $1 AND id = $2::uuid`,
       [tenantId, payout.vetId],
     )
@@ -576,10 +576,10 @@ export async function getCommissionStructure(
             COALESCE(sum(p.amount_cents) FILTER (WHERE p.status = 'succeeded'),0)::bigint AS gross,
             COALESCE(sum(p.vet_payout_cents) FILTER (WHERE p.status = 'succeeded'),0)::bigint AS payout,
             COALESCE(sum(p.platform_fee_cents) FILTER (WHERE p.status = 'succeeded'),0)::bigint AS fee
-       FROM public.veterinarians v
-       LEFT JOIN public.consultation_sessions s
+       FROM clinical.veterinarians v
+       LEFT JOIN clinical.consultation_sessions s
          ON s.vet_id = v.id AND s.tenant_id = v.tenant_id
-       LEFT JOIN public.consultation_payments p
+       LEFT JOIN clinical.consultation_payments p
          ON p.session_id = s.id AND p.tenant_id = v.tenant_id
       WHERE v.tenant_id = $1
       GROUP BY v.id, v.display_name, v.credential_status, v.status,
@@ -589,7 +589,7 @@ export async function getCommissionStructure(
   )
   const dist = await client.query(
     `SELECT payout_rate_multiplier AS rate, count(*)::int AS n
-       FROM public.veterinarians
+       FROM clinical.veterinarians
       WHERE tenant_id = $1
       GROUP BY payout_rate_multiplier ORDER BY rate ASC`,
     [tenantId],
@@ -683,12 +683,12 @@ export async function recordVetTaxDocument(
     return { ok: false, error: "issued_needs_url" }
   }
   const vet = await client.query(
-    `SELECT id FROM public.veterinarians WHERE tenant_id = $1 AND id = $2::uuid`,
+    `SELECT id FROM clinical.veterinarians WHERE tenant_id = $1 AND id = $2::uuid`,
     [tenantId, input.vetId],
   )
   if (!vet.rows[0]) return { ok: false, error: "vet_not_found" }
   const ins = await client.query(
-    `INSERT INTO public.telemed_vet_tax_documents
+    `INSERT INTO clinical.telemed_vet_tax_documents
        (tenant_id, vet_id, doc_type, tax_year, document_url, status)
      VALUES ($1, $2::uuid, $3, $4, $5, $6)
      RETURNING id, vet_id, doc_type, tax_year, document_url, status, created_at`,
@@ -736,7 +736,7 @@ export async function updateVetTaxDocument(
   }
   const cur = await client.query(
     `SELECT id, vet_id, doc_type, tax_year, document_url, status, created_at
-       FROM public.telemed_vet_tax_documents
+       FROM clinical.telemed_vet_tax_documents
       WHERE tenant_id = $1 AND id = $2::uuid`,
     [tenantId, docId],
   )
@@ -749,7 +749,7 @@ export async function updateVetTaxDocument(
     return { ok: false, error: "issued_needs_url" }
   }
   const upd = await client.query(
-    `UPDATE public.telemed_vet_tax_documents
+    `UPDATE clinical.telemed_vet_tax_documents
         SET status = $3, document_url = $4
       WHERE tenant_id = $1 AND id = $2::uuid
       RETURNING id, vet_id, doc_type, tax_year, document_url, status, created_at`,
@@ -784,7 +784,7 @@ export async function listVetTaxDocuments(
 ): Promise<VetTaxDocument[]> {
   const res = await client.query(
     `SELECT id, vet_id, doc_type, tax_year, document_url, status, created_at
-       FROM public.telemed_vet_tax_documents
+       FROM clinical.telemed_vet_tax_documents
       WHERE tenant_id = $1 AND vet_id = $2::uuid
       ORDER BY created_at DESC`,
     [tenantId, vetId],
@@ -826,7 +826,7 @@ export async function getVetTaxYearTotals(
             COALESCE(sum(po.amount_cents),0)::bigint AS paid,
             count(*)::int AS n,
             COALESCE(sum(po.amount_cents) FILTER (WHERE po.status = 'reversed'),0)::bigint AS reversed
-       FROM public.telemed_vet_payouts po
+       FROM clinical.telemed_vet_payouts po
       WHERE po.tenant_id = $1 AND po.released_at IS NOT NULL${vetClause}
       GROUP BY po.vet_id, yr ORDER BY yr DESC`,
     params,
@@ -835,7 +835,7 @@ export async function getVetTaxYearTotals(
     `SELECT po.vet_id,
             EXTRACT(YEAR FROM po.scheduled_release_at)::int AS yr,
             COALESCE(sum(po.amount_cents),0)::bigint AS total
-       FROM public.telemed_vet_payouts po
+       FROM clinical.telemed_vet_payouts po
       WHERE po.tenant_id = $1 AND po.status IN ('scheduled', 'frozen')${vetClause}
       GROUP BY po.vet_id, yr ORDER BY yr DESC`,
     params,
@@ -913,15 +913,15 @@ export async function getVetEarnings(
             COALESCE(sum(gross_consult_fee_cents),0)::bigint AS gross,
             COALESCE(sum(vet_payout_cents),0)::bigint AS payout,
             COALESCE(sum(platform_fee_cents),0)::bigint AS fee
-       FROM public.consultation_sessions
+       FROM clinical.consultation_sessions
       WHERE tenant_id = $1 AND vet_id = $2::uuid`,
     [tenantId, vet.id],
   )
   const charges = await client.query(
     `SELECT p.status, count(*)::int AS n,
             COALESCE(sum(p.vet_payout_cents),0)::bigint AS payout
-       FROM public.consultation_payments p
-       JOIN public.consultation_sessions s
+       FROM clinical.consultation_payments p
+       JOIN clinical.consultation_sessions s
          ON s.id = p.session_id AND s.tenant_id = p.tenant_id
       WHERE p.tenant_id = $1 AND s.vet_id = $2::uuid
       GROUP BY p.status ORDER BY p.status ASC`,
@@ -930,22 +930,22 @@ export async function getVetEarnings(
   const payouts = await client.query(
     `SELECT status, count(*)::int AS n,
             COALESCE(sum(amount_cents),0)::bigint AS amount
-       FROM public.telemed_vet_payouts
+       FROM clinical.telemed_vet_payouts
       WHERE tenant_id = $1 AND vet_id = $2::uuid
       GROUP BY status ORDER BY status ASC`,
     [tenantId, vet.id],
   )
   const next = await client.query(
     `SELECT min(scheduled_release_at) AS next_at
-       FROM public.telemed_vet_payouts
+       FROM clinical.telemed_vet_payouts
       WHERE tenant_id = $1 AND vet_id = $2::uuid AND status = 'scheduled'`,
     [tenantId, vet.id],
   )
   const monthlyEarned = await client.query(
     `SELECT to_char(date_trunc('month', p.paid_at), 'YYYY-MM') AS month,
             COALESCE(sum(p.vet_payout_cents),0)::bigint AS earned
-       FROM public.consultation_payments p
-       JOIN public.consultation_sessions s
+       FROM clinical.consultation_payments p
+       JOIN clinical.consultation_sessions s
          ON s.id = p.session_id AND s.tenant_id = p.tenant_id
       WHERE p.tenant_id = $1 AND s.vet_id = $2::uuid
         AND p.status IN ('succeeded', 'refunded') AND p.paid_at IS NOT NULL
@@ -955,7 +955,7 @@ export async function getVetEarnings(
   const monthlyPaid = await client.query(
     `SELECT to_char(date_trunc('month', released_at), 'YYYY-MM') AS month,
             COALESCE(sum(amount_cents),0)::bigint AS paid
-       FROM public.telemed_vet_payouts
+       FROM clinical.telemed_vet_payouts
       WHERE tenant_id = $1 AND vet_id = $2::uuid AND released_at IS NOT NULL
       GROUP BY month ORDER BY month ASC`,
     [tenantId, vet.id],
@@ -1039,21 +1039,21 @@ export async function getAdminPayoutsOverview(
   const byStatus = await client.query(
     `SELECT status, count(*)::int AS n,
             COALESCE(sum(amount_cents),0)::bigint AS amount
-       FROM public.telemed_vet_payouts
+       FROM clinical.telemed_vet_payouts
       WHERE tenant_id = $1
       GROUP BY status ORDER BY n DESC, status ASC`,
     [tenantId],
   )
   const due = await client.query(
-    `SELECT count(*)::int AS n FROM public.telemed_vet_payouts
+    `SELECT count(*)::int AS n FROM clinical.telemed_vet_payouts
       WHERE tenant_id = $1 AND status = 'scheduled'
         AND scheduled_release_at <= now()`,
     [tenantId],
   )
   const unscheduled = await client.query(
     `SELECT count(*)::int AS n
-       FROM public.consultation_payments p
-       LEFT JOIN public.telemed_vet_payouts po
+       FROM clinical.consultation_payments p
+       LEFT JOIN clinical.telemed_vet_payouts po
          ON po.payment_id = p.id AND po.tenant_id = p.tenant_id
       WHERE p.tenant_id = $1 AND p.status = 'succeeded' AND po.id IS NULL`,
     [tenantId],
@@ -1069,7 +1069,7 @@ export async function getAdminPayoutsOverview(
   const vetNames = new Map<string, string | null>()
   if (vetIds.length > 0) {
     const vets = await client.query(
-      `SELECT id, display_name FROM public.veterinarians
+      `SELECT id, display_name FROM clinical.veterinarians
         WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
       [tenantId, vetIds],
     )
@@ -1119,8 +1119,8 @@ export async function getAdminTaxOverview(
   const docs = await client.query(
     `SELECT d.id, d.vet_id, d.doc_type, d.tax_year, d.document_url,
             d.status, d.created_at, v.display_name AS vet_name
-       FROM public.telemed_vet_tax_documents d
-       LEFT JOIN public.veterinarians v
+       FROM clinical.telemed_vet_tax_documents d
+       LEFT JOIN clinical.veterinarians v
          ON v.id = d.vet_id AND v.tenant_id = d.tenant_id
       WHERE d.tenant_id = $1${clause}
       ORDER BY d.created_at DESC

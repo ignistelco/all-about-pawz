@@ -270,7 +270,7 @@ export async function getVcprRule(
             max_antimicrobial_days, max_flea_tick_days,
             allows_controlled_substances, allows_compounding,
             allows_extra_label_use, notes
-       FROM public.state_vcpr_rules WHERE state_code = $1 LIMIT 1`,
+       FROM clinical.state_vcpr_rules WHERE state_code = $1 LIMIT 1`,
     [stateCode.toUpperCase()],
   )
   const r = res.rows[0]
@@ -298,7 +298,7 @@ export async function activeVcprFor(
 ): Promise<{ id: string; vetId: string } | null> {
   if (!identity.crmCustomerId) return null
   const res = await client.query(
-    `SELECT id, vet_id FROM public.virtual_vcprs
+    `SELECT id, vet_id FROM clinical.virtual_vcprs
       WHERE tenant_id = $1 AND client_id = $2 AND pet_id = $3
         AND is_active = true AND expires_at > now()
       ORDER BY established_at DESC LIMIT 1`,
@@ -320,7 +320,7 @@ export async function listTelemedVets(client: pg.Client): Promise<TelemedVet[]> 
   const res = await client.query(
     `SELECT id, first_name, last_name, display_name, specialties,
             credential_status, status
-       FROM public.veterinarians
+       FROM clinical.veterinarians
       WHERE tenant_id = $1
       ORDER BY last_name ASC, first_name ASC`,
     [MASTER_TENANT()],
@@ -428,7 +428,7 @@ export async function searchDirectory(
     `SELECT id, practice_name, address_city, address_state, address_zip,
             region, phone, website, is_emergency, is_24hr, specialties,
             hours_summary, ${distanceExpr} AS distance_miles
-       FROM public.vet_referrals
+       FROM clinical.vet_referrals
       WHERE ${clauses.join(" AND ")}
       ORDER BY ${orderParts.join(", ")}
       LIMIT 200`,
@@ -501,13 +501,13 @@ const CONSULT_SELECT = `
          ti.ai_urgency AS triage_ai_urgency,
          ti.ai_recommendation AS triage_ai_recommendation,
          ti.red_flags AS triage_red_flags
-    FROM public.consultation_sessions s
-    LEFT JOIN public.veterinarians v ON v.id = s.vet_id
+    FROM clinical.consultation_sessions s
+    LEFT JOIN clinical.veterinarians v ON v.id = s.vet_id
     LEFT JOIN public.crm_pets p ON p.id = s.pet_id
     LEFT JOIN LATERAL (
       SELECT t.id, t.symptoms_text, t.ai_urgency, t.ai_recommendation,
              t.red_flags
-        FROM public.triage_sessions t
+        FROM clinical.triage_sessions t
        WHERE t.consultation_id = s.id AND t.tenant_id = s.tenant_id
        ORDER BY t.created_at ASC
        LIMIT 1
@@ -619,7 +619,7 @@ export async function bookConsult(
 ): Promise<ConsultRecord | null> {
   if (!identity.crmCustomerId) return null
   const ins = await client.query(
-    `INSERT INTO public.consultation_sessions
+    `INSERT INTO clinical.consultation_sessions
        (tenant_id, client_id, vet_id, pet_id, patient_state, assigned_mode,
         vcpr_id, scheduled_at, chief_complaint, urgency_level, status,
         consent_telemedicine, consent_at)
@@ -666,7 +666,7 @@ export async function linkTriageSessionToConsult(
   consultId: string,
 ): Promise<boolean> {
   const res = await client.query(
-    `UPDATE public.triage_sessions
+    `UPDATE clinical.triage_sessions
         SET consultation_id = $2
       WHERE id = $1 AND tenant_id = $3 AND consultation_id IS NULL
       RETURNING id`,
@@ -705,9 +705,9 @@ const RX_SELECT = `
          rx.prescribed_under_state, rx.created_at,
          COALESCE(v.display_name, NULLIF(TRIM(COALESCE(v.first_name,'') || ' ' || COALESCE(v.last_name,'')), '')) AS vet_name,
          p.name AS pet_name, s.status AS consult_status
-    FROM public.prescriptions rx
-    JOIN public.consultation_sessions s ON s.id = rx.session_id
-    LEFT JOIN public.veterinarians v ON v.id = s.vet_id
+    FROM clinical.prescriptions rx
+    JOIN clinical.consultation_sessions s ON s.id = rx.session_id
+    LEFT JOIN clinical.veterinarians v ON v.id = s.vet_id
     LEFT JOIN public.crm_pets p ON p.id = s.pet_id`
 
 function shapeRx(r: any): PrescriptionRecord {
@@ -779,11 +779,11 @@ export async function requestRxRouting(
 ): Promise<PrescriptionRecord | null> {
   if (!identity.crmCustomerId) return null
   const upd = await client.query(
-    `UPDATE public.prescriptions rx
+    `UPDATE clinical.prescriptions rx
         SET pharmacy_status = $3,
             pharmacy_partner = COALESCE($4, rx.pharmacy_partner),
             updated_at = now()
-       FROM public.consultation_sessions s
+       FROM clinical.consultation_sessions s
       WHERE rx.session_id = s.id
         AND rx.id = $5
         AND rx.tenant_id = $1 AND s.tenant_id = $1 AND s.client_id = $2
@@ -812,7 +812,7 @@ export async function listPharmacyPartners(
 ): Promise<PharmacyPartner[]> {
   const res = await client.query(
     `SELECT id, pharmacy_name, license_state, status
-       FROM public.pharmacy_profiles
+       FROM clinical.pharmacy_profiles
       WHERE tenant_id = $1
       ORDER BY pharmacy_name ASC NULLS LAST`,
     [MASTER_TENANT()],
@@ -836,7 +836,7 @@ export async function getConsultPacket(
   const res = await client.query(
     `SELECT soap_note_subjective, soap_note_objective, soap_note_assessment,
             soap_note_plan, soap_finalized_at
-       FROM public.consultation_sessions
+       FROM clinical.consultation_sessions
       WHERE tenant_id = $1 AND client_id = $2 AND id = $3 LIMIT 1`,
     [MASTER_TENANT(), identity.crmCustomerId, sessionId],
   )

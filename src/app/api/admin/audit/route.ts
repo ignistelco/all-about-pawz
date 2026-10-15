@@ -216,7 +216,7 @@ type StoreDef = {
   key: string
   label: string
   group: "Audit logs" | "Event stores" | "Platform audit"
-  schema: "public" | "platform_audit"
+  schema: "public" | "platform_audit" | "clinical"
   table: string
   ts?: string
   actor?: string[]
@@ -240,11 +240,11 @@ const STORES: StoreDef[] = [
   { key: "dmca_takedown_log", label: "DMCA takedown log", group: "Audit logs", schema: "public", table: "dmca_takedown_log", ts: "created_at", actor: ["actor_staff_id"], action: "action", entity: "listing_ref", entityId: "ticket_id", details: ["detail"] },
   { key: "doc_audit_log", label: "Document audit log", group: "Audit logs", schema: "public", table: "doc_audit_log", ts: "created_at", actor: ["actor_email", "actor_user_id"], action: "action", entity: "entity_type", entityId: "entity_id", before: "before_data", after: "after_data" },
   { key: "erp_audit_log", label: "ERP audit log", group: "Audit logs", schema: "public", table: "erp_audit_log", ts: "occurred_at", actor: ["actor_id"], action: "action", entity: "entity_type", entityId: "entity_id", before: "before_data", after: "after_data" },
-  { key: "pharmacy_audit_log", label: "Pharmacy audit log (PHI)", group: "Audit logs", schema: "public", table: "pharmacy_audit_log", ts: "created_at", actor: ["portal_user_id"], action: "action", entity: "prescription_id", details: ["reason"] },
+  { key: "pharmacy_audit_log", label: "Pharmacy audit log (PHI)", group: "Audit logs", schema: "clinical", table: "pharmacy_audit_log", ts: "created_at", actor: ["portal_user_id"], action: "action", entity: "prescription_id", details: ["reason"] },
   { key: "platform_admin_access_log", label: "Platform admin access log", group: "Audit logs", schema: "public", table: "platform_admin_access_log", ts: "accessed_at", actor: ["actor_user_id"], actionConst: "tenant_access", details: ["reason"] },
   { key: "portal_permission_audit_log", label: "Portal permission audit log", group: "Audit logs", schema: "public", table: "portal_permission_audit_log", ts: "created_at", actor: ["changed_by"], action: "change_type", entity: "key", before: "old_value", after: "new_value" },
   { key: "seller_audit_log", label: "Seller audit log", group: "Audit logs", schema: "public", table: "seller_audit_log", ts: "created_at", actor: ["actor_id"], action: "action", entity: "entity_type", entityId: "entity_id", before: "before_state", after: "after_state" },
-  { key: "telemed_audit_log", label: "Telemedicine audit log (PHI)", group: "Audit logs", schema: "public", table: "telemed_audit_log", ts: "created_at", actor: ["actor_id"], action: "action", entity: "consultation_session_id", entityId: "patient_ref", details: ["details", "reason"] },
+  { key: "telemed_audit_log", label: "Telemedicine audit log (PHI)", group: "Audit logs", schema: "clinical", table: "telemed_audit_log", ts: "created_at", actor: ["actor_id"], action: "action", entity: "consultation_session_id", entityId: "patient_ref", details: ["details", "reason"] },
   // Public event stores / histories
   { key: "analytics_events", label: "Analytics events", group: "Event stores", schema: "public", table: "analytics_events", ts: "created_at", action: "event_name", entity: "page_path", details: ["event_data"] },
   { key: "commerce_channel_events", label: "Commerce channel events", group: "Event stores", schema: "public", table: "commerce_channel_events", ts: "created_at", action: "event_type", entity: "channel_id", entityId: "external_event_id", details: ["payload"] },

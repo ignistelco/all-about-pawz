@@ -636,13 +636,13 @@ export async function POST(req: NextRequest) {
           body?.triageSessionId && /^[0-9a-f-]{36}$/i.test(body.triageSessionId) ? body.triageSessionId : null
         if (sidIn) {
           const upd = await c.query(
-            `UPDATE triage_sessions SET symptoms_text=$1, ai_urgency=$2, ai_recommendation=$3, red_flags=$4, escalated_to_booking=$5 WHERE id=$6 AND tenant_id=$7 RETURNING id`,
+            `UPDATE clinical.triage_sessions SET symptoms_text=$1, ai_urgency=$2, ai_recommendation=$3, red_flags=$4, escalated_to_booking=$5 WHERE id=$6 AND tenant_id=$7 RETURNING id`,
             [symptoms, urgency, reply.slice(0, 2000), flags, escalate, sidIn, tenant],
           )
           if (upd.rowCount) return String(upd.rows[0].id)
         }
         const ins = await c.query(
-          `INSERT INTO triage_sessions (tenant_id, client_id, symptoms_text, ai_urgency, ai_recommendation, ai_model, escalated_to_booking, red_flags) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+          `INSERT INTO clinical.triage_sessions (tenant_id, client_id, symptoms_text, ai_urgency, ai_recommendation, ai_model, escalated_to_booking, red_flags) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
           [tenant, clientId, symptoms, urgency, reply.slice(0, 2000), triage?.message ? "triage-chat" : null, escalate, flags],
         )
         return String(ins.rows[0].id)

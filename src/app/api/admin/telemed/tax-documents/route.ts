@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic"
 // GET / POST /api/admin/telemed/tax-documents — Telemedicine §17.4
 // TAX HANDLING & 1099 REPORTING: the vet tax-document register desk +
 // the reporting read. Gate: telemed module (read / write).
-// Store: public.telemed_vet_tax_documents (created live 20261062 from
+// Store: clinical.telemed_vet_tax_documents (created live 20261062 from
 // the tree, mirroring the platform's seller_tax_documents register —
 // payouts.ts's header).
 //

@@ -54,7 +54,7 @@ export type { TelemedVetActor, VcprRule }
 //
 //   THE GATE'S OWN READ (customer.ts activeVcprFor — the predicate this
 //   writer must satisfy, verbatim):
-//       SELECT id, vet_id FROM public.virtual_vcprs
+//       SELECT id, vet_id FROM clinical.virtual_vcprs
 //        WHERE tenant_id = $1 AND client_id = $2 AND pet_id = $3
 //          AND is_active = true AND expires_at > now()
 //        ORDER BY established_at DESC LIMIT 1
@@ -135,7 +135,7 @@ const VCPR_SELECT = `
   SELECT id, client_id::text AS client_id, vet_id::text AS vet_id,
          pet_id::text AS pet_id, state_code, established_at, expires_at,
          establishment_session_id, is_active, created_at
-    FROM public.virtual_vcprs`
+    FROM clinical.virtual_vcprs`
 
 function shapeVcpr(r: any): VetVcpr {
   return {
@@ -303,7 +303,7 @@ export async function establishVcpr(
     const sRes = await client.query(
       `SELECT id, pet_id::text AS pet_id, client_id::text AS client_id,
               patient_state, status
-         FROM public.consultation_sessions
+         FROM clinical.consultation_sessions
         WHERE tenant_id = $1 AND id = $2::uuid AND vet_id = $3::uuid LIMIT 1`,
       [MASTER_TENANT(), input.sessionId, vet.id],
     )
@@ -339,7 +339,7 @@ export async function establishVcpr(
   // establishment is already true; return it unchanged (no second
   // row, no audit row: nothing mutated).
   const exRes = await client.query(
-    `SELECT id FROM public.virtual_vcprs
+    `SELECT id FROM clinical.virtual_vcprs
       WHERE tenant_id = $1 AND client_id = $2::uuid AND pet_id = $3::uuid
         AND vet_id = $4::uuid AND is_active = true AND expires_at > now()
       ORDER BY established_at DESC LIMIT 1`,
@@ -352,7 +352,7 @@ export async function establishVcpr(
   }
 
   const ins = await client.query(
-    `INSERT INTO public.virtual_vcprs
+    `INSERT INTO clinical.virtual_vcprs
        (tenant_id, client_id, vet_id, pet_id, state_code,
         establishment_session_id)
      VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5, $6::uuid)
@@ -397,7 +397,7 @@ export async function revokeVcpr(
   if (!vcpr) return { ok: false, error: "vcpr_not_found" }
   if (!vcpr.isActive) return { ok: true, vcpr, alreadyInactive: true }
   await client.query(
-    `UPDATE public.virtual_vcprs SET is_active = false
+    `UPDATE clinical.virtual_vcprs SET is_active = false
       WHERE tenant_id = $1 AND id = $2::uuid AND vet_id = $3::uuid
         AND is_active = true`,
     [MASTER_TENANT(), vcpr.id, vet.id],

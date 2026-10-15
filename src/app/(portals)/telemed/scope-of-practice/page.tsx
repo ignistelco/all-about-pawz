@@ -5,7 +5,7 @@ import { Scale, Search } from 'lucide-react';
 
 // ============================================================================
 // Scope of practice (§1.5) — the per-state practice rules, read straight
-// off GET /api/telemed/state-rules (public.state_vcpr_rules, all 51
+// off GET /api/telemed/state-rules (clinical.state_vcpr_rules, all 51
 // rows). This is the same substrate the §19 booking gate enforces: a
 // state's virtual-VCPR rule decides whether a new telemedicine consult
 // can start at all. Read-only here — the rules are platform data,

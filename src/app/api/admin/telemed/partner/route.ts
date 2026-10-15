@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 // onboarding, the pharmacy agreement §12.5, and invite-a-pharmacy §22.1
 // collapse into a single partner agreement + one partner profile).
 //
-// The partner's record is public.pharmacy_profiles — the row the platform
+// The partner's record is clinical.pharmacy_profiles — the row the platform
 // provisions under the agreement. The §1.7 packet (state license, DEA,
 // Vet-VIPPS, insurance, W-9 — the packet columns are migration 20261053)
 // lives on that record and nowhere else; pharmacy_partner_applications
@@ -57,7 +57,7 @@ type PartnerRow = PharmacyProfileRow & { portal_email: string | null };
 async function loadPartners(tenant: string) {
   const rows = await pgQuery<PartnerRow>(
     `SELECT ${PROFILE_COLS_P}, pu.email AS portal_email
-       FROM public.pharmacy_profiles p
+       FROM clinical.pharmacy_profiles p
        LEFT JOIN public.portal_users pu ON pu.id = p.portal_user_id
       WHERE p.tenant_id = $1
       ORDER BY p.created_at ASC`,
@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
   try {
     const existing = await pgQuery<PartnerRow>(
       `SELECT ${PROFILE_COLS_P}, pu.email AS portal_email
-         FROM public.pharmacy_profiles p
+         FROM clinical.pharmacy_profiles p
          LEFT JOIN public.portal_users pu ON pu.id = p.portal_user_id
         WHERE p.id = $1::uuid AND p.tenant_id = $2 LIMIT 1`,
       [profileId, tenant],
@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Dates must be YYYY-MM-DD." }, { status: 400 });
       }
       const rows = await pgQueryStrict<PharmacyProfileRow>(
-        `UPDATE public.pharmacy_profiles
+        `UPDATE clinical.pharmacy_profiles
             SET dea_number = $2, dea_expires_at = $3::date,
                 vet_vipps_accredited = $4, vet_vipps_expires_at = $5::date,
                 insurance_provider = $6, insurance_policy_number = $7,
@@ -187,7 +187,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "license_state must be a 2-letter state code." }, { status: 400 });
       }
       const rows = await pgQueryStrict<PharmacyProfileRow>(
-        `UPDATE public.pharmacy_profiles
+        `UPDATE clinical.pharmacy_profiles
             SET license_number = $2, license_state = $3,
                 license_expires_at = $4::date, updated_at = now()
           WHERE id = $1::uuid AND tenant_id = $5

@@ -18,7 +18,7 @@ import type pg from "pg"
 // pg_constraint reads + live counts + firsthand code reads on this
 // lineage; nothing below rests on a delivered summary):
 //
-// 21.2 — WIRED, evidenced. public.state_vcpr_rules: 51 rows, 16
+// 21.2 — WIRED, evidenced. clinical.state_vcpr_rules: 51 rows, 16
 //   columns, NO tenant_id (tenant-less reference data). Live posture:
 //   virtual VCPR allowed in 11 states, barred in 40;
 //   requires_synchronous_video true in all 51; day-supply caps
@@ -94,7 +94,7 @@ import type pg from "pg"
 //   asks for, and PCI rides the processor (no card data touches
 //   this platform's stores — consultation_payments carries only
 //   Stripe ids). The telemed payment RECORD is
-//   public.consultation_payments, read firsthand: id, tenant_id,
+//   clinical.consultation_payments, read firsthand: id, tenant_id,
 //   session_id (FK → consultation_sessions, UNIQUE — one payment
 //   record per consult), amount_cents, currency,
 //   vet_payout_cents + platform_fee_cents (the decided split,
@@ -204,7 +204,7 @@ export async function getTelemedRegulatory(
             allows_controlled_substances, allows_compounding,
             allows_extra_label_use, notes, legal_reviewed,
             legal_reviewed_at, legal_reviewed_by
-       FROM public.state_vcpr_rules
+       FROM clinical.state_vcpr_rules
       ORDER BY state_code ASC`,
   )
   const states: StateVcprRuleRow[] = rules.rows.map((r: any) => ({
@@ -233,27 +233,27 @@ export async function getTelemedRegulatory(
   const lic = await client.query(
     `SELECT count(*)::int AS total,
             count(DISTINCT vet_id)::int AS vets
-       FROM public.veterinarian_licenses WHERE tenant_id = $1`,
+       FROM clinical.veterinarian_licenses WHERE tenant_id = $1`,
     [tenantId],
   )
   const licByState = await groupCount(
     client,
     `SELECT state_code AS key, count(*)::int AS count
-       FROM public.veterinarian_licenses
+       FROM clinical.veterinarian_licenses
       WHERE tenant_id = $1 AND state_code IS NOT NULL
       GROUP BY state_code ORDER BY count DESC, state_code ASC`,
     [tenantId],
   )
 
   const pharm = await client.query(
-    `SELECT count(*)::int AS total FROM public.pharmacy_profiles
+    `SELECT count(*)::int AS total FROM clinical.pharmacy_profiles
       WHERE tenant_id = $1`,
     [tenantId],
   )
   const pharmStates = await groupCount(
     client,
     `SELECT license_state AS key, count(*)::int AS count
-       FROM public.pharmacy_profiles
+       FROM clinical.pharmacy_profiles
       WHERE tenant_id = $1 AND license_state IS NOT NULL
       GROUP BY license_state ORDER BY count DESC, license_state ASC`,
     [tenantId],
@@ -262,7 +262,7 @@ export async function getTelemedRegulatory(
   const payByStatus = await groupCount(
     client,
     `SELECT status AS key, count(*)::int AS count
-       FROM public.consultation_payments
+       FROM clinical.consultation_payments
       WHERE tenant_id = $1 AND status IS NOT NULL
       GROUP BY status ORDER BY count DESC, status ASC`,
     [tenantId],

@@ -53,7 +53,7 @@ export type { TelemedVetActor }
 // CENSUS (live schema read FIRSTHAND via information_schema +
 // pg_constraint, 2026-10-14 — never inferred from names):
 //
-//   THE CHARGE RECORD — public.consultation_payments (0 rows; ZERO
+//   THE CHARGE RECORD — clinical.consultation_payments (0 rows; ZERO
 //   writers before this module — the §21.4 census read it and named
 //   this build as its first writer):
 //     id uuid PK (gen_random_uuid) · tenant_id uuid NOT NULL ·
@@ -200,7 +200,7 @@ const PAYMENT_SELECT = `
          p.vet_payout_cents, p.platform_fee_cents,
          p.stripe_payment_intent_id, p.stripe_transfer_id, p.status,
          p.paid_at, p.refunded_at, p.created_at
-    FROM public.consultation_payments p`
+    FROM clinical.consultation_payments p`
 
 export interface SessionCharge {
   id: string
@@ -256,8 +256,8 @@ async function getChargeById(
             p.vet_payout_cents, p.platform_fee_cents,
             p.stripe_payment_intent_id, p.stripe_transfer_id, p.status,
             p.paid_at, p.refunded_at, p.created_at, s.vet_id
-       FROM public.consultation_payments p
-       JOIN public.consultation_sessions s
+       FROM clinical.consultation_payments p
+       JOIN clinical.consultation_sessions s
          ON s.id = p.session_id AND s.tenant_id = p.tenant_id
       WHERE p.tenant_id = $1 AND p.id = $2::uuid`,
     [tenantId, paymentId],
@@ -296,7 +296,7 @@ export async function recordSessionCharge(
   const sess = await client.query(
     `SELECT id, status, gross_consult_fee_cents, vet_payout_cents,
             platform_fee_cents, currency, vet_id, pet_id
-       FROM public.consultation_sessions
+       FROM clinical.consultation_sessions
       WHERE tenant_id = $1 AND id = $2::uuid`,
     [tenantId, sessionId],
   )
@@ -326,7 +326,7 @@ export async function recordSessionCharge(
     splitSource = "session_recorded"
   } else {
     const vetRes = await client.query(
-      `SELECT payout_rate_multiplier FROM public.veterinarians
+      `SELECT payout_rate_multiplier FROM clinical.veterinarians
         WHERE tenant_id = $1 AND id = $2::uuid`,
       [tenantId, s.vet_id],
     )
@@ -344,7 +344,7 @@ export async function recordSessionCharge(
   const currency =
     String(s.currency || "USD").trim().slice(0, 3).toUpperCase() || "USD"
   const ins = await client.query(
-    `INSERT INTO public.consultation_payments
+    `INSERT INTO clinical.consultation_payments
        (tenant_id, session_id, amount_cents, currency, vet_payout_cents,
         platform_fee_cents, status)
      VALUES ($1, $2::uuid, $3, $4, $5, $6, 'pending')
@@ -359,7 +359,7 @@ export async function recordSessionCharge(
   // Mirror the split onto the session's own money columns (its second
   // designed seat — see the header). The payment record governs.
   await client.query(
-    `UPDATE public.consultation_sessions
+    `UPDATE clinical.consultation_sessions
         SET vet_payout_cents = $3, platform_fee_cents = $4, updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid`,
     [tenantId, sessionId, vetPayout, platformFee],
@@ -429,7 +429,7 @@ export async function transitionSessionCharge(
     input.stripePaymentIntentId?.trim() || current.stripePaymentIntentId
   const tr = input.stripeTransferId?.trim() || current.stripeTransferId
   const upd = await client.query(
-    `UPDATE public.consultation_payments
+    `UPDATE clinical.consultation_payments
         SET status = $3,
             stripe_payment_intent_id = $4,
             stripe_transfer_id = $5,
@@ -445,7 +445,7 @@ export async function transitionSessionCharge(
   }
   // Mirror the Stripe ids onto the session (the same facts, second seat).
   await client.query(
-    `UPDATE public.consultation_sessions
+    `UPDATE clinical.consultation_sessions
         SET stripe_payment_intent_id = COALESCE($3, stripe_payment_intent_id),
             stripe_transfer_id = COALESCE($4, stripe_transfer_id),
             updated_at = now()
@@ -462,7 +462,7 @@ export async function transitionSessionCharge(
     // RELEASED is untouched here — its clawback is §17's recorded
     // reverse act (payouts.ts), never a silent rewrite.
     const cancelled = await client.query(
-      `UPDATE public.telemed_vet_payouts
+      `UPDATE clinical.telemed_vet_payouts
           SET status = 'cancelled', updated_at = now()
         WHERE tenant_id = $1 AND payment_id = $2::uuid
           AND status IN ('scheduled', 'frozen')
@@ -553,8 +553,8 @@ export async function listVetSessionCharges(
             p.stripe_payment_intent_id, p.stripe_transfer_id, p.status,
             p.paid_at, p.refunded_at, p.created_at,
             s.status AS session_status, s.scheduled_at, s.pet_id
-       FROM public.consultation_payments p
-       JOIN public.consultation_sessions s
+       FROM clinical.consultation_payments p
+       JOIN clinical.consultation_sessions s
          ON s.id = p.session_id AND s.tenant_id = p.tenant_id
       WHERE p.tenant_id = $1 AND s.vet_id = $2::uuid
       ORDER BY p.created_at DESC`,
@@ -581,13 +581,13 @@ export async function getVetFeeSchedule(
   vet: TelemedVetActor,
 ): Promise<VetFeeSchedule> {
   const rate = await client.query(
-    `SELECT payout_rate_multiplier FROM public.veterinarians
+    `SELECT payout_rate_multiplier FROM clinical.veterinarians
       WHERE tenant_id = $1 AND id = $2::uuid`,
     [MASTER_TENANT(), vet.id],
   )
   const fees = await client.query(
     `SELECT gross_consult_fee_cents AS fee, count(*)::int AS n
-       FROM public.consultation_sessions
+       FROM clinical.consultation_sessions
       WHERE tenant_id = $1 AND vet_id = $2::uuid
       GROUP BY gross_consult_fee_cents ORDER BY fee ASC`,
     [MASTER_TENANT(), vet.id],
@@ -629,7 +629,7 @@ export async function getVetPayoutSetup(
   const res = await client.query(
     `SELECT stripe_connected_account_id, stripe_onboarding_complete,
             payout_rate_multiplier
-       FROM public.veterinarians
+       FROM clinical.veterinarians
       WHERE tenant_id = $1 AND id = $2::uuid`,
     [MASTER_TENANT(), vet.id],
   )
@@ -679,8 +679,8 @@ export async function listOwnerSessionCharges(
             p.currency, p.vet_payout_cents, p.platform_fee_cents,
             p.stripe_payment_intent_id, p.stripe_transfer_id,
             p.status AS pay_status, p.paid_at, p.refunded_at, p.created_at
-       FROM public.consultation_sessions s
-       LEFT JOIN public.consultation_payments p
+       FROM clinical.consultation_sessions s
+       LEFT JOIN clinical.consultation_payments p
          ON p.session_id = s.id AND p.tenant_id = s.tenant_id
       WHERE s.tenant_id = $1 AND s.client_id = $2::uuid
       ORDER BY s.created_at DESC`,
@@ -689,7 +689,7 @@ export async function listOwnerSessionCharges(
   const claims = await client.query(
     `SELECT id, session_id, insurer_name, status, amount_claimed_cents,
             amount_approved_cents
-       FROM public.telemed_insurance_claims
+       FROM clinical.telemed_insurance_claims
       WHERE tenant_id = $1 AND client_id = $2::uuid
       ORDER BY created_at DESC`,
     [MASTER_TENANT(), identity.crmCustomerId],
@@ -761,10 +761,10 @@ export async function settleInsuranceClaimPaid(
   if (current.status !== "approved" && current.status !== "partially_approved") {
     return { ok: false, error: "bad_state", status: current.status }
   }
-  const ownPredicate = `session_id IN (SELECT id FROM public.consultation_sessions
+  const ownPredicate = `session_id IN (SELECT id FROM clinical.consultation_sessions
                             WHERE tenant_id = $1 AND vet_id = $3::uuid)`
   const upd = await client.query(
-    `UPDATE public.telemed_insurance_claims
+    `UPDATE clinical.telemed_insurance_claims
         SET status = 'paid', updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid AND ${ownPredicate}
         AND status IN ('approved', 'partially_approved')
@@ -837,7 +837,7 @@ export async function getAdminPaymentsOverview(
             COALESCE(sum(amount_cents),0)::bigint AS amount,
             COALESCE(sum(vet_payout_cents),0)::bigint AS payout,
             COALESCE(sum(platform_fee_cents),0)::bigint AS fee
-       FROM public.consultation_payments
+       FROM clinical.consultation_payments
       WHERE tenant_id = $1
       GROUP BY status ORDER BY n DESC, status ASC`,
     [tenantId],
@@ -849,10 +849,10 @@ export async function getAdminPaymentsOverview(
             p.paid_at, p.refunded_at, p.created_at,
             s.vet_id, s.client_id, s.status AS session_status,
             v.display_name AS vet_name
-       FROM public.consultation_payments p
-       JOIN public.consultation_sessions s
+       FROM clinical.consultation_payments p
+       JOIN clinical.consultation_sessions s
          ON s.id = p.session_id AND s.tenant_id = p.tenant_id
-       LEFT JOIN public.veterinarians v
+       LEFT JOIN clinical.veterinarians v
          ON v.id = s.vet_id AND v.tenant_id = p.tenant_id
       WHERE p.tenant_id = $1
       ORDER BY p.created_at DESC
@@ -897,14 +897,14 @@ export async function getAdminFeeSchedule(
 ): Promise<AdminFeeSchedule> {
   const fees = await client.query(
     `SELECT gross_consult_fee_cents AS fee, count(*)::int AS n
-       FROM public.consultation_sessions
+       FROM clinical.consultation_sessions
       WHERE tenant_id = $1
       GROUP BY gross_consult_fee_cents ORDER BY fee ASC`,
     [tenantId],
   )
   const rates = await client.query(
     `SELECT payout_rate_multiplier AS rate, count(*)::int AS n
-       FROM public.veterinarians
+       FROM clinical.veterinarians
       WHERE tenant_id = $1
       GROUP BY payout_rate_multiplier ORDER BY rate ASC`,
     [tenantId],

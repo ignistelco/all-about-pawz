@@ -8,12 +8,12 @@ import { pgExec } from "@/lib/pg"
 // PHI action tagged with an ID in an audit trail).
 //
 // TWO stores, chosen from the live schema (information_schema, 2026-10-14):
-//   * Prescription actions → public.pharmacy_audit_log — the designed Rx
+//   * Prescription actions → clinical.pharmacy_audit_log — the designed Rx
 //     audit store (tenant_id, portal_user_id, action, prescription_id,
 //     patient_ref, reason, ip_address, user_agent, created_at). It existed
 //     with ZERO writers; this lib is its first. Its record column is the
 //     PRESCRIPTION id.
-//   * Consult / record actions → public.telemed_audit_log (migration
+//   * Consult / record actions → clinical.telemed_audit_log (migration
 //     20261055) — created for this trail because pharmacy_audit_log is
 //     Rx-keyed (prescription_id is its only record column, no actor_type)
 //     and no other clinical audit store exists. Its record column is the
@@ -298,7 +298,7 @@ export async function writeTelemedAudit(
   input: TelemedAuditInput,
 ): Promise<void> {
   try {
-    const sql = `INSERT INTO public.telemed_audit_log
+    const sql = `INSERT INTO clinical.telemed_audit_log
         (tenant_id, actor_id, actor_type, action, consultation_session_id,
          patient_ref, reason, details, ip_address, user_agent)
       VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6, $7, $8::jsonb, $9, $10)`
@@ -360,7 +360,7 @@ export async function writePharmacyAudit(
       )
       return
     }
-    const sql = `INSERT INTO public.pharmacy_audit_log
+    const sql = `INSERT INTO clinical.pharmacy_audit_log
         (tenant_id, portal_user_id, action, prescription_id, patient_ref,
          reason, ip_address, user_agent)
       VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6, $7, $8)`
@@ -389,7 +389,7 @@ export async function patientRefForSession(
 ): Promise<string | null> {
   try {
     const res = (await client.query(
-      `SELECT pet_id::text AS pet_id FROM public.consultation_sessions
+      `SELECT pet_id::text AS pet_id FROM clinical.consultation_sessions
         WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
       [tenantId, sessionId],
     )) as { rows?: { pet_id?: string }[] }

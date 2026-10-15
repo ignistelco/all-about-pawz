@@ -159,7 +159,7 @@ const QUALITY_FLAG_SELECT = `
          vet_id::text AS vet_id, flag_type, severity, status,
          raised_by::text AS raised_by, notes, resolved_at,
          created_at, updated_at
-    FROM public.telemed_quality_flags`
+    FROM clinical.telemed_quality_flags`
 
 function shapeQualityFlag(r: any): QualityFlag {
   return {
@@ -187,7 +187,7 @@ async function flagAuditSession(
   if (flag.targetType === "session") return flag.targetId
   if (flag.targetType === "prescription") {
     const res = await client.query(
-      `SELECT session_id::text AS session_id FROM public.prescriptions
+      `SELECT session_id::text AS session_id FROM clinical.prescriptions
         WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
       [tenantId, flag.targetId],
     )
@@ -265,7 +265,7 @@ async function deriveFlagTarget(
 ): Promise<{ vetId: string | null } | null> {
   if (targetType === "vet") {
     const res = await client.query(
-      `SELECT id FROM public.veterinarians
+      `SELECT id FROM clinical.veterinarians
         WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
       [tenantId, targetId],
     )
@@ -273,7 +273,7 @@ async function deriveFlagTarget(
   }
   if (targetType === "session") {
     const res = await client.query(
-      `SELECT vet_id::text AS vet_id FROM public.consultation_sessions
+      `SELECT vet_id::text AS vet_id FROM clinical.consultation_sessions
         WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
       [tenantId, targetId],
     )
@@ -282,8 +282,8 @@ async function deriveFlagTarget(
   if (targetType === "prescription") {
     const res = await client.query(
       `SELECT s.vet_id::text AS vet_id
-         FROM public.prescriptions p
-         LEFT JOIN public.consultation_sessions s
+         FROM clinical.prescriptions p
+         LEFT JOIN clinical.consultation_sessions s
            ON s.id = p.session_id AND s.tenant_id = p.tenant_id
         WHERE p.tenant_id = $1 AND p.id = $2::uuid LIMIT 1`,
       [tenantId, targetId],
@@ -291,7 +291,7 @@ async function deriveFlagTarget(
     return res.rows[0] ? { vetId: res.rows[0].vet_id ?? null } : null
   }
   const res = await client.query(
-    `SELECT id FROM public.pharmacy_profiles
+    `SELECT id FROM clinical.pharmacy_profiles
       WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
     [tenantId, targetId],
   )
@@ -306,7 +306,7 @@ async function insertQualityFlag(
   input: RaiseQualityFlagInput,
 ): Promise<QualityFlag | null> {
   const ins = await client.query(
-    `INSERT INTO public.telemed_quality_flags
+    `INSERT INTO clinical.telemed_quality_flags
        (tenant_id, target_type, target_id, vet_id, flag_type, severity,
         status, raised_by, notes)
      VALUES ($1, $2, $3::uuid, $4::uuid, $5, $6, 'open', $7::uuid, $8)
@@ -393,11 +393,11 @@ async function vetParticipatedInSession(
   const res = await client.query(
     `SELECT s.vet_id::text AS vet_id,
             (s.vet_id = $3::uuid
-             OR EXISTS (SELECT 1 FROM public.telemed_session_assignments a
+             OR EXISTS (SELECT 1 FROM clinical.telemed_session_assignments a
                          WHERE a.tenant_id = $1 AND a.session_id = s.id
                            AND (a.from_vet_id = $3::uuid
                                 OR a.to_vet_id = $3::uuid))) AS participated
-       FROM public.consultation_sessions s
+       FROM clinical.consultation_sessions s
       WHERE s.tenant_id = $1 AND s.id = $2::uuid LIMIT 1`,
     [tenantId, sessionId, vetId],
   )
@@ -432,7 +432,7 @@ export async function raisePeerReviewFlag(
   if (part.sessionVetId === null && !part.participated) {
     // Distinguish "no such session" from "not your consult to review":
     const exists = await client.query(
-      `SELECT 1 FROM public.consultation_sessions
+      `SELECT 1 FROM clinical.consultation_sessions
         WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
       [tenantId, input.sessionId],
     )
@@ -512,7 +512,7 @@ export async function acknowledgeQualityFlag(
     return { ok: false, error: "bad_state", status: current.status }
   }
   const upd = await client.query(
-    `UPDATE public.telemed_quality_flags
+    `UPDATE clinical.telemed_quality_flags
         SET status = 'acknowledged', updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid AND vet_id = $3::uuid
         AND status = 'open'
@@ -562,7 +562,7 @@ export async function decideQualityFlag(
   }
   const nextStatus = action === "resolve" ? "resolved" : "dismissed"
   const upd = await client.query(
-    `UPDATE public.telemed_quality_flags
+    `UPDATE clinical.telemed_quality_flags
         SET status = $3, resolved_at = now(), updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid
         AND status IN ('open', 'acknowledged')
@@ -619,7 +619,7 @@ const INCIDENT_SELECT = `
          severity, description, contains_phi, status,
          reviewed_by::text AS reviewed_by, reviewed_at, resolution_notes,
          created_at, updated_at
-    FROM public.telemed_incidents`
+    FROM clinical.telemed_incidents`
 
 function shapeIncident(r: any): TelemedIncident {
   return {
@@ -726,7 +726,7 @@ export async function reportIncident(
   const prescriptionId = input.prescriptionId ?? null
   if (prescriptionId) {
     const rxRes = await client.query(
-      `SELECT session_id::text AS session_id FROM public.prescriptions
+      `SELECT session_id::text AS session_id FROM clinical.prescriptions
         WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
       [tenantId, prescriptionId],
     )
@@ -746,7 +746,7 @@ export async function reportIncident(
     )
     if (part.sessionVetId === null && !part.participated) {
       const exists = await client.query(
-        `SELECT 1 FROM public.consultation_sessions
+        `SELECT 1 FROM clinical.consultation_sessions
           WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
         [tenantId, sessionId],
       )
@@ -755,7 +755,7 @@ export async function reportIncident(
     if (!part.participated) return { ok: false, error: "not_participant" }
   }
   const ins = await client.query(
-    `INSERT INTO public.telemed_incidents
+    `INSERT INTO clinical.telemed_incidents
        (tenant_id, session_id, prescription_id, reporter_type,
         reporter_vet_id, reporter_user_id, incident_type, severity,
         description, contains_phi, status)
@@ -855,7 +855,7 @@ export async function advanceIncident(
       return { ok: false, error: "bad_state", status: current.status }
     }
     upd = await client.query(
-      `UPDATE public.telemed_incidents
+      `UPDATE clinical.telemed_incidents
           SET status = 'under_review', reviewed_by = $3::uuid,
               reviewed_at = now(), updated_at = now()
         WHERE tenant_id = $1 AND id = $2::uuid AND status = 'open'
@@ -869,7 +869,7 @@ export async function advanceIncident(
     const notes = resolutionNotes?.trim() ? resolutionNotes.trim() : null
     if (!notes) return { ok: false, error: "resolution_required" }
     upd = await client.query(
-      `UPDATE public.telemed_incidents
+      `UPDATE clinical.telemed_incidents
           SET status = 'resolved', resolution_notes = $4,
               reviewed_by = COALESCE(reviewed_by, $3::uuid),
               reviewed_at = COALESCE(reviewed_at, now()),
@@ -884,7 +884,7 @@ export async function advanceIncident(
       return { ok: false, error: "bad_state", status: current.status }
     }
     upd = await client.query(
-      `UPDATE public.telemed_incidents
+      `UPDATE clinical.telemed_incidents
           SET status = 'closed', updated_at = now()
         WHERE tenant_id = $1 AND id = $2::uuid AND status = 'resolved'
         RETURNING id`,

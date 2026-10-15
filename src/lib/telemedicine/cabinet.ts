@@ -214,7 +214,7 @@ export async function getCabinetGrant(
 ): Promise<CabinetGrant | null> {
   const res = await client.query(
     `SELECT access_level, granted_at, granted_by_email
-       FROM public.telemed_cabinet_grants
+       FROM clinical.telemed_cabinet_grants
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid LIMIT 1`,
     [tenantId, authUserId],
   )
@@ -250,7 +250,7 @@ async function getCredentialsRow(
   const res = await client.query(
     `SELECT pin_hash, pin_updated_at, failed_attempts, locked_until,
             totp_pending_secret, totp_secret, totp_enrolled_at, last_totp_step
-       FROM public.telemed_cabinet_credentials
+       FROM clinical.telemed_cabinet_credentials
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid LIMIT 1`,
     [tenantId, authUserId],
   )
@@ -262,7 +262,7 @@ async function ensureCredentialsRow(
   actor: CabinetActor,
 ): Promise<CredentialsRow> {
   await client.query(
-    `INSERT INTO public.telemed_cabinet_credentials
+    `INSERT INTO clinical.telemed_cabinet_credentials
        (tenant_id, auth_user_id, actor_type, actor_id)
      VALUES ($1, $2::uuid, $3, $4::uuid)
      ON CONFLICT (tenant_id, auth_user_id) DO NOTHING`,
@@ -328,7 +328,7 @@ async function registerPinFailure(
   const attempts = (row.failed_attempts ?? 0) + 1
   const locks = attempts >= CABINET_PIN_MAX_FAILED_ATTEMPTS
   const res = await client.query(
-    `UPDATE public.telemed_cabinet_credentials
+    `UPDATE clinical.telemed_cabinet_credentials
         SET failed_attempts = $3,
             locked_until = CASE WHEN $4
               THEN now() + ($5 || ' minutes')::interval ELSE locked_until END,
@@ -395,7 +395,7 @@ export async function setCabinetPin(
     }
   }
   await client.query(
-    `UPDATE public.telemed_cabinet_credentials
+    `UPDATE clinical.telemed_cabinet_credentials
         SET pin_hash = $3, pin_updated_at = now(), failed_attempts = 0,
             locked_until = NULL, updated_at = now()
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid`,
@@ -430,7 +430,7 @@ export async function getLiveUnlock(
   if (!token) return null
   const res = await client.query(
     `SELECT id, device_id, expires_at
-       FROM public.telemed_cabinet_unlocks
+       FROM clinical.telemed_cabinet_unlocks
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid AND token_hash = $3
         AND revoked_at IS NULL AND expires_at > now()
       LIMIT 1`,
@@ -452,7 +452,7 @@ async function mintUnlock(
 ): Promise<{ token: string; expiresAt: string }> {
   const token = newUnlockToken()
   const res = await client.query(
-    `INSERT INTO public.telemed_cabinet_unlocks
+    `INSERT INTO clinical.telemed_cabinet_unlocks
        (tenant_id, auth_user_id, device_id, token_hash, expires_at)
      VALUES ($1, $2::uuid, $3, $4, now() + ($5 || ' minutes')::interval)
      RETURNING expires_at`,
@@ -465,7 +465,7 @@ async function mintUnlock(
     ],
   )
   await client.query(
-    `UPDATE public.telemed_cabinet_devices
+    `UPDATE clinical.telemed_cabinet_devices
         SET last_unlock_at = now(),
             first_unlock_at = COALESCE(first_unlock_at, now())
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid AND device_id = $3`,
@@ -485,7 +485,7 @@ export async function revokeUnlock(
 ): Promise<boolean> {
   if (!token) return false
   const res = await client.query(
-    `UPDATE public.telemed_cabinet_unlocks
+    `UPDATE clinical.telemed_cabinet_unlocks
         SET revoked_at = now()
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid AND token_hash = $3
         AND revoked_at IS NULL
@@ -551,13 +551,13 @@ export async function attemptCabinetUnlock(
   }
   // PIN accepted — reset the failure counter before the device question.
   await client.query(
-    `UPDATE public.telemed_cabinet_credentials
+    `UPDATE clinical.telemed_cabinet_credentials
         SET failed_attempts = 0, locked_until = NULL, updated_at = now()
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid`,
     [actor.tenantId, actor.authUserId],
   )
   const device = await client.query(
-    `SELECT id, first_unlock_at FROM public.telemed_cabinet_devices
+    `SELECT id, first_unlock_at FROM clinical.telemed_cabinet_devices
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid AND device_id = $3
       LIMIT 1`,
     [actor.tenantId, actor.authUserId, input.deviceId],
@@ -581,7 +581,7 @@ export async function attemptCabinetUnlock(
     return { status: "refused", error: "totp_enrollment_required" }
   }
   const challenge = await client.query(
-    `INSERT INTO public.telemed_cabinet_challenges
+    `INSERT INTO clinical.telemed_cabinet_challenges
        (tenant_id, auth_user_id, device_id, purpose, expires_at)
      VALUES ($1, $2::uuid, $3, 'new_device_unlock',
              now() + ($4 || ' minutes')::interval)
@@ -616,7 +616,7 @@ export async function verifyCabinetUnlockChallenge(
 ): Promise<UnlockStep2Result> {
   const res = await client.query(
     `SELECT id, device_id, expires_at, consumed_at
-       FROM public.telemed_cabinet_challenges
+       FROM clinical.telemed_cabinet_challenges
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid AND id = $3::uuid
         AND purpose = 'new_device_unlock'
       LIMIT 1`,
@@ -632,12 +632,12 @@ export async function verifyCabinetUnlockChallenge(
   const verdict = await verifyActorTotp(client, actor, input.code, input.req)
   if (!verdict.ok) return { status: "refused", error: "invalid_code" }
   await client.query(
-    `UPDATE public.telemed_cabinet_challenges
+    `UPDATE clinical.telemed_cabinet_challenges
         SET consumed_at = now() WHERE id = $1::uuid`,
     [challenge.id],
   )
   await client.query(
-    `INSERT INTO public.telemed_cabinet_devices
+    `INSERT INTO clinical.telemed_cabinet_devices
        (tenant_id, auth_user_id, device_id, totp_verified_at)
      VALUES ($1, $2::uuid, $3, now())
      ON CONFLICT (tenant_id, auth_user_id, device_id)
@@ -680,7 +680,7 @@ export async function beginTotpEnrollment(
   }
   const secret = generateTotpSecret()
   await client.query(
-    `UPDATE public.telemed_cabinet_credentials
+    `UPDATE clinical.telemed_cabinet_credentials
         SET totp_pending_secret = $3, updated_at = now()
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid`,
     [actor.tenantId, actor.authUserId, secret],
@@ -712,7 +712,7 @@ export async function confirmTotpEnrollment(
     return { ok: false, error: "invalid_code" }
   }
   await client.query(
-    `UPDATE public.telemed_cabinet_credentials
+    `UPDATE clinical.telemed_cabinet_credentials
         SET totp_secret = totp_pending_secret, totp_pending_secret = NULL,
             totp_enrolled_at = now(), last_totp_step = $3, updated_at = now()
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid`,
@@ -756,7 +756,7 @@ export async function verifyActorTotp(
     return { ok: false, error: "invalid_code" }
   }
   await client.query(
-    `UPDATE public.telemed_cabinet_credentials
+    `UPDATE clinical.telemed_cabinet_credentials
         SET last_totp_step = $3, updated_at = now()
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid`,
     [actor.tenantId, actor.authUserId, verdict.step],
@@ -785,7 +785,7 @@ export async function listCabinetConsults(
 ): Promise<CabinetConsult[]> {
   const res = await client.query(
     `SELECT s.id, s.pet_id, s.scheduled_at, s.status, p.name AS pet_name
-       FROM public.consultation_sessions s
+       FROM clinical.consultation_sessions s
        LEFT JOIN public.crm_pets p ON p.id = s.pet_id
       WHERE s.tenant_id = $1 AND ${PARTY_PREDICATE}
       ORDER BY s.scheduled_at DESC NULLS LAST, s.created_at DESC
@@ -808,7 +808,7 @@ async function partySession(
 ): Promise<{ id: string; petId: string | null } | null> {
   const res = await client.query(
     `SELECT s.id, s.pet_id
-       FROM public.consultation_sessions s
+       FROM clinical.consultation_sessions s
       WHERE s.tenant_id = $1 AND s.id = $4::uuid AND ${PARTY_PREDICATE}
       LIMIT 1`,
     [actor.tenantId, actor.actorId, actor.actorType, sessionId],
@@ -853,8 +853,8 @@ export async function listCabinetFiles(
     `SELECT f.id, f.session_id, f.pet_id, f.file_name, f.mime_type,
             f.size_bytes, f.scan_status, f.uploader_actor_type,
             f.uploader_auth_user_id, f.created_at
-       FROM public.telemed_cabinet_files f
-       JOIN public.consultation_sessions s
+       FROM clinical.telemed_cabinet_files f
+       JOIN clinical.consultation_sessions s
          ON s.id = f.session_id AND s.tenant_id = f.tenant_id
       WHERE f.tenant_id = $1 AND ${PARTY_PREDICATE}
       ORDER BY f.created_at DESC
@@ -877,8 +877,8 @@ async function getAccessibleFile(
     `SELECT f.id, f.session_id, f.pet_id, f.file_name, f.mime_type,
             f.size_bytes, f.scan_status, f.uploader_actor_type,
             f.uploader_auth_user_id, f.created_at, f.storage_path
-       FROM public.telemed_cabinet_files f
-       JOIN public.consultation_sessions s
+       FROM clinical.telemed_cabinet_files f
+       JOIN clinical.consultation_sessions s
          ON s.id = f.session_id AND s.tenant_id = f.tenant_id
       WHERE f.tenant_id = $1 AND f.id = $4::uuid AND ${PARTY_PREDICATE}
       LIMIT 1`,
@@ -1053,7 +1053,7 @@ export async function uploadCabinetFile(
     return { ok: false, error: "storage_upload_failed" }
   }
   const res = await client.query(
-    `INSERT INTO public.telemed_cabinet_files
+    `INSERT INTO clinical.telemed_cabinet_files
        (id, tenant_id, session_id, pet_id, uploader_actor_type,
         uploader_actor_id, uploader_auth_user_id, file_name, mime_type,
         size_bytes, storage_path, scan_status)
@@ -1174,7 +1174,7 @@ export async function resolveGrantTarget(
 ): Promise<{ authUserId: string; label: string } | null> {
   if (input.actorType === "vet") {
     const res = await client.query(
-      `SELECT user_id, display_name FROM public.veterinarians
+      `SELECT user_id, display_name FROM clinical.veterinarians
         WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
       [tenantId, input.actorId],
     )
@@ -1210,7 +1210,7 @@ export async function grantCabinetAccess(
   const target = await resolveGrantTarget(client, input.tenantId, input)
   if (!target) return { ok: false, error: "target_not_resolvable" }
   await client.query(
-    `INSERT INTO public.telemed_cabinet_grants
+    `INSERT INTO clinical.telemed_cabinet_grants
        (tenant_id, auth_user_id, actor_type, actor_id, access_level,
         granted_by, granted_by_email)
      VALUES ($1, $2::uuid, $3, $4::uuid, $5, $6::uuid, $7)
@@ -1257,7 +1257,7 @@ export async function revokeCabinetAccess(
   },
 ): Promise<boolean> {
   const res = await client.query(
-    `DELETE FROM public.telemed_cabinet_grants
+    `DELETE FROM clinical.telemed_cabinet_grants
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid
       RETURNING actor_type, actor_id`,
     [input.tenantId, input.authUserId],
@@ -1285,7 +1285,7 @@ export async function listCabinetGrants(
   const res = await client.query(
     `SELECT auth_user_id, actor_type, actor_id, access_level,
             granted_by_email, granted_at
-       FROM public.telemed_cabinet_grants
+       FROM clinical.telemed_cabinet_grants
       WHERE tenant_id = $1
       ORDER BY granted_at DESC`,
     [tenantId],
@@ -1314,18 +1314,18 @@ export async function adminResetCabinetCredentials(
   },
 ): Promise<boolean> {
   const res = await client.query(
-    `DELETE FROM public.telemed_cabinet_credentials
+    `DELETE FROM clinical.telemed_cabinet_credentials
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid RETURNING id`,
     [input.tenantId, input.authUserId],
   )
   await client.query(
-    `UPDATE public.telemed_cabinet_unlocks
+    `UPDATE clinical.telemed_cabinet_unlocks
         SET revoked_at = now()
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid AND revoked_at IS NULL`,
     [input.tenantId, input.authUserId],
   )
   await client.query(
-    `DELETE FROM public.telemed_cabinet_challenges
+    `DELETE FROM clinical.telemed_cabinet_challenges
       WHERE tenant_id = $1 AND auth_user_id = $2::uuid`,
     [input.tenantId, input.authUserId],
   )

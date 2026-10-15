@@ -373,7 +373,7 @@ async function readSessionEncounterFacts(
   const res = await client.query(
     `SELECT id::text AS id, pet_id::text AS pet_id, video_provider,
             video_meeting_id, video_ended_at
-       FROM public.consultation_sessions
+       FROM clinical.consultation_sessions
       WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
     [tenantId, sessionId],
   )
@@ -427,7 +427,7 @@ export async function recordConsultChatTranscript(
   const gate = gateError(facts)
   if (gate) return { ok: false, error: gate }
   const res = await client.query(
-    `INSERT INTO public.consultation_chat_transcripts
+    `INSERT INTO clinical.consultation_chat_transcripts
        (tenant_id, consultation_session_id, provider, source,
         provider_file_id, transcript_text, message_count, character_count)
      VALUES ($1::uuid, $2::uuid, 'zoom', 'zoom_recording_chat_file',
@@ -506,13 +506,13 @@ export async function recordConsultAttendance(
   await client.query("BEGIN")
   try {
     await client.query(
-      `DELETE FROM public.consultation_video_participants
+      `DELETE FROM clinical.consultation_video_participants
         WHERE tenant_id = $1::uuid AND consultation_session_id = $2::uuid`,
       [input.tenantId, input.sessionId],
     )
     for (const p of input.participants) {
       await client.query(
-        `INSERT INTO public.consultation_video_participants
+        `INSERT INTO clinical.consultation_video_participants
            (tenant_id, consultation_session_id, provider,
             provider_participant_id, provider_user_id, display_name,
             email, join_time, leave_time, duration_seconds, status)
@@ -533,7 +533,7 @@ export async function recordConsultAttendance(
       )
     }
     await client.query(
-      `UPDATE public.consultation_sessions
+      `UPDATE clinical.consultation_sessions
           SET video_attendance_recorded_at = now(), updated_at = now()
         WHERE tenant_id = $1 AND id = $2`,
       [input.tenantId, input.sessionId],
@@ -593,7 +593,7 @@ export async function getConsultChatTranscript(
     `SELECT id::text AS id, provider, source, provider_file_id,
             transcript_text, message_count, character_count,
             fetched_at::text AS fetched_at
-       FROM public.consultation_chat_transcripts
+       FROM clinical.consultation_chat_transcripts
       WHERE tenant_id = $1 AND consultation_session_id = $2 LIMIT 1`,
     [input.tenantId, input.sessionId],
   )
@@ -624,7 +624,7 @@ export async function listConsultAttendance(
             email, join_time::text AS join_time,
             leave_time::text AS leave_time, duration_seconds, status,
             recorded_at::text AS recorded_at
-       FROM public.consultation_video_participants
+       FROM clinical.consultation_video_participants
       WHERE tenant_id = $1 AND consultation_session_id = $2
       ORDER BY join_time ASC NULLS LAST, display_name ASC NULLS LAST`,
     [input.tenantId, input.sessionId],

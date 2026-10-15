@@ -143,18 +143,18 @@ export const isUuid = (v: string): boolean => UUID_RE.test(v)
 /** The relationship predicate — see the header. $1 = tenant, $2 = vet id;
  *  the pet row is aliased `p` in every query that embeds this fragment. */
 const RELATIONSHIP_SQL = `(
-       EXISTS (SELECT 1 FROM public.consultation_sessions s
+       EXISTS (SELECT 1 FROM clinical.consultation_sessions s
                 WHERE s.tenant_id = $1 AND s.pet_id = p.id
                   AND s.vet_id = $2::uuid)
-    OR EXISTS (SELECT 1 FROM public.telemed_session_assignments a
-                 JOIN public.consultation_sessions s2 ON s2.id = a.session_id
+    OR EXISTS (SELECT 1 FROM clinical.telemed_session_assignments a
+                 JOIN clinical.consultation_sessions s2 ON s2.id = a.session_id
                 WHERE a.tenant_id = $1 AND s2.tenant_id = $1
                   AND s2.pet_id = p.id
                   AND (a.from_vet_id = $2::uuid OR a.to_vet_id = $2::uuid))
-    OR EXISTS (SELECT 1 FROM public.virtual_vcprs vc
+    OR EXISTS (SELECT 1 FROM clinical.virtual_vcprs vc
                 WHERE vc.tenant_id = $1 AND vc.pet_id = p.id
                   AND vc.vet_id = $2::uuid)
-    OR EXISTS (SELECT 1 FROM public.telemed_referrals r
+    OR EXISTS (SELECT 1 FROM clinical.telemed_referrals r
                 WHERE r.tenant_id = $1 AND r.pet_id = p.id
                   AND r.referring_vet_id = $2::uuid)
   )`
@@ -202,11 +202,11 @@ export async function listVetPatients(
             c.last_name AS owner_last_name,
             c.preferred_name AS owner_preferred_name,
             c.company_name AS owner_company_name,
-            (SELECT count(*)::int FROM public.consultation_sessions sx
+            (SELECT count(*)::int FROM clinical.consultation_sessions sx
               WHERE sx.tenant_id = $1 AND sx.pet_id = p.id) AS consult_count,
-            (SELECT max(sx.created_at) FROM public.consultation_sessions sx
+            (SELECT max(sx.created_at) FROM clinical.consultation_sessions sx
               WHERE sx.tenant_id = $1 AND sx.pet_id = p.id) AS last_consult_at,
-            EXISTS (SELECT 1 FROM public.virtual_vcprs vx
+            EXISTS (SELECT 1 FROM clinical.virtual_vcprs vx
                      WHERE vx.tenant_id = $1 AND vx.pet_id = p.id
                        AND vx.is_active = true
                        AND vx.expires_at > now()) AS has_active_vcpr
@@ -409,8 +409,8 @@ export async function getVetPatientDetail(
                 rx.quantity, rx.refills_allowed, rx.days_supply,
                 rx.sig_instructions, rx.is_controlled_substance, rx.status,
                 rx.created_at
-           FROM public.prescriptions rx
-           JOIN public.consultation_sessions s ON s.id = rx.session_id
+           FROM clinical.prescriptions rx
+           JOIN clinical.consultation_sessions s ON s.id = rx.session_id
           WHERE rx.tenant_id = $1 AND s.tenant_id = $1
             AND s.pet_id = $2::uuid
           ORDER BY rx.created_at DESC
@@ -422,8 +422,8 @@ export async function getVetPatientDetail(
                 s.urgency_level, s.scheduled_at, s.created_at,
                 s.soap_finalized_at,
                 ${VET_NAME_SQL} AS vet_name
-           FROM public.consultation_sessions s
-           LEFT JOIN public.veterinarians v ON v.id = s.vet_id
+           FROM clinical.consultation_sessions s
+           LEFT JOIN clinical.veterinarians v ON v.id = s.vet_id
           WHERE s.tenant_id = $1 AND s.pet_id = $2::uuid
           ORDER BY s.created_at DESC
           LIMIT 100`,
@@ -433,8 +433,8 @@ export async function getVetPatientDetail(
         `SELECT r.id, r.specialty, r.reason, r.urgency, r.status,
                 r.created_at,
                 COALESCE(dp.practice_name, r.external_practice_name) AS target_name
-           FROM public.telemed_referrals r
-           LEFT JOIN public.vet_referrals dp ON dp.id = r.practice_id
+           FROM clinical.telemed_referrals r
+           LEFT JOIN clinical.vet_referrals dp ON dp.id = r.practice_id
           WHERE r.tenant_id = $1 AND r.pet_id = $2::uuid
           ORDER BY r.created_at DESC
           LIMIT 100`,
@@ -445,8 +445,8 @@ export async function getVetPatientDetail(
                 vc.expires_at, vc.is_active,
                 (vc.is_active = true AND vc.expires_at > now()) AS active_now,
                 ${VET_NAME_SQL} AS vet_name
-           FROM public.virtual_vcprs vc
-           LEFT JOIN public.veterinarians v ON v.id = vc.vet_id
+           FROM clinical.virtual_vcprs vc
+           LEFT JOIN clinical.veterinarians v ON v.id = vc.vet_id
           WHERE vc.tenant_id = $1 AND vc.pet_id = $2::uuid
           ORDER BY vc.established_at DESC
           LIMIT 20`,
@@ -456,7 +456,7 @@ export async function getVetPatientDetail(
         `SELECT id, session_id, insurer_name, policy_number, claim_number,
                 amount_claimed_cents, amount_approved_cents, status,
                 submitted_at, decided_at, denial_reason, created_at
-           FROM public.telemed_insurance_claims
+           FROM clinical.telemed_insurance_claims
           WHERE tenant_id = $1 AND pet_id = $2::uuid
           ORDER BY created_at DESC
           LIMIT 100`,
@@ -629,8 +629,8 @@ export async function listVetPatientNotes(
             s.soap_note_subjective, s.soap_note_objective,
             s.soap_note_assessment, s.soap_note_plan,
             ${VET_NAME_SQL} AS vet_name
-       FROM public.consultation_sessions s
-       LEFT JOIN public.veterinarians v ON v.id = s.vet_id
+       FROM clinical.consultation_sessions s
+       LEFT JOIN clinical.veterinarians v ON v.id = s.vet_id
       WHERE s.tenant_id = $1 AND s.pet_id = $2::uuid
         AND (s.soap_finalized_at IS NOT NULL OR s.vet_id = $3::uuid)
       ORDER BY s.created_at DESC

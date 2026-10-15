@@ -38,7 +38,7 @@ import {
 //     (which also flips status to 'fulfilled'). No carrier API exists or
 //     is faked — tracking numbers are DATA the partner records.
 //
-//   The partner — public.pharmacy_profiles is the partner's record (§1.7's
+//   The partner — clinical.pharmacy_profiles is the partner's record (§1.7's
 //   packet lives there per the addendum: license, DEA, Vet-VIPPS,
 //   insurance, W-9). Under the single-partner ruling a tenant has ONE
 //   fulfillment partner record; resolution takes the tenant's earliest
@@ -121,7 +121,7 @@ export async function resolveTelemedVet(
   if (!authUserId) return null
   const res = await client.query(
     `SELECT id, display_name, first_name, last_name, credential_status, status
-       FROM public.veterinarians
+       FROM clinical.veterinarians
       WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
     [MASTER_TENANT(), authUserId],
   )
@@ -167,7 +167,7 @@ export async function getFulfillmentPartner(
   client: pg.Client,
 ): Promise<PharmacyPartner | null> {
   const res = await client.query(
-    `SELECT ${PARTNER_COLS} FROM public.pharmacy_profiles
+    `SELECT ${PARTNER_COLS} FROM clinical.pharmacy_profiles
       WHERE tenant_id = $1 ORDER BY created_at ASC LIMIT 1`,
     [MASTER_TENANT()],
   )
@@ -181,7 +181,7 @@ export async function resolvePharmacyActor(
 ): Promise<PharmacyPartner | null> {
   if (!authUserId) return null
   const res = await client.query(
-    `SELECT ${PARTNER_COLS} FROM public.pharmacy_profiles
+    `SELECT ${PARTNER_COLS} FROM clinical.pharmacy_profiles
       WHERE tenant_id = $1 AND portal_user_id = $2::uuid LIMIT 1`,
     [MASTER_TENANT(), authUserId],
   )
@@ -222,8 +222,8 @@ const VET_RX_SELECT = `
          rx.status, rx.pharmacy_partner, rx.pharmacy_status,
          rx.pharmacy_order_id, rx.tracking_number, rx.created_at,
          rx.updated_at, s.pet_id::text AS pet_id, s.patient_state
-    FROM public.prescriptions rx
-    JOIN public.consultation_sessions s ON s.id = rx.session_id`
+    FROM clinical.prescriptions rx
+    JOIN clinical.consultation_sessions s ON s.id = rx.session_id`
 
 function shapeVetRx(r: any): VetPrescription {
   return {
@@ -320,7 +320,7 @@ export async function authorPrescription(
 ): Promise<AuthorRxResult> {
   const sRes = await client.query(
     `SELECT id, pet_id::text AS pet_id, patient_state, vcpr_id, status
-       FROM public.consultation_sessions
+       FROM clinical.consultation_sessions
       WHERE tenant_id = $1 AND id = $2::uuid AND vet_id = $3::uuid LIMIT 1`,
     [MASTER_TENANT(), input.sessionId, vet.id],
   )
@@ -332,7 +332,7 @@ export async function authorPrescription(
   const prescribedUnderState = String(session.patient_state || "").trim().toUpperCase()
   const vcprType = session.vcpr_id ? "virtual" : "consult_established"
   const ins = await client.query(
-    `INSERT INTO public.prescriptions
+    `INSERT INTO clinical.prescriptions
        (tenant_id, session_id, vcpr_id, product_id, medication_name, strength,
         quantity, refills_allowed, days_supply, sig_instructions,
         is_controlled_substance, is_extra_label_use, is_compounded,
@@ -455,7 +455,7 @@ export async function sendPrescriptionToPharmacy(
     }
   }
   const upd = await client.query(
-    `UPDATE public.prescriptions
+    `UPDATE clinical.prescriptions
         SET status = 'transmitted', pharmacy_partner = $3,
             pharmacy_status = 'transmitted', updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid AND status = 'written'
@@ -493,7 +493,7 @@ export async function cancelPrescription(
     return { ok: false, error: "not_cancellable", status: rx.status }
   }
   await client.query(
-    `UPDATE public.prescriptions
+    `UPDATE clinical.prescriptions
         SET status = 'cancelled', updated_at = now()
       WHERE tenant_id = $1 AND id = $2::uuid AND status IN ('written','transmitted')`,
     [MASTER_TENANT(), rxId],
@@ -537,9 +537,9 @@ export async function listPartnerQueue(
             rx.updated_at, s.pet_id::text AS pet_id, s.patient_state,
             s.chief_complaint,
             COALESCE(v.display_name, NULLIF(TRIM(COALESCE(v.first_name,'') || ' ' || COALESCE(v.last_name,'')), '')) AS vet_name
-       FROM public.prescriptions rx
-       JOIN public.consultation_sessions s ON s.id = rx.session_id
-       LEFT JOIN public.veterinarians v ON v.id = s.vet_id
+       FROM clinical.prescriptions rx
+       JOIN clinical.consultation_sessions s ON s.id = rx.session_id
+       LEFT JOIN clinical.veterinarians v ON v.id = s.vet_id
       WHERE rx.tenant_id = $1 AND rx.pharmacy_partner = $2
         AND rx.status = 'transmitted'
       ORDER BY rx.created_at ASC LIMIT 200`,
@@ -607,7 +607,7 @@ export async function advanceFulfillment(
     if (rx.pharmacyStatus !== "transmitted") {
       return { ok: false, error: "bad_transition", pharmacyStatus: rx.pharmacyStatus, status: rx.status }
     }
-    sql = `UPDATE public.prescriptions
+    sql = `UPDATE clinical.prescriptions
               SET pharmacy_status = 'accepted', updated_at = now()
             WHERE tenant_id = $1 AND id = $2::uuid AND pharmacy_status = 'transmitted'
             RETURNING id`
@@ -618,7 +618,7 @@ export async function advanceFulfillment(
     }
     const tracking = String(fields?.trackingNumber || "").trim()
     if (!tracking) return { ok: false, error: "tracking_required" }
-    sql = `UPDATE public.prescriptions
+    sql = `UPDATE clinical.prescriptions
               SET pharmacy_status = 'shipped', tracking_number = $3,
                   pharmacy_order_id = COALESCE($4, pharmacy_order_id),
                   updated_at = now()
@@ -629,7 +629,7 @@ export async function advanceFulfillment(
     if (rx.pharmacyStatus !== "shipped") {
       return { ok: false, error: "bad_transition", pharmacyStatus: rx.pharmacyStatus, status: rx.status }
     }
-    sql = `UPDATE public.prescriptions
+    sql = `UPDATE clinical.prescriptions
               SET pharmacy_status = 'delivered', status = 'fulfilled',
                   updated_at = now()
             WHERE tenant_id = $1 AND id = $2::uuid AND pharmacy_status = 'shipped'

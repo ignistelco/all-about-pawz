@@ -339,7 +339,7 @@ async function applyStatusInTx(client: PgClientLike, input: ApplyOverrideInput):
       throw new OverrideError(400, `vet status must be one of ${VET_STATUS_VOCAB.join(", ")} — the store's CHECK vocabulary`)
     }
     const { rows } = await client.query(
-      `SELECT id::text AS id, status, display_name FROM public.veterinarians
+      `SELECT id::text AS id, status, display_name FROM clinical.veterinarians
         WHERE id = $1::uuid AND tenant_id = $2::uuid FOR UPDATE`,
       [targetId, tenantId],
     )
@@ -351,7 +351,7 @@ async function applyStatusInTx(client: PgClientLike, input: ApplyOverrideInput):
       targetLabel: String(r.display_name), field: "status", before, after,
     })
     await client.query(
-      `UPDATE public.veterinarians SET status = $1, updated_at = now()
+      `UPDATE clinical.veterinarians SET status = $1, updated_at = now()
         WHERE id = $2::uuid AND tenant_id = $3::uuid`,
       [status, targetId, tenantId],
     )
