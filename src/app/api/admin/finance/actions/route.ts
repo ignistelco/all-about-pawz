@@ -27,6 +27,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
+import { guardPayloadIds } from "@/lib/quick-actions/validate";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery, getPgWithRetry } from "@/lib/pg";
@@ -69,6 +70,8 @@ export async function POST(req: NextRequest) {
     action = String(body.action || "");
     payload = body.payload ?? body;
     delete (payload as Record<string, unknown>).action;
+    const idGuard = guardPayloadIds(payload);
+    if (idGuard) return idGuard;
     actorId = await getActorIdFromRequest(req);
     ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
   } catch (e) {
@@ -371,6 +374,9 @@ export async function POST(req: NextRequest) {
       case "take_payment": {
         const customerId = payload.customer_id ? String(payload.customer_id) : null;
         const amount = Number(payload.amount || 0);
+        if (!(amount > 0)) {
+          return NextResponse.json({ error: "An amount greater than zero is required" }, { status: 400 });
+        }
         const reference = payload.reference ? String(payload.reference) : null;
         // commerce_payments.payment_method_id is NOT NULL — when the caller
         // doesn't supply one, fall back to the tenant's active "manual_cash"

@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
+import { guardPayloadIds } from "@/lib/quick-actions/validate";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireAdminApi } from "@/lib/admin/gate";
 import { MODULE_CODES } from "@/lib/admin/modules";
@@ -64,6 +65,8 @@ export async function POST(req: NextRequest) {
     action = String(body.action || "");
     payload = body.payload ?? body;
     delete (payload as Record<string, unknown>).action;
+    const idGuard = guardPayloadIds(payload);
+    if (idGuard) return idGuard;
     actorId = await getActorIdFromRequest(req);
     ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
   } catch (e) {
