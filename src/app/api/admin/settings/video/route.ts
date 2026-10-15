@@ -107,6 +107,7 @@ function parseSaveInput(
     "accountId",
     "clientId",
     "clientSecret",
+    "webhookSecretToken",
   ])
   if ("error" in zoomRead) return zoomRead
   const googleRead = readCredentialGroup(googleGroup.group, [
@@ -121,6 +122,7 @@ function parseSaveInput(
       accountId: zoomRead.values.accountId,
       clientId: zoomRead.values.clientId,
       clientSecret: zoomRead.values.clientSecret,
+      webhookSecretToken: zoomRead.values.webhookSecretToken,
     }
   }
   if (googleGroup.group) {
@@ -138,6 +140,7 @@ function configuredCredentialFields(state: VideoSettingsState): string[] {
   if (state.zoom.accountId.configured) fields.push("zoom_account_id")
   if (state.zoom.clientId.configured) fields.push("zoom_client_id")
   if (state.zoom.clientSecret.configured) fields.push("zoom_client_secret")
+  if (state.zoom.webhookSecretToken.configured) fields.push("zoom_webhook_secret_token")
   if (state.google.clientId.configured) fields.push("google_client_id")
   if (state.google.clientSecret.configured) fields.push("google_client_secret")
   if (state.google.refreshToken.configured) fields.push("google_refresh_token")

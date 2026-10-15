@@ -101,6 +101,13 @@ export type VideoProvider = "zoom" | "google_meet"
 
 export const VIDEO_PROVIDERS: VideoProvider[] = ["zoom", "google_meet"]
 
+// The §2.4.2 events endpoint (20261066): Zoom event subscriptions
+// deliver here. The admin pastes EVENTS_ENDPOINT_URL into the Zoom
+// app's Event Subscription and the subscription's Secret Token into
+// the zoom_webhook_secret_token field on this settings record.
+export const ZOOM_EVENTS_ENDPOINT_PATH = "/api/telemed/video/events"
+export const ZOOM_EVENTS_ENDPOINT_URL = `https://aapawz.com${ZOOM_EVENTS_ENDPOINT_PATH}`
+
 export interface VideoFieldState {
   configured: boolean
   /** Last-4 mask (the email precedent) — never the value. */
@@ -122,6 +129,10 @@ export interface VideoSettingsState {
     accountId: VideoFieldState
     clientId: VideoFieldState
     clientSecret: VideoFieldState
+    /** The event-subscription Secret Token (20261066) — a fourth,
+     *  distinct Zoom credential, issued per subscription in the Zoom
+     *  app console. Same write-only discipline as the minting set. */
+    webhookSecretToken: VideoFieldState
     complete: boolean
   }
   google: {
@@ -139,6 +150,7 @@ interface VideoSettingsRow {
   zoom_account_id: string | null
   zoom_client_id: string | null
   zoom_client_secret: string | null
+  zoom_webhook_secret_token: string | null
   google_client_id: string | null
   google_client_secret: string | null
   google_refresh_token: string | null
@@ -147,7 +159,8 @@ interface VideoSettingsRow {
 
 const SETTINGS_SELECT = `
   SELECT provider, is_enabled, zoom_account_id, zoom_client_id,
-         zoom_client_secret, google_client_id, google_client_secret,
+         zoom_client_secret, zoom_webhook_secret_token,
+         google_client_id, google_client_secret,
          google_refresh_token, updated_at
     FROM public.telemed_video_settings
    WHERE tenant_id = $1 LIMIT 1`
@@ -173,7 +186,7 @@ function stateFromRow(row: VideoSettingsRow | null): VideoSettingsState {
       provider: null,
       enabled: false,
       configured: false,
-      zoom: { accountId: empty, clientId: empty, clientSecret: empty, complete: false },
+      zoom: { accountId: empty, clientId: empty, clientSecret: empty, webhookSecretToken: empty, complete: false },
       google: { clientId: empty, clientSecret: empty, refreshToken: empty, complete: false },
       updatedAt: null,
     }
@@ -196,6 +209,7 @@ function stateFromRow(row: VideoSettingsRow | null): VideoSettingsState {
       accountId: fieldState(row.zoom_account_id),
       clientId: fieldState(row.zoom_client_id),
       clientSecret: fieldState(row.zoom_client_secret),
+      webhookSecretToken: fieldState(row.zoom_webhook_secret_token),
       complete: zc,
     },
     google: {
@@ -224,7 +238,12 @@ export interface SaveVideoSettingsInput {
   enabled?: boolean
   /** Per-field: a non-blank value replaces; blank/absent KEEPS the
    *  stored value (the email-settings idiom). */
-  zoom?: { accountId?: string; clientId?: string; clientSecret?: string }
+  zoom?: {
+    accountId?: string
+    clientId?: string
+    clientSecret?: string
+    webhookSecretToken?: string
+  }
   google?: { clientId?: string; clientSecret?: string; refreshToken?: string }
 }
 
@@ -257,6 +276,7 @@ export async function saveVideoSettingsDetailed(
     ["zoom_account_id", before?.zoom_account_id, input.zoom?.accountId],
     ["zoom_client_id", before?.zoom_client_id, input.zoom?.clientId],
     ["zoom_client_secret", before?.zoom_client_secret, input.zoom?.clientSecret],
+    ["zoom_webhook_secret_token", before?.zoom_webhook_secret_token, input.zoom?.webhookSecretToken],
     ["google_client_id", before?.google_client_id, input.google?.clientId],
     ["google_client_secret", before?.google_client_secret, input.google?.clientSecret],
     ["google_refresh_token", before?.google_refresh_token, input.google?.refreshToken],
@@ -268,18 +288,19 @@ export async function saveVideoSettingsDetailed(
   await client.query(
     `INSERT INTO public.telemed_video_settings
        (tenant_id, provider, is_enabled, zoom_account_id, zoom_client_id,
-        zoom_client_secret, google_client_id, google_client_secret,
-        google_refresh_token)
-     VALUES ($1::uuid, $2, COALESCE($3, false), $4, $5, $6, $7, $8, $9)
+        zoom_client_secret, zoom_webhook_secret_token, google_client_id,
+        google_client_secret, google_refresh_token)
+     VALUES ($1::uuid, $2, COALESCE($3, false), $4, $5, $6, $7, $8, $9, $10)
      ON CONFLICT (tenant_id) DO UPDATE SET
-       provider = CASE WHEN $10 THEN $2 ELSE public.telemed_video_settings.provider END,
-       is_enabled = CASE WHEN $11 THEN COALESCE($3, public.telemed_video_settings.is_enabled) ELSE public.telemed_video_settings.is_enabled END,
+       provider = CASE WHEN $11 THEN $2 ELSE public.telemed_video_settings.provider END,
+       is_enabled = CASE WHEN $12 THEN COALESCE($3, public.telemed_video_settings.is_enabled) ELSE public.telemed_video_settings.is_enabled END,
        zoom_account_id = COALESCE($4, public.telemed_video_settings.zoom_account_id),
        zoom_client_id = COALESCE($5, public.telemed_video_settings.zoom_client_id),
        zoom_client_secret = COALESCE($6, public.telemed_video_settings.zoom_client_secret),
-       google_client_id = COALESCE($7, public.telemed_video_settings.google_client_id),
-       google_client_secret = COALESCE($8, public.telemed_video_settings.google_client_secret),
-       google_refresh_token = COALESCE($9, public.telemed_video_settings.google_refresh_token),
+       zoom_webhook_secret_token = COALESCE($7, public.telemed_video_settings.zoom_webhook_secret_token),
+       google_client_id = COALESCE($8, public.telemed_video_settings.google_client_id),
+       google_client_secret = COALESCE($9, public.telemed_video_settings.google_client_secret),
+       google_refresh_token = COALESCE($10, public.telemed_video_settings.google_refresh_token),
        updated_at = now()`,
     [
       input.tenantId,
@@ -288,6 +309,7 @@ export async function saveVideoSettingsDetailed(
       keep(input.zoom?.accountId),
       keep(input.zoom?.clientId),
       keep(input.zoom?.clientSecret),
+      keep(input.zoom?.webhookSecretToken),
       keep(input.google?.clientId),
       keep(input.google?.clientSecret),
       keep(input.google?.refreshToken),

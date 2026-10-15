@@ -21,6 +21,7 @@ type VideoSettings = {
     accountId: FieldState;
     clientId: FieldState;
     clientSecret: FieldState;
+    webhookSecretToken: FieldState;
     complete: boolean;
   };
   google: {
@@ -69,6 +70,7 @@ export default function VideoSettingsPage() {
   const [zoomAccountId, setZoomAccountId] = useState('');
   const [zoomClientId, setZoomClientId] = useState('');
   const [zoomClientSecret, setZoomClientSecret] = useState('');
+  const [zoomWebhookSecretToken, setZoomWebhookSecretToken] = useState('');
   const [googleClientId, setGoogleClientId] = useState('');
   const [googleClientSecret, setGoogleClientSecret] = useState('');
   const [googleRefreshToken, setGoogleRefreshToken] = useState('');
@@ -96,6 +98,7 @@ export default function VideoSettingsPage() {
     setZoomAccountId('');
     setZoomClientId('');
     setZoomClientSecret('');
+    setZoomWebhookSecretToken('');
     setGoogleClientId('');
     setGoogleClientSecret('');
     setGoogleRefreshToken('');
@@ -109,6 +112,7 @@ export default function VideoSettingsPage() {
         accountId: zoomAccountId,
         clientId: zoomClientId,
         clientSecret: zoomClientSecret,
+        webhookSecretToken: zoomWebhookSecretToken,
       };
     } else {
       body.google = {
@@ -228,6 +232,28 @@ export default function VideoSettingsPage() {
               value={zoomClientSecret}
               onChange={setZoomClientSecret}
             />
+            <SecretField
+              label="Zoom event subscription secret token"
+              hint="A separate credential from the OAuth set above — Zoom issues it on the app's Event Subscriptions page. Write-only. Google Meet has no equivalent subscription; this field is Zoom-only."
+              masked={settings?.zoom.webhookSecretToken.masked || null}
+              value={zoomWebhookSecretToken}
+              onChange={setZoomWebhookSecretToken}
+            />
+            <div className="mb-4 border border-border rounded p-3 bg-muted">
+              <label className="text-xs font-semibold uppercase tracking-wider">Event subscription endpoint</label>
+              <p className="text-xs text-muted-foreground mt-1">
+                In the same Zoom app, open Features → Event Subscriptions, add a subscription for
+                meeting.started, meeting.ended, and recording.completed, and paste this URL as
+                the event notification endpoint:
+              </p>
+              <p className="font-mono text-sm mt-2 select-all break-all">https://aapawz.com/api/telemed/video/events</p>
+              <p className="text-xs text-muted-foreground mt-2">
+                Zoom validates the URL when you save it. The Secret Token Zoom shows on that same
+                Event Subscriptions page goes into the secret token field above — that token is
+                what signs every event Zoom sends, and it is how this platform knows the events
+                are really Zoom's.
+              </p>
+            </div>
           </>
         ) : (
           <>

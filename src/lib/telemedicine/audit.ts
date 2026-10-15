@@ -194,6 +194,21 @@ import { pgExec } from "@/lib/pg"
 //                                enabled + the NAMES of credential
 //                                fields that changed — NEVER a
 //                                value, never a mask.)
+//   video.meeting_started        (telemed_audit_log — §2.4.2: the
+//   video.meeting_ended            Zoom event-subscription leg in
+//   video.recording_completed      video-events.ts (20261066). Actor
+//                                is zoom_webhook — the provider's
+//                                signed delivery, admitted to the
+//                                actor_type CHECK by 20261066; there
+//                                is no auth user id. Keyed on the
+//                                session whose recorded
+//                                video_meeting_id the event names;
+//                                details carry provider + meeting id
+//                                + the event's own stamps — NEVER a
+//                                join/host URL and NEVER a recording
+//                                download/play URL (bearer credentials
+//                                all). An event naming no recorded
+//                                meeting writes NOTHING.)
 //
 // THE LINE (what is and is not logged): mutations of clinical records,
 // full-record (packet) materializations, and disclosures are logged.
@@ -203,7 +218,8 @@ import { pgExec } from "@/lib/pg"
 // is not PHI and list polls would flood the trail without recording a
 // disclosure or a change.
 //
-// Actor: actor_type is pet_owner | vet | pharmacy | admin | system.
+// Actor: actor_type is pet_owner | vet | pharmacy | admin | system |
+// zoom_webhook (20261066 — signed provider event deliveries only).
 // actor_id is the actor's AUTH user id when the session carries one;
 // pharmacy_audit_log.portal_user_id (NOT NULL) falls back to the caller's
 // crm_customers.id — the only other uuid that identifies the portal user.
@@ -228,6 +244,7 @@ export type TelemedActorType =
   | "pharmacy"
   | "admin"
   | "system"
+  | "zoom_webhook"
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
