@@ -91,10 +91,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
       return;
     }
     if (isSeller(user)) return; // ✓ seller employee
-    if (user.role === 'admin') {
-      router.replace('/admin/dashboard');
-      return;
-    }
+    if (user.role === 'admin') return; // ✓ platform admin — operator entry (Sunny ruling 2026-10-15: admin is granted the portal, not bounced)
     if (user.role === 'groomer') {
       router.replace('/employee/dashboard');
       return;
@@ -106,7 +103,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
   // load still resolves shellLoaded with a null shell, which yields the
   // most restricted nav (onboarding / communication / account / docs).
   useEffect(() => {
-    if (!session.isResolved || !session.user || !isSeller(session.user)) return;
+    if (!session.isResolved || !session.user || !(isSeller(session.user) || (session.user as any).role === 'admin')) return;
     let cancelled = false;
     fetch('/api/seller/shell', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
@@ -125,7 +122,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.isResolved, session.user]);
 
-  if (!hasHydrated || !currentUser || !isSeller(currentUser)) {
+  if (!hasHydrated || !currentUser || !(isSeller(currentUser) || currentUser.role === 'admin')) {
     return <PortalShellSkeleton />;
   }
 

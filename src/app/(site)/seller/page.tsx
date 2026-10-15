@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { Award, Boxes, Factory, Megaphone, Store } from "lucide-react"
 import { PartnerLanding } from "@/components/site/partner-landing"
-import { PartnerApplyForm } from "@/components/site/partner-apply-form"
+import { SellerApplyFlow } from "@/components/site/seller-apply-flow"
 import { SITE_URL } from "@/lib/site-url"
 
 export const metadata: Metadata = {
@@ -11,98 +11,16 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/seller` },
 }
 
-const baseFields = [
-  { name: "businessName", label: "Business name", required: true, placeholder: "Acme Pet Co." },
-  { name: "contactName", label: "Contact name", required: true, placeholder: "Jordan Smith" },
-  { name: "email", label: "Email", type: "email" as const, required: true, placeholder: "you@company.com" },
-  { name: "phone", label: "Phone", type: "tel" as const, required: true, placeholder: "(901) 555-0123" },
-  { name: "website", label: "Website", placeholder: "https://yourbrand.com" },
-  {
-    name: "productCategories",
-    label: "Product categories",
-    multiline: true,
-    placeholder: "Treats, toys, grooming supplies…",
-  },
-]
-
 function ApplySection() {
   return (
     <section id="apply" className="mx-auto w-full max-w-[1100px] scroll-mt-24 px-5 pb-12">
       <h2 className="text-3xl font-black text-stone-950 sm:text-4xl">Apply as a partner</h2>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-700">
-        Pick the path that fits your business. Every application is reviewed by our team —
-        we approve sellers, manufacturers, and brands personally.
+        One application — start by telling us what you are. Every application is reviewed
+        by our team; we approve sellers, manufacturers, and brands personally.
       </p>
-      <div className="mt-6 grid gap-5 md:grid-cols-3">
-        <article className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
-          <h3 className="text-lg font-extrabold text-stone-950">Marketplace seller</h3>
-          <p className="mt-1 text-sm leading-relaxed text-stone-700">
-            List your products on All About Pawz and fulfill orders yourself. Run products,
-            orders, and payouts from one seller portal.
-          </p>
-          <div className="mt-5">
-            <PartnerApplyForm
-              endpoint="/api/partner-applications/seller"
-              fields={baseFields}
-              hidden={{ partner_type: "seller" }}
-              submitLabel="Apply to sell"
-              successTitle="Application received"
-              successBody="Thanks — our team reviews every seller application and will reach out by email."
-            />
-          </div>
-        </article>
-
-        <article className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
-          <h3 className="text-lg font-extrabold text-stone-950">Manufacturer</h3>
-          <p className="mt-1 text-sm leading-relaxed text-stone-700">
-            Make pet products and want them on our shelves? Apply as a manufacturer — we
-            handle merchandising, you handle production.
-          </p>
-          <div className="mt-5">
-            <PartnerApplyForm
-              endpoint="/api/partner-applications/seller"
-              fields={[
-                ...baseFields,
-                {
-                  name: "productionCapacity",
-                  label: "Production capacity",
-                  multiline: true,
-                  placeholder: "Units per month, lead times, private label availability…",
-                },
-              ]}
-              hidden={{ partner_type: "manufacturer" }}
-              submitLabel="Apply as manufacturer"
-              successTitle="Application received"
-              successBody="Thanks — our merchandising team reviews manufacturer applications and will reach out by email."
-            />
-          </div>
-        </article>
-
-        <article className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
-          <h3 className="text-lg font-extrabold text-stone-950">Brand partner</h3>
-          <p className="mt-1 text-sm leading-relaxed text-stone-700">
-            Own a pet brand? Claim your brand portal — manage listings, content, and
-            advertising across the marketplace.
-          </p>
-          <div className="mt-5">
-            <PartnerApplyForm
-              endpoint="/api/partner-applications/seller"
-              fields={[
-                ...baseFields,
-                {
-                  name: "brandNames",
-                  label: "Brand names",
-                  required: true,
-                  placeholder: "Brand names you own or represent",
-                },
-              ]}
-              hidden={{ partner_type: "brand" }}
-              submitLabel="Apply as a brand"
-              successTitle="Application received"
-              successBody="Thanks — our brand team reviews every application and will reach out by email."
-            />
-          </div>
-        </article>
+      <div className="mt-6">
+        <SellerApplyFlow />
       </div>
     </section>
   )

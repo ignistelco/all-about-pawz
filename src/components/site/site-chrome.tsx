@@ -232,12 +232,19 @@ function ShopNavRow() {
 // ---------------------------------------------------------------------------
 type SessionUser = { name: string; email?: string; role: string; scope: string; membershipRole?: string }
 
-/** Their WORK console (deliberate, separate from their personal portal). */
-function workConsoleFor(u: SessionUser): string | null {
+/** Their WORK console (deliberate, separate from their personal portal).
+ *  Role-aware (Sunny ruling 2026-10-15): the row names and opens the
+ *  portal that matches the person's role — admin → admin console,
+ *  seller → seller portal, vet → vet portal, pharmacy → telemedicine,
+ *  staff/franchise → employee portal. Never one static "staff" door. */
+function workConsoleFor(u: SessionUser): { href: string; label: string } | null {
   const mr = String(u.membershipRole || "").toLowerCase()
-  if (["seller", "seller", "reception"].includes(mr)) return "/seller/dashboard"
-  if (u.scope === "admin") return "/admin/dashboard"
-  if (u.scope === "employee") return "/employee/dashboard"
+  if (mr === "seller") return { href: "/seller/dashboard", label: "Open seller portal" }
+  if (mr === "vet") return { href: "/vet/dashboard", label: "Open vet portal" }
+  if (mr === "pharmacy") return { href: "/telemed/cabinet", label: "Open telemedicine portal" }
+  if (u.scope === "admin") return { href: "/admin/dashboard", label: "Open admin console" }
+  if (u.scope === "employee" || ["franchise_owner", "franchise_employee", "groomer_partner", "reception"].includes(mr))
+    return { href: "/employee/dashboard", label: "Open employee portal" }
   return null
 }
 
@@ -443,16 +450,16 @@ function HeaderAccountLink({ variant = "label" }: { variant?: "label" | "icon" }
                   At work
                 </p>
                 <Link
-                  href={workConsole}
+                  href={workConsole.href}
                   onClick={() => setOpen(false)}
                   className="group flex min-h-[44px] items-center gap-3 rounded-md border border-ink/15 bg-cream px-3 text-[11.5px] font-bold text-ink transition-colors hover:border-gold-deep/50"
                 >
                   <BriefcaseBusiness className="h-4 w-4 shrink-0 text-ink-soft" strokeWidth={1.8} aria-hidden="true" />
-                  <span className="flex-1">Open staff console</span>
+                  <span className="flex-1">{workConsole.label}</span>
                   <ChevronRight className="h-4 w-4 text-black" aria-hidden="true" />
                 </Link>
                 <p className="mt-1.5 px-1 text-[10px] leading-snug text-neutral-400">
-                  Your salon tools — separate from your pets and appointments.
+                  Your work tools — separate from your pets and appointments.
                 </p>
               </div>
             )}

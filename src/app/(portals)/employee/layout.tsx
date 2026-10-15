@@ -53,17 +53,14 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
       router.replace('/employee');
       return;
     }
-    if (user.role === 'admin') {
-      router.replace('/admin/dashboard');
-      return;
-    }
+    if (user.role === 'admin') return; // ✓ platform admin — operator entry, not bounced (Sunny ruling 2026-10-15)
     if (user.role === 'customer') {
       router.replace('/customer/dashboard');
       return;
     }
   }, [session.isResolved, session.user, router]);
 
-  if (!hasHydrated || !currentUser || currentUser.role !== 'groomer') {
+  if (!hasHydrated || !currentUser || !(currentUser.role === 'groomer' || currentUser.role === 'admin')) {
     return <PortalShellSkeleton />;
   }
 
