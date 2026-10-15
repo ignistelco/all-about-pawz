@@ -460,7 +460,7 @@ export const Header: React.FC<HeaderProps> = ({
                 )}
                 {isAdmin && (
                   <DropdownMenuItem
-                    onClick={() => window.location.href = '/admin'}
+                    onClick={() => window.location.href = '/admin/settings'}
                     className="cursor-pointer text-[13px]"
                   >
                     <Settings className="size-4" />
