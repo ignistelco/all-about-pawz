@@ -936,6 +936,9 @@ export async function POST(req: NextRequest) {
           // full action_code. We can't `goto` in JS, so duplicate the PO
           // creation logic inline. (Mirrors case "create_po" above.)
           const vendorId = String(payload.vendor_id || "");
+          if (!vendorId) {
+            return NextResponse.json({ ok: false, error: "vendor_id is required to create a purchase order" }, { status: 400 });
+          }
           const warehouseId = payload.warehouse_id ? String(payload.warehouse_id) : null;
           const poNumber = String(payload.po_number || `PO-${Date.now().toString(36).toUpperCase()}`);
           const currency = String(payload.currency || "USD");

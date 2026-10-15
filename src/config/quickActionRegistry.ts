@@ -181,7 +181,11 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     { name: 'order_id', label: 'Order ID', type: 'text', required: true, placeholder: 'order-id' },
   ] },
   // 6. Purchasing
-  { id: 'po-create', domain: 'purchasing', label: 'Create PO', icon: 'Inbox', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true },
+  { id: 'po-create', domain: 'purchasing', label: 'Create PO', icon: 'Inbox', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true, payloadFields: [
+    { name: 'vendor_id', label: 'Vendor ID', type: 'uuid', required: true, placeholder: '00000000-0000-...' },
+    { name: 'expected_date', label: 'Expected Date', type: 'date' },
+    { name: 'notes', label: 'Notes', type: 'textarea' },
+  ] },
   { id: 'po-receive', domain: 'purchasing', label: 'Receive Order', icon: 'PackageCheck', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true },
   { id: 'po-view-vendor', domain: 'purchasing', label: 'View Vendor', icon: 'Building2', actionType: 'route', targetPath: '/admin/settings' },
   { id: 'po-edit-vendor', domain: 'purchasing', label: 'Edit Vendor', icon: 'Pencil', actionType: 'mutation', mutationKey: 'commerce:actions', requiresPayload: true, payloadFields: [
