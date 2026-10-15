@@ -95,6 +95,14 @@ import {
 // LINE — a party reading their own session's door is a lightweight
 // self-read and is not logged; the RECORD act is a mutation of the
 // clinical record and is logged.
+//
+// §2.4 THE CONSULT ENCOUNTER (20261068, video-encounter.ts): the
+// visit's chat + document exchange are part of the encounter, and
+// the chat transcript belongs to the consult record. This file's
+// share is the mint: the create descriptor above wires
+// continuous_meeting_chat on, and the door below reports the
+// recorded encounter (transcript + attendance presence). The
+// readers, parsers and record acts live in video-encounter.ts.
 // ============================================================================
 
 export type VideoProvider = "zoom" | "google_meet"
@@ -443,6 +451,17 @@ export function buildZoomCreateMeetingRequest(input: ZoomMeetingInput): HttpDesc
       join_before_host: false,
       waiting_room: true,
       auto_recording: input.recordingConsentGranted ? "cloud" : "none",
+      // §2.4 THE ENCOUNTER LEG (20261068): the create-meeting settings
+      // object carries exactly ONE chat-shaped control —
+      // continuous_meeting_chat, the meeting's persistent Team Chat
+      // channel (documented for scheduled/recurring meetings, types
+      // 2/3/8; a type-1 instant mint ignores it). It is wired ON so
+      // a consult's chat channel exists around the visit. It is NOT
+      // the in-meeting chat switch: chat availability, private chat,
+      // chat auto-saving and in-meeting FILE TRANSFER are not
+      // per-meeting fields at all — they are the host's in_meeting
+      // settings (video-encounter.ts carries that surface).
+      continuous_meeting_chat: { enable: true },
     },
   }
   if (input.startTimeIso) {
@@ -543,6 +562,15 @@ export interface SessionVideoDoor {
   /** The session's RECORDED recording consent (§10.3's store). */
   recordingConsent: { granted: boolean; at: string | null }
   sessionStatus: string
+  /** The recorded encounter (20261068): whether the consult's chat
+   *  transcript and attendance have been recorded onto the record,
+   *  and how many participants attendance carries. Presence facts
+   *  only — transcript TEXT never rides the door. */
+  encounter: {
+    transcriptRecorded: boolean
+    attendanceRecorded: boolean
+    participantCount: number
+  }
 }
 
 interface SessionVideoFacts {
@@ -554,6 +582,11 @@ interface SessionVideoFacts {
   video_recorded_at: string | null
   consent_recording: boolean | null
   consent_at: string | null
+  /** Encounter presence (20261068) — present on door reads; the
+   *  prepare/record paths shape without them and report unrecorded. */
+  chat_transcript_recorded?: boolean | null
+  video_attendance_recorded_at?: string | null
+  video_participant_count?: number | string | null
 }
 
 /** One definition of the door, from a session's recorded facts + the
@@ -581,13 +614,26 @@ export function shapeVideoDoor(
       at: facts.consent_at ?? null,
     },
     sessionStatus: facts.status,
+    encounter: {
+      transcriptRecorded: facts.chat_transcript_recorded === true,
+      attendanceRecorded: Boolean(facts.video_attendance_recorded_at),
+      participantCount: Number(facts.video_participant_count ?? 0) || 0,
+    },
   }
 }
 
 const SESSION_VIDEO_SELECT = `
   SELECT s.status, s.video_provider, s.video_meeting_id, s.video_join_url,
          s.video_host_url, s.video_recorded_at, s.consent_recording,
-         s.consent_at, s.pet_id
+         s.consent_at, s.pet_id, s.video_attendance_recorded_at,
+         EXISTS (SELECT 1 FROM public.consultation_chat_transcripts t
+                  WHERE t.tenant_id = s.tenant_id
+                    AND t.consultation_session_id = s.id)
+           AS chat_transcript_recorded,
+         (SELECT count(*) FROM public.consultation_video_participants p
+           WHERE p.tenant_id = s.tenant_id
+             AND p.consultation_session_id = s.id)
+           AS video_participant_count
     FROM public.consultation_sessions s
    WHERE s.tenant_id = $1 AND s.id = $2`
 

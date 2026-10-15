@@ -1,12 +1,28 @@
 import { NextRequest, NextResponse } from "next/server"
 import { pgQueryStrict } from "@/lib/pg"
+import { withPg } from "@/lib/crm/enterprise"
 import { emailOk, isMissingTable, partnerAppRateLimited, str, tenantId } from "@/lib/partner-applications"
 import { partnerApplicationFollowup } from "@/lib/partner-application-followup"
+import { requestIp, requestUserAgent } from "@/lib/telemedicine/audit"
+import {
+  conversionNotice,
+  convertVetApplication,
+  evaluateVcprSignupGate,
+} from "@/lib/telemedicine/signup-gate"
 
 // POST /api/partner-applications/vet — public veterinary-partner intake.
 // partner_type is "lead_only" (vet leads by zip code) or "telemedicine"
 // (join the vet portal). Writes a vet_partner_applications row (status "new").
 // If the table does not exist yet, answers 503 honestly (no mocked success).
+//
+// THE VCPR GATE AT SIGN-UP (Sunny's ruling, 2026-10-14 — signup-gate.ts):
+// a telemedicine application whose recorded states ALL bar virtual VCPR
+// in state_vcpr_rules is AUTOMATICALLY converted at intake — referral
+// partner + telemedicine waitlist on the one record, audited, never a
+// dead end — and the response carries the plain-language conversion
+// notice the join form shows the applicant. Any recorded state allowing
+// virtual VCPR (or no resolvable state) proceeds exactly as before.
+// lead_only applications are not gated (they never sought telemedicine).
 
 export const dynamic = "force-dynamic"
 
@@ -35,6 +51,9 @@ export async function POST(req: NextRequest) {
   }
   if (!emailOk(email)) return NextResponse.json({ error: "Enter a valid email." }, { status: 400 })
 
+  const stateVal = str(b.state, 40) || null
+  const licenseStateVal = str(b.licenseState, 40) || null
+
   try {
     const r = await pgQueryStrict<{ id: string }>(
       `insert into vet_partner_applications
@@ -50,15 +69,44 @@ export async function POST(req: NextRequest) {
         phone || null,
         str(b.address, 200) || null,
         str(b.city, 80) || null,
-        str(b.state, 40) || null,
+        stateVal,
         str(b.zip, 10) || null,
         str(b.zipCodesServed, 500) || null,
         str(b.licenseNumber, 80) || null,
-        str(b.licenseState, 40) || null,
+        licenseStateVal,
         partnerType,
       ],
     )
     const id = r[0]?.id ?? null
+
+    // The VCPR gate (telemedicine applications only). Fail-soft by the
+    // platform's audit discipline: the application row is already
+    // recorded; a gate error leaves it unconverted (converted_at NULL
+    // marks it re-runnable) and is logged, never silently swallowed and
+    // never allowed to lose the applicant's submission.
+    let conversion: { title: string; body: string } | null = null
+    if (id && partnerType === "telemedicine") {
+      try {
+        conversion = await withPg(async (client) => {
+          const verdict = await evaluateVcprSignupGate(client, {
+            state: stateVal,
+            licenseState: licenseStateVal,
+          })
+          if (verdict.disposition !== "convert") return null
+          const done = await convertVetApplication(client, {
+            tenantId: tenantId(),
+            applicationId: id,
+            verdict,
+            ipAddress: requestIp(req),
+            userAgent: requestUserAgent(req),
+          })
+          return done ? conversionNotice(verdict) : null
+        })
+      } catch (e) {
+        console.error("[partner-applications/vet] vcpr signup gate", id, e)
+      }
+    }
+
     if (id) {
       partnerApplicationFollowup({
         kind: "vet",
@@ -70,7 +118,19 @@ export async function POST(req: NextRequest) {
         applicationId: id,
       }).catch(() => {})
     }
-    return NextResponse.json({ ok: true, id })
+    return NextResponse.json({
+      ok: true,
+      id,
+      ...(conversion
+        ? {
+            converted: true,
+            standing: "referral_partner",
+            telemedicineWaitlisted: true,
+            resultTitle: conversion.title,
+            resultBody: conversion.body,
+          }
+        : {}),
+    })
   } catch (e) {
     console.error("[partner-applications/vet]", e)
     if (isMissingTable(e)) {
