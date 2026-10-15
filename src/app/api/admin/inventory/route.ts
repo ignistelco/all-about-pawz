@@ -85,12 +85,28 @@ export async function GET(req: NextRequest) {
           ORDER BY p.name LIMIT ${PAGE} OFFSET ${page * PAGE}`,
         [tenant, like, whId],
       )
+      const total = (
+        await c.query(
+          `SELECT count(*)::int AS n
+             FROM public.erp_products p
+             JOIN public.erp_product_skus s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
+             LEFT JOIN LATERAL (
+               SELECT SUM(sl.on_hand) AS on_hand
+                 FROM public.erp_stock_levels sl
+                WHERE sl.sku_id = s.id AND sl.tenant_id = s.tenant_id AND sl.warehouse_id = $3::uuid
+             ) mv ON true
+            WHERE p.tenant_id = $1
+              AND (p.metadata->>'fulfillment_type' = 'in_store' OR mv.on_hand IS NOT NULL)
+              AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2)`,
+          [tenant, like, whId],
+        )
+      ).rows[0]?.n ?? rows.length
       // Bin locations are real erp_warehouse_locations codes now
       // (the bins holding nonzero stock for that SKU at this warehouse). per-location/bin stock
       // does not exist in the movements model (single MAIN warehouse), so
       // the column reads null and the UI shows '—' until the per-location
       // stock build lands (Sunny's decision, flagged in B.2.4).
-      return { counts, rows, warehouseId: whId }
+      return { counts, rows, warehouseId: whId, total }
     }
 
     const { rows } = await c.query(
@@ -104,7 +120,17 @@ export async function GET(req: NextRequest) {
         ORDER BY p.name LIMIT ${PAGE} OFFSET ${page * PAGE}`,
       [tenant, like],
     )
-    return { counts, rows }
+    const dropshipTotal = (
+      await c.query(
+        `SELECT count(*)::int AS n
+           FROM public.erp_products p
+           JOIN public.erp_product_skus s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
+          WHERE p.tenant_id = $1 AND p.metadata->>'fulfillment_type' = 'supplier_dropship' AND p.is_active
+            AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2)`,
+        [tenant, like],
+      )
+    ).rows[0]?.n ?? rows.length
+    return { counts, rows, total: dropshipTotal }
   })
   if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   return NextResponse.json({ tab, page, pageSize: PAGE, ...out })

@@ -170,18 +170,22 @@ export async function listCatalogProductsPage(opts: {
   limit: number
   offset: number
   source: CatalogSource
+  q?: string
 }): Promise<{ products: CatalogProduct[]; total: number }> {
   const limit = Math.max(1, Math.min(200, Math.floor(opts.limit) || 50))
   const offset = Math.max(0, Math.floor(opts.offset) || 0)
+  const q = (opts.q || "").trim().replace(/[%_]/g, "")
+  const like = `%${q}%`
   return (await withPg(async (client) => {
     const countRes = await client.query(
       `SELECT count(*)::int AS n FROM public.commerce_catalog_items ci
-        WHERE ci.tenant_id = $1 AND ci.ecommerce_enabled = true AND ci.active = true ${sourceClause(opts.source)}`,
-      [DEFAULT_TENANT()],
+         JOIN public.erp_product_skus sku ON sku.id = ci.sku_id
+        WHERE ci.tenant_id = $1 AND ci.ecommerce_enabled = true AND ci.active = true ${sourceClause(opts.source)}${q ? ` AND (ci.name ILIKE $2 OR sku.sku ILIKE $2)` : ``}`,
+      q ? [DEFAULT_TENANT(), like] : [DEFAULT_TENANT()],
     )
     const { rows } = await client.query(
-      `${LIST_SQL} ${sourceClause(opts.source)} ${LIST_ORDER} LIMIT $2 OFFSET $3`,
-      [DEFAULT_TENANT(), limit, offset],
+      `${LIST_SQL} ${sourceClause(opts.source)}${q ? ` AND (ci.name ILIKE $4 OR sku.sku ILIKE $4)` : ``} ${LIST_ORDER} LIMIT $2 OFFSET $3`,
+      q ? [DEFAULT_TENANT(), limit, offset, like] : [DEFAULT_TENANT(), limit, offset],
     )
     return { products: rows.map(rowToCatalogProduct), total: countRes.rows[0]?.n ?? 0 }
   })) ?? { products: [], total: 0 }

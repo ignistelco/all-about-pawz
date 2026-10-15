@@ -81,7 +81,7 @@ export async function GET(req: NextRequest) {
     const rawSource = sp.get("source")
     const source = rawSource === "dropship" || rawSource === "instore" ? rawSource : "all"
     const [{ products, total }, counts] = await Promise.all([
-      listCatalogProductsPage({ limit, offset: (page - 1) * limit, source }),
+      listCatalogProductsPage({ limit, offset: (page - 1) * limit, source, q: sp.get("q") || undefined }),
       countCatalogProductsBySource(),
     ])
     return NextResponse.json({
