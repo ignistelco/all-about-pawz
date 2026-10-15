@@ -142,6 +142,9 @@ export function SiteFooter() {
             <h3 className="text-sm font-bold tracking-[0.18em] text-gold-deep">OTHER SITE CONTENT</h3>
             <div className="mt-4 space-y-3">
               <Link href="/veterinary-partners" className="block text-base text-on-dark-muted hover:text-gold-deep">Veterinary Partners</Link>
+              <Link href="/partners/grooming" className="block text-base text-on-dark-muted hover:text-gold-deep">Grooming Partners &amp; Franchises</Link>
+              <Link href="/partners/pharmacy" className="block text-base text-on-dark-muted hover:text-gold-deep">Pharmacy Partners</Link>
+              <Link href="/partners" className="block text-base text-on-dark-muted hover:text-gold-deep">Partner With Us</Link>
               <Link href="/pet-insurance" className="block text-base text-on-dark-muted hover:text-gold-deep">Pet Insurance</Link>
               <Link href="/pawzsly-u" className="block text-base text-on-dark-muted hover:text-gold-deep">Pawzsly U</Link>
             </div>
@@ -160,6 +163,7 @@ export function SiteFooter() {
               <Expandable label="Sellers" href="/seller" subItems={[
                 { label: "Seller Program", href: "/seller" },
               ]} />
+              <Link href="/brand-opt-out" className="block text-base text-on-dark-muted hover:text-gold-deep">Brand Opt-Out (Manufacturers)</Link>
               <Link href="/gift-cards" className="block text-base text-on-dark-muted hover:text-gold-deep">Gift Cards</Link>
               <Link href="/pricing" className="block text-base text-on-dark-muted hover:text-gold-deep">Coupons and Promos</Link>
               <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Investors</Link>
