@@ -1,38 +1,62 @@
 'use client'
 
+// Regional Performance — metric facts broken out by dimension
+// (seller_metric_facts carries a dimension column — region is where
+// regional performance lives). The platform's metric writer isn't
+// producing facts yet, so this page renders whatever facts exist and
+// an honest empty state until they do.
+
 import { MapPin } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import {
+  SellerLoading,
+  SellerLoadError,
+  SellerTable,
+  fmtDate,
+  field,
+  useSellerApi,
+} from "@/components/pawz/seller/SellerData"
 
-function StatCard({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return (
-    <div className="rounded-xl border bg-card p-5">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-2 text-3xl font-bold text-muted-foreground">{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-    </div>
-  )
+interface AnalyticsData {
+  facts: Record<string, unknown>[]
 }
 
 export default function RegionalPage() {
+  const { data, loading, error } = useSellerApi<AnalyticsData>("/api/seller/analytics")
+
+  if (loading) return <SellerLoading label="Loading regional performance…" />
+  if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
+
+  const regional = data.facts.filter((f) => {
+    const dim = f.dimension
+    const hasDim = dim !== null && dim !== undefined && String(dim).trim() !== ""
+    return hasDim || String(f.metric_key || "").includes("region")
+  })
+
   return (
     <div className="space-y-6">
       <SellerPageHeader
         title="Regional Performance"
-        description="How your orders perform by buyer region."
+        description="How your orders perform by buyer region, from your recorded metric facts."
       />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Regions served" value="—" hint="Distinct buyer regions in 30 days" />
-        <StatCard label="Top region" value="—" hint="Region with most orders" />
-        <StatCard label="Regional return rate" value="—" hint="Highest return rate by region" />
-        <StatCard label="Avg. delivery time" value="—" hint="Slowest region, in days" />
-      </div>
-      <div className="rounded-xl border bg-card p-6">
-        <SellerEmptyState
-          icon={MapPin}
-          title="No regional data yet"
-          description="Region-by-region metrics will appear here once order data is flowing into the performance tables."
-        />
-      </div>
+      <SellerTable
+        rows={regional}
+        empty={
+          <div className="rounded-xl border bg-card p-6">
+            <SellerEmptyState
+              icon={MapPin}
+              title="No regional data yet"
+              description="Regional breakdowns are recorded as metric facts with a region dimension. None have been recorded for your account yet."
+            />
+          </div>
+        }
+        columns={[
+          { header: "Metric", cell: (f) => <span className="font-medium">{field(f, "metric_key")}</span> },
+          { header: "Region", cell: (f) => field(f, "dimension") },
+          { header: "Value", cell: (f) => field(f, "value") },
+          { header: "Measured", cell: (f) => fmtDate(f.measured_at) },
+        ]}
+      />
     </div>
   )
 }

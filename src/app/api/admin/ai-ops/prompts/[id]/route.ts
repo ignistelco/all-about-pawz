@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
+import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (!hasText && status === null) {
     return NextResponse.json({ error: "nothing to update" }, { status: 400 });
   }
+  const actorId = await getActorIdFromRequest(req).catch(() => null);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(
@@ -35,6 +38,17 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           RETURNING id, name, feature, prompt_text, version, status, created_at, updated_at`,
         [tenant, id, hasText, hasText ? String(b.prompt_text) : null, status]
       );
+      if (rows[0]) {
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          actorId,
+          action: "ai_prompt.updated",
+          entityType: "ai_prompt",
+          entityId: id,
+          afterState: { version: rows[0].version, status: rows[0].status, text_edited: hasText },
+          ipAddress: requestIp(req),
+        });
+      }
       return rows[0] || null;
     });
     if (out === null) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });

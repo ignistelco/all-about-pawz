@@ -1,21 +1,18 @@
 'use client'
 
-import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-import { SellerLeafEmpty } from "@/components/pawz/seller/SellerSectionShell"
-import { Repeat2 } from "lucide-react"
+// Conversion analytics — funnel measurements (views → carts →
+// checkouts → orders) recorded for this seller.
+
+import { FactsView } from "../_components/FactsView"
 
 export default function ConversionPage() {
   return (
-    <div>
-      <SellerPageHeader
-        title="Conversion"
-        description="How visitors move from view to cart to purchase."
-      />
-      <SellerLeafEmpty
-        icon={Repeat2}
-        title="No conversion data yet"
-        description="The conversion funnel — listing views, add-to-carts, and completed checkouts — will appear here once traffic and order events are connected to analytics."
-      />
-    </div>
+    <FactsView
+      title="Conversion"
+      description="How listing views turn into carts, checkouts, and orders."
+      needles={["conversion", "funnel", "cart", "checkout"]}
+      emptyTitle="No conversion data yet"
+      emptyDescription="Conversion is computed from storefront traffic and order events. Once both are flowing for your listings, your view-to-order rates will appear here."
+    />
   )
 }

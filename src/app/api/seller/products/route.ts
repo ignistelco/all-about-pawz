@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
+import { brandGate } from "@/lib/sellers/brand-gate"
 
 export const dynamic = "force-dynamic"
 
@@ -17,6 +18,8 @@ export async function GET(req: NextRequest) {
 
     const email = (payload as any).email || ""
     const tenant = TENANT_ID()
+    const scope = req.nextUrl.searchParams.get("scope") || ""
+    const q = (req.nextUrl.searchParams.get("q") || "").trim()
 
     const out = await withPg(async (c) => {
       const sellerRes = await c.query(
@@ -26,8 +29,31 @@ export async function GET(req: NextRequest) {
       const seller = sellerRes.rows[0]
       if (!seller) return { products: [] }
 
+      // Match Catalog: search the PLATFORM catalog (this tenant's items
+      // from every seller) so a seller can base a listing on an existing
+      // product. Read-only search — creating still goes through POST.
+      if (scope === "platform") {
+        const { rows } = await c.query(
+          `SELECT ci.id, ci.name, ci.metadata->>'slug' AS slug,
+                  ci.metadata->>'status' AS status,
+                  ci.metadata->>'brand' AS brand,
+                  (ci.metadata->>'seller_id' = $2) AS mine,
+                  COALESCE((SELECT price FROM public.commerce_prices
+                            WHERE catalog_item_id = ci.id
+                            ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents
+             FROM public.commerce_catalog_items ci
+            WHERE ci.tenant_id = $1
+              AND ($3 = '' OR ci.name ILIKE '%' || $3 || '%')
+            ORDER BY ci.name
+            LIMIT 25`,
+          [tenant, seller.id, q]
+        )
+        return { products: rows }
+      }
+
       const { rows } = await c.query(
         `SELECT ci.id, ci.name, ci.metadata->>'slug' AS slug,
+                ci.metadata->>'status' AS status,
                 COALESCE((SELECT url FROM public.commerce_product_media
                           WHERE catalog_item_id = ci.id AND is_primary
                           ORDER BY sort_order LIMIT 1), '') AS image,
@@ -81,6 +107,27 @@ export async function POST(req: NextRequest) {
       )
       const seller = sellerRes.rows[0]
       if (!seller) return { error: "Seller not found", status: 404 }
+
+      // Brand gate: a brand in the platform registry may only be
+      // listed under with an approved authorization (the platform
+      // decides who may sell a brand — no authorization, no listing).
+      const gate = await brandGate(c, tenant, String(seller.id), brand)
+      if (gate.optOut && !gate.allowed) {
+        // Brand opt-out refusal — the opt-out layer decided this, and
+        // it overrides any seller authorization (Sunny's ordering).
+        return {
+          error: gate.optOut.strength === "ever"
+            ? `Brand opt-out: "${gate.brand?.name}" has opted out of being sold on this platform. A brand's opt-out overrides seller authorizations, so listings under this brand are not permitted.`
+            : `Brand opt-out: "${gate.brand?.name}" may only be sold with the brand's own approval. Your authorization is ${gate.authorizationStatus || "not on file"} — once an approved authorization is on file, you can list under this brand.`,
+          status: 403,
+        }
+      }
+      if (gate.governed && !gate.allowed) {
+        return {
+          error: `Brand authorization required: "${gate.brand?.name}" is a registered brand, and your authorization is ${gate.authorizationStatus || "not on file"}. Request authorization under Brands → Authorizations — once the platform approves it, you can list under this brand.`,
+          status: 403,
+        }
+      }
 
       // Create catalog item with seller attribution, pending review
       const slug = name.toLowerCase().trim()

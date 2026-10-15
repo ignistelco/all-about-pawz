@@ -1,21 +1,18 @@
 'use client'
 
-import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-import { SellerLeafEmpty } from "@/components/pawz/seller/SellerSectionShell"
-import { Search } from "lucide-react"
+// Search insights — the search terms that surface this seller's
+// listings, from recorded search measurements and insights.
+
+import { FactsView } from "../_components/FactsView"
 
 export default function SearchInsightsPage() {
   return (
-    <div>
-      <SellerPageHeader
-        title="Search Insights"
-        description="Which search terms lead buyers to your listings, and how often they click."
-      />
-      <SellerLeafEmpty
-        icon={Search}
-        title="No search data yet"
-        description="Search terms, impressions, and click-through rates for your products will be listed here once search analytics is enabled for your catalog."
-      />
-    </div>
+    <FactsView
+      title="Search Insights"
+      description="The searches that find your products — and the ones that should."
+      needles={["search", "query", "term", "keyword"]}
+      emptyTitle="No search data yet"
+      emptyDescription="When shoppers' searches start matching your listings, the top terms, click-through, and missed-query insights will appear here."
+    />
   )
 }

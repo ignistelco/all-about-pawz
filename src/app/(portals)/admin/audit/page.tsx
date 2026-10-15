@@ -21,8 +21,12 @@ const when = (iso: string | null) =>
 
 type Lens = 'accounting' | 'seller';
 
+type StoreOpt = { key: string; label: string; group: string; source: string };
+
 export default function AuditPage() {
   const [lens, setLens] = useState<Lens>('accounting');
+  const [stores, setStores] = useState<StoreOpt[]>([]);
+  const [storeKey, setStoreKey] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [source, setSource] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -43,11 +47,15 @@ export default function AuditPage() {
     if (!silent) setLoading(true);
     else setRefreshing(true);
     try {
-      const r = await fetch(`/api/admin/audit?q=${encodeURIComponent(debounced)}&source=${lens}`);
+      const qs = storeKey
+        ? `q=${encodeURIComponent(debounced)}&store=${encodeURIComponent(storeKey)}`
+        : `q=${encodeURIComponent(debounced)}&source=${lens}`;
+      const r = await fetch(`/api/admin/audit?${qs}`);
       const d = await r.json();
       setEntries(Array.isArray(d.rows) ? d.rows : []);
       setSource(typeof d.source === 'string' ? d.source : null);
       setNote(typeof d.note === 'string' ? d.note : null);
+      if (Array.isArray(d.stores)) setStores(d.stores);
     } catch {
       setEntries([]);
       setNote('Could not reach the audit service.');
@@ -55,7 +63,7 @@ export default function AuditPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [debounced, lens]);
+  }, [debounced, lens, storeKey]);
 
   useEffect(() => {
     load(false);
@@ -94,13 +102,14 @@ export default function AuditPage() {
               <button
                 key={value}
                 role="tab"
-                aria-selected={lens === value}
+                aria-selected={!storeKey && lens === value}
                 onClick={() => {
                   setLens(value);
+                  setStoreKey('');
                   setExpanded(null);
                 }}
                 className={`px-3 py-2 text-[13px] cursor-pointer ${
-                  lens === value
+                  !storeKey && lens === value
                     ? 'bg-muted font-semibold text-foreground'
                     : 'bg-card text-muted-foreground hover:bg-muted/50'
                 }`}
@@ -109,6 +118,28 @@ export default function AuditPage() {
               </button>
             ))}
           </div>
+          <select
+            aria-label="Audit store"
+            value={storeKey}
+            onChange={e => {
+              setStoreKey(e.target.value);
+              setExpanded(null);
+            }}
+            className="bg-card border border-border rounded-lg px-3 py-2 text-[13px] cursor-pointer max-w-64"
+          >
+            <option value="">Lens view (above)</option>
+            {['Audit logs', 'Event stores', 'Platform audit'].map(group => (
+              <optgroup key={group} label={group}>
+                {stores
+                  .filter(s => s.group === group)
+                  .map(s => (
+                    <option key={s.key} value={s.key}>
+                      {s.label} — {s.source}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </select>
           <div className="flex items-center gap-2 bg-card border border-border rounded-lg px-3 py-2">
             <Search className="size-4 text-muted-foreground" />
             <input
@@ -152,9 +183,11 @@ export default function AuditPage() {
           <p className="text-[13px] text-muted-foreground mt-1">
             {debounced
               ? 'Try a different search term.'
-              : lens === 'seller'
-                ? 'No seller governance actions recorded yet — seller approvals, violations, appeals, investigations, listing reviews and fee changes will appear here.'
-                : 'Actions recorded by the platform will appear here.'}
+              : storeKey
+                ? 'Nothing has been recorded in this store yet — when the platform writes here, the entries will appear.'
+                : lens === 'seller'
+                  ? 'No seller governance actions recorded yet — seller approvals, violations, appeals, investigations, listing reviews and fee changes will appear here.'
+                  : 'Actions recorded by the platform will appear here.'}
           </p>
         </div>
       ) : (

@@ -1,38 +1,15 @@
 'use client'
 
-import { PackageSearch } from "lucide-react"
-import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-
-function StatCard({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return (
-    <div className="rounded-xl border bg-card p-5">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-2 text-3xl font-bold text-muted-foreground">{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-    </div>
-  )
-}
+import { KpiView } from "../_components/KpiView"
 
 export default function InrRatePage() {
   return (
-    <div className="space-y-6">
-      <SellerPageHeader
-        title="INR Rate"
-        description="Item-not-received claims relative to your shipped orders."
-      />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="INR rate (30d)" value="—" hint="INR claims ÷ shipped orders" />
-        <StatCard label="Open claims" value="—" hint="Claims awaiting resolution" />
-        <StatCard label="Resolved" value="—" hint="Claims resolved in 30 days" />
-        <StatCard label="Trend" value="—" hint="Vs. previous 30 days" />
-      </div>
-      <div className="rounded-xl border bg-card p-6">
-        <SellerEmptyState
-          icon={PackageSearch}
-          title="No INR data yet"
-          description="Item-not-received claim metrics will appear here once claims are tracked for your orders."
-        />
-      </div>
-    </div>
+    <KpiView
+      title="Item-Not-Received Rate"
+      description="How often buyers report an item never arrived — from your recorded KPI snapshots."
+      match={(k) => k.includes("inr") || k.includes("not_received") || k.includes("item_not")}
+      emptyTitle="No INR snapshots yet"
+      emptyDescription="Item-not-received snapshots are recorded as delivery outcomes resolve. None have been recorded for your account yet."
+    />
   )
 }

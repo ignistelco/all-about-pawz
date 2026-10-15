@@ -1,0 +1,102 @@
+import { NextRequest, NextResponse } from "next/server";
+import { withPg } from "@/lib/crm/enterprise";
+import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+
+export const dynamic = "force-dynamic";
+
+// POST /api/seller/governance/appeals — file an appeal against one of the
+// seller's OWN violations. This is the write half of data-graph contract F2:
+// the appeal lands in seller_appeals with status 'pending', which is exactly
+// what the admin Trust & Safety appeals queue counts and decides; the
+// decision (stamped back onto this row by the admin) is what the seller
+// reads on their governance surface. The violation must belong to the
+// signed-in seller — verified server-side, never trusted from the client.
+export async function POST(req: NextRequest) {
+  try {
+    const sc = await sellerContext();
+    if (!sc.ok) {
+      const err = sellerContextError(sc.reason);
+      return NextResponse.json({ error: err.error }, { status: err.status });
+    }
+    const { tenant, sellerId } = sc.ctx;
+
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const violationId = typeof body.violation_id === "string" ? body.violation_id : "";
+    const appealText = typeof body.appeal_text === "string" ? body.appeal_text.trim() : "";
+    const evidenceUrls = Array.isArray(body.evidence_urls)
+      ? body.evidence_urls.filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+      : [];
+
+    if (!violationId) {
+      return NextResponse.json({ error: "violation_id is required" }, { status: 400 });
+    }
+    if (!appealText) {
+      return NextResponse.json({ error: "appeal_text is required" }, { status: 400 });
+    }
+
+    const out = await withPg(async (c) => {
+      const vRes = await c.query(
+        `SELECT id, violation_type, status
+           FROM public.seller_violations
+          WHERE id = $1::uuid AND tenant_id = $2 AND seller_id = $3::uuid
+          LIMIT 1`,
+        [violationId, tenant, sellerId],
+      );
+      const violation = vRes.rows[0] as Record<string, unknown> | undefined;
+      if (!violation) return { notFound: true as const };
+
+      // One open appeal per violation: a second filing while one is pending
+      // would fork the admin queue's decision.
+      const openRes = await c.query(
+        `SELECT id FROM public.seller_appeals
+          WHERE tenant_id = $1 AND seller_id = $2::uuid AND violation_id = $3::uuid
+            AND status IN ('pending', 'under_review')
+          LIMIT 1`,
+        [tenant, sellerId, violationId],
+      );
+      if (openRes.rows[0]) return { conflict: true as const };
+
+      const ins = await c.query(
+        `INSERT INTO public.seller_appeals
+           (tenant_id, violation_id, seller_id, status, appeal_text, evidence_urls)
+         VALUES ($1, $2::uuid, $3::uuid, 'pending', $4, $5::jsonb)
+         RETURNING id, status, created_at`,
+        [tenant, violationId, sellerId, appealText, JSON.stringify(evidenceUrls)],
+      );
+      const appeal = ins.rows[0] as Record<string, unknown>;
+
+      await writeSellerAudit(c, {
+        tenantId: tenant,
+        sellerId,
+        actorType: "seller",
+        action: "appeal.filed",
+        entityType: "seller_appeal",
+        entityId: String(appeal.id),
+        afterState: { violation_id: violationId, violation_type: violation.violation_type },
+        ipAddress: requestIp(req),
+      });
+
+      return { appeal };
+    });
+
+    if (!out) {
+      return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+    }
+    if ("notFound" in out) {
+      return NextResponse.json({ error: "Violation not found" }, { status: 404 });
+    }
+    if ("conflict" in out) {
+      return NextResponse.json(
+        { error: "An appeal for this violation is already pending." },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ ok: true, appeal: out.appeal }, { status: 201 });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to file appeal" },
+      { status: 500 },
+    );
+  }
+}

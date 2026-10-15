@@ -17,15 +17,31 @@
 //
 // Statuses: open → pending → resolved → closed (the CHECK on
 // public.support_tickets). Priorities: low / normal / high / urgent.
+//
+// Desk rewire (§20 step 6): creation runs the routing engine (skills-
+// based assignment + SLA due-time stamping) and the ticket_created
+// automations through intake.ts, and an inbound message runs the
+// message_received automations — every intake path comes through
+// createTicket/appendTicketMessage, so no path bypasses the engines.
+// The hooks are fail-soft: an engine failure never fails an intake.
 // ============================================================================
+
+import { routeNewTicket, runTicketAutomations } from "./intake"
+import { resolveSupportContact } from "./parties"
 
 export type SupportRequesterType =
   | "customer" | "employee" | "seller" | "vet" | "pharmacy" | "franchise" | "external"
 
 /** Ticket categories = the desk's departments. */
-export type SupportCategory = "general" | "billing" | "technical" | "seller_support" | "payments" | "dmca"
+// The category vocabulary IS the support_categories table (11 active
+// master codes, read firsthand 2026-10-14; support_tickets.category is an
+// FK to it). This union previously carried only 6 of the 11 codes, so
+// intakes for the other five could not be typed — extended to the full
+// active set when the brand opt-out intake filed its first 'legal' claim.
+export type SupportCategory = "general" | "billing" | "technical" | "seller_support" | "payments" | "dmca" | "chargeback" | "privacy_request" | "trust_safety" | "legal" | "law_enforcement"
 export const SUPPORT_CATEGORIES: SupportCategory[] = [
   "general", "billing", "technical", "seller_support", "payments", "dmca",
+  "chargeback", "privacy_request", "trust_safety", "legal", "law_enforcement",
 ]
 
 export type SupportTicketStatus = "open" | "pending" | "resolved" | "closed"
@@ -42,6 +58,9 @@ export interface SupportTicket {
   requesterUserId: string | null
   requesterName: string | null
   requesterEmail: string | null
+  requesterPhone: string | null
+  contactId: string | null
+  organizationId: string | null
   subject: string
   category: SupportCategory
   status: SupportTicketStatus
@@ -64,7 +83,9 @@ const TICKET_COLS = `
   requester_staff_id::text AS requester_staff_id,
   requester_seller_id::text AS requester_seller_id,
   requester_user_id::text AS requester_user_id,
-  requester_name, requester_email, subject, category, status, priority,
+  requester_name, requester_email, requester_phone,
+  contact_id::text AS contact_id, organization_id::text AS organization_id,
+  subject, category, status, priority,
   assigned_staff_id::text AS assigned_staff_id,
   conversation_id::text AS conversation_id, metadata,
   first_public_reply_at::text AS first_public_reply_at,
@@ -85,6 +106,9 @@ export function mapTicket(r: any): SupportTicket {
     requesterUserId: r.requester_user_id ?? null,
     requesterName: r.requester_name ?? null,
     requesterEmail: r.requester_email ?? null,
+    requesterPhone: r.requester_phone ?? null,
+    contactId: r.contact_id ?? null,
+    organizationId: r.organization_id ?? null,
     subject: r.subject,
     category: r.category,
     status: r.status,
@@ -133,6 +157,23 @@ export async function getTicketById(
   return r.rows[0] ? mapTicket(r.rows[0]) : null
 }
 
+/**
+ * The same read WITHOUT the tenant predicate (§5): the caller is
+ * grants.ts, which admits the row only when an ACTIVE access grant
+ * names the caller's tenant — the tenant check happens there, against
+ * the grants table, never by skipping it.
+ */
+export async function getTicketByIdAnyTenant(
+  client: any, ticketId: string,
+): Promise<SupportTicket | null> {
+  const r = await client.query(
+    `SELECT ${TICKET_COLS} FROM public.support_tickets
+      WHERE id = $1::uuid LIMIT 1`,
+    [ticketId],
+  )
+  return r.rows[0] ? mapTicket(r.rows[0]) : null
+}
+
 export interface CreateTicketInput {
   requesterType: SupportRequesterType
   requesterCustomerId?: string | null
@@ -141,6 +182,15 @@ export interface CreateTicketInput {
   requesterUserId?: string | null
   requesterName?: string | null
   requesterEmail?: string | null
+  /** §2 party snapshot: phone / locale / timezone as the intake knows
+   *  them. The phone also feeds §1 contact resolution (SMS callers). */
+  requesterPhone?: string | null
+  requesterLocale?: string | null
+  requesterTimezone?: string | null
+  /** §1 linkage: an explicit contact wins; otherwise the requester is
+   *  resolved (find-or-create) at creation — see parties.ts. */
+  contactId?: string | null
+  organizationId?: string | null
   subject: string
   category?: SupportCategory
   priority?: SupportPriority
@@ -164,19 +214,50 @@ export async function createTicket(
     [tenant, input.requesterCustomerId ?? null, input.channel ?? "chat", input.subject],
   )
   const conversationId = conv.rows[0].id
+  // §1 PARTIES linkage: resolve the requester to a support_contacts row
+  // (find-or-create over the schema's identity indexes) and stamp
+  // contact_id on the ticket. Fail-soft by the intake contract — a
+  // contact failure never loses the ticket; the row stands on its typed
+  // requester FKs exactly as before.
+  let contactId = input.contactId ?? null
+  if (!contactId) {
+    const contact = await resolveSupportContact(client, tenant, {
+      email: input.requesterEmail ?? null,
+      phone: input.requesterPhone ?? null,
+      displayName: input.requesterName ?? null,
+      customerId: input.requesterCustomerId ?? null,
+      staffId: input.requesterStaffId ?? null,
+      sellerId: input.requesterSellerId ?? null,
+      locale: input.requesterLocale ?? null,
+      timezone: input.requesterTimezone ?? null,
+    }).catch(() => null)
+    contactId = contact?.id ?? null
+  }
+  // B14 repair (pre-existing defect, verified identical at the B13
+  // tip): this VALUES clause carried 19 placeholders for 18 params
+  // and 23 expressions for 22 columns (subject cast ::uuid, metadata
+  // on a ::uuid slot, $19 unbound) — the statement could never
+  // execute. Clause realigned to the column list; nothing else here
+  // changed.
   const r = await client.query(
     `INSERT INTO public.support_tickets
        (id, tenant_id, requester_type, requester_customer_id, requester_staff_id,
         requester_seller_id, requester_user_id, requester_name, requester_email,
+        requester_phone, requester_locale, requester_timezone,
+        contact_id, organization_id,
         subject, category, priority, conversation_id, metadata, last_message_at, created_at, updated_at)
      VALUES (gen_random_uuid(), $1, $2, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-             $7, $8, $9, $10, $11, $12::uuid, $13::jsonb, now(), now(), now())
+             $7, $8, $9, $10, $11, $12, $13::uuid, $14,
+             $15, $16, $17::uuid, $18::jsonb, now(), now(), now())
      RETURNING ${TICKET_COLS}`,
     [
       tenant, input.requesterType,
       input.requesterCustomerId ?? null, input.requesterStaffId ?? null,
       input.requesterSellerId ?? null, input.requesterUserId ?? null,
       input.requesterName ?? null, input.requesterEmail ?? null,
+      input.requesterPhone ?? null, input.requesterLocale ?? null,
+      input.requesterTimezone ?? null,
+      contactId, input.organizationId ?? null,
       input.subject, input.category ?? "general", input.priority ?? "normal",
       conversationId, JSON.stringify(input.metadata ?? {}),
     ],
@@ -187,6 +268,10 @@ export async function createTicket(
     actorLabel: input.requesterName || input.requesterEmail || input.requesterType,
     detail: { requesterType: input.requesterType, category: ticket.category },
   }).catch(() => {})
+  // Routing + SLA stamping + ticket_created automations (fail-soft —
+  // the returned row is the as-created ticket; routing's writes land
+  // on the stored row and its events).
+  await routeNewTicket(client, tenant, ticket.id).catch(() => {})
   return ticket
 }
 
@@ -219,6 +304,25 @@ export interface AppendMessageInput {
   body: string
   createdBy?: string | null
   metadata?: Record<string, unknown>
+  /** §3 channel fields (email ingest + threaded outbound). All optional;
+   *  existing writers stamp none of them. externalMessageId is the
+   *  idempotent-ingest key — the partial unique index on
+   *  (tenant_id, channel, external_message_id) refuses a redelivery. */
+  externalMessageId?: string | null
+  rfc822MessageId?: string | null
+  inReplyTo?: string | null
+  emailReferences?: string[]
+  ccAddresses?: string[]
+  bccAddresses?: string[]
+  bodyText?: string | null
+  bodyHtml?: string | null
+  deliveryStatus?: string | null
+  bounceReason?: string | null
+  provider?: string | null
+  providerMessageId?: string | null
+  isAutoReply?: boolean
+  isSystemGenerated?: boolean
+  rawSourceRef?: string | null
 }
 
 /** Write one conversation row onto the ticket and stamp the ticket. */
@@ -228,15 +332,29 @@ export async function appendTicketMessage(
   const ins = await client.query(
     `INSERT INTO public.crm_messages
        (id, tenant_id, conversation_id, customer_id, channel, direction, status,
-        from_address, to_address, subject, body, metadata, created_by, sent_at, created_at)
+        from_address, to_address, subject, body, metadata, created_by, sent_at, created_at,
+        external_message_id, rfc822_message_id, in_reply_to, email_references,
+        cc_addresses, bcc_addresses, body_text, body_html, quoted_content_stripped,
+        delivery_status, bounce_reason, provider, provider_message_id,
+        is_auto_reply, is_system_generated, raw_source_ref)
      VALUES (gen_random_uuid(), $1, $2::uuid, $3::uuid, $4, $5, $6,
-             $7, $8, $9, $10, $11::jsonb, $12::uuid, now(), now())
+             $7, $8, $9, $10, $11::jsonb, $12::uuid, now(), now(),
+             $13, $14, $15, $16::text[], $17::text[], $18::text[], $19, $20, false,
+             $21, $22, $23, $24, $25, $26, $27)
      RETURNING id::text AS id, created_at::text AS at`,
     [
       tenant, ticket.conversationId, input.customerId ?? null, input.channel,
       input.direction, input.status, input.fromAddress ?? null,
       input.toAddress ?? null, input.subject ?? ticket.subject, input.body,
       JSON.stringify(input.metadata ?? {}), input.createdBy ?? null,
+      input.externalMessageId ?? null, input.rfc822MessageId ?? null,
+      input.inReplyTo ?? null, input.emailReferences ?? [],
+      input.ccAddresses ?? [], input.bccAddresses ?? [],
+      input.bodyText ?? null, input.bodyHtml ?? null,
+      input.deliveryStatus ?? null, input.bounceReason ?? null,
+      input.provider ?? null, input.providerMessageId ?? null,
+      input.isAutoReply ?? false, input.isSystemGenerated ?? false,
+      input.rawSourceRef ?? null,
     ],
   )
   await client.query(
@@ -251,6 +369,12 @@ export async function appendTicketMessage(
     `UPDATE public.crm_conversations SET last_message_at = now(), updated_at = now() WHERE id = $1::uuid`,
     [ticket.conversationId],
   ).catch(() => {})
+  // A message RECEIVED from the requester runs the message_received
+  // automations (fail-soft). Outbound staff writes do not — the trigger
+  // is the requester's move, not ours.
+  if (input.direction === "inbound") {
+    await runTicketAutomations(client, tenant, ticket.id, "message_received").catch(() => {})
+  }
   return { id: ins.rows[0].id, at: ins.rows[0].at }
 }
 

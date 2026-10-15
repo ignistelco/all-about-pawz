@@ -7,7 +7,12 @@ import { authedEmail, authedSeller, sellerScopedRows } from "@/app/api/seller/re
 export const dynamic = "force-dynamic"
 
 // GET /api/seller/shipping — templates, carrier accounts, labels,
-// exceptions, delivery promises. Missing tables → honest empty arrays.
+// exceptions, delivery promises. The designed stores are the seller_*
+// tables (seller_shipping_templates, seller_carrier_accounts,
+// seller_shipping_labels, seller_shipping_exceptions,
+// seller_delivery_promises); the generic names the original feature
+// tree's diagram used do not exist in the live schema — this route
+// read them and so read nothing.
 export async function GET(req: NextRequest) {
   try {
     const email = await authedEmail()
@@ -19,24 +24,29 @@ export async function GET(req: NextRequest) {
       if (!sellerId) return { error: "Seller not found", status: 404 }
 
       const [templates, carriers, labels, exceptions, promises] = await Promise.all([
-        sellerScopedRows(c, "shipping_templates", sellerId),
-        sellerScopedRows(c, "carrier_accounts", sellerId),
-        sellerScopedRows(c, "shipping_labels", sellerId),
-        sellerScopedRows(c, "shipping_exceptions", sellerId),
-        sellerScopedRows(c, "delivery_promises", sellerId),
+        sellerScopedRows(c, "seller_shipping_templates", sellerId),
+        sellerScopedRows(c, "seller_carrier_accounts", sellerId),
+        sellerScopedRows(c, "seller_shipping_labels", sellerId),
+        sellerScopedRows(c, "seller_shipping_exceptions", sellerId),
+        sellerScopedRows(c, "seller_delivery_promises", sellerId),
       ])
       return {
-        templates: templates.rows,
+        // A template's service label is its service_level, falling back
+        // to its carrier (the surface renders `service`, then `carrier`).
+        templates: templates.rows.map((t: any) => ({
+          ...t,
+          service: t.service ?? t.service_level ?? t.carrier ?? null,
+        })),
         carriers: carriers.rows,
         labels: labels.rows,
         exceptions: exceptions.rows,
         promises: promises.rows,
         tables: {
-          shipping_templates: templates.exists,
-          carrier_accounts: carriers.exists,
-          shipping_labels: labels.exists,
-          shipping_exceptions: exceptions.exists,
-          delivery_promises: promises.exists,
+          seller_shipping_templates: templates.exists,
+          seller_carrier_accounts: carriers.exists,
+          seller_shipping_labels: labels.exists,
+          seller_shipping_exceptions: exceptions.exists,
+          seller_delivery_promises: promises.exists,
         },
       }
     })
@@ -53,55 +63,72 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// Best-effort insert into a possibly-existing table; 501 if it isn't wired.
-async function tryInsert(c: any, tenant: string, sellerId: string, table: string, body: any, label: string) {
-  const t = await c.query(
-    `SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=$1 LIMIT 1`,
-    [table]
-  )
-  if (!t.rows.length) {
-    return { error: `${label} storage is not wired yet — nothing was saved.`, status: 501 }
-  }
-  const cols = await c.query(
-    `SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1`,
-    [table]
-  )
-  const names = new Set(cols.rows.map((r: any) => r.column_name))
-  const insertCols: string[] = []
-  const values: any[] = []
-  const push = (col: string, val: any) => {
-    if (names.has(col)) {
-      insertCols.push(col)
-      values.push(val)
-    }
-  }
-  push("tenant_id", tenant)
-  push("seller_id", sellerId)
-  push("name", body.name || "Untitled")
-  if (names.has("config") && body.config !== undefined) push("config", JSON.stringify(body.config))
-  if (names.has("metadata"))
-    push("metadata", JSON.stringify({ seller_id: sellerId, ...(body.metadata || {}) }))
-  if (!insertCols.length)
-    return { error: `${table} has no writable columns — nothing was saved.`, status: 501 }
-  const placeholders = insertCols.map((_, i) => `$${i + 1}`).join(", ")
-  await c.query(`INSERT INTO public.${table} (${insertCols.join(", ")}) VALUES (${placeholders})`, values)
-  return { ok: true }
-}
-
 // POST /api/seller/shipping — { kind: "template" | "promise", ...fields }
+// Writes the designed seller_* stores with their real columns:
+// a template is (name, carrier, service_level, rate_type, base_rate,
+// free_over, is_active); a delivery promise is (listing_id, region,
+// promised_days) — the surface's handling + transit days are the two
+// components of the promised delivery window, stored as their sum.
 export async function POST(req: NextRequest) {
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
     const body = await req.json().catch(() => ({}))
     const kind = body.kind === "promise" ? "promise" : "template"
-    const table = kind === "promise" ? "delivery_promises" : "shipping_templates"
     const tenant = TENANT_ID()
 
     const out = await withPg(async (c) => {
       const sellerId = await authedSeller(c, tenant, email)
       if (!sellerId) return { error: "Seller not found", status: 404 }
-      return tryInsert(c, tenant, sellerId, table, body, kind === "promise" ? "Delivery promise" : "Shipping template")
+
+      if (kind === "promise") {
+        const meta = body.metadata && typeof body.metadata === "object" ? body.metadata : {}
+        const handling = Number(meta.handling_days ?? body.handling_days)
+        const transit = Number(meta.transit_days ?? body.transit_days)
+        const promised =
+          Number.isFinite(handling) || Number.isFinite(transit)
+            ? Math.max(0, Math.trunc((Number.isFinite(handling) ? handling : 0) + (Number.isFinite(transit) ? transit : 0)))
+            : Number.isFinite(Number(body.promised_days))
+              ? Math.max(0, Math.trunc(Number(body.promised_days)))
+              : null
+        if (promised === null) {
+          return { error: "A delivery promise needs handling and transit days.", status: 400 }
+        }
+        const ins = await c.query(
+          `INSERT INTO public.seller_delivery_promises
+             (tenant_id, seller_id, listing_id, region, promised_days)
+           VALUES ($1, $2::uuid, $3::uuid, $4, $5)
+           RETURNING id, promised_days, created_at`,
+          [
+            tenant,
+            sellerId,
+            typeof body.listing_id === "string" && body.listing_id ? body.listing_id : null,
+            typeof body.region === "string" && body.region ? body.region : null,
+            promised,
+          ],
+        )
+        return { ok: true, promise: ins.rows[0] }
+      }
+
+      const name = String(body.name || "").trim()
+      if (!name) return { error: "A template name is required.", status: 400 }
+      const ins = await c.query(
+        `INSERT INTO public.seller_shipping_templates
+           (tenant_id, seller_id, name, carrier, service_level, rate_type, base_rate, free_over, is_active)
+         VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, true)
+         RETURNING id, name, carrier, service_level, created_at`,
+        [
+          tenant,
+          sellerId,
+          name,
+          typeof body.carrier === "string" && body.carrier ? body.carrier : null,
+          typeof body.service_level === "string" && body.service_level ? body.service_level : null,
+          typeof body.rate_type === "string" && body.rate_type ? body.rate_type : null,
+          Number.isFinite(Number(body.base_rate)) && body.base_rate !== undefined ? Number(body.base_rate) : null,
+          Number.isFinite(Number(body.free_over)) && body.free_over !== undefined ? Number(body.free_over) : null,
+        ],
+      )
+      return { ok: true, template: ins.rows[0] }
     })
 
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })

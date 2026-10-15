@@ -30,6 +30,10 @@ export type ModuleCode =
   // 'vet' (29 codes, migration 20261040 on the telemed foundation work);
   // the union lagged the database.
   | "telemed"
+  // "subscriptions" gates the platform subscription offers seat (My
+  // Subscriptions, Sunny 2026-10-14) — added by migration
+  // 20261070_platform_subscriptions.sql.
+  | "subscriptions"
 
 /** Runtime list of every grantable module code — must stay in lockstep with
  * the ModuleCode union above AND the platform_module_permissions
@@ -40,7 +44,7 @@ export const MODULE_CODES: ModuleCode[] = [
   "communications", "customers", "deposits", "docs", "gift_cards_credits",
   "inventory", "invoices", "lms", "marketing", "orders", "payments",
   "policies", "products_services", "purchasing", "refunds_disputes",
-  "reports", "sellers", "shipping", "staff_groomer_management", "support",
+  "reports", "sellers", "shipping", "staff_groomer_management", "subscriptions", "support",
   "telemed", "trust_safety",
 ]
 export type AccessLevel = "read" | "write" | "full"

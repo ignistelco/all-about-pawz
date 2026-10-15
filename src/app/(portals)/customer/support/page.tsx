@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BookOpen, Clock, LifeBuoy, Mail, MapPin, Phone } from 'lucide-react';
 import { SupportThread } from '@/components/pawz/customer/support-thread';
+import { PrivacyRequests } from '@/components/pawz/customer/privacy-requests';
 
 interface HelpSection {
   number: string;
@@ -112,6 +113,8 @@ export default function CustomerSupportPage() {
       </div>
 
       <SupportThread />
+
+      <PrivacyRequests />
 
       <div className="grid gap-4 md:grid-cols-2">
         {/* Help Center — real Domain 3 topics from the Document Center. */}

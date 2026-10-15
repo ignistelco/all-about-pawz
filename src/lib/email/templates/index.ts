@@ -781,6 +781,17 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     html: supportResolvedHtml(SAMPLE_SUPPORT_MAIL),
     wired: "Sent when a ticket transitions to resolved or closed in the Support Desk.",
   },
+  {
+    id: "register_session_receipt",
+    name: "Register session receipt (operator event response)",
+    group: "internal",
+    channel: "resend",
+    description:
+      "The AI operator's register response: when a register opens, the session receipt email goes to the shop owner alongside the staff notification records. Register label, opener, opening cash, and timestamp are filled in at send time.",
+    subject: "Register opened — session receipt",
+    html: "",
+    wired: "Sent by respondToRegisterOpen (src/lib/ai-ops/operator.ts) from openRegister (src/lib/enterprise/pos.ts) when a NEW register session lands; the send writes its outbox record through sendEmail first.",
+  },
 ]
 
 export function getTemplateDef(id: string): EmailTemplateDef | undefined {

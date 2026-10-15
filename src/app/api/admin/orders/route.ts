@@ -12,16 +12,40 @@ import { withPg } from "@/lib/crm/enterprise"
 // Query params:
 //   ?status=pending|processing|shipped|delivered|cancelled  (fulfillment_status)
 //   ?payment=paid|unpaid                                    (payment_status)
-//   ?q=...                                                 (buyer search: email or customer name)
+//   ?q=...          buyer + SKU search: buyer email/name, item name,
+//                   item product id, or ERP SKU (Admin Tree C1)
+//   ?seller=...     seller search: seller id or display/legal name, matched
+//                   through the order items' attribution (seller_listings or
+//                   the catalog item's metadata seller_id). Orders carry no
+//                   seller column — until items are attributed to a seller
+//                   this correctly returns nothing.
+//   ?facet=...      C1 oversight facets (see FACETS below): sla_breach|late|stuck
 //
 // Returns: { orders: [{ id, email, status, paymentStatus, fulfillmentStatus,
 //                       subtotal, totalAmount, deliveryMethod, shippingAddress,
 //                       trackingNumber, carrier, trackingStatus, notes,
-//                       createdAt, items: [{... warehouses}], pets: [{name, breed}] }] }
+//                       createdAt, items: [{... warehouses}], pets: [{name, breed}] }],
+//            facets: { all, sla_breach, late, stuck } }   (tenant-wide counts)
 // ============================================================================
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
+
+// C1 oversight facets, derived ONLY from the spine's own fields
+// (fulfillment_status / status / tracking_status / created_at / updated_at /
+// metadata.shipped_at). The 48h clock is the queue's standing convention —
+// "unfulfilled orders are due 48h after creation" (original tree §2.1 Order
+// Details → SLA, as the orders page header records). Terminal orders
+// (delivered / cancelled / refunded) are never in a facet.
+//   sla_breach — unfulfilled past the 48h fulfillment due time
+//   late       — shipped, carrier has not delivered, 48h past the ship stamp
+//   stuck      — non-terminal with no movement (updated_at) for 48h
+const TERMINAL = `(upper(o.fulfillment_status) IN ('DELIVERED','CANCELLED') OR upper(o.status) IN ('CANCELLED','REFUNDED'))`
+const FACETS: Record<string, string> = {
+  sla_breach: `NOT ${TERMINAL} AND upper(o.fulfillment_status) IN ('PENDING','UNFULFILLED','PROCESSING') AND o.created_at < now() - interval '48 hours'`,
+  late: `upper(o.fulfillment_status) = 'SHIPPED' AND upper(COALESCE(o.tracking_status,'')) <> 'DELIVERED' AND COALESCE(CASE WHEN o.metadata->>'shipped_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' THEN (o.metadata->>'shipped_at')::timestamptz END, o.updated_at) < now() - interval '48 hours'`,
+  stuck: `NOT ${TERMINAL} AND o.updated_at < now() - interval '48 hours'`,
+}
 
 export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("payments", "read")
@@ -31,6 +55,8 @@ export async function GET(req: NextRequest) {
   const status = req.nextUrl.searchParams.get("status") || ""
   const payment = req.nextUrl.searchParams.get("payment") || ""
   const q = (req.nextUrl.searchParams.get("q") || "").trim()
+  const seller = (req.nextUrl.searchParams.get("seller") || "").trim()
+  const facet = (req.nextUrl.searchParams.get("facet") || "").trim()
 
   const rows = await withPg(async (client) => {
     const params: any[] = [tenant]
@@ -40,7 +66,33 @@ export async function GET(req: NextRequest) {
     if (q) {
       params.push(`%${q.replace(/[%_]/g, "")}%`)
       const n = params.length
-      where += ` AND (o.email ILIKE $${n} OR o.customer_email ILIKE $${n} OR c.first_name ILIKE $${n} OR c.last_name ILIKE $${n})`
+      where += ` AND (o.email ILIKE $${n} OR o.customer_email ILIKE $${n} OR c.first_name ILIKE $${n} OR c.last_name ILIKE $${n}
+        OR EXISTS (SELECT 1 FROM public.commerce_order_items oi
+                     LEFT JOIN public.erp_product_skus sk ON sk.product_id::text = oi.product_id::text
+                    WHERE oi.order_id::text = o.id::text
+                      AND (oi.name ILIKE $${n} OR oi.product_id::text ILIKE $${n} OR sk.sku ILIKE $${n})))`
+    }
+    if (seller) {
+      const clean = seller.replace(/[%_]/g, "")
+      params.push(`%${clean}%`)
+      const likeN = params.length
+      params.push(clean)
+      const rawN = params.length
+      where += ` AND EXISTS (SELECT 1 FROM public.commerce_order_items oi
+                    WHERE oi.order_id::text = o.id::text
+                      AND (EXISTS (SELECT 1 FROM public.seller_listings sl
+                                    WHERE sl.product_id::text = oi.product_id::text
+                                      AND sl.seller_id IN (SELECT s.id FROM public.sellers s
+                                                            WHERE s.tenant_id = $1
+                                                              AND (s.display_name ILIKE $${likeN} OR s.legal_name ILIKE $${likeN} OR s.id::text = $${rawN})))
+                        OR EXISTS (SELECT 1 FROM public.commerce_catalog_items ci
+                                    WHERE ci.id::text = oi.product_id::text
+                                      AND ci.metadata->>'seller_id' IN (SELECT s.id::text FROM public.sellers s
+                                                                          WHERE s.tenant_id = $1
+                                                                            AND (s.display_name ILIKE $${likeN} OR s.legal_name ILIKE $${likeN} OR s.id::text = $${rawN})))))`
+    }
+    if (facet && FACETS[facet]) {
+      where += ` AND (${FACETS[facet]})`
     }
     const listRes = await client.query(
       `SELECT
@@ -155,7 +207,28 @@ export async function GET(req: NextRequest) {
     }))
   })
 
-  return NextResponse.json({ orders: rows || [] })
+  // C1 facet counts over the tenant's WHOLE order population (independent
+  // of the filters above) so the queue tabs carry real numbers.
+  const facets = await withPg(async (client) => {
+    const r = await client.query(
+      `SELECT count(*)::int AS all_count,
+              count(*) FILTER (WHERE ${FACETS.sla_breach})::int AS sla_breach,
+              count(*) FILTER (WHERE ${FACETS.late})::int AS late,
+              count(*) FILTER (WHERE ${FACETS.stuck})::int AS stuck
+         FROM public.commerce_orders o
+        WHERE o.tenant_id = $1`,
+      [tenant],
+    ).catch(() => ({ rows: [] as any[] }))
+    const row = r.rows[0] || {}
+    return {
+      all: row.all_count ?? 0,
+      sla_breach: row.sla_breach ?? 0,
+      late: row.late ?? 0,
+      stuck: row.stuck ?? 0,
+    }
+  })
+
+  return NextResponse.json({ orders: rows || [], facets })
 }
 
 // ============================================================================

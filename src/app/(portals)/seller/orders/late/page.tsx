@@ -1,7 +1,13 @@
 'use client'
 
-import { Clock } from "lucide-react"
-import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+// Late shipments — orders the platform's fulfillment record flags as
+// late (seller_orders.is_late, merged into the orders API). The page
+// renders the shared orders table filtered to those orders; lateness
+// is the platform's determination against the delivery promise, not a
+// guess from dates.
+
+import { OrdersTable } from "../_components/OrdersTable"
+import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 
 export default function OrdersLatePage() {
   return (
@@ -10,10 +16,10 @@ export default function OrdersLatePage() {
         title="Late shipments"
         description="Orders that shipped after their delivery promise date."
       />
-      <SellerEmptyState
-        icon={Clock}
-        title="No late shipments"
-        description="Delivery-promise tracking isn't wired yet, so lateness can't be determined. Once delivery promises are connected, orders that miss them will appear here."
+      <OrdersTable
+        filter="late"
+        emptyTitle="No late shipments"
+        emptyDescription="No orders on your record are flagged late. Orders that miss their delivery promise will appear here."
       />
     </div>
   )
