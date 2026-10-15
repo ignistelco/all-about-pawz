@@ -498,7 +498,7 @@ async function bookTurn(args: {
     const times = await dayTimesText(cap.date)
     const rest = missing.filter((s) => s !== "time" && s !== "date")
     return {
-      reply: rest.length ? `${times}\nAnd so I can hold it for you — ${nextQuestion(rest[0]).charAt(0).toLowerCase()}${nextQuestion(rest[0]).slice(1)}` : times,
+      reply: rest.length ? `${times}\nAlso — ${nextQuestion(rest[0]).charAt(0).toLowerCase()}${nextQuestion(rest[0]).slice(1)}` : times,
       links: [FLOW_LINK],
     }
   }

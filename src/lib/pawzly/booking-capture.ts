@@ -235,33 +235,54 @@ export const EMPTY_CAPTURE: Capture = {
 const norm = (s: string) => s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim()
 
 /** Hand aliases for how visitors actually name the catalog's services.
- *  Keyed by a keyword in the visitor's text, matched against a keyword
- *  in the service's own name — the live catalog stays the authority. */
-const SERVICE_KEYWORDS: [RegExp, RegExp][] = [
-  [/\bbath\b/, /bath/],
-  [/\bfull groom\b|\bgroom(ing)?\b/, /full groom/],
-  [/\bdeluxe\b|\bspa\b/, /deluxe|spa/],
-  [/\bnails?\b/, /nail/],
-  [/\bteeth\b|\btooth\b|\bdental\b/, /teeth|tooth|dental/],
-  [/\bde ?shed/, /shed/],
-  [/\bflea\b/, /flea/],
-  [/\bpuppy\b/, /puppy/],
-  [/\bcat\b/, /cat/],
+ *  Each entry maps a visitor keyword to a finder over the LIVE list —
+ *  the catalog stays the authority, and finders prefer packages where
+ *  the salon's real vocabulary demands it: visitors say "full groom"
+ *  and "haircut" for the full-service package (live name: Bath &
+ *  Haircut) and "bath" for the bath package (live name: Bath Only);
+ *  both packages contain "bath", so a naive name match picks wrong. */
+const SERVICE_KEYWORDS: [RegExp, (services: CaptureService[]) => CaptureService | undefined, ((t: string) => string)?][] = [
+  // "flea bath" is an add-on, not the bath package — its "bath" must
+  // not trigger the package match, so that phrase is masked first.
+  [/\bbath\b/, (ss) => ss.find((s) => s.isPackage && /only/.test(norm(s.name))) ?? ss.find((s) => s.isPackage && /bath/.test(norm(s.name)) && !/haircut/.test(norm(s.name))), (t) => t.replace(/flea bath/g, "flea")],
+  [/\bfull groom\b|\bgroom(ing)?\b|\bhair ?cuts?\b/, (ss) => ss.find((s) => s.isPackage && /haircut/.test(norm(s.name))) ?? ss.find((s) => s.isPackage && /full/.test(norm(s.name)))],
+  [/\bdeluxe\b|\bspa\b/, (ss) => ss.find((s) => /deluxe|spa/.test(norm(s.name)))],
+  [/\bnails?\b/, (ss) => ss.find((s) => /nail/.test(norm(s.name)))],
+  [/\bteeth\b|\btooth\b|\bdental\b/, (ss) => ss.find((s) => /teeth|tooth|dental/.test(norm(s.name)))],
+  [/\bde ?shed|\bshedding\b/, (ss) => ss.find((s) => /shed/.test(norm(s.name)))],
+  [/\bflea\b/, (ss) => ss.find((s) => /flea/.test(norm(s.name)))],
+  [/\boatmeal\b/, (ss) => ss.find((s) => /oatmeal/.test(norm(s.name)))],
+  [/\bde ?tangl|\btangles?\b/, (ss) => ss.find((s) => /tangl/.test(norm(s.name)))],
+  [/\bpuppy\b/, (ss) => ss.find((s) => /puppy/.test(norm(s.name)))],
+  [/\bcat\b/, (ss) => ss.find((s) => /cat/.test(norm(s.name)))],
 ]
 
 export function matchServicesInText(text: string, services: CaptureService[]): CaptureService[] {
   const t = ` ${norm(text)} `
   const found: CaptureService[] = []
-  const push = (s: CaptureService) => { if (!found.some((f) => f.id === s.id)) found.push(s) }
+  const push = (s: CaptureService) => {
+    // The catalog carries duplicate rows for some services (same name,
+    // different ids) — a name already captured is never added twice.
+    if (!found.some((f) => f.id === s.id || norm(f.name) === norm(s.name))) found.push(s)
+  }
   for (const s of services) {
     const name = norm(s.name)
     if (name && t.includes(` ${name} `)) push(s)
   }
-  for (const [visitorWord, nameWord] of SERVICE_KEYWORDS) {
-    if (visitorWord.test(t)) {
-      const hit = services.find((s) => nameWord.test(norm(s.name)))
+  for (const [visitorWord, finder, mask] of SERVICE_KEYWORDS) {
+    if (visitorWord.test(mask ? mask(t) : t)) {
+      const hit = finder(services)
       if (hit) push(hit)
     }
+  }
+  // One package per booking (the wizard's model): when a message names
+  // two ("a bath and a haircut"), the fuller service is the intent —
+  // keyword order above puts bath before groom/haircut, so the LAST
+  // package matched wins.
+  const pkgs = found.filter((s) => s.isPackage)
+  if (pkgs.length > 1) {
+    const keep = pkgs[pkgs.length - 1]
+    return found.filter((s) => !s.isPackage || s.id === keep.id)
   }
   return found
 }
@@ -399,6 +420,13 @@ export function extractCapture(
         if (m) { const b = cleanBreed(m[1]); if (b) cap.breedName = b }
       }
     }
+  }
+  // One package per booking across the whole conversation too: a later
+  // message upgrading the pick ("make it the haircut instead") wins.
+  const pkgIdx = cap.services.map((s, i) => (s.isPackage ? i : -1)).filter((i) => i >= 0)
+  if (pkgIdx.length > 1) {
+    const keep = pkgIdx[pkgIdx.length - 1]
+    cap.services = cap.services.filter((s, i) => !s.isPackage || i === keep)
   }
   return cap
 }
