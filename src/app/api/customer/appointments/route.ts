@@ -74,6 +74,22 @@ function parseItems(json: any): any[] {
   try { const v = JSON.parse(json); return Array.isArray(v) ? v : [] } catch { return [] }
 }
 
+// The vet the customer named in this booking's pre-visit questionnaire
+// (answers shape: vetName / vetPhone, stored trimmed). Surfaced so the
+// My Vet page can show the vet actually on file instead of only
+// explaining where vet details are collected. Absent fields stay
+// absent — nothing is derived or invented here.
+function parseQuestionnaireVet(json: any): { name: string; phone: string } | null {
+  if (!json) return null
+  try {
+    const a = typeof json === "string" ? JSON.parse(json) : json
+    const name = String(a?.vetName || "").trim()
+    const phone = String(a?.vetPhone || "").trim()
+    if (!name && !phone) return null
+    return { name, phone }
+  } catch { return null }
+}
+
 function publicBooking(b: any, dog: any, rule: BookingDepositRule = NO_DEPOSIT_RULE) {
   const signal = bookingSignal(b)
   const totalC = totalCentsOf(b)
@@ -105,6 +121,7 @@ function publicBooking(b: any, dog: any, rule: BookingDepositRule = NO_DEPOSIT_R
     depositCents: depositCentsForRule(rule, totalC),
     notes: b.notes || "",
     questionnaireComplete: !!b.questionnaireJson,
+    vet: parseQuestionnaireVet(b.questionnaireJson),
     createdAt: b.createdAt,
   }
 }
