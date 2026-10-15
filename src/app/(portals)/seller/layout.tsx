@@ -11,7 +11,8 @@ import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
 import { useTenantLocations } from '@/lib/useTenantLocations';
 import {
   SELLER_SECTION_HREFS,
-  sellerVisibleSections,
+  SELLER_NAV_SECTIONS,
+  sellerLockedSections,
   sellerSectionBadges,
   type SellerShellData,
 } from '@/lib/sellers/nav';
@@ -38,8 +39,10 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
   const [hasHydrated, setHasHydrated] = useState(false);
   // The shell's source of truth: the seller's own database state from
   // GET /api/seller/shell (record status + capability grants + counts).
-  // Until it loads, NO marketplace sections render — an applicant must
-  // never glimpse the full seller center before activation.
+  // The full tree renders from the first paint (the navigation IS the
+  // tree); until the shell resolves, every section carries a "loading"
+  // lock, and afterwards the locks reflect the seller's real access —
+  // a section is never hidden, only locked with its reason.
   const [shell, setShell] = useState<SellerShellData | null>(null);
   const [shellLoaded, setShellLoaded] = useState(false);
   const {
@@ -102,7 +105,8 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
 
   // Load the seller shell once the session has admitted a seller. A failed
   // load still resolves shellLoaded with a null shell, which yields the
-  // most restricted nav (onboarding / communication / account / docs).
+  // most restricted access (onboarding / communication / account / docs
+  // open, everything else locked with the approval reason).
   useEffect(() => {
     if (!session.isResolved || !session.user || !(isSeller(session.user) || (session.user as any).role === 'admin')) return;
     let cancelled = false;
@@ -142,12 +146,17 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
   const effectiveSection: DawgNavSection =
     pathSection && SELLER_SECTION_HREFS[pathSection] ? pathSection : activeSection;
 
+  const lockedSections: Partial<Record<DawgNavSection, string>> = shellLoaded
+    ? sellerLockedSections(shell)
+    : Object.fromEntries(SELLER_NAV_SECTIONS.map((s) => [s, 'Loading your account…']));
+
   const navigate = (section: DawgNavSection) => {
+    if (lockedSections[section]) return; // locked sections never navigate
     setActiveSection(section);
     router.push(SELLER_SECTION_HREFS[section] || `/seller/${section}`);
   };
 
-  const visibleSections = shellLoaded ? sellerVisibleSections(shell) : [];
+  const visibleSections = SELLER_NAV_SECTIONS;
   const today = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
     month: 'long',
@@ -169,6 +178,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
         onToggleCollapse={toggleSidebar}
         variant="seller"
         visibleSections={visibleSections}
+        lockedSections={lockedSections}
         sectionBadges={sellerSectionBadges(shell)}
       />
 

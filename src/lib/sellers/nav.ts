@@ -2,13 +2,20 @@
 // sellers/nav.ts — the seller portal's navigation model.
 //
 // The seller SHELL is generated from the database (GET /api/seller/shell):
-// the seller's own record status drives what is visible, per the platform
-// onboarding model — an applicant gets a shell with NO marketplace
-// visibility until the platform activates them; activation opens the full
-// seller center; suspension narrows the shell to governance + account +
-// communication so the seller can see and answer their record; a closed
-// account keeps account + support only. Capability grants layer on top:
-// Advertising appears only when seller_capabilities.can_advertise is set.
+// the seller's own record status drives ACCESS, per the platform
+// onboarding model — an applicant has no marketplace access until the
+// platform activates them; activation opens the full seller center;
+// suspension narrows access to governance + account + communication so
+// the seller can see and answer their record; a closed account keeps
+// account + support only. Capability grants layer on top: Advertising
+// opens only when seller_capabilities.can_advertise is set.
+//
+// NAVIGATION DOCTRINE (Sunny's standing rule, applied 2026-10-15): the
+// canonical tree IS the navigation — every section RENDERS for every
+// seller, and access is expressed as a LOCK with a plain-language
+// reason, never by hiding the node. sellerVisibleSections below remains
+// the ACCESS rule (what actually opens); sellerLockedSections derives
+// the locks the sidebar renders from it.
 //
 // Section ids are DawgNavSection ids (the shared sidebar union); hrefs are
 // the section roots inside /seller.
@@ -100,12 +107,22 @@ export const SELLER_ALL_SECTIONS: DawgNavSection[] = [
   "docs",
 ];
 
+/** Every section the sidebar RENDERS, in nav order — the full seller
+ * tree (SELLER_ALL_SECTIONS plus onboarding, which an approved seller
+ * keeps visible as their record of the application). Access is a lock
+ * (sellerLockedSections), never a missing row. */
+export const SELLER_NAV_SECTIONS: DawgNavSection[] = [
+  "dashboard",
+  "onboarding",
+  ...SELLER_ALL_SECTIONS.filter((s) => s !== "dashboard"),
+];
+
 /**
- * The visibility rule, from the seller's resolved state:
+ * The access rule, from the seller's resolved state:
  *  - no sellers row yet → onboarding + communication + account + docs
  *    (the shell exists so they can finish applying and reach support)
  *  - applied → onboarding, dashboard (status + checklist only),
- *    communication, account, docs — NO marketplace visibility
+ *    communication, account, docs — NO marketplace access
  *  - approved → the full seller center (advertising still capability-gated)
  *  - suspended → dashboard, governance, communication, account, docs
  *  - closed → account, communication, docs
@@ -134,6 +151,38 @@ export function sellerVisibleSections(shell: SellerShellData | null): DawgNavSec
     default:
       return ["dashboard", "onboarding", "communication", "account", "docs"];
   }
+}
+
+/**
+ * The locks the sidebar renders: every rendered section the access rule
+ * does NOT open, with the plain-language reason the seller reads. The
+ * reason names the state the seller is actually in — an applicant is
+ * told approval unlocks the marketplace, a suspended seller is told why
+ * the narrowing happened, and the one capability lock (advertising)
+ * names the grant that opens it.
+ */
+export function sellerLockedSections(
+  shell: SellerShellData | null,
+): Partial<Record<DawgNavSection, string>> {
+  const open = new Set(sellerVisibleSections(shell));
+  const status = String(shell?.seller?.status || "").toLowerCase();
+  const reasonFor = (section: DawgNavSection): string => {
+    if (status === "approved" && section === "advertising") {
+      return "Advertising opens with the advertising grant on your account — see Account → Subscriptions.";
+    }
+    if (status === "suspended") {
+      return "Unavailable while your account is suspended. Governance, Messages, and Account stay open so you can answer your record.";
+    }
+    if (status === "closed") {
+      return "Your seller account is closed.";
+    }
+    return "Opens once your seller application is approved.";
+  };
+  const locks: Partial<Record<DawgNavSection, string>> = {};
+  for (const section of SELLER_NAV_SECTIONS) {
+    if (!open.has(section)) locks[section] = reasonFor(section);
+  }
+  return locks;
 }
 
 /**
