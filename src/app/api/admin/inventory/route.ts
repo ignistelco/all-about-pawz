@@ -66,7 +66,8 @@ export async function GET(req: NextRequest) {
                 COALESCE(mv.reserved, 0)::float AS reserved,
                 p.reorder_point::float AS reorder_point,
                 p.metadata->>'supplier_product_type' AS type,
-                mv.bin_locations AS bin_locations
+                mv.bin_locations AS bin_locations,
+                cat.catalog_item_id, cat.slug, cat.image, cat.media
            FROM public.erp_products p
            JOIN public.erp_product_skus s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
            LEFT JOIN LATERAL (
@@ -79,6 +80,23 @@ export async function GET(req: NextRequest) {
               WHERE sl.sku_id = s.id AND sl.tenant_id = s.tenant_id
                 AND sl.warehouse_id = $3::uuid
            ) mv ON true
+           LEFT JOIN LATERAL (
+             SELECT ci.id AS catalog_item_id,
+                    ci.metadata->>'slug' AS slug,
+                    (SELECT m.url FROM public.commerce_product_media m
+                      WHERE m.catalog_item_id = ci.id
+                      ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST LIMIT 1) AS image,
+                    COALESCE(jsonb_agg(jsonb_build_object(
+                      'id', m.id, 'url', m.url, 'altText', m.alt_text,
+                      'sortOrder', m.sort_order, 'isPrimary', m.is_primary)
+                      ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST)
+                      FILTER (WHERE m.id IS NOT NULL), '[]'::jsonb) AS media
+               FROM public.commerce_catalog_items ci
+               LEFT JOIN public.commerce_product_media m ON m.catalog_item_id = ci.id
+              WHERE ci.sku_id = s.id AND ci.tenant_id = s.tenant_id
+              GROUP BY ci.id
+              LIMIT 1
+           ) cat ON true
           WHERE p.tenant_id = $1
             AND (p.metadata->>'fulfillment_type' = 'in_store' OR mv.on_hand IS NOT NULL)
             AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2)
@@ -110,11 +128,28 @@ export async function GET(req: NextRequest) {
     }
 
     const { rows } = await c.query(
-      `SELECT p.id AS product_id, s.sku, p.name, p.brand, s.unit_price::float AS unit_price,
-              s.standard_cost::float AS cost, v.name AS supplier, p.metadata->>'supplier_product_type' AS type
+      `SELECT p.id AS product_id, s.id AS sku_id, s.sku, p.name, p.brand, s.unit_price::float AS unit_price,
+              s.standard_cost::float AS cost, 'Supplier direct' AS supplier, p.metadata->>'supplier_product_type' AS type,
+              cat.catalog_item_id, cat.slug, cat.image, cat.media
          FROM public.erp_products p
          JOIN public.erp_product_skus s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
-         LEFT JOIN public.vendors v ON v.id::text = p.metadata->>'supplier_id'
+         LEFT JOIN LATERAL (
+           SELECT ci.id AS catalog_item_id,
+                  ci.metadata->>'slug' AS slug,
+                  (SELECT m.url FROM public.commerce_product_media m
+                    WHERE m.catalog_item_id = ci.id
+                    ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST LIMIT 1) AS image,
+                  COALESCE(jsonb_agg(jsonb_build_object(
+                    'id', m.id, 'url', m.url, 'altText', m.alt_text,
+                    'sortOrder', m.sort_order, 'isPrimary', m.is_primary)
+                    ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST)
+                    FILTER (WHERE m.id IS NOT NULL), '[]'::jsonb) AS media
+             FROM public.commerce_catalog_items ci
+             LEFT JOIN public.commerce_product_media m ON m.catalog_item_id = ci.id
+            WHERE ci.sku_id = s.id AND ci.tenant_id = s.tenant_id
+            GROUP BY ci.id
+            LIMIT 1
+         ) cat ON true
         WHERE p.tenant_id = $1 AND p.metadata->>'fulfillment_type' = 'supplier_dropship' AND p.is_active
           AND ($2 = '%%' OR p.name ILIKE $2 OR s.sku ILIKE $2)
         ORDER BY p.name LIMIT ${PAGE} OFFSET ${page * PAGE}`,
