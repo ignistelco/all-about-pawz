@@ -3,6 +3,8 @@ import { repo } from "@/lib/repo"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { searchAlgoliaProducts, type SearchProductResult } from "@/lib/algolia"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
+import { getCatalogStockByIds } from "@/lib/enterprise/catalog"
+import { getDayAvailability, parseTimeToMin } from "@/lib/booking/availability"
 import { logAiInvocation } from "@/lib/ai/log-invocation"
 import { getCatalogEntries, getCatalogTopics } from "@/lib/seopages/catalog"
 import {
@@ -189,7 +191,174 @@ function toProductCard(p: SearchProductResult, reason: string) {
     price: p.priceCents,
     image: p.image || "",
     reason,
+    inStock: undefined as boolean | undefined,
   }
+}
+
+type ChatCard = ReturnType<typeof toProductCard>
+
+/** Join the catalog's stock truth onto Algolia-sourced cards by item id.
+ *  Algolia carries no availability, so without this a sold-out product
+ *  offered Add to Bag in chat while its shop card said Sold Out. Only an
+ *  explicit false gates the card — an unresolvable id stays undefined
+ *  (unknown availability is not sold out). Never throws: on any failure
+ *  the cards go out exactly as before. */
+async function attachStock(cards: ChatCard[]): Promise<ChatCard[]> {
+  if (!cards.length) return cards
+  try {
+    const stock = await getCatalogStockByIds(cards.map((c) => c.id))
+    for (const c of cards) {
+      const v = stock.get(c.id)
+      if (v !== undefined) c.inStock = v
+    }
+  } catch { /* cards ship without the flag rather than not at all */ }
+  return cards
+}
+
+// ---------------------------------------------------------------------------
+// Book mode availability. Pawzsly reads the SAME slot truth the booking
+// flow renders (lib/booking/availability: operating hours + bookings +
+// blocked times) and answers in chat. Before this, Book mode had no data
+// source for availability at all, so the model honestly — and uselessly —
+// said "I can't check specific appointment availability."
+// ---------------------------------------------------------------------------
+
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const MONTH_LOOKUP: Record<string, number> = {
+  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11,
+}
+
+type Ymd = { y: number; m: number; d: number }
+
+function chicagoToday(): Ymd {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago", year: "numeric", month: "numeric", day: "numeric",
+  }).formatToParts(new Date())
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value || 0)
+  return { y: get("year"), m: get("month") - 1, d: get("day") }
+}
+
+function ymdToIso({ y, m, d }: Ymd): string {
+  return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`
+}
+
+function ymdLabel({ y, m, d }: Ymd): string {
+  const dow = new Date(Date.UTC(y, m, d)).getUTCDay()
+  return `${WEEKDAY_NAMES[dow]}, ${MONTH_NAMES[m]} ${d}`
+}
+
+function daysInMonth(y: number, m: number): number {
+  return new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+}
+
+function cmpYmd(a: Ymd, b: Ymd): number {
+  return a.y - b.y || a.m - b.m || a.d - b.d
+}
+
+function addDays({ y, m, d }: Ymd, n: number): Ymd {
+  const t = new Date(Date.UTC(y, m, d + n))
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth(), d: t.getUTCDate() }
+}
+
+/** Resolve a calendar day from a visitor's message, or null when the
+ *  message names no day. Handles "tomorrow", weekday names ("friday",
+ *  "this friday"), day-of-month ("the 16th", "on the 16"), and explicit
+ *  month + day ("october 16", "10/16"). Anchored to the salon's timezone. */
+function parseBookDate(message: string, today: Ymd): Ymd | null {
+  const text = ` ${message.toLowerCase()} `
+  if (/\btomorrow\b/.test(text)) return addDays(today, 1)
+  if (/\btoday\b/.test(text)) return today
+
+  // Explicit month + day: "october 16", "oct 16th", "10/16"
+  const monthDay =
+    text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?\b/) ||
+    text.match(/\b(1[0-2]|0?[1-9])\/(\d{1,2})\b/)
+  if (monthDay) {
+    let m: number | undefined
+    if (isNaN(Number(monthDay[1]))) {
+      const w = monthDay[1]
+      m = MONTH_LOOKUP[w] ?? MONTH_LOOKUP[w.slice(0, 3)]
+    } else {
+      m = Number(monthDay[1]) - 1
+    }
+    const d = Number(monthDay[2])
+    if (m !== undefined && d >= 1 && d <= daysInMonth(today.y, m)) {
+      const cand: Ymd = { y: today.y, m, d }
+      return cmpYmd(cand, today) < 0 ? { y: today.y + 1, m, d } : cand
+    }
+  }
+
+  // Day of month only: "the 16th", "on the 16"
+  const dom = text.match(/\bthe\s+(\d{1,2})(?:st|nd|rd|th)?\b/) || text.match(/\bon\s+the\s+(\d{1,2})\b/)
+  if (dom) {
+    const d = Number(dom[1])
+    if (d >= 1 && d <= daysInMonth(today.y, today.m)) {
+      return d < today.d ? (() => { const nm = today.m === 11 ? { y: today.y + 1, m: 0 } : { y: today.y, m: today.m + 1 }; return { ...nm, d: Math.min(d, daysInMonth(nm.y, nm.m)) } })() : { y: today.y, m: today.m, d }
+    }
+  }
+
+  // Weekday name: the coming occurrence (today counts).
+  const wd = text.match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\b/)
+  if (wd) {
+    const target = WEEKDAY_NAMES.findIndex((n) => n.toLowerCase().startsWith(wd[1].slice(0, 3)))
+    const todayDow = new Date(Date.UTC(today.y, today.m, today.d)).getUTCDay()
+    let delta = (target - todayDow + 7) % 7
+    if (/\bnext\b/.test(text) && delta <= 1) delta += 7
+    return addDays(today, delta)
+  }
+  return null
+}
+
+function joinTimes(times: string[]): string {
+  if (times.length <= 1) return times.join("")
+  if (times.length === 2) return `${times[0]} and ${times[1]}`
+  return `${times.slice(0, -1).join(", ")}, and ${times[times.length - 1]}`
+}
+
+/** Deterministic availability answer for Book mode, composed entirely
+ *  from the slot tables — no model improvisation. Returns null when the
+ *  message names no day (the conversational path then takes over). */
+async function bookAvailabilityReply(message: string): Promise<string | null> {
+  const today = chicagoToday()
+  const date = parseBookDate(message, today)
+  if (!date) return null
+  const label = ymdLabel(date)
+  if (cmpYmd(date, today) < 0) {
+    return `${label} has already passed — pick a day from today on and I'll check it against the book.`
+  }
+  const avail = await getDayAvailability(ymdToIso(date), 120)
+  if (avail.closed) {
+    return avail.reason === "Closed Mondays"
+      ? `We're closed on Mondays, so ${label} has no openings. Any other day that week, I can check the book for you.`
+      : `${label} is unavailable (${avail.reason.toLowerCase()}). Pick another day and I'll check it.`
+  }
+  if (!avail.times.length) {
+    return `${label} is fully booked right now for a standard appointment. Another day may have room — name the day and I'll check it against the book.`
+  }
+  const lower = message.toLowerCase()
+  const daypart = /\bmorning\b|\bmoring\b/.test(lower) ? "morning" : /\bafternoon\b/.test(lower) ? "afternoon" : /\bevening\b/.test(lower) ? "evening" : null
+  const inPart = (t: string) => {
+    const mins = parseTimeToMin(t)
+    if (daypart === "morning") return mins < 12 * 60
+    if (daypart === "afternoon") return mins >= 12 * 60 && mins < 17 * 60
+    if (daypart === "evening") return mins >= 17 * 60
+    return true
+  }
+  const partTimes = avail.times.filter(inPart)
+  const restTimes = avail.times.filter((t) => !inPart(t))
+  if (daypart) {
+    if (!partTimes.length) {
+      return `No ${daypart} openings on ${label} — the ${daypart} is booked. ${restTimes.length ? `Later openings that day: ${joinTimes(restTimes)}.` : "The whole day is full."} Times are for a standard appointment; tap Book an appointment to grab one.`
+    }
+    return `${label} ${daypart} openings: ${joinTimes(partTimes)}. ${restTimes.length ? `Also open that day: ${joinTimes(restTimes)}. ` : ""}Times are for a standard appointment — tap Book an appointment to grab one before it goes.`
+  }
+  const morning = avail.times.filter((t) => parseTimeToMin(t) < 12 * 60)
+  const afternoon = avail.times.filter((t) => parseTimeToMin(t) >= 12 * 60)
+  const bits: string[] = []
+  if (morning.length) bits.push(`Morning: ${joinTimes(morning)}`)
+  if (afternoon.length) bits.push(`Afternoon: ${joinTimes(afternoon)}`)
+  return `Openings on ${label} — ${bits.join(". ")}. Times are for a standard appointment; tap Book an appointment to grab one.`
 }
 
 // Drawer-open picks: real products shown the moment the chat opens, before
@@ -225,7 +394,7 @@ async function openProducts(species: "dog" | "cat" | null) {
       took++
     }
   }
-  return out
+  return attachStock(out)
 }
 
 export async function POST(req: NextRequest) {
@@ -334,9 +503,18 @@ export async function POST(req: NextRequest) {
     actions = [{ type: "context", context: "triage", label: "Start tele-triage" }]
     links = [{ label: "Book an appointment", href: "/book/appointment" }]
   } else if (context === "book") {
+    // Availability questions get a deterministic answer from the slot
+    // tables (see bookAvailabilityReply above) — the model never
+    // improvises times. Anything else in Book mode goes through the
+    // services-grounded conversational path below.
+    const availReply = await bookAvailabilityReply(message).catch(() => null)
+    if (availReply) {
+      reply = availReply
+      links = [{ label: "Book an appointment", href: "/book/appointment" }]
+    } else {
     // Booking mode: answer from the shop's real services list (the same
     // CMS services the site renders), then hand off to the real booking
-    // flow. Pawzsly never claims availability or a completed booking.
+    // flow. Pawzsly never claims a completed booking.
     const serviceRows = ((await repo.list("services").catch(() => [])) as any[]).filter((s) => s.visible !== false)
     const svcLines = serviceRows
       .slice(0, 14)
@@ -359,7 +537,7 @@ export async function POST(req: NextRequest) {
               (svcLines
                 ? `The salon's real services (name — listed price):\n${svcLines}\n`
                 : "The service list could not be loaded; do not name services or prices, just guide them to the booking page. ") +
-              "Rules: quote ONLY services and prices from that list; never invent availability, open times, or prices; never claim you booked, held, or confirmed anything — booking happens in the booking flow at /book/appointment, which takes about a minute (sign in, pet details, pick services, choose a time). If asked about a deposit, say the booking flow shows the exact deposit before they confirm — never state a deposit amount yourself. Keep it brief and practical. Never mention suppliers or internal sourcing.",
+              "Rules: quote ONLY services and prices from that list; never invent open times or prices; never claim you booked, held, or confirmed anything — booking happens in the booking flow at /book/appointment, which takes about a minute (sign in, pet details, pick services, choose a time). You CAN check real appointment availability: if the visitor asks about openings and hasn't named a specific day, ask which day they want and say you'll check the book for it — never say you can't check availability. If asked about a deposit, say the booking flow shows the exact deposit before they confirm — never state a deposit amount yourself. Keep it brief and practical. Never mention suppliers or internal sourcing.",
           },
           ...history,
           { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
@@ -374,6 +552,7 @@ export async function POST(req: NextRequest) {
         : "You can book a grooming appointment online — it takes about a minute: pick your services, choose a time, and you're set."
     }
     links = [{ label: "Book an appointment", href: "/book/appointment" }]
+    }
   } else if (context === "learn") {
     // Learn mode: grounded in the real Pawzsly U catalog — the same
     // library the /pawzsly-u pages serve. Keyword-match the question
@@ -572,7 +751,7 @@ export async function POST(req: NextRequest) {
     const pick = await productQuery(message, reply, pets)
     if (pick) {
       const hits = await searchAlgoliaProducts(pick.query, 4).catch(() => [])
-      products = hits.map((p) => toProductCard(p, pick.reason || "Matches what you asked about"))
+      products = await attachStock(hits.map((p) => toProductCard(p, pick.reason || "Matches what you asked about")))
     }
   }
 

@@ -56,6 +56,9 @@ interface Product {
   price: number | null;
   image?: string | null;
   reason: string;
+  /** Catalog stock truth joined server-side. Only an explicit false
+   *  gates the card — undefined means availability is unknown. */
+  inStock?: boolean;
 }
 
 interface ChatLink {
@@ -423,14 +426,23 @@ function ProductCardWithAdd({ product }: { product: Product }) {
           )}
         </div>
       </a>
-      <button
-        onClick={handleAdd}
-        className={`mt-2 w-full rounded-full py-1.5 text-xs font-semibold transition-colors ${
-          added ? "bg-green-600 text-white" : "cursor-pointer bg-black text-white hover:bg-neutral-800"
-        }`}
-      >
-        {added ? "✓ Added to Bag" : "Add to Bag"}
-      </button>
+      {product.inStock === false ? (
+        <div
+          aria-disabled="true"
+          className="mt-2 w-full rounded-full bg-neutral-100 py-1.5 text-center text-xs font-semibold text-neutral-500"
+        >
+          Sold Out
+        </div>
+      ) : (
+        <button
+          onClick={handleAdd}
+          className={`mt-2 w-full rounded-full py-1.5 text-xs font-semibold transition-colors ${
+            added ? "bg-green-600 text-white" : "cursor-pointer bg-black text-white hover:bg-neutral-800"
+          }`}
+        >
+          {added ? "✓ Added to Bag" : "Add to Bag"}
+        </button>
+      )}
     </div>
   );
 }
@@ -459,33 +471,42 @@ function RecCard({ item }: { item: MiniRec }) {
           {item.priceCents != null ? formatCents(item.priceCents) : ""}
         </p>
       </div>
-      <button
-        type="button"
-        onClick={() => {
-          s.add({
-            productId: item.id,
-            name: item.name,
-            price: item.priceCents != null ? formatCents(item.priceCents) : "",
-            image: item.image,
-            category: item.brand,
-          });
-          setAdded(true);
-        }}
-        disabled={added}
-        className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-bold transition-colors ${
-          added ? "bg-neutral-100 text-neutral-500" : "cursor-pointer bg-black text-white hover:bg-neutral-800"
-        }`}
-      >
-        {added ? (
-          <>
-            <Check size={13} weight="bold" /> Added
-          </>
-        ) : (
-          <>
-            <ShoppingBag size={13} weight="fill" /> Add
-          </>
-        )}
-      </button>
+      {item.inStock === false ? (
+        <span
+          aria-disabled="true"
+          className="flex h-9 shrink-0 items-center rounded-full bg-neutral-100 px-3.5 text-[12px] font-bold text-neutral-500"
+        >
+          Sold Out
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            s.add({
+              productId: item.id,
+              name: item.name,
+              price: item.priceCents != null ? formatCents(item.priceCents) : "",
+              image: item.image,
+              category: item.brand,
+            });
+            setAdded(true);
+          }}
+          disabled={added}
+          className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-bold transition-colors ${
+            added ? "bg-neutral-100 text-neutral-500" : "cursor-pointer bg-black text-white hover:bg-neutral-800"
+          }`}
+        >
+          {added ? (
+            <>
+              <Check size={13} weight="bold" /> Added
+            </>
+          ) : (
+            <>
+              <ShoppingBag size={13} weight="fill" /> Add
+            </>
+          )}
+        </button>
+      )}
     </div>
   );
 }

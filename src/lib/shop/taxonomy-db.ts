@@ -1566,6 +1566,10 @@ export type MiniRec = {
   isBestseller: boolean
   isOnSale: boolean
   isNew: boolean
+  /** Catalog stock truth (variant attributes, default true when the
+   *  supplier has not reported). Gates add-to-bag in recommendation
+   *  cards: explicit false = Sold Out. */
+  inStock: boolean
 }
 
 /** One swatch in a Chewy-style option picker ("Flavor: …", "Size: …"). */
@@ -1735,6 +1739,7 @@ function toMini(r: Record<string, unknown>): MiniRec {
     isBestseller: r.is_best_seller === true,
     isOnSale: r.is_sale === true,
     isNew: r.is_new === true,
+    inStock: r.in_stock !== false,
   }
 }
 

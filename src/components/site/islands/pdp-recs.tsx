@@ -89,35 +89,44 @@ export function PdpRecCard({ item, aiPick = false }: { item: MiniRec; aiPick?: b
             </span>
           )}
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            s.add({
-              productId: item.id,
-              name: item.name,
-              price: item.priceCents != null ? formatCents(item.priceCents) : "",
-              image: item.image,
-              category: item.brand,
-            })
-            setAdded(true)
-            try {
-              window.dispatchEvent(new CustomEvent("pdp:converted", { detail: { objectID: item.id } }))
-            } catch {}
-          }}
-          disabled={added}
-          aria-label={`Add ${item.name} to bag`}
-          className={`mt-2.5 flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-full text-[13px] font-bold transition-colors ${
-            added ? "bg-neutral-100 text-neutral-500" : "bg-black text-white hover:bg-neutral-800"
-          }`}
-        >
-          {added ? (
-            <>
-              <Check size={14} weight="bold" /> Added
-            </>
-          ) : (
-            "Add to Bag"
-          )}
-        </button>
+        {item.inStock === false ? (
+          <div
+            aria-disabled="true"
+            className="mt-2.5 flex min-h-[40px] w-full items-center justify-center rounded-full bg-neutral-100 text-[13px] font-bold text-neutral-500"
+          >
+            Sold Out
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              s.add({
+                productId: item.id,
+                name: item.name,
+                price: item.priceCents != null ? formatCents(item.priceCents) : "",
+                image: item.image,
+                category: item.brand,
+              })
+              setAdded(true)
+              try {
+                window.dispatchEvent(new CustomEvent("pdp:converted", { detail: { objectID: item.id } }))
+              } catch {}
+            }}
+            disabled={added}
+            aria-label={`Add ${item.name} to bag`}
+            className={`mt-2.5 flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-full text-[13px] font-bold transition-colors ${
+              added ? "bg-neutral-100 text-neutral-500" : "bg-black text-white hover:bg-neutral-800"
+            }`}
+          >
+            {added ? (
+              <>
+                <Check size={14} weight="bold" /> Added
+              </>
+            ) : (
+              "Add to Bag"
+            )}
+          </button>
+        )}
       </div>
     </div>
   )

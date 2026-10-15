@@ -603,6 +603,34 @@ export type EntSearchResult = {
 }
 
 /**
+ * Batch stock lookup by catalog item id — the SAME derivation the category
+ * grid and storefront search use (erp_product_variants.attributes.in_stock,
+ * defaulting true when the supplier has not reported: unknown availability
+ * is not sold out). For surfaces whose product list comes from somewhere
+ * else (Algolia-driven chat cards) and need the catalog's stock truth
+ * joined back on. Unresolvable ids are simply absent from the map.
+ */
+export async function getCatalogStockByIds(ids: string[]): Promise<Map<string, boolean>> {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const clean = [...new Set(ids.filter((id) => uuid.test(id)))]
+  const out = new Map<string, boolean>()
+  if (!clean.length) return out
+  const rows = await withPg(async (client) => {
+    const { rows } = await client.query(
+      `SELECT ci.id, COALESCE((ev.attributes->>'in_stock')::bool, true) AS in_stock
+         FROM commerce_catalog_items ci
+         JOIN erp_product_skus es ON es.id = ci.sku_id
+         LEFT JOIN erp_product_variants ev ON ev.id = es.variant_id
+        WHERE ci.tenant_id = $2::uuid AND ci.id = ANY($1::uuid[])`,
+      [clean, DEFAULT_TENANT()],
+    )
+    return rows
+  })
+  for (const r of rows || []) out.set(String(r.id), r.in_stock !== false)
+  return out
+}
+
+/**
  * Storefront search — calls the search_enterprise_products() RPC (name, brand
  * and description, with trigram typo tolerance), then hydrates each hit with
  * the same price / image / slug the category grid uses. Brand and price

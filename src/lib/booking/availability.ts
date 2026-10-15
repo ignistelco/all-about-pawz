@@ -68,6 +68,74 @@ export type SlotCheck =
   | { ok: true }
   | { ok: false; reason: string }
 
+export type DayAvailability =
+  | { date: string; closed: true; times: []; reason: string }
+  | { date: string; closed: false; times: string[]; duration: number }
+
+function minToTime(min: number): string {
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  const ap = h >= 12 ? "PM" : "AM"
+  const h12 = h % 12 || 12
+  return `${h12}:${String(m).padStart(2, "0")} ${ap}`
+}
+
+/**
+ * The day's open start times — the list form of checkSlotAvailable, for
+ * surfaces that render availability instead of validating one pick
+ * (Pawzsly Book mode). Same hours resolution (crm_operating_hours when
+ * the owner has set it, salon defaults otherwise) and the same occupancy
+ * sources (bookings + blocked_times) the booking flow reads.
+ */
+export async function getDayAvailability(date: string, duration = DEFAULT_DURATION): Promise<DayAvailability> {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return { date, closed: true, times: [], reason: "Invalid date" }
+  }
+  const day = new Date(`${date}T00:00:00`).getDay()
+
+  const hours = await loadHoursForDay(day)
+  if (hours?.closed) return { date, closed: true, times: [], reason: "Closed that day" }
+  if (!hours && day === 1) return { date, closed: true, times: [], reason: "Closed Mondays" }
+  const openMin = hours?.opens ?? OPEN_MIN
+  const closeMin = hours?.closes ?? CLOSE_MIN
+
+  let bookings: any[] = []
+  let blocked: any[] = []
+  try {
+    bookings = ((await repo.list("bookings")) as any[]).filter(
+      (b) => b.date === date && !["CANCELLED", "CANCELED"].includes(String(b.status || "").toUpperCase()),
+    )
+    blocked = ((await repo.list("blocked_times")) as any[]).filter((b) => b.date === date)
+  } catch { /* read failure → show the full grid rather than invent scarcity */ }
+
+  const occupied: [number, number][] = []
+  for (const b of bookings) {
+    const start = parseTimeToMin(b.time || "9:00 AM")
+    if (start < 0) continue
+    const dur = parseInt(b.durationMinutes || String(DEFAULT_DURATION))
+    occupied.push([start, start + (Number.isFinite(dur) && dur > 0 ? dur : DEFAULT_DURATION)])
+  }
+  for (const bt of blocked) {
+    if (bt.startTime && bt.endTime) {
+      const bStart = parseTimeToMin(bt.startTime)
+      const bEnd = parseTimeToMin(bt.endTime)
+      if (bStart >= 0 && bEnd > bStart) occupied.push([bStart, bEnd])
+    } else {
+      return { date, closed: true, times: [], reason: (bt.reason as string) || "Blocked" }
+    }
+  }
+
+  const times: string[] = []
+  for (let start = openMin; start < closeMin; start += 30) {
+    const end = start + duration
+    if (end > closeMin) break
+    if (!occupied.some(([oStart, oEnd]) => start < oEnd && end > oStart)) {
+      times.push(minToTime(start))
+    }
+  }
+  return { date, closed: false, times, duration }
+}
+
 // Is (date, time) bookable right now? excludeBookingId lets a reschedule
 // re-check the customer's own existing slot without colliding with itself.
 export async function checkSlotAvailable(

@@ -123,6 +123,7 @@ const toMini = (i: EntGridItem): MiniRec => ({
   shortDescription: i.shortDescription, priceCents: i.priceCents,
   compareAtPriceCents: i.compareAtPriceCents,
   isBestseller: i.isBestseller, isOnSale: i.isOnSale, isNew: i.isNew,
+  inStock: i.inStock,
 })
 
 type Scores = { trending: Map<string, number>; best: Map<string, number>; coViewed: Map<string, number>; coBought: Map<string, number> }
