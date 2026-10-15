@@ -37,7 +37,7 @@ export default async function FooterDestinationPage({ params }: PageProps) {
           <h1 className="mt-3 font-display text-[46px] leading-[1.08] text-ink lg:text-[60px]">{destination.title}</h1>
           <p className="mt-6 max-w-2xl text-[15px] leading-[1.85] text-ink-soft">{destination.description}</p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link href="/contact" className="btn-gold">CONTACT US <ArrowRight className="ml-2 h-4 w-4" /></Link>
+            <Link href="/docs/help/contact/contact-us" className="btn-gold">CONTACT US <ArrowRight className="ml-2 h-4 w-4" /></Link>
             <Link href="/about" className="btn-ghost">ABOUT ALL ABOUT PAWZ</Link>
           </div>
         </div>

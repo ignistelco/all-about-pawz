@@ -67,7 +67,10 @@ const STATIC_ROUTES: RouteDef[] = [
   { path: "/process",    label: "Our Process",       pageType: "static",        changeFrequency: "monthly", priority: 0.7 },
   { path: "/pricing",    label: "Pricing",            pageType: "static",        changeFrequency: "monthly", priority: 0.9 },
   { path: "/gallery",    label: "Gallery",            pageType: "static",        changeFrequency: "monthly", priority: 0.6 },
-  { path: "/contact",    label: "Contact",            pageType: "static",        changeFrequency: "monthly", priority: 0.7 },
+  { path: "/docs/help/contact/contact-us", label: "Contact Us", pageType: "static", changeFrequency: "monthly", priority: 0.7 },
+  { path: "/docs/help/accessibility/website-accessibility", label: "Website Accessibility", pageType: "static", changeFrequency: "monthly", priority: 0.5 },
+  { path: "/docs",       label: "Help Center",        pageType: "static",        changeFrequency: "monthly", priority: 0.6 },
+  { path: "/policies",   label: "Policies",           pageType: "static",        changeFrequency: "monthly", priority: 0.6 },
   { path: "/faq",        label: "FAQ & Policies",     pageType: "static",        changeFrequency: "monthly", priority: 0.6 },
   { path: "/shop",       label: "Shop Home",          pageType: "shop-landing",  changeFrequency: "weekly",  priority: 0.8 },
   { path: "/book",       label: "Booking Overview",   pageType: "static",        changeFrequency: "monthly", priority: 0.9 },
@@ -77,6 +80,8 @@ const STATIC_ROUTES: RouteDef[] = [
   { path: "/veterinary-partners", label: "Veterinary Partners", pageType: "static", changeFrequency: "monthly", priority: 0.5 },
   { path: "/shop/brands", label: "Shop by Brand", pageType: "static", changeFrequency: "weekly", priority: 0.6 },
   { path: "/seller",     label: "Seller Program",     pageType: "seller",        changeFrequency: "monthly", priority: 0.5 },
+  // Pawzsly U — the unified article library home (articles follow as guide entries).
+  { path: "/pawzsly-u",  label: "Pawzsly U — Pet Care Library", pageType: "guide", changeFrequency: "monthly", priority: 0.7 },
 ]
 
 // Learning Academy routes
@@ -516,7 +521,7 @@ export async function buildSitemap(
       return { slug: segments[segments.length - 1], segments }
     }),
   ].map(({ slug, segments }) => {
-    const path = `/pawzsly-u/memphis/${segments.join("/")}`
+    const path = `/pawzsly-u/${segments.join("/")}`
     return {
       loc: `${BASE}${path}`,
       path,

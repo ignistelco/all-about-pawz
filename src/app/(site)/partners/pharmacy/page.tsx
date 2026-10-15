@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/partners/pharmacy` },
 }
 
-const CONTACT = "/contact?subject=Pharmacy%20partnership"
+const CONTACT = "/docs/help/contact/contact-us?subject=Pharmacy%20partnership"
 
 const pharmacyFields = [
   { name: "pharmacyName", label: "Pharmacy name", required: true, placeholder: "Memphis Pet Pharmacy" },

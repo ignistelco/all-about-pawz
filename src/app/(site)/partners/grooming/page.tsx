@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/partners/grooming` },
 }
 
-const FRANCHISE = "/contact?subject=Franchise%20application"
+const FRANCHISE = "/docs/help/contact/contact-us?subject=Franchise%20application"
 
 const leadFields = [
   { name: "businessName", label: "Business name", required: true, placeholder: "Pawfect Cuts Salon" },

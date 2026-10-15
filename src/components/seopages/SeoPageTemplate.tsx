@@ -110,7 +110,7 @@ export const SeoPageTemplate: React.FC<SeoPageTemplateProps> = ({ data, useSiteC
       {/* Main Website Container */}
       <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-8 w-full">
         <nav className="flex items-center gap-2 border-b border-stone-200 py-3 text-xs text-stone-500" aria-label="Breadcrumb">
-          <Link href="/pawzsly-u/memphis" className="font-semibold text-stone-700 hover:text-orange-700">Pawzsly U</Link>
+          <Link href="/pawzsly-u" className="font-semibold text-stone-700 hover:text-orange-700">Pawzsly U</Link>
           <span aria-hidden="true">/</span>
           <span className="truncate text-stone-900">{data.heroTitle}</span>
         </nav>

@@ -1,4 +1,4 @@
-// Server-only data layer for the Document Center (/legal-center).
+// Server-only data layer for the Document Center (/docs — the Help Center).
 //
 // Reads the doc_* tables (see doc-center-schema.sql) via the Supabase
 // service-role REST API, tenant-scoped. Every helper degrades to an

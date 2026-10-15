@@ -93,7 +93,7 @@ export default async function PolicyPage({ params }: { params: Promise<{ slug: s
 
   return (
     <>
-      <PageHeader n="11" label="LEGAL CENTER" />
+      <PageHeader n="11" label="POLICIES" />
 
       {/* POLICY — spacious single-column reading page. */}
       <section className="marble bg-cream px-8 py-16 lg:px-12 lg:py-20">
@@ -108,7 +108,7 @@ export default async function PolicyPage({ params }: { params: Promise<{ slug: s
           </div>
           <div className="mt-10 flex flex-wrap items-center gap-4">
             <Link href="/book" className="btn-gold">BOOK A VISIT</Link>
-            <Link href="/legal-center" className="btn-ghost">BACK TO LEGAL CENTER</Link>
+            <Link href="/policies" className="btn-ghost">BACK TO POLICIES</Link>
           </div>
         </div>
       </section>

@@ -103,10 +103,10 @@ export function SiteFooter() {
               <Link href="/policies/shipping-delivery" className="block text-base text-on-dark-muted hover:text-gold-deep">Shipping Info</Link>
               <Link href="/account" className="block text-base text-on-dark-muted hover:text-gold-deep">Order Lookup</Link>
               <Link href="/faq#recalls" className="block text-base text-on-dark-muted hover:text-gold-deep">Recalls</Link>
-              <Link href="/contact" className="block text-base text-on-dark-muted hover:text-gold-deep">Store Locator</Link>
-              <Expandable label="Help" href="/contact" subItems={[
-                { label: "Contact Us", href: "/contact" },
-                { label: "Website Accessibility Policy", href: "/accessibility" },
+              <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Store Locator</Link>
+              <Expandable label="Help" href="/docs" subItems={[
+                { label: "Contact Us", href: "/docs/help/contact/contact-us" },
+                { label: "Website Accessibility Policy", href: "/docs/help/accessibility/website-accessibility" },
               ]} />
             </div>
           </div>
@@ -143,7 +143,7 @@ export function SiteFooter() {
             <div className="mt-4 space-y-3">
               <Link href="/veterinary-partners" className="block text-base text-on-dark-muted hover:text-gold-deep">Veterinary Partners</Link>
               <Link href="/pet-insurance" className="block text-base text-on-dark-muted hover:text-gold-deep">Pet Insurance</Link>
-              <Link href="/pawzsly-u/memphis" className="block text-base text-on-dark-muted hover:text-gold-deep">Pawzsly U</Link>
+              <Link href="/pawzsly-u" className="block text-base text-on-dark-muted hover:text-gold-deep">Pawzsly U</Link>
             </div>
             {/* Owner-published footer links from the admin CMS
                 (menu_key 'footer') — renders nothing until published. */}
@@ -162,10 +162,10 @@ export function SiteFooter() {
               ]} />
               <Link href="/gift-cards" className="block text-base text-on-dark-muted hover:text-gold-deep">Gift Cards</Link>
               <Link href="/pricing" className="block text-base text-on-dark-muted hover:text-gold-deep">Coupons and Promos</Link>
-              <Link href="/contact" className="block text-base text-on-dark-muted hover:text-gold-deep">Investors</Link>
+              <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Investors</Link>
               <Link href="/policies/sustainability" className="block text-base text-on-dark-muted hover:text-gold-deep">Sustainability</Link>
-              <Link href="/legal-center" className="block text-base text-on-dark-muted hover:text-gold-deep">Legal Center</Link>
-              <Link href="/contact" className="block text-base text-on-dark-muted hover:text-gold-deep">Advertise with Us</Link>
+              <Link href="/docs" className="block text-base text-on-dark-muted hover:text-gold-deep">Help Center</Link>
+              <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Advertise with Us</Link>
             </div>
           </div>
         </div>
@@ -183,7 +183,7 @@ export function SiteFooter() {
             <Pipe />
             <Link href="/services" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Services</Link>
             <Pipe />
-            <Link href="/contact" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Contact</Link>
+            <Link href="/docs/help/contact/contact-us" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Contact</Link>
             <Pipe />
             <Link href="/process" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Our Process</Link>
             <Pipe />
@@ -218,6 +218,7 @@ export function SiteFooter() {
           {/* Group 5: Policies — tall vertical line on left, expands DOWN */}
           <div className="border-l border-gold/30 pl-6">
             <DropdownBar icon={ShieldCheck} label="Policies" items={[
+              { label: "All Policies", href: "/policies" },
               { label: "Cancellations", href: "/policies/cancellations" },
               { label: "Late Arrivals", href: "/policies/late-arrivals" },
               { label: "Matted Coats", href: "/policies/matted-coats" },

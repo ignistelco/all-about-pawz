@@ -215,9 +215,10 @@ export function SiteFooter() {
               <Link href="/policies/shipping-delivery" className="block text-base text-on-dark-muted hover:text-gold-deep">Shipping Info</Link>
               <Link href="/account" className="block text-base text-on-dark-muted hover:text-gold-deep">Order Lookup</Link>
               <Link href="/faq#recalls" className="block text-base text-on-dark-muted hover:text-gold-deep">Recalls</Link>
-              <Link href="/contact" className="block text-base text-on-dark-muted hover:text-gold-deep">Store Locator</Link>
-              <Expandable label="Help" href="/contact" subItems={[
-                { label: "Contact Us", href: "/contact" },
+              <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Store Locator</Link>
+              <Expandable label="Help" href="/docs" subItems={[
+                { label: "Contact Us", href: "/docs/help/contact/contact-us" },
+                { label: "Website Accessibility Policy", href: "/docs/help/accessibility/website-accessibility" },
               ]} />
             </div>
           </div>
@@ -277,9 +278,9 @@ export function SiteFooter() {
               ]} />
               <Link href="/gift-cards" className="block text-base text-on-dark-muted hover:text-gold-deep">Gift Cards</Link>
               <Link href="/pricing" className="block text-base text-on-dark-muted hover:text-gold-deep">Coupons and Promos</Link>
-              <Link href="/contact" className="block text-base text-on-dark-muted hover:text-gold-deep">Investors</Link>
+              <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Investors</Link>
               <Link href="/policies/sustainability" className="block text-base text-on-dark-muted hover:text-gold-deep">Sustainability</Link>
-              <Link href="/contact" className="block text-base text-on-dark-muted hover:text-gold-deep">Advertise with Us</Link>
+              <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Advertise with Us</Link>
             </div>
           </div>
         </div>
@@ -297,7 +298,7 @@ export function SiteFooter() {
             <Pipe />
             <Link href="/services" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Services</Link>
             <Pipe />
-            <Link href="/contact" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Contact</Link>
+            <Link href="/docs/help/contact/contact-us" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Contact</Link>
             <Pipe />
             <Link href="/process" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Our Process</Link>
             <Pipe />

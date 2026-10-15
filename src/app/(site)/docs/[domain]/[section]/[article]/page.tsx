@@ -10,10 +10,10 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   const { domain, section, article } = await params;
   const a = await getArticleForMetadata(article).catch(() => null);
   return {
-    title: a ? `${a.title} | Document Center | All About Pawz` : "Document Center | All About Pawz",
+    title: a ? `${a.title} | Help Center | All About Pawz` : "Help Center | All About Pawz",
     description: a
       ? `${a.number ? `${a.number} — ` : ""}${a.title}`
-      : "API reference, legal policies, help centers, and back-of-house guides.",
+      : "Guides and help for every All About Pawz audience.",
     alternates: { canonical: `${SITE_URL}/docs/${domain}/${section}/${article}` },
   };
 }

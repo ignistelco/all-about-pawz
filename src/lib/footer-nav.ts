@@ -23,9 +23,10 @@ export const FOOTER_NAV: FooterColumn[] = [
       { label: "Shipping Info", href: "/policies/shipping-delivery" },
       { label: "Order Lookup", href: "/account" },
       { label: "Recalls", href: "/faq#recalls" },
-      { label: "Store Locator", href: "/contact" },
-      { label: "Help", href: "/contact", children: [
-        { label: "Contact Us", href: "/contact" },
+      { label: "Store Locator", href: "/docs/help/contact/contact-us" },
+      { label: "Help", href: "/docs", children: [
+        { label: "Contact Us", href: "/docs/help/contact/contact-us" },
+        { label: "Website Accessibility Policy", href: "/docs/help/accessibility/website-accessibility" },
       ]},
     ],
   },
@@ -53,7 +54,7 @@ export const FOOTER_NAV: FooterColumn[] = [
       ]},
       { label: "Veterinary Partners", href: "/veterinary-partners" },
       { label: "Pet Insurance", href: "/pet-insurance" },
-      { label: "Pawzsly U", href: "/pawzsly-u/memphis" },
+      { label: "Pawzsly U", href: "/pawzsly-u" },
     ],
   },
   {
@@ -69,12 +70,12 @@ export const FOOTER_NAV: FooterColumn[] = [
       { label: "Pharmacy Partners", href: "/partners/pharmacy" },
       { label: "Gift Cards", href: "/gift-cards" },
       { label: "Coupons and Promos", href: "/pricing" },
-      { label: "Investors", href: "/contact" },
+      { label: "Investors", href: "/docs/help/contact/contact-us" },
       { label: "Sustainability", href: "/policies/sustainability" },
-      { label: "Advertise with Us", href: "/contact" },
+      { label: "Advertise with Us", href: "/docs/help/contact/contact-us" },
       { label: "Pricing", href: "/pricing" },
       { label: "Services", href: "/services" },
-      { label: "Contact", href: "/contact" },
+      { label: "Contact", href: "/docs/help/contact/contact-us" },
       { label: "Our Process", href: "/process" },
     ],
   },
@@ -111,6 +112,7 @@ export const FOOTER_NAV: FooterColumn[] = [
   {
     heading: "Policies",
     links: [
+      { label: "All Policies", href: "/policies" },
       { label: "Cancellations", href: "/policies/cancellations" },
       { label: "Late Arrivals", href: "/policies/late-arrivals" },
       { label: "Matted Coats", href: "/policies/matted-coats" },

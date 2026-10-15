@@ -3,9 +3,9 @@ import DocumentCenter from "@/components/site/document-center";
 import { SITE_URL } from "@/lib/site-url";
 
 export const metadata: Metadata = {
-  title: "Document Center | All About Pawz",
+  title: "Help Center | All About Pawz",
   description:
-    "API reference, legal policies, help centers, and back-of-house guides — one searchable home for every All About Pawz audience.",
+    "Guides and help for every All About Pawz audience — appointments, orders, your account, accessibility, and how to reach us, in one searchable home.",
   alternates: { canonical: `${SITE_URL}/docs` },
 };
 
