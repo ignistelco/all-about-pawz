@@ -13,6 +13,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
+import { guardPayloadIds, guardRequiredFields } from "@/lib/quick-actions/validate";
 import { adminGet, adminCreate, adminUpdate, adminList, resolveTenantId} from "@/lib/admin-api";
 
 export const runtime = "nodejs";
@@ -34,6 +35,10 @@ export async function POST(req: NextRequest) {
   }
   const action = String(body.action || "");
   const p = body.payload ?? body;
+  const idGuard = guardPayloadIds(p);
+  if (idGuard) return idGuard;
+  const reqGuard = guardRequiredFields(action, p);
+  if (reqGuard) return reqGuard;
 
   try {
     switch (action) {
