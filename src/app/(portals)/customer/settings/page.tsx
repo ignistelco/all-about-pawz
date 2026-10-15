@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { User, Bell, Shield, Save } from 'lucide-react';
+import { User, Bell, Shield, Save, Repeat } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -212,6 +212,22 @@ export default function CustomerSettingsPage() {
         </p>
         <Button variant="outline" className="mt-4" asChild>
           <a href="/api/auth/logout">Sign out of all devices</a>
+        </Button>
+      </section>
+
+      {/* My Subscriptions — the platform subscription system lives in
+          My Account for every user type (Sunny, 2026-10-14). */}
+      <section className="rounded-lg border bg-card p-6">
+        <div className="mb-4 flex items-center gap-2">
+          <Repeat className="size-5" />
+          <h2 className="text-lg font-semibold">My Subscriptions</h2>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Platform subscriptions — shipping services, AI services, gift cards,
+          and the All About Pawz subscription — live in your account.
+        </p>
+        <Button variant="outline" className="mt-4" asChild>
+          <a href="/customer/subscriptions">View my subscriptions</a>
         </Button>
       </section>
     </div>

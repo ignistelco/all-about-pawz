@@ -25,6 +25,10 @@ export type ModuleCode =
   // "ai_ops" gates AI Ops (Master Tree B.11: models, prompts, evals,
   // incidents, cost) — added by migration 20261031_ai_ops_module_code.sql.
   | "ai_ops"
+  // "subscriptions" gates the platform subscription offers seat (My
+  // Subscriptions, Sunny 2026-10-14) — added by migration
+  // 20261070_platform_subscriptions.sql.
+  | "subscriptions"
 
 /** Runtime list of every grantable module code — must stay in lockstep with
  * the ModuleCode union above AND the platform_module_permissions
@@ -35,7 +39,7 @@ export const MODULE_CODES: ModuleCode[] = [
   "communications", "customers", "deposits", "docs", "gift_cards_credits",
   "inventory", "invoices", "lms", "marketing", "orders", "payments",
   "policies", "products_services", "purchasing", "refunds_disputes",
-  "reports", "sellers", "shipping", "staff_groomer_management", "support",
+  "reports", "sellers", "shipping", "staff_groomer_management", "subscriptions", "support",
   "trust_safety",
 ]
 export type AccessLevel = "read" | "write" | "full"

@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   HeartPulse,
   FileCheck2,
+  Repeat,
 } from "lucide-react"
 
 const TABS = [
@@ -21,6 +22,7 @@ const TABS = [
   { id: "security", label: "Security", href: "/seller/account/security", icon: ShieldCheck },
   { id: "health-compliance", label: "Health Compliance", href: "/seller/account/health-compliance", icon: HeartPulse },
   { id: "policy-acceptances", label: "Policy Acceptances", href: "/seller/account/policy-acceptances", icon: FileCheck2 },
+  { id: "subscriptions", label: "My Subscriptions", href: "/seller/account/subscriptions", icon: Repeat },
 ]
 
 export default function AccountLayout({ children }: { children: React.ReactNode }) {
