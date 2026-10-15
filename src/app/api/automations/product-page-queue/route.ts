@@ -7,9 +7,11 @@
 //
 //   1. claim a batch atomically (FOR UPDATE SKIP LOCKED — safe when cron
 //      overlaps or an admin runs it manually)
-//   2. per entry: verify the product is still published, revalidate the PDP
-//      (cache + metadata fresh), and — when INDEXNOW_KEY is configured —
-//      submit the URL to IndexNow so search engines crawl it immediately
+//   2. per entry: verify the product is still published, revalidate the PDP,
+//      WARM it by fetching the page (the fresh render lands in the ISR cache
+//      before the first visitor; a degraded generic shell fails the row back
+//      into the queue), and — when INDEXNOW_KEY is configured — submit the
+//      URL to IndexNow so search engines crawl it immediately
 //   3. mark processed / re-queue failures (attempts cap 5 → 'failed')
 //
 // TRIGGERS:
@@ -26,8 +28,12 @@ import { revalidatePath } from "next/cache"
 import { pgQuery } from "@/lib/pg"
 import { SITE_URL } from "@/lib/site-url"
 
+// Warming renders PDPs in parallel chunks; give the cron room to finish.
+export const maxDuration = 300
+
 const BATCH_LIMIT = 50
 const MAX_ATTEMPTS = 5
+const WARM_CONCURRENCY = 5
 
 type QueueRow = { id: string; product_id: string; slug: string | null; attempts: number }
 
@@ -112,9 +118,17 @@ async function handle(req: NextRequest) {
     let processed = 0
     let skipped = 0
     let failed = 0
+    let warmed = 0
     const submittedUrls: string[] = []
 
-    for (const row of claimed) {
+    // Per-row: verify still published → revalidate → WARM by fetching the
+    // PDP the way a visitor would, so the fresh render is already in the
+    // ISR cache when the first human arrives (revalidatePath alone leaves
+    // that first visitor paying the cold render). A degraded render — the
+    // generic "<title>Product</title>" shell a bad-moment render once
+    // cached for a full day — fails the row back into the queue instead
+    // of being marked processed.
+    const processRow = async (row: QueueRow): Promise<void> => {
       const slug = row.slug || ""
       try {
         // The product must still exist and be active in the enterprise catalog.
@@ -132,13 +146,22 @@ async function handle(req: NextRequest) {
         if (!prod.length) {
           await pgQuery(`UPDATE product_page_queue SET status = 'skipped', processed_at = now() WHERE id = $1::uuid`, [row.id])
           skipped++
-          continue
+          return
         }
 
         const productSlug = prod[0].slug || slug
+        const url = `${SITE_URL}/products/${productSlug}`
         // Revalidate the PDP — Next refreshes its cached render + data.
         revalidatePath(`/products/${productSlug}`)
-        submittedUrls.push(`${SITE_URL}/products/${productSlug}`)
+
+        const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15000) })
+        if (!res.ok) throw new Error(`warm fetch HTTP ${res.status}`)
+        const html = await res.text()
+        if (html.includes("<title>Product</title>") || !html.includes(productSlug)) {
+          throw new Error("warm fetch returned a degraded PDP shell")
+        }
+        warmed++
+        submittedUrls.push(url)
 
         await pgQuery(`UPDATE product_page_queue SET status = 'processed', processed_at = now() WHERE id = $1::uuid`, [row.id])
         processed++
@@ -152,6 +175,10 @@ async function handle(req: NextRequest) {
       }
     }
 
+    for (let i = 0; i < claimed.length; i += WARM_CONCURRENCY) {
+      await Promise.all(claimed.slice(i, i + WARM_CONCURRENCY).map(processRow))
+    }
+
     const indexed = await indexNowSubmit(submittedUrls)
 
     const remaining = await pgQuery<{ n: number }>(
@@ -162,6 +189,7 @@ async function handle(req: NextRequest) {
       ok: true,
       claimed: claimed.length,
       processed,
+      warmed,
       skipped,
       failed,
       enqueuedMissing: enqueued,
