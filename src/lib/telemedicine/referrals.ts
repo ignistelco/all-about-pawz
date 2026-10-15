@@ -517,6 +517,7 @@ export async function matchLocalPractices(
       is24hr: r.is_24hr,
       specialties: Array.isArray(r.specialties) ? r.specialties : [],
       hoursSummary: r.hours_summary ?? null,
+      distanceMiles: null,
     })),
   }
 }
