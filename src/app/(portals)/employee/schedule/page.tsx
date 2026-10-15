@@ -21,6 +21,11 @@ import { cn } from '@/lib/utils';
 //              'sub_step' (recorded as status-history steps, B.7.3)
 //   SA-131     Release to Front Desk — PATCH action 'release' (stamps
 //              pickup_notification_sent_at once the groom is complete)
+//   tree 4.2.7  Images Sent — PATCH action 'send_images' (publishes the
+//              appointment's grooming photos to the customer's gallery)
+//   tree 4.2.10 Thank You Note & Images Sent — PATCH action
+//              'send_thank_you' (standalone Resend thank-you email;
+//              records only when the send lands)
 //   SA-09      Add Groomer Notes — POST /api/employee/notes (crm_notes)
 //   SA-129     Upload Images — POST /api/employee/photos (grooming-photos
 //              bucket + crm_grooming_photos)
@@ -65,6 +70,11 @@ const SUB_STEP_BUTTONS: { step: string; label: string }[] = [
   { step: 'nails_complete', label: 'Nails Manicure Completed' },
   { step: 'notes_complete', label: 'Groomer Notes Completed' },
 ];
+
+// Message steps (tree 4.2.7 / 4.2.10) — their done state reads back from
+// the same status-history labels (sub_steps_done), keyed by these labels.
+const IMAGES_SENT_LABEL = 'Images Sent';
+const THANK_YOU_LABEL = 'Thank You Note & Images Sent';
 
 const TZ = 'America/Chicago';
 
@@ -370,6 +380,38 @@ export default function GroomerSchedulePage() {
                   </button>
                 );
               })}
+              {(canSubStep || appt.status === 'completed') && (() => {
+                const imagesDone = (appt.sub_steps_done || []).includes(IMAGES_SENT_LABEL);
+                return imagesDone ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-success/20 text-[11px] font-medium text-success">
+                    <CheckCircle2 className="size-3" /> {IMAGES_SENT_LABEL}
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => patch(appt, 'send_images')}
+                    disabled={busyId === appt.id}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/30 bg-primary/5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Camera className="size-3" /> {IMAGES_SENT_LABEL}
+                  </button>
+                );
+              })()}
+              {appt.status === 'completed' && (appt.sub_steps_done || []).includes(IMAGES_SENT_LABEL) && (() => {
+                const thankYouDone = (appt.sub_steps_done || []).includes(THANK_YOU_LABEL);
+                return thankYouDone ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-success/20 text-[11px] font-medium text-success">
+                    <CheckCircle2 className="size-3" /> {THANK_YOU_LABEL}
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => patch(appt, 'send_thank_you')}
+                    disabled={busyId === appt.id}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/30 bg-primary/5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Send className="size-3" /> Send Thank You Note
+                  </button>
+                );
+              })()}
               {appt.status === 'completed' && !released && (
                 <button
                   onClick={() => patch(appt, 'release')}
@@ -775,7 +817,6 @@ function PhotosTool({ appt, userId }: { appt: GroomerAppointment; userId?: strin
   const [photos, setPhotos] = useState<PhotoRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [visible, setVisible] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -807,7 +848,6 @@ function PhotosTool({ appt, userId }: { appt: GroomerAppointment; userId?: strin
       form.set('appointment_id', appt.id);
       form.set('file', file);
       form.set('photo_type', 'after');
-      form.set('customer_visible', visible ? 'true' : 'false');
       form.set('user_id', userId);
       const res = await fetch('/api/employee/photos', { method: 'POST', body: form });
       const j = await res.json().catch(() => ({}));
@@ -862,10 +902,9 @@ function PhotosTool({ appt, userId }: { appt: GroomerAppointment; userId?: strin
         >
           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />} Upload photo
         </button>
-        <label className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground cursor-pointer">
-          <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} className="size-3.5" />
-          Show in the customer’s pet gallery
-        </label>
+        <span className="text-[11px] text-muted-foreground">
+          Photos stay internal until you tap “Images Sent” on the appointment — that step sends them to the customer’s pet gallery.
+        </span>
         {err && <span className="text-[12px] text-destructive">{err}</span>}
       </div>
     </div>

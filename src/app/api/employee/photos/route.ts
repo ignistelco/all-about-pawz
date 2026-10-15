@@ -16,7 +16,14 @@ import { employeeUserId } from "@/lib/employee/staff";
 //
 // Ownership: the appointment must be assigned to the signed-in employee —
 // checked before any upload, so a rejected request stores nothing.
-// customer_visible (default true) is what the customer's Pet Gallery reads.
+// customer_visible is what the customer's Pet Gallery reads — and it is
+// NOT decided per-upload anymore: uploads land internal, and the Images
+// Sent step (PATCH /api/employee/appointments, action 'send_images',
+// tree 4.2.7) is the deliberate act that publishes an appointment's
+// photos. The default when no explicit field is sent: visible only when
+// the appointment's images were already sent (a late upload joins the
+// sent set instead of silently missing the gallery). An explicit
+// customer_visible field is still honored for callers that send one.
 // ============================================================================
 
 const BUCKET = "grooming-photos";
@@ -121,7 +128,7 @@ export async function POST(req: NextRequest) {
   const PHOTO_TYPES = ["before", "during", "after", "medical", "other"];
   const rawType = String(form.get("photo_type") || "after").toLowerCase();
   const photoType = PHOTO_TYPES.includes(rawType) ? rawType : "after";
-  const customerVisible = String(form.get("customer_visible") ?? "true") !== "false";
+  const rawVisible = form.get("customer_visible");
   const userId = await employeeUserId(String(form.get("user_id") || "") || null);
   const staffParam = String(form.get("staff_id") || "") || null;
 
@@ -156,6 +163,22 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Appointment not found or not assigned to you" }, { status: 404 });
       }
       const petId = appt.rows[0].pet_id || null;
+
+      // Visibility default (see header): internal until the Images Sent
+      // step publishes the appointment's photos; after that step a new
+      // upload defaults to visible so it joins the sent set.
+      let customerVisible: boolean;
+      if (rawVisible !== null) {
+        customerVisible = String(rawVisible) === "true";
+      } else {
+        const sent = await client.query(
+          `SELECT 1 FROM public.crm_appointment_status_history
+            WHERE tenant_id = $1 AND appointment_id = $2::uuid
+              AND reason = 'Groomer portal sub-step: Images Sent' LIMIT 1`,
+          [tenant, appointmentId],
+        );
+        customerVisible = sent.rows.length > 0;
+      }
 
       // Ensure the grooming record the photo hangs off (one per appointment).
       let rec = await client.query(
