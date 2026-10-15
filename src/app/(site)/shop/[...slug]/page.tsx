@@ -2,10 +2,12 @@ import type { Metadata } from "next"
 import { allPublishedTaxonomyPaths } from "@/lib/shop/taxonomy-db"
 import { CategoryView, categoryMetadata, type CategoryPageProps } from "../category-view"
 
-// Force dynamic: DB is unavailable during build (products table dropped,
-// Supabase throttled). Pre-rendering 1726 pages times out the build.
-// Pages render on demand at request time instead.
-export const dynamic = 'force-dynamic'
+// ISR: category pages prerender and cache (hourly revalidation) instead
+// of rendering on every request. The old force-dynamic dated from the
+// outage era (DB unavailable at build, throttled Supabase); both platforms
+// have since been upgraded. Top-level categories prerender at build;
+// deeper paths render on first hit and serve from cache after.
+export const revalidate = 3600
 export const dynamicParams = true
 
 export async function generateStaticParams() {
@@ -13,7 +15,7 @@ export async function generateStaticParams() {
     const paths = await allPublishedTaxonomyPaths()
     return paths
       .map((p) => p.replace(/^\/shop\//, "").split("/"))
-      .filter((slug) => slug.length > 0 && slug[0])
+      .filter((slug) => slug.length === 1 && slug[0])
       .map((slug) => ({ slug }))
   } catch {
     return []
