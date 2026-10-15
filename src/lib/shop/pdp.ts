@@ -184,11 +184,13 @@ async function enterpriseMerch(selfId: string, nodeIds: string[], brand: string 
     const root = chain[0]
     const petKind = root.name.replace(/\s+supplies$/i, "")
     const animalScope = await subtreeNodeIds(root.id)
-    const [near, wide] = await Promise.all([
+    // Behaviour scores depend only on selfId — fetch them WITH the pools,
+    // not after them.
+    const [near, wide, scores] = await Promise.all([
       queryEnterpriseTaxProducts({ nodeIds: nodeIds.slice(0, 1), perPage: 24 }),
       queryEnterpriseTaxProducts({ nodeIds: animalScope, perPage: 36 }),
+      behaviorScores(selfId),
     ])
-    const scores = await behaviorScores(selfId)
     const used = new Set<string>([selfId])
     const take = (pool: EntGridItem[], n: number, pred?: (i: EntGridItem) => boolean) => {
       const out: MiniRec[] = []
@@ -221,9 +223,26 @@ async function enterpriseMerch(selfId: string, nodeIds: string[], brand: string 
 }
 
 async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getCatalogProductBySlug>>>, slug: string): Promise<PdpData> {
-  const [allReviews] = await Promise.all([repo.list("product_reviews")])
+  // The three legs below are independent — run them concurrently. The old
+  // shape awaited them strictly in sequence (scoped reviews fetch, then
+  // merchandising, then variants), stacking every round trip onto the
+  // cold-render critical path.
+  const [allReviews, merch, variantRows] = await Promise.all([
+    // Scoped to THIS product in the database. The old code listed the
+    // WHOLE product_reviews table and filtered in JS on every render.
+    repo.listWhere("product_reviews", `productId=eq.${legacy.id}`).catch(() => [] as Record<string, unknown>[]),
+    enterpriseMerch(String(legacy.id), legacy.taxonomyNodeIds ?? [], legacy.brand ?? null),
+    // Fetch variants for CJ products (grouped by cj_pid)
+    // This populates the variant selector in the buy box (color/size options)
+    legacy.cjPid
+      ? getProductVariantsByCjPid(legacy.cjPid).catch((err) => {
+          console.error("[pdp] getProductVariantsByCjPid failed:", err)
+          return []
+        })
+      : Promise.resolve([]),
+  ])
   const reviews: PdpReview[] = (allReviews as Record<string, unknown>[])
-    .filter((r) => r.productId === legacy.id && r.visible)
+    .filter((r) => r.visible)
     .sort((a, b) => new Date(String(b.createdAt ?? 0)).getTime() - new Date(String(a.createdAt ?? 0)).getTime())
     .slice(0, 6)
     .map((r) => ({
@@ -237,32 +256,21 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
     }))
   const avg = reviews.length > 0 ? reviews.reduce((s, r) => s + r.rating, 0) / reviews.length : null
 
-  const merch = await enterpriseMerch(String(legacy.id), legacy.taxonomyNodeIds ?? [], legacy.brand ?? null)
   const alsoBought = merch.alsoBought
   const alsoViewed = merch.alsoViewed
 
-  // Fetch variants for CJ products (grouped by cj_pid)
-  // This populates the variant selector in the buy box (color/size options)
-  let ownVariants: PdpData["ownVariants"] = []
-  if (legacy.cjPid) {
-    try {
-      const variants = await getProductVariantsByCjPid(legacy.cjPid)
-      // CJ variants are option values of THIS listing (not sibling products):
-      // productId/slug stay on the current PDP, isActive → isCurrent. The
-      // buy box only consumes label/price/image/inStock off a variant.
-      ownVariants = variants.map((v) => ({
-        productId: String(legacy.id),
-        slug: String(legacy.slug ?? slug),
-        label: v.label,
-        priceCents: v.priceCents,
-        image: v.image,
-        inStock: v.inStock,
-        isCurrent: v.isActive,
-      }))
-    } catch (err) {
-      console.error("[pdp] getProductVariantsByCjPid failed:", err)
-    }
-  }
+  // CJ variants are option values of THIS listing (not sibling products):
+  // productId/slug stay on the current PDP, isActive → isCurrent. The
+  // buy box only consumes label/price/image/inStock off a variant.
+  const ownVariants: PdpData["ownVariants"] = variantRows.map((v) => ({
+    productId: String(legacy.id),
+    slug: String(legacy.slug ?? slug),
+    label: v.label,
+    priceCents: v.priceCents,
+    image: v.image,
+    inStock: v.inStock,
+    isCurrent: v.isActive,
+  }))
 
   return {
     id: String(legacy.id),

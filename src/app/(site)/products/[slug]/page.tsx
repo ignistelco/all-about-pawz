@@ -84,9 +84,11 @@ export default async function ProductPage({ params }: Params) {
   // (governed listing or the seller's own catalog item), each linking
   // to their storefront. Empty for the house catalog — the buy box
   // renders nothing. A failed read must never break the PDP.
-  const sellers = await loadProductSellers(product.id).catch((err) => {
+  // Started now and awaited below so it overlaps the pet-category nav
+  // build instead of stacking behind it on the cold-render path.
+  const sellersPromise = loadProductSellers(product.id).catch((err) => {
     console.error("[pdp] loadProductSellers failed:", err)
-    return []
+    return [] as Awaited<ReturnType<typeof loadProductSellers>>
   })
 
   const buyBoxProduct: BuyBoxProduct = {
@@ -124,30 +126,29 @@ export default async function ProductPage({ params }: Params) {
   // ---- Real category chips for "Things for Your Pet" (item 55) ----
   // Derive the pet from the breadcrumb (e.g. "/shop/dog" -> "dog"),
   // then pull that pet's real subcategories from the taxonomy.
-  let petCategories: { name: string; path: string }[] = []
-  try {
-    const petCrumb = product.breadcrumb.find((b) => b.path.match(/^\/shop\/[^/]+$/))
-    if (petCrumb) {
+  const petCategoriesPromise = (async (): Promise<{ name: string; path: string }[]> => {
+    try {
+      const petCrumb = product.breadcrumb.find((b) => b.path.match(/^\/shop\/[^/]+$/))
+      if (!petCrumb) return []
       const petSlug = petCrumb.path.split("/").pop() || ""
       const nav = await buildNavFromTaxonomyDb()
       const petNode = nav.find((n) => n.key === petSlug || n.path === petCrumb.path)
-      if (petNode?.children) {
-        petCategories = petNode.children
-          .filter((c) => (c.count ?? 0) > 0)
-          .slice(0, 8)
-          .map((c) => ({ name: c.displayName, path: c.path }))
-        // Fallback: if no counts, take the first 8 children anyway
-        if (petCategories.length === 0) {
-          petCategories = (petNode.children || [])
-            .slice(0, 8)
-            .map((c) => ({ name: c.displayName, path: c.path }))
-        }
-      }
+      if (!petNode?.children) return []
+      const withCounts = petNode.children
+        .filter((c) => (c.count ?? 0) > 0)
+        .slice(0, 8)
+        .map((c) => ({ name: c.displayName, path: c.path }))
+      // Fallback: if no counts, take the first 8 children anyway
+      if (withCounts.length > 0) return withCounts
+      return (petNode.children || [])
+        .slice(0, 8)
+        .map((c) => ({ name: c.displayName, path: c.path }))
+    } catch {
+      // Honest empty state: component falls back to "Shop All"
+      return []
     }
-  } catch {
-    // Honest empty state: component falls back to "Shop All"
-    petCategories = []
-  }
+  })()
+  const [sellers, petCategories] = await Promise.all([sellersPromise, petCategoriesPromise])
 
   // ---- Structured data ----
   const canonicalUrl = `${SITE_URL}/products/${slug}`
