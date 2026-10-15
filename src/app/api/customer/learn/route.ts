@@ -1,16 +1,27 @@
 import { NextResponse } from "next/server";
 import { pgQuery } from "@/lib/pg";
-import { sessionForPortal } from "@/lib/portal-session-scope";
+import { sessionForSiteFlow } from "@/lib/portal-session-scope";
 
 // ============================================================================
-// /api/customer/learn — the customer portal's Learn (classroom) face data.
+// /api/customer/learn — the classroom canvas's data route (the canvas is
+// mounted in the customer portal at /customer/learn).
 //
 // The Learning Center lives in its OWN schema (`lms`) — PostgREST only
 // exposes `public`, so this route reads it with schema-qualified SQL via the
 // pg pool (the same reason src/lib/pg exists). Identity is the auth user:
 // lms.enrollments.learner_user_id / lms.learner_profiles.user_id ARE the
-// signed-in person's auth id (the customer account is the learner account —
-// no separate Learning sign-in).
+// signed-in person's auth id (the learner account is the person's own
+// account — no separate Learning sign-in).
+//
+// Session scope is DOOR-FREE (sessionForSiteFlow), deliberately NOT the
+// customer portal's door: the canvas serves multiple audiences — a
+// customer electing a course and an employee on mandated training open the
+// same surface (Sunny, 2026-10-14) — so admission here is "any signed-in
+// identity the app recognizes", and every read below stays keyed to that
+// identity's own auth id. A staffer launched here from the employee
+// portal's Training & Resources door (§6.5) reads their own enrollments
+// through these same statements; nobody reads anyone else's rows, and an
+// anonymous caller is refused exactly as before.
 //
 // Returns, all from real rows:
 //   learnerName  — lms.learner_profiles.preferred_name, when a profile exists
@@ -51,7 +62,7 @@ const iso = (v: unknown): string | null =>
 
 export async function GET() {
   try {
-    const { user } = await sessionForPortal("customer");
+    const { user } = await sessionForSiteFlow();
     if (!user) return noStore({ error: "not_signed_in", code: "NO_SESSION" }, 401);
 
     const userId = user.authUserId;
@@ -283,7 +294,7 @@ export async function GET() {
 }
 
 // ---------------------------------------------------------------------------
-// POST /api/customer/learn { courseId } — enroll the signed-in customer.
+// POST /api/customer/learn { courseId } — enroll the signed-in person.
 //
 // Writes ONE real lms.enrollments row (status 'active', progress 0) under
 // the course's own tenant, pinned to the course's current published version.
@@ -292,7 +303,7 @@ export async function GET() {
 // ---------------------------------------------------------------------------
 export async function POST(req: Request) {
   try {
-    const { user } = await sessionForPortal("customer");
+    const { user } = await sessionForSiteFlow();
     if (!user) return noStore({ error: "not_signed_in", code: "NO_SESSION" }, 401);
 
     const body = await req.json().catch(() => null);
