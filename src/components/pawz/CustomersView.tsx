@@ -76,6 +76,7 @@ export interface ExtendedCustomerRecord extends Omit<Customer, 'totalSpent' | 'l
   crmCustomerId?: string;
   leadSourceId?: string;
   leadSourceName?: string;
+  channels?: string[];
 }
 
 // ---- Lifecycle stages ----
@@ -224,6 +225,7 @@ const mapDirectoryCustomer = (r: any): ExtendedCustomerRecord => {
     followupDue: !!r.followup_due,
     lifecycleStage: r.lifecycle_stage || 'new_lead',
     leadSourceId: r.lead_source_id || undefined,
+    channels: Array.isArray(r.channels) ? r.channels : [],
     isLiveDb: true,
   };
 };
@@ -1476,14 +1478,31 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                           {opFlagBadge(cust)}
                         </td>
 
-                        {/* Lead Source badge (1.14) */}
+                        {/* Channel badges (which parts of the business this
+                            customer actually transacts with — derived from
+                            their appointments, shop orders, and register
+                            sales) + Lead Source badge (1.14) */}
                         <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
+                          {cust.channels && cust.channels.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mb-1">
+                              {cust.channels.map((ch) => (
+                                <span
+                                  key={ch}
+                                  className="inline-flex items-center px-2 py-0.5 bg-ink text-white text-[10px] font-semibold uppercase tracking-wider rounded-full"
+                                >
+                                  {ch === 'shop' ? 'Shop' : ch === 'grooming' ? 'Grooming' : 'In-Store'}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                           {cust.leadSourceId && leadSourceNameById.get(cust.leadSourceId) ? (
                             <span className="inline-flex items-center px-2 py-0.5 border border-border bg-muted/40 text-[10px] font-semibold uppercase tracking-wider rounded-full text-foreground">
                               {leadSourceNameById.get(cust.leadSourceId)}
                             </span>
                           ) : (
-                            <span className="text-[11px] text-muted-foreground/50">—</span>
+                            !(cust.channels && cust.channels.length > 0) && (
+                              <span className="text-[11px] text-muted-foreground/50">—</span>
+                            )
                           )}
                         </td>
 

@@ -71,6 +71,15 @@ export async function GET(req: NextRequest) {
                          WHERE cp.customer_id = c.id AND cp.tenant_id = c.tenant_id), '[]'::jsonb) AS pets,
               (SELECT COUNT(*)::int FROM public.crm_appointments a
                 WHERE a.customer_id = c.id AND a.tenant_id = c.tenant_id) AS appointment_count,
+              COALESCE((SELECT jsonb_agg(cs.ch ORDER BY cs.ch) FROM (
+                          SELECT 'grooming' AS ch WHERE EXISTS (SELECT 1 FROM public.crm_appointments a
+                            WHERE a.customer_id = c.id AND a.tenant_id = c.tenant_id)
+                          UNION ALL SELECT 'shop' WHERE EXISTS (SELECT 1 FROM public.commerce_orders o
+                            WHERE o.tenant_id = c.tenant_id AND (o.customer_id::text = c.id::text
+                              OR (c.email IS NOT NULL AND o.customer_email = c.email)))
+                          UNION ALL SELECT 'in-store' WHERE EXISTS (SELECT 1 FROM public.commerce_sales s
+                            WHERE s.customer_id::text = c.id::text AND s.tenant_id = c.tenant_id)
+                        ) cs), '[]'::jsonb) AS channels,
               GREATEST(c.last_visit_at,
                 (SELECT MAX(a.starts_at) FROM public.crm_appointments a
                   WHERE a.customer_id = c.id AND a.tenant_id = c.tenant_id AND a.status = 'completed')) AS last_visit_at,
