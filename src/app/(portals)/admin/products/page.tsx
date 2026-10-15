@@ -93,30 +93,37 @@ export default function ProductsPage({
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<'all' | 'dropship' | 'instore'>('all');
+  const PAGE_SIZE = 50;
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState({ all: 0, dropship: 0, instore: 0 });
 
   const isDropship = (p: Product) => !!p.cjPid;
-  const filteredProducts = products.filter((p) => {
-    if (sourceFilter === 'dropship' && !isDropship(p)) return false;
-    if (sourceFilter === 'instore' && isDropship(p)) return false;
-    return true;
-  });
-  const dropshipCount = products.filter(isDropship).length;
-  const instoreCount = products.length - dropshipCount;
+  // The server filters by source and returns one page; the list below is
+  // exactly that page (no client-side slicing of an 11k-row payload).
+  const filteredProducts = products;
+  const dropshipCount = counts.dropship;
+  const instoreCount = counts.instore;
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/products', { cache: 'no-store' });
+      const res = await fetch(
+        `/api/admin/products?page=${page}&limit=${PAGE_SIZE}&source=${sourceFilter}`,
+        { cache: 'no-store' },
+      );
       if (res.ok) {
         const json = await res.json();
         setProducts(Array.isArray(json.products) ? json.products : []);
+        setTotal(typeof json.total === 'number' ? json.total : 0);
+        if (json.counts) setCounts(json.counts);
       }
     } catch (e) {
       console.error('Failed to load products', e);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, sourceFilter]);
 
   const loadBrands = useCallback(async () => {
     try {
@@ -195,6 +202,7 @@ export default function ProductsPage({
         return;
       }
       setProducts((prev) => prev.filter((x) => x.id !== p.id));
+      setTotal((t) => Math.max(0, t - 1));
       flash('Product deleted');
     } finally {
       setBusy(false);
@@ -288,7 +296,7 @@ export default function ProductsPage({
     }
   }
 
-  if (loading) return <div className="p-6">Loading products...</div>;
+  if (loading && products.length === 0) return <div className="p-6">Loading products...</div>;
 
   return (
     <div className="p-6 space-y-6">
@@ -319,14 +327,17 @@ export default function ProductsPage({
       <div className="flex items-center gap-1 border border-border rounded-lg p-1 bg-card w-fit">
         {(
           [
-            { id: 'all', label: `All (${products.length})` },
+            { id: 'all', label: `All (${counts.all})` },
             { id: 'dropship', label: `Dropship (${dropshipCount})` },
             { id: 'instore', label: `In-Store (${instoreCount})` },
           ] as const
         ).map((f) => (
           <button
             key={f.id}
-            onClick={() => setSourceFilter(f.id)}
+            onClick={() => {
+              setSourceFilter(f.id);
+              setPage(1);
+            }}
             className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${
               sourceFilter === f.id ? 'bg-ink text-white' : 'text-muted-foreground hover:text-foreground'
             }`}
@@ -450,6 +461,33 @@ export default function ProductsPage({
             )}
           </tbody>
         </table>
+      </div>
+
+      <div className="flex items-center justify-between mt-3 text-sm">
+        <span className="text-muted-foreground">
+          {total === 0
+            ? 'No products'
+            : `Showing ${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + products.length} of ${total}`}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page <= 1 || loading}
+            className="px-3 py-1.5 rounded-md border border-border text-[12px] font-medium disabled:opacity-40 cursor-pointer"
+          >
+            ← Prev
+          </button>
+          <span className="text-[12px] text-muted-foreground">
+            Page {page} of {Math.max(1, Math.ceil(total / PAGE_SIZE))}
+          </span>
+          <button
+            onClick={() => setPage((p) => p + 1)}
+            disabled={loading || page >= Math.ceil(total / PAGE_SIZE)}
+            className="px-3 py-1.5 rounded-md border border-border text-[12px] font-medium disabled:opacity-40 cursor-pointer"
+          >
+            Next →
+          </button>
+        </div>
       </div>
 
       {showForm && (

@@ -150,6 +150,54 @@ export async function listCatalogProducts(): Promise<CatalogProduct[]> {
   })) ?? []
 }
 
+export type CatalogSource = "all" | "dropship" | "instore"
+
+function sourceClause(source: CatalogSource): string {
+  if (source === "dropship") return `AND ci.metadata->>'cj_pid' IS NOT NULL`
+  if (source === "instore") return `AND ci.metadata->>'cj_pid' IS NULL`
+  return ""
+}
+
+/** One page of the catalog + the total for that source filter. The admin
+ *  products screen uses this so it never has to ship all ~11.5k joined
+ *  rows in a single response. */
+export async function listCatalogProductsPage(opts: {
+  limit: number
+  offset: number
+  source: CatalogSource
+}): Promise<{ products: CatalogProduct[]; total: number }> {
+  const limit = Math.max(1, Math.min(200, Math.floor(opts.limit) || 50))
+  const offset = Math.max(0, Math.floor(opts.offset) || 0)
+  return (await withPg(async (client) => {
+    const countRes = await client.query(
+      `SELECT count(*)::int AS n FROM public.commerce_catalog_items ci
+        WHERE ci.tenant_id = $1 AND ci.ecommerce_enabled = true AND ci.active = true ${sourceClause(opts.source)}`,
+      [DEFAULT_TENANT()],
+    )
+    const { rows } = await client.query(
+      `${LIST_SQL} ${sourceClause(opts.source)} ${LIST_ORDER} LIMIT $2 OFFSET $3`,
+      [DEFAULT_TENANT(), limit, offset],
+    )
+    return { products: rows.map(rowToCatalogProduct), total: countRes.rows[0]?.n ?? 0 }
+  })) ?? { products: [], total: 0 }
+}
+
+/** Header counts for the admin products tabs. */
+export async function countCatalogProductsBySource(): Promise<{ all: number; dropship: number; instore: number }> {
+  return (await withPg(async (client) => {
+    const { rows } = await client.query(
+      `SELECT count(*)::int AS all_n,
+              count(*) FILTER (WHERE ci.metadata->>'cj_pid' IS NOT NULL)::int AS dropship_n
+         FROM public.commerce_catalog_items ci
+        WHERE ci.tenant_id = $1 AND ci.ecommerce_enabled = true AND ci.active = true`,
+      [DEFAULT_TENANT()],
+    )
+    const all = rows[0]?.all_n ?? 0
+    const dropship = rows[0]?.dropship_n ?? 0
+    return { all, dropship, instore: all - dropship }
+  })) ?? { all: 0, dropship: 0, instore: 0 }
+}
+
 export async function getCatalogProductBySlug(slug: string): Promise<CatalogProduct | null> {
   const clean = slug.trim().toLowerCase()
   if (!clean) return null

@@ -4,6 +4,8 @@ import { revalidateShop } from "@/lib/admin/revalidate-shop"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
 import {
   listCatalogProducts,
+  listCatalogProductsPage,
+  countCatalogProductsBySource,
   createCatalogProduct,
   type CatalogProductInput,
 } from "@/lib/enterprise/catalog"
@@ -41,17 +43,20 @@ function slugify(s: string): string {
     .replace(/^-+|-+$/g, "")
 }
 
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("products_services", "read")
   if (gate) return gate
+
+  // Paginated mode (admin products screen): ?page=1&limit=50&source=all|
+  // dropship|instore returns one page plus totals. Without ?page the full
+  // list is returned exactly as before (POS and Bills consumers rely on it).
+  const sp = req.nextUrl.searchParams
+  const pageParam = sp.get("page")
 
   // listCatalogProducts returns the unified CatalogProduct shape (joined
   // across all normalized tables). Add the brand_name/brand_slug join in JS
   // so the admin table can show the brand without a second round-trip.
-  const [products, brands] = await Promise.all([
-    listCatalogProducts(),
-    repo.list("commerce_brands").catch(() => []),
-  ])
+  const brands = await repo.list("commerce_brands").catch(() => [])
   const brandById = new Map<string, { name: string; slug: string }>()
   for (const b of brands) {
     if (b?.id) brandById.set(String(b.id), { name: b.name, slug: b.slug })
@@ -60,15 +65,36 @@ export async function GET(_req: NextRequest) {
   // compare_at_price, not the cents fields on CatalogProduct).
   const centsToDisplay = (cents: number | null | undefined) =>
     cents == null ? null : `$${(cents / 100).toFixed(2)}`
-  const merged = products.map((p) => ({
-    ...p,
-    base_price: centsToDisplay(p.priceCents) ?? "$0.00",
-    sale_price: p.isOnSale ? centsToDisplay(p.salePriceCents) : null,
-    compare_at_price: centsToDisplay(p.compareAtPriceCents),
-    brand_name: p.brandId ? brandById.get(String(p.brandId))?.name ?? null : null,
-    brand_slug: p.brandId ? brandById.get(String(p.brandId))?.slug ?? null : null,
-  }))
-  return NextResponse.json({ products: merged })
+  const withFlat = (products: Awaited<ReturnType<typeof listCatalogProducts>>) =>
+    products.map((p) => ({
+      ...p,
+      base_price: centsToDisplay(p.priceCents) ?? "$0.00",
+      sale_price: p.isOnSale ? centsToDisplay(p.salePriceCents) : null,
+      compare_at_price: centsToDisplay(p.compareAtPriceCents),
+      brand_name: p.brandId ? brandById.get(String(p.brandId))?.name ?? null : null,
+      brand_slug: p.brandId ? brandById.get(String(p.brandId))?.slug ?? null : null,
+    }))
+
+  if (pageParam != null) {
+    const page = Math.max(1, parseInt(pageParam, 10) || 1)
+    const limit = Math.max(1, Math.min(200, parseInt(sp.get("limit") || "50", 10) || 50))
+    const rawSource = sp.get("source")
+    const source = rawSource === "dropship" || rawSource === "instore" ? rawSource : "all"
+    const [{ products, total }, counts] = await Promise.all([
+      listCatalogProductsPage({ limit, offset: (page - 1) * limit, source }),
+      countCatalogProductsBySource(),
+    ])
+    return NextResponse.json({
+      products: withFlat(products),
+      total,
+      page,
+      limit,
+      counts,
+    })
+  }
+
+  const products = await listCatalogProducts()
+  return NextResponse.json({ products: withFlat(products) })
 }
 
 export async function POST(req: NextRequest) {
