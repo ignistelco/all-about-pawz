@@ -55,10 +55,16 @@ export const dynamic = "force-dynamic"
 //   - Unpublish flips status back to 'draft'; the policy leaves the
 //     seller read at once. Version snapshots are never rewritten.
 //
-// H1's Review queue / Legal sign-off leaves have NO fields on these
-// stores (no reviewer or sign-off state exists) — publish is
-// draft -> published directly; that workflow is a named schema gap,
-// not faked here.
+// H1's Review queue / Legal sign-off workflow (built 2026-10-15 — the
+// stores previously had no reviewer or sign-off state, and publish went
+// draft -> published directly): seller_policies carries review_state
+// ('draft' | 'in_review' | 'changes_requested' | 'signed_off') with
+// reviewed_by/at, signoff_by/at, and review_notes. The flow is
+// draft -> submit_review -> in_review -> sign_off (legal) -> publish.
+// Publish REFUSES a policy that is not signed off. Editing the body
+// resets the workflow to 'draft' and clears the stamps — sign-off
+// covers a specific text, never a moving one. Re-publishing unchanged
+// text after an unpublish keeps its sign-off (the text never moved).
 //
 // Gate: "policies" — the module the sibling policy routes use.
 // Tenancy: tenant_id is a predicate in every statement; authored rows are
@@ -71,12 +77,14 @@ const UUID_RE =
 
 const POLICY_COLS = `
   p.id, p.title, p.slug, p.layer, p.category, p.body, p.status,
-  p.current_version, p.created_at, p.updated_at
+  p.current_version, p.review_state, p.review_notes, p.reviewed_by,
+  p.reviewed_at, p.signoff_by, p.signoff_at, p.created_at, p.updated_at
 `
 
 const POLICY_COLS_PLAIN = `
   id, title, slug, layer, category, body, status,
-  current_version, created_at, updated_at
+  current_version, review_state, review_notes, reviewed_by,
+  reviewed_at, signoff_by, signoff_at, created_at, updated_at
 `
 
 function str(v: unknown, max: number): string {
@@ -297,6 +305,20 @@ export async function POST(req: NextRequest) {
       if (typeof b.category === "string") push("category", str(b.category, 120) || null)
       if (hasBody) push("body", (b.body as string).trim())
       if (sets.length === 0) return { error: "Nothing to update", status: 400 }
+      const editedFields = sets.map((s) => s.split(" ")[0])
+      if (hasBody) {
+        // A body edit moves the text legal signed off (or is reviewing).
+        // The workflow restarts: state back to draft, stamps cleared —
+        // the seller audit below records that this reset happened.
+        sets.push(
+          "review_state = 'draft'",
+          "reviewed_by = NULL",
+          "reviewed_at = NULL",
+          "signoff_by = NULL",
+          "signoff_at = NULL",
+          "review_notes = NULL",
+        )
+      }
       await c.query(
         `UPDATE public.seller_policies SET ${sets.join(", ")}, updated_at = now()
           WHERE tenant_id = $1 AND id = $2::uuid`,
@@ -314,13 +336,102 @@ export async function POST(req: NextRequest) {
           status: policy.status, current_version: policy.current_version,
         },
         afterState: {
-          fields: sets.map((s) => s.split(" ")[0]),
+          fields: editedFields,
           // The row body IS the served text: an edit to a published
           // policy is live for sellers immediately (see header).
           live_edit: hasBody && policy.status === "published",
+          // A body edit restarts the review/sign-off workflow.
+          review_reset: hasBody,
         },
       })
       return { ok: true, policy: await loadPolicy(c, policyId) }
+    })
+    if (!result) return fail("Database unavailable", 503)
+    const err = errOf(result)
+    if (err) return fail(err.error, err.status)
+    return NextResponse.json(result)
+  }
+
+  // ---- H1 review workflow: submit / sign-off / request changes -----------
+  if (
+    action === "submit_review" ||
+    action === "sign_off" ||
+    action === "request_changes"
+  ) {
+    const policyId = str(b.id, 40)
+    if (!UUID_RE.test(policyId)) return fail("Missing policy id")
+    const notes = str(b.review_notes, 2000)
+    if (action === "request_changes" && !notes) {
+      return fail("Requesting changes requires review notes — the author needs to know what to fix")
+    }
+    const result = await withPg(async (c) => {
+      const policy = await loadPolicy(c, policyId)
+      if (!policy) return { error: "Policy not found", status: 404 }
+      const state = String(policy.review_state || "draft")
+
+      if (action === "submit_review") {
+        if (state !== "draft" && state !== "changes_requested") {
+          return { error: `Policy is ${state.replace(/_/g, " ")} — it cannot be submitted for review from there`, status: 400 }
+        }
+        const { rows } = await c.query(
+          `UPDATE public.seller_policies
+              SET review_state = 'in_review', updated_at = now()
+            WHERE tenant_id = $1 AND id = $2::uuid
+            RETURNING ${POLICY_COLS_PLAIN}`,
+          [tenant, policyId],
+        )
+        await writeSellerAudit(c, {
+          tenantId: tenant, actorId, ipAddress,
+          action: "policy.review_submitted",
+          entityType: "seller_policy", entityId: policyId,
+          beforeState: { review_state: state },
+          afterState: { review_state: "in_review", slug: policy.slug },
+        })
+        return { ok: true, policy: rows[0] }
+      }
+
+      // sign_off + request_changes both decide a policy that is in review.
+      if (state !== "in_review") {
+        return { error: "Policy is not in the review queue", status: 400 }
+      }
+      if (action === "sign_off") {
+        const { rows } = await c.query(
+          `UPDATE public.seller_policies
+              SET review_state = 'signed_off',
+                  signoff_by = $3::uuid, signoff_at = now(),
+                  reviewed_by = $3::uuid, reviewed_at = now(),
+                  updated_at = now()
+            WHERE tenant_id = $1 AND id = $2::uuid
+            RETURNING ${POLICY_COLS_PLAIN}`,
+          [tenant, policyId, actorId && UUID_RE.test(actorId) ? actorId : null],
+        )
+        await writeSellerAudit(c, {
+          tenantId: tenant, actorId, ipAddress,
+          action: "policy.signed_off",
+          entityType: "seller_policy", entityId: policyId,
+          beforeState: { review_state: state },
+          afterState: { review_state: "signed_off", slug: policy.slug },
+        })
+        return { ok: true, policy: rows[0] }
+      }
+
+      const { rows } = await c.query(
+        `UPDATE public.seller_policies
+            SET review_state = 'changes_requested', review_notes = $3,
+                reviewed_by = $4::uuid, reviewed_at = now(),
+                updated_at = now()
+          WHERE tenant_id = $1 AND id = $2::uuid
+          RETURNING ${POLICY_COLS_PLAIN}`,
+        [tenant, policyId, notes, actorId && UUID_RE.test(actorId) ? actorId : null],
+      )
+      await writeSellerAudit(c, {
+        tenantId: tenant, actorId, ipAddress,
+        action: "policy.changes_requested",
+        entityType: "seller_policy", entityId: policyId,
+        beforeState: { review_state: state },
+        afterState: { review_state: "changes_requested", review_notes: notes, slug: policy.slug },
+      })
+      return { ok: true, policy: rows[0] }
     })
     if (!result) return fail("Database unavailable", 503)
     const err = errOf(result)
@@ -338,6 +449,15 @@ export async function POST(req: NextRequest) {
       if (!policy) return { error: "Policy not found", status: 404 }
       if (!policy.body || !String(policy.body).trim()) {
         return { error: "Policy has no body text to publish", status: 400 }
+      }
+      // H1 gate: legal sign-off precedes publish. A policy whose text
+      // has never been signed off — or whose body moved after sign-off
+      // (a body edit resets the workflow to draft) — cannot publish.
+      if (String(policy.review_state || "draft") !== "signed_off") {
+        return {
+          error: "Legal sign-off is required before publishing — submit the policy for review, then sign-off.",
+          status: 400,
+        }
       }
       const currentVersion = Number(policy.current_version ?? 0)
       const snapshot = await publishedBodyOf(c, policy)

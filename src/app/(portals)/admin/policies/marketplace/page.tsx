@@ -25,6 +25,10 @@ type Policy = {
   body: string | null;
   status: string | null;
   current_version: number | null;
+  review_state: string | null;
+  review_notes: string | null;
+  reviewed_at: string | null;
+  signoff_at: string | null;
   acceptance_count?: number;
   body_differs_from_published?: boolean;
   updated_at: string | null;
@@ -85,6 +89,36 @@ function StatusBadge({ p }: { p: Policy }) {
   );
 }
 
+function ReviewBadge({ p }: { p: Policy }) {
+  const state = p.review_state || 'draft';
+  if (state === 'signed_off') {
+    return (
+      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+        Signed off
+      </span>
+    );
+  }
+  if (state === 'in_review') {
+    return (
+      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">
+        In review
+      </span>
+    );
+  }
+  if (state === 'changes_requested') {
+    return (
+      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+        Changes requested
+      </span>
+    );
+  }
+  return (
+    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-500">
+      Not submitted
+    </span>
+  );
+}
+
 export default function AdminMarketplacePoliciesPage() {
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [precedence, setPrecedence] = useState<PrecedenceRow[]>([]);
@@ -108,6 +142,7 @@ export default function AdminMarketplacePoliciesPage() {
     precedence: '0',
     overrides_policy_id: '',
   });
+  const [reviewNotes, setReviewNotes] = useState('');
 
   const loadVersions = useCallback(async (policyId: string) => {
     const res = await fetch(`/api/admin/policies/marketplace?id=${policyId}`);
@@ -270,6 +305,7 @@ export default function AdminMarketplacePoliciesPage() {
                     </div>
                     <div className="flex items-center gap-2">
                       <StatusBadge p={p} />
+                      <ReviewBadge p={p} />
                       <button
                         type="button"
                         onClick={() => startEdit(p)}
@@ -281,6 +317,79 @@ export default function AdminMarketplacePoliciesPage() {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-gray-200 bg-white p-4">
+            <div className="mb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+              H1 · Review Queue &amp; Legal Sign-off
+            </div>
+            <h2 className="mb-2 text-base font-semibold text-gray-900">Awaiting sign-off</h2>
+            <p className="mb-3 text-sm text-gray-500">
+              A policy publishes only after legal sign-off on its current text. Editing the
+              body of a signed-off policy sends it back through this queue.
+            </p>
+            {policies.filter((p) => (p.review_state || 'draft') === 'in_review').length ===
+            0 ? (
+              <p className="text-sm text-gray-500">The review queue is empty.</p>
+            ) : (
+              <div className="space-y-2">
+                <div>
+                  <label className={labelCls}>Review notes (required to request changes)</label>
+                  <input
+                    className={inputCls}
+                    value={reviewNotes}
+                    onChange={(e) => setReviewNotes(e.target.value)}
+                    placeholder="What legal needs changed, or a note for the record"
+                  />
+                </div>
+                {policies
+                  .filter((p) => (p.review_state || 'draft') === 'in_review')
+                  .map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-semibold text-gray-900">
+                          {p.title}
+                        </div>
+                        <div className="text-xs text-gray-500">
+                          {p.slug || 'no slug'}
+                          {p.category ? ` · ${p.category}` : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void act(
+                              { action: 'sign_off', id: p.id },
+                              'Policy signed off — it can now be published.',
+                            )
+                          }
+                          disabled={busy}
+                          className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                        >
+                          Sign off
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void act(
+                              { action: 'request_changes', id: p.id, review_notes: reviewNotes },
+                              'Changes requested — the author sees the review notes on the policy.',
+                            )
+                          }
+                          disabled={busy}
+                          className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 disabled:opacity-50"
+                        >
+                          Request changes
+                        </button>
+                      </div>
+                    </div>
+                  ))}
               </div>
             )}
           </section>
@@ -489,6 +598,54 @@ export default function AdminMarketplacePoliciesPage() {
                   This policy is published. Body edits change the text sellers read
                   immediately — publish afterwards to record the new version; sellers who
                   accepted the earlier version are then asked to accept the new one.
+                </div>
+              ) : null}
+              {editing ? (
+                <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-2">
+                      <span className="font-semibold text-gray-900">Review &amp; sign-off</span>
+                      <ReviewBadge p={editing} />
+                    </span>
+                    {(editing.review_state || 'draft') === 'draft' ||
+                    editing.review_state === 'changes_requested' ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void act(
+                            { action: 'submit_review', id: editing.id },
+                            'Policy submitted — it is now in the review queue.',
+                          )
+                        }
+                        disabled={busy}
+                        className="rounded-lg bg-gray-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                      >
+                        Submit for review
+                      </button>
+                    ) : null}
+                  </div>
+                  {editing.review_state === 'signed_off' && editing.signoff_at ? (
+                    <p className="mt-1 text-xs text-gray-500">
+                      Signed off {new Date(editing.signoff_at).toLocaleString()} — publish is
+                      unlocked for this exact text.
+                    </p>
+                  ) : null}
+                  {editing.review_state === 'in_review' ? (
+                    <p className="mt-1 text-xs text-gray-500">
+                      Waiting in the review queue — sign-off happens there.
+                    </p>
+                  ) : null}
+                  {editing.review_state === 'changes_requested' && editing.review_notes ? (
+                    <p className="mt-1 text-xs text-amber-800">
+                      Reviewer asked for changes: {editing.review_notes}
+                    </p>
+                  ) : null}
+                  {(editing.review_state || 'draft') !== 'signed_off' ? (
+                    <p className="mt-1 text-xs text-gray-500">
+                      Publish stays locked until this text is signed off. Saving a body edit
+                      restarts the workflow.
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
               <div>
