@@ -55,6 +55,7 @@ export async function GET(req: NextRequest) {
            FROM public.crm_messages
           WHERE tenant_id = $1 AND customer_id = $2::uuid
             AND NOT (metadata @> '{"internal_note":true}'::jsonb)
+            AND NOT (metadata @> '{"presend_held":true}'::jsonb)
           ORDER BY COALESCE(sent_at, created_at) ASC
           LIMIT 200`,
         [tenant, crm.id],
