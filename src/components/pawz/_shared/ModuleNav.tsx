@@ -5,7 +5,7 @@ import {
   Tag, CalendarClock, Receipt, FileSearch, Package, Truck,
   ArrowDownLeft, Inbox, BookOpen, CreditCard, Repeat, Coins, RotateCcw,
   Gift, Scale, BarChart3, Terminal, LineChart,
-  Tags, Filter, Boxes, Percent, Award, Send,
+  Tags, Filter, Boxes, Percent, Award, Send, Layers,
   Store, LayoutList, FileCheck, DollarSign, ShieldCheck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -28,6 +28,7 @@ const moduleGroups: Record<string, { id: DawgNavSection; label: string; icon: Re
     { id: 'order-details', label: 'Details', icon: FileSearch },
     { id: 'products', label: 'Products', icon: Package },
     { id: 'categories', label: 'Categories', icon: Tags },
+    { id: 'catalog', label: 'Catalog', icon: Layers },
     { id: 'brands', label: 'Brands', icon: Award },
     { id: 'filters', label: 'Filters', icon: Filter },
     { id: 'inventory', label: 'Products & Inv', icon: Boxes },
@@ -54,6 +55,7 @@ const moduleGroups: Record<string, { id: DawgNavSection; label: string; icon: Re
     { id: 'sellers', label: 'Sellers', icon: Store },
     { id: 'listings', label: 'Listings', icon: LayoutList },
     { id: 'catalog-review', label: 'Catalog Review', icon: FileCheck },
+    { id: 'brand-registry', label: 'Brand Registry', icon: Tag },
     { id: 'fees', label: 'Fees', icon: DollarSign },
     { id: 'trust-safety', label: 'Trust & Safety', icon: ShieldCheck },
   ],

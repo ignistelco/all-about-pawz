@@ -223,7 +223,7 @@ export default function SellerDetailPage() {
                 className="px-3.5 py-2 border border-red-300 text-red-700 rounded-lg text-[13px] font-semibold hover:bg-red-50 cursor-pointer disabled:opacity-50 flex items-center gap-1.5">
                 <AlertTriangle className="size-4" /> Flag Violation
               </button>
-              {seller.status === 'pending' && (
+              {seller.status === 'applied' && (
                 <>
                   <button disabled={acting} onClick={() => act('reject')}
                     className="px-3.5 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer disabled:opacity-50">
@@ -265,13 +265,11 @@ export default function SellerDetailPage() {
                   onChange={(e) => setType(e.target.value)}
                   className="border border-border rounded-lg px-2 py-1 text-[13px] bg-card capitalize"
                 >
-                  <option value="">— not set —</option>
-                  <option value="standard">standard</option>
-                  <option value="groomer">groomer</option>
-                  <option value="pharmacy">pharmacy</option>
-                  <option value="vet">vet</option>
-                  <option value="rescue_partner">rescue partner</option>
-                  <option value="breeder">breeder</option>
+                  <option value="first_party">First party (house account)</option>
+                  <option value="manufacturer_brand">Manufacturer brand</option>
+                  <option value="supplier">Supplier</option>
+                  <option value="reseller">Reseller</option>
+                  <option value="drop_shipper">Drop shipper</option>
                 </select>
               )} />
               <Field label="Store slug" value={seller.slug} />

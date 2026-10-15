@@ -11,6 +11,7 @@ import {
   BookOpen,
   ArrowRight,
   Activity,
+  Hourglass,
 } from 'lucide-react';
 
 type Summary = {
@@ -76,6 +77,25 @@ export default function TrustSafetyPage() {
           );
         })}
       </div>
+
+      {/* Payout control — the money-model pane seated in this Trust Center
+          (Sunny's single-pane ruling): tier -> payout delay policy,
+          per-seller tiers, and buyer-Case payout locks/interventions. */}
+      <Link
+        href="/admin/trust-safety/payouts"
+        className="block bg-card border border-border rounded-xl p-5 hover:border-foreground/30 transition-colors group"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-[15px] font-semibold flex items-center gap-2">
+            <Hourglass className="size-4 text-muted-foreground" /> Payout Delay & Cases
+          </h2>
+          <ArrowRight className="size-4 text-muted-foreground/40 group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
+        </div>
+        <p className="text-[13px] text-muted-foreground mt-1">
+          Tier → payout delay policy (3 / 5 / 7 days), per-seller tiers, and Scenario B case locks —
+          freeze a disputed transaction&apos;s payout, then release, refund, or reverse.
+        </p>
+      </Link>
 
       {/* Recent activity — real data, honest empty state */}
       <div className="bg-card border border-border rounded-xl">
@@ -143,6 +163,12 @@ export default function TrustSafetyPage() {
             className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
           >
             <FileSearch className="size-4" /> Investigations
+          </Link>
+          <Link
+            href="/admin/trust-safety/payouts"
+            className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
+          >
+            <Hourglass className="size-4" /> Payout Delay & Cases
           </Link>
         </div>
       </div>

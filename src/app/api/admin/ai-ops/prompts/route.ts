@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
+import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +43,7 @@ export async function POST(req: NextRequest) {
   const feature = b.feature ? String(b.feature).trim() : null;
   const promptText = b.prompt_text ? String(b.prompt_text) : null;
   const status = ["draft", "active", "archived"].includes(String(b.status)) ? String(b.status) : "draft";
+  const actorId = await getActorIdFromRequest(req).catch(() => null);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(
@@ -48,6 +51,15 @@ export async function POST(req: NextRequest) {
          VALUES ($1, $2, $3, $4, 1, $5) RETURNING ${COLS}`,
         [tenant, name, feature, promptText, status]
       );
+      await writeSellerAudit(c, {
+        tenantId: tenant,
+        actorId,
+        action: "ai_prompt.created",
+        entityType: "ai_prompt",
+        entityId: rows[0].id,
+        afterState: { name, feature, status },
+        ipAddress: requestIp(req),
+      });
       return { prompt: rows[0] };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });

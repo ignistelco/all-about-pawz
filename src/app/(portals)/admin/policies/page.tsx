@@ -63,6 +63,10 @@ export default function PoliciesPage() {
             className="px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">
             Edit Legal & Waivers
           </button>
+          <Link href="/admin/policies/marketplace"
+            className="px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">
+            Marketplace policies
+          </Link>
           <Link href="/admin/policies/versions"
             className="px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">
             Version history

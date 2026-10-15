@@ -69,6 +69,11 @@ export default function OrdersPage() {
   const [editForm, setEditForm] = useState({ fulfillment_status: '', tracking_number: '', carrier: '' });
   const [msg, setMsg] = useState('');
   const [labelOrder, setLabelOrder] = useState<{ id: string; label: string } | null>(null);
+  // C1 oversight: server-side search (buyer / SKU / item, seller) + facets.
+  const [query, setQuery] = useState('');
+  const [sellerQuery, setSellerQuery] = useState('');
+  const [facet, setFacet] = useState<string>('');
+  const [facetCounts, setFacetCounts] = useState<{ all: number; sla_breach: number; late: number; stuck: number } | null>(null);
 
   // Quick action hooks — tree §4 order actions
   const createOrder = useCreateOrder();
@@ -81,14 +86,29 @@ export default function OrdersPage() {
 
   useEffect(() => { loadOrders(); }, []);
 
-  async function loadOrders() {
+  async function loadOrders(overrides?: { q?: string; seller?: string; facet?: string }) {
+    const params = new URLSearchParams();
+    const qv = overrides?.q ?? query;
+    const sv = overrides?.seller ?? sellerQuery;
+    const fv = overrides?.facet ?? facet;
+    if (qv.trim()) params.set('q', qv.trim());
+    if (sv.trim()) params.set('seller', sv.trim());
+    if (fv) params.set('facet', fv);
+    const qs = params.toString();
     try {
-      const res = await fetch('/api/admin/orders');
+      const res = await fetch(`/api/admin/orders${qs ? `?${qs}` : ''}`);
       const data = res.ok ? await res.json() : { orders: [] };
       setOrders(data.orders || []);
+      if (data.facets) setFacetCounts(data.facets);
     } catch { /* keep empty, honest */ }
     setLoading(false);
   }
+
+  const pickFacet = (f: string) => {
+    setFacet(f);
+    setFilter('all');
+    loadOrders({ facet: f });
+  };
 
   async function updateOrder(id: string) {
     // Persist through the admin API (the anon browser client can't write
@@ -168,6 +188,52 @@ export default function OrdersPage() {
     } catch (e: any) {
       setMsg(e.message);
     }
+  };
+
+  // C2 · Force cancel — the governed cancel route (guards, reason, event
+  // log). A shipped order asks for an explicit force confirmation.
+  const doCancel = async (o: Order) => {
+    const fs = (o.fulfillmentStatus || '').toLowerCase();
+    const shipped = fs === 'shipped';
+    if (!confirm(shipped
+      ? `Order #${o.id.slice(0, 8)} has already SHIPPED. Force-cancel it anyway?`
+      : `Cancel order #${o.id.slice(0, 8)}? This cannot be undone from the queue.`)) return;
+    const reason = prompt('Reason for cancelling (recorded on the order):') || '';
+    try {
+      const res = await fetch(`/api/admin/orders/${o.id}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: reason || undefined, force: shipped }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setMsg(data.error || 'Cancel failed.'); return; }
+      setMsg(`Order #${o.id.slice(0, 8)} cancelled.${data.note ? ` ${data.note}` : ''}`);
+      loadOrders();
+    } catch (e: any) { setMsg(e.message); }
+  };
+
+  // C2 · Force refund — rides the finance spine's existing issue_refund
+  // action (refunds-ledger row + balanced GL + audit, idempotent per
+  // order). No duplicate refund machinery lives on this surface; the
+  // processor leg executes production-side.
+  const doRefund = async (o: Order) => {
+    const total = Number(String(o.totalAmount || '').replace(/[^0-9.]/g, '')) || 0;
+    const amtRaw = prompt(`Refund amount for order #${o.id.slice(0, 8)} (order total ${o.totalAmount || '—'}):`, total ? total.toFixed(2) : '');
+    if (amtRaw == null) return;
+    const amount = Number(amtRaw);
+    if (!(amount > 0)) { setMsg('A positive refund amount is required.'); return; }
+    const reason = prompt('Reason for the refund (recorded on the refund):', 'admin_force_refund') || 'admin_force_refund';
+    try {
+      const res = await fetch('/api/admin/finance/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'issue_refund', payload: { order_id: o.id, amount, reason } }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) { setMsg(data.error || 'Refund failed.'); return; }
+      setMsg(`Refund ${data.refundNumber || ''} issued for order #${o.id.slice(0, 8)} ($${amount.toFixed(2)}).`);
+      loadOrders();
+    } catch (e: any) { setMsg(e.message); }
   };
 
   // Create Retail Order modal state
@@ -341,6 +407,44 @@ export default function OrdersPage() {
         ))}
       </div>
 
+      {/* C1 oversight — search (buyer / SKU / item · seller) + SLA facets.
+          Facet counts come from the API over the tenant's whole population. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') loadOrders(); }}
+          placeholder="Search buyer email/name, SKU, or item…"
+          className="w-64 rounded border border-border p-1.5 text-xs"
+        />
+        <input
+          value={sellerQuery}
+          onChange={e => setSellerQuery(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') loadOrders(); }}
+          placeholder="Seller name or ID…"
+          className="w-44 rounded border border-border p-1.5 text-xs"
+        />
+        <button onClick={() => loadOrders()} className="rounded border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">Search</button>
+        {(query || sellerQuery || facet) && (
+          <button onClick={() => { setQuery(''); setSellerQuery(''); setFacet(''); loadOrders({ q: '', seller: '', facet: '' }); }} className="text-xs text-muted-foreground underline">Clear</button>
+        )}
+        <span className="mx-1 h-4 w-px bg-border" />
+        {([
+          { id: '', label: 'All oversight' },
+          { id: 'sla_breach', label: 'SLA breaches' },
+          { id: 'late', label: 'Late' },
+          { id: 'stuck', label: 'Stuck' },
+        ] as const).map(f => (
+          <button
+            key={f.id || 'all'}
+            onClick={() => pickFacet(f.id)}
+            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${facet === f.id ? 'bg-black text-white' : 'bg-muted hover:bg-muted/70'}`}
+          >
+            {f.label}{facetCounts ? ` (${f.id === '' ? facetCounts.all : facetCounts[f.id as 'sla_breach' | 'late' | 'stuck']})` : ''}
+          </button>
+        ))}
+      </div>
+
       <div className="border border-border rounded-lg overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-muted">
@@ -435,6 +539,12 @@ export default function OrdersPage() {
                         <button onClick={() => doResendAlert(o.id)} className="text-xs underline" title="Resend alert">Alert</button>
                         {(o.fulfillmentMethod || '').toLowerCase().includes('pickup') && o.fulfillmentStatus !== 'delivered' && (
                           <button onClick={() => doHandoff(o.id)} className="text-xs underline text-green-600" title="Mark as handed off">Handoff</button>
+                        )}
+                        {!['delivered', 'cancelled'].includes((o.fulfillmentStatus || '').toLowerCase()) && (o.status || '').toLowerCase() !== 'cancelled' && (
+                          <button onClick={() => doCancel(o)} className="text-xs underline text-red-600" title="Force cancel this order (C2)">Cancel</button>
+                        )}
+                        {(o.paymentStatus || '').toLowerCase() !== 'refunded' && (o.status || '').toLowerCase() !== 'refunded' && (
+                          <button onClick={() => doRefund(o)} className="text-xs underline" title="Force refund via the finance refund spine (C2)">Refund</button>
                         )}
                       </div>
                     )}
