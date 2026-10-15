@@ -21,6 +21,7 @@ import {
 } from "./email/templates/appointments"
 import {
   paymentConfirmationHtml,
+  abandonedCartHtml,
   orderConfirmationHtml,
   subscriptionBillingHtml,
   membershipActiveHtml,
@@ -747,6 +748,27 @@ export async function sendAbandonedBooking(b: {
     subject: `Finish your booking${b.dogName ? ` — ${b.dogName}'s appointment is saved` : " — your appointment is saved"}`,
     html: abandonedBookingHtml(data),
     relatedBookingId: b.bookingId,
+  })
+}
+
+// ---- Abandoned cart recovery (daily sweep) --------------------------------------
+
+export async function sendAbandonedCart(b: {
+  customerId?: string; email: string; firstName?: string
+  items: { name: string; qty: string | number; price: string }[]
+  subtotal: string; bagUrl: string
+}) {
+  return sendEmail({
+    customerId: b.customerId,
+    to: b.email,
+    template: "abandoned_cart",
+    subject: "You left something in your bag — it's saved",
+    html: abandonedCartHtml({
+      firstName: b.firstName || "there",
+      items: b.items,
+      subtotal: b.subtotal,
+      bagUrl: b.bagUrl,
+    }),
   })
 }
 

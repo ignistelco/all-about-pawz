@@ -188,3 +188,29 @@ export function parsePriceToCents(p: string | null | undefined): number | null {
 export function formatCents(cents: number): string {
   return (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" })
 }
+
+// ---------------------------------------------------------------------------
+// Server mirror of the bag (signed-in shoppers only): every bag change is
+// debounced-POSTed to /api/shop/bag/sync, which writes commerce_carts +
+// commerce_cart_lines. That mirror is what makes the abandoned-cart
+// recovery email possible — before it, the bag existed only in this
+// browser's localStorage and the server could never follow up. Anonymous
+// shoppers get a 401 the sync ignores by design.
+// ---------------------------------------------------------------------------
+if (typeof window !== "undefined") {
+  let bagSyncTimer: ReturnType<typeof setTimeout> | null = null
+  let lastBagPayload = ""
+  useCart.subscribe((state) => {
+    const payload = JSON.stringify(state.items)
+    if (payload === lastBagPayload) return
+    lastBagPayload = payload
+    if (bagSyncTimer) clearTimeout(bagSyncTimer)
+    bagSyncTimer = setTimeout(() => {
+      fetch("/api/shop/bag/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: state.items }),
+      }).catch(() => {})
+    }, 1500)
+  })
+}

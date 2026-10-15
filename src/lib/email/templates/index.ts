@@ -40,6 +40,7 @@ import {
 } from "./appointments"
 import {
   paymentConfirmationHtml,
+  abandonedCartHtml,
   orderConfirmationHtml,
   orderShippedHtml,
   SAMPLE_ORDER_SHIPPED,
@@ -463,6 +464,21 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     subject: "Order ORD-10248 confirmed — thank you!",
     html: orderConfirmationHtml(SAMPLE_ORDER),
     wired: "Sent automatically when a shop order is paid (Stripe webhook).",
+  },
+  {
+    id: "abandoned_cart",
+    name: "Abandoned cart reminder",
+    group: "commerce",
+    channel: "resend",
+    description: "One-time \"complete your purchase\" nudge with the saved bag's items.",
+    subject: "You left something in your bag — it's saved",
+    html: abandonedCartHtml({
+      firstName: "Brea",
+      items: [{ name: "Pet Clothes Autumn And Winter Small Dog Cotton Sweater", qty: 1, price: "$4.90" }],
+      subtotal: "$4.90",
+      bagUrl: "https://www.aapawz.com/shop/bag",
+    }),
+    wired: "Sent once by the daily abandoned-carts sweep for a signed-in bag idle 4+ hours (opt-outs honored).",
   },
   {
     id: "order_shipped",

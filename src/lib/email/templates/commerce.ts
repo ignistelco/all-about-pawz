@@ -317,3 +317,30 @@ export function orderShippedHtml(d: OrderShippedData): string {
     reason: `You're receiving this because you placed an order at aapawz.com.`,
   })
 }
+
+// ---- Abandoned cart recovery (daily sweep) -------------------------------------
+
+export interface AbandonedCartData {
+  firstName: string
+  items: { name: string; qty: string | number; price: string }[]
+  subtotal: string
+  bagUrl: string
+}
+
+export function abandonedCartHtml(d: AbandonedCartData): string {
+  return frame({
+    preheader: `Your bag is saved — everything you picked is still in it.`,
+    body: [
+      eyebrow("Your bag is saved"),
+      h1(`Forget something, ${esc(d.firstName)}?`),
+      taglineFlourish(),
+      p(
+        `You left a few things in your bag at All About Pawz — they're saved exactly as you left them, and checkout takes about a minute.`,
+      ),
+      lineItems(d.items, [{ label: "Subtotal", value: d.subtotal, strong: true }]),
+      button(d.bagUrl, "Complete your purchase"),
+      p(`If you were just browsing, no worries — your bag stays saved for next time. Questions? Just reply to this email.`, { muted: true, small: true }),
+    ].join(""),
+    reason: `You're receiving this because you added items to your bag at aapawz.com — one reminder only.`,
+  })
+}
