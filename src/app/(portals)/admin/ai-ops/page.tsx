@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Cpu, FileText, FlaskConical, AlertTriangle, Wallet, Activity, ArrowUpRight, Bot, FileCheck } from 'lucide-react';
+import { Cpu, FileText, FlaskConical, AlertTriangle, Wallet, Activity, ArrowUpRight, Bot, FileCheck, Radar } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 
 type Overview = {
@@ -79,6 +79,28 @@ export default function AiOpsOverviewPage() {
               </Link>
             ))}
           </div>
+
+          <Link
+            href="/admin/ai-ops/operator"
+            className="block bg-card border border-border rounded-xl p-5 hover:border-primary/40 transition-colors group"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-[14px] font-semibold text-foreground flex items-center gap-2">
+                  <Radar className="size-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                  The Operator — scanner, responses, directed actions
+                </p>
+                <p className="text-[13px] text-muted-foreground mt-1 max-w-2xl">
+                  The AI works here, not just answers: a fraud scanner over recorded facts (refunds, disputes,
+                  SLA/stuck orders, repeat DMCA, opt-out listings, review bursts, seller risk), governed
+                  responses applied by a human with a cited policy (open case, freeze payout, notify,
+                  temporary suspension), register-open event responses, and click-to-do directed actions —
+                  build a category, calculate change, open a high-risk seller&apos;s file.
+                </p>
+              </div>
+              <ArrowUpRight className="size-4 shrink-0 text-muted-foreground/40 group-hover:text-primary transition-colors" />
+            </div>
+          </Link>
 
           {data.recentInvocations.length === 0 ? (
             <div className="bg-card border border-border rounded-xl p-12 text-center">

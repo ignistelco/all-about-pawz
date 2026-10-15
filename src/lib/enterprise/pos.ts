@@ -339,9 +339,28 @@ export async function openRegister(
     if (existing) return existing
     const { rows } = await client.query(`
       INSERT INTO public.commerce_register_sessions (tenant_id, register_id, opened_by, status, opening_cash, expected_cash)
-      VALUES ($1, $2, $3, 'open', $4, $4) RETURNING id, register_id, status, opening_cash, expected_cash, opened_at
+      VALUES ($1, $2, $3, 'open', $4, $4) RETURNING id, register_id, status, opening_cash, expected_cash, opened_at, opened_by
     `, [DEFAULT_TENANT(), registerId, openedBy, openingCash])
     const r = rows[0]
+    // OPERATOR EVENT RESPONSE (Sunny's doctrine: "if a register opens
+    // sends notification to user, email a receipt"). A NEW session just
+    // landed — the platform responds: owner/staff notification records +
+    // the session receipt email through sendEmail. Fail-soft by design:
+    // the response can never block a register from opening. Only this
+    // new-session path fires — the already-open short-circuit above does
+    // not re-respond.
+    try {
+      const { respondToRegisterOpen } = await import("@/lib/ai-ops/operator")
+      await respondToRegisterOpen(client as any, DEFAULT_TENANT(), {
+        id: String(r.id),
+        register_id: String(r.register_id),
+        opened_by: r.opened_by ? String(r.opened_by) : null,
+        opening_cash: Number(r.opening_cash) || 0,
+        opened_at: new Date(r.opened_at).toISOString(),
+      })
+    } catch {
+      // The register open stands; the response is best-effort.
+    }
     return {
       id: r.id, registerId: r.register_id, status: r.status,
       openingCash: Number(r.opening_cash) || 0,

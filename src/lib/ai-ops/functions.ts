@@ -185,6 +185,42 @@ export const AI_FUNCTIONS: AiFunctionDef[] = [
     gate: "A human moderator decides the review's state. A check records signals and a recommendation only.",
     blurb: "Moderation and analysis checks recorded against customer product reviews.",
   },
+  {
+    key: "fraud_scan",
+    label: "Fraud scanner (operator)",
+    surface: "Admin · AI Ops operator",
+    subjects: ["seller", "order", "refund", "dispute", "listing", "reviewer", "scan_run"],
+    subjectRequired: false,
+    gate: "Detections are proposals with their evidence and the policy they cite. A human applies each response — open case, freeze payout, notify, temporary suspension — and consequential responses refuse without a cited policy and a reason.",
+    blurb: "The operator's scanner pass over recorded facts: fraud-coded refunds, open disputes, SLA/stuck orders, repeat DMCA subjects (3 strikes → governance case), listings under applied brand opt-outs, review bursts, seller risk composites. Deterministic evaluation in src/lib/ai-ops/operator.ts; the model-judgment seam rides each record.",
+  },
+  {
+    key: "register_response",
+    label: "Register event response (operator)",
+    surface: "POS · register open",
+    subjects: ["register_session"],
+    subjectRequired: true,
+    gate: "Automatic by doctrine — a register opening gets a response. Records only: owner/staff notification records and the receipt email leg through sendEmail; no money moves.",
+    blurb: "When a register opens (openRegister, src/lib/enterprise/pos.ts), the platform responds: notification records land and the session receipt email is written through the sendEmail outbox. Fires only when a NEW session lands.",
+  },
+  {
+    key: "directed_action",
+    label: "Directed actions (operator)",
+    surface: "Admin · AI Ops operator",
+    subjects: ["taxonomy_node", "register_assist", "seller"],
+    subjectRequired: false,
+    gate: "A click executes a governed act: its input, output, citation, and audit id are recorded on the task. Consequential acts refuse without a cited policy and a reason.",
+    blurb: "Click-to-do from the operator surface: build a category + subcategory on the canonical taxonomy, calculate change for the register, and the acts aimed from a high-risk seller's file (open case, temporary suspension, reinstate, notify).",
+  },
+  {
+    key: "social_watch",
+    label: "Social comment watch (operator)",
+    surface: "Admin · AI Ops operator — watch seat",
+    subjects: [],
+    subjectRequired: false,
+    gate: "HONEST STATE: no social-media ingestion exists in this platform today — no connector, no store, no reader — so comments are NOT monitored. The seat is recorded and the gap named; nothing here is a feed.",
+    blurb: "The watch seat for social-media comments, beside the live review watch (review bursts are scanner signals). Not connected — ingestion is a named gap.",
+  },
 ];
 
 export const AI_FUNCTION_KEYS = AI_FUNCTIONS.map((f) => f.key);
