@@ -58,6 +58,7 @@ import {
 import { LEARN_SECTIONS } from '@/components/pawz/customer/learn-sections';
 import { AchievementsPortalPanel } from '@/components/pawz/LmsSkillsSurfaces';
 import { AiTutorPortalPanel } from '@/components/pawz/LmsAiTeachingSurfaces';
+import { AiTutorChatPanel } from '@/components/pawz/LmsTutorChat';
 import {
   MessagesPortalPanel,
   NotificationsPortalPanel,
@@ -592,7 +593,9 @@ export default function LearnPage() {
           {/* ------- Achievements: badges, points, leaderboards (Cluster 5 portal) ------- */}
           <AchievementsPortalPanel />
 
-          {/* ------- AI tutor: consent, competency, recommendations, roleplay (Cluster 6 portal) ------- */}
+          {/* ------- AI tutor: the live tutor chat, then its records (Cluster 6 portal) ------- */}
+          <AiTutorChatPanel />
+
           <AiTutorPortalPanel />
 
           {/* ------- Messages & announcements (Cluster 7 portal) ------- */}

@@ -332,6 +332,36 @@ export function CourseAuthoringSurface() {
   const modules = useLmsList('/api/admin/lms/modules?limit=500');
   const lessons = useLmsList('/api/admin/lms/lessons?limit=500');
   const pathwayNames = usePathwayNames();
+  // One-action publish (POST /api/admin/lms/publish): publishes the
+  // course + its modules and snapshots a published curriculum version —
+  // the whole bridge the portal's enroll path requires. Local state
+  // reflects a successful publish immediately; the lists themselves
+  // re-read on the next mount.
+  const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [publishedNow, setPublishedNow] = useState<Record<string, string>>({});
+  const publishCourse = async (courseId: string) => {
+    setPublishingId(courseId);
+    try {
+      const res = await fetch('/api/admin/lms/publish', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ courseId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        setPublishedNow((prev) => ({
+          ...prev,
+          [courseId]: `v${data.versionNumber} · ${data.modulesPublished} modules`,
+        }));
+      } else {
+        setPublishedNow((prev) => ({ ...prev, [courseId]: 'publish failed — try again' }));
+      }
+    } catch {
+      setPublishedNow((prev) => ({ ...prev, [courseId]: 'publish failed — try again' }));
+    } finally {
+      setPublishingId(null);
+    }
+  };
 
   const cRows = courses.live ? courses.rows ?? [] : [];
   const mRows = modules.live ? modules.rows ?? [] : [];
@@ -396,8 +426,25 @@ export function CourseAuthoringSurface() {
                   <p className="text-[13px] font-semibold text-foreground">
                     {s(c.title)}
                     <span className="ml-2 text-[11px] font-normal text-muted-foreground">
-                      {s(c.code)} · {c.is_published ? 'published' : 'draft'} · {cModules.length} modules
+                      {s(c.code)} · {c.is_published || publishedNow[String(c.id)] ? 'published' : 'draft'} · {cModules.length} modules
                     </span>
+                    <button
+                      type="button"
+                      disabled={publishingId === String(c.id)}
+                      onClick={() => publishCourse(String(c.id))}
+                      className="ml-3 rounded border border-border px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-muted/60 disabled:opacity-50"
+                    >
+                      {publishingId === String(c.id)
+                        ? 'Publishing…'
+                        : c.is_published
+                          ? 'Republish (new version)'
+                          : 'Publish to portal'}
+                    </button>
+                    {publishedNow[String(c.id)] && (
+                      <span className="ml-2 text-[11px] font-normal text-muted-foreground">
+                        {publishedNow[String(c.id)]}
+                      </span>
+                    )}
                   </p>
                   {cModules.length === 0 && (
                     <p className="text-[12px] text-muted-foreground pl-4 mt-1">No modules in this course yet.</p>

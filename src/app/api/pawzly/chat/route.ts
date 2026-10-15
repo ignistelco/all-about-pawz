@@ -25,6 +25,7 @@ import {
 } from "@/lib/pawzly/booking-capture"
 import { logAiInvocation } from "@/lib/ai/log-invocation"
 import { getCatalogEntries, getCatalogTopics } from "@/lib/seopages/catalog"
+import { pgQuery } from "@/lib/pg"
 import {
   PAWZSLY_CONTEXT_META,
   TELEMEDICINE_NOT_AVAILABLE,
@@ -740,8 +741,81 @@ export async function POST(req: NextRequest) {
       .slice(0, 3)
       .map((x) => x.e)
     const topicNames = getCatalogTopics().map((t) => t.name).join(", ")
+    // The Learning Center joins Learn mode: the published career programs
+    // and pathways from the lms schema — the same catalog the customer
+    // portal's Learn section serves. Program questions are answered from
+    // these rows alone; a program is never named that isn't published.
+    const programs = await pgQuery<{
+      title: string
+      course_type: string | null
+      total_clock_hours: number | null
+      total_estimated_hours: number | null
+    }>(
+      `SELECT title, course_type, total_clock_hours, total_estimated_hours
+         FROM lms.courses WHERE is_published ORDER BY sort_order, title`,
+    ).catch(
+      () =>
+        [] as {
+          title: string
+          course_type: string | null
+          total_clock_hours: number | null
+          total_estimated_hours: number | null
+        }[],
+    )
+    const pathwayNames = (
+      await pgQuery<{ name: string }>(
+        `SELECT name FROM lms.pathways WHERE is_published ORDER BY name`,
+      ).catch(() => [] as { name: string }[])
+    ).map((p) => p.name)
+    const programIntent =
+      /course|program|classes|career|become|enroll|training|certificate|school|study|learn to|groomer|technician|trainer|sitter/i.test(
+        message,
+      )
+    const matchedPrograms = programs
+      .map((p) => {
+        const t = p.title.toLowerCase()
+        let score = 0
+        for (const w of words) if (t.includes(w)) score += 2
+        // Vocation words that name a program family without literally
+        // appearing in its title ("groomer" vs "Pet Grooming").
+        if (/groom/i.test(message) && /groom/i.test(p.title)) score += 2
+        if (/train/i.test(message) && /train/i.test(p.title)) score += 2
+        if (/vet/i.test(message) && /veterinary/i.test(p.title)) score += 2
+        return { p, score }
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4)
+      .map((x) => x.p)
+    const hoursOf = (p: { total_clock_hours: number | null; total_estimated_hours: number | null }) =>
+      p.total_clock_hours
+        ? `${p.total_clock_hours} clock hours`
+        : p.total_estimated_hours
+          ? `about ${p.total_estimated_hours} hours`
+          : ""
+    let programReply: string | null = null
+    let programLinks: { label: string; href: string }[] | null = null
+    if (programIntent && matchedPrograms.length) {
+      programReply =
+        `The Learning Center offers ${matchedPrograms.length === 1 ? "this program" : "these programs"}:\n` +
+        matchedPrograms
+          .map((p) => `• ${p.title}${hoursOf(p) ? ` — ${hoursOf(p)}` : ""}`)
+          .join("\n") +
+        `\nYou can see the full program${matchedPrograms.length === 1 ? "" : "s"} and enroll in the Learning Center — and if you're signed in, there's an AI tutor there that works through the course material with you.`
+      programLinks = [{ label: "Learning Center", href: "/customer/learn" }]
+    } else if (programIntent && programs.length) {
+      programReply =
+        `The Learning Center is our career school — it runs ${programs.length} programs` +
+        (pathwayNames.length ? ` across ${pathwayNames.join(", ")}` : "") +
+        `. Tell me the work you're aiming for — grooming, veterinary support, training, pet sitting — and I'll name the exact program. The full catalog is in the Learning Center.`
+      programLinks = [{ label: "Learning Center", href: "/customer/learn" }]
+    }
+    const programGrounding = programs.length
+      ? ` The Learning Center (All About Pawz's career school) offers these published programs: ${programs.map((p) => p.title).join(", ")}. When the conversation turns to careers, courses, or learning a pet-care trade, recommend the matching program from that list ONLY — never invent a program — and point them to the Learning Center at /customer/learn.`
+      : ""
     reply =
-      (await gateway(
+      programReply ??
+      ((await gateway(
         [
           {
             role: "system",
@@ -750,7 +824,8 @@ export async function POST(req: NextRequest) {
               (matched.length
                 ? `Pawzsly U articles matched to this question (title — topic):\n${matched.map((e) => `- "${e.title}" (${e.group})`).join("\n")}\nAnswer the question in your own words, briefly and practically, and point them to the matched article(s) for the full guide. You may ONLY name those articles — never invent other articles, guides, or content. `
                 : `No Pawzsly U article matched this question. The library's topics are: ${topicNames}. Say plainly that Pawzsly U doesn't have a guide on that yet, name the closest topic area from that list, and offer the library link. Never invent an article. `) +
-              "You are not a veterinarian and must not diagnose; for anything urgent, tell them to contact a vet.",
+              "You are not a veterinarian and must not diagnose; for anything urgent, tell them to contact a vet." +
+              programGrounding,
           },
           ...history,
           { role: "user", content: message },
@@ -758,7 +833,7 @@ export async function POST(req: NextRequest) {
         350,
         false,
         "pawzsly_learn",
-      )) || ""
+      )) || "")
     if (!reply) {
       reply = matched.length
         ? `Pawzsly U has a full guide on that: "${matched[0].title}" — it's linked below.`
@@ -767,6 +842,14 @@ export async function POST(req: NextRequest) {
     links = matched.length
       ? matched.map((e) => ({ label: e.title, href: e.href }))
       : [{ label: "Browse Pawzsly U", href: "/pawzsly-u" }]
+    if (programLinks) {
+      links = [...programLinks, ...links].slice(0, 4)
+    } else if (
+      reply &&
+      programs.some((p) => reply.toLowerCase().includes(p.title.toLowerCase()))
+    ) {
+      links = [{ label: "Learning Center", href: "/customer/learn" }, ...links].slice(0, 4)
+    }
   } else if (context === "manage") {
     if (!user) {
       // Guests get a sign-in prompt — never data.
