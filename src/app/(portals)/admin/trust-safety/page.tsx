@@ -12,6 +12,8 @@ import {
   ArrowRight,
   Activity,
   Hourglass,
+  MessageSquareWarning,
+  Repeat,
 } from 'lucide-react';
 
 type Summary = {
@@ -169,6 +171,18 @@ export default function TrustSafetyPage() {
             className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
           >
             <Hourglass className="size-4" /> Payout Delay & Cases
+          </Link>
+          <Link
+            href="/admin/trust-safety/moderation"
+            className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
+          >
+            <MessageSquareWarning className="size-4" /> Content Moderation
+          </Link>
+          <Link
+            href="/admin/trust-safety/repeat-offenders"
+            className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
+          >
+            <Repeat className="size-4" /> Repeat Offenders
           </Link>
         </div>
       </div>
