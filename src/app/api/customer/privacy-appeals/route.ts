@@ -118,9 +118,11 @@ export async function POST(req: NextRequest) {
       );
       return { appeal: rows[0] };
     });
+    if (!out) return noStore({ error: "Database unavailable" }, 503);
     if ("error" in out) {
-      const status = out.error.includes("already exists") ? 409 : 404;
-      return noStore({ error: out.error }, status);
+      const message = String(out.error ?? "privacy appeal filing failed");
+      const status = message.includes("already exists") ? 409 : 404;
+      return noStore({ error: message }, status);
     }
     return noStore(out as any, 201);
   } catch (e: any) {

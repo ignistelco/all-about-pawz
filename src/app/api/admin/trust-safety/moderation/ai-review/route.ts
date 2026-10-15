@@ -138,6 +138,9 @@ export async function PATCH(req: NextRequest) {
       });
       return { task: rows[0], applied_action: appliedAction };
     });
+    if (!out) {
+      return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+    }
     if ("error" in out) {
       return NextResponse.json({ error: out.error }, { status: out.error === "proposal not found" || out.error === "review not found" ? 404 : 409 });
     }

@@ -109,6 +109,7 @@ export async function POST(req: NextRequest) {
       });
       return { investigation: rows[0] };
     });
+    if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     if ("error" in out) return NextResponse.json({ error: out.error }, { status: 404 });
     return NextResponse.json(out, { status: 201 });
   } catch (e: any) {

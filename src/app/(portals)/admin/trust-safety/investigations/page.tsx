@@ -129,7 +129,7 @@ export default function InvestigationsPage() {
   useEffect(() => {
     fetch('/api/admin/sellers')
       .then((r) => (r.ok ? r.json() : {}))
-      .then((j) => {
+      .then((j: any) => {
         const rows = (j.sellers || j.rows || []) as any[];
         setSellers(rows.map((r) => ({ id: r.id, display_name: r.display_name || r.legal_name || r.id })));
       })
