@@ -7,6 +7,13 @@ export const dynamic = "force-dynamic"
 export async function GET(req: NextRequest) {
   const zip = req.headers.get("x-vercel-ip-postal-code") || ""
   const country = req.headers.get("x-vercel-ip-country") || ""
+  let city = ""
+  try {
+    city = decodeURIComponent(req.headers.get("x-vercel-ip-city") || "")
+  } catch {}
   const ok = country === "US" && /^\d{5}$/.test(zip)
-  return NextResponse.json({ zip: ok ? zip : null }, { headers: { "Cache-Control": "private, no-store" } })
+  return NextResponse.json(
+    { zip: ok ? zip : null, city: ok && city ? city : null },
+    { headers: { "Cache-Control": "private, no-store" } },
+  )
 }

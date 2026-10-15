@@ -6,20 +6,32 @@ import { MapPin, Truck } from "lucide-react"
 
 const COOKIE = "aapawz_zip"
 
-function readZip(): string {
-  try {
-    const c = document.cookie.split("; ").find((x) => x.startsWith(`${COOKIE}=`))?.split("=")[1] || ""
-    if (/^\d{5}$/.test(c)) return c
-    const l = localStorage.getItem(COOKIE) || ""
-    if (/^\d{5}$/.test(l)) return l
-  } catch {}
-  return ""
+type SavedZip = { zip: string; manual: boolean }
+
+function parseSaved(raw: string): SavedZip | null {
+  const m = /^(\d{5})(?::(m|a))?$/.exec(raw || "")
+  if (!m) return null
+  // Only an explicitly manual entry pins. Auto-detected and legacy bare
+  // values are placeholders that re-detect on every visit.
+  return { zip: m[1], manual: m[2] === "m" }
 }
 
-function saveZip(zip: string) {
+function readZip(): SavedZip | null {
   try {
-    document.cookie = `${COOKIE}=${zip}; path=/; max-age=${60 * 60 * 24 * 180}; samesite=lax`
-    localStorage.setItem(COOKIE, zip)
+    const c = document.cookie.split("; ").find((x) => x.startsWith(`${COOKIE}=`))?.split("=")[1] || ""
+    const fromCookie = parseSaved(c)
+    if (fromCookie) return fromCookie
+    return parseSaved(localStorage.getItem(COOKIE) || "")
+  } catch {}
+  return null
+}
+
+function saveZip(zip: string, manual: boolean) {
+  try {
+    const v = `${zip}:${manual ? "m" : "a"}`
+    const age = manual ? `; max-age=${60 * 60 * 24 * 180}` : ""
+    document.cookie = `${COOKIE}=${v}; path=/${age}; samesite=lax`
+    localStorage.setItem(COOKIE, v)
   } catch {}
 }
 
@@ -32,16 +44,49 @@ export function ShopUtilityStrip() {
   const [err, setErr] = useState("")
 
   useEffect(() => {
-    const known = readZip()
-    if (known) {
-      setZip(known)
+    const saved = readZip()
+    if (saved?.manual) {
+      setZip(saved.zip)
       return
     }
+    if (saved) setZip(saved.zip) // placeholder while detection runs
+    let done = false
+    const apply = (z: string, city?: string) => {
+      if (done || !/^\d{5}$/.test(z)) return
+      done = true
+      setZip(z)
+      if (city) setPlace(city)
+      saveZip(z, false)
+    }
+    // Best source first: if the visitor already granted this site location
+    // permission, use their real position — no prompt is triggered here
+    // (getCurrentPosition only fires when permission is already granted).
+    try {
+      if (navigator.geolocation && navigator.permissions) {
+        navigator.permissions
+          .query({ name: "geolocation" as PermissionName })
+          .then((st) => {
+            if (st.state !== "granted" || done) return
+            navigator.geolocation.getCurrentPosition(
+              (pos) => {
+                fetch(`/api/geocode/reverse?lat=${pos.coords.latitude}&lng=${pos.coords.longitude}`)
+                  .then((r) => r.json())
+                  .then((j) => j?.zip && apply(j.zip))
+                  .catch(() => {})
+              },
+              () => {},
+              { timeout: 5000, maximumAge: 600000 },
+            )
+          })
+          .catch(() => {})
+      }
+    } catch {}
+    // IP-based detection (the edge's read of the visitor's connection) —
+    // runs alongside and fills in whenever granted-position didn't.
     fetch("/api/geocode/ip")
       .then((r) => r.json())
       .then((j) => {
-        if (j?.zip) setZip(j.zip)
-        if (j?.city) setPlace(j.city)
+        if (j?.zip) apply(j.zip, j?.city || undefined)
       })
       .catch(() => {})
   }, [])
@@ -49,7 +94,7 @@ export function ShopUtilityStrip() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!/^\d{5}$/.test(draft)) return setErr("Enter a 5-digit zip")
-    saveZip(draft)
+    saveZip(draft, true)
     setZip(draft)
     setPlace("")
     setEditing(false)

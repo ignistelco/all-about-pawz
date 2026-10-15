@@ -99,39 +99,39 @@ type CategoryDef = {
 const CATEGORIES: CategoryDef[] = [
   {
     n: "1",
-    title: "Strictly Necessary & Essential",
+    title: "Essential",
     badge: "ALWAYS ACTIVE",
     key: "essential",
     locked: true,
     description:
-      "These cookies are mandatory for authentication, secure appointment booking, payment gateway tokenization, fraud detection, and keeping your session active. They cannot be turned off.",
+      "These keep you signed in, keep your bag and bookings safe, and make sure checkout works securely. They can't be turned off.",
     meta: [
-      { label: "Key Tokens", value: "session_token · csrf_protect · stripe_id" },
-      { label: "Duration", value: "Session to 1 year" },
+      { label: "Used for", value: "Sign-in, your bag, secure checkout" },
+      { label: "Duration", value: "While you browse, up to 1 year" },
     ],
   },
   {
     n: "2",
-    title: "Functional & User Preferences",
+    title: "Preferences",
     badge: "OPTIONAL",
     key: "functional",
     description:
-      "Enables personalized memory, such as your selected groomer and breed preferences, preferred pet stylist, currency formats, regional store locale defaults, and dark / light interface state.",
+      "These remember your pets, your groomer, and your shop location, so the site is already set up for you when you come back.",
     meta: [
-      { label: "Key Tokens", value: "pet_profile_prefs · preferred_location" },
+      { label: "Used for", value: "Your pets, groomer and location choices" },
       { label: "Duration", value: "6 months" },
     ],
   },
   {
     n: "3",
-    title: "Performance & Analytics Cookies",
+    title: "Analytics",
     badge: "OPTIONAL",
     key: "analytics",
     description:
-      "Helps us analyze aggregate visitor interactions, bounce rates, page load metrics, and checkout flow drop-offs to improve server response times and user flow. All data is aggregated and anonymized.",
+      "These help us see which pages people visit and where they get stuck, so we can make the site better. Everything is counted in totals, never tied to you personally.",
     meta: [
-      { label: "Telemetry Partners", value: "Google Analytics 4 · Google Tag Manager · PostHog · Microsoft Clarity" },
-      { label: "Duration", value: "13 months" },
+      { label: "Used for", value: "Understanding visits and improving pages" },
+      { label: "Duration", value: "Up to 13 months" },
     ],
   },
 ];
