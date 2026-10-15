@@ -36,6 +36,7 @@ type SellerActivity = {
   listings: Array<{ id: string; sku: string | null; title: string | null; price: number | null; stock: number | null; status: string | null; created_at: string }>;
   orders: Array<{ id: string; order_number: string; customer_name: string | null; status: string | null; total: number | null; created_at: string }>;
   payouts: Array<{ id: string; amount: number | null; status: string | null; scheduled_at: string | null; paid_at: string | null; created_at: string }>;
+  bankMethod: { id: string; method_type: string | null; brand: string | null; last4: string | null; is_default: boolean; status: string | null; created_at: string } | null;
   counts: { listings: number; orders: number; payouts: number };
 };
 
@@ -294,6 +295,7 @@ export default function SellerDetailPage() {
               <Field label="Approved at" value={seller.approved_at ? new Date(seller.approved_at).toLocaleString() : null} />
               <Field label="Approved by" value={seller.approved_by} />
               <Field label="Last updated" value={seller.updated_at ? new Date(seller.updated_at).toLocaleString() : null} />
+              <Field label="Bank account" value={activity?.bankMethod ? `••••${activity.bankMethod.last4 ?? ''}${activity.bankMethod.brand ? ` · ${activity.bankMethod.brand}` : ''} · ${activity.bankMethod.status ?? 'on file'}` : 'Not on file'} />
             </div>
           </div>
 

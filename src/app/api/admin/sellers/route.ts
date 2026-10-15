@@ -4,8 +4,43 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import { sendEmail } from "@/lib/email"
 
 export const dynamic = "force-dynamic"
+
+// Tree A1: a rejected application reaches the applicant by EMAIL — the
+// decision record alone leaves them waiting on a portal account they may
+// not have yet. Best-effort by design: the decision is already committed
+// and audited before this runs, and a mail failure never unwinds it.
+async function sendRejectionEmail(opts: {
+  tenantId: string
+  to: string | null
+  business: string
+  reason: string
+}) {
+  if (!opts.to) return
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  try {
+    await sendEmail({
+      to: opts.to,
+      tenantId: opts.tenantId,
+      template: "seller_application_rejected",
+      subject: "Your All About Pawz seller application",
+      html: [
+        `<p>Hello ${esc(opts.business)},</p>`,
+        `<p>Thank you for applying to sell on All About Pawz. After review, we're unable to approve your application at this time.</p>`,
+        opts.reason ? `<p><strong>Reason:</strong> ${esc(opts.reason)}</p>` : "",
+        `<p>If your circumstances change, you're welcome to apply again. Questions? Just reply to this email.</p>`,
+        `<p>— All About Pawz</p>`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    })
+  } catch {
+    /* the audited decision stands even if the notice cannot be sent */
+  }
+}
 
 const PAGE = 50
 
@@ -182,6 +217,12 @@ export async function POST(req: NextRequest) {
           beforeState: { status: app.status },
           afterState: { status: "rejected", reason: reason || null },
         })
+        await sendRejectionEmail({
+          tenantId: tenant,
+          to: app.email,
+          business: app.business_name,
+          reason,
+        })
         return { ok: true, application: { id: applicationId, status: "rejected" } }
       }
 
@@ -273,7 +314,7 @@ export async function POST(req: NextRequest) {
   if (action === "reject") {
     const result = await withPg(async (c) => {
       const { rows: sellers } = await c.query(
-        `SELECT id, email, status FROM public.sellers WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
+        `SELECT id, email, status, display_name, legal_name FROM public.sellers WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
         [tenant, id],
       )
       const seller = sellers[0]
@@ -306,6 +347,12 @@ export async function POST(req: NextRequest) {
         action: "seller_application.reject", entityType: "seller_partner_application", entityId: app.id,
         beforeState: { status: app.status },
         afterState: { status: "rejected", reason: reason || null },
+      })
+      await sendRejectionEmail({
+        tenantId: tenant,
+        to: seller.email,
+        business: seller.display_name || seller.legal_name || "there",
+        reason,
       })
       return { ok: true, application: { id: app.id, status: "rejected" } }
     })

@@ -40,6 +40,7 @@ type BrandAuthorization = SellerSnippet & {
 const TASK_LABELS: Record<string, string> = {
   business_verification: 'Business verification',
   tax_verification: 'Tax verification',
+  background_check: 'Background check',
 };
 
 const AUTH_TYPE_LABELS: Record<string, string> = {
@@ -199,7 +200,7 @@ export default function SellerVerificationPage() {
           <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div>
         ) : tasks.length === 0 ? (
           <p className="px-5 py-6 text-[13px] text-muted-foreground">
-            No verification tasks are waiting. Business verification packets (onboarding Step 4) and tax filings (Step 9) appear here when a seller files them.
+            No verification tasks are waiting. Business verification packets (onboarding Step 4), tax filings (Step 9), and background check authorizations (filed from Health & Compliance) appear here when a seller files them.
           </p>
         ) : (
           <ul className="divide-y divide-border">

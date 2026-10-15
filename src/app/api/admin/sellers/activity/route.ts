@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const out = await withPg(async (c) => {
-      const [listings, orders, payouts, listingCount, orderCount, payoutCount] = await Promise.all([
+      const [listings, orders, payouts, listingCount, orderCount, payoutCount, bankMethod] = await Promise.all([
         c.query(
           `SELECT id, sku, title, price::float AS price, stock, status, created_at
              FROM public.seller_listings
@@ -46,11 +46,23 @@ export async function GET(req: NextRequest) {
         c.query(`SELECT count(*)::int AS n FROM public.seller_listings WHERE tenant_id = $1 AND seller_id = $2::uuid`, [tenant, sellerId]),
         c.query(`SELECT count(*)::int AS n FROM public.seller_orders WHERE tenant_id = $1 AND seller_id = $2::uuid`, [tenant, sellerId]),
         c.query(`SELECT count(*)::int AS n FROM public.seller_payouts WHERE tenant_id = $1 AND seller_id = $2::uuid`, [tenant, sellerId]),
+        // A2 bank account verify: the seller's bank account of record
+        // (filed at onboarding Step 3; last4 only, by design). The desk
+        // reads its recorded status here — before this, no admin surface
+        // showed the bank state behind a seller at all.
+        c.query(
+          `SELECT id, method_type, brand, last4, is_default, status, created_at
+             FROM public.seller_payment_methods
+            WHERE tenant_id = $1 AND seller_id = $2::uuid
+            ORDER BY is_default DESC, created_at DESC LIMIT 1`,
+          [tenant, sellerId]
+        ),
       ]);
       return {
         listings: listings.rows,
         orders: orders.rows,
         payouts: payouts.rows,
+        bankMethod: bankMethod.rows[0] ?? null,
         counts: {
           listings: listingCount.rows[0]?.n ?? 0,
           orders: orderCount.rows[0]?.n ?? 0,

@@ -7,6 +7,7 @@
 // real records for this seller — compliance items appear here when
 // they're assigned or submitted, never as placeholders.
 
+import { useState } from "react"
 import { HeartPulse } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import {
@@ -16,6 +17,7 @@ import {
   StatusPill,
   fmtDate,
   field,
+  sellerPost,
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
 
@@ -31,6 +33,16 @@ export default function HealthCompliancePage() {
   const onb = useSellerApi<OnboardingData>("/api/seller/onboarding")
   const cat = useSellerApi<CatalogData>("/api/seller/catalog")
 
+  // A2 background check — filed from here (the onboarding steps don't
+  // cover it). The filing card shows only while no live check exists;
+  // once filed, the check itself renders in the verification record
+  // table above like every other task.
+  const [subject, setSubject] = useState("")
+  const [evidenceUrl, setEvidenceUrl] = useState("")
+  const [consent, setConsent] = useState(false)
+  const [filing, setFiling] = useState(false)
+  const [fileError, setFileError] = useState<string | null>(null)
+
   if (onb.loading || cat.loading) return <SellerLoading label="Loading your compliance record…" />
   if (onb.error) return <SellerLoadError error={onb.error} />
 
@@ -38,6 +50,27 @@ export default function HealthCompliancePage() {
   const gated = (cat.data?.categoryPermissions || []).filter(
     (cp) => cp.requires_pro || !cp.is_allowed,
   )
+  const liveBackgroundCheck = verifications.some(
+    (v) => field(v, "task_type") === "background_check" && ["pending", "approved"].includes(String(v.status)),
+  )
+
+  const fileBackgroundCheck = async () => {
+    setFiling(true)
+    setFileError(null)
+    try {
+      await sellerPost("/api/seller/verification", {
+        action: "file_background_check",
+        subject_name: subject,
+        evidence_url: evidenceUrl,
+        consent,
+      })
+      onb.reload()
+    } catch (e) {
+      setFileError(e instanceof Error ? e.message : "Filing failed")
+    } finally {
+      setFiling(false)
+    }
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -67,6 +100,48 @@ export default function HealthCompliancePage() {
           ]}
         />
       </div>
+
+      {!liveBackgroundCheck && (
+        <div>
+          <h2 className="mb-3 font-semibold">Background check</h2>
+          <div className="rounded-xl border bg-card p-5 space-y-3">
+            <p className="text-sm text-muted-foreground">
+              File a background check authorization for the individual who operates this seller
+              account. The filing goes to the platform's verification desk for review; the
+              decision appears in your verification record above.
+            </p>
+            <input
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="Full legal name of the individual"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
+            />
+            <input
+              value={evidenceUrl}
+              onChange={(e) => setEvidenceUrl(e.target.value)}
+              placeholder="Signed authorization document URL (optional)"
+              className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
+            />
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>The named individual consents to a background check for seller verification.</span>
+            </label>
+            {fileError && <p className="text-sm text-red-600">{fileError}</p>}
+            <button
+              disabled={filing || !subject.trim() || !consent}
+              onClick={fileBackgroundCheck}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+            >
+              {filing ? "Filing…" : "File background check"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {gated.length > 0 && (
         <div>
