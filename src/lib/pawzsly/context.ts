@@ -65,7 +65,7 @@ export const PAWZSLY_CONTEXT_META: Record<PawzslyContext, PawzslyContextMeta> = 
   telemedicine: {
     id: "telemedicine",
     label: "Telemedicine",
-    ack: "Telemedicine mode — one honest note up front: live video consults with a vet aren't available yet. I can run tele-triage instead, or point you to booking a visit.",
+    ack: "Telemedicine mode — consults can be requested from your pet's health portal; our first veterinarians are still joining, so requests are scheduled as a vet becomes available. I can also run tele-triage, or point you to booking a visit.",
     greeting:
       "Telemedicine mode — live video consults with a vet aren't available yet. I can run tele-triage to help you judge urgency, or point you to booking a visit.",
     suggestions: ["Start tele-triage instead", "How do I book a visit?"],
