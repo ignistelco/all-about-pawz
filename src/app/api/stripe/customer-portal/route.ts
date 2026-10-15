@@ -52,9 +52,17 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  const stripe = getStripe()
+  if (!stripe) {
+    return NextResponse.json(
+      { error: "Billing isn't configured yet.", state: "stripe_not_configured" },
+      { status: 503 },
+    )
+  }
+
   const origin = callbackBase(req)
   try {
-    const session = await getStripe().billingPortal.sessions.create({
+    const session = await stripe.billingPortal.sessions.create({
       customer: stripeCustomerId,
       return_url: `${origin}/customer/profile/payment-methods`,
     })
