@@ -17,7 +17,7 @@ type Config = {
   updatedAt: string | null;
 };
 
-const WEBHOOK_URL = 'https://aapawz.com/api/seller/live/events';
+const WEBHOOK_URL = 'https://www.aapawz.com/api/seller/live/events';
 
 function SecretField({
   label, hint, masked, value, onChange,

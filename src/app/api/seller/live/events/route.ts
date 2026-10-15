@@ -9,8 +9,10 @@ export const dynamic = "force-dynamic"
 
 // ---------------------------------------------------------------------------
 // POST /api/seller/live/events — Mux's webhook door for live selling.
-// Production URL: https://aapawz.com/api/seller/live/events
-// (registered in the platform's Mux dashboard at activation).
+// Production URL: https://www.aapawz.com/api/seller/live/events
+// (the www host is canonical — the apex 308-redirects to it and
+// webhook validators do not follow redirects; registered in the
+// platform's Mux dashboard at activation).
 //
 // The Zoom events discipline, Mux's signature scheme:
 //   · no signing secret plugged in → 503 (honest unconfigured state)
