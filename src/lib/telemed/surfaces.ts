@@ -7,10 +7,10 @@
 // generates its navigation from it (filtered by the resolved role and
 // the user's granted portal modules), and every section page renders
 // its surfaces from it. A surface is a component shaped to its REAL
-// table — real column names from the live schema — standing ready with
-// an honest empty state until its read/write APIs spin up (the
-// component-coverage doctrine: surfaces now, hooks after; a surface
-// standing ready is COMPLETE and never shows demo data).
+// table — real column names from the live schema — and READ LIVE by
+// /api/telemed/workbench (lib/telemedicine/workbench.ts): real rows
+// for the signed-in role, or an honest empty state. No demo data,
+// ever.
 //
 // Table census behind this registry (verified live 2026-10-14):
 //   pre-existing telemed family — veterinarians, veterinarian_licenses,
@@ -36,7 +36,7 @@ export interface TelemedColumn {
 }
 
 export interface TelemedSurfaceDef {
-  /** Real table in public schema. */
+  /** Real table in the clinical schema. */
   table: string;
   title: string;
   description: string;

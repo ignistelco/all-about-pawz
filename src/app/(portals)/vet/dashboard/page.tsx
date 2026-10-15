@@ -181,7 +181,10 @@ export default function VetDashboardPage() {
       </div>
 
       {role !== 'admin' && (
-        <TelemedSurface surface={role === 'pharmacy' ? PHARMACY_PROFILE_SURFACE : VET_PROFILE_SURFACE} />
+        <TelemedSurface
+          section={role === 'pharmacy' ? 'pharmacy' : 'dashboard'}
+          surface={role === 'pharmacy' ? PHARMACY_PROFILE_SURFACE : VET_PROFILE_SURFACE}
+        />
       )}
     </div>
   );
