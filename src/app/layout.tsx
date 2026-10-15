@@ -168,12 +168,15 @@ export async function generateMetadata(): Promise<Metadata> {
 // and the pricing cards render three-squeezed-wide with unreadable type.
 // This inline script (runs before first paint) tags those sessions on the
 // <html> element so the dm-phone CSS in globals.css can serve the real mobile
-// layout. Ordinary desktops never match (desktop UA), ordinary phones never
-// match (narrow viewport) — the class appears only on a phone UA at desktop
-// width.
+// layout. Ordinary desktops never match (no phone token in a desktop UA),
+// ordinary phones never match (narrow viewport) — the class appears only on
+// a phone UA at desktop width. NOTE: the Android test must NOT require the
+// "Mobile" UA token — desktop-mode Chrome on Android drops that token, so
+// the old /Android/ + /Mobile/ test could never fire for the exact sessions
+// this hack exists for. The width gate below is the discriminator.
 const DESKTOP_MODE_PHONE_SCRIPT = `(function(){try{
 var ua=navigator.userAgent;
-var phone=/iPhone|iPod/.test(ua)||(/Android/.test(ua)&&/Mobile/.test(ua))||/Windows Phone|BlackBerry|Opera Mini|IEMobile/.test(ua);
+var phone=/iPhone|iPod/.test(ua)||/Android/.test(ua)||/Windows Phone|BlackBerry|Opera Mini|IEMobile/.test(ua);
 if(!phone)return;
 var root=document.documentElement;
 var apply=function(){
