@@ -3,6 +3,8 @@ import { withPg } from "@/lib/crm/enterprise"
 import { evaluateEscalations } from "@/lib/support/escalation"
 import { runTicketAutomations } from "@/lib/support/intake"
 import { buildDailyRollups } from "@/lib/support/reporting"
+import { runSupportJobs } from "@/lib/support/jobs"
+import { releaseDueHeldReplies } from "@/lib/support/presend"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -19,6 +21,10 @@ export const dynamic = "force-dynamic"
 //      dry_run are honored exactly as the engine implements them).
 //   3. Reporting rollups — yesterday + today (UTC) re-materialized
 //      into support_report_daily so the desk surface stays fresh.
+//   4. §13 queue consumer pass (jobs.ts) for the tenant's queued
+//      support_jobs + §16 held-reply release (presend.ts) — the
+//      dedicated /api/cron/support-jobs route runs the same code
+//      platform-wide.
 // Each tenant's pass is recorded as a support_jobs row (type
 // 'sla_sweep', running → succeeded/failed with the run summary in
 // payload) — the queue-health trail §13 asks for. A tenant's failure
@@ -90,6 +96,14 @@ export async function GET(req: NextRequest) {
           rollupRows += built.rowsWritten
         }
 
+        // §13 queue consumer pass for this tenant (queued webhook
+        // deliveries execute; stale runs reclaim) + §16 held-reply
+        // release (undo windows that elapsed). Both are fail-soft
+        // legs of the sweep — their failures surface in the job
+        // summary payload, never as a sweep failure.
+        const jobs = await runSupportJobs(c, { tenantId }).catch(() => null)
+        const held = await releaseDueHeldReplies(c, tenantId).catch(() => ({ released: [] as unknown[] }))
+
         const summary = {
           rulesEvaluated: esc.rulesEvaluated,
           escalationFirings: esc.firings.length,
@@ -97,6 +111,10 @@ export async function GET(req: NextRequest) {
           automationMatches,
           automationApplied,
           rollupRows,
+          jobsClaimed: jobs?.claimed ?? null,
+          jobsSucceeded: jobs?.succeeded ?? null,
+          jobsDeadLettered: jobs?.deadLettered ?? null,
+          heldRepliesReleased: held.released.length,
         }
         if (jobId) {
           await c.query(

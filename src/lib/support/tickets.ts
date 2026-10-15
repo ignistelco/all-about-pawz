@@ -384,13 +384,26 @@ export async function logTicketEvent(
   tenant: string,
   ticketId: string,
   e: { type: string; actorStaffId?: string | null; actorLabel?: string | null; detail?: Record<string, unknown> },
-) {
-  await client.query(
+): Promise<string | null> {
+  const r = await client.query(
     `INSERT INTO public.support_ticket_events
        (tenant_id, ticket_id, actor_staff_id, actor_label, event_type, detail)
-     VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6::jsonb)`,
+     VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6::jsonb)
+     RETURNING id::text AS id`,
     [tenant, ticketId, e.actorStaffId ?? null, e.actorLabel ?? null, e.type, JSON.stringify(e.detail ?? {})],
   )
+  const eventId = (r.rows[0]?.id as string) ?? null
+  // §16 outbound webhooks: every ticket event fans out to the
+  // tenant's subscribed registrations (delivery + consumer job).
+  // Fail-soft by the emission contract — a webhook failure never
+  // fails the event that was just written.
+  try {
+    const { emitTicketEventWebhooks } = await import("./webhooks")
+    await emitTicketEventWebhooks(client, tenant, {
+      ticketId, eventId, eventType: e.type, detail: e.detail ?? {},
+    })
+  } catch { /* the trail is the record; webhooks ride it */ }
+  return eventId
 }
 
 export async function listTicketEvents(client: any, ticketId: string) {
@@ -426,6 +439,7 @@ export async function listTicketMessages(
        FROM public.crm_messages
       WHERE conversation_id = $1::uuid
         AND ($2::boolean OR NOT (metadata @> '{"internal_note":true}'::jsonb))
+        AND ($2::boolean OR NOT (metadata @> '{"presend_held":true}'::jsonb))
       ORDER BY COALESCE(sent_at, created_at) ASC, created_at ASC
       LIMIT 500`,
     [ticket.conversationId, !!opts.includeInternal],
@@ -440,6 +454,14 @@ export async function listTicketMessages(
     subject: m.subject ?? null,
     fromAddress: m.from_address ?? null,
     internal: (m.metadata as any)?.internal_note === true,
+    // §16 pre-send: staff reads see the held/undone state; requester
+    // reads never receive these rows at all (the predicate above).
+    presend: (m.metadata as any)?.presend
+      ? {
+          state: String((m.metadata as any).presend.state ?? ""),
+          heldUntil: (m.metadata as any).presend.held_until ?? null,
+        }
+      : null,
     at: m.at,
   }))
 }

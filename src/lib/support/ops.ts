@@ -9,23 +9,28 @@
 //   writer in the code today stamps its tenant; reads below scope to the
 //   resolved tenant, widening only under the desk's master condition.
 //
-// HOW JOBS ACTUALLY RUN TODAY (census, 2026-10-14): there is NO queue
-// consumer anywhere in the codebase — nothing SELECTs 'queued' rows to
-// execute them. The only two producers (the hourly support sweep and §18
-// retention) run their work INLINE in their own request and record the
-// run as a job row (running → succeeded/failed). Consequences this lib
-// encodes honestly:
+// HOW JOBS ACTUALLY RUN (updated by the support-gaps build): the two
+// synchronous producers (the support sweep and §18 retention) run
+// their work INLINE in their own request and record the run as a job
+// row (running → succeeded/failed). Queued work is executed by the
+// §13 CONSUMER (jobs.ts — claim/heartbeat/settle, registered types
+// only: webhook_delivery today), driven by the sweep's per-tenant
+// pass and by /api/cron/support-jobs. Consequences this lib encodes
+// honestly:
 //   - A 'running' row older than STALE_RUNNING_MINUTES is STUCK by
-//     definition: both producers write a terminal state synchronously
-//     before returning, so a live run never legitimately stays running.
-//   - Retry/requeue is NOT offered. Requeueing a failed row would strand
-//     it in 'queued' forever — no consumer would ever pick it up. The
-//     action arrives with the job-worker build (named follow-on), and
-//     until then this surface is READ-ONLY by design, not by omission.
-//   - Four of the seven types have vocabulary slots and NO producer yet
-//     (auto_close, csat_dispatch, virus_scan, webhook_delivery): their
+//     definition: producers write a terminal state synchronously, and
+//     the consumer heartbeats its claims — a live run never
+//     legitimately stays running past the lease. The consumer
+//     reclaims stuck rows (requeue, or dead_letter when attempts are
+//     spent) on its next pass.
+//   - This surface stays READ-ONLY: retry/requeue is the consumer's
+//     automatic discipline, not a desk action — no manual requeue is
+//     offered here.
+//   - Three of the seven types still have vocabulary slots and NO
+//     producer yet (auto_close, csat_dispatch, virus_scan): their
 //     counts read zero because nothing writes them, and the surface
-//     says so rather than implying flow.
+//     says so rather than implying flow. webhook_delivery is produced
+//     by logTicketEvent's §16 emission (webhooks.ts).
 //
 // §13's failed-ingest quarantine = this ledger's email_ingest_retry rows
 // in failed/dead_letter (inbound mail never silently dropped). The §3
@@ -57,9 +62,10 @@ export const JOB_STATUSES = [
 
 /** Types with a producer in the code today, and what produces them. */
 export const JOB_PRODUCERS: Record<string, string> = {
-  sla_sweep: "Support sweep cron (hourly) — records its own per-tenant runs",
+  sla_sweep: "Support sweep cron — records its own per-tenant runs",
   retention: "§18 retention — a run records itself in the sweep's idiom",
   email_ingest_retry: "§3 inbound email ingest — a held delivery records itself here with its reason (the §13 quarantine)",
+  webhook_delivery: "§16 outbound webhooks — logTicketEvent emission queues one job per subscribed registration; the §13 consumer (jobs.ts) executes them",
 }
 
 /** A 'running' job older than this is stuck (see header: producers are synchronous). */
