@@ -5,6 +5,7 @@ import {
   rxSessionUser,
   sendPrescriptionToPharmacy,
 } from "@/lib/telemedicine/prescriptions"
+import { vetActionAllowed } from "@/lib/telemedicine/action-gate"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -27,6 +28,12 @@ export async function POST(
   const result = await withPg(async (client) => {
     const vet = await resolveTelemedVet(client, user.authUserId)
     if (!vet) return { kind: "not_a_vet" as const }
+    // §6 gate: forwarding is a SEPARATE action permission from
+    // issuing (vet.forward_prescription) — grant-required, per the
+    // tree: a vet may not forward prescriptions unless granted.
+    if (!(await vetActionAllowed(client, user.authUserId, "vet.forward_prescription"))) {
+      return { kind: "forbidden" as const }
+    }
     const sent = await sendPrescriptionToPharmacy(
       client,
       vet,
@@ -42,6 +49,15 @@ export async function POST(
   if (result.kind === "not_a_vet") {
     return NextResponse.json(
       { error: "This account is not a telemedicine veterinarian." },
+      { status: 403 },
+    )
+  }
+  if (result.kind === "forbidden") {
+    return NextResponse.json(
+      {
+        error:
+          "Your account doesn't have permission to forward prescriptions to a pharmacy. An admin can grant it in Settings → Users.",
+      },
       { status: 403 },
     )
   }
