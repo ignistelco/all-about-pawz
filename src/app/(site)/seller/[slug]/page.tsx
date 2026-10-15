@@ -1,8 +1,15 @@
 import { notFound } from "next/navigation"
 import type { Metadata } from "next"
 import Link from "next/link"
-import { BadgeCheck, CalendarClock, Globe } from "lucide-react"
-import { loadSellerStorefront, SELLER_TYPE_LABELS } from "@/lib/sellers/storefront"
+import { BadgeCheck, CalendarClock, Globe, Radio } from "lucide-react"
+import {
+  loadSellerStorefront,
+  SELLER_TYPE_LABELS,
+  type StorefrontProduct,
+} from "@/lib/sellers/storefront"
+import { loadSellerLiveFace, type PublicLive } from "@/lib/sellers/live"
+import { muxPlaybackUrl, muxThumbnailUrl } from "@/lib/streaming/mux"
+import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { ProductCard } from "@/components/site/shop/product-card"
 import { SITE_URL } from "@/lib/site-url"
 
@@ -45,12 +52,78 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   }
 }
 
+/** The ONE card grid — the storefront's products and a live's
+ * promoted products render through the same global ProductCard with
+ * the same field mapping. No forked card for the live layer. */
+function ProductGrid({ products }: { products: StorefrontProduct[] }) {
+  return (
+    <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      {products.map((p) => (
+        <ProductCard
+          key={p.id}
+          product={{
+            id: p.id,
+            name: p.name,
+            slug: p.slug,
+            price: p.priceCents != null ? fmtPrice(p.priceCents) : "Price on product page",
+            image: p.image,
+            alt: p.imageAlt,
+            shortDescription: p.shortDescription,
+            priceCents: p.priceCents,
+            compareAtPriceCents: p.compareAtPriceCents,
+            isOnSale:
+              p.compareAtPriceCents != null &&
+              p.priceCents != null &&
+              p.compareAtPriceCents > p.priceCents,
+            isBestseller: p.isBestseller,
+            ratingAvg: p.ratingAvg,
+            ratingCount: p.ratingCount,
+          }}
+        />
+      ))}
+    </div>
+  )
+}
+
+/** The live player — Mux public playback (HLS) with its thumbnail as
+ * the poster. The buy path is the products under it, never a player
+ * checkout: the live promotes the static marketplace. */
+function LivePlayer({ live, label }: { live: PublicLive; label: string }) {
+  return (
+    <div>
+      <video
+        className="aspect-video w-full rounded-lg bg-black"
+        src={muxPlaybackUrl(live.playbackId)}
+        poster={muxThumbnailUrl(live.playbackId)}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={label}
+      />
+      {live.products.length > 0 ? (
+        <ProductGrid products={live.products} />
+      ) : (
+        <p className="mt-3 text-sm text-stone-600">
+          This live isn't promoting any products right now.
+        </p>
+      )}
+    </div>
+  )
+}
+
 export default async function SellerStorefrontPage({ params }: Params) {
   const { slug } = await params
   const { isPublic, storefront } = await loadSellerStorefront(slug)
   if (!isPublic || !storefront) notFound()
 
   const { seller, brands, products } = storefront
+
+  // The live layer: an active live leads the page; the last ended
+  // live's replay rides the go-live section. When neither exists the
+  // page renders exactly as it did before this layer existed.
+  const liveFace = await withPg((c) =>
+    loadSellerLiveFace(c, TENANT_ID(), seller.id),
+  )
   const isHouse = seller.sellerType === "first_party"
   const typeLabel = seller.sellerType ? SELLER_TYPE_LABELS[seller.sellerType] : null
   const since = monthYear(seller.approvedAt) ?? monthYear(seller.createdAt)
@@ -103,6 +176,27 @@ export default async function SellerStorefrontPage({ params }: Params) {
         )}
       </section>
 
+      {/* ---- LIVE NOW — the live layer leads the page while it runs ---- */}
+      {liveFace?.active && (
+        <section className="border-b border-stone-200 py-10">
+          <h2 className="flex items-center gap-2 text-2xl font-black text-red-700">
+            <Radio className="h-6 w-6" aria-hidden="true" />
+            Live now: {liveFace.active.title}
+          </h2>
+          <p className="mt-2 text-sm text-stone-600">
+            {seller.displayName} is selling live. Watch here — the products
+            below are the ones being promoted, sold through their normal
+            product pages.
+          </p>
+          <div className="mt-4">
+            <LivePlayer
+              live={liveFace.active}
+              label={`Live: ${liveFace.active.title}`}
+            />
+          </div>
+        </section>
+      )}
+
       {/* ---- Authorized brands ---- */}
       <section className="py-10">
         <h2 className="text-2xl font-black text-stone-950">Brands they sell</h2>
@@ -124,16 +218,39 @@ export default async function SellerStorefrontPage({ params }: Params) {
         )}
       </section>
 
-      {/* ---- Go-live / upcoming sales — honest until the auction store exists ---- */}
+      {/* ---- Go-live / upcoming sales + the latest live replay ---- */}
       <section className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm">
         <h2 className="flex items-center gap-2 text-2xl font-black text-stone-950">
           <CalendarClock className="h-6 w-6" aria-hidden="true" />
           Go-live &amp; upcoming sales
         </h2>
-        <p className="mt-2 text-sm text-stone-600">
-          No upcoming sales scheduled. When {seller.displayName} schedules a
-          sale, its go-live date will be listed here.
-        </p>
+        {liveFace?.replay ? (
+          <>
+            <p className="mt-2 text-sm text-stone-600">
+              Latest live replay: {liveFace.replay.title}
+              {liveFace.replay.endedAt
+                ? ` — streamed ${new Date(liveFace.replay.endedAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}`
+                : ""}
+              . The products it promoted are still sold below it.
+            </p>
+            <div className="mt-4">
+              <LivePlayer
+                live={liveFace.replay}
+                label={`Replay: ${liveFace.replay.title}`}
+              />
+            </div>
+          </>
+        ) : liveFace?.active ? (
+          <p className="mt-2 text-sm text-stone-600">
+            {seller.displayName} is live now — the stream is at the top of
+            this page.
+          </p>
+        ) : (
+          <p className="mt-2 text-sm text-stone-600">
+            No upcoming sales scheduled. When {seller.displayName} schedules a
+            sale, its go-live date will be listed here.
+          </p>
+        )}
       </section>
 
       {/* ---- Products ---- */}
@@ -142,31 +259,7 @@ export default async function SellerStorefrontPage({ params }: Params) {
           Products from {seller.displayName}
         </h2>
         {products.length > 0 ? (
-          <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {products.map((p) => (
-              <ProductCard
-                key={p.id}
-                product={{
-                  id: p.id,
-                  name: p.name,
-                  slug: p.slug,
-                  price: p.priceCents != null ? fmtPrice(p.priceCents) : "Price on product page",
-                  image: p.image,
-                  alt: p.imageAlt,
-                  shortDescription: p.shortDescription,
-                  priceCents: p.priceCents,
-                  compareAtPriceCents: p.compareAtPriceCents,
-                  isOnSale:
-                    p.compareAtPriceCents != null &&
-                    p.priceCents != null &&
-                    p.compareAtPriceCents > p.priceCents,
-                  isBestseller: p.isBestseller,
-                  ratingAvg: p.ratingAvg,
-                  ratingCount: p.ratingCount,
-                }}
-              />
-            ))}
-          </div>
+          <ProductGrid products={products} />
         ) : (
           <p className="mt-3 text-sm text-stone-600">
             No products listed yet — check back soon.

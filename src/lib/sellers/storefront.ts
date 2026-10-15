@@ -93,7 +93,10 @@ export type Storefront = {
   products: StorefrontProduct[]
 }
 
-const CARD_SQL = `
+/** Exported for the live-selling layer (lib/sellers/live.ts): the
+ * promoted products on a seller's live render through this EXACT card
+ * read — the canonical product's real values, one card everywhere. */
+export const CARD_SQL = `
   SELECT ci.id::text AS id,
          ci.metadata->>'slug' AS slug,
          ci.name AS name,
@@ -133,7 +136,7 @@ const CARD_SQL = `
     ) review ON review.pid = ci.id::text
 `
 
-function toProduct(r: any): StorefrontProduct {
+export function toProduct(r: any): StorefrontProduct {
   return {
     id: String(r.id),
     slug: String(r.slug),

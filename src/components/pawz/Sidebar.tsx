@@ -61,6 +61,7 @@ import {
   Bot,
   Gauge,
   Megaphone,
+  Radio,
   Rocket,
   ClipboardList,
   BadgeDollarSign,
@@ -315,6 +316,7 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
           { id: 'pricing', label: 'Pricing', icon: BadgeDollarSign },
           { id: 'promotions', label: 'Promotions', icon: Tag },
           { id: 'advertising', label: 'Advertising', icon: Megaphone },
+          { id: 'live', label: 'Go Live', icon: Radio },
         ],
       },
       {

@@ -19,6 +19,7 @@ export type DawgNavSection =
   | "order-details"
   | "inventory"
   | "shipping"
+  | "live"
   | "returns"
   | "purchase-orders"
   | "supplier-orders"
