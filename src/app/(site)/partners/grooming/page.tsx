@@ -1,6 +1,5 @@
 import type { Metadata } from "next"
-import Link from "next/link"
-import { ArrowUpRight, BadgeCheck, CalendarCheck, Handshake, MapPin, Store, Users } from "lucide-react"
+import { BadgeCheck, CalendarCheck, Handshake, MapPin, Store, Users } from "lucide-react"
 import { PartnerLanding } from "@/components/site/partner-landing"
 import { PartnerApplyForm } from "@/components/site/partner-apply-form"
 import { SITE_URL } from "@/lib/site-url"
@@ -11,8 +10,6 @@ export const metadata: Metadata = {
     "Join All About Pawz as a grooming partner — get grooming leads in the zip codes you serve, or open a full All About Pawz franchise.",
   alternates: { canonical: `${SITE_URL}/partners/grooming` },
 }
-
-const FRANCHISE = "/docs/help/contact/contact-us?subject=Franchise%20application"
 
 const leadFields = [
   { name: "businessName", label: "Business name", required: true, placeholder: "Pawfect Cuts Salon" },
@@ -35,6 +32,17 @@ const leadFields = [
     multiline: true,
     placeholder: "Baths, full grooms, de-shedding, nail trims…",
   },
+]
+
+const franchiseFields = [
+  { name: "businessName", label: "Business name", required: true, placeholder: "Pawfect Cuts Salon" },
+  { name: "contactName", label: "Contact name", required: true, placeholder: "Jordan Smith" },
+  { name: "email", label: "Email", type: "email" as const, required: true, placeholder: "you@salon.com" },
+  { name: "phone", label: "Phone", type: "tel" as const, required: true, placeholder: "(901) 555-0123" },
+  { name: "address", label: "Salon address", placeholder: "123 Main St" },
+  { name: "city", label: "City", placeholder: "Memphis" },
+  { name: "state", label: "State", placeholder: "TN" },
+  { name: "zip", label: "ZIP", placeholder: "38103" },
 ]
 
 function ApplySection() {
@@ -82,16 +90,16 @@ function ApplySection() {
               </li>
             ))}
           </ul>
-          <Link
-            href={FRANCHISE}
-            className="mt-6 inline-flex min-h-11 items-center justify-center gap-1 rounded-full bg-orange-600 px-7 text-sm font-bold text-white transition-colors hover:bg-orange-700"
-          >
-            Apply for a franchise <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
-          <p className="mt-3 text-xs leading-relaxed text-stone-600">
-            Franchise applications are handled personally — our team will reach out after you
-            contact us.
-          </p>
+          <div className="mt-5">
+            <PartnerApplyForm
+              endpoint="/api/partner-applications/grooming"
+              fields={franchiseFields}
+              hidden={{ partner_type: "franchise" }}
+              submitLabel="Apply for a franchise"
+              successTitle="Application received"
+              successBody="Thanks — our partnerships team reviews franchise applications personally and will reach out by email."
+            />
+          </div>
         </article>
       </div>
     </section>
@@ -139,7 +147,7 @@ export default function GroomingPartnersPage() {
           learn: { label: "Apply as a partner", href: "#apply" },
           asides: [
             { kicker: "Lead partners", quote: "Independent groomers get grooming leads for the zip codes they serve — no franchise commitment.", linkLabel: "Apply for leads", href: "#apply" },
-            { kicker: "Franchise partners", quote: "Run your salon on the full All About Pawz platform — admin portal, CRM, and accounting included.", linkLabel: "Ask about franchising", href: FRANCHISE },
+            { kicker: "Franchise partners", quote: "Run your salon on the full All About Pawz platform — admin portal, CRM, and accounting included.", linkLabel: "Ask about franchising", href: "#apply" },
           ],
         }}
         final={{

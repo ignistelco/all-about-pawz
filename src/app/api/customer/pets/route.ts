@@ -40,9 +40,34 @@ async function resolveCustomer(user: any, tenant: string) {
       `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),or(tenant_id.eq.${tenant},tenant_id.is.null))&limit=5`,
     )
     .catch(() => [])) as any[]
-  return customers.find(
+  const scoped = customers.find(
     (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
   )
+  if (scoped) return scoped
+  // Identity is the email — it is UNIQUE across the platform
+  // (customers_email_key). If the scoped lookup came back empty (its
+  // error is swallowed above by design, a tenant stamp predates the
+  // scoping, the session carries a switched tenant), an account with
+  // this session's own email is still the account: the pet JOINS it.
+  // Falling through to "create a new customer" here is how a signed-in
+  // owner adding a dog got a duplicate-key 409 — the account existed
+  // the whole time. The fallback can only match the row whose email
+  // equals the verified session email, so it opens nothing to anyone
+  // else's records.
+  if (!email) return undefined
+  const byEmail = (await repo
+    .listWhere("customers", `email.ilike.${ilikeLiteral(email)}&limit=5`)
+    .catch(() => [])) as any[]
+  return byEmail.find((c) => String(c.email || "").toLowerCase() === email)
+}
+
+function humanError(err: any, fallback: string): string {
+  const msg = String(err?.message || "")
+  // Raw store errors (PostgREST bodies, constraint names, SQL states)
+  // never reach the customer. The detail stays in the server log; the
+  // answer on screen is a sentence a person can act on.
+  if (/supabase|constraint|duplicate key|23505|postgrest/i.test(msg)) return fallback
+  return msg || fallback
 }
 
 function dogsQuery(customerId: string, tenant: string): string {
@@ -86,7 +111,7 @@ export async function GET(req: NextRequest) {
     return noStore({ pets })
   } catch (err: any) {
     console.error("[GET /api/customer/pets]", err)
-    return NextResponse.json({ error: err.message || "Failed to load pets" }, { status: 500 })
+    return NextResponse.json({ error: humanError(err, "Failed to load pets") }, { status: 500 })
   }
 }
 
@@ -114,13 +139,21 @@ export async function POST(req: NextRequest) {
     let customer = await resolveCustomer(user, resolveTenantId(req))
     if (!customer) {
       const ownerName = String(user.name || email.split("@")[0])
-      customer = await repo.create("customers", {
-        firstName: ownerName.split(" ")[0] || "",
-        lastName: ownerName.split(" ").slice(1).join(" ") || "",
-        email,
-        customerStatus: "PENDING",
-        userId: user.authUserId,
-      })
+      try {
+        customer = await repo.create("customers", {
+          firstName: ownerName.split(" ")[0] || "",
+          lastName: ownerName.split(" ").slice(1).join(" ") || "",
+          email,
+          customerStatus: "PENDING",
+          userId: user.authUserId,
+        })
+      } catch (createErr) {
+        // The account already exists (the email is unique) — a first
+        // save raced this one, or the lookups above missed it. Join
+        // the existing account instead of failing the pet save.
+        customer = await resolveCustomer(user, resolveTenantId(req))
+        if (!customer) throw createErr
+      }
     }
 
     const dog = await repo.create("dogs", {
@@ -136,7 +169,7 @@ export async function POST(req: NextRequest) {
     return noStore({ ok: true, pet: petShape(dog) }, 201)
   } catch (err: any) {
     console.error("[POST /api/customer/pets]", err)
-    return NextResponse.json({ error: err.message || "Failed to add pet" }, { status: 500 })
+    return NextResponse.json({ error: humanError(err, "We couldn't add your pet just now — please try again.") }, { status: 500 })
   }
 }
 
@@ -189,7 +222,7 @@ export async function PATCH(req: NextRequest) {
     return noStore({ ok: true, pet: petShape(updated || { ...dog, ...updates }) })
   } catch (err: any) {
     console.error("[PATCH /api/customer/pets]", err)
-    return NextResponse.json({ error: err.message || "Failed to update pet" }, { status: 500 })
+    return NextResponse.json({ error: humanError(err, "We couldn't update your pet just now — please try again.") }, { status: 500 })
   }
 }
 
@@ -213,6 +246,6 @@ export async function DELETE(req: NextRequest) {
     return noStore({ ok: true })
   } catch (err: any) {
     console.error("[DELETE /api/customer/pets]", err)
-    return NextResponse.json({ error: err.message || "Failed to remove pet" }, { status: 500 })
+    return NextResponse.json({ error: humanError(err, "We couldn't remove your pet just now — please try again.") }, { status: 500 })
   }
 }
