@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useParams } from "next/navigation"
 import Link from "next/link"
-import { ArrowLeft, Loader2, User, MapPin, Truck, FileText, History } from "lucide-react"
+import { ArrowLeft, Loader2, User, MapPin, Truck, FileText, History, ClipboardCheck, PackageCheck, Ban, Save } from "lucide-react"
 import {
   OrderRow,
   OrderStatusBadge,
@@ -35,13 +35,153 @@ function Card({ title, icon: Icon, children }: { title: string; icon: any; child
   )
 }
 
+const SHIPPED_LIKE = ["shipped", "delivered", "fulfilled", "complete", "completed"]
+
+// The order's Quick Actions (tree family E): acknowledge, ship with the
+// seller's own carrier + tracking, update tracking, cancel. Each posts
+// to the order route's POST — the same transitions the bulk tools make,
+// in per-order form. Buying a platform label stays in Shipping → Labels
+// and bulk ship; nothing here invents a tracking number.
+function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>; onDone: () => void }) {
+  const fulfillment = String(order.fulfillment_status || order.status || "pending").toLowerCase()
+  const status = String(order.status || "").toLowerCase()
+  const cancelled = status === "cancelled" || fulfillment === "cancelled"
+  const shipped = SHIPPED_LIKE.includes(fulfillment)
+  const [carrier, setCarrier] = useState(String(order.carrier || ""))
+  const [tracking, setTracking] = useState(String(order.tracking_number || ""))
+  const [reason, setReason] = useState("")
+  const [confirmingCancel, setConfirmingCancel] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  const run = async (payload: Record<string, unknown>, okText: string) => {
+    setBusy(true)
+    setActionError(null)
+    setNote(null)
+    try {
+      const r = await fetch(`/api/seller/orders/${encodeURIComponent(String(order.id))}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "That update didn't go through — please try again.")
+      setNote(okText)
+      setConfirmingCancel(false)
+      onDone()
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "That update didn't go through — please try again.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const inputCls = "w-full rounded-md border bg-background px-3 py-2 text-sm"
+  const primaryBtn = "inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+  const ghostBtn = "inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-50"
+
+  return (
+    <Card title="Actions" icon={ClipboardCheck}>
+      {cancelled ? (
+        <p className="text-sm text-muted-foreground">This order was cancelled — no fulfillment actions remain.</p>
+      ) : (
+        <div className="space-y-4">
+          {note && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">{note}</p>}
+          {actionError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{actionError}</p>}
+
+          {!shipped && fulfillment !== "acknowledged" && (
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">Confirm you can fulfill this order.</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run({ action: "acknowledge" }, "Order acknowledged.")}
+                className={primaryBtn}
+              >
+                <ClipboardCheck className="h-4 w-4" /> Acknowledge
+              </button>
+            </div>
+          )}
+          {!shipped && fulfillment === "acknowledged" && (
+            <p className="text-sm text-muted-foreground">Acknowledged — ready to ship.</p>
+          )}
+
+          <div className="space-y-2 border-t pt-3">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input className={inputCls} placeholder="Carrier (e.g. UPS, USPS, FedEx)" value={carrier} onChange={(e) => setCarrier(e.target.value)} />
+              <input className={inputCls} placeholder="Tracking number" value={tracking} onChange={(e) => setTracking(e.target.value)} />
+            </div>
+            {shipped ? (
+              <button
+                type="button"
+                disabled={busy || !carrier.trim() || !tracking.trim()}
+                onClick={() => void run({ action: "update_tracking", carrier: carrier.trim(), tracking_number: tracking.trim() }, "Tracking updated.")}
+                className={ghostBtn}
+              >
+                <Save className="h-4 w-4" /> Update tracking
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy || !carrier.trim() || !tracking.trim()}
+                onClick={() => void run({ action: "ship", carrier: carrier.trim(), tracking_number: tracking.trim() }, "Order marked as shipped.")}
+                className={primaryBtn}
+              >
+                <PackageCheck className="h-4 w-4" /> Mark as shipped
+              </button>
+            )}
+            {!shipped && (
+              <p className="text-xs text-muted-foreground">
+                Records a shipment you made with your own carrier. To buy a platform label instead, use Shipping → Labels.
+              </p>
+            )}
+          </div>
+
+          {!shipped && (
+            <div className="border-t pt-3">
+              {confirmingCancel ? (
+                <div className="space-y-2">
+                  <input className={inputCls} placeholder="Reason for cancelling (shared with the buyer record)" value={reason} onChange={(e) => setReason(e.target.value)} />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void run({ action: "cancel", reason: reason.trim() }, "Order cancelled.")}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-destructive px-3 py-2 text-sm font-medium text-destructive-foreground disabled:opacity-50"
+                    >
+                      <Ban className="h-4 w-4" /> Confirm cancel
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => setConfirmingCancel(false)} className={ghostBtn}>
+                      Keep order
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirmingCancel(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-destructive/40 px-3 py-2 text-sm font-medium text-destructive disabled:opacity-50"
+                >
+                  <Ban className="h-4 w-4" /> Cancel order
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  )
+}
+
 export default function OrderDetailPage() {
   const params = useParams()
   const id = typeof params?.id === "string" ? params.id : ""
   const [detail, setDetail] = useState<Detail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!id) return
     fetch(`/api/seller/orders/${encodeURIComponent(id)}`, { cache: "no-store" })
       .then((r) => r.json())
@@ -51,6 +191,10 @@ export default function OrderDetailPage() {
       })
       .catch((e) => setError(e.message))
   }, [id])
+
+  useEffect(() => {
+    load()
+  }, [load])
 
   if (error) {
     return (
@@ -129,6 +273,8 @@ export default function OrderDetailPage() {
         </Card>
 
         <div className="grid gap-4">
+          <OrderActions order={order} onDone={load} />
+
           <Card title="Customer" icon={User}>
             <dl className="space-y-1 text-sm">
               <div className="flex justify-between"><dt className="text-muted-foreground">Email</dt><dd>{orderCustomer(order)}</dd></div>
