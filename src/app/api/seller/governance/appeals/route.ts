@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { SELLER_APPEAL_TYPES } from "@/lib/trust-safety";
 
 export const dynamic = "force-dynamic";
 
@@ -23,11 +24,22 @@ export async function POST(req: NextRequest) {
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const violationId = typeof body.violation_id === "string" ? body.violation_id : "";
+    // §F F2 typed queues: every filing is born with one of the tree's
+    // seller appeal types (seller_appeals.appeal_type, DDL 20261072) —
+    // the admin desk's per-type queues are views over this stamp.
+    // 'privacy' is not a seller type: it is the customer portal's leaf.
+    const appealType = typeof body.appeal_type === "string" ? body.appeal_type : "";
     const appealText = typeof body.appeal_text === "string" ? body.appeal_text.trim() : "";
     const evidenceUrls = Array.isArray(body.evidence_urls)
       ? body.evidence_urls.filter((u): u is string => typeof u === "string" && u.trim().length > 0)
       : [];
 
+    if (!(SELLER_APPEAL_TYPES as readonly string[]).includes(appealType)) {
+      return NextResponse.json(
+        { error: "appeal_type must be one of: " + SELLER_APPEAL_TYPES.join(", ") },
+        { status: 400 },
+      );
+    }
     if (!violationId) {
       return NextResponse.json({ error: "violation_id is required" }, { status: 400 });
     }
@@ -59,10 +71,10 @@ export async function POST(req: NextRequest) {
 
       const ins = await c.query(
         `INSERT INTO public.seller_appeals
-           (tenant_id, violation_id, seller_id, status, appeal_text, evidence_urls)
-         VALUES ($1, $2::uuid, $3::uuid, 'pending', $4, $5::jsonb)
-         RETURNING id, status, created_at`,
-        [tenant, violationId, sellerId, appealText, JSON.stringify(evidenceUrls)],
+           (tenant_id, violation_id, seller_id, status, appeal_type, appeal_text, evidence_urls)
+         VALUES ($1, $2::uuid, $3::uuid, 'pending', $4, $5, $6::jsonb)
+         RETURNING id, status, appeal_type, created_at`,
+        [tenant, violationId, sellerId, appealType, appealText, JSON.stringify(evidenceUrls)],
       );
       const appeal = ins.rows[0] as Record<string, unknown>;
 
@@ -73,7 +85,7 @@ export async function POST(req: NextRequest) {
         action: "appeal.filed",
         entityType: "seller_appeal",
         entityId: String(appeal.id),
-        afterState: { violation_id: violationId, violation_type: violation.violation_type },
+        afterState: { violation_id: violationId, violation_type: violation.violation_type, appeal_type: appealType },
         ipAddress: requestIp(req),
       });
 

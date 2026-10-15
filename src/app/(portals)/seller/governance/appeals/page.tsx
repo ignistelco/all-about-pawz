@@ -19,6 +19,7 @@ import {
   sellerPost,
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
+import { SELLER_APPEAL_TYPES, APPEAL_TYPE_LABELS } from "@/lib/trust-safety"
 
 interface GovernanceData {
   violations: Record<string, unknown>[]
@@ -28,6 +29,7 @@ interface GovernanceData {
 export default function AppealsPage() {
   const { data, loading, error, reload } = useSellerApi<GovernanceData>("/api/seller/governance")
   const [violationId, setViolationId] = useState("")
+  const [appealType, setAppealType] = useState("")
   const [reason, setReason] = useState("")
   const [evidence, setEvidence] = useState("")
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null)
@@ -40,6 +42,7 @@ export default function AppealsPage() {
     try {
       await sellerPost("/api/seller/governance/appeals", {
         violation_id: violationId,
+        appeal_type: appealType,
         appeal_text: reason,
         evidence_urls: evidence
           .split(/[\s,]+/)
@@ -53,6 +56,7 @@ export default function AppealsPage() {
       setReason("")
       setEvidence("")
       setViolationId("")
+      setAppealType("")
       reload()
     } catch (err) {
       setNotice({
@@ -98,6 +102,14 @@ export default function AppealsPage() {
         }
         columns={[
           { header: "Violation", cell: (a) => <span className="font-medium capitalize">{violationLabel(a.violation_id)}</span> },
+          {
+            header: "Type",
+            cell: (a) => {
+              const t = String(a.appeal_type || "")
+              const label = (APPEAL_TYPE_LABELS as Record<string, string>)[t]
+              return <span className="text-muted-foreground">{label || (t ? t.replace(/_/g, " ") : "—")}</span>
+            },
+          },
           { header: "Status", cell: (a) => <StatusPill value={a.status} /> },
           { header: "Your appeal", cell: (a) => <span className="text-muted-foreground">{field(a, "appeal_text")}</span> },
           { header: "Decision", cell: (a) => <span className="text-muted-foreground">{field(a, "decision")}</span> },
@@ -159,6 +171,30 @@ export default function AppealsPage() {
                   </option>
                 ))}
               </select>
+            </div>
+            <div>
+              <label htmlFor="appeal-type" className="mb-1 block text-sm font-medium">
+                Appeal type
+              </label>
+              <select
+                id="appeal-type"
+                value={appealType}
+                onChange={(e) => setAppealType(e.target.value)}
+                required
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+              >
+                <option value="" disabled>
+                  Choose an appeal type…
+                </option>
+                {SELLER_APPEAL_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {APPEAL_TYPE_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Your appeal joins the matching Trust &amp; Safety queue for its type.
+              </p>
             </div>
             <div>
               <label htmlFor="appeal-reason" className="mb-1 block text-sm font-medium">
