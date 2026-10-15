@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     return NextResponse.json(out);
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "fee schedules list failed" }, { status: 500 });
+    return NextResponse.json({ error: "fee schedules list failed" }, { status: 500 });
   }
 }
 
@@ -96,6 +96,6 @@ export async function POST(req: NextRequest) {
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     return NextResponse.json(out, { status: 201 });
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "fee schedule create failed" }, { status: 500 });
+    return NextResponse.json({ error: "fee schedule create failed" }, { status: 500 });
   }
 }

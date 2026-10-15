@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { generateSellerStatements } from "@/lib/sellers/accrual";
 
 export const dynamic = "force-dynamic";
 
@@ -30,9 +31,14 @@ export const dynamic = "force-dynamic";
 // sale money and cannot express a seller's standing; it is not read here.
 //
 // Earnings state, honestly: at build time every one of these stores is
-// EMPTY and nothing anywhere writes wallet or payout rows — balances are
-// zero because no seller money has ever been recorded, not because a
-// surface hides it. Holds and reserves are the buildable A5/E1 actions on
+// EMPTY — balances are zero because no seller money has ever been
+// recorded, not because a surface hides it. The writer now exists
+// (lib/sellers/accrual, run from the E1 desk): it converts paid +
+// delivered seller orders into payout records, wallet credits, and
+// statements. It has nothing to convert yet — no commerce order
+// carries a seller attribution, and none is both paid and delivered —
+// so the stores stay empty until real seller orders flow. Holds and
+// reserves are the buildable A5/E1 actions on
 // this schema: a hold MOVES an amount between the seller's own two wallet
 // buckets (available -> pending) and writes the ledger row; a release
 // moves it back. That is a record inside the designed ledger — no money
@@ -179,7 +185,7 @@ export async function GET(req: NextRequest) {
     }
     return NextResponse.json(out);
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "seller standing failed" }, { status: 500 });
+    return NextResponse.json({ error: "seller standing failed" }, { status: 500 });
   }
 }
 
@@ -193,13 +199,48 @@ export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => ({}));
   const tenant = resolveTenantId(req);
   const action = String(b.action || "").trim().toLowerCase();
+
+  // Statement generation (A5 · Statements): one seller_statements row
+  // per seller for the period, aggregated from the orders the accrual
+  // stamped in it (lib/sellers/accrual). Sellers already holding a
+  // statement for the exact period are skipped — never duplicated.
+  if (action === "generate_statements") {
+    const periodStart = String(b.period_start || "").trim();
+    const periodEnd = String(b.period_end || "").trim();
+    const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+    if (!DATE_RE.test(periodStart) || !DATE_RE.test(periodEnd) || periodStart > periodEnd) {
+      return NextResponse.json(
+        { error: "period_start and period_end must be dates (YYYY-MM-DD), start on or before end" },
+        { status: 400 }
+      );
+    }
+    const actorId = await getActorIdFromRequest(req).catch(() => null);
+    const ipAddress = requestIp(req);
+    const out = await withPg(async (c) => {
+      await c.query("BEGIN");
+      try {
+        const summary = await generateSellerStatements(c as any, tenant, periodStart, periodEnd, {
+          actorId,
+          ipAddress,
+        });
+        await c.query("COMMIT");
+        return summary;
+      } catch (e) {
+        await c.query("ROLLBACK").catch(() => {});
+        throw e;
+      }
+    });
+    if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+    return NextResponse.json({ statements: out }, { status: 201 });
+  }
+
   const sellerId = String(b.seller_id || "");
   const amount = money(Number(b.amount));
   const note = b.note ? String(b.note).slice(0, 500) : null;
 
   if (action !== "place_hold" && action !== "release_hold") {
     return NextResponse.json(
-      { error: 'Unknown action. This desk records: "place_hold", "release_hold". Payout disbursement runs on the decided Connect model from the Admin Trust Center follow-on module — not from this desk.' },
+      { error: 'Unknown action. This desk records: "place_hold", "release_hold", "generate_statements". Payout disbursement runs on the decided Connect model from the Admin Trust Center follow-on module — not from this desk.' },
       { status: 400 }
     );
   }
@@ -326,6 +367,6 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ wallet: out.wallet, transaction_id: out.transaction_id }, { status: 201 });
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "wallet hold action failed" }, { status: 500 });
+    return NextResponse.json({ error: "wallet hold action failed" }, { status: 500 });
   }
 }

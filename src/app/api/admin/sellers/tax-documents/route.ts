@@ -120,7 +120,7 @@ export async function GET(req: NextRequest) {
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     return NextResponse.json(out);
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "tax documents failed" }, { status: 500 });
+    return NextResponse.json({ error: "tax documents failed" }, { status: 500 });
   }
 }
 
@@ -214,7 +214,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ document: out.document }, { status: 201 });
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "tax document record failed" }, { status: 500 });
+    return NextResponse.json({ error: "tax document record failed" }, { status: 500 });
   }
 }
 
@@ -295,6 +295,6 @@ export async function PATCH(req: NextRequest) {
     }
     return NextResponse.json({ document: out.document });
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "tax document update failed" }, { status: 500 });
+    return NextResponse.json({ error: "tax document update failed" }, { status: 500 });
   }
 }

@@ -108,8 +108,12 @@ export default function FeesPage() {
             <Percent className="size-6" /> Fee Structure
           </h1>
           <p className="text-[13px] text-muted-foreground mt-1">
-            Marketplace fee schedules: referral fees, closing fees, and per-category rates. A schedule with no
-            seller applies platform-wide; effective dates version a change so past orders keep their history.
+            E2 · Fee Management — the marketplace fee schedules: referral, fulfillment, storage,
+            advertising, and payment processing. A schedule with no seller applies platform-wide;
+            effective dates version a change so past orders keep their history. The referral fee is
+            the applied schedule today — the earnings accrual (Payout Management) strips it from
+            delivered orders. The other four are recorded here, ready for their charge sources;
+            no charges are invented for them.
           </p>
         </div>
         <button
@@ -142,9 +146,10 @@ export default function FeesPage() {
               />
               <datalist id="fee-types">
                 <option value="referral" />
-                <option value="closing" />
-                <option value="listing" />
-                <option value="subscription" />
+                <option value="fulfillment" />
+                <option value="storage" />
+                <option value="advertising" />
+                <option value="payment_processing" />
               </datalist>
             </div>
             <div>
