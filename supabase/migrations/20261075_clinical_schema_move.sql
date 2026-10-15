@@ -1,6 +1,19 @@
 -- =====================================================================
 -- 20261075 — CLINICAL SCHEMA MOVE (RECORD ONLY — DO NOT APPLY FROM FILE)
 -- =====================================================================
+-- EXECUTED LIVE 2026-10-14 (telemedicine ship turn, main 528fa94) via
+-- Supabase Management API. Post-flight proof PASSED: 35/35 tables in
+-- clinical, 196 rows (per-table counts identical to the pre-flight
+-- census), RLS on all 35, FKs 41/41, policies 44 traveled + 16 added
+-- (zero-policy family), zero anon/authenticated grants remain on any
+-- clinical table, schema ACL = postgres + service_role only, PostgREST
+-- exposes public + graphql_public only (PGRST106 on clinical),
+-- match_triage_docs repointed to clinical.vet_knowledge_base,
+-- pharmacy_audit_log immutability triggers added, and the master
+-- tenant's telemed_video_settings row (Zoom plug, all four credential
+-- values set) reads back intact in clinical. Evidence bundle:
+-- telemed-ship-evidence/preflight.json + postflight.json.
+-- =====================================================================
 -- Per Sunny's standing schema ruling: schema changes execute DIRECTLY
 -- against live Supabase (Management API) at the ship turn; this file is
 -- the bookkeeping record of the move, prepared 2026-10-14 (assembly
