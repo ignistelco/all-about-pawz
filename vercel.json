@@ -22,7 +22,7 @@
     },
     {
       "path": "/api/cron/support-sweep",
-      "schedule": "0 * * * *"
+      "schedule": "0 7 * * *"
     }
   ]
 }
