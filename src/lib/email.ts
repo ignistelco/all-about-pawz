@@ -148,6 +148,12 @@ export async function sendEmail(opts: {
    *  carries the .ics so Google/Apple/Outlook recognize the appointment
    *  as a calendar event. */
   attachments?: { filename: string; content: string }[]
+  /** Reply-To override (support threading: replies route back to the
+   *  ticket's ingest address). Passed through to Resend. */
+  replyTo?: string
+  /** Extra MIME headers (support threading: In-Reply-To / References).
+   *  Passed through to Resend. */
+  headers?: Record<string, string>
 }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
   if (!opts.to) return { ok: false, error: "No recipient" }
 
@@ -214,6 +220,8 @@ export async function sendEmail(opts: {
       subject: opts.subject,
       html: opts.html,
       ...(opts.attachments && opts.attachments.length > 0 ? { attachments: opts.attachments } : {}),
+      ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
+      ...(opts.headers && Object.keys(opts.headers).length > 0 ? { headers: opts.headers } : {}),
     })
 
     if (error) {

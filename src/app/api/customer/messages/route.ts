@@ -23,6 +23,15 @@ export const dynamic = "force-dynamic"
 //
 // Ownership: the customer is resolved from the SESSION email — never from
 // a client-sent id.
+//
+// §16 requester-exposure contract (desk rewire): the requester sees
+// public conversation rows and NOTHING else — internal staff notes are
+// crm_messages rows with customer_id NULL + metadata.internal_note =
+// true, and ticket EVENTS are never exposed on this surface at all.
+// The read below enforces it twice over: rows must belong to this
+// customer (which already excludes every internal note), and the
+// internal_note metadata flag excludes a row even if a customer id
+// were ever stamped on one by mistake.
 // ============================================================================
 
 function noStore(body: Record<string, unknown>, status = 200): NextResponse {
@@ -45,6 +54,7 @@ export async function GET(req: NextRequest) {
                 COALESCE(sent_at, created_at)::text AS at
            FROM public.crm_messages
           WHERE tenant_id = $1 AND customer_id = $2::uuid
+            AND NOT (metadata @> '{"internal_note":true}'::jsonb)
           ORDER BY COALESCE(sent_at, created_at) ASC
           LIMIT 200`,
         [tenant, crm.id],

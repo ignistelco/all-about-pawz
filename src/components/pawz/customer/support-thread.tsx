@@ -8,7 +8,7 @@
 // (Extracted from the old /customer/messages page when Support became
 // the conversation's one customer-facing home.)
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MessageSquare, Send, Loader2 } from 'lucide-react';
+import { MessageSquare, Send, Loader2, Paperclip, Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface ThreadMessage {
@@ -18,6 +18,21 @@ interface ThreadMessage {
   at: string | null;
   channel: string | null;
 }
+
+interface ThreadAttachment {
+  id: string;
+  filename: string | null;
+  sizeBytes: number | null;
+  scanStatus: string;
+  createdAt: string;
+}
+
+const fmtBytes = (n: number | null) => {
+  if (n === null || n === undefined) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+};
 
 const fmtWhen = (iso: string | null) =>
   iso
@@ -31,7 +46,11 @@ export function SupportThread() {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<ThreadAttachment[]>([]);
+  const [attaching, setAttaching] = useState(false);
+  const [attachError, setAttachError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,10 +67,50 @@ export function SupportThread() {
     }
   }, []);
 
+  // Attachments on this conversation — yours and the shop's public
+  // files. Nothing here downloads until its security scan is clean;
+  // a file still being scanned says so, plainly.
+  const loadAttachments = useCallback(async () => {
+    try {
+      const res = await fetch('/api/customer/support/attachments', { cache: 'no-store' });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(j.attachments)) setAttachments(j.attachments);
+    } catch { /* the thread itself still works without the file list */ }
+  }, []);
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
-  }, [load]);
+    loadAttachments();
+  }, [load, loadAttachments]);
+
+  const attach = async (file: File) => {
+    setAttaching(true);
+    setAttachError(null);
+    try {
+      const fd = new FormData();
+      fd.set('file', file);
+      const res = await fetch('/api/customer/support/attachments', { method: 'POST', body: fd });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not attach the file');
+      await loadAttachments();
+    } catch (e) {
+      setAttachError(e instanceof Error ? e.message : 'Could not attach the file');
+    } finally {
+      setAttaching(false);
+    }
+  };
+
+  const download = async (a: ThreadAttachment) => {
+    try {
+      const res = await fetch(`/api/customer/support/attachments/${a.id}`, { cache: 'no-store' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Download failed');
+      if (j.url) window.open(j.url, '_blank', 'noopener');
+    } catch (e) {
+      setAttachError(e instanceof Error ? e.message : 'Download failed');
+    }
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -122,9 +181,51 @@ export function SupportThread() {
         )}
         <div ref={bottomRef} />
       </div>
+      {attachments.length > 0 && (
+        <div className="border-t border-border px-3 py-2.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">Files on this conversation</p>
+          <ul className="space-y-1.5">
+            {attachments.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-2 text-[13px]">
+                <Paperclip className="size-3.5 text-muted-foreground" />
+                <span className="font-medium text-foreground">{a.filename || 'Untitled file'}</span>
+                {a.sizeBytes !== null && <span className="text-muted-foreground">{fmtBytes(a.sizeBytes)}</span>}
+                {a.scanStatus === 'clean' ? (
+                  <button onClick={() => download(a)} className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-[12px] font-semibold text-primary-foreground hover:bg-primary/90 cursor-pointer">
+                    <Download className="size-3.5" /> Download
+                  </button>
+                ) : a.scanStatus === 'pending' ? (
+                  <span className="ml-auto text-[12px] text-muted-foreground">Awaiting scan — downloads open once the file is checked</span>
+                ) : (
+                  <span className="ml-auto text-[12px] text-destructive">Unavailable — this file did not pass its security scan</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="border-t border-border p-3">
         {sendError && <p className="text-[12px] text-destructive mb-2">{sendError}</p>}
+        {attachError && <p className="text-[12px] text-destructive mb-2">{attachError}</p>}
         <div className="flex items-end gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) attach(f);
+            }}
+          />
+          <button
+            onClick={() => fileRef.current?.click()}
+            disabled={attaching}
+            title="Attach a file (10 MB max) — a photo of the issue, a receipt, an invoice…"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-background text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60 cursor-pointer"
+          >
+            {attaching ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />} Attach
+          </button>
           <textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}

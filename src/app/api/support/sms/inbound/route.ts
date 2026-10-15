@@ -92,6 +92,7 @@ export async function POST(req: NextRequest) {
         requesterCustomerId: customer?.id ?? null,
         requesterName: customer ? [customer.first_name, customer.last_name].filter(Boolean).join(" ") || null : null,
         requesterEmail: customer?.email ?? null,
+        requesterPhone: from,
         subject: subjectFromText(body, "Text message to support"),
         channel: "sms",
         metadata: { source: "sms", phone: from, phone_key: key },
