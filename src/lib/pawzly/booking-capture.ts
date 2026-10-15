@@ -355,8 +355,19 @@ export function extractCapture(
     if (!cap.petName) {
       const named = parsePetName(text, petsOnFile)
       if (named) { cap.petName = named.name; cap.petId = named.id }
-      else if (prevAssistant.includes("pup's name") || prevAssistant.includes("pet's name") || prevAssistant.includes("which pup")) {
-        const bare = text.trim().replace(/[^A-Za-z' -]+/g, "").trim()
+      else if (
+        (prevAssistant.includes("pup's name") || prevAssistant.includes("pet's name") || prevAssistant.includes("which pup")) &&
+        !/\d/.test(text) &&
+        !parseBookDate(text, today) &&
+        !parseTimeFromText(text)
+      ) {
+        // A bare answer to the name prompt ("Boscoe", "my dog Boscoe").
+        // The guards keep a slot-bearing reply ("7am the 17th") from
+        // being swallowed as a name — that collision named one
+        // visitor's dog "Am The Th" — and the filler strip keeps
+        // "my dog Boscoe" from becoming a dog named "My Dog Boscoe".
+        let bare = text.trim().replace(/[^A-Za-z' -]+/g, "").trim()
+        bare = bare.replace(/^(my\s+(dog|cat|pet|pup|puppy)\s+|it'?s\s+|this\s+is\s+|(his|her|their)\s+name\s+is\s+|name\s+is\s+)/i, "").trim()
         if (/^[A-Za-z][A-Za-z' -]{0,24}$/.test(bare) && bare.split(/\s+/).length <= 3) {
           cap.petName = bare.replace(/\b\w/g, (c) => c.toUpperCase())
           const onFile = petsOnFile.find((p) => p.name.toLowerCase() === cap.petName!.toLowerCase())
