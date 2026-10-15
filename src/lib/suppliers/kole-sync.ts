@@ -126,8 +126,11 @@ async function upsertKoleProduct(
   }
 
   // 1. erp_products — UNIQUE(tenant_id, source_product_id) verified live.
+  // Metadata is MERGED on update, never wholesale-replaced: corrections
+  // made outside this sync (e.g. taxonomy repairs that add nodes) must
+  // survive a re-sync. Taxonomy is the union of existing + mapped nodes.
   const existing = await c.query(
-    `SELECT id FROM public.erp_products WHERE tenant_id = $1 AND source_product_id = $2`,
+    `SELECT id, metadata FROM public.erp_products WHERE tenant_id = $1 AND source_product_id = $2`,
     [tenantId, sourceProductId],
   )
   let erpProductId: string
@@ -135,13 +138,23 @@ async function upsertKoleProduct(
   if (existing.rows.length) {
     erpProductId = String(existing.rows[0].id)
     outcome = "updated"
+    const prevMeta: Record<string, unknown> =
+      existing.rows[0].metadata && typeof existing.rows[0].metadata === "object" ? existing.rows[0].metadata : {}
+    const mergedMeta = {
+      ...prevMeta,
+      ...erpMeta,
+      taxonomy_node_ids: Array.from(new Set([
+        ...(Array.isArray(prevMeta.taxonomy_node_ids) ? (prevMeta.taxonomy_node_ids as string[]) : []),
+        ...nodeIds,
+      ])),
+    }
     await c.query(
       `UPDATE public.erp_products
           SET name = $3, description = $4, brand = $5, product_type = 'supplier_dropship',
               is_active = true, standard_cost = $6, default_unit_price = $7,
               metadata = $8::jsonb, updated_at = $9
         WHERE tenant_id = $1 AND id = $2`,
-      [tenantId, erpProductId, p.title, p.description, p.vendor, p.kole.unit_cost, v.price, JSON.stringify(erpMeta), now],
+      [tenantId, erpProductId, p.title, p.description, p.vendor, p.kole.unit_cost, v.price, JSON.stringify(mergedMeta), now],
     )
   } else {
     const ins = await c.query(
@@ -240,12 +253,22 @@ async function upsertKoleProduct(
     is_closeout: p.kole.is_closeout,
   }
   const ciExisting = await c.query(
-    `SELECT id FROM public.commerce_catalog_items WHERE tenant_id = $1 AND sku = $2`,
+    `SELECT id, metadata FROM public.commerce_catalog_items WHERE tenant_id = $1 AND sku = $2`,
     [tenantId, v.sku],
   )
   let catalogItemId: string
   if (ciExisting.rows.length) {
     catalogItemId = String(ciExisting.rows[0].id)
+    const prevCiMeta: Record<string, unknown> =
+      ciExisting.rows[0].metadata && typeof ciExisting.rows[0].metadata === "object" ? ciExisting.rows[0].metadata : {}
+    const mergedCatMeta = {
+      ...prevCiMeta,
+      ...catMeta,
+      taxonomy_node_ids: Array.from(new Set([
+        ...(Array.isArray(prevCiMeta.taxonomy_node_ids) ? (prevCiMeta.taxonomy_node_ids as string[]) : []),
+        ...nodeIds,
+      ])),
+    }
     await c.query(
       `UPDATE public.commerce_catalog_items
           SET sku_id = $3, name = $4, description = $5, short_description = $6, brand = $7,
@@ -255,7 +278,7 @@ async function upsertKoleProduct(
       [
         tenantId, catalogItemId, skuId, p.title, p.description,
         (p.description || "").substring(0, 150), p.vendor, v.price > 0,
-        JSON.stringify(catMeta), now,
+        JSON.stringify(mergedCatMeta), now,
       ],
     )
   } else {

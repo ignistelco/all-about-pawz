@@ -45,6 +45,24 @@ async function upsertEnterpriseProduct(sb: any, feed: any, supplierId: string, n
   const sourceProductId = `${feed.supplier}:${feed.source_product_id}`;
   const slug = slugify(feed.title || "product");
 
+  // Preserve corrections made outside this sync. The category mapping
+  // contributes its ONE node — it does not get to erase nodes a product
+  // already carries (taxonomy repairs assign additional nodes by product
+  // name, e.g. cat nodes on dual-species products CJ files under dog).
+  // A wholesale metadata replace silently reverted those repairs on
+  // every run, so metadata is MERGED and taxonomy is UNIONED, here and
+  // in the catalog item below.
+  const { data: prevErp } = await sb.from("erp_products")
+    .select("metadata")
+    .eq("tenant_id", TENANT_ID)
+    .eq("source_product_id", sourceProductId)
+    .maybeSingle();
+  const prevErpMeta: Record<string, any> = (prevErp as any)?.metadata || {};
+  const mergedNodeIds = Array.from(new Set([
+    ...(Array.isArray(prevErpMeta.taxonomy_node_ids) ? prevErpMeta.taxonomy_node_ids : []),
+    ...nodeIds,
+  ]));
+
   // 1. Upsert erp_products
   const { data: erpProd, error: epErr } = await sb.from("erp_products").upsert({
     tenant_id: TENANT_ID,
@@ -59,12 +77,13 @@ async function upsertEnterpriseProduct(sb: any, feed: any, supplierId: string, n
     base_uom: "EA",
     is_active: true,
     metadata: {
+      ...prevErpMeta,
       fulfillment_type: "supplier_dropship",
       supplier_id: supplierId,
       slug,
       handle: feed.handle,
-      taxonomy_node_ids: nodeIds,
-      is_professional: false,
+      taxonomy_node_ids: mergedNodeIds,
+      is_professional: prevErpMeta.is_professional ?? false,
     },
     updated_at: new Date().toISOString(),
   }, { onConflict: "tenant_id,source_product_id" }).select("id").single();
@@ -107,7 +126,17 @@ async function upsertEnterpriseProduct(sb: any, feed: any, supplierId: string, n
     if (sErr) throw new Error(`erp_product_skus: ${sErr.message}`);
     const skuId = (sku as any).id;
 
-    // 4. Upsert commerce_catalog_items
+    // 4. Upsert commerce_catalog_items (metadata merged + taxonomy
+    // unioned exactly as on the ERP product above — never replaced).
+    const { data: prevCi } = await sb.from("commerce_catalog_items")
+      .select("metadata")
+      .eq("sku_id", skuId)
+      .maybeSingle();
+    const prevCiMeta: Record<string, any> = (prevCi as any)?.metadata || {};
+    const ciNodeIds = Array.from(new Set([
+      ...(Array.isArray(prevCiMeta.taxonomy_node_ids) ? prevCiMeta.taxonomy_node_ids : []),
+      ...mergedNodeIds,
+    ]));
     const { error: cErr } = await sb.from("commerce_catalog_items").upsert({
       tenant_id: TENANT_ID,
       sku_id: skuId,
@@ -124,12 +153,13 @@ async function upsertEnterpriseProduct(sb: any, feed: any, supplierId: string, n
       purchasable: true,
       sellable: (v.price || 0) > 0,
       metadata: {
+        ...prevCiMeta,
         erp_product_id: erpProductId,
         fulfillment_type: "supplier_dropship",
         supplier_id: supplierId,
         source_product_id: sourceProductId,
         slug,
-        taxonomy_node_ids: nodeIds,
+        taxonomy_node_ids: ciNodeIds,
       },
       updated_at: new Date().toISOString(),
     }, { onConflict: "sku_id" });
