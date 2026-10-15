@@ -6,6 +6,7 @@ import {
   resolveTelemedVet,
   rxSessionUser,
 } from "@/lib/telemedicine/prescriptions"
+import { vetActionAllowed } from "@/lib/telemedicine/action-gate"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -65,6 +66,11 @@ export async function POST(req: NextRequest) {
   const result = await withPg(async (client) => {
     const vet = await resolveTelemedVet(client, user?.authUserId)
     if (!vet) return { kind: "not_a_vet" as const }
+    // §6.3 gate: issuing is its own action permission
+    // (vet.issue_prescription) — grant-required, per the tree.
+    if (!(await vetActionAllowed(client, user?.authUserId, "vet.issue_prescription"))) {
+      return { kind: "forbidden" as const }
+    }
     const authored = await authorPrescription(client, vet, user?.authUserId ?? null, req, {
       sessionId,
       medicationName,
@@ -86,6 +92,15 @@ export async function POST(req: NextRequest) {
   if (result.kind === "not_a_vet") {
     return NextResponse.json(
       { error: "This account is not a telemedicine veterinarian." },
+      { status: 403 },
+    )
+  }
+  if (result.kind === "forbidden") {
+    return NextResponse.json(
+      {
+        error:
+          "Your account doesn't have permission to issue prescriptions. An admin can grant it in Settings → Users.",
+      },
       { status: 403 },
     )
   }
