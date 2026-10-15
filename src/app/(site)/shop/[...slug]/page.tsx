@@ -2,12 +2,14 @@ import type { Metadata } from "next"
 import { allPublishedTaxonomyPaths } from "@/lib/shop/taxonomy-db"
 import { CategoryView, categoryMetadata, type CategoryPageProps } from "../category-view"
 
-// ISR: category pages prerender and cache (hourly revalidation) instead
+// ISR: category pages prerender and cache (daily revalidation) instead
 // of rendering on every request. The old force-dynamic dated from the
 // outage era (DB unavailable at build, throttled Supabase); both platforms
-// have since been upgraded. Top-level categories prerender at build;
-// deeper paths render on first hit and serve from cache after.
-export const revalidate = 3600
+// have since been upgraded. Catalog content is static within a day (only
+// counts move), so hourly refresh was pure egress. Top-level categories
+// prerender at build; deeper paths render on first hit and serve from
+// cache after.
+export const revalidate = 86400
 export const dynamicParams = true
 
 export async function generateStaticParams() {
