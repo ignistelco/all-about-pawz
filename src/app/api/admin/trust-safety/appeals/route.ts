@@ -4,16 +4,27 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { isAppealType } from "@/lib/trust-safety";
 
 export const dynamic = "force-dynamic";
 
-// GET /api/admin/trust-safety/appeals -> real appeals queue
+// GET /api/admin/trust-safety/appeals -> real appeals queue.
+// The F2 per-type queues are views over seller_appeals.appeal_type (the
+// tree's five leaf names, CHECK-enforced since DDL 20261072): pass
+// ?type=<appeal_type> for one type's queue; omit (or 'all') for the
+// whole queue. Filings arrive from the seller portal (four types) and
+// the customer portal (privacy, seller_id NULL, linked by reference in
+// evidence_urls) — this queue is where every type is decided.
 export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("trust_safety", "read");
   if (denied) return denied;
   const sp = req.nextUrl.searchParams;
   const tenant = resolveTenantId(req);
   const status = (sp.get("status") || "").trim();
+  const type = (sp.get("type") || "").trim();
+  if (type && type !== "all" && !isAppealType(type)) {
+    return NextResponse.json({ error: "unknown appeal type" }, { status: 400 });
+  }
 
   try {
     const out = await withPg(async (c) => {
@@ -23,8 +34,13 @@ export async function GET(req: NextRequest) {
         params.push(status);
         conds.push(`a.status = $${params.length}`);
       }
+      if (type && type !== "all") {
+        params.push(type);
+        conds.push(`a.appeal_type = $${params.length}`);
+      }
       const { rows } = await c.query(
-        `SELECT a.id, a.tenant_id, a.seller_id, a.violation_id, a.status, a.appeal_text,
+        `SELECT a.id, a.tenant_id, a.seller_id, a.violation_id, a.status, a.appeal_type, a.appeal_text,
+                a.evidence_urls,
                 a.decision, a.decided_by, a.decided_at, a.created_at, a.updated_at,
                 s.display_name AS seller_name,
                 v.violation_type AS violation_type

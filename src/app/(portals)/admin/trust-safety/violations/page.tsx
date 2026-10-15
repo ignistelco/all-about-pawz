@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Flag, Search, Eye, ArrowLeft } from 'lucide-react';
+import TrustSafetyNav from '@/components/admin/TrustSafetyNav';
 
 type ViolationType = 'counterfeit' | 'prohibited' | 'listing-policy' | 'ip' | 'shipping';
 type ViolationSeverity = 'critical' | 'high' | 'medium' | 'low';
@@ -10,6 +11,7 @@ type ViolationStatus = 'open' | 'under-review' | 'resolved' | 'dismissed';
 
 type Violation = {
   id: string;
+  sellerId: string;
   sellerName: string;
   type: string;
   severity: ViolationSeverity;
@@ -64,6 +66,7 @@ export default function ViolationsPage() {
         setViolations(
           rows.map((r) => ({
             id: r.id,
+            sellerId: r.seller_id,
             sellerName: r.seller_name || 'Unknown seller',
             type: r.violation_type || 'listing-policy',
             severity: (r.severity || 'medium') as ViolationSeverity,
@@ -108,6 +111,8 @@ export default function ViolationsPage() {
         </h1>
         <p className="text-[13px] text-muted-foreground mt-1">Policy violation reports against sellers.</p>
       </div>
+
+      <TrustSafetyNav />
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative">
@@ -180,16 +185,24 @@ export default function ViolationsPage() {
                   </td>
                   <td className="p-3 text-muted-foreground">{v.reportedAt}</td>
                   <td className="p-3 text-right">
-                    <select
-                      value={v.status}
-                      onChange={(e) => updateStatus(v.id, e.target.value as ViolationStatus)}
-                      className="text-[11px] border border-border rounded px-2 py-1 bg-card cursor-pointer"
-                    >
-                      <option value="open">Open</option>
-                      <option value="under-review">Under review</option>
-                      <option value="resolved">Resolved</option>
-                      <option value="dismissed">Dismissed</option>
-                    </select>
+                    <div className="flex items-center justify-end gap-2">
+                      <Link
+                        href={`/admin/trust-safety/investigations?seller=${v.sellerId}&violation=${v.id}`}
+                        className="text-[11px] font-semibold text-primary hover:underline"
+                      >
+                        Investigate
+                      </Link>
+                      <select
+                        value={v.status}
+                        onChange={(e) => updateStatus(v.id, e.target.value as ViolationStatus)}
+                        className="text-[11px] border border-border rounded px-2 py-1 bg-card cursor-pointer"
+                      >
+                        <option value="open">Open</option>
+                        <option value="under-review">Under review</option>
+                        <option value="resolved">Resolved</option>
+                        <option value="dismissed">Dismissed</option>
+                      </select>
+                    </div>
                   </td>
                 </tr>
               ))}

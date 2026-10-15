@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ImageIcon, CheckCircle2, XCircle } from 'lucide-react';
+import TrustSafetyNav from '@/components/admin/TrustSafetyNav';
 
 type Photo = {
   id: string;
@@ -79,6 +80,8 @@ export default function PhotoModerationPage() {
           reviewer, and time are recorded on the photo and in the seller audit log.
         </p>
       </div>
+
+      <TrustSafetyNav />
 
       <div className="flex flex-wrap gap-2">
         {TABS.map((t) => (

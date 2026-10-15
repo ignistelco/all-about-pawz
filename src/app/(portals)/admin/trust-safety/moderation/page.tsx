@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, MessageSquareWarning, Star, CheckCircle2, XCircle, EyeOff } from 'lucide-react';
+import TrustSafetyNav from '@/components/admin/TrustSafetyNav';
 
 type Review = {
   id: string;
@@ -81,12 +82,15 @@ export default function ReviewModerationPage() {
         </p>
       </div>
 
+      <TrustSafetyNav />
+
       {/* Sibling moderation surfaces */}
       <div className="flex flex-wrap gap-3">
         {[
           { href: '/admin/trust-safety/moderation/forum', label: 'Forum Moderation' },
           { href: '/admin/trust-safety/moderation/photos', label: 'Photo Moderation' },
-          { href: '/admin/trust-safety/moderation/flags', label: 'Flags & AI Review' },
+          { href: '/admin/trust-safety/moderation/flags', label: 'Message Flags' },
+          { href: '/admin/trust-safety/moderation/ai-review', label: 'AI Review' },
           { href: '/admin/trust-safety/repeat-offenders', label: 'Repeat Offenders' },
         ].map((l) => (
           <Link

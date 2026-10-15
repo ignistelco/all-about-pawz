@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, MessagesSquare } from 'lucide-react';
+import TrustSafetyNav from '@/components/admin/TrustSafetyNav';
 
 type Thread = {
   id: string;
@@ -80,6 +81,8 @@ export default function ForumModerationPage() {
           reply without touching its thread. Every action is written to the seller audit log.
         </p>
       </div>
+
+      <TrustSafetyNav />
 
       {loading ? (
         <div className="text-muted-foreground text-[13px]">Loading…</div>

@@ -12,9 +12,14 @@ import {
   ArrowRight,
   Activity,
   Hourglass,
-  MessageSquareWarning,
+  OctagonAlert,
+  Radar,
   Repeat,
+  MessageSquareWarning,
+  Bot,
 } from 'lucide-react';
+import TrustSafetyNav from '@/components/admin/TrustSafetyNav';
+import { APPEAL_TYPES, APPEAL_TYPE_LABELS, INVESTIGATION_TYPES, INVESTIGATION_TYPE_LABELS } from '@/lib/trust-safety';
 
 type Summary = {
   openViolations: number;
@@ -22,6 +27,77 @@ type Summary = {
   pendingAppeals: number;
   activeInvestigations: number;
   recent: Array<{ id: string; kind: string; label: string | null; status: string; created_at: string }>;
+};
+
+// ---------------------------------------------------------------------------
+// Trust & Safety parent page. The tree IS the navigation (Sunny's law):
+// F1–F5 are this page's navigation (TrustSafetyNav, top), and the node
+// directory below presents every node's leaves as links — a leaf with
+// no nav home is a leaf that does not exist for a user. Stat cards and
+// recent activity remain as CONTENT under the navigation; they are no
+// longer how a person gets anywhere.
+// ---------------------------------------------------------------------------
+
+const NODE_DIRECTORY: Array<{
+  node: string;
+  title: string;
+  blurb: string;
+  leaves: Array<{ href: string; label: string }>;
+}> = [
+  {
+    node: 'F1',
+    title: 'Violations',
+    blurb: 'Enforcement records against sellers, and the queues they form.',
+    leaves: [
+      { href: '/admin/trust-safety/violations', label: 'Open violations' },
+      { href: '/admin/trust-safety/zero-tolerance', label: 'Zero tolerance queue' },
+      { href: '/admin/trust-safety/repeat-offenders', label: 'Repeat offenders' },
+      { href: '/admin/trust-safety/fraud-queue', label: 'Fraud queue' },
+    ],
+  },
+  {
+    node: 'F2',
+    title: 'Appeals',
+    blurb: 'Appeals filed from the seller and customer portals, decided here by type.',
+    leaves: APPEAL_TYPES.map((t) => ({ href: `/admin/trust-safety/appeals?type=${t}`, label: APPEAL_TYPE_LABELS[t] })),
+  },
+  {
+    node: 'F3',
+    title: 'Investigations',
+    blurb: 'Typed investigations, opened from this desk or from a violation row.',
+    leaves: INVESTIGATION_TYPES.map((t) => ({ href: `/admin/trust-safety/investigations?type=${t}`, label: INVESTIGATION_TYPE_LABELS[t] })),
+  },
+  {
+    node: 'F4',
+    title: 'Policy Management',
+    blurb: 'Marketplace policies — authored, versioned, and accepted on the record.',
+    leaves: [
+      { href: '/admin/policies', label: 'Policy list' },
+      { href: '/admin/policies/editor', label: 'Policy editor' },
+      { href: '/admin/policies/versions', label: 'Version history' },
+      { href: '/admin/policies/marketplace', label: 'Precedence matrix' },
+      { href: '/admin/policies/marketplace', label: 'Acceptance registry' },
+    ],
+  },
+  {
+    node: 'F5',
+    title: 'Content Moderation',
+    blurb: 'The moderation desk — manual queues and the AI review queue.',
+    leaves: [
+      { href: '/admin/trust-safety/moderation', label: 'Review queue' },
+      { href: '/admin/trust-safety/moderation/forum', label: 'Forum moderation' },
+      { href: '/admin/trust-safety/moderation/flags', label: 'Message flag review' },
+      { href: '/admin/trust-safety/moderation/photos', label: 'Photo moderation' },
+      { href: '/admin/trust-safety/moderation/ai-review', label: 'AI content review' },
+    ],
+  },
+];
+
+const LEAF_ICONS: Record<string, typeof Flag> = {
+  'Zero tolerance queue': OctagonAlert,
+  'Fraud queue': Radar,
+  'Repeat offenders': Repeat,
+  'AI content review': Bot,
 };
 
 export default function TrustSafetyPage() {
@@ -40,7 +116,7 @@ export default function TrustSafetyPage() {
 
   const stats = [
     { label: 'Open Violations', value: summary?.openViolations ?? 0, href: '/admin/trust-safety/violations', icon: Flag, hint: 'Awaiting review' },
-    { label: 'Pending Appeals', value: summary?.pendingAppeals ?? 0, href: '/admin/trust-safety/appeals', icon: Scale, hint: 'From sellers' },
+    { label: 'Pending Appeals', value: summary?.pendingAppeals ?? 0, href: '/admin/trust-safety/appeals', icon: Scale, hint: 'From sellers and customers' },
     { label: 'Active Investigations', value: summary?.activeInvestigations ?? 0, href: '/admin/trust-safety/investigations', icon: FileSearch, hint: 'Open or in progress' },
     { label: 'Resolved (30d)', value: summary?.resolved30d ?? 0, href: '/admin/trust-safety/violations?status=resolved', icon: CheckCircle2, hint: 'Last 30 days' },
   ];
@@ -53,12 +129,15 @@ export default function TrustSafetyPage() {
             <ShieldAlert className="size-6" /> Trust & Safety
           </h1>
           <p className="text-[13px] text-muted-foreground mt-1">
-            Marketplace policy enforcement — violations, appeals, and investigations.
+            Marketplace policy enforcement — violations, appeals, investigations, policies, and moderation.
           </p>
         </div>
       </div>
 
-      {/* Stat cards — real counts from the API */}
+      {/* The navigation: F1–F5 as this page's child nodes */}
+      <TrustSafetyNav />
+
+      {/* Stat cards — real counts from the API (content, not navigation) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map((s) => {
           const Icon = s.icon;
@@ -80,24 +159,52 @@ export default function TrustSafetyPage() {
         })}
       </div>
 
-      {/* Payout control — the money-model pane seated in this Trust Center
-          (Sunny's single-pane ruling): tier -> payout delay policy,
-          per-seller tiers, and buyer-Case payout locks/interventions. */}
-      <Link
-        href="/admin/trust-safety/payouts"
-        className="block bg-card border border-border rounded-xl p-5 hover:border-foreground/30 transition-colors group"
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="text-[15px] font-semibold flex items-center gap-2">
-            <Hourglass className="size-4 text-muted-foreground" /> Payout Delay & Cases
-          </h2>
-          <ArrowRight className="size-4 text-muted-foreground/40 group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
-        </div>
-        <p className="text-[13px] text-muted-foreground mt-1">
-          Tier → payout delay policy (3 / 5 / 7 days), per-seller tiers, and Scenario B case locks —
-          freeze a disputed transaction&apos;s payout, then release, refund, or reverse.
-        </p>
-      </Link>
+      {/* The node directory: every §F leaf, reachable from here */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {NODE_DIRECTORY.map((n) => (
+          <div key={n.node} className="bg-card border border-border rounded-xl p-5">
+            <h2 className="text-[15px] font-semibold">
+              <span className="text-muted-foreground">{n.node} · </span>
+              {n.title}
+            </h2>
+            <p className="text-[13px] text-muted-foreground mt-1">{n.blurb}</p>
+            <ul className="mt-3 space-y-1.5">
+              {n.leaves.map((l) => {
+                const LeafIcon = LEAF_ICONS[l.label] || (n.node === 'F5' ? MessageSquareWarning : BookOpen);
+                return (
+                  <li key={l.label}>
+                    <Link
+                      href={l.href}
+                      className="inline-flex items-center gap-2 text-[13px] font-medium text-foreground hover:underline"
+                    >
+                      <LeafIcon className="size-3.5 text-muted-foreground" /> {l.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+
+        {/* Payout control — the money-model pane seated in this Trust Center
+            (Sunny's single-pane ruling): tier -> payout delay policy,
+            per-seller tiers, and buyer-Case payout locks/interventions. */}
+        <Link
+          href="/admin/trust-safety/payouts"
+          className="block bg-card border border-border rounded-xl p-5 hover:border-foreground/30 transition-colors group"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-[15px] font-semibold flex items-center gap-2">
+              <Hourglass className="size-4 text-muted-foreground" /> Payout Delay & Cases
+            </h2>
+            <ArrowRight className="size-4 text-muted-foreground/40 group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
+          </div>
+          <p className="text-[13px] text-muted-foreground mt-1">
+            Tier → payout delay policy (3 / 5 / 7 days), per-seller tiers, and Scenario B case locks —
+            freeze a disputed transaction&apos;s payout, then release, refund, or reverse.
+          </p>
+        </Link>
+      </div>
 
       {/* Recent activity — real data, honest empty state */}
       <div className="bg-card border border-border rounded-xl">
@@ -136,55 +243,6 @@ export default function TrustSafetyPage() {
             ))}
           </ul>
         )}
-      </div>
-
-      {/* Quick links */}
-      <div>
-        <h2 className="text-[15px] font-semibold mb-3">Quick links</h2>
-        <div className="flex flex-wrap gap-3">
-          <Link
-            href="/admin/policies"
-            className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
-          >
-            <BookOpen className="size-4" /> Marketplace Policies
-          </Link>
-          <Link
-            href="/admin/trust-safety/violations"
-            className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
-          >
-            <Flag className="size-4" /> Violations Queue
-          </Link>
-          <Link
-            href="/admin/trust-safety/appeals"
-            className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
-          >
-            <Scale className="size-4" /> Appeals Queue
-          </Link>
-          <Link
-            href="/admin/trust-safety/investigations"
-            className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
-          >
-            <FileSearch className="size-4" /> Investigations
-          </Link>
-          <Link
-            href="/admin/trust-safety/payouts"
-            className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
-          >
-            <Hourglass className="size-4" /> Payout Delay & Cases
-          </Link>
-          <Link
-            href="/admin/trust-safety/moderation"
-            className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
-          >
-            <MessageSquareWarning className="size-4" /> Content Moderation
-          </Link>
-          <Link
-            href="/admin/trust-safety/repeat-offenders"
-            className="inline-flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted transition-colors"
-          >
-            <Repeat className="size-4" /> Repeat Offenders
-          </Link>
-        </div>
       </div>
     </div>
   );
