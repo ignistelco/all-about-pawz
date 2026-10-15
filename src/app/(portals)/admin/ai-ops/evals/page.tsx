@@ -16,11 +16,16 @@ type AiEval = {
   status: 'pending' | 'running' | 'passed' | 'failed';
 };
 type Opt = { id: string; name: string };
+type Regression = {
+  eval_name: string | null; model_name: string | null; runs: number;
+  latest_score: number | null; previous_score: number | null; delta: number | null; regressed: boolean;
+};
 
 const inputCls = 'w-full border border-border rounded-lg px-3 py-2 text-[13px] bg-background';
 
 export default function AiEvalsPage() {
   const [evals, setEvals] = useState<AiEval[]>([]);
+  const [regressions, setRegressions] = useState<Regression[]>([]);
   const [models, setModels] = useState<Opt[]>([]);
   const [prompts, setPrompts] = useState<Opt[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,7 +40,7 @@ export default function AiEvalsPage() {
       fetch('/api/admin/ai-ops/models').then(r => r.ok ? r.json() : { models: [] }),
       fetch('/api/admin/ai-ops/prompts').then(r => r.ok ? r.json() : { prompts: [] }),
     ])
-      .then(([e, m, p]) => { setEvals(e.evals || []); setModels(m.models || []); setPrompts(p.prompts || []); })
+      .then(([e, m, p]) => { setEvals(e.evals || []); setRegressions(e.regressions || []); setModels(m.models || []); setPrompts(p.prompts || []); })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
 
@@ -111,6 +116,28 @@ export default function AiEvalsPage() {
           <button onClick={record} disabled={saving} className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-[13px] font-semibold cursor-pointer disabled:opacity-50">
             {saving ? 'Saving…' : 'Record run'}
           </button>
+        </div>
+      )}
+
+      {!loading && regressions.length > 0 && (
+        <div className="bg-card border border-border rounded-xl p-5">
+          <h2 className="text-[14px] font-semibold text-foreground">Regression tracking</h2>
+          <p className="text-[12px] text-muted-foreground mt-1">
+            Each suite's latest scored run against its previous scored run, computed from the recorded runs.
+          </p>
+          <div className="mt-3 space-y-2">
+            {regressions.map((r, i) => (
+              <div key={i} className="flex items-center justify-between text-[13px] flex-wrap gap-2">
+                <span className="font-medium text-foreground">{r.eval_name ?? '—'}{r.model_name ? <span className="text-muted-foreground font-normal"> · {r.model_name}</span> : null}</span>
+                <span className="text-muted-foreground">
+                  {r.runs} scored run{r.runs === 1 ? '' : 's'} · latest {r.latest_score !== null ? r.latest_score.toFixed(2) : '—'}
+                  {r.delta !== null ? (
+                    <> · Δ {r.delta >= 0 ? '+' : ''}{r.delta.toFixed(2)} <Badge variant={r.regressed ? 'destructive' : 'default'}>{r.regressed ? 'REGRESSED' : 'STEADY / IMPROVED'}</Badge></>
+                  ) : ' · no prior scored run to compare'}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

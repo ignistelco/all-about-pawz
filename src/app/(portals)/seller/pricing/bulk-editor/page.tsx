@@ -1,140 +1,143 @@
-"use client"
+'use client'
 
-import { useState } from "react"
-import { BadgeDollarSign, Save } from "lucide-react"
-import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+// Bulk price editor — every listing with its current price, edited
+// in place. Saving writes a new price row per changed listing via
+// PATCH /api/seller/products/[id] (the same write the product editor
+// uses), so the storefront and the buy box see the new price at once.
 
-type PriceRow = {
-  sku: string
-  product: string
-  price: number
-  salePrice?: number
-}
+import { useEffect, useState } from "react"
+import { BadgeDollarSign, Loader2, Save } from "lucide-react"
+import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import { SellerLoadError, SellerLoading, fmtCents } from "@/components/pawz/seller/SellerData"
+
+type Product = Record<string, unknown> & { id: string; name?: string; price_cents?: number }
 
 export default function BulkEditorPage() {
-  // Wired to the listings' pricing data when available; empty until then.
-  const [rows, setRows] = useState<PriceRow[]>([])
-  const [drafts, setDrafts] = useState<Record<string, { price?: string; salePrice?: string }>>({})
-  const [toast, setToast] = useState<string | null>(null)
+  const [products, setProducts] = useState<Product[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [edits, setEdits] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
 
-  const setDraft = (sku: string, field: "price" | "salePrice", value: string) =>
-    setDrafts((d) => ({ ...d, [sku]: { ...d[sku], [field]: value } }))
+  const load = async () => {
+    try {
+      const res = await fetch("/api/seller/products", { cache: "no-store" })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`)
+      setProducts(json.products as Product[])
+      setEdits({})
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load listings")
+    }
+  }
 
-  const hasEdits = Object.values(drafts).some(
-    (d) => d.price !== undefined || d.salePrice !== undefined
-  )
+  useEffect(() => {
+    load()
+  }, [])
 
-  const saveAll = () => {
-    for (const [sku, d] of Object.entries(drafts)) {
-      for (const [field, raw] of Object.entries(d)) {
-        if (raw === undefined) continue
-        const value = Number(raw)
-        if (!Number.isFinite(value) || value < 0) {
-          setToast(`Invalid ${field} for ${sku}: enter 0 or more.`)
-          return
+  const changed = (products ?? []).filter((p) => {
+    const v = edits[String(p.id)]
+    return v !== undefined && v !== "" && Math.round(Number(v) * 100) !== (Number(p.price_cents) || 0)
+  })
+
+  const save = async () => {
+    setSaving(true)
+    setNotice(null)
+    let ok = 0
+    const failures: string[] = []
+    for (const p of changed) {
+      const cents = Math.round(Number(edits[String(p.id)]) * 100)
+      try {
+        const res = await fetch(`/api/seller/products/${p.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ price_cents: cents }),
+        })
+        if (!res.ok) {
+          const json = await res.json().catch(() => ({}))
+          throw new Error(json.error || `HTTP ${res.status}`)
         }
+        ok += 1
+      } catch (err) {
+        failures.push(`${p.name || p.id}: ${err instanceof Error ? err.message : "failed"}`)
       }
     }
-    // No backend yet — apply locally and confirm.
-    setRows((rs) =>
-      rs.map((row) => {
-        const d = drafts[row.sku]
-        if (!d) return row
-        return {
-          ...row,
-          price: d.price !== undefined ? Number(d.price) : row.price,
-          salePrice:
-            d.salePrice !== undefined && d.salePrice !== ""
-              ? Number(d.salePrice)
-              : d.salePrice === ""
-                ? undefined
-                : row.salePrice,
-        }
-      })
+    setSaving(false)
+    setNotice(
+      failures.length === 0
+        ? `Saved new prices for ${ok} listing${ok === 1 ? "" : "s"}.`
+        : `Saved ${ok}. Failed: ${failures.join("; ")}`
     )
-    setDrafts({})
-    setToast("Prices saved.")
-    window.setTimeout(() => setToast(null), 2500)
+    await load()
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          Edit prices and sale prices, then save everything at once.
-        </p>
-        <button
-          type="button"
-          onClick={saveAll}
-          disabled={!hasEdits}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-        >
-          <Save className="h-4 w-4" />
-          Save changes
-        </button>
-      </div>
-
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b bg-muted/50 text-left">
-              <th className="px-4 py-3 font-medium">SKU</th>
-              <th className="px-4 py-3 font-medium">Product</th>
-              <th className="px-4 py-3 font-medium">Price</th>
-              <th className="px-4 py-3 font-medium">Sale price</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.sku} className="border-b last:border-0">
-                <td className="px-4 py-3 font-mono text-xs">{row.sku}</td>
-                <td className="px-4 py-3">{row.product}</td>
-                <td className="px-4 py-3">
-                  <input
-                    type="number"
-                    min={0}
-                    step={0.01}
-                    value={drafts[row.sku]?.price ?? ""}
-                    onChange={(e) => setDraft(row.sku, "price", e.target.value)}
-                    placeholder={`$${row.price.toFixed(2)}`}
-                    aria-label={`Price for ${row.sku}`}
-                    className="w-32 rounded-md border bg-background px-2 py-1.5 text-sm"
-                  />
-                </td>
-                <td className="px-4 py-3">
-                  <input
-                    type="number"
-                    min={0}
-                    step={0.01}
-                    value={drafts[row.sku]?.salePrice ?? ""}
-                    onChange={(e) => setDraft(row.sku, "salePrice", e.target.value)}
-                    placeholder={row.salePrice !== undefined ? `$${row.salePrice.toFixed(2)}` : "—"}
-                    aria-label={`Sale price for ${row.sku}`}
-                    className="w-32 rounded-md border bg-background px-2 py-1.5 text-sm"
-                  />
-                </td>
+    <div className="space-y-6">
+      <SellerPageHeader
+        title="Bulk Editor"
+        description="Adjust prices across many listings at once. Each saved price posts immediately."
+      />
+      {notice && (
+        <div className="rounded-md border bg-muted/40 p-3 text-sm">{notice}</div>
+      )}
+      {products === null && !error ? (
+        <SellerLoading />
+      ) : error ? (
+        <SellerLoadError message={error} />
+      ) : (products?.length ?? 0) === 0 ? (
+        <SellerEmptyState
+          icon={BadgeDollarSign}
+          title="No listings to price"
+          description="Create a listing first — once it exists, its price can be edited here in bulk with the rest of your catalog."
+          actionLabel="Create a listing"
+          actionHref="/seller/catalog/listings/new/single"
+        />
+      ) : (
+        <div className="overflow-hidden rounded-xl border bg-card">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/40 text-left">
+                <th className="px-4 py-3 font-medium">Listing</th>
+                <th className="px-4 py-3 font-medium">Current price</th>
+                <th className="px-4 py-3 font-medium">New price</th>
               </tr>
-            ))}
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={4} className="px-4 py-8">
-                  <SellerEmptyState
-                    icon={BadgeDollarSign}
-                    title="No listings to price"
-                    description="Your listings will appear here for bulk price edits once your catalog is live."
-                    actionLabel="Go to Products"
-                    actionHref="/seller/products"
-                  />
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {toast && (
-        <div className="fixed bottom-6 right-6 z-50 rounded-lg bg-foreground px-4 py-3 text-sm font-medium text-background shadow-lg">
-          {toast}
+            </thead>
+            <tbody className="divide-y">
+              {(products ?? []).map((p) => (
+                <tr key={String(p.id)}>
+                  <td className="px-4 py-3 font-medium">{String(p.name ?? "Untitled listing")}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{fmtCents(p.price_cents)}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-1">
+                      <span className="text-muted-foreground">$</span>
+                      <input
+                        value={edits[String(p.id)] ?? ((Number(p.price_cents) || 0) / 100).toFixed(2)}
+                        onChange={(e) => setEdits((prev) => ({ ...prev, [String(p.id)]: e.target.value }))}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="w-28 rounded-md border bg-background px-2 py-1.5 text-sm outline-none focus:border-primary"
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="flex items-center justify-between border-t px-4 py-3">
+            <span className="text-sm text-muted-foreground">
+              {changed.length} unsaved change{changed.length === 1 ? "" : "s"}
+            </span>
+            <button
+              type="button"
+              onClick={save}
+              disabled={saving || changed.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+            >
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              Save prices
+            </button>
+          </div>
         </div>
       )}
     </div>

@@ -1,47 +1,81 @@
+'use client'
+
+// Pricing overview — live counts from the seller's pricing record
+// (strategies + AutoPrice rules), promotions, and listings.
+
 import Link from "next/link"
-import { BadgeDollarSign, Sparkles, Trophy, Tag } from "lucide-react"
+import { BadgeDollarSign, Sparkles, Tag, Trophy } from "lucide-react"
+import { SellerLoading, useSellerApi } from "@/components/pawz/seller/SellerData"
 
-const STATS = [
-  { label: "Listings priced", value: "0", icon: BadgeDollarSign },
-  { label: "AutoPrice rules active", value: "0", icon: Sparkles },
-  { label: "Buy box win rate", value: "—", icon: Trophy },
-  { label: "Active promotions", value: "0", icon: Tag },
-]
-
-const LINKS = [
-  { label: "Edit prices in bulk", href: "/seller/pricing/bulk-editor", description: "Update many prices at once and save in one go." },
-  { label: "Build an AutoPrice rule", href: "/seller/pricing/AutoPrice", description: "Automate repricing with conditions and actions." },
-  { label: "Check buy box eligibility", href: "/seller/pricing/buy-box", description: "See which listings can win the buy box." },
-  { label: "Create a promotion", href: "/seller/pricing/promotions", description: "Coupons, sales events, and promotional pricing." },
-]
+type PricingData = { strategies: Record<string, unknown>[]; autopriceRules: Record<string, unknown>[] }
+type PromoData = { promotions: Record<string, unknown>[] }
+type ProductsData = { products: Record<string, unknown>[] }
 
 export default function PricingOverviewPage() {
+  const pricing = useSellerApi<PricingData>("/api/seller/pricing")
+  const promos = useSellerApi<PromoData>("/api/seller/promotions")
+  const products = useSellerApi<ProductsData>("/api/seller/products")
+
+  const loading = pricing.loading || promos.loading || products.loading
+  const activeRules = (pricing.data?.autopriceRules ?? []).filter((r) => r.is_active !== false).length
+  const activeStrategies = (pricing.data?.strategies ?? []).filter((s) => s.is_active !== false).length
+
+  const CARDS = [
+    {
+      icon: BadgeDollarSign,
+      title: "Pricing rules",
+      desc: "Your strategies and AutoPrice rules in one place.",
+      stat: pricing.data ? `${activeStrategies} strategies · ${activeRules} rules active` : "—",
+      href: "/seller/pricing/rules",
+    },
+    {
+      icon: Sparkles,
+      title: "AutoPrice",
+      desc: "Rules that adjust your prices inside guardrails you set.",
+      stat: pricing.data ? `${activeRules} active` : "—",
+      href: "/seller/pricing/autoprice",
+    },
+    {
+      icon: Trophy,
+      title: "Buy Box",
+      desc: "Your listings and the prices they carry into the buy box.",
+      stat: products.data ? `${products.data.products.length} listings` : "—",
+      href: "/seller/pricing/buy-box",
+    },
+    {
+      icon: Tag,
+      title: "Promotions",
+      desc: "Your promotions and the platform campaigns open to you.",
+      stat: promos.data ? `${promos.data.promotions.length} campaigns live` : "—",
+      href: "/seller/promotions/pricing",
+    },
+  ]
+
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {STATS.map((s) => (
-          <div key={s.label} className="rounded-xl border bg-card p-5">
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <s.icon className="h-4 w-4" />
-              <span className="text-sm">{s.label}</span>
-            </div>
-            <p className="mt-2 text-3xl font-bold">{s.value}</p>
-          </div>
-        ))}
+      <div>
+        <h2 className="text-lg font-semibold">Compete on price with rules, not guesswork</h2>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+          Set guardrails once and let AutoPrice keep your listings competitive, track buy-box position,
+          and run promotions from the same record.
+        </p>
       </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        {LINKS.map((l) => (
-          <Link
-            key={l.href}
-            href={l.href}
-            className="rounded-xl border bg-card p-5 transition-colors hover:bg-muted/50"
-          >
-            <p className="font-semibold">{l.label}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{l.description}</p>
-          </Link>
-        ))}
-      </div>
+      {loading ? (
+        <SellerLoading />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {CARDS.map((c) => (
+            <Link key={c.title} href={c.href} className="rounded-xl border bg-card p-5 transition-colors hover:bg-muted/40">
+              <span className="flex items-center gap-2">
+                <c.icon className="h-5 w-5 text-primary" />
+                <span className="font-semibold">{c.title}</span>
+              </span>
+              <span className="mt-2 block text-sm text-muted-foreground">{c.desc}</span>
+              <span className="mt-3 block text-sm font-medium">{c.stat}</span>
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

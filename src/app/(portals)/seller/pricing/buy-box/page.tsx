@@ -1,32 +1,54 @@
 'use client'
 
+// Buy Box — there is no separate buy-box table: the box is won on
+// the storefront from the offer itself. This surface shows the
+// seller's own offers as the box sees them — listing, price, and
+// review state — from the live catalog record.
+
 import { Trophy } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+import {
+  SellerLoadError, SellerLoading, SellerTable, StatusPill, field, fmtCents, useSellerApi,
+} from "@/components/pawz/seller/SellerData"
+import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+
+type ProductsData = { products: Record<string, unknown>[] }
 
 export default function BuyBoxPage() {
+  const { data, loading, error } = useSellerApi<ProductsData>("/api/seller/products")
+
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <div className="rounded-xl border bg-card p-5">
-          <p className="text-sm text-muted-foreground">Buy box win rate</p>
-          <p className="mt-2 text-3xl font-bold">—</p>
-        </div>
-        <div className="rounded-xl border bg-card p-5">
-          <p className="text-sm text-muted-foreground">Eligible listings</p>
-          <p className="mt-2 text-3xl font-bold">0</p>
-        </div>
-        <div className="rounded-xl border bg-card p-5">
-          <p className="text-sm text-muted-foreground">Listings winning buy box</p>
-          <p className="mt-2 text-3xl font-bold">0</p>
-        </div>
-      </div>
-      <div className="rounded-xl border bg-card p-6">
+    <div className="space-y-6">
+      <SellerPageHeader
+        title="Buy Box"
+        description="Your offers as the buy box evaluates them: price, listing state, and review standing."
+      />
+      {loading ? (
+        <SellerLoading />
+      ) : error || !data ? (
+        <SellerLoadError message={error} />
+      ) : data.products.length === 0 ? (
         <SellerEmptyState
           icon={Trophy}
-          title="No eligible listings"
-          description="Listings eligible to win the buy box will appear here once your catalog is live."
+          title="No offers in the buy box yet"
+          description="Once you have live listings, each offer's price and standing show here. Competitive price, fast shipping, and strong performance metrics win the box."
+          actionLabel="Create a listing"
+          actionHref="/seller/catalog/listings/new/single"
         />
-      </div>
+      ) : (
+        <SellerTable
+          columns={[
+            { key: "name", label: "Listing", render: (r) => field(r, "name") || "Untitled listing" },
+            { key: "price_cents", label: "Your price", render: (r) => fmtCents(r.price_cents) },
+            { key: "status", label: "Listing state", render: (r) => <StatusPill status={field(r, "status")} /> },
+          ]}
+          rows={data.products}
+          empty="No listings."
+        />
+      )}
+      <p className="text-xs text-muted-foreground">
+        Buy-box share measurements appear under Analytics → Pricing Insights once the platform's measurement jobs record them.
+      </p>
     </div>
   )
 }

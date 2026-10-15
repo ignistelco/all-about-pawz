@@ -24,6 +24,61 @@ interface ScreenProps {
   saveSettingsToDb?: (updates: any) => Promise<void>;
 }
 
+// The recorded system signals served by GET /api/admin/system-health —
+// every value traces to a row in platform_integration_health_registry,
+// support_jobs, ai_incidents, or platform_backups. Uptime and latency
+// have no probe in this app, so they appear nowhere in this payload.
+interface IntegrationHealth {
+  code: string;
+  name: string;
+  category: string | null;
+  status: string;
+  lastCheckedAt: string | null;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  latencyMs: number | null;
+  consecutiveFailures: number;
+  tenantId: string | null;
+}
+
+interface SystemHealthData {
+  ok: boolean;
+  generatedAt: string;
+  integrations: IntegrationHealth[];
+  supportJobs: {
+    total: number;
+    byStatus: Record<string, number>;
+    recentFailures: {
+      type: string;
+      status: string;
+      attempts: number;
+      maxAttempts: number;
+      lastError: string | null;
+      updatedAt: string;
+    }[];
+  };
+  aiIncidents: {
+    total: number;
+    byStatus: Record<string, number>;
+    recent: { title: string; severity: string; status: string; createdAt: string }[];
+  };
+  backups: {
+    backupType: string;
+    status: string;
+    sizeBytes: number | null;
+    startedAt: string | null;
+    completedAt: string | null;
+    errorMessage: string | null;
+    createdAt: string;
+  }[];
+}
+
+const fmtTs = (ts: string | null) =>
+  ts ? `${new Date(ts).toLocaleString('en-US', { timeZone: 'America/Chicago' })} CT` : '—';
+
+const fmtSize = (bytes: number | null) =>
+  bytes == null ? '—' : `${(bytes / 1048576).toFixed(1)} MB`;
+
 export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
   onNavigateScreen,
   selectedLocation,
@@ -38,6 +93,29 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
   // replication) connected to this app, so those panels state that
   // honestly instead of rendering invented readings.
   const [dbLogs, setDbLogs] = useState<{ id: number; timestamp: string; action: string; details: string }[]>([]);
+  const [health, setHealth] = useState<SystemHealthData | null>(null);
+  const [healthError, setHealthError] = useState<string | null>(null);
+
+  const fetchHealth = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/system-health");
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        setHealth(data as SystemHealthData);
+        setHealthError(null);
+      } else {
+        setHealthError(data?.error || `Request failed (${res.status})`);
+      }
+    } catch (err) {
+      setHealthError(err instanceof Error ? err.message : "Request failed");
+    }
+  }, []);
+
+  React.useEffect(() => {
+    fetchHealth();
+    const interval = setInterval(fetchHealth, 30000); // recorded signals change slowly; 30s poll
+    return () => clearInterval(interval);
+  }, [fetchHealth]);
 
   const fetchAuditLogs = React.useCallback(async () => {
     try {
@@ -63,8 +141,8 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
   };
 
   const handleRefreshAuditLog = async () => {
-    await fetchAuditLogs();
-    showToast('AUDIT LOG REFRESHED');
+    await Promise.all([fetchAuditLogs(), fetchHealth()]);
+    showToast('AUDIT LOG & RECORDED HEALTH DATA REFRESHED');
   };
 
   const handleDownloadDiagnostic = () => {
@@ -108,7 +186,7 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
         </div>
         <div className="flex items-center gap-4 text-[10px] tabular-nums text-muted-foreground/70">
           <span>SUPABASE PROJECT: qdgfkxbkqcnuhckhvhzd</span>
-          <span>STATION STATUS: SECURE</span>
+          <span>INTEGRATION REGISTRY: {health ? `${health.integrations.length} RECORDED` : 'NOT LOADED'}</span>
         </div>
       </div>
 
@@ -252,6 +330,180 @@ export const SystemHealthTelemetryScreen: React.FC<ScreenProps> = ({
             <span>NOT INSTRUMENTED</span>
           </div>
         </div>
+      </div>
+
+      {/* RECORDED SYSTEM SIGNALS — every value in this section is read
+          from a real store by GET /api/admin/system-health. Uptime and
+          latency are not measured in-app (no probe exists anywhere in
+          this codebase), so they are stated as unmeasured above and
+          appear nowhere here. */}
+      <div className="w-full border-b border-border bg-card">
+        <div className="px-4 py-2 border-b border-border bg-muted/40 flex flex-wrap items-center justify-between gap-2">
+          <span className="font-semibold tabular-nums text-[13px] uppercase text-foreground">SEC:0 // RECORDED SYSTEM SIGNALS</span>
+          <span className="tabular-nums text-[9px] text-muted-foreground uppercase">
+            {health ? `READ ${fmtTs(health.generatedAt)}` : 'SOURCE: PLATFORM STORES'}
+          </span>
+        </div>
+
+        {healthError ? (
+          <div className="p-4 text-[13px] tabular-nums text-muted-foreground">
+            Recorded health data could not be loaded: {healthError}. Nothing is shown rather than an invented reading.
+          </div>
+        ) : !health ? (
+          <div className="p-4 text-[13px] tabular-nums text-muted-foreground">Loading recorded health data…</div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2">
+            {/* INTEGRATION HEALTH REGISTRY */}
+            <div className="border-b lg:border-b-0 lg:border-r border-border flex flex-col">
+              <div className="px-4 py-2 border-b border-border bg-muted/30 flex items-center justify-between">
+                <span className="font-semibold tabular-nums text-[11px] uppercase text-foreground">Integration Health Registry</span>
+                <span className="text-[9px] uppercase border border-border px-1 bg-card text-foreground">PLATFORM_INTEGRATION_HEALTH_REGISTRY</span>
+              </div>
+              <div className="p-4 flex-1">
+                {health.integrations.length === 0 ? (
+                  <p className="text-[13px] tabular-nums text-muted-foreground leading-relaxed">
+                    No integrations are registered. An integration appears here when a health check
+                    records its state in the registry — no check has been recorded yet, so there is
+                    no integration status to report.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left tabular-nums text-[11px]">
+                      <thead>
+                        <tr className="border-b border-border text-foreground text-[10px] uppercase font-semibold">
+                          <th className="p-2">Integration</th>
+                          <th className="p-2">Recorded Status</th>
+                          <th className="p-2">Last Checked</th>
+                          <th className="p-2">Last Success</th>
+                          <th className="p-2 text-right">Recorded Latency</th>
+                          <th className="p-2 text-right">Consec. Failures</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-neutral-200">
+                        {health.integrations.map((ig) => (
+                          <tr key={ig.code} className="hover:bg-muted/40">
+                            <td className="p-2">
+                              <div className="font-semibold text-foreground">{ig.name}</div>
+                              <div className="text-[10px] text-muted-foreground">{ig.code}{ig.category ? ` · ${ig.category}` : ''}</div>
+                              {ig.lastError && <div className="text-[10px] text-destructive">Last error: {ig.lastError}</div>}
+                            </td>
+                            <td className="p-2 uppercase font-semibold">{ig.status}</td>
+                            <td className="p-2 whitespace-nowrap">{fmtTs(ig.lastCheckedAt)}</td>
+                            <td className="p-2 whitespace-nowrap">{fmtTs(ig.lastSuccessAt)}</td>
+                            <td className="p-2 text-right">{ig.latencyMs == null ? '—' : `${ig.latencyMs}ms`}</td>
+                            <td className="p-2 text-right">{ig.consecutiveFailures}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* BACKUP RUNS */}
+              <div className="px-4 py-2 border-y border-border bg-muted/30 flex items-center justify-between">
+                <span className="font-semibold tabular-nums text-[11px] uppercase text-foreground">Backup Runs — This Workspace</span>
+                <span className="text-[9px] uppercase border border-border px-1 bg-card text-foreground">PLATFORM_BACKUPS</span>
+              </div>
+              <div className="p-4">
+                {health.backups.length === 0 ? (
+                  <p className="text-[13px] tabular-nums text-muted-foreground">No backup runs have been recorded for this workspace.</p>
+                ) : (
+                  <div className="space-y-2 tabular-nums text-[11px]">
+                    {health.backups.map((b, i) => (
+                      <div key={i} className="border border-border p-2.5 bg-muted/30">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold uppercase text-foreground">{b.status}</span>
+                          <span className="text-muted-foreground">{b.backupType} · {fmtSize(b.sizeBytes)}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 text-muted-foreground mt-1">
+                          <span>Started: {fmtTs(b.startedAt)}</span>
+                          <span>Completed: {fmtTs(b.completedAt)}</span>
+                        </div>
+                        {b.errorMessage && (
+                          <div className="text-destructive mt-1 break-words">Error: {b.errorMessage}</div>
+                        )}
+                      </div>
+                    ))}
+                    <p className="text-[10px] text-muted-foreground">Full backup management lives in Settings → Backups.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* SUPPORT JOB QUEUE + AI INCIDENTS */}
+            <div className="flex flex-col">
+              <div className="px-4 py-2 border-b border-border bg-muted/30 flex items-center justify-between">
+                <span className="font-semibold tabular-nums text-[11px] uppercase text-foreground">Support Job Queue</span>
+                <span className="text-[9px] uppercase border border-border px-1 bg-card text-foreground">SUPPORT_JOBS</span>
+              </div>
+              <div className="p-4">
+                <div className="grid grid-cols-5 gap-2 tabular-nums text-center">
+                  {['queued', 'running', 'succeeded', 'failed', 'dead_letter'].map((s) => (
+                    <div key={s} className="border border-border bg-muted/30 p-2">
+                      <div className="text-[9px] uppercase text-muted-foreground font-semibold">{s.replace('_', ' ')}</div>
+                      <div className="text-lg font-semibold text-foreground">{health.supportJobs.byStatus[s] ?? 0}</div>
+                    </div>
+                  ))}
+                </div>
+                {health.supportJobs.total === 0 ? (
+                  <p className="text-[13px] tabular-nums text-muted-foreground mt-3">
+                    No support jobs have been recorded for this workspace — the queue table is empty,
+                    so the counts above are the recorded state of an empty queue.
+                  </p>
+                ) : health.supportJobs.recentFailures.length === 0 ? (
+                  <p className="text-[13px] tabular-nums text-muted-foreground mt-3">No failed or dead-letter jobs recorded.</p>
+                ) : (
+                  <div className="space-y-2 tabular-nums text-[11px] mt-3">
+                    {health.supportJobs.recentFailures.map((j, i) => (
+                      <div key={i} className="border border-border p-2.5 bg-muted/30">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground">{j.type}</span>
+                          <span className="uppercase text-muted-foreground">{j.status} · attempt {j.attempts}/{j.maxAttempts}</span>
+                        </div>
+                        {j.lastError && <div className="text-destructive mt-1 break-words">Last error: {j.lastError}</div>}
+                        <div className="text-muted-foreground mt-1">Updated: {fmtTs(j.updatedAt)}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="px-4 py-2 border-y border-border bg-muted/30 flex items-center justify-between">
+                <span className="font-semibold tabular-nums text-[11px] uppercase text-foreground">AI Incidents</span>
+                <span className="text-[9px] uppercase border border-border px-1 bg-card text-foreground">AI_INCIDENTS</span>
+              </div>
+              <div className="p-4 flex-1">
+                {health.aiIncidents.total === 0 ? (
+                  <p className="text-[13px] tabular-nums text-muted-foreground">
+                    No AI incidents have been recorded for this workspace. The incident log is empty —
+                    that is a recorded fact about the log, not a measured error rate; no error-rate
+                    signal is collected in-app.
+                  </p>
+                ) : (
+                  <div className="space-y-2 tabular-nums text-[11px]">
+                    <div className="flex flex-wrap gap-2">
+                      {Object.entries(health.aiIncidents.byStatus).map(([s, n]) => (
+                        <span key={s} className="border border-border px-1.5 py-0.5 bg-muted/30 uppercase font-semibold">
+                          {s}: {n}
+                        </span>
+                      ))}
+                    </div>
+                    {health.aiIncidents.recent.map((inc, i) => (
+                      <div key={i} className="border border-border p-2.5 bg-muted/30">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground">{inc.title}</span>
+                          <span className="uppercase text-muted-foreground">{inc.severity} · {inc.status}</span>
+                        </div>
+                        <div className="text-muted-foreground mt-1">{fmtTs(inc.createdAt)}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* SYSTEM CONTROLS & REPLICATION MONITORING GRID */}

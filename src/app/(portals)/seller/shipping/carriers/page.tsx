@@ -23,11 +23,7 @@ export default function CarriersPage() {
         <SellerEmptyState
           icon={Building2}
           title="No carrier accounts connected"
-          description={
-            data.tables.carrier_accounts
-              ? "Connect a carrier to buy shipping labels at your negotiated rates and sync tracking automatically."
-              : "The carrier_accounts table isn't wired yet, so carrier connections can't be managed. Once it's connected, you'll link your USPS, UPS, FedEx, and other accounts here."
-          }
+          description="Connect a carrier to buy shipping labels at your negotiated rates and sync tracking automatically."
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

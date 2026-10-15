@@ -1,85 +1,112 @@
 'use client'
 
+// Payments overview — the seller's real wallet position (seller_wallets),
+// lifetime payout total (seller_payouts), and the fee schedules that
+// apply to them. All figures come from /api/seller/payments; when no
+// wallet exists yet the page says so instead of printing $0.00 fiction.
+
 import Link from "next/link"
 import { SellerPageHeader, SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 import { Wallet, ArrowRight, ReceiptText, Banknote, Percent } from "lucide-react"
+import {
+  SellerLoading,
+  SellerLoadError,
+  fmtDollars,
+  useSellerApi,
+} from "@/components/pawz/seller/SellerData"
 
-const CARDS = [
-  {
-    label: "Available balance",
-    hint: "Ready to withdraw to your payout method.",
-    href: "/seller/payments/methods",
-  },
-  {
-    label: "Pending balance",
-    hint: "Held for processing and order settlement.",
-    href: "/seller/payments/wallet",
-  },
-  {
-    label: "Lifetime earnings",
-    hint: "Total earnings since you started selling.",
-    href: "/seller/payments/statements",
-  },
-]
+interface PaymentsData {
+  wallet: Record<string, unknown> | null
+  payouts: Record<string, unknown>[]
+  fees: Record<string, unknown>[]
+}
 
 const QUICK_LINKS = [
-  { icon: Wallet, label: "Wallet", desc: "View wallet transactions", href: "/seller/payments/wallet" },
-  { icon: ReceiptText, label: "Statements", desc: "Download monthly statements", href: "/seller/payments/statements" },
-  { icon: Banknote, label: "Payouts", desc: "Review payout history", href: "/seller/payments/payouts" },
-  { icon: Percent, label: "Fees", desc: "See your fee schedule", href: "/seller/payments/fees" },
+  { label: "Fee schedule", href: "/seller/payments/fees", icon: Percent, desc: "Rates that apply to your sales." },
+  { label: "Payouts", href: "/seller/payments/payouts", icon: Banknote, desc: "Money sent to your payout method." },
+  { label: "Statements", href: "/seller/payments/statements", icon: ReceiptText, desc: "Periodic sales and fee summaries." },
+  { label: "Payout methods", href: "/seller/payments/methods", icon: Wallet, desc: "Where your payouts are sent." },
 ]
 
 export default function PaymentsOverviewPage() {
+  const { data, loading, error } = useSellerApi<PaymentsData>("/api/seller/payments")
+
+  if (loading) return <SellerLoading label="Loading your payments…" />
+  if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
+
+  const lifetimePaid = data.payouts
+    .filter((p) => String(p.status) === "paid")
+    .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+
+  const cards = [
+    {
+      label: "Available balance",
+      hint: "Ready to withdraw to your payout method.",
+      href: "/seller/payments/methods",
+      value: data.wallet ? fmtDollars(data.wallet.balance) : null,
+    },
+    {
+      label: "Pending balance",
+      hint: "Held for processing and order settlement.",
+      href: "/seller/payments/wallet",
+      value: data.wallet ? fmtDollars(data.wallet.pending_balance) : null,
+    },
+    {
+      label: "Lifetime payouts",
+      hint: "Total paid out to you since you started selling.",
+      href: "/seller/payments/statements",
+      value: fmtDollars(lifetimePaid),
+    },
+  ]
+
   return (
-    <div>
+    <div className="space-y-6">
       <SellerPageHeader
-        title="Payments Overview"
-        description="Your earnings at a glance. Balances update as orders settle."
+        title="Payments overview"
+        description="Your wallet, payouts, and the fees that apply to your sales."
       />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {CARDS.map((card) => (
-          <Link
-            key={card.label}
-            href={card.href}
-            className="group rounded-xl border bg-card p-6 transition hover:shadow-md"
-          >
-            <p className="text-sm font-medium text-muted-foreground">{card.label}</p>
-            <p className="mt-2 text-3xl font-bold tracking-tight">—</p>
-            <p className="mt-2 text-sm text-muted-foreground">{card.hint}</p>
-            <span className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary group-hover:underline">
-              View details <ArrowRight className="h-4 w-4" />
-            </span>
+      {!data.wallet && (
+        <div className="rounded-xl border bg-card p-6">
+          <SellerEmptyState
+            icon={Wallet}
+            title="No wallet yet"
+            description="Your seller wallet is created when your account is activated and your first sale settles. Balances, payouts, and statements will appear here."
+          />
+        </div>
+      )}
+
+      <div className="grid gap-4 md:grid-cols-3">
+        {cards.map((c) => (
+          <Link key={c.label} href={c.href} className="rounded-xl border bg-card p-6 transition-colors hover:bg-muted/40">
+            <p className="text-sm font-medium text-muted-foreground">{c.label}</p>
+            <p className="mt-2 text-3xl font-bold tracking-tight">{c.value ?? "—"}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{c.hint}</p>
           </Link>
         ))}
       </div>
 
-      <div className="mt-10">
-        <SellerEmptyState
-          icon={Wallet}
-          title="No wallet data yet"
-          description="Your balances will appear here once the seller wallet is provisioned and your first orders settle. Payouts go out on the schedule configured for your account."
-          actionLabel="Add a payout method"
-          actionHref="/seller/payments/methods"
-        />
-      </div>
-
-      <h2 className="mb-4 mt-10 text-lg font-bold">Quick Links</h2>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {QUICK_LINKS.map((q) => (
+      <div className="grid gap-3 sm:grid-cols-2">
+        {QUICK_LINKS.map((l) => (
           <Link
-            key={q.label}
-            href={q.href}
-            className="group rounded-xl border bg-card p-5 transition hover:shadow-md"
+            key={l.href}
+            href={l.href}
+            className="flex items-center gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-muted/40"
           >
-            <div className="flex items-center gap-3">
-              <q.icon className="h-5 w-5 text-muted-foreground group-hover:text-foreground" />
-              <span className="font-semibold">{q.label}</span>
+            <l.icon className="h-5 w-5 shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">{l.label}</p>
+              <p className="text-sm text-muted-foreground">{l.desc}</p>
             </div>
-            <p className="mt-2 text-sm text-muted-foreground">{q.desc}</p>
+            <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
           </Link>
         ))}
       </div>
+
+      <p className="text-sm text-muted-foreground">
+        {data.fees.length} fee schedule{data.fees.length === 1 ? "" : "s"} currently published for
+        your tenant — see the Fee schedule page for the rates that apply to each category.
+      </p>
     </div>
   )
 }

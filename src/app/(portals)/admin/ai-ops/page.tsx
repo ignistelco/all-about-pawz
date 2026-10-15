@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Cpu, FileText, FlaskConical, AlertTriangle, Wallet, Activity, ArrowUpRight } from 'lucide-react';
+import { Cpu, FileText, FlaskConical, AlertTriangle, Wallet, Activity, ArrowUpRight, Bot, FileCheck, Radar } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 
 type Overview = {
-  counts: { models: number; prompts: number; evals: number; open_incidents: number; invocations: number };
+  counts: { models: number; prompts: number; evals: number; open_incidents: number; invocations: number; tasks_proposed: number; disclosures: number };
   spend30d: number;
   recentInvocations: Array<{
     id: string; feature: string; status: string; input_tokens: number; output_tokens: number;
@@ -37,6 +37,8 @@ export default function AiOpsOverviewPage() {
         { label: 'Evals run', value: String(data.counts.evals), icon: FlaskConical, href: '/admin/ai-ops/evals', description: 'Evaluation suites executed' },
         { label: 'Open incidents', value: String(data.counts.open_incidents), icon: AlertTriangle, href: '/admin/ai-ops/incidents', description: 'Unresolved incidents' },
         { label: 'Spend (30d)', value: `$${data.spend30d.toFixed(2)}`, icon: Wallet, href: '/admin/ai-ops/cost', description: 'Last 30 days' },
+        { label: 'Functions — proposed', value: String(data.counts.tasks_proposed), icon: Bot, href: '/admin/ai-ops/functions', description: 'AI work awaiting a human decision' },
+        { label: 'Disclosures', value: String(data.counts.disclosures), icon: FileCheck, href: '/admin/ai-ops/disclosures', description: 'Registry records (J6)' },
       ]
     : [];
 
@@ -60,7 +62,7 @@ export default function AiOpsOverviewPage() {
         </div>
       ) : data ? (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {stats.map(s => (
               <Link
                 key={s.label}
@@ -77,6 +79,28 @@ export default function AiOpsOverviewPage() {
               </Link>
             ))}
           </div>
+
+          <Link
+            href="/admin/ai-ops/operator"
+            className="block bg-card border border-border rounded-xl p-5 hover:border-primary/40 transition-colors group"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-[14px] font-semibold text-foreground flex items-center gap-2">
+                  <Radar className="size-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                  The Operator — scanner, responses, directed actions
+                </p>
+                <p className="text-[13px] text-muted-foreground mt-1 max-w-2xl">
+                  The AI works here, not just answers: a fraud scanner over recorded facts (refunds, disputes,
+                  SLA/stuck orders, repeat DMCA, opt-out listings, review bursts, seller risk), governed
+                  responses applied by a human with a cited policy (open case, freeze payout, notify,
+                  temporary suspension), register-open event responses, and click-to-do directed actions —
+                  build a category, calculate change, open a high-risk seller&apos;s file.
+                </p>
+              </div>
+              <ArrowUpRight className="size-4 shrink-0 text-muted-foreground/40 group-hover:text-primary transition-colors" />
+            </div>
+          </Link>
 
           {data.recentInvocations.length === 0 ? (
             <div className="bg-card border border-border rounded-xl p-12 text-center">

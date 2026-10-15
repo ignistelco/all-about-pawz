@@ -1,50 +1,121 @@
 'use client'
 
-import Link from "next/link"
-import { Gauge, CheckCircle2 } from "lucide-react"
-import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+// Performance overview — the seller's account-health record at a
+// glance: the latest value of every KPI the platform tracks for them
+// (seller_kpi_snapshots against seller_kpi_definitions), and their
+// standing, which is DERIVED — from their real violation record —
+// never a hardcoded "Good standing" label. The original page printed
+// fake "—" metrics beside a hardcoded standing banner; both are gone.
 
-const METRICS = [
-  { label: "Account health", value: "—", description: "Overall standing of your seller account." },
-  { label: "Return rate", value: "—", description: "Share of orders returned by buyers." },
-  { label: "INR rate", value: "—", description: "Item-not-received claims vs. shipped orders." },
-  { label: "Negative feedback", value: "—", description: "1–2 star ratings in the last 90 days." },
-  { label: "Late shipment rate", value: "—", description: "Orders shipped after the promised date." },
+import Link from "next/link"
+import { AlertTriangle, ArrowRight, CheckCircle2, Gauge } from "lucide-react"
+import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import {
+  SellerLoading,
+  SellerLoadError,
+  useSellerApi,
+} from "@/components/pawz/seller/SellerData"
+import { fmtKpiValue, latestByKey, type PerformanceData } from "../_components/KpiView"
+
+interface GovernanceData {
+  violations: Record<string, unknown>[]
+}
+
+const LINKS = [
+  { href: "/seller/performance/late-shipment", label: "Late shipment rate" },
+  { href: "/seller/performance/return-rate", label: "Return rate" },
+  { href: "/seller/performance/inr-rate", label: "Item-not-received rate" },
+  { href: "/seller/performance/negative-feedback", label: "Negative feedback" },
+  { href: "/seller/performance/carrier", label: "Carrier performance" },
+  { href: "/seller/performance/regional", label: "Regional performance" },
 ]
 
-// kpi_definitions / kpi_snapshots tables do not exist yet — no real data to show.
 export default function PerformanceOverviewPage() {
+  const perf = useSellerApi<PerformanceData>("/api/seller/performance")
+  const gov = useSellerApi<GovernanceData>("/api/seller/governance")
+
+  if (perf.loading || gov.loading) return <SellerLoading label="Loading your performance…" />
+  if (perf.error || !perf.data) return <SellerLoadError error={perf.error || "Failed to load"} />
+
+  const openViolations = (gov.data?.violations || []).filter(
+    (v) => !["resolved", "closed", "dismissed"].includes(String(v.status || "").toLowerCase()),
+  ).length
+
+  const defs = new Map(perf.data.definitions.map((d) => [String(d.key), d]))
+  const latest = latestByKey(perf.data.snapshots)
+  const keys = [...latest.keys()].sort()
+
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-        {METRICS.map((m) => (
+      <SellerPageHeader
+        title="Performance Overview"
+        description="Your account health — KPI snapshots recorded by the platform and your governance standing."
+      />
+
+      {openViolations === 0 ? (
+        <div className="flex items-center gap-2 rounded-xl border bg-card p-4 text-sm">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+          <span>
+            <strong>Good standing</strong> — no open violations on your record.{" "}
+            <Link href="/seller/governance/violations" className="font-medium text-primary hover:underline">
+              View governance record
+            </Link>
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+          <AlertTriangle className="h-5 w-5 shrink-0" />
+          <span>
+            <strong>Action needed</strong> — {openViolations} open violation{openViolations === 1 ? "" : "s"} on
+            your record.{" "}
+            <Link href="/seller/governance/violations" className="font-medium underline">
+              Review and appeal
+            </Link>
+          </span>
+        </div>
+      )}
+
+      {keys.length === 0 ? (
+        <div className="rounded-xl border bg-card p-6">
+          <SellerEmptyState
+            icon={Gauge}
+            title="No KPI snapshots yet"
+            description="The platform records KPI snapshots (late shipment, return rate, item-not-received, feedback) as your orders flow. None have been recorded for your account yet."
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {keys.map((key) => {
+            const def = defs.get(key)
+            const snap = latest.get(key)!
+            return (
+              <div key={key} className="rounded-xl border bg-card p-5">
+                <p className="text-sm text-muted-foreground">
+                  {String(def?.name || key.replace(/_/g, " "))}
+                </p>
+                <p className="mt-2 text-3xl font-bold">{fmtKpiValue(def, snap)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {def?.target != null
+                    ? `Target ${String(def.target)}${def.unit ? ` ${String(def.unit)}` : ""}`
+                    : "No published target"}
+                </p>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {LINKS.map((l) => (
           <Link
-            key={m.label}
-            href="/seller/performance/overview"
-            className="rounded-xl border bg-card p-5"
+            key={l.href}
+            href={l.href}
+            className="flex items-center justify-between rounded-xl border bg-card p-4 transition-colors hover:bg-muted/40"
           >
-            <p className="text-sm text-muted-foreground">{m.label}</p>
-            <p className="mt-2 text-3xl font-bold text-muted-foreground">{m.value}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{m.description}</p>
+            <span className="font-medium">{l.label}</span>
+            <ArrowRight className="h-4 w-4 text-muted-foreground" />
           </Link>
         ))}
-        <div className="rounded-xl border bg-card p-5">
-          <p className="text-sm text-muted-foreground">Account status</p>
-          <p className="mt-2 flex items-center gap-2 text-lg font-semibold text-emerald-600">
-            <CheckCircle2 className="h-5 w-5" /> Good standing
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            No active violations on your account.
-          </p>
-        </div>
-      </div>
-
-      <div className="rounded-xl border bg-card p-6">
-        <SellerEmptyState
-          icon={Gauge}
-          title="No performance data yet"
-          description="Metrics will appear here once order and feedback data is flowing into the performance tables."
-        />
       </div>
     </div>
   )

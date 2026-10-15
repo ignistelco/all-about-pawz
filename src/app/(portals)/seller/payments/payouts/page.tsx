@@ -1,9 +1,38 @@
 'use client'
 
-import { SellerPageHeader, SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+// Payouts — the seller's real payout record (seller_payouts, data-graph
+// E1): every payout the platform scheduled or sent, with its status and
+// the payout method it went to.
+
 import { Banknote } from "lucide-react"
+import { SellerPageHeader, SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+import {
+  SellerLoading,
+  SellerLoadError,
+  SellerTable,
+  StatusPill,
+  fmtDate,
+  fmtDollars,
+  useSellerApi,
+} from "@/components/pawz/seller/SellerData"
+
+interface PaymentsData {
+  payouts: Record<string, unknown>[]
+  methods: Record<string, unknown>[]
+}
 
 export default function PayoutsPage() {
+  const { data, loading, error } = useSellerApi<PaymentsData>("/api/seller/payments")
+
+  if (loading) return <SellerLoading label="Loading payouts…" />
+  if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
+
+  const methodLabel = (id: unknown) => {
+    const m = data.methods.find((x) => String(x.id) === String(id))
+    if (!m) return "—"
+    return `${String(m.label || m.type || "Method")}${m.last4 ? ` ····${String(m.last4)}` : ""}`
+  }
+
   return (
     <div>
       <SellerPageHeader
@@ -12,23 +41,25 @@ export default function PayoutsPage() {
         actionLabel="Manage payout methods"
         actionHref="/seller/payments/methods"
       />
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b bg-muted/40">
-            <tr>
-              <th className="px-6 py-3 font-medium text-muted-foreground">Date</th>
-              <th className="px-6 py-3 font-medium text-muted-foreground">Amount</th>
-              <th className="px-6 py-3 font-medium text-muted-foreground">Status</th>
-              <th className="px-6 py-3 font-medium text-muted-foreground">Method</th>
-            </tr>
-          </thead>
-        </table>
-        <SellerEmptyState
-          icon={Banknote}
-          title="No payouts yet"
-          description="When your wallet reaches the payout threshold, scheduled payouts will appear here with their date, amount, status, and destination method."
-        />
-      </div>
+      <SellerTable
+        rows={data.payouts}
+        empty={
+          <div className="rounded-xl border bg-card p-6">
+            <SellerEmptyState
+              icon={Banknote}
+              title="No payouts yet"
+              description="Payouts are scheduled from your settled wallet balance. When the platform sends one, it will appear here with its amount, status, and destination."
+            />
+          </div>
+        }
+        columns={[
+          { header: "Scheduled", cell: (p) => fmtDate(p.scheduled_at || p.created_at) },
+          { header: "Amount", cell: (p) => <span className="font-medium">{fmtDollars(p.amount)}</span> },
+          { header: "Status", cell: (p) => <StatusPill value={p.status} /> },
+          { header: "Method", cell: (p) => methodLabel(p.payout_method_id) },
+          { header: "Paid", cell: (p) => fmtDate(p.paid_at) },
+        ]}
+      />
     </div>
   )
 }

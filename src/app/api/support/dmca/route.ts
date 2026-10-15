@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { appendTicketMessage, createTicket } from "@/lib/support/tickets"
 import { notifyTicketReceived } from "@/lib/support/notify"
+import { appendTakedownLog } from "@/lib/support/regulated"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -51,6 +52,7 @@ export async function POST(req: NextRequest) {
       requesterType: "external",
       requesterName: String(p.complainantName || "").trim() || null,
       requesterEmail: email,
+      requesterPhone: String(p.complainantPhone || "").trim() || null,
       subject: `DMCA notice — ${workShort}`,
       category: "dmca",
       priority: "high",
@@ -81,15 +83,18 @@ export async function POST(req: NextRequest) {
       metadata: { source: "dmca_form" },
     })
 
-    await c.query(
+    const det = await c.query(
       `INSERT INTO public.dmca_details
          (tenant_id, ticket_id, notice_kind, received_via, complainant_name, complainant_email,
           complainant_address, complainant_phone, complainant_is_agent, represented_owner,
           signature_text, signed_at, copyrighted_work_description, copyrighted_work_url,
           infringing_urls, good_faith_attested, perjury_attested, elements_complete,
-          missing_elements, workflow_status, acknowledged_at)
+          missing_elements, workflow_status, acknowledged_at,
+          notice_received_at, authorized_agent_for_owner, rights_owner_name, signature_kind)
        VALUES ($1, $2::uuid, 'takedown', 'form', $3, $4, $5, $6, $7, $8, $9, now(), $10, $11,
-               $12::jsonb, $13, $14, $15, $16::jsonb, $17, now())`,
+               $12::jsonb, $13, $14, $15, $16::jsonb, $17, now(),
+               now(), $7, $8, $18)
+       RETURNING id::text AS id`,
       [
         tenant, ticket.id,
         String(p.complainantName || "").trim() || null, email,
@@ -103,8 +108,23 @@ export async function POST(req: NextRequest) {
         p.goodFaith === true, p.perjury === true, complete,
         JSON.stringify(missing),
         complete ? "under_review" : "needs_info",
+        String(p.signature || "").trim() ? "electronic" : null,
       ],
     )
+
+    // The append-only takedown log opens with the receipt itself —
+    // every later workflow act appends to the same trail (B2).
+    await appendTakedownLog(c, tenant, {
+      ticketId: ticket.id,
+      dmcaDetailsId: det.rows[0].id,
+      action: "notice_received",
+      detail: {
+        elementsComplete: complete,
+        missingElements: missing,
+        workflowStatus: complete ? "under_review" : "needs_info",
+        receivedVia: "form",
+      },
+    }).catch((e) => console.error("[dmca] takedown log open failed:", e))
 
     // The acknowledgment email (the received-confirmation template) —
     // best effort; the filing itself has landed either way.

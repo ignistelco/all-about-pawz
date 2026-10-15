@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 
 interface ScreenProps {
   onNavigateScreen?: (screenId: string) => void;
@@ -35,15 +35,32 @@ export const CustomerPortalScreen: React.FC<ScreenProps> = ({
   }, [systemSettings]);
   /* eslint-enable react-hooks/set-state-in-effect */
   
-  const [featureFlags, setFeatureFlags] = useState([
-    { key: '01', title: 'Online Booking & Appointment Rescheduling', badge: 'CORE', desc: 'Permits calendar slot reservation, groomer tier selection, and self-reschedule up to 24h before appointment.', integration: 'CAL://SCHEDULE_V2', enabled: true },
-    { key: '02', title: 'Live Grooming Stage Tracking', badge: 'TELEMETRY', desc: 'Displays real-time salon Kanban progression (Check-in → Bath → Drying → Styling → Ready for Pickup) with push status pings.', integration: 'OPS://KANBAN_PIPE', enabled: true },
-    { key: '03', title: 'Vaccine Document Self-Upload', badge: 'COMPLIANCE', desc: 'Direct photo/PDF ingestion for Rabies, DHPP, and Bordetella verification with OCR expiration date indexing.', integration: 'DOC://OCR_VAULT', enabled: true },
-    { key: '04', title: 'Card on File Management', badge: 'PAYMENTS', desc: 'PCI-compliant tokenized card vault powered by Stripe Elements. Enables automatic checkout and tip authorization.', integration: 'STRIPE://ELEMENTS_V3', enabled: true },
-    { key: '05', title: 'Digital Invoice Download & Payment', badge: '', desc: 'Provides ledger of past salon receipts, PDF export, itemized retail slips, and balance settlement.', integration: 'FIN://LEDGER_ARCH', enabled: true },
-    { key: '06', title: 'Digital Waivers & E-Signatures', badge: 'LEGAL', desc: 'Touch-screen stylus or finger signature binding. Policy sets mandatory re-signature validation every 365 days.', integration: 'SIGN://E_VERIFY', enabled: true },
-    { key: '07', title: 'Loyalty Points & Rewards Balance', badge: 'RETENTION', desc: 'Accrual rule: 1 point per $1 spent. Real-time balance counter with 1-click redemption toward upgrades and add-ons.', integration: 'RWD://POINTS_LED', enabled: true },
-  ]);
+  // K5 · Feature Flags — the customer audience's flags, read from and
+  // written to the real store (public.platform_feature_flags via
+  // /api/admin/feature-flags). This section previously rendered seven
+  // invented capabilities from local state and persisted nothing; it now
+  // shows exactly what is recorded for this tenant. Absence reads OFF.
+  type PortalFlag = { id: string; audience: string; key: string; description: string | null; enabled: boolean };
+  const [portalFlags, setPortalFlags] = useState<PortalFlag[]>([]);
+  const [flagsLoaded, setFlagsLoaded] = useState(false);
+  const [flagsBusy, setFlagsBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    fetch('/api/admin/feature-flags?audience=customer')
+      .then((r) => r.json())
+      .then((d) => {
+        if (!live) return;
+        setPortalFlags(Array.isArray(d.flags) ? d.flags : []);
+        setFlagsLoaded(true);
+      })
+      .catch(() => {
+        if (live) setFlagsLoaded(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -52,20 +69,39 @@ export const CustomerPortalScreen: React.FC<ScreenProps> = ({
     setTimeout(() => setToastMsg(null), 3200);
   };
 
-  const handleToggleFlag = (key: string) => {
-    setFeatureFlags((prev) =>
-      prev.map((f) => (f.key === key ? { ...f, enabled: !f.enabled } : f))
-    );
+  const setFlagEnabled = async (flag: PortalFlag, enabled: boolean) => {
+    setFlagsBusy(true);
+    try {
+      const r = await fetch('/api/admin/feature-flags', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set_enabled', audience: 'customer', key: flag.key, enabled }),
+      });
+      if (r.ok) {
+        setPortalFlags((prev) => prev.map((f) => (f.key === flag.key ? { ...f, enabled } : f)));
+        showToast(`FLAG ${flag.key} ${enabled ? 'ENABLED' : 'DISABLED'} — SAVED TO DATABASE`);
+      } else {
+        const d = await r.json().catch(() => ({}));
+        showToast(`FLAG SAVE FAILED: ${d.error || 'UNKNOWN ERROR'}`);
+      }
+    } catch {
+      showToast('FLAG SAVE FAILED: NETWORK ERROR');
+    }
+    setFlagsBusy(false);
   };
 
-  const handleEnableAll = () => {
-    setFeatureFlags((prev) => prev.map((f) => ({ ...f, enabled: true })));
-    showToast('ALL 7 CUSTOMER PORTAL CAPABILITIES ENABLED');
+  const handleEnableAll = async () => {
+    for (const f of portalFlags) {
+      if (!f.enabled) await setFlagEnabled(f, true);
+    }
+    showToast('ALL RECORDED CUSTOMER FLAGS ENABLED');
   };
 
-  const handleDisableAll = () => {
-    setFeatureFlags((prev) => prev.map((f) => ({ ...f, enabled: false })));
-    showToast('WARNING: ALL FEATURE ACCESS FLAGS DISABLED');
+  const handleDisableAll = async () => {
+    for (const f of portalFlags) {
+      if (f.enabled) await setFlagEnabled(f, false);
+    }
+    showToast('WARNING: ALL RECORDED CUSTOMER FLAGS DISABLED');
   };
 
   const handleResetDefaults = () => {
@@ -76,7 +112,6 @@ export const CustomerPortalScreen: React.FC<ScreenProps> = ({
     setReschedLimit('2');
     setForfeiturePrompt(true);
     setPortalGreeting('Welcome to your All About Pawz Pet Care Portal');
-    setFeatureFlags((prev) => prev.map((f) => ({ ...f, enabled: true })));
     showToast('All policies restored to standard defaults');
   };
 
@@ -439,16 +474,16 @@ export const CustomerPortalScreen: React.FC<ScreenProps> = ({
                   SEC:02 // SELF-SERVICE FEATURE ACCESS FLAGS
                 </span>
                 <span className="text-[9px] tabular-nums border border-primary px-1 bg-card text-primary">
-                  7 FLAGS DEPLOYED
+                  {portalFlags.length} FLAGS RECORDED
                 </span>
               </div>
-              <span className="text-[9px] tabular-nums text-muted-foreground">TOGGLE REALTIME STATE</span>
+              <span className="text-[9px] tabular-nums text-muted-foreground">SAVED TO DATABASE ON TOGGLE</span>
             </div>
 
             <div className="p-3 border-b border-primary bg-muted/30 tabular-nums">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="text-[13px] text-foreground">
-                  <span className="font-semibold text-primary uppercase">Granular Capability Engine</span> — Real-time authorization flags governing what registered clients can perform autonomously inside their authenticated session.
+                  <span className="font-semibold text-primary uppercase">Feature Flags (K5)</span> — the customer audience&apos;s flags as recorded for this tenant in platform_feature_flags. Toggles persist to the database immediately; a capability with no recorded flag reads OFF. Flags are created in Admin Tools · Feature Flags.
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
@@ -472,45 +507,53 @@ export const CustomerPortalScreen: React.FC<ScreenProps> = ({
               <table className="w-full text-left border-collapse tabular-nums">
                 <thead>
                   <tr className="border-b border-primary bg-muted/40 text-[10px] uppercase text-primary font-semibold">
-                    <th className="p-2 w-12 text-center border-r border-primary">KEY</th>
-                    <th className="p-2 border-r border-primary">FEATURE CAPABILITY / DESCRIPTION</th>
-                    <th className="p-2 w-36 border-r border-primary">INTEGRATION</th>
+                    <th className="p-2 border-r border-primary">FLAG KEY</th>
+                    <th className="p-2 border-r border-primary">DESCRIPTION</th>
+                    <th className="p-2 w-36 border-r border-primary">STORE</th>
                     <th className="p-2 w-28 text-center">STATUS</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-primary text-[13px]">
-                  {featureFlags.map((flag) => (
-                    <tr key={flag.key} className="hover:bg-muted/30">
-                      <td className="p-2 text-center border-r border-primary text-muted-foreground text-[10px]">{flag.key}</td>
-                      <td className="p-2 border-r border-primary">
-                        <div className="font-semibold text-primary uppercase flex items-center gap-1.5">
-                          <span>{flag.title}</span>
-                          {flag.badge && (
-                            <span className="text-[9px] px-1 bg-primary text-primary-foreground font-semibold">{flag.badge}</span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground mt-0.5">{flag.desc}</div>
-                      </td>
-                      <td className="p-2 border-r border-primary text-[10px]">
-                        <span className="border border-primary px-1 py-0.5 bg-muted/40 block text-center truncate">
-                          {flag.integration}
-                        </span>
-                      </td>
-                      <td className="p-2 text-center">
-                        <label className="relative inline-flex items-center cursor-pointer select-none">
-                          <input
-                            checked={flag.enabled}
-                            onChange={() => handleToggleFlag(flag.key)}
-                            className="sr-only peer"
-                            type="checkbox"
-                          />
-                          <div className="w-10 h-5 border border-primary bg-card peer-checked:bg-primary transition-none flex items-center px-0.5">
-                            <div className="w-3.5 h-3.5 bg-primary peer-checked:bg-card transition-none"></div>
-                          </div>
-                        </label>
+                  {!flagsLoaded ? (
+                    <tr>
+                      <td colSpan={4} className="p-3 text-muted-foreground">Loading flags from the database…</td>
+                    </tr>
+                  ) : portalFlags.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="p-3 text-muted-foreground">
+                        No customer feature flags are recorded for this tenant. Every customer-feature read
+                        resolves OFF until a flag is recorded in Admin Tools · Feature Flags.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    portalFlags.map((flag) => (
+                      <tr key={flag.id} className="hover:bg-muted/30">
+                        <td className="p-2 border-r border-primary font-mono text-[11px]">{flag.key}</td>
+                        <td className="p-2 border-r border-primary">
+                          <div className="text-[12px]">{flag.description || '—'}</div>
+                        </td>
+                        <td className="p-2 border-r border-primary text-[10px]">
+                          <span className="border border-primary px-1 py-0.5 bg-muted/40 block text-center truncate">
+                            platform_feature_flags
+                          </span>
+                        </td>
+                        <td className="p-2 text-center">
+                          <label className="relative inline-flex items-center cursor-pointer select-none">
+                            <input
+                              checked={flag.enabled}
+                              disabled={flagsBusy}
+                              onChange={() => setFlagEnabled(flag, !flag.enabled)}
+                              className="sr-only peer"
+                              type="checkbox"
+                            />
+                            <div className="w-10 h-5 border border-primary bg-card peer-checked:bg-primary transition-none flex items-center px-0.5">
+                              <div className="w-3.5 h-3.5 bg-primary peer-checked:bg-card transition-none"></div>
+                            </div>
+                          </label>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

@@ -1,7 +1,13 @@
 "use client"
 
+// Seller Profile — the seller's public record from the sellers row,
+// edited through PATCH /api/seller/account (whitelisted fields:
+// display name, legal name, phone, website). Identity facts (email,
+// status, commission rate, tax id on file) render read-only from the
+// same record — they are platform-controlled.
+
 import { useEffect, useState } from "react"
-import { Info, Loader2, User } from "lucide-react"
+import { CheckCircle2, Info, Loader2, User } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 
 type Seller = {
@@ -11,25 +17,35 @@ type Seller = {
   phone?: string | null
   website?: string | null
   status?: string | null
+  slug?: string | null
+  seller_type?: string | null
+  commission_rate?: number | string | null
+  tax_id_last4?: string | null
+  approved_at?: string | null
 }
 
 export default function ProfilePage() {
   const [seller, setSeller] = useState<Seller | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [displayName, setDisplayName] = useState("")
-  const [description, setDescription] = useState("")
-  const [notice, setNotice] = useState<string | null>(null)
+  const [form, setForm] = useState({ display_name: "", legal_name: "", phone: "", website: "" })
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null)
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     let cancelled = false
-    fetch("/api/seller/me")
+    fetch("/api/seller/account", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("Request failed"))))
       .then((data) => {
         if (cancelled) return
         const s: Seller = data.seller ?? {}
         setSeller(s)
-        setDisplayName(s.display_name ?? "")
+        setForm({
+          display_name: s.display_name ?? "",
+          legal_name: s.legal_name ?? "",
+          phone: s.phone ?? "",
+          website: s.website ?? "",
+        })
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load profile")
@@ -42,10 +58,25 @@ export default function ProfilePage() {
     }
   }, [])
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    // No PUT endpoint on /api/seller/me yet — keep it honest.
-    setNotice("Profile saving isn't wired to an API yet. Your changes are kept on this page only.")
+    setSaving(true)
+    setNotice(null)
+    try {
+      const r = await fetch("/api/seller/account", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "Save failed")
+      setSeller(d.seller)
+      setNotice({ kind: "ok", text: "Profile saved — your changes are on your seller record." })
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Save failed" })
+    } finally {
+      setSaving(false)
+    }
   }
 
   if (loading) {
@@ -55,6 +86,23 @@ export default function ProfilePage() {
       </div>
     )
   }
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value }))
+
+  const facts: [string, string][] = seller
+    ? [
+        ["Email", seller.email ?? "—"],
+        ["Account status", seller.status ?? "—"],
+        ["Storefront slug", seller.slug ?? "—"],
+        ["Seller type", seller.seller_type ?? "—"],
+        [
+          "Commission rate",
+          seller.commission_rate != null ? `${(Number(seller.commission_rate) * 100).toFixed(2)}%` : "—",
+        ],
+        ["Tax ID on file", seller.tax_id_last4 ? `••••${seller.tax_id_last4}` : "Not on file"],
+      ]
+    : []
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -69,9 +117,19 @@ export default function ProfilePage() {
         </div>
       )}
       {notice && (
-        <div className="mb-4 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-          <Info className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{notice}</span>
+        <div
+          className={`mb-4 flex items-start gap-2 rounded-md border p-3 text-sm ${
+            notice.kind === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+              : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+          }`}
+        >
+          {notice.kind === "ok" ? (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          ) : (
+            <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          )}
+          <span>{notice.text}</span>
         </div>
       )}
       <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border bg-card p-6">
@@ -80,8 +138,10 @@ export default function ProfilePage() {
             <User className="h-8 w-8 text-muted-foreground" />
           </div>
           <div>
-            <p className="text-sm font-medium">Logo</p>
-            <p className="text-sm text-muted-foreground">Logo upload isn't available yet.</p>
+            <p className="text-sm font-medium">{form.display_name || "Your storefront"}</p>
+            <p className="text-sm text-muted-foreground">
+              Your storefront name and contact details, as buyers see them.
+            </p>
           </div>
         </div>
         <div>
@@ -90,43 +150,67 @@ export default function ProfilePage() {
           </label>
           <input
             id="display-name"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
+            value={form.display_name}
+            onChange={set("display_name")}
             placeholder="Your storefront name"
             className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
         </div>
         <div>
-          <label htmlFor="profile-description" className="mb-1 block text-sm font-medium">
-            Description
+          <label htmlFor="legal-name" className="mb-1 block text-sm font-medium">
+            Legal name
           </label>
-          <textarea
-            id="profile-description"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={4}
-            placeholder="Tell buyers what makes your shop special…"
+          <input
+            id="legal-name"
+            value={form.legal_name}
+            onChange={set("legal_name")}
+            placeholder="Legal business name"
             className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
         </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="phone" className="mb-1 block text-sm font-medium">
+              Phone
+            </label>
+            <input
+              id="phone"
+              value={form.phone}
+              onChange={set("phone")}
+              placeholder="(555) 555-5555"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+            />
+          </div>
+          <div>
+            <label htmlFor="website" className="mb-1 block text-sm font-medium">
+              Website
+            </label>
+            <input
+              id="website"
+              value={form.website}
+              onChange={set("website")}
+              placeholder="https://…"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+            />
+          </div>
+        </div>
         {seller && (
           <div className="grid gap-3 rounded-md bg-muted/50 p-4 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Email</span>
-              <span>{seller.email ?? "—"}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Account status</span>
-              <span className="capitalize">{seller.status ?? "—"}</span>
-            </div>
+            {facts.map(([k, v]) => (
+              <div key={k} className="flex justify-between">
+                <span className="text-muted-foreground">{k}</span>
+                <span className="capitalize">{v}</span>
+              </div>
+            ))}
           </div>
         )}
         <div className="flex justify-end">
           <button
             type="submit"
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            disabled={saving}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
-            Save profile
+            {saving ? "Saving…" : "Save profile"}
           </button>
         </div>
       </form>

@@ -1,0 +1,558 @@
+// ---------------------------------------------------------------------------
+// sellers/live.ts — LIVE SELLING: the live promotion layer over the
+// static marketplace (Sunny, 2026-10-14 ~19:35 CDT: "live selling from
+// the seller page. its hybrid — static marketplace that can promote
+// live like tiktok shop").
+//
+// THE MODEL: the marketplace stays exactly as built — catalog,
+// storefronts, PDP, checkout. A seller goes live FROM THEIR SELLER
+// PAGE (the console here + the public block on /seller/[slug]),
+// promotes their own approved listings during the stream, and viewers
+// buy those products through the static machinery underneath. The
+// live is a promotion layer, never a separate store or checkout.
+//
+// THE RECORDS (migration 20261071, live in Supabase; the .sql is the
+// branch record only):
+//   seller_live_streams    — the live + its Mux seats + lifecycle.
+//   seller_live_promotions — the promoted listings, in order.
+//
+// LIFECYCLE: a live is born 'provisioning' (the record exists; Mux
+// has not provisioned it — in this build NO live Mux call is made,
+// so provisioning completes through recordProvisioning() when the
+// production executor runs createMuxLiveStreamLive()'s steps).
+// Provisioned → 'idle' (ready; the seller can connect an encoder).
+// Mux's webhooks then drive it: live_stream.active → 'active'
+// (started_at stamped once; a re-connect after an idle re-opens the
+// same record, clearing ended_at), live_stream.idle from active →
+// 'ended' (ended_at), recording's video.asset.ready attaches the
+// replay (recording asset + playback ids). The console's own reads
+// NEVER invent a state Mux hasn't reported.
+//
+// ⚠️ THE STREAM KEY IS A CREDENTIAL. It is stored on the stream row
+// and read by EXACTLY ONE function — getLiveIngest(), behind seller
+// ownership — for the owning seller's ingest reveal. Every other
+// read in this module selects an explicit column list that excludes
+// stream_key, and no audit payload ever carries it.
+//
+// PROMOTION ELIGIBILITY (enforced at the write, on the storefront
+// loader's OWN predicates — lib/sellers/storefront.ts leg A): the
+// listing must be the seller's OWN, status 'approved', carry no
+// suppression_reason, and its brand must not be opt-out-blocked
+// (the brand gate's opt-out layer: an applied 'ever' opt-out
+// refuses; an applied 'by_approval' opt-out refuses unless the
+// seller holds the brand's approved authorization). A refusal names
+// its reason. The PUBLIC read re-applies the same predicates, so a
+// product suppressed after promotion stops rendering publicly.
+// ---------------------------------------------------------------------------
+
+import { brandGate } from "./brand-gate"
+import { CARD_SQL, toProduct, type StorefrontProduct } from "./storefront"
+import { writeSellerAudit } from "./audit"
+import { MUX_INGEST_URL, type MuxEvent, type ProvisionedStream } from "@/lib/streaming/mux"
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+export class LiveRefusal extends Error {
+  status: number
+  constructor(message: string, status = 400) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** Every column a non-ingest read may see — stream_key is NOT here. */
+const STREAM_COLS = `
+  id::text AS id, tenant_id::text AS tenant_id, seller_id::text AS seller_id,
+  title, status, mux_live_stream_id, mux_playback_id,
+  recording_asset_id, recording_playback_id,
+  created_at::text AS created_at, provisioned_at::text AS provisioned_at,
+  started_at::text AS started_at, ended_at::text AS ended_at,
+  replay_ready_at::text AS replay_ready_at, last_event_at::text AS last_event_at`
+
+export interface LiveStreamRow {
+  id: string
+  tenant_id: string
+  seller_id: string
+  title: string
+  status: "provisioning" | "idle" | "active" | "ended"
+  mux_live_stream_id: string | null
+  mux_playback_id: string | null
+  recording_asset_id: string | null
+  recording_playback_id: string | null
+  created_at: string
+  provisioned_at: string | null
+  started_at: string | null
+  ended_at: string | null
+  replay_ready_at: string | null
+  last_event_at: string | null
+}
+
+// ---------------------------------------------------------------------------
+// Promotion eligibility — the storefront's predicates + the opt-out layer.
+// ---------------------------------------------------------------------------
+
+export type Eligibility =
+  | { eligible: true }
+  | { eligible: false; reason: string }
+
+export async function checkPromotionEligibility(
+  c: any,
+  tenant: string,
+  sellerId: string,
+  listingId: string,
+): Promise<Eligibility> {
+  const res = await c.query(
+    `SELECT sl.seller_id::text AS seller_id, sl.status, sl.suppression_reason,
+            sl.brand AS listing_brand, ci.brand AS item_brand
+       FROM public.seller_listings sl
+       LEFT JOIN public.commerce_catalog_items ci ON ci.id = sl.product_id
+      WHERE sl.tenant_id = $1 AND sl.id = $2::uuid
+      LIMIT 1`,
+    [tenant, listingId],
+  )
+  const row = res.rows[0] as any
+  if (!row) return { eligible: false, reason: "Listing not found." }
+  if (String(row.seller_id) !== sellerId) {
+    return { eligible: false, reason: "That listing belongs to another seller." }
+  }
+  if (String(row.status ?? "") !== "approved") {
+    return {
+      eligible: false,
+      reason: `Listing is not approved (status: ${String(row.status ?? "unknown")}). Only approved listings can be promoted.`,
+    }
+  }
+  if (String(row.suppression_reason ?? "").trim() !== "") {
+    return {
+      eligible: false,
+      reason: `Listing is suppressed (${String(row.suppression_reason)}). Suppressed products cannot be promoted.`,
+    }
+  }
+  const brandName = String(row.listing_brand ?? row.item_brand ?? "").trim()
+  if (brandName) {
+    const gate = await brandGate(c, tenant, sellerId, brandName)
+    if (gate.optOut && !gate.allowed) {
+      return {
+        eligible: false,
+        reason:
+          gate.optOut.strength === "ever"
+            ? `The brand “${brandName}” has opted out of the marketplace (applied opt-out: ever). Its products cannot be promoted.`
+            : `The brand “${brandName}” allows sales by approval only (applied opt-out), and no approved authorization is on file. Its products cannot be promoted.`,
+      }
+    }
+  }
+  return { eligible: true }
+}
+
+/** The seller's listings with their live-promotion eligibility — the
+ * console's picker reads exactly this (never a bare listing list). */
+export async function listPromotableListings(
+  c: any,
+  tenant: string,
+  sellerId: string,
+): Promise<
+  Array<{
+    listingId: string
+    title: string
+    sku: string
+    brand: string | null
+    eligible: boolean
+    reason: string | null
+  }>
+> {
+  const res = await c.query(
+    `SELECT sl.id::text AS id, sl.title, sl.sku, sl.brand
+       FROM public.seller_listings sl
+      WHERE sl.tenant_id = $1 AND sl.seller_id = $2::uuid
+      ORDER BY sl.title ASC
+      LIMIT 200`,
+    [tenant, sellerId],
+  )
+  const out: Array<{
+    listingId: string
+    title: string
+    sku: string
+    brand: string | null
+    eligible: boolean
+    reason: string | null
+  }> = []
+  for (const r of res.rows as any[]) {
+    const check = await checkPromotionEligibility(c, tenant, sellerId, String(r.id))
+    out.push({
+      listingId: String(r.id),
+      title: String(r.title ?? r.sku ?? "Listing"),
+      sku: String(r.sku ?? ""),
+      brand: r.brand ? String(r.brand) : null,
+      eligible: check.eligible,
+      reason: check.eligible ? null : check.reason,
+    })
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------
+// The console acts.
+// ---------------------------------------------------------------------------
+
+export async function createLive(
+  c: any,
+  tenant: string,
+  sellerId: string,
+  input: { title: string; listingIds: string[] },
+): Promise<LiveStreamRow> {
+  const title = String(input.title ?? "").trim()
+  if (!title) throw new LiveRefusal("A title is required for the live.")
+  const listingIds = [...new Set((input.listingIds ?? []).map((x) => String(x)))]
+  if (listingIds.length === 0) {
+    throw new LiveRefusal("Pick at least one product to promote — a live promotes your listings.")
+  }
+  for (const listingId of listingIds) {
+    const check = await checkPromotionEligibility(c, tenant, sellerId, listingId)
+    if (!check.eligible) throw new LiveRefusal(check.reason)
+  }
+  const ins = await c.query(
+    `INSERT INTO public.seller_live_streams (tenant_id, seller_id, title)
+     VALUES ($1, $2::uuid, $3)
+     RETURNING ${STREAM_COLS}`,
+    [tenant, sellerId, title],
+  )
+  const stream = ins.rows[0] as LiveStreamRow
+  for (let i = 0; i < listingIds.length; i++) {
+    await c.query(
+      `INSERT INTO public.seller_live_promotions (tenant_id, live_stream_id, listing_id, sort_order)
+       VALUES ($1, $2::uuid, $3::uuid, $4)`,
+      [tenant, stream.id, listingIds[i], i],
+    )
+  }
+  await writeSellerAudit(c, {
+    tenantId: tenant,
+    sellerId,
+    actorType: "seller",
+    action: "live.created",
+    entityType: "seller_live_stream",
+    entityId: stream.id,
+    afterState: { title, promotedListings: listingIds.length, status: stream.status },
+  })
+  return stream
+}
+
+/**
+ * Record Mux's provisioning response on the stream — the write the
+ * production executor performs after the create call. Guarded: only
+ * a 'provisioning' row takes it (a second provisioning matches 0
+ * rows and the caller hears 'already_provisioned').
+ */
+export async function recordProvisioning(
+  c: any,
+  tenant: string,
+  liveId: string,
+  parsed: ProvisionedStream,
+): Promise<LiveStreamRow | null> {
+  const res = await c.query(
+    `UPDATE public.seller_live_streams
+        SET mux_live_stream_id = $3, stream_key = $4, mux_playback_id = $5,
+            status = 'idle', provisioned_at = now(), updated_at = now()
+      WHERE tenant_id = $1 AND id = $2::uuid AND status = 'provisioning'
+      RETURNING ${STREAM_COLS}`,
+    [tenant, liveId, parsed.muxLiveStreamId, parsed.streamKey, parsed.playbackId],
+  )
+  return (res.rows[0] as LiveStreamRow) ?? null
+}
+
+/** Console list — the seller's own lives, newest first. NO key. */
+export async function listLives(
+  c: any,
+  tenant: string,
+  sellerId: string,
+): Promise<Array<LiveStreamRow & { promotedCount: number }>> {
+  const res = await c.query(
+    `SELECT ${STREAM_COLS},
+            (SELECT count(*)::int FROM public.seller_live_promotions p
+              WHERE p.live_stream_id = s.id) AS promoted_count
+       FROM public.seller_live_streams s
+      WHERE s.tenant_id = $1 AND s.seller_id = $2::uuid
+      ORDER BY s.created_at DESC
+      LIMIT 50`,
+    [tenant, sellerId],
+  )
+  return (res.rows as any[]).map((r) => ({
+    ...(r as LiveStreamRow),
+    promotedCount: Number(r.promoted_count ?? 0),
+  }))
+}
+
+/** One live + its promoted listings (with each listing's CURRENT
+ * eligibility, so a mid-flight suppression shows honestly). NO key. */
+export async function getLive(
+  c: any,
+  tenant: string,
+  sellerId: string,
+  liveId: string,
+): Promise<
+  | (LiveStreamRow & {
+      promotions: Array<{
+        listingId: string
+        title: string
+        sortOrder: number
+        eligibleNow: boolean
+        reason: string | null
+      }>
+    })
+  | null
+> {
+  const res = await c.query(
+    `SELECT ${STREAM_COLS} FROM public.seller_live_streams s
+      WHERE s.tenant_id = $1 AND s.seller_id = $2::uuid AND s.id = $3::uuid
+      LIMIT 1`,
+    [tenant, sellerId, liveId],
+  )
+  const stream = res.rows[0] as LiveStreamRow | undefined
+  if (!stream) return null
+  const promos = await c.query(
+    `SELECT p.listing_id::text AS listing_id, p.sort_order, sl.title
+       FROM public.seller_live_promotions p
+       JOIN public.seller_listings sl ON sl.id = p.listing_id
+      WHERE p.live_stream_id = $1::uuid
+      ORDER BY p.sort_order ASC`,
+    [liveId],
+  )
+  const promotions: Array<{
+    listingId: string
+    title: string
+    sortOrder: number
+    eligibleNow: boolean
+    reason: string | null
+  }> = []
+  for (const p of promos.rows as any[]) {
+    const check = await checkPromotionEligibility(c, tenant, sellerId, String(p.listing_id))
+    promotions.push({
+      listingId: String(p.listing_id),
+      title: String(p.title ?? "Listing"),
+      sortOrder: Number(p.sort_order ?? 0),
+      eligibleNow: check.eligible,
+      reason: check.eligible ? null : check.reason,
+    })
+  }
+  return { ...stream, promotions }
+}
+
+/**
+ * ⚠️ THE ONLY STREAM-KEY READ IN THE PLATFORM. Owner-only by SQL
+ * (tenant + seller + id predicates in the statement); every other
+ * read in this module never selects the column. Returns null when
+ * the live isn't the seller's (the route answers 404, the same as a
+ * nonexistent live).
+ */
+export async function getLiveIngest(
+  c: any,
+  tenant: string,
+  sellerId: string,
+  liveId: string,
+): Promise<{ rtmpUrl: string; streamKey: string; status: string } | null> {
+  const res = await c.query(
+    `SELECT stream_key, status FROM public.seller_live_streams
+      WHERE tenant_id = $1 AND seller_id = $2::uuid AND id = $3::uuid
+      LIMIT 1`,
+    [tenant, sellerId, liveId],
+  )
+  const row = res.rows[0] as any
+  if (!row || !row.stream_key) return null
+  return { rtmpUrl: MUX_INGEST_URL, streamKey: String(row.stream_key), status: String(row.status) }
+}
+
+/** The seller's own end act: the record closes now. (In production
+ * the route pairs this with the Mux disable descriptor — the
+ * recorded state is the platform's truth either way.) */
+export async function endLive(
+  c: any,
+  tenant: string,
+  sellerId: string,
+  liveId: string,
+): Promise<LiveStreamRow | null> {
+  const res = await c.query(
+    `UPDATE public.seller_live_streams
+        SET status = 'ended', ended_at = now(), updated_at = now()
+      WHERE tenant_id = $1 AND seller_id = $2::uuid AND id = $3::uuid
+        AND status IN ('provisioning', 'idle', 'active')
+      RETURNING ${STREAM_COLS}`,
+    [tenant, sellerId, liveId],
+  )
+  const stream = (res.rows[0] as LiveStreamRow) ?? null
+  if (stream) {
+    await writeSellerAudit(c, {
+      tenantId: tenant,
+      sellerId,
+      actorType: "seller",
+      action: "live.ended",
+      entityType: "seller_live_stream",
+      entityId: stream.id,
+      afterState: { status: "ended", endedBy: "seller" },
+    })
+  }
+  return stream
+}
+
+// ---------------------------------------------------------------------------
+// The webhook record acts — the states Mux reports, applied verbatim.
+// ---------------------------------------------------------------------------
+
+export type ApplyEventResult =
+  | { matched: true; streamId: string; status: string }
+  | { matched: false }
+
+export async function applyMuxEvent(c: any, event: MuxEvent): Promise<ApplyEventResult> {
+  if (event.type === "other") return { matched: false }
+  const muxId = event.muxLiveStreamId
+  if (!muxId) return { matched: false }
+  const found = await c.query(
+    `SELECT id::text AS id, status FROM public.seller_live_streams
+      WHERE mux_live_stream_id = $1 LIMIT 1`,
+    [muxId],
+  )
+  const stream = found.rows[0] as any
+  if (!stream) return { matched: false }
+  const id = String(stream.id)
+  const current = String(stream.status)
+
+  const stamp = async (sets: string, params: unknown[]) => {
+    const res = await c.query(
+      `UPDATE public.seller_live_streams
+          SET ${sets}, last_event_at = now(), updated_at = now()
+        WHERE id = $1::uuid
+        RETURNING status`,
+      [id, ...params],
+    )
+    return String(res.rows[0]?.status ?? current)
+  }
+
+  switch (event.type) {
+    case "live_stream.active":
+      return {
+        matched: true,
+        streamId: id,
+        status: await stamp(
+          `status = 'active', started_at = COALESCE(started_at, now()), ended_at = NULL`,
+          [],
+        ),
+      }
+    case "live_stream.idle":
+      if (current === "active") {
+        return {
+          matched: true,
+          streamId: id,
+          status: await stamp(`status = 'ended', ended_at = now()`, []),
+        }
+      }
+      return { matched: true, streamId: id, status: await stamp(`status = status`, []) }
+    case "live_stream.disconnected":
+    case "live_stream.recording_completed":
+      return { matched: true, streamId: id, status: await stamp(`status = status`, []) }
+    case "live_stream.deleted":
+      if (current !== "ended") {
+        return {
+          matched: true,
+          streamId: id,
+          status: await stamp(`status = 'ended', ended_at = now()`, []),
+        }
+      }
+      return { matched: true, streamId: id, status: current }
+    case "asset.ready": {
+      const res = await c.query(
+        `UPDATE public.seller_live_streams
+            SET recording_asset_id = $2, recording_playback_id = $3,
+                replay_ready_at = now(), last_event_at = now(), updated_at = now()
+          WHERE id = $1::uuid
+          RETURNING status`,
+        [id, event.assetId || null, event.playbackId],
+      )
+      return { matched: true, streamId: id, status: String(res.rows[0]?.status ?? current) }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The public face reads — for /seller/[slug]. Predicates are leg A's,
+// re-applied at read: a promoted product renders publicly only while
+// its listing is still approved and non-suppressed.
+// ---------------------------------------------------------------------------
+
+export interface PublicLive {
+  id: string
+  title: string
+  playbackId: string
+  startedAt: string | null
+  endedAt: string | null
+  products: StorefrontProduct[]
+}
+
+async function promotedProducts(
+  c: any,
+  tenant: string,
+  liveId: string,
+): Promise<StorefrontProduct[]> {
+  const res = await c.query(
+    `${CARD_SQL}
+       JOIN public.seller_listings sl ON sl.product_id = ci.id
+       JOIN public.seller_live_promotions lp ON lp.listing_id = sl.id
+      WHERE lp.live_stream_id = $2::uuid
+        AND sl.tenant_id = $1
+        AND sl.status = 'approved'
+        AND COALESCE(sl.suppression_reason, '') = ''
+        AND ci.tenant_id = $1
+        AND ci.metadata->>'slug' IS NOT NULL AND ci.metadata->>'slug' <> ''
+      ORDER BY lp.sort_order ASC`,
+    [tenant, liveId],
+  )
+  return (res.rows as any[]).map(toProduct)
+}
+
+export async function loadSellerLiveFace(
+  c: any,
+  tenant: string,
+  sellerId: string,
+): Promise<{ active: PublicLive | null; replay: PublicLive | null }> {
+  const activeRes = await c.query(
+    `SELECT id::text AS id, title, mux_playback_id, started_at::text AS started_at
+       FROM public.seller_live_streams
+      WHERE tenant_id = $1 AND seller_id = $2::uuid
+        AND status = 'active' AND mux_playback_id IS NOT NULL
+      ORDER BY started_at DESC NULLS LAST, created_at DESC
+      LIMIT 1`,
+    [tenant, sellerId],
+  )
+  let active: PublicLive | null = null
+  const a = activeRes.rows[0] as any
+  if (a) {
+    active = {
+      id: String(a.id),
+      title: String(a.title),
+      playbackId: String(a.mux_playback_id),
+      startedAt: a.started_at ? String(a.started_at) : null,
+      endedAt: null,
+      products: await promotedProducts(c, tenant, String(a.id)),
+    }
+  }
+  const replayRes = await c.query(
+    `SELECT id::text AS id, title, recording_playback_id,
+            started_at::text AS started_at, ended_at::text AS ended_at
+       FROM public.seller_live_streams
+      WHERE tenant_id = $1 AND seller_id = $2::uuid
+        AND status = 'ended' AND recording_playback_id IS NOT NULL
+        AND ($3::uuid IS NULL OR id <> $3::uuid)
+      ORDER BY ended_at DESC NULLS LAST, created_at DESC
+      LIMIT 1`,
+    [tenant, sellerId, active?.id ?? null],
+  )
+  let replay: PublicLive | null = null
+  const r = replayRes.rows[0] as any
+  if (r) {
+    replay = {
+      id: String(r.id),
+      title: String(r.title),
+      playbackId: String(r.recording_playback_id),
+      startedAt: r.started_at ? String(r.started_at) : null,
+      endedAt: r.ended_at ? String(r.ended_at) : null,
+      products: await promotedProducts(c, tenant, String(r.id)),
+    }
+  }
+  return { active, replay }
+}

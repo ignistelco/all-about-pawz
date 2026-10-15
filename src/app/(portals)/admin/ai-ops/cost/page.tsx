@@ -5,9 +5,12 @@ import { Wallet, Cpu, Layers, Plus, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 
 type CostBreakdown = { label: string; amount: number; invocations: number };
+type TenantBreakdown = { tenant_id: string; tenant_name: string | null; amount: number; invocations: number; costed_invocations: number; tokens: number };
 type CostData = {
-  total30d: number; invocations30d: number; tokens30d: number;
+  total30d: number; invocations30d: number; costedInvocations30d: number; tokens30d: number;
   byModel: CostBreakdown[]; byFeature: CostBreakdown[];
+  byTenant: TenantBreakdown[] | null;
+  budget: { limitUsd: number | null; spend30d: number; state: 'not_set' | 'within' | 'over'; pctUsed: number | null };
   recentInvocations: Array<{
     id: string; feature: string; status: string; input_tokens: number; output_tokens: number;
     cost: number; latency_ms: number | null; created_at: string; model_name: string | null; prompt_name: string | null;
@@ -25,6 +28,8 @@ export default function AiCostPage() {
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [budgetInput, setBudgetInput] = useState('');
+  const [savingBudget, setSavingBudget] = useState(false);
   const [form, setForm] = useState({ feature: '', model_id: '', prompt_id: '', input_tokens: '', output_tokens: '', cost: '', latency_ms: '', status: 'success' });
 
   const load = () =>
@@ -62,6 +67,20 @@ export default function AiCostPage() {
       setShowForm(false);
       await load();
     } catch (e: any) { setError(e.message); } finally { setSaving(false); }
+  };
+
+  const saveBudget = async (clear: boolean) => {
+    setSavingBudget(true); setError(null);
+    try {
+      const res = await fetch('/api/admin/ai-ops/cost', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ monthly_limit_usd: clear ? null : Number(budgetInput) }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+      setBudgetInput('');
+      await load();
+    } catch (e: any) { setError(e.message); } finally { setSavingBudget(false); }
   };
 
   const fmt = (n: number) => `$${n.toFixed(2)}`;
@@ -138,6 +157,63 @@ export default function AiCostPage() {
             <p className="text-[12px] text-muted-foreground mt-1">
               {data.invocations30d} invocation{data.invocations30d === 1 ? '' : 's'} · {data.tokens30d.toLocaleString()} tokens in the last 30 days
             </p>
+            <p className="text-[12px] text-muted-foreground mt-1">
+              Cost is recorded on {data.costedInvocations30d} of {data.invocations30d} invocations in this
+              period — the total sums recorded cost only. The AI call paths (Pawzsly gateway, classroom
+              router) log tokens and latency today, not price.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-card border border-border rounded-xl p-6">
+              <h2 className="text-[14px] font-semibold text-foreground">Monthly budget</h2>
+              {data.budget.state === 'not_set' ? (
+                <p className="text-[13px] text-muted-foreground mt-2">
+                  No budget recorded. Set a monthly limit and this face reports the recorded spend against
+                  it (the alert state is computed here — setting a budget sends nothing anywhere).
+                </p>
+              ) : (
+                <p className="text-[13px] text-muted-foreground mt-2">
+                  Limit {fmt(data.budget.limitUsd ?? 0)} / month · recorded 30d spend {fmt(data.budget.spend30d)}
+                  {data.budget.pctUsed !== null ? ` (${data.budget.pctUsed}% of the limit)` : ''}
+                </p>
+              )}
+              <div className="mt-3">
+                <Badge variant={data.budget.state === 'over' ? 'destructive' : data.budget.state === 'within' ? 'default' : 'secondary'}>
+                  {data.budget.state === 'over' ? 'OVER BUDGET' : data.budget.state === 'within' ? 'WITHIN BUDGET' : 'NO BUDGET SET'}
+                </Badge>
+              </div>
+              <div className="flex gap-2 mt-4">
+                <input className={inputCls} type="number" min="0" step="0.01" placeholder="Monthly limit (USD)" value={budgetInput} onChange={(e) => setBudgetInput(e.target.value)} />
+                <button onClick={() => saveBudget(false)} disabled={savingBudget || budgetInput === ''} className="px-3 py-2 bg-primary text-primary-foreground rounded-lg text-[12px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap">
+                  {savingBudget ? 'Saving…' : 'Set budget'}
+                </button>
+                {data.budget.state !== 'not_set' && (
+                  <button onClick={() => saveBudget(true)} disabled={savingBudget} className="px-3 py-2 border border-border rounded-lg text-[12px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap">
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {data.byTenant !== null && (
+              <div className="bg-card border border-border rounded-xl p-6">
+                <h2 className="text-[14px] font-semibold text-foreground">Per-tenant cost (30d)</h2>
+                <p className="text-[12px] text-muted-foreground mt-1">
+                  Platform view — every tenant's recorded AI usage. Shown only on the platform tenant's seat.
+                </p>
+                <div className="mt-4 space-y-3">
+                  {data.byTenant.length === 0 ? (
+                    <p className="text-[13px] text-muted-foreground">No invocations recorded in the last 30 days.</p>
+                  ) : data.byTenant.map((t) => (
+                    <div key={t.tenant_id} className="flex items-center justify-between text-[13px]">
+                      <span className="text-foreground font-medium">{t.tenant_name ?? t.tenant_id}</span>
+                      <span className="text-muted-foreground">{t.invocations} calls · {t.tokens.toLocaleString()} tokens · {fmt(t.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

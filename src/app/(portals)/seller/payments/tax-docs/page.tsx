@@ -1,9 +1,27 @@
 'use client'
 
-import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-import { ReceiptText, FileCheck, Download } from "lucide-react"
+// Tax Documents — the tax documents the platform has issued to this
+// seller (seller_tax_documents, data-graph E3): 1099-K and related
+// forms per tax year, with their document links and status. The two
+// explainer cards from the original design stay — they describe the
+// forms; the issued documents themselves render from the table.
 
-const DOCS = [
+import { ReceiptText, FileCheck, FileText } from "lucide-react"
+import { SellerPageHeader, SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+import {
+  SellerLoading,
+  SellerLoadError,
+  SellerTable,
+  StatusPill,
+  field,
+  useSellerApi,
+} from "@/components/pawz/seller/SellerData"
+
+interface PaymentsData {
+  taxDocuments: Record<string, unknown>[]
+}
+
+const FORM_INFO = [
   {
     id: "1099-k",
     icon: ReceiptText,
@@ -19,40 +37,62 @@ const DOCS = [
 ]
 
 export default function TaxDocsPage() {
+  const { data, loading, error } = useSellerApi<PaymentsData>("/api/seller/payments")
+
+  if (loading) return <SellerLoading label="Loading tax documents…" />
+  if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
+
   return (
-    <div>
+    <div className="space-y-6">
       <SellerPageHeader
         title="Tax Documents"
-        description="Forms related to your seller earnings and tax identity."
+        description="Tax forms issued to your seller account by the platform."
       />
-      <div className="space-y-6">
-        {DOCS.map((doc) => (
-          <section key={doc.id} id={doc.id} className="rounded-xl border bg-card">
-            <div className="flex items-center justify-between border-b px-6 py-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted">
-                  <doc.icon className="h-5 w-5 text-muted-foreground" />
-                </div>
-                <h2 className="font-semibold">{doc.name}</h2>
-              </div>
-              <span
-                className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium text-muted-foreground opacity-60"
-                title="No tax documents available yet"
-              >
-                <Download className="h-4 w-4" /> Download
-              </span>
+
+      <SellerTable
+        rows={data.taxDocuments}
+        empty={
+          <div className="rounded-xl border bg-card p-6">
+            <SellerEmptyState
+              icon={FileText}
+              title="No tax documents issued yet"
+              description="When the platform issues a tax document for your account (for example a 1099-K for a tax year), it will appear here with a download link."
+            />
+          </div>
+        }
+        columns={[
+          { header: "Document", cell: (d) => <span className="font-medium uppercase">{field(d, "doc_type")}</span> },
+          { header: "Tax year", cell: (d) => field(d, "tax_year") },
+          { header: "Status", cell: (d) => <StatusPill value={d.status} /> },
+          {
+            header: "File",
+            cell: (d) =>
+              d.document_url ? (
+                <a
+                  href={String(d.document_url)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-primary hover:underline"
+                >
+                  Download
+                </a>
+              ) : (
+                "—"
+              ),
+          },
+        ]}
+      />
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        {FORM_INFO.map((f) => (
+          <div key={f.id} className="rounded-xl border bg-card p-5">
+            <div className="flex items-center gap-2 font-medium">
+              <f.icon className="h-4 w-4 text-muted-foreground" /> {f.name}
             </div>
-            <div className="px-6 py-8 text-center">
-              <p className="text-sm text-muted-foreground">No {doc.name} documents yet.</p>
-              <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{doc.desc}</p>
-            </div>
-          </section>
+            <p className="mt-1 text-sm text-muted-foreground">{f.desc}</p>
+          </div>
         ))}
       </div>
-      <p className="mt-6 text-sm text-muted-foreground">
-        Tax documents are generated at the end of each tax year once the tax-document tables are
-        wired up. Consult a tax professional for advice about your specific situation.
-      </p>
     </div>
   )
 }

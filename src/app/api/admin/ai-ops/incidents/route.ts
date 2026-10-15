@@ -2,13 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
+import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
 
 // B.11 Incidents — public.ai_incidents (exists live): failures, degradations,
-// and anomalous AI behavior, optionally tied to a model.
+// and anomalous AI behavior, optionally tied to a model. J4's record fields
+// (root cause · remediation · post-mortems) are columns on the incident
+// record itself — added live in migration record 20261061; before that the
+// store carried title/description only and the three leaves had no home.
 
 const COLS = `i.id, i.title, i.description, i.severity, i.status, i.created_at, i.updated_at,
+  i.root_cause, i.remediation, i.post_mortem,
   i.model_id, m.name AS model_name`;
 const FROM = `FROM public.ai_incidents i LEFT JOIN public.ai_models m ON m.id = i.model_id`;
 
@@ -42,6 +48,7 @@ export async function POST(req: NextRequest) {
   const severity = ["critical", "high", "medium", "low"].includes(String(b.severity)) ? String(b.severity) : "medium";
   const description = b.description ? String(b.description) : null;
   const modelId = b.model_id ? String(b.model_id) : null;
+  const actorId = await getActorIdFromRequest(req).catch(() => null);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(
@@ -49,6 +56,15 @@ export async function POST(req: NextRequest) {
          VALUES ($1, $2::uuid, $3, 'open', $4, $5) RETURNING id`,
         [tenant, modelId, severity, title, description]
       );
+      await writeSellerAudit(c, {
+        tenantId: tenant,
+        actorId,
+        action: "ai_incident.reported",
+        entityType: "ai_incident",
+        entityId: rows[0].id,
+        afterState: { title, severity },
+        ipAddress: requestIp(req),
+      });
       const { rows: full } = await c.query(`SELECT ${COLS} ${FROM} WHERE i.id = $1`, [rows[0].id]);
       return { incident: full[0] };
     });

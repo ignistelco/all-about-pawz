@@ -1,23 +1,33 @@
-"use client"
+'use client'
+
+// Start a forum thread — posts to seller_forum_threads via
+// /api/seller/forum and lands back on the forum index, where the new
+// thread is live for every seller in the marketplace.
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { Info } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import { sellerPost } from "@/components/pawz/seller/SellerData"
 
 export default function NewForumThreadPage() {
   const router = useRouter()
   const [title, setTitle] = useState("")
-  const [category, setCategory] = useState("general")
   const [body, setBody] = useState("")
-  const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [posting, setPosting] = useState(false)
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    // forum_threads table does not exist yet — no API to post to.
-    setNotice(
-      "The forum is not live yet, so this thread can't be posted. Your draft is kept here for now."
-    )
+    setPosting(true)
+    setError(null)
+    try {
+      await sellerPost("/api/seller/forum", { title: title.trim(), body: body.trim() })
+      router.push("/seller/communication/forum")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't post the thread")
+      setPosting(false)
+    }
   }
 
   return (
@@ -26,10 +36,9 @@ export default function NewForumThreadPage() {
         title="Start a thread"
         description="Post a question or tip for the seller community."
       />
-      {notice && (
-        <div className="mb-4 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-          <Info className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{notice}</span>
+      {error && (
+        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+          {error}
         </div>
       )}
       <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border bg-card p-6">
@@ -45,22 +54,6 @@ export default function NewForumThreadPage() {
             placeholder="e.g. Tips for shipping frozen treats"
             className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
           />
-        </div>
-        <div>
-          <label htmlFor="thread-category" className="mb-1 block text-sm font-medium">
-            Category
-          </label>
-          <select
-            id="thread-category"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
-          >
-            <option value="general">General</option>
-            <option value="selling-tips">Selling tips</option>
-            <option value="shipping">Shipping & fulfillment</option>
-            <option value="policies">Policies</option>
-          </select>
         </div>
         <div>
           <label htmlFor="thread-body" className="mb-1 block text-sm font-medium">
@@ -86,8 +79,10 @@ export default function NewForumThreadPage() {
           </button>
           <button
             type="submit"
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            disabled={posting}
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
+            {posting && <Loader2 className="h-4 w-4 animate-spin" />}
             Post thread
           </button>
         </div>

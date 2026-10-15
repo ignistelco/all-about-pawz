@@ -104,12 +104,6 @@ export default function ReturnRulesPage() {
         </div>
       ) : error || !data ? (
         <p className="text-sm text-destructive">Couldn't load rules: {error}</p>
-      ) : !data.tables.return_rules && data.rules.length === 0 ? (
-        <SellerEmptyState
-          icon={ScrollText}
-          title="Return rules aren't wired yet"
-          description="The return_rules table doesn't exist yet, so rules can't be listed or saved. Once it's connected, you'll be able to configure Keep It, replacement, and exemption rules here."
-        />
       ) : (
         <div className="grid gap-4">
           {SECTIONS.map((s) => (

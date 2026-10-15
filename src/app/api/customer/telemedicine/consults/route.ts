@@ -1,0 +1,204 @@
+import { NextRequest, NextResponse } from "next/server"
+import { withPg } from "@/lib/crm/enterprise"
+import {
+  activeVcprFor,
+  bookConsult,
+  ensureCrmPetForDog,
+  getVcprRule,
+  listMyConsults,
+  listTelemedVets,
+  MASTER_TENANT,
+  ownedCrmPet,
+} from "@/lib/telemedicine/customer"
+import {
+  requestIp,
+  requestUserAgent,
+  writeTelemedAudit,
+} from "@/lib/telemedicine/audit"
+import { telemedSession } from "@/lib/telemedicine/session"
+
+export const runtime = "nodejs"
+export const dynamic = "force-dynamic"
+
+// GET /api/customer/telemedicine/consults — the customer's own telemedicine
+// consults + requests (consultation_sessions, client-scoped in SQL).
+export async function GET() {
+  const { identity } = await telemedSession()
+  if (!identity) {
+    return NextResponse.json({ error: "Sign in required." }, { status: 401 })
+  }
+  const consults = await withPg((client) => listMyConsults(client, identity))
+  return NextResponse.json({ consults: consults ?? [] })
+}
+
+const URGENCIES = ["ROUTINE", "URGENT", "EMERGENCY", "INFO"] as const
+
+// POST /api/customer/telemedicine/consults — §19's two doors, one record:
+//   { mode: "book",    vetId }  → consultation_sessions with the chosen vet
+//   { mode: "request" }         → the SAME record, vet_id NULL (unassigned —
+//                                 the platform matches a vet; migration
+//                                 20261051 made exactly this writable)
+// The write is gated by the patient's state VCPR rule (state_vcpr_rules):
+// where a virtual VCPR may not be established, a NEW consult is refused
+// with the rule in the response — unless the pet already holds an active
+// VCPR (virtual_vcprs), in which case the consult rides that relationship
+// and vcpr_id is stamped on the record. No availability is promised and no
+// fee is charged here: the fee on the returned record is the schema's own
+// gross_consult_fee_cents, and payment is a later, separate leg.
+export async function POST(req: NextRequest) {
+  const { user, identity } = await telemedSession()
+  if (!identity) {
+    return NextResponse.json({ error: "Sign in required." }, { status: 401 })
+  }
+  if (!identity.crmCustomerId) {
+    return NextResponse.json(
+      {
+        error:
+          "We couldn't find a customer record for your account, so a consult can't be filed yet. Please contact the salon so your record is on file.",
+        code: "NO_CUSTOMER_RECORD",
+      },
+      { status: 422 },
+    )
+  }
+
+  let body: any
+  try {
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 })
+  }
+
+  const mode = body?.mode === "book" ? "book" : body?.mode === "request" ? "request" : null
+  if (!mode) {
+    return NextResponse.json(
+      { error: "Choose “Book a doctor” or “Request a doc”." },
+      { status: 400 },
+    )
+  }
+  const chiefComplaint = String(body?.chiefComplaint || "").trim()
+  if (chiefComplaint.length < 3) {
+    return NextResponse.json(
+      { error: "Tell the vet what’s going on (a few words about your pet)." },
+      { status: 400 },
+    )
+  }
+  const patientState = String(body?.patientState || "").toUpperCase()
+  if (!/^[A-Z]{2}$/.test(patientState)) {
+    return NextResponse.json(
+      { error: "The state your pet will be in during the consult is required." },
+      { status: 400 },
+    )
+  }
+  const urgencyLevel = URGENCIES.includes(body?.urgencyLevel)
+    ? body.urgencyLevel
+    : "ROUTINE"
+  if (body?.consent !== true) {
+    return NextResponse.json(
+      { error: "Telemedicine consent is required to book a consult." },
+      { status: 400 },
+    )
+  }
+  let scheduledAt: string | null = null
+  if (body?.scheduledAt) {
+    const d = new Date(String(body.scheduledAt))
+    if (Number.isNaN(d.getTime())) {
+      return NextResponse.json({ error: "That date/time isn’t valid." }, { status: 400 })
+    }
+    scheduledAt = d.toISOString()
+  }
+
+  const result = await withPg(async (client) => {
+    // --- Pet: must be the customer's own (crm_pets direct, or a shop dog
+    // whose crm_pets twin is created on the spot — the designed link).
+    let petId: string | null = null
+    if (body?.crmPetId) {
+      const pet = await ownedCrmPet(client, identity, String(body.crmPetId))
+      if (!pet) return { error: "That pet isn’t on your account.", status: 404 }
+      petId = pet.id
+    } else if (body?.dogId) {
+      petId = await ensureCrmPetForDog(client, identity, String(body.dogId))
+      if (!petId) return { error: "That pet isn’t on your account.", status: 404 }
+    } else {
+      return { error: "Pick the pet this consult is for.", status: 400 }
+    }
+
+    // --- Vet (book mode): must be a real roster row.
+    let vetId: string | null = null
+    if (mode === "book") {
+      const vets = await listTelemedVets(client)
+      const vet = vets.find((v) => v.id === String(body?.vetId || ""))
+      if (!vet) {
+        return {
+          error:
+            "That vet isn’t on the telemedicine roster. Pick another vet, or request a doc and we’ll match you.",
+          status: 404,
+        }
+      }
+      vetId = vet.id
+    }
+
+    // --- VCPR gate: the patient's state law, from state_vcpr_rules.
+    const rule = await getVcprRule(client, patientState)
+    if (!rule) {
+      return {
+        error: `No VCPR rule is on file for ${patientState}, so a telemedicine consult can’t be booked for that state yet.`,
+        status: 422,
+      }
+    }
+    let vcprId: string | null = null
+    if (!rule.virtualVcprAllowed) {
+      const existing = await activeVcprFor(client, identity, petId)
+      if (!existing) {
+        return {
+          error: `${rule.stateName} doesn’t allow a new veterinarian-client-patient relationship (VCPR) to be established by video/phone${rule.notes ? ` — ${rule.notes}` : ""}. A telemedicine consult can’t be booked for a pet in ${patientState} until a VCPR is established in person; the vet directory lists practices near you.`,
+          status: 422,
+          code: "VCPR_NOT_ALLOWED_IN_STATE",
+          rule,
+        }
+      }
+      vcprId = existing.id
+      // A follow-up under an established VCPR is with that VCPR's vet.
+      if (!vetId) vetId = existing.vetId
+    }
+
+    const consult = await bookConsult(client, identity, {
+      vetId,
+      petId,
+      patientState,
+      chiefComplaint: chiefComplaint.slice(0, 2000),
+      urgencyLevel,
+      scheduledAt,
+      vcprId,
+    })
+    if (!consult) return { error: "The consult couldn’t be saved.", status: 500 }
+    // HIPAA-standard audit trail: the creation is tagged with the new
+    // consult's own id (fail-soft — telemedicine/audit.ts).
+    await writeTelemedAudit(client, {
+      tenantId: MASTER_TENANT(),
+      actorId: user?.authUserId ?? null,
+      actorType: "pet_owner",
+      action: "consult.created",
+      consultationSessionId: consult.id,
+      patientRef: consult.petId,
+      ipAddress: requestIp(req),
+      userAgent: requestUserAgent(req),
+      details: { mode, vetId: consult.vetId, urgencyLevel },
+    })
+    return { consult }
+  })
+
+  if (!result) {
+    return NextResponse.json({ error: "Database unavailable." }, { status: 503 })
+  }
+  if ("error" in result) {
+    return NextResponse.json(
+      {
+        error: result.error,
+        ...(result.code ? { code: result.code } : {}),
+        ...(result.rule ? { rule: result.rule } : {}),
+      },
+      { status: result.status },
+    )
+  }
+  return NextResponse.json({ consult: result.consult }, { status: 201 })
+}
