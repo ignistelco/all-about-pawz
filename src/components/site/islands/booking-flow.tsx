@@ -714,12 +714,46 @@ export function BookingFlow() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d && typeof d === "object") setMenu(d as MenuData)
+        // Pawzsly handoff: ?svc=id,id&date=YYYY-MM-DD&time=9:30 AM&pet=&breed=&weight=
+        // lands the flow pre-filled — the store persists, so sign-in round
+        // trips keep the prefill. Classified against the live menu here
+        // (chat can't know package vs add-on), patched once. Fields not
+        // named in the params keep whatever the flow already held.
+        if (hasPrefill && d && typeof d === "object") {
+          const menu = d as MenuData
+          const ids = (prefill.svc || "").split(",").map((s) => s.trim()).filter(Boolean)
+          const pkgIds = new Set(menu.packages.map((p) => p.id))
+          const treatIds = new Set(menu.treatments.map((t) => t.id))
+          const addons = ids.filter((id) => !pkgIds.has(id) && !treatIds.has(id))
+          const patch: Record<string, string | string[]> = {}
+          if (prefill.pet) patch.dogName = prefill.pet
+          if (prefill.breed) patch.breedName = prefill.breed
+          if (prefill.weight) patch.weightLbs = prefill.weight
+          const pkg = ids.find((id) => pkgIds.has(id))
+          if (pkg) patch.packageId = pkg
+          const treat = ids.find((id) => treatIds.has(id))
+          if (treat) patch.treatmentId = treat
+          if (addons.length) patch.addonIds = Array.from(new Set(addons))
+          if (prefill.date && /^\d{4}-\d{2}-\d{2}$/.test(prefill.date)) patch.date = prefill.date
+          if (prefill.time) patch.time = prefill.time
+          useBookingFlow.getState().patch(patch)
+          window.history.replaceState(null, "", window.location.pathname)
+        }
       })
       .catch(() => {})
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot mount: session bootstrap + URL mode detection (repo convention).
     loadSession()
 
     const sp = new URLSearchParams(window.location.search)
+    const prefill = {
+      svc: sp.get("svc"),
+      date: sp.get("date"),
+      time: sp.get("time"),
+      pet: sp.get("pet"),
+      breed: sp.get("breed"),
+      weight: sp.get("weight"),
+    }
+    const hasPrefill = Boolean(prefill.svc || prefill.date || prefill.time || prefill.pet || prefill.breed || prefill.weight)
     const promoParam = sp.get("promo")
     if (promoParam) {
       setInitialPromoCode(promoParam.toUpperCase())

@@ -390,6 +390,15 @@ export async function sendBookingConfirmation(b: {
 }) {
   const customerEmail = b.email
   const age = ageLabel(b.birthDate || undefined)
+  // The pre check-in invitation rides the confirmation only when the
+  // questionnaire isn't already done — read the booking's own record
+  // rather than guessing (a customer who finished the steps in the
+  // post-booking dialog is never asked twice).
+  let preCheckInComplete = false
+  if (b.bookingId) {
+    const bk: any = await repo.get("bookings", b.bookingId).catch(() => null)
+    preCheckInComplete = !!bk?.questionnaireJson
+  }
   const data: AppointmentData = {
     firstName: firstNameOf(b.ownerName) || "there",
     dogName: b.dogName || undefined,
@@ -399,6 +408,7 @@ export async function sendBookingConfirmation(b: {
     time: b.time || undefined,
     notes: b.notes || undefined,
     bookingRef: refOf(b.bookingId),
+    preCheckInComplete,
     payment: b.payment,
   }
 
@@ -731,6 +741,9 @@ export async function sendAbandonedBooking(b: {
   /** The deposit as the tenant's booking rule charges it ("$25.00
    *  deposit") — the recovery email names the real amount, or none. */
   depositLabel?: string | null
+  /** True when this booking's pre-visit questionnaire is already done —
+   *  the recovery email then invites only the checkout, never both. */
+  preCheckInComplete?: boolean
 }) {
   const data: AbandonedData = {
     firstName: firstNameOf(b.ownerName) || "there",
@@ -740,6 +753,7 @@ export async function sendAbandonedBooking(b: {
     time: b.time || undefined,
     resumeUrl: b.resumeUrl,
     depositLabel: b.depositLabel ?? null,
+    preCheckInComplete: b.preCheckInComplete ?? false,
   }
   return sendEmail({
     customerId: b.customerId,

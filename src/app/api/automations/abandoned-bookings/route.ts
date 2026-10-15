@@ -109,6 +109,10 @@ export async function GET(req: NextRequest) {
         resumeUrl,
         bookingId: String(b.id),
         depositLabel,
+        // The recovery email invites the pre check-in alongside the
+        // checkout — unless this booking's questionnaire is already
+        // done, in which case only the checkout is invited.
+        preCheckInComplete: !!b.questionnaireJson,
       })
       if (result.ok) sent++
       else failures.push(`${b.id}: ${result.error || "send failed"}`)

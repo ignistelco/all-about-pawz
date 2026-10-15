@@ -5,6 +5,27 @@
 // ---------------------------------------------------------------------------
 
 import { BRAND, button, detailsCard, eyebrow, h1, noteBox, p, steps, taglineFlourish, frame, esc } from "../design"
+import { SITE_URL } from "@/lib/site-url"
+
+/** Where the pre-visit questionnaire lives — the customer's own
+ *  appointments page carries the "Start questionnaire" action per
+ *  booking. Every pre-check-in invitation points here. */
+export const PRE_CHECK_IN_URL = `${SITE_URL}/customer/appointments`
+
+/** The pre check-in invitation block — shared by the confirmation and
+ *  recovery emails. Rendered ONLY when the sender knows the booking's
+ *  questionnaire is not complete (the flag rides AppointmentData /
+ *  AbandonedData); a customer who already did the steps never gets
+ *  asked twice. */
+export function preCheckInInviteHtml(dogName?: string): string {
+  return [
+    eyebrow("Before the visit — pre check-in", "sage"),
+    p(
+      `Five quick steps — matting, health, needs, behavior, and an emergency contact — so ${dogName ? `<strong style="color:#1a1a1a">${esc(dogName)}</strong>'s` : "your"} stylist has everything before the visit and check-in at the salon takes seconds.`,
+    ),
+    button(PRE_CHECK_IN_URL, "Complete pre check-in"),
+  ].join("")
+}
 
 export interface AppointmentData {
   firstName: string
@@ -15,6 +36,9 @@ export interface AppointmentData {
   notes?: string
   bookingRef?: string
   size?: string
+  /** True when the booking's pre-visit questionnaire is already done —
+   *  the pre check-in invitation is then omitted (never ask twice). */
+  preCheckInComplete?: boolean
   /** Optional payment summary — rendered as a second card when the caller
    *  knows the amounts (deposit/paid-in-full confirmations). */
   payment?: {
@@ -83,6 +107,7 @@ export function bookingConfirmedHtml(d: AppointmentData): string {
       ),
       apptCard("Your appointment", d),
       paymentCard,
+      d.preCheckInComplete ? "" : preCheckInInviteHtml(d.dogName),
       p(`Need a different time? You can reschedule from your portal up to 24 hours before — or just call us and we'll sort it out.`),
       button(BRAND.portalUrl, "Manage in my portal"),
       noteBox(`Arriving right on time keeps every pup's day running smoothly — please give us a 5-minute cushion. Late arrivals may need a shortened service so the next dog isn't kept waiting.`),
@@ -183,6 +208,9 @@ export interface AbandonedData {
   date: string
   time?: string
   resumeUrl: string
+  /** True when this booking's pre-visit questionnaire is already done —
+   *  the pre check-in invitation is then omitted (never ask twice). */
+  preCheckInComplete?: boolean
   /** The deposit as the TENANT'S booking rule actually charges it
    *  (e.g. "$25.00 deposit"), supplied by the sender from the stored
    *  rule. Null when the tenant charges no deposit — the copy then
@@ -209,6 +237,7 @@ export function abandonedBookingHtml(d: AbandonedData): string {
       ]),
       button(d.resumeUrl, "Finish your booking"),
       p(`If the time no longer works, the same link picks up right where you left off — nothing gets re-typed. Questions? Just reply to this email or call the salon.`, { muted: true, small: true }),
+      d.preCheckInComplete ? "" : preCheckInInviteHtml(d.dogName),
     ].join(""),
     reason: `You're receiving this because you started a booking at aapawz.com — one reminder only.`,
   })

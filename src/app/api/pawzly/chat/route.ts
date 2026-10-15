@@ -4,7 +4,25 @@ import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { searchAlgoliaProducts, type SearchProductResult } from "@/lib/algolia"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { getCatalogStockByIds } from "@/lib/enterprise/catalog"
-import { getDayAvailability, parseTimeToMin } from "@/lib/booking/availability"
+import { getDayAvailability, parseTimeToMin, checkSlotAvailable } from "@/lib/booking/availability"
+import { listBookableServiceItems, unitCentsFor, sizeTierFromWeight } from "@/lib/booking/pricing"
+import {
+  extractCapture,
+  missingSlots,
+  captureReady,
+  isBookConfirm,
+  carriesNewSlot,
+  parseBeforeDeadline,
+  findEarliestOpenings,
+  presentDaypart,
+  joinTimes,
+  chicagoToday,
+  ymdToIso,
+  ymdLabel,
+  type Capture,
+  type CaptureService,
+  type Ymd,
+} from "@/lib/pawzly/booking-capture"
 import { logAiInvocation } from "@/lib/ai/log-invocation"
 import { getCatalogEntries, getCatalogTopics } from "@/lib/seopages/catalog"
 import {
@@ -216,150 +234,284 @@ async function attachStock(cards: ChatCard[]): Promise<ChatCard[]> {
 }
 
 // ---------------------------------------------------------------------------
-// Book mode availability. Pawzsly reads the SAME slot truth the booking
-// flow renders (lib/booking/availability: operating hours + bookings +
-// blocked times) and answers in chat. Before this, Book mode had no data
-// source for availability at all, so the model honestly — and uselessly —
-// said "I can't check specific appointment availability."
+// Book mode. Pawzsly reads the SAME slot truth the booking flow renders
+// (lib/booking/availability: operating hours + bookings + blocked times)
+// and CAPTURES the booking the way the 5-step flow does — pet,
+// breed/weight, services, date, time — across the whole conversation
+// (lib/pawzly/booking-capture), instead of answering each message in
+// isolation and dumping the day's full slot list on repeat. When the
+// capture is complete he presents the PRE-CHECK; on "book it" from a
+// signed-in customer he creates the real booking through
+// /api/bookings/checkout — the flow's own spine, so pricing, slot
+// enforcement, Stripe, and the emails all stay single-sourced — and
+// hands back the two links that finish the job: complete your
+// checkout, and complete your pre check-in. Guests get the pre-check
+// plus a booking-flow link carrying everything captured, so sign-in
+// is the only step they repeat.
 // ---------------------------------------------------------------------------
 
-const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-const MONTH_LOOKUP: Record<string, number> = {
-  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11,
+type BookTurn = { reply: string; links: { label: string; href: string }[] }
+
+const FLOW_LINK = { label: "Book an appointment", href: "/book/appointment" }
+const PRECHECK_LINK = { label: "Complete your pre check-in", href: "/customer/appointments" }
+
+function money(cents: number): string {
+  return `$${(cents / 100).toFixed(2).replace(/\.00$/, "")}`
 }
 
-type Ymd = { y: number; m: number; d: number }
+type OnFilePet = { id: string | null; name: string; breedName: string | null; weightLbs: number | null }
 
-function chicagoToday(): Ymd {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago", year: "numeric", month: "numeric", day: "numeric",
-  }).formatToParts(new Date())
-  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value || 0)
-  return { y: get("year"), m: get("month") - 1, d: get("day") }
-}
-
-function ymdToIso({ y, m, d }: Ymd): string {
-  return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`
-}
-
-function ymdLabel({ y, m, d }: Ymd): string {
-  const dow = new Date(Date.UTC(y, m, d)).getUTCDay()
-  return `${WEEKDAY_NAMES[dow]}, ${MONTH_NAMES[m]} ${d}`
-}
-
-function daysInMonth(y: number, m: number): number {
-  return new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
-}
-
-function cmpYmd(a: Ymd, b: Ymd): number {
-  return a.y - b.y || a.m - b.m || a.d - b.d
-}
-
-function addDays({ y, m, d }: Ymd, n: number): Ymd {
-  const t = new Date(Date.UTC(y, m, d + n))
-  return { y: t.getUTCFullYear(), m: t.getUTCMonth(), d: t.getUTCDate() }
-}
-
-/** Resolve a calendar day from a visitor's message, or null when the
- *  message names no day. Handles "tomorrow", weekday names ("friday",
- *  "this friday"), day-of-month ("the 16th", "on the 16"), and explicit
- *  month + day ("october 16", "10/16"). Anchored to the salon's timezone. */
-function parseBookDate(message: string, today: Ymd): Ymd | null {
-  const text = ` ${message.toLowerCase()} `
-  if (/\btomorrow\b/.test(text)) return addDays(today, 1)
-  if (/\btoday\b/.test(text)) return today
-
-  // Explicit month + day: "october 16", "oct 16th", "10/16"
-  const monthDay =
-    text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?\b/) ||
-    text.match(/\b(1[0-2]|0?[1-9])\/(\d{1,2})\b/)
-  if (monthDay) {
-    let m: number | undefined
-    if (isNaN(Number(monthDay[1]))) {
-      const w = monthDay[1]
-      m = MONTH_LOOKUP[w] ?? MONTH_LOOKUP[w.slice(0, 3)]
-    } else {
-      m = Number(monthDay[1]) - 1
+async function petsOnFileFor(user: any): Promise<OnFilePet[]> {
+  if (!user) return []
+  const out: OnFilePet[] = []
+  try {
+    const email = String(user.email || "").toLowerCase()
+    const customers = (await repo.list("customers").catch(() => [])) as any[]
+    const customer = customers.find((c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId)
+    if (customer) {
+      const dogs = (await repo.list("dogs").catch(() => [])) as any[]
+      for (const d of dogs.filter((d) => d.customerId === customer.id).slice(0, 4)) {
+        out.push({ id: d.id ? String(d.id) : null, name: String(d.name || ""), breedName: d.breedName || d.breed || null, weightLbs: d.weightLbs ? Number(d.weightLbs) : null })
+      }
     }
-    const d = Number(monthDay[2])
-    if (m !== undefined && d >= 1 && d <= daysInMonth(today.y, m)) {
-      const cand: Ymd = { y: today.y, m, d }
-      return cmpYmd(cand, today) < 0 ? { y: today.y + 1, m, d } : cand
+    if (email) {
+      const bookings = (await repo.list("bookings").catch(() => [])) as any[]
+      for (const b of bookings) {
+        if (String(b.email || "").toLowerCase() !== email || !b.dogName) continue
+        if (out.some((p) => p.name.toLowerCase() === String(b.dogName).toLowerCase())) continue
+        out.push({ id: null, name: String(b.dogName), breedName: b.breed || null, weightLbs: b.weightLbs ? Number(b.weightLbs) : null })
+        if (out.length >= 4) break
+      }
+    }
+  } catch { /* capture proceeds without the registry */ }
+  return out.filter((p) => p.name)
+}
+
+function prefillUrl(cap: Capture): string {
+  const sp = new URLSearchParams()
+  if (cap.services.length) sp.set("svc", cap.services.map((s) => s.id).join(","))
+  if (cap.date) sp.set("date", ymdToIso(cap.date))
+  if (cap.time) sp.set("time", cap.time)
+  if (cap.petName) sp.set("pet", cap.petName)
+  if (cap.breedName) sp.set("breed", cap.breedName)
+  if (cap.weightLbs) sp.set("weight", String(cap.weightLbs))
+  const q = sp.toString()
+  return q ? `/book/appointment?${q}` : "/book/appointment"
+}
+
+function preCheckText(cap: Capture, priceFor: (s: CaptureService) => string): string {
+  const svcLines = cap.services.map((s) => {
+    const pr = priceFor(s)
+    return `${s.name}${pr ? ` (${pr})` : ""}`
+  })
+  let est = 0
+  let priced = true
+  // estimated subtotal only when every service priced at the pet's size
+  const cents = cap.services.map((s) => {
+    const row = s as CaptureService & { _cents?: number | null }
+    return row._cents ?? null
+  })
+  if (cents.some((c) => c == null)) priced = false
+  else est = cents.reduce((a: number, c) => a + (c || 0), 0)
+  return [
+    `Here's your pre-check — give it a once-over before I book it:`,
+    `• Pup: ${cap.petName}${cap.breedName ? ` — ${cap.breedName}` : ""}${cap.weightLbs ? `, ${cap.weightLbs} lbs` : ""}`,
+    `• Services: ${svcLines.join(" + ")}`,
+    `• When: ${cap.date ? ymdLabel(cap.date) : ""} at ${cap.time}`,
+    priced && est > 0 ? `Estimated subtotal ${money(est)} before tax — the final total is confirmed before you pay.` : "",
+  ].filter(Boolean).join("\n")
+}
+
+async function createBookingFromChat(cap: Capture, req: NextRequest): Promise<BookTurn> {
+  const origin = req.nextUrl.origin
+  const res = await fetch(`${origin}/api/bookings/checkout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", cookie: req.headers.get("cookie") || "" },
+    body: JSON.stringify({
+      dogId: cap.petId || undefined,
+      dogName: cap.petName,
+      breedName: cap.breedName,
+      weightLbs: cap.weightLbs,
+      date: cap.date ? ymdToIso(cap.date) : undefined,
+      time: cap.time,
+      items: cap.services.map((s) => ({ id: s.id, qty: 1 })),
+      payMode: "DEPOSIT",
+    }),
+  }).catch(() => null)
+  const data: any = res ? await res.json().catch(() => ({})) : {}
+  const names = cap.services.map((s) => s.name).join(" + ")
+  const when = `${cap.date ? ymdLabel(cap.date) : ""} at ${cap.time}`
+  if (res && res.ok && data.bookingId) {
+    if (data.paymentReady && data.url) {
+      return {
+        reply: `${cap.petName} is on the book — ${names}, ${when}. Two things finish it:\n1. Complete your checkout — pay the deposit and the slot locks in.\n2. Complete your pre check-in — five quick steps (matting, health, needs, behavior, emergency contact) so check-in at the salon takes seconds.`,
+        links: [{ label: "Complete your checkout", href: String(data.url) }, PRECHECK_LINK],
+      }
+    }
+    return {
+      reply: `${cap.petName} is on the book — ${names}, ${when}. Nothing is due online for this one; the salon settles up at the visit. Your pre check-in is ready whenever you are — five quick steps that save time at the salon.`,
+      links: [{ label: "View your booking", href: String(data.url || "/customer/appointments") }, PRECHECK_LINK],
+    }
+  }
+  const errText = typeof data?.error === "string" ? data.error : "the booking didn't go through"
+  return {
+    reply: `That hit a snag — ${errText} Everything you told me is still captured; adjust what's needed and say "book it" again.`,
+    links: [FLOW_LINK],
+  }
+}
+
+async function bookTurn(args: {
+  history: { role: string; content: string }[]
+  message: string
+  user: any
+  req: NextRequest
+}): Promise<BookTurn | null> {
+  const { history, message, user, req } = args
+  const today = chicagoToday()
+  const itemRows = (await listBookableServiceItems().catch(() => [])) as any[]
+  const services: CaptureService[] = itemRows
+    .map((r) => ({ id: String(r.id), name: String(r.name || ""), isPackage: !!r.isPackage }))
+    .filter((s) => s.name)
+  if (!services.length) return null
+  const rowById = new Map(itemRows.map((r) => [String(r.id), r]))
+  const onFile = await petsOnFileFor(user)
+  const cap = extractCapture(history, message, services, onFile, today)
+  // Registry fill: a pet matched on file already carries breed/weight.
+  if (cap.petName) {
+    const reg = onFile.find((p) => p.name.toLowerCase() === cap.petName!.toLowerCase())
+    if (reg) {
+      if (!cap.petId && reg.id) cap.petId = reg.id
+      if (!cap.breedName && reg.breedName) cap.breedName = reg.breedName
+      if (cap.weightLbs == null && reg.weightLbs != null) cap.weightLbs = reg.weightLbs
+    }
+  }
+  const missing = missingSlots(cap)
+  const prevAssistant = [...history].reverse().find((h) => h.role === "assistant")?.content.toLowerCase() || ""
+
+  const centsFor = (s: CaptureService): number | null => {
+    const row = rowById.get(s.id)
+    if (!row || !cap.weightLbs) return null
+    return unitCentsFor(row, sizeTierFromWeight(cap.weightLbs))
+  }
+  const priceFor = (s: CaptureService): string => {
+    const cents = centsFor(s)
+    if (cents != null) return money(cents)
+    const row = rowById.get(s.id)
+    const raw = row?.price != null ? String(row.price).trim() : ""
+    return raw ? (raw.startsWith("$") ? raw : `$${raw}`) : ""
+  }
+  for (const s of cap.services) (s as CaptureService & { _cents?: number | null })._cents = centsFor(s)
+
+  const dayTimesText = async (date: Ymd): Promise<string> => {
+    const avail = await getDayAvailability(ymdToIso(date), 120).catch(() => null)
+    const label = ymdLabel(date)
+    if (!avail) return "I couldn't reach the book just now — give it a moment and ask again."
+    if (avail.closed) return `${label} — ${avail.reason.toLowerCase()}. Another day that week? Name it and I'll check the book.`
+    if (!avail.times.length) return `${label} is fully booked right now. Another day may have room — name the day and I'll check it.`
+    const morning = avail.times.filter((t) => parseTimeToMin(t) < 12 * 60)
+    const afternoon = avail.times.filter((t) => parseTimeToMin(t) >= 12 * 60)
+    const bits: string[] = []
+    if (morning.length) bits.push(`Morning: ${presentDaypart(morning, "morning")}`)
+    if (afternoon.length) bits.push(`Afternoon: ${presentDaypart(afternoon, "afternoon")}`)
+    return `Openings on ${label} —\n${bits.join("\n")}\nWhich time suits${cap.petName ? ` for ${cap.petName}` : ""}?`
+  }
+
+  const nextQuestion = (slot: string): string => {
+    if (slot === "pet") {
+      return onFile.length
+        ? `Who's this appointment for? I have ${onFile.map((p) => p.name).join(", ")} on file — or tell me your pup's name.`
+        : "What's your pup's name?"
+    }
+    if (slot === "breedWeight") {
+      if (!cap.breedName && cap.weightLbs == null) return `What breed is ${cap.petName}, and about how much do they weigh (in pounds)?`
+      if (!cap.breedName) return `What breed is ${cap.petName}?`
+      return `And about how much does ${cap.petName} weigh, in pounds?`
+    }
+    if (slot === "package") {
+      const pkgs = services.filter((s) => s.isPackage)
+      const lines = pkgs.map((s) => {
+        const pr = priceFor(s)
+        return `• ${s.name}${pr ? ` — ${pr}` : ""}`
+      })
+      return `Which groom would you like${cap.petName ? ` for ${cap.petName}` : ""}?\n${lines.join("\n")}\nAdd-ons like a nail trim can ride along — just name them.`
+    }
+    if (slot === "date") return "What day works for you? A weekday or a date is fine — or say \"anytime\" and I'll find the first opening."
+    return "Which time suits?"
+  }
+
+  // — "Book it" against a pre-check that was just presented.
+  if (captureReady(cap) && isBookConfirm(message) && !carriesNewSlot(message, today) && prevAssistant.includes("pre-check")) {
+    if (!user) {
+      return {
+        reply: `${preCheckText(cap, priceFor)}\nOne last step is sign-in — tap Finish booking and the flow opens with all of this filled in; you check it over and pay the deposit there.`,
+        links: [{ label: "Finish booking", href: prefillUrl(cap) }],
+      }
+    }
+    return createBookingFromChat(cap, req)
+  }
+
+  // — Complete capture: validate the exact slot, then the PRE-CHECK.
+  if (captureReady(cap)) {
+    const slot = await checkSlotAvailable(ymdToIso(cap.date!), cap.time!).catch(() => null)
+    if (slot && slot.ok === false) {
+      const alt = await dayTimesText(cap.date!)
+      return {
+        reply: `${cap.time} on ${ymdLabel(cap.date!)} won't work — ${slot.reason} Here's what that day still has:\n${alt}`,
+        links: [FLOW_LINK],
+      }
+    }
+    if (!user) {
+      return {
+        reply: `${preCheckText(cap, priceFor)}\nIf that all looks right, tap Finish booking — you'll sign in, see it in the flow with everything filled in, and pay the deposit to lock it in.`,
+        links: [{ label: "Finish booking", href: prefillUrl(cap) }],
+      }
+    }
+    return {
+      reply: `${preCheckText(cap, priceFor)}\nSay "book it" and I'll put it on the book — you'll get your checkout link for the deposit and your pre check-in link right after.`,
+      links: [],
     }
   }
 
-  // Day of month only: "the 16th", "on the 16"
-  const dom = text.match(/\bthe\s+(\d{1,2})(?:st|nd|rd|th)?\b/) || text.match(/\bon\s+the\s+(\d{1,2})\b/)
-  if (dom) {
-    const d = Number(dom[1])
-    if (d >= 1 && d <= daysInMonth(today.y, today.m)) {
-      return d < today.d ? (() => { const nm = today.m === 11 ? { y: today.y + 1, m: 0 } : { y: today.y, m: today.m + 1 }; return { ...nm, d: Math.min(d, daysInMonth(nm.y, nm.m)) } })() : { y: today.y, m: today.m, d }
+  // — Earliest-opening asks: "anytime", "first available", "before Sat".
+  const deadline = parseBeforeDeadline(message, today)
+  if ((deadline || /\bany ?time\b|\bearliest\b|\bfirst available\b|\bsoonest\b|\bnext available\b/i.test(message)) && !cap.time) {
+    const found = await findEarliestOpenings({ from: today, untilExclusive: deadline, daysWanted: 2, perDay: 3 }).catch(() => [])
+    if (found.length) {
+      const lines = found.map((f) => `• ${f.label} — ${joinTimes(f.times)}`)
+      const rest = missing.filter((s) => s !== "date" && s !== "time")
+      const tail = rest.length ? `\n${nextQuestion(rest[0])}` : "\nTell me which time you'd like and I'll take it from there."
+      return {
+        reply: `First openings I can find${deadline ? ` before ${ymdLabel(deadline)}` : ""}:\n${lines.join("\n")}${tail}`,
+        links: [FLOW_LINK],
+      }
+    }
+    return {
+      reply: deadline
+        ? `Nothing's open before ${ymdLabel(deadline)} — want me to look at later days?`
+        : "Nothing open in the next few days — want me to look further out?",
+      links: [FLOW_LINK],
     }
   }
 
-  // Weekday name: the coming occurrence (today counts).
-  const wd = text.match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\b/)
-  if (wd) {
-    const target = WEEKDAY_NAMES.findIndex((n) => n.toLowerCase().startsWith(wd[1].slice(0, 3)))
-    const todayDow = new Date(Date.UTC(today.y, today.m, today.d)).getUTCDay()
-    let delta = (target - todayDow + 7) % 7
-    if (/\bnext\b/.test(text) && delta <= 1) delta += 7
-    return addDays(today, delta)
+  // — A day is chosen, time isn't: that day's openings, capped.
+  if (cap.date && !cap.time) {
+    const times = await dayTimesText(cap.date)
+    const rest = missing.filter((s) => s !== "time" && s !== "date")
+    return {
+      reply: rest.length ? `${times}\nAnd so I can hold it for you — ${nextQuestion(rest[0]).charAt(0).toLowerCase()}${nextQuestion(rest[0]).slice(1)}` : times,
+      links: [FLOW_LINK],
+    }
+  }
+
+  // — Mid-capture: the next missing slot, in wizard order.
+  const anySlot = !!(cap.petName || cap.services.length || cap.date || cap.time)
+  const intent = /\b(book|schedule|appointment|groom|bath|haircut|nails?|opening|available|anytime)\b/i.test(message)
+  if (missing.length && (anySlot || intent)) {
+    return { reply: nextQuestion(missing[0]), links: [FLOW_LINK] }
   }
   return null
 }
 
-function joinTimes(times: string[]): string {
-  if (times.length <= 1) return times.join("")
-  if (times.length === 2) return `${times[0]} and ${times[1]}`
-  return `${times.slice(0, -1).join(", ")}, and ${times[times.length - 1]}`
-}
-
-/** Deterministic availability answer for Book mode, composed entirely
- *  from the slot tables — no model improvisation. Returns null when the
- *  message names no day (the conversational path then takes over). */
-async function bookAvailabilityReply(message: string): Promise<string | null> {
-  const today = chicagoToday()
-  const date = parseBookDate(message, today)
-  if (!date) return null
-  const label = ymdLabel(date)
-  if (cmpYmd(date, today) < 0) {
-    return `${label} has already passed — pick a day from today on and I'll check it against the book.`
-  }
-  const avail = await getDayAvailability(ymdToIso(date), 120)
-  if (avail.closed) {
-    return avail.reason === "Closed Mondays"
-      ? `We're closed on Mondays, so ${label} has no openings. Any other day that week, I can check the book for you.`
-      : `${label} is unavailable (${avail.reason.toLowerCase()}). Pick another day and I'll check it.`
-  }
-  if (!avail.times.length) {
-    return `${label} is fully booked right now for a standard appointment. Another day may have room — name the day and I'll check it against the book.`
-  }
-  const lower = message.toLowerCase()
-  const daypart = /\bmorning\b|\bmoring\b/.test(lower) ? "morning" : /\bafternoon\b/.test(lower) ? "afternoon" : /\bevening\b/.test(lower) ? "evening" : null
-  const inPart = (t: string) => {
-    const mins = parseTimeToMin(t)
-    if (daypart === "morning") return mins < 12 * 60
-    if (daypart === "afternoon") return mins >= 12 * 60 && mins < 17 * 60
-    if (daypart === "evening") return mins >= 17 * 60
-    return true
-  }
-  const partTimes = avail.times.filter(inPart)
-  const restTimes = avail.times.filter((t) => !inPart(t))
-  if (daypart) {
-    if (!partTimes.length) {
-      return `No ${daypart} openings on ${label} — the ${daypart} is booked. ${restTimes.length ? `Later openings that day: ${joinTimes(restTimes)}.` : "The whole day is full."} Times are for a standard appointment; tap Book an appointment to grab one.`
-    }
-    return `${label} ${daypart} openings: ${joinTimes(partTimes)}. ${restTimes.length ? `Also open that day: ${joinTimes(restTimes)}. ` : ""}Times are for a standard appointment — tap Book an appointment to grab one before it goes.`
-  }
-  const morning = avail.times.filter((t) => parseTimeToMin(t) < 12 * 60)
-  const afternoon = avail.times.filter((t) => parseTimeToMin(t) >= 12 * 60)
-  const bits: string[] = []
-  if (morning.length) bits.push(`Morning: ${joinTimes(morning)}`)
-  if (afternoon.length) bits.push(`Afternoon: ${joinTimes(afternoon)}`)
-  return `Openings on ${label} — ${bits.join(". ")}. Times are for a standard appointment; tap Book an appointment to grab one.`
-}
 
 // Drawer-open picks: real products shown the moment the chat opens, before
 // the shopper types anything. Same Algolia source and card mapping as the
@@ -416,7 +568,7 @@ export async function POST(req: NextRequest) {
   const isOpen = body?.open === true
   if (!message && !isOpen) return NextResponse.json({ error: "message_required" }, { status: 400 })
   const history = (Array.isArray(body?.history) ? body.history : [])
-    .slice(-8)
+    .slice(-24)
     .map((h: any) => ({ role: h.role === "user" ? "user" : "assistant", content: String(h.content || "").slice(0, 1200) }))
 
   const { user } = await sessionForSiteFlow().catch(() => ({ user: null as any }))
@@ -503,14 +655,15 @@ export async function POST(req: NextRequest) {
     actions = [{ type: "context", context: "triage", label: "Start tele-triage" }]
     links = [{ label: "Book an appointment", href: "/book/appointment" }]
   } else if (context === "book") {
-    // Availability questions get a deterministic answer from the slot
-    // tables (see bookAvailabilityReply above) — the model never
-    // improvises times. Anything else in Book mode goes through the
-    // services-grounded conversational path below.
-    const availReply = await bookAvailabilityReply(message).catch(() => null)
-    if (availReply) {
-      reply = availReply
-      links = [{ label: "Book an appointment", href: "/book/appointment" }]
+    // The capture machine first: it remembers the conversation, fills
+    // the booking slots in wizard order, presents the pre-check, and
+    // books for real on confirmation. Anything it doesn't claim (a
+    // services question with no booking in motion) falls through to
+    // the services-grounded conversational path below.
+    const turn = await bookTurn({ history, message, user, req }).catch(() => null)
+    if (turn) {
+      reply = turn.reply
+      links = turn.links
     } else {
     // Booking mode: answer from the shop's real services list (the same
     // CMS services the site renders), then hand off to the real booking
