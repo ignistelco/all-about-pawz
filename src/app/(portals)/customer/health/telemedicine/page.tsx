@@ -11,6 +11,7 @@ import {
   HeartPulse,
   ChevronRight,
   Video,
+  Lock,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -232,6 +233,18 @@ export default function TelemedicineHomePage() {
             <p className="text-[13px] font-medium">Tele-triage sessions</p>
             <p className="text-[12px] text-muted-foreground">
               Health check-ins Pawzsly collected for your pets, with their urgency scores.
+            </p>
+          </div>
+        </Link>
+        <Link
+          href="/customer/health/telemedicine/cabinet"
+          className="bg-card border border-border rounded-xl shadow-card p-4 flex items-center gap-3 hover:border-primary/40 transition-colors"
+        >
+          <Lock className="size-5 text-primary shrink-0" />
+          <div>
+            <p className="text-[13px] font-medium">File Cabinet</p>
+            <p className="text-[12px] text-muted-foreground">
+              The documents of your visits, behind their own PIN.
             </p>
           </div>
         </Link>
