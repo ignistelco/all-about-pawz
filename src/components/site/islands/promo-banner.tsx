@@ -54,8 +54,13 @@ export function PromoBannerBar() {
     return () => { alive = false }
   }, [])
 
+  // A banner with nothing to say (no headline, subheadline, CTA, or
+  // image) renders as an empty black strip — never show one.
   const visible = banners.filter(
-    (b) => placementMatches(b.placement, pathname) && !dismissed.includes(b.id),
+    (b) =>
+      placementMatches(b.placement, pathname) &&
+      !dismissed.includes(b.id) &&
+      Boolean(b.headline || b.subheadline || b.cta_label || b.image_url),
   )
   if (!visible.length) return null
 
