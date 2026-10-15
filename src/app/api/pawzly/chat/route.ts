@@ -4,6 +4,13 @@ import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { searchAlgoliaProducts, type SearchProductResult } from "@/lib/algolia"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { logAiInvocation } from "@/lib/ai/log-invocation"
+import { getCatalogEntries, getCatalogTopics } from "@/lib/seopages/catalog"
+import {
+  PAWZSLY_CONTEXT_META,
+  TELEMEDICINE_NOT_AVAILABLE,
+  isPawzslyContext,
+  type PawzslyContext,
+} from "@/lib/pawzsly/context"
 
 // POST /api/pawzly/chat
 //   Triage + shopping assistant. Triage (urgency, red flags, vet escalation)
@@ -232,6 +239,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 })
   }
   const message = String(body?.message || "").trim().slice(0, 1500)
+  // Pawzsly's operating context, set by the chat header's hamburger menu.
+  // Anything unrecognized falls back to Shop — the chat's original behavior.
+  const context: PawzslyContext = isPawzslyContext(body?.context) ? body.context : "shop"
   // Drawer-open request: no shopper message yet — the client asks for the
   // greeting + product picks shown the moment the drawer opens.
   const isOpen = body?.open === true
@@ -270,6 +280,21 @@ export async function POST(req: NextRequest) {
   // Drawer-open path: greet and put real product cards in front of the
   // shopper immediately — no picker, no triage, nothing to persist yet.
   if (isOpen) {
+    // Non-Shop contexts open on their own greeting; product picks on open
+    // are a Shop-context behavior and stay exactly as they were.
+    if (context !== "shop") {
+      return NextResponse.json({
+        message: PAWZSLY_CONTEXT_META[context].greeting,
+        urgency: "INFO",
+        red_flags: [],
+        escalate_to_vet: false,
+        products: [],
+        triage_id: null,
+        session_id: null,
+        signed_in: Boolean(user),
+        context,
+      })
+    }
     const products = await openProducts(species)
     const petName = pets ? pets.split(";")[0].split("(")[0].trim() : ""
     return NextResponse.json({
@@ -288,6 +313,218 @@ export async function POST(req: NextRequest) {
     })
   }
 
+  // Per-context reply state. Shop and Tele-triage run the original
+  // pipeline at the bottom; the other contexts fill these in their own
+  // branches. Nothing below invents data: each branch either reads a real
+  // source or says so.
+  let reply = ""
+  let urgency = "INFO"
+  let redFlags: any[] = []
+  let escalate = false
+  let products: any[] = []
+  let links: { label: string; href: string }[] = []
+  let actions: { type: "context"; context: PawzslyContext; label: string }[] = []
+  let triageId: string | null = null
+  let triageSessionId: string | null = null
+
+  if (context === "telemedicine") {
+    // The B.13 consult product is not built — never invent a consult
+    // capability. Honest state + the two real alternatives.
+    reply = TELEMEDICINE_NOT_AVAILABLE
+    actions = [{ type: "context", context: "triage", label: "Start tele-triage" }]
+    links = [{ label: "Book an appointment", href: "/book/appointment" }]
+  } else if (context === "book") {
+    // Booking mode: answer from the shop's real services list (the same
+    // CMS services the site renders), then hand off to the real booking
+    // flow. Pawzsly never claims availability or a completed booking.
+    const serviceRows = ((await repo.list("services").catch(() => [])) as any[]).filter((s) => s.visible !== false)
+    const svcLines = serviceRows
+      .slice(0, 14)
+      .map((s) => {
+        const nm = String(s.title || s.name || "").trim()
+        if (!nm) return ""
+        const raw = s.price != null ? String(s.price).trim() : ""
+        const pr = raw ? ` — ${raw.startsWith("$") || /[a-z]/i.test(raw) ? raw : `$${raw}`}` : ""
+        return `- ${nm}${pr}`
+      })
+      .filter(Boolean)
+      .join("\n")
+    reply =
+      (await gateway(
+        [
+          {
+            role: "system",
+            content:
+              "You are Pawzly in BOOKING mode for All About Pawz, a pet grooming salon and shop in Memphis. Help the visitor pick a service and get booked. " +
+              (svcLines
+                ? `The salon's real services (name — listed price):\n${svcLines}\n`
+                : "The service list could not be loaded; do not name services or prices, just guide them to the booking page. ") +
+              "Rules: quote ONLY services and prices from that list; never invent availability, open times, or prices; never claim you booked, held, or confirmed anything — booking happens in the booking flow at /book/appointment, which takes about a minute (sign in, pet details, pick services, choose a time). If asked about a deposit, say the booking flow shows the exact deposit before they confirm — never state a deposit amount yourself. Keep it brief and practical. Never mention suppliers or internal sourcing.",
+          },
+          ...history,
+          { role: "user", content: pets ? `${message}\n\n(Pets on file: ${pets})` : message },
+        ],
+        350,
+        false,
+        "pawzsly_book",
+      )) || ""
+    if (!reply) {
+      reply = svcLines
+        ? `Here's what we book:\n${svcLines}\n\nBooking takes about a minute — pick your services and a time in the booking flow and you're set.`
+        : "You can book a grooming appointment online — it takes about a minute: pick your services, choose a time, and you're set."
+    }
+    links = [{ label: "Book an appointment", href: "/book/appointment" }]
+  } else if (context === "learn") {
+    // Learn mode: grounded in the real Pawzsly U catalog — the same
+    // library the /pawzsly-u pages serve. Keyword-match the question
+    // against article titles; only matched articles may be named/linked.
+    const entries = getCatalogEntries()
+    const STOPWORDS = new Set([
+      "what", "how", "when", "why", "who", "your", "yours", "with", "that", "this",
+      "does", "should", "would", "could", "about", "from", "into", "have", "has",
+      "the", "and", "are", "can", "for", "tell", "about", "please",
+    ])
+    const words = [
+      ...new Set(
+        message
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter((w) => w.length > 2 && !STOPWORDS.has(w)),
+      ),
+    ]
+    const matched = entries
+      .map((e) => {
+        const t = e.title.toLowerCase()
+        const g = e.group.toLowerCase()
+        let score = 0
+        for (const w of words) {
+          if (t.includes(w)) score += 2
+          if (g.includes(w)) score += 1
+        }
+        return { e, score }
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((x) => x.e)
+    const topicNames = getCatalogTopics().map((t) => t.name).join(", ")
+    reply =
+      (await gateway(
+        [
+          {
+            role: "system",
+            content:
+              "You are Pawzly in LEARN mode, answering pet-care questions from the Pawzsly U library for All About Pawz in Memphis. " +
+              (matched.length
+                ? `Pawzsly U articles matched to this question (title — topic):\n${matched.map((e) => `- "${e.title}" (${e.group})`).join("\n")}\nAnswer the question in your own words, briefly and practically, and point them to the matched article(s) for the full guide. You may ONLY name those articles — never invent other articles, guides, or content. `
+                : `No Pawzsly U article matched this question. The library's topics are: ${topicNames}. Say plainly that Pawzsly U doesn't have a guide on that yet, name the closest topic area from that list, and offer the library link. Never invent an article. `) +
+              "You are not a veterinarian and must not diagnose; for anything urgent, tell them to contact a vet.",
+          },
+          ...history,
+          { role: "user", content: message },
+        ],
+        350,
+        false,
+        "pawzsly_learn",
+      )) || ""
+    if (!reply) {
+      reply = matched.length
+        ? `Pawzsly U has a full guide on that: "${matched[0].title}" — it's linked below.`
+        : `Pawzsly U doesn't have a guide on that yet. The library covers ${topicNames} — browse it below, or ask me about one of those.`
+    }
+    links = matched.length
+      ? matched.map((e) => ({ label: e.title, href: e.href }))
+      : [{ label: "Browse Pawzsly U", href: "/pawzsly-u" }]
+  } else if (context === "manage") {
+    if (!user) {
+      // Guests get a sign-in prompt — never data.
+      reply =
+        "Manage mode works on your own account, so I need you signed in first. Sign in and I'll pull up your orders, bookings, and pets right here."
+      links = [{ label: "Sign in", href: "/access-customer" }]
+    } else {
+      // Session-scoped snapshot: every query carries the tenant predicate
+      // AND the caller's own identity (customer id / email / auth user id)
+      // at the query level — never a whole-table list filtered in memory.
+      let snapError = false
+      const snap = await withPg(async (c) => {
+        const tenant = TENANT_ID()
+        const email = String(user.email || "").toLowerCase()
+        const cust = await c.query(
+          `SELECT id FROM customers WHERE tenant_id=$1 AND (lower(email)=lower($2) OR "userId"=$3) LIMIT 1`,
+          [tenant, email, user.authUserId || ""],
+        )
+        const customerId: string | null = cust.rowCount ? String(cust.rows[0].id) : null
+        const petsQ = customerId
+          ? await c.query(
+              `SELECT name, "breedName", "weightLbs" FROM dogs WHERE tenant_id=$1 AND "customerId"=$2 LIMIT 4`,
+              [tenant, customerId],
+            )
+          : { rows: [] as any[] }
+        const bookingsQ = await c.query(
+          `SELECT "dogName", service, date, time, status FROM bookings WHERE tenant_id=$1 AND ("customerId"=$2 OR lower(email)=lower($3)) ORDER BY "createdAt" DESC LIMIT 5`,
+          [tenant, customerId || "", email],
+        )
+        const ordersQ = await c.query(
+          `SELECT id, total_amount, status, fulfillment_status, tracking_number, created_at FROM commerce_orders WHERE tenant_id=$1 AND (customer_id=$2 OR lower(customer_email)=lower($3) OR lower(email)=lower($3)) ORDER BY created_at DESC LIMIT 5`,
+          [tenant, customerId || "", email],
+        )
+        return { customerId, pets: petsQ.rows, bookings: bookingsQ.rows, orders: ordersQ.rows }
+      }).catch(() => {
+        snapError = true
+        return null
+      })
+
+      if (snapError) {
+        reply = "I couldn't pull your account details just now — try again in a moment. Your account page has everything in the meantime."
+        links = [{ label: "My account", href: "/customer" }]
+      } else if (!snap || (!snap.customerId && !snap.bookings.length && !snap.orders.length)) {
+        reply =
+          "You're signed in, but I couldn't find a customer record linked to this account yet — so there's nothing to show here. Once you've booked or ordered with us, it'll show up in this chat too."
+        links = [{ label: "My account", href: "/customer" }]
+      } else {
+        const petLines =
+          snap.pets
+            .map((p: any) => `${p.name}${p.breedName ? ` (${p.breedName}${p.weightLbs ? `, ${p.weightLbs} lb` : ""})` : ""}`)
+            .join("; ") || "none"
+        const bookingLines =
+          snap.bookings
+            .map(
+              (b: any) =>
+                `- ${b.service || "Appointment"} for ${b.dogName || "your pet"} on ${b.date}${b.time ? ` at ${b.time}` : ""} — status ${b.status}`,
+            )
+            .join("\n") || "- none"
+        const orderLines =
+          snap.orders
+            .map((o: any) => {
+              const placed = o.created_at ? new Date(o.created_at).toISOString().slice(0, 10) : ""
+              return `- Order ${String(o.id).slice(0, 8)}${placed ? ` placed ${placed}` : ""} — ${o.status}${o.fulfillment_status ? ` / ${o.fulfillment_status}` : ""}, total $${o.total_amount}${o.tracking_number ? `, tracking ${o.tracking_number}` : ""}`
+            })
+            .join("\n") || "- none"
+        const dataBlock = `Pets on file: ${petLines}\nRecent bookings:\n${bookingLines}\nRecent orders:\n${orderLines}`
+        reply =
+          (await gateway(
+            [
+              {
+                role: "system",
+                content:
+                  "You are Pawzly in MANAGE mode for All About Pawz in Memphis, answering a signed-in customer about THEIR OWN account. Answer ONLY from the account data below — never invent orders, bookings, pets, dates, totals, or tracking numbers. If the answer isn't in the data, say you can't see it here and point them to their account page. Brief and factual.\n\nACCOUNT DATA:\n" +
+                  dataBlock,
+              },
+              ...history,
+              { role: "user", content: message },
+            ],
+            300,
+            false,
+            "pawzsly_manage",
+          )) || ""
+        if (!reply) reply = `Here's your account at a glance:\n${dataBlock}`
+        links = [
+          { label: "My orders", href: "/customer/orders" },
+          { label: "My appointments", href: "/customer/appointments" },
+        ]
+      }
+    }
+  } else {
   // 1) Triage + conversational reply
   let triage: any = null
   if (SUPABASE_URL && ANON) {
@@ -307,7 +544,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  let reply: string = triage?.message || ""
+  reply = triage?.message || ""
   if (!reply) {
     reply =
       (await gateway([
@@ -324,14 +561,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ message: "I couldn't reach the assistant just now. Please try again in a moment — and for anything urgent, call your vet.", urgency: "INFO", products: [] })
   }
 
-  const urgency: string = triage?.urgency || "INFO"
-  const escalate = Boolean(triage?.escalate_to_vet) || urgency === "EMERGENCY"
+  urgency = triage?.urgency || "INFO"
+  escalate = Boolean(triage?.escalate_to_vet) || urgency === "EMERGENCY"
 
   // 2) Products via Algolia (fast, ~15ms) — swapped from DB which timed out (504)
   // The searchAlgoliaProducts function already filters zero-prices and cleans
-  // names/brands of supplier junk.
-  let products: any[] = []
-  if (urgency !== "EMERGENCY") {
+  // names/brands of supplier junk. Shop context only: Tele-triage stays a
+  // clinical conversation, no product picks.
+  if (urgency !== "EMERGENCY" && context === "shop") {
     const pick = await productQuery(message, reply, pets)
     if (pick) {
       const hits = await searchAlgoliaProducts(pick.query, 4).catch(() => [])
@@ -341,7 +578,8 @@ export async function POST(req: NextRequest) {
 
   // 2b) Ground the final wording on the real products so the reply never
   // invents a brand or product line. Emergencies keep the triage text as-is.
-  if (triage?.message && urgency !== "EMERGENCY") {
+  // Shop context only — Tele-triage keeps the triage engine's words verbatim.
+  if (triage?.message && urgency !== "EMERGENCY" && context === "shop") {
     const list = products.map((p) => `- ${p.name} (${p.brand})`).join("\n")
     const grounded = await gateway(
       [
@@ -363,7 +601,68 @@ export async function POST(req: NextRequest) {
     if (grounded) reply = grounded.trim()
   }
 
-  // 3) Persist for signed-in customers
+  redFlags = triage?.red_flags || []
+  triageId = triage?.triage_id || null
+
+  // Tele-triage context: record the intake in the real triage_sessions
+  // table (the original tree's AI tele-triage store). One row per triage
+  // conversation — the first message inserts, later messages update the
+  // same row; the client carries the id. The row id is an unguessable
+  // uuid held only in the visitor's session storage (the session-token
+  // model), and the update is tenant-scoped. client_id is the caller's
+  // shop customer record when signed in and uuid-shaped, NULL for guests
+  // (nullable by design). A failed write leaves triage_session_id null in
+  // the response — a save is never claimed that didn't happen.
+  if (context === "triage") {
+    try {
+      triageSessionId = await withPg(async (c) => {
+        const tenant = TENANT_ID()
+        let clientId: string | null = null
+        if (user) {
+          const cust = await c.query(
+            `SELECT id FROM customers WHERE tenant_id=$1 AND (lower(email)=lower($2) OR "userId"=$3) LIMIT 1`,
+            [tenant, String(user.email || "").toLowerCase(), user.authUserId || ""],
+          )
+          if (cust.rowCount) {
+            const cid = String(cust.rows[0].id)
+            clientId = /^[0-9a-f-]{36}$/i.test(cid) ? cid : null
+          }
+        }
+        const symptoms = [...history.filter((h) => h.role === "user").map((h) => h.content), message]
+          .join("\n")
+          .slice(0, 4000)
+        const flags = Array.isArray(triage?.red_flags) ? triage.red_flags.map(String) : []
+        const sidIn =
+          body?.triageSessionId && /^[0-9a-f-]{36}$/i.test(body.triageSessionId) ? body.triageSessionId : null
+        if (sidIn) {
+          const upd = await c.query(
+            `UPDATE triage_sessions SET symptoms_text=$1, ai_urgency=$2, ai_recommendation=$3, red_flags=$4, escalated_to_booking=$5 WHERE id=$6 AND tenant_id=$7 RETURNING id`,
+            [symptoms, urgency, reply.slice(0, 2000), flags, escalate, sidIn, tenant],
+          )
+          if (upd.rowCount) return String(upd.rows[0].id)
+        }
+        const ins = await c.query(
+          `INSERT INTO triage_sessions (tenant_id, client_id, symptoms_text, ai_urgency, ai_recommendation, ai_model, escalated_to_booking, red_flags) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+          [tenant, clientId, symptoms, urgency, reply.slice(0, 2000), triage?.message ? "triage-chat" : null, escalate, flags],
+        )
+        return String(ins.rows[0].id)
+      })
+    } catch (e) {
+      console.error("[pawzly/chat] triage session write failed", e)
+      triageSessionId = null
+    }
+  }
+  } // end Shop / Tele-triage pipeline
+
+  // 3) Persist for signed-in customers — the Pawzsly Memory store the
+  // Memory page (/customer/pawzsly) reads back. Each exchange is stamped
+  // with the context it ran in (so a saved conversation shows which
+  // contexts it passed through), the session row tracks the active
+  // context + last activity, and the assistant row carries a payload of
+  // the extras the thread needs to re-render (links, context actions,
+  // vet escalation, tele-triage session). Fail-soft by design: a failed
+  // save logs and returns no session id — the chat never claims a save
+  // that didn't happen, and guests are never persisted.
   let sessionId: string | null = null
   if (user?.authUserId) {
     try {
@@ -375,15 +674,37 @@ export async function POST(req: NextRequest) {
         }
         if (!sid) {
           const s = await c.query(
-            `INSERT INTO pawzly_chat_sessions (tenant_id, auth_user_id, email, title) VALUES ($1,$2,$3,$4) RETURNING id`,
-            [TENANT_ID(), user.authUserId, user.email || null, message.slice(0, 80)],
+            `INSERT INTO pawzly_chat_sessions (tenant_id, auth_user_id, email, title, context) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+            [TENANT_ID(), user.authUserId, user.email || null, message.slice(0, 80), context],
           )
           sid = s.rows[0].id
+        } else {
+          await c.query(
+            `UPDATE pawzly_chat_sessions SET context=$1, last_urgency=$2, updated_at=now() WHERE id=$3`,
+            [context, urgency, sid],
+          )
         }
-        await c.query(`INSERT INTO pawzly_chat_messages (session_id, role, content) VALUES ($1,'user',$2)`, [sid, message])
+        const payload: Record<string, unknown> = {}
+        if (links.length) payload.links = links
+        if (actions.length) payload.actions = actions
+        if (escalate) payload.escalate_to_vet = true
+        if (triageSessionId) payload.triage_session_id = triageSessionId
         await c.query(
-          `INSERT INTO pawzly_chat_messages (session_id, role, content, urgency, red_flags, products, triage_id) VALUES ($1,'assistant',$2,$3,$4,$5,$6)`,
-          [sid, reply, urgency, JSON.stringify(triage?.red_flags || []), JSON.stringify(products), triage?.triage_id || null],
+          `INSERT INTO pawzly_chat_messages (session_id, role, content, context) VALUES ($1,'user',$2,$3)`,
+          [sid, message, context],
+        )
+        await c.query(
+          `INSERT INTO pawzly_chat_messages (session_id, role, content, urgency, red_flags, products, triage_id, context, payload) VALUES ($1,'assistant',$2,$3,$4,$5,$6,$7,$8)`,
+          [
+            sid,
+            reply,
+            urgency,
+            JSON.stringify(redFlags),
+            JSON.stringify(products),
+            triageId,
+            context,
+            Object.keys(payload).length ? JSON.stringify(payload) : null,
+          ],
         )
         return sid
       })
@@ -395,11 +716,15 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     message: reply,
     urgency,
-    red_flags: triage?.red_flags || [],
+    red_flags: redFlags,
     escalate_to_vet: escalate,
     products,
-    triage_id: triage?.triage_id || null,
+    triage_id: triageId,
     session_id: sessionId,
     signed_in: Boolean(user),
+    context,
+    links,
+    actions,
+    triage_session_id: triageSessionId,
   })
 }

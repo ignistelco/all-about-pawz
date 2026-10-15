@@ -1,12 +1,24 @@
 "use client";
 
 // ---------------------------------------------------------------------------
-// PawzslyChat — the floating AI triage assistant, wired to the owner's
-// `triage-chat` Supabase edge function (deployed + verified live).
+// PawzslyChat — ONE Pawzsly. The site-wide drawer (this file's default
+// export, mounted in the root layout) and the product-page panel (the named
+// PawzslyPanel export, mounted by the PDP) are two shells over a single
+// chat implementation and a single conversation store.
 //
-// The owner supplied this widget code verbatim; the only change is the vet
-// escalation link: the spec's /vet-care/book route does not exist on this
-// site, so escalation goes to the real booking flow (/book).
+// The conversation lives in a module-level store persisted to the
+// sessionStorage blob "pawzsly:v1" (messages, history, sessionId, context,
+// triageSessionId, open). Both shells read and write that one store, so a
+// conversation started in the drawer continues on a product page (and back)
+// with the same messages, the same active hamburger context, and the same
+// tele-triage session — no restart, no parallel threads, no lossy copies.
+//
+// The PDP shell keeps its placement/styling slot and passes the current
+// product in as a conversation input (a prop, not a fork): the first
+// outgoing message carries the product context, and sends can carry the
+// panel's pet/general mode. Everything else — the request shape, product
+// picks on open, the six hamburger contexts, add-to-bag — is the one shared
+// behavior below.
 //
 // Contract (edge function v6, tested):
 //   POST { message, conversation_history } →
@@ -14,12 +26,22 @@
 //   products: { id, name, slug, brand, short_description, price(cents), reason }
 // ---------------------------------------------------------------------------
 
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Sparkle } from "@phosphor-icons/react";
-import { useCart } from "@/lib/wizard/cart-store";
+import { Check, ClockCounterClockwise, ShoppingBag, Sparkle, X } from "@phosphor-icons/react";
+import { formatCents, useCart } from "@/lib/wizard/cart-store";
 import { usePetProfile } from "@/lib/pet-store";
+import type { MiniRec } from "@/lib/shop/taxonomy-db";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { PawzslyContextMenu } from "./pawzsly-context-menu";
+import {
+  PAWZSLY_CONTEXT_META,
+  TELE_TRIAGE_DISCLOSURE,
+  isPawzslyContext,
+  triageActionFor,
+  type PawzslyContext,
+} from "@/lib/pawzsly/context";
 
 const RED = "#E53935";
 const STORE_KEY = "pawzsly:v1";
@@ -36,13 +58,34 @@ interface Product {
   reason: string;
 }
 
+interface ChatLink {
+  label: string;
+  href: string;
+}
+
+interface ChatAction {
+  type: "context";
+  context: PawzslyContext;
+  label: string;
+}
+
 interface Message {
   role: "user" | "pawzsly";
   content: string;
   urgency?: string;
   products?: Product[];
   escalate_to_vet?: boolean;
+  links?: ChatLink[];
+  actions?: ChatAction[];
 }
+
+/** The product a PDP is about — a conversation input for PawzslyPanel. */
+export type PawzslyProductCtx = {
+  id: string;
+  name: string;
+  brand: string | null;
+  priceCents: number | null;
+};
 
 const URGENCY_COLORS: Record<string, string> = {
   EMERGENCY: "bg-red-100 text-red-800 border-red-300",
@@ -56,11 +99,290 @@ const GREETING: Message = {
   content: "Hey! I'm Pawzsly. How can I help your pet today? Describe any symptoms or ask me about products.",
 };
 
-const SITE_SUGGESTIONS = [
-  "What should my dog eat?",
-  "Best treats for training?",
-  "My cat keeps scratching the couch",
-];
+// ---------------------------------------------------------------------------
+// The one conversation store.
+//
+// State is module-level so every mounted Pawzsly shell shares the same
+// instance; sessionStorage is the persistence layer (the "pawzsly:v1" blob),
+// not a second copy of the truth that shells re-interpret.
+// ---------------------------------------------------------------------------
+
+interface PawzslyState {
+  hydrated: boolean;
+  drawerOpen: boolean;
+  messages: Message[];
+  history: Array<{ role: string; content: string }>;
+  sessionId: string | null;
+  context: PawzslyContext;
+  triageSessionId: string | null;
+  loading: boolean;
+}
+
+const INITIAL_STATE: PawzslyState = {
+  hydrated: false,
+  drawerOpen: false,
+  messages: [GREETING],
+  history: [],
+  sessionId: null,
+  context: "shop",
+  triageSessionId: null,
+  loading: false,
+};
+
+let state: PawzslyState = INITIAL_STATE;
+const listeners = new Set<() => void>();
+let openPicksRequested = false;
+
+function persist() {
+  if (!state.hydrated) return;
+  try {
+    sessionStorage.setItem(
+      STORE_KEY,
+      JSON.stringify({
+        open: state.drawerOpen,
+        messages: state.messages,
+        history: state.history,
+        sessionId: state.sessionId,
+        context: state.context,
+        triageSessionId: state.triageSessionId,
+      }),
+    );
+  } catch {}
+}
+
+function setState(patch: Partial<PawzslyState>) {
+  state = { ...state, ...patch };
+  persist();
+  listeners.forEach((l) => l());
+}
+
+// Restore the conversation + open state so context follows the visitor
+// across every page (including into the customer portal).
+function hydrate() {
+  if (state.hydrated) return;
+  let patch: Partial<PawzslyState> = {};
+  try {
+    const raw = sessionStorage.getItem(STORE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (Array.isArray(saved.messages) && saved.messages.length) patch.messages = saved.messages;
+      if (Array.isArray(saved.history)) patch.history = saved.history;
+      if (typeof saved.sessionId === "string") patch.sessionId = saved.sessionId;
+      if (isPawzslyContext(saved.context)) patch.context = saved.context;
+      if (typeof saved.triageSessionId === "string") patch.triageSessionId = saved.triageSessionId;
+      if (typeof saved.open === "boolean") patch.drawerOpen = saved.open;
+    }
+  } catch {}
+  state = { ...state, ...patch, hydrated: true };
+  persist();
+  listeners.forEach((l) => l());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getSnapshot() {
+  return state;
+}
+
+function getServerSnapshot() {
+  return INITIAL_STATE;
+}
+
+function usePawzsly() {
+  const s = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  useEffect(() => {
+    hydrate();
+  }, []);
+  return s;
+}
+
+function setDrawerOpen(open: boolean) {
+  setState({ drawerOpen: open });
+}
+
+// Switching context never wipes the conversation — Pawzsly acknowledges
+// the switch in-thread with one short line and carries on.
+function switchPawzslyContext(next: PawzslyContext) {
+  if (next === state.context) return;
+  setState({
+    context: next,
+    messages: [...state.messages, { role: "pawzsly", content: PAWZSLY_CONTEXT_META[next].ack }],
+  });
+}
+
+/** A saved conversation's thread, in the shape the Memory API returns. */
+export interface PawzslyResumeMessage {
+  role: "user" | "pawzsly";
+  content: string;
+  urgency?: string;
+  products?: Product[];
+  escalate_to_vet?: boolean;
+  links?: ChatLink[];
+  actions?: ChatAction[];
+}
+
+// Resume a saved conversation (the Memory page, /customer/pawzsly) in the
+// ONE store: the thread, the active context and the server session id all
+// replace the current conversation, so continuing the chat appends to the
+// same saved record. A resumed conversation is never "fresh" — open picks
+// must not be injected over it.
+export function resumePawzslyConversation(input: {
+  sessionId: string;
+  context: PawzslyContext;
+  triageSessionId?: string | null;
+  messages: PawzslyResumeMessage[];
+}) {
+  const messages: Message[] = input.messages.length
+    ? input.messages.map((m) => ({ ...m }))
+    : [GREETING];
+  const history = input.messages
+    .map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.content }))
+    .slice(-12);
+  openPicksRequested = true;
+  setState({
+    messages,
+    history,
+    sessionId: input.sessionId,
+    context: input.context,
+    triageSessionId: input.triageSessionId ?? null,
+    loading: false,
+    drawerOpen: true,
+  });
+}
+
+// Header affordance to the Memory page (saved conversations). A sibling
+// of the hamburger menu — it never alters the six context entries.
+function PawzslyMemoryLink({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <Link
+      href="/customer/pawzsly"
+      onClick={onNavigate}
+      aria-label="Pawzsly Memory — your saved conversations"
+      title="Saved conversations"
+      className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
+    >
+      <ClockCounterClockwise size={18} aria-hidden />
+    </Link>
+  );
+}
+
+export interface PawzslySendOptions {
+  activePet?: unknown;
+  /** PDP product context — prefixed onto the first outgoing message. */
+  product?: PawzslyProductCtx;
+  /** The PDP panel's pet/general mode; the API defaults to "pet". */
+  mode?: "pet" | "general";
+}
+
+async function sendPawzslyMessage(rawText: string, opts: PawzslySendOptions = {}) {
+  const msg = rawText.trim();
+  if (!msg || state.loading) return;
+
+  const historyAtSend = state.history;
+  const isFirstUserMessage = !state.messages.some((m) => m.role === "user");
+  setState({ messages: [...state.messages, { role: "user", content: msg }], loading: true });
+
+  try {
+    // Product context rides along so answers are about THIS product. Only
+    // the outgoing payload is prefixed — the bubble shows what was typed.
+    let outgoing = msg;
+    if (opts.product && isFirstUserMessage) {
+      const p = opts.product;
+      outgoing =
+        `I'm looking at "${p.name}"${p.brand ? ` by ${p.brand}` : ""}` +
+        `${p.priceCents != null ? ` (${formatCents(p.priceCents)})` : ""} on All About Pawz. ${msg}`;
+    }
+
+    const body: Record<string, unknown> = {
+      message: outgoing,
+      history: historyAtSend,
+      sessionId: state.sessionId,
+      activePet: opts.activePet,
+      context: state.context,
+      triageSessionId: state.triageSessionId,
+    };
+    if (opts.mode) body.mode = opts.mode;
+
+    const res = await fetch("/api/pawzly/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+
+    const reply: Message = {
+      role: "pawzsly",
+      content: data.message || "Sorry, I had trouble with that. Can you try again?",
+      urgency: data.urgency,
+      products: data.products || [],
+      escalate_to_vet: data.escalate_to_vet,
+      links: Array.isArray(data.links) ? data.links : undefined,
+      actions: Array.isArray(data.actions) ? data.actions : undefined,
+    };
+
+    const patch: Partial<PawzslyState> = {
+      messages: [...state.messages, reply],
+      history: [
+        ...historyAtSend.slice(-6),
+        { role: "user", content: msg },
+        { role: "assistant", content: data.message || "" },
+      ],
+    };
+    if (data.session_id) patch.sessionId = data.session_id;
+    if (data.triage_session_id) patch.triageSessionId = data.triage_session_id;
+    setState(patch);
+  } catch {
+    setState({
+      messages: [...state.messages, { role: "pawzsly", content: "Something went wrong. Please try again." }],
+    });
+  }
+  setState({ loading: false });
+}
+
+// Proactive picks: when a Pawzsly surface opens on a fresh conversation,
+// the chat route's open path returns a greeting + real product cards
+// immediately — the shopper never has to ask first. One fetch per store
+// lifetime, whichever surface opens first; restored conversations
+// (messages > 1) are left alone.
+function ensureOpenPicks(activePet?: unknown, opts: { mode?: "pet" | "general" } = {}) {
+  if (openPicksRequested) return;
+  openPicksRequested = true;
+  if (state.messages.length > 1) return;
+  const contextAtOpen = state.context;
+  fetch("/api/pawzly/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ open: true, activePet, context: contextAtOpen, ...(opts.mode ? { mode: opts.mode } : {}) }),
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      const products = (data?.products || []) as Product[];
+      if (!products.length) {
+        // Non-Shop contexts open on their own greeting instead of picks.
+        if (contextAtOpen !== "shop" && data?.message) {
+          setState({ messages: [...state.messages, { role: "pawzsly", content: String(data.message) }] });
+        }
+        return;
+      }
+      const rec: Message = {
+        role: "pawzsly",
+        content: String(data?.message || "Here are some picks to get you started:"),
+        products,
+      };
+      setState({ messages: [...state.messages, rec] });
+    })
+    .catch(() => {});
+}
+
+// ---------------------------------------------------------------------------
+// Shared building blocks — product cards, message rendering, the thread,
+// the composer. Both shells render these; there is no second implementation.
+// ---------------------------------------------------------------------------
 
 function ProductCardWithAdd({ product }: { product: Product }) {
   // NO STARS — user hates star ratings in chat. Do not add Star icons, rating
@@ -113,125 +435,331 @@ function ProductCardWithAdd({ product }: { product: Product }) {
   );
 }
 
-export default function PawzslyChat() {
-  const pathname = usePathname() || "/";
-  const [open, setOpen] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([GREETING]);
-  const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [history, setHistory] = useState<Array<{ role: string; content: string }>>([]);
-  const { activePet } = usePetProfile();
-  const bottomRef = useRef<HTMLDivElement>(null);
+function RecCard({ item }: { item: MiniRec }) {
+  // NO STARS — user hates star ratings in chat. Do not add Star icons, rating
+  // displays, or review counts to this component. Ever.
+  const s = useCart();
+  const [added, setAdded] = useState(false);
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3">
+      <Link
+        href={`/products/${item.slug}`}
+        className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-white"
+        aria-label={item.name}
+      >
+        {item.image ? (
+          <img src={item.image} alt="" width={112} height={112} loading="lazy" className="h-full w-full object-contain" />
+        ) : (
+          <span className="flex h-full w-full items-center justify-center text-[10px] text-neutral-400">No image</span>
+        )}
+      </Link>
+      <div className="min-w-0 flex-1">
+        <p className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-neutral-900">{item.name}</p>
+        <p className="mt-0.5 text-[13px] font-bold text-neutral-900">
+          {item.priceCents != null ? formatCents(item.priceCents) : ""}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          s.add({
+            productId: item.id,
+            name: item.name,
+            price: item.priceCents != null ? formatCents(item.priceCents) : "",
+            image: item.image,
+            category: item.brand,
+          });
+          setAdded(true);
+        }}
+        disabled={added}
+        className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-bold transition-colors ${
+          added ? "bg-neutral-100 text-neutral-500" : "cursor-pointer bg-black text-white hover:bg-neutral-800"
+        }`}
+      >
+        {added ? (
+          <>
+            <Check size={13} weight="bold" /> Added
+          </>
+        ) : (
+          <>
+            <ShoppingBag size={13} weight="fill" /> Add
+          </>
+        )}
+      </button>
+    </div>
+  );
+}
 
-  // Restore the conversation + open state so context follows the visitor
-  // across every page (including into the customer portal).
-  useEffect(() => {
-    try {
-      const raw = sessionStorage.getItem(STORE_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw);
-        if (Array.isArray(saved.messages) && saved.messages.length) setMessages(saved.messages);
-        if (Array.isArray(saved.history)) setHistory(saved.history);
-        if (typeof saved.sessionId === "string") setSessionId(saved.sessionId);
-        if (typeof saved.open === "boolean") setOpen(saved.open);
+// The post-triage action (§10.1 emergency protocol). The render trigger
+// stays the triage pipeline's own escalation signal (escalate_to_vet —
+// unchanged); WHICH action renders is triageActionFor, a pure function of
+// the message's urgency: EMERGENCY offers only the in-person emergency
+// route and never "Book a Dr"; every lower tier offers "Book a Dr" (the
+// §19 surface — before this gate, every escalation, emergencies
+// included, landed on the salon's grooming booking page). The booking
+// action carries the conversation's tele-triage session id so the
+// consult filed from it links back to this intake (§2.1 handoff — the
+// symptoms pass to the vet on the consult record).
+function TriageOutcomeAction({ m }: { m: Message }) {
+  const { triageSessionId } = usePawzsly();
+  const action = triageActionFor(m.urgency);
+  const href =
+    action.kind === "book" && triageSessionId
+      ? `${action.href}?triage=${encodeURIComponent(triageSessionId)}`
+      : action.href;
+  return (
+    <a
+      href={href}
+      className={
+        action.kind === "emergency"
+          ? "mt-2 inline-block bg-red-600 text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-red-700"
+          : "mt-2 inline-block bg-black text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-neutral-800"
       }
-    } catch {}
-    setHydrated(true);
-  }, []);
+    >
+      {action.kind === "emergency" ? "🚨 " : "🩺 "}
+      {action.label}
+    </a>
+  );
+}
 
-  // Any page can open the side card (home banner, PDP links, etc.).
-  useEffect(() => {
-    const openCard = () => setOpen(true);
-    window.addEventListener("pawzsly:open", openCard);
-    return () => window.removeEventListener("pawzsly:open", openCard);
-  }, []);
+function MessageBubble({ m }: { m: Message }) {
+  return (
+    <div className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+      <div
+        className={`max-w-[85%] rounded-2xl p-3.5 text-[13.5px] leading-relaxed ${
+          m.role === "user"
+            ? "bg-black text-white rounded-br-md"
+            : "bg-neutral-100 text-neutral-800 rounded-tl-md"
+        }`}
+      >
+        {m.urgency && m.urgency !== "INFO" && (
+          <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-full border mb-1 ${URGENCY_COLORS[m.urgency]}`}>
+            {m.urgency}
+          </span>
+        )}
+        <p className="whitespace-pre-wrap">{m.content}</p>
 
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      sessionStorage.setItem(STORE_KEY, JSON.stringify({ open, messages, history, sessionId }));
-    } catch {}
-  }, [hydrated, open, messages, history, sessionId]);
+        {/* Post-triage action — WHICH action renders is the §10.1
+            crisis gate's call (TriageOutcomeAction), never a fixed
+            booking button: at high urgency a booking offer can send a
+            pet in crisis to a video visit when it needs an ER table. */}
+        {m.escalate_to_vet && <TriageOutcomeAction m={m} />}
+
+        {/* Product recommendations */}
+        {m.products && m.products.length > 0 && (
+          <div className="mt-2 space-y-2">
+            <div className="text-xs font-semibold text-gray-500">Recommended for you:</div>
+            {m.products.map((p) => (
+              <ProductCardWithAdd key={p.id} product={p} />
+            ))}
+          </div>
+        )}
+
+        {/* Context links (booking flow, Pawzsly U articles, account pages) */}
+        {m.links && m.links.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {m.links.map((l) => (
+              <a
+                key={l.href + l.label}
+                href={l.href}
+                className="inline-block rounded-full bg-black px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800"
+              >
+                {l.label}
+              </a>
+            ))}
+          </div>
+        )}
+
+        {/* Context actions (e.g. telemedicine offering tele-triage) */}
+        {m.actions && m.actions.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {m.actions.map((a) => (
+              <button
+                key={a.label}
+                type="button"
+                onClick={() => a.type === "context" && switchPawzslyContext(a.context)}
+                className="cursor-pointer rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition-colors hover:border-black"
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// The message thread. `freshExtras` renders under the thread while the
+// conversation is still just the greeting (each shell's starter content:
+// context chips in the drawer, product chips + recommendations on the PDP).
+function PawzslyThread({
+  messages,
+  loading,
+  freshExtras,
+}: {
+  messages: Message[];
+  loading: boolean;
+  freshExtras?: React.ReactNode;
+}) {
+  const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  // Proactive picks: when the drawer opens on a fresh conversation, the chat
-  // route's open path returns a greeting + real product cards immediately —
-  // the shopper never has to ask first. Restored conversations
-  // (messages > 1) are left alone.
-  const recsFetched = useRef(false);
-  useEffect(() => {
-    if (!open || !hydrated || recsFetched.current) return;
-    if (messages.length > 1) {
-      recsFetched.current = true;
-      return;
-    }
-    recsFetched.current = true;
-    fetch("/api/pawzly/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ open: true, activePet }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        const products = (data?.products || []) as Product[];
-        if (!products.length) return;
-        const rec: Message = {
-          role: "pawzly" as "user" | "pawzsly",
-          content: String(data?.message || "Here are some picks to get you started:"),
-          products,
-        };
-        setMessages((m) => [...m, rec]);
-      })
-      .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, hydrated]);
+  return (
+    <div className="flex-1 overflow-y-auto p-5 space-y-3">
+      {messages.map((m, i) => (
+        <MessageBubble key={i} m={m} />
+      ))}
+      {loading && (
+        <div className="flex justify-start">
+          <div className="max-w-[85%] rounded-2xl rounded-tl-md bg-neutral-100 p-3.5">
+            <span className="inline-flex gap-1" aria-label="Pawzsly is typing">
+              {[0, 1, 2].map((d) => (
+                <span
+                  key={d}
+                  className="h-1.5 w-1.5 animate-bounce rounded-full bg-neutral-400"
+                  style={{ animationDelay: `${d * 150}ms` }}
+                />
+              ))}
+            </span>
+          </div>
+        </div>
+      )}
+      {messages.length <= 1 && !loading && freshExtras}
+      <div ref={bottomRef} />
+    </div>
+  );
+}
 
-  const sendText = async (text: string) => {
-    const msg = text.trim();
-    if (!msg || loading) return;
+function PawzslyComposer({
+  onSend,
+  loading,
+  placeholder,
+  ariaLabel,
+  maxLength,
+}: {
+  onSend: (text: string) => void;
+  loading: boolean;
+  placeholder: string;
+  ariaLabel?: string;
+  maxLength?: number;
+}) {
+  const [input, setInput] = useState("");
 
+  const submit = () => {
+    const text = input.trim();
+    if (!text || loading) return;
     setInput("");
-    setMessages((m) => [...m, { role: "user", content: msg }]);
-    setLoading(true);
-
-    try {
-      const res = await fetch("/api/pawzly/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg, history, sessionId, activePet }),
-      });
-      const data = await res.json();
-
-      const reply: Message = {
-        role: "pawzsly",
-        content: data.message || "Sorry, I had trouble with that. Can you try again?",
-        urgency: data.urgency,
-        products: data.products || [],
-        escalate_to_vet: data.escalate_to_vet,
-      };
-
-      if (data.session_id) setSessionId(data.session_id);
-      setMessages((m) => [...m, reply]);
-      setHistory((h) => [
-        ...h.slice(-6),
-        { role: "user", content: msg },
-        { role: "assistant", content: data.message || "" },
-      ]);
-    } catch {
-      setMessages((m) => [
-        ...m,
-        { role: "pawzsly", content: "Something went wrong. Please try again." },
-      ]);
-    }
-    setLoading(false);
+    onSend(text);
   };
 
-  const send = () => sendText(input);
+  return (
+    <div className="border-t border-neutral-200 p-4 bg-white">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={placeholder}
+            aria-label={ariaLabel}
+            maxLength={maxLength}
+            className="h-12 flex-1 rounded-full border border-neutral-300 bg-white px-4 text-[14px] text-neutral-900 placeholder:text-neutral-400 focus:border-black focus:outline-none"
+            disabled={loading}
+          />
+          <button
+            type="submit"
+            disabled={loading || !input.trim()}
+            aria-label="Send message"
+            className="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full text-white transition-colors disabled:opacity-40"
+            style={{ backgroundColor: RED }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </form>
+      <p className="mt-2 text-center text-[11px] text-neutral-400">
+        Pawzsly helps with care questions — not a vet. Urgent issue? Call your vet.
+      </p>
+    </div>
+  );
+}
+
+function ContextPill({ context }: { context: PawzslyContext }) {
+  return (
+    <span className="mt-2 inline-block rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-semibold text-neutral-700">
+      {PAWZSLY_CONTEXT_META[context].label} mode
+    </span>
+  );
+}
+
+// AI tele-triage disclosure — visible the whole time Tele-triage context
+// is active (disclosure tag: pawzsly-ai-tele-triage).
+function TriageDisclosure() {
+  return (
+    <div
+      data-disclosure="pawzsly-ai-tele-triage"
+      className="border-b border-amber-200 bg-amber-50 px-5 py-2.5 text-[11.5px] leading-relaxed text-amber-900"
+    >
+      {TELE_TRIAGE_DISCLOSURE}
+    </div>
+  );
+}
+
+function SuggestionChips({
+  suggestions,
+  onPick,
+}: {
+  suggestions: string[];
+  onPick: (q: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {suggestions.map((q) => (
+        <button
+          key={q}
+          type="button"
+          onClick={() => onPick(q)}
+          className="cursor-pointer rounded-full border border-neutral-300 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-neutral-800 transition-colors hover:border-black"
+        >
+          {q}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shell 1 — the site-wide drawer (root layout mount).
+// ---------------------------------------------------------------------------
+
+export default function PawzslyChat() {
+  const pathname = usePathname() || "/";
+  const pawzsly = usePawzsly();
+  const { activePet } = usePetProfile();
+  const { drawerOpen: open, hydrated, messages, loading, context } = pawzsly;
+
+  // Any page can open the side card (home banner, PDP links, etc.).
+  useEffect(() => {
+    const openCard = () => setDrawerOpen(true);
+    window.addEventListener("pawzsly:open", openCard);
+    return () => window.removeEventListener("pawzsly:open", openCard);
+  }, []);
+
+  useEffect(() => {
+    if (!open || !hydrated) return;
+    ensureOpenPicks(activePet);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, hydrated]);
 
   if (HIDDEN_PREFIXES.some((p) => pathname.startsWith(p))) return null;
 
@@ -241,7 +769,7 @@ export default function PawzslyChat() {
       {!open && (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => setDrawerOpen(true)}
           className="fixed right-0 top-1/2 z-50 flex -translate-y-1/2 cursor-pointer items-center gap-2 rounded-l-2xl py-4 pl-3 pr-4 text-white shadow-lg transition-transform hover:translate-x-[-4px]"
           style={{ backgroundColor: RED }}
           aria-label="Open Pawzsly chat"
@@ -253,13 +781,14 @@ export default function PawzslyChat() {
 
       {/* Open: true drawer — slides out on the canvas like the hamburger
           menu (Sheet), not a full-length modal. */}
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={setDrawerOpen}>
         <SheetContent
           side="right"
           className="w-full gap-0 border-l border-neutral-200 bg-white p-0 sm:max-w-[400px]"
         >
           {/* Header */}
-          <div className="flex items-start justify-between gap-3 border-b border-neutral-200 p-5 pr-12">
+          <div className="flex items-start gap-2 border-b border-neutral-200 p-5 pr-12">
+            <PawzslyContextMenu context={context} onSelect={switchPawzslyContext} />
             <div className="min-w-0">
               <SheetTitle className="flex items-center gap-1.5 text-[13px] font-bold" style={{ color: RED }}>
                 <Sparkle size={15} weight="fill" aria-hidden /> Pawzsly AI
@@ -267,110 +796,194 @@ export default function PawzslyChat() {
               <p className="mt-1 text-[12.5px] text-neutral-500">
                 Pet care help, powered by AI
               </p>
+              <ContextPill context={context} />
             </div>
+            <span className="ml-auto -mr-2">
+              <PawzslyMemoryLink onNavigate={() => setDrawerOpen(false)} />
+            </span>
           </div>
 
-          {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-5 space-y-3">
-            {messages.map((m, i) => (
-              <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-                <div
-                  className={`max-w-[85%] rounded-2xl p-3.5 text-[13.5px] leading-relaxed ${
-                    m.role === "user"
-                      ? "bg-black text-white rounded-br-md"
-                      : "bg-neutral-100 text-neutral-800 rounded-tl-md"
-                  }`}
-                >
-                  {m.urgency && m.urgency !== "INFO" && (
-                    <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-full border mb-1 ${URGENCY_COLORS[m.urgency]}`}>
-                      {m.urgency}
-                    </span>
-                  )}
-                  <p className="whitespace-pre-wrap">{m.content}</p>
+          {context === "triage" && <TriageDisclosure />}
 
-                  {/* Vet escalation */}
-                  {m.escalate_to_vet && (
-                    <a
-                      href="/book"
-                      className="mt-2 inline-block bg-red-600 text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-red-700"
-                    >
-                      🩺 Book a Vet Consult
-                    </a>
-                  )}
-
-                  {/* Product recommendations */}
-                  {m.products && m.products.length > 0 && (
-                    <div className="mt-2 space-y-2">
-                      <div className="text-xs font-semibold text-gray-500">Recommended for you:</div>
-                      {m.products.map((p) => (
-                        <ProductCardWithAdd key={p.id} product={p} />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-            {loading && (
-              <div className="flex justify-start">
-                <div className="max-w-[85%] rounded-2xl rounded-tl-md bg-neutral-100 p-3.5">
-                  <span className="inline-flex gap-1" aria-label="Pawzsly is typing">
-                    {[0, 1, 2].map((d) => (
-                      <span
-                        key={d}
-                        className="h-1.5 w-1.5 animate-bounce rounded-full bg-neutral-400"
-                        style={{ animationDelay: `${d * 150}ms` }}
-                      />
-                    ))}
-                  </span>
-                </div>
-              </div>
-            )}
-            {messages.length <= 1 && !loading && (
-              <div className="flex flex-wrap gap-2">
-                {SITE_SUGGESTIONS.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => sendText(q)}
-                    className="cursor-pointer rounded-full border border-neutral-300 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-neutral-800 transition-colors hover:border-black"
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div ref={bottomRef} />
-          </div>
-
-          {/* Input */}
-          <div className="border-t border-neutral-200 p-4 bg-white">
-            <div className="flex items-center gap-2">
-              <input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && send()}
-                placeholder="Ask Pawzsly…"
-                className="h-12 flex-1 rounded-full border border-neutral-300 bg-white px-4 text-[14px] text-neutral-900 placeholder:text-neutral-400 focus:border-black focus:outline-none"
-                disabled={loading}
+          <PawzslyThread
+            messages={messages}
+            loading={loading}
+            freshExtras={
+              <SuggestionChips
+                suggestions={PAWZSLY_CONTEXT_META[context].suggestions}
+                onPick={(q) => sendPawzslyMessage(q, { activePet })}
               />
-              <button
-                onClick={send}
-                disabled={loading || !input.trim()}
-                aria-label="Send message"
-                className="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full text-white transition-colors disabled:opacity-40"
-                style={{ backgroundColor: RED }}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
-                  <path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-            </div>
-            <p className="mt-2 text-center text-[11px] text-neutral-400">
-              Pawzsly helps with care questions — not a vet. Urgent issue? Call your vet.
-            </p>
-          </div>
+            }
+          />
+
+          <PawzslyComposer
+            loading={loading}
+            placeholder="Ask Pawzsly…"
+            onSend={(text) => sendPawzslyMessage(text, { activePet })}
+          />
         </SheetContent>
       </Sheet>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shell 2 — the product-page panel. Same store, same thread, same composer;
+// only the slot furniture is PDP-specific (its own triggers, the product
+// header, the pet/general mode switch, and — while the conversation is
+// fresh — product suggestion chips and "Goes well with" recommendations).
+// ---------------------------------------------------------------------------
+
+const PDP_SUGGESTIONS = [
+  "Is this good for senior dogs?",
+  "How does this compare to similar products?",
+  "What size should I get?",
+];
+
+export function PawzslyPanel({
+  product,
+  recommendations,
+}: {
+  product: PawzslyProductCtx;
+  recommendations: MiniRec[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"pet" | "general">("pet");
+  const pawzsly = usePawzsly();
+  const { activePet } = usePetProfile();
+  const { hydrated, messages, loading, context } = pawzsly;
+
+  const sendOpts: PawzslySendOptions = { activePet, product, mode };
+
+  useEffect(() => {
+    if (!open || !hydrated) return;
+    ensureOpenPicks(activePet, { mode });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, hydrated]);
+
+  // Lock body scroll when the panel is open.
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [open ]);
+
+  const freshExtras = (
+    <div className="space-y-4">
+      <SuggestionChips suggestions={PDP_SUGGESTIONS} onPick={(q) => sendPawzslyMessage(q, sendOpts)} />
+      {recommendations.length > 0 && (
+        <div className="pt-2">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.12em] text-neutral-400">
+            Goes well with
+          </p>
+          <div className="space-y-2">
+            {recommendations.slice(0, 3).map((r) => (
+              <RecCard key={r.id} item={r} />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      {/* Tab — desktop: fixed right edge, vertically centered */}
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="Ask Pawzsly about this product"
+        className="fixed right-0 top-1/2 z-40 hidden -translate-y-1/2 cursor-pointer items-center gap-2 rounded-l-2xl py-4 pl-3 pr-4 text-white shadow-lg transition-transform hover:translate-x-[-4px] md:flex"
+        style={{ backgroundColor: RED }}
+      >
+        <Sparkle size={20} weight="fill" aria-hidden />
+        <span className="text-[13px] font-bold tracking-wide [writing-mode:vertical-lr]">Ask Pawzsly</span>
+      </button>
+
+      {/* Tab — mobile: floating circular button */}
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="Ask Pawzsly about this product"
+        className="fixed bottom-6 right-6 z-40 flex h-14 w-14 cursor-pointer items-center justify-center rounded-full text-white shadow-xl md:hidden"
+        style={{ backgroundColor: RED }}
+      >
+        <Sparkle size={24} weight="fill" aria-hidden />
+      </button>
+
+      {/* Slide-over */}
+      {open && (
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Ask Pawzsly">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} aria-hidden />
+          <div className="absolute right-0 top-0 flex h-full w-full max-w-[380px] flex-col bg-white shadow-2xl">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3 border-b border-neutral-200 p-5">
+              <div className="flex min-w-0 items-start gap-2">
+                <PawzslyContextMenu context={context} onSelect={switchPawzslyContext} />
+                <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[13px] font-bold" style={{ color: RED }}>
+                  <Sparkle size={15} weight="fill" aria-hidden /> Pawzsly AI
+                </p>
+                <p className="mt-1 line-clamp-2 text-[12.5px] text-neutral-500">
+                  Asking about <span className="font-semibold text-neutral-900">{product.name}</span>
+                </p>
+                <ContextPill context={context} />
+                {/* Mode switcher */}
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="text-[11px] text-neutral-500">Shopping for:</span>
+                  <div className="flex rounded-full bg-neutral-100 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setMode("pet")}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                        mode === "pet" ? "bg-neutral-900 text-white" : "text-neutral-600"
+                      }`}
+                    >
+                      My pet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMode("general")}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                        mode === "general" ? "bg-neutral-900 text-white" : "text-neutral-600"
+                      }`}
+                    >
+                      Someone else
+                    </button>
+                  </div>
+                </div>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-start gap-1">
+                <PawzslyMemoryLink onNavigate={() => setOpen(false)} />
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="Close Pawzsly panel"
+                  className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-neutral-100"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            {context === "triage" && <TriageDisclosure />}
+
+            <PawzslyThread messages={messages} loading={loading} freshExtras={freshExtras} />
+
+            <PawzslyComposer
+              loading={loading}
+              placeholder="Ask about this product…"
+              ariaLabel="Ask Pawzsly about this product"
+              maxLength={500}
+              onSend={(text) => sendPawzslyMessage(text, sendOpts)}
+            />
+          </div>
+        </div>
+      )}
     </>
   );
 }

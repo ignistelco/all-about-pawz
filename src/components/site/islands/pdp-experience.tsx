@@ -7,7 +7,7 @@ import {
   type BuyBoxProduct,
   type GalleryBadge,
 } from "@/components/site/islands/product-detail"
-import { PdpPawzsly } from "@/components/site/islands/pdp-pawzsly"
+import { PawzslyPanel } from "@/components/site/islands/pawzsly-chat"
 import type { MiniRec, PdpOption } from "@/lib/shop/taxonomy-db"
 
 // ---------------------------------------------------------------------------
@@ -70,7 +70,7 @@ export function PdpExperience({
         </div>
       </div>
 
-      <PdpPawzsly
+      <PawzslyPanel
         product={{
           id: product.id,
           name: selectedVariant ? `${product.name} — ${selectedVariant.label}` : product.name,
