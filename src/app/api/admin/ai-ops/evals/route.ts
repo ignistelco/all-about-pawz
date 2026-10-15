@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
+import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +29,37 @@ export async function GET(req: NextRequest) {
         `SELECT ${COLS} ${FROM} WHERE e.tenant_id = $1 ORDER BY e.created_at DESC LIMIT 200`,
         [tenant]
       );
-      return { evals: rows };
+      // Regression tracking (J3): per suite + model, the scored-run series
+      // — latest score against the previous scored run, computed from the
+      // recorded runs only. A suite with one scored run has no delta yet.
+      const { rows: series } = await c.query(
+        `WITH scored AS (
+           SELECT e.eval_name, e.model_id, e.score::float AS score, e.created_at,
+                  row_number() OVER (PARTITION BY e.eval_name, e.model_id ORDER BY e.created_at DESC) AS rn,
+                  count(*) OVER (PARTITION BY e.eval_name, e.model_id) AS runs
+             FROM public.ai_evals e
+            WHERE e.tenant_id = $1 AND e.score IS NOT NULL
+         )
+         SELECT s.eval_name, s.model_id, m.name AS model_name, s.runs::int AS runs,
+                max(CASE WHEN s.rn = 1 THEN s.score END) AS latest_score,
+                max(CASE WHEN s.rn = 1 THEN s.created_at END) AS latest_at,
+                max(CASE WHEN s.rn = 2 THEN s.score END) AS previous_score
+           FROM scored s LEFT JOIN public.ai_models m ON m.id = s.model_id
+          GROUP BY s.eval_name, s.model_id, m.name, s.runs
+          ORDER BY s.eval_name`,
+        [tenant]
+      );
+      const regressions = (series as any[]).map((s) => {
+        const latest = s.latest_score !== null ? Number(s.latest_score) : null;
+        const previous = s.previous_score !== null ? Number(s.previous_score) : null;
+        const delta = latest !== null && previous !== null ? latest - previous : null;
+        return {
+          eval_name: s.eval_name, model_id: s.model_id, model_name: s.model_name,
+          runs: s.runs, latest_score: latest, latest_at: s.latest_at, previous_score: previous,
+          delta, regressed: delta !== null && delta < 0,
+        };
+      });
+      return { evals: rows, regressions };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     return NextResponse.json(out);
@@ -54,6 +86,7 @@ export async function POST(req: NextRequest) {
   const modelId = b.model_id ? String(b.model_id) : null;
   const promptId = b.prompt_id ? String(b.prompt_id) : null;
   const datasetRef = b.dataset_ref ? String(b.dataset_ref).trim() : null;
+  const actorId = await getActorIdFromRequest(req).catch(() => null);
   try {
     const out = await withPg(async (c) => {
       const { rows } = await c.query(
@@ -61,6 +94,15 @@ export async function POST(req: NextRequest) {
          VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8::jsonb) RETURNING id`,
         [tenant, modelId, promptId, evalName, datasetRef, score, status, JSON.stringify(passRate !== null ? { pass_rate: passRate } : {})]
       );
+      await writeSellerAudit(c, {
+        tenantId: tenant,
+        actorId,
+        action: "ai_eval.recorded",
+        entityType: "ai_eval",
+        entityId: rows[0].id,
+        afterState: { eval_name: evalName, status, score },
+        ipAddress: requestIp(req),
+      });
       const { rows: full } = await c.query(`SELECT ${COLS} ${FROM} WHERE e.id = $1`, [rows[0].id]);
       return { eval: full[0] };
     });

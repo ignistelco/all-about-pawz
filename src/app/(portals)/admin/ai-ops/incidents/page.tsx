@@ -11,6 +11,9 @@ type AiIncident = {
   severity: 'critical' | 'high' | 'medium' | 'low';
   model_name: string | null;
   status: 'open' | 'investigating' | 'resolved';
+  root_cause: string | null;
+  remediation: string | null;
+  post_mortem: string | null;
   created_at: string;
 };
 type Opt = { id: string; name: string };
@@ -26,6 +29,25 @@ export default function AiIncidentsPage() {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ title: '', description: '', severity: 'medium', model_id: '' });
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [fields, setFields] = useState({ root_cause: '', remediation: '', post_mortem: '' });
+  const [savingFields, setSavingFields] = useState(false);
+
+  const saveFields = async (i: AiIncident) => {
+    setSavingFields(true); setError(null);
+    try {
+      const res = await fetch(`/api/admin/ai-ops/incidents/${i.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          root_cause: fields.root_cause.trim() ? fields.root_cause : null,
+          remediation: fields.remediation.trim() ? fields.remediation : null,
+          post_mortem: fields.post_mortem.trim() ? fields.post_mortem : null,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+      await load();
+    } catch (e: any) { setError(e.message); } finally { setSavingFields(false); }
+  };
 
   const load = () =>
     Promise.all([
@@ -146,7 +168,7 @@ export default function AiIncidentsPage() {
                     <td className="p-3"><Badge variant={statusVariant(i.status)}>{i.status}</Badge></td>
                     <td className="p-3 text-muted-foreground">{new Date(i.created_at).toLocaleString()}</td>
                     <td className="p-3 text-right space-x-3">
-                      <button onClick={() => setExpanded(expanded === i.id ? null : i.id)} className="text-primary hover:underline text-[11px] cursor-pointer">View</button>
+                      <button onClick={() => { const next = expanded === i.id ? null : i.id; setExpanded(next); if (next) setFields({ root_cause: i.root_cause ?? '', remediation: i.remediation ?? '', post_mortem: i.post_mortem ?? '' }); }} className="text-primary hover:underline text-[11px] cursor-pointer">View</button>
                       {i.status === 'open' && <button onClick={() => setStatus(i, 'investigating')} className="text-primary hover:underline text-[11px] cursor-pointer">Investigate</button>}
                       {i.status !== 'resolved' && <button onClick={() => setStatus(i, 'resolved')} className="text-primary hover:underline text-[11px] cursor-pointer">Resolve</button>}
                       {i.status === 'resolved' && <button onClick={() => setStatus(i, 'open')} className="text-primary hover:underline text-[11px] cursor-pointer">Reopen</button>}
@@ -154,7 +176,26 @@ export default function AiIncidentsPage() {
                   </tr>
                   {expanded === i.id && (
                     <tr className="border-t border-border bg-muted/30">
-                      <td colSpan={6} className="p-3 text-[12px] text-muted-foreground">{i.description || 'No description recorded for this incident.'}</td>
+                      <td colSpan={6} className="p-3 space-y-3">
+                        <p className="text-[12px] text-muted-foreground">{i.description || 'No description recorded for this incident.'}</p>
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                          <label className="block">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Root cause</span>
+                            <textarea className={inputCls + ' mt-1'} rows={3} value={fields.root_cause} onChange={(e) => setFields({ ...fields, root_cause: e.target.value })} placeholder="What actually caused it" />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Remediation</span>
+                            <textarea className={inputCls + ' mt-1'} rows={3} value={fields.remediation} onChange={(e) => setFields({ ...fields, remediation: e.target.value })} placeholder="What was done about it" />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Post-mortem</span>
+                            <textarea className={inputCls + ' mt-1'} rows={3} value={fields.post_mortem} onChange={(e) => setFields({ ...fields, post_mortem: e.target.value })} placeholder="The post-mortem record" />
+                          </label>
+                        </div>
+                        <button onClick={() => saveFields(i)} disabled={savingFields} className="px-3 py-1.5 bg-primary text-primary-foreground rounded-lg text-[12px] font-semibold cursor-pointer disabled:opacity-50">
+                          {savingFields ? 'Saving…' : 'Save record fields'}
+                        </button>
+                      </td>
                     </tr>
                   )}
                 </Fragment>

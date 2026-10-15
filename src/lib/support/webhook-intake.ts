@@ -7,6 +7,7 @@
 
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { appendTicketMessage, createTicket, getTicketById } from "./tickets"
+import { stampChargebackOutcome, upsertChargebackDetails } from "./regulated"
 
 async function findWebhookTicket(client: any, tenant: string, disputeId: string) {
   const r = await client.query(
@@ -103,6 +104,20 @@ export async function fileDisputeTicket(dispute: any, stripe: any): Promise<void
         ].filter(Boolean).join("\n"),
         metadata: { source: "webhook", event: "charge.dispute.created" },
       })
+      // §6: the ticket carries a 1:1 chargeback_details record from
+      // the moment it is filed (tree §6 lines 124–125) — dispute id,
+      // processor, amount, and the processor's evidence deadline.
+      // Until B2 the webhook filed the ticket and never this row.
+      // Idempotent with the ticket itself: a retried webhook returns
+      // above before reaching here, and the upsert keys on ticket_id.
+      await upsertChargebackDetails(c, tenant, ticket.id, {
+        disputeId,
+        processor: "stripe",
+        amount: typeof dispute.amount === "number" ? dispute.amount / 100 : null,
+        processorDeadlineAt: dispute.evidence_details?.due_by
+          ? new Date(dispute.evidence_details.due_by * 1000).toISOString()
+          : null,
+      }, null).catch((e) => console.error("[support] chargeback details write failed:", (e as any)?.message))
     })
   } catch (e) {
     console.error("[support] dispute ticket filing failed:", (e as any)?.message)
@@ -126,6 +141,13 @@ export async function noteDisputeClosed(dispute: any): Promise<void> {
         body: `Stripe closed dispute ${dispute.id} with status: ${dispute.status || "unknown"}. (Recorded automatically by the payment webhook.)`,
         metadata: { source: "webhook", event: "charge.dispute.closed" },
       })
+      // §6: the closing stamps the chargeback record's outcome
+      // (update-only — a ticket filed before this writer existed
+      // keeps its outcome on the message alone, no fabricated row).
+      if (dispute.status) {
+        await stampChargebackOutcome(c, tenant, ticket.id, String(dispute.status))
+          .catch((e) => console.error("[support] chargeback outcome stamp failed:", (e as any)?.message))
+      }
     })
   } catch (e) {
     console.error("[support] dispute close note failed:", (e as any)?.message)

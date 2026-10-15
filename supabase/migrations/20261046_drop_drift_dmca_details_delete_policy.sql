@@ -1,0 +1,23 @@
+-- 20261046_drop_drift_dmca_details_delete_policy.sql
+-- Support Desk enterprise schema — STEP 6 GATE FIX (schema drift removal).
+--
+-- The step-6 suite's S0 census pins 163 RLS policies on support_*/dmca_*
+-- tables — exactly the count the migration files in this repo create
+-- (verified by extracting every CREATE POLICY, explicit and DO-loop,
+-- from migrations 20261030-20261039 and predecessors: 163 intended).
+-- Live carried 164. The extra policy is dmca_details_delete:
+--   * created by NO migration file in any branch's history
+--     (git log -S across all refs: no hits);
+--   * 20261033 deliberately gives dmca_details select/insert/update
+--     only — DELETE has no policy, so RLS-bound deletes are denied
+--     (a regulated case record is not deletable by staff roles);
+--   * no application code deletes from dmca_details;
+--   * it existed live before the step-6 fix session (observed in the
+--     pre-fix policy dump with its original membership-only text) —
+--     out-of-band drift from an earlier live application, never filed.
+-- 20261044/20261045 rewrote it under the §18 gate on the assumption the
+-- live dump was authoritative; the files are. This migration removes
+-- the drift policy and restores the filed state. (On a fresh replay the
+-- sequence is: 20261033 creates no delete policy, 20261044/45's gated
+-- rewrites land, this drop removes it — same end state.)
+DROP POLICY IF EXISTS dmca_details_delete ON public.dmca_details;

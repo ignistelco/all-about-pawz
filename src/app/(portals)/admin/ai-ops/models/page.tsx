@@ -13,6 +13,7 @@ type AiModel = {
   status: 'active' | 'deprecated' | 'experimental';
   config: { purpose?: string } | null;
   invocations: number;
+  costed_invocations: number;
   avg_latency_ms: number | null;
   cost_per_1k: number | null;
 };
@@ -148,8 +149,11 @@ export default function AiModelsPage() {
                   {expanded === m.id && (
                     <tr className="border-t border-border bg-muted/30">
                       <td colSpan={7} className="p-3 text-[12px] text-muted-foreground">
-                        {m.invocations} invocation{m.invocations === 1 ? '' : 's'} logged for this model.
-                        Latency and cost above are computed from those invocations; they stay blank until the model has logged calls.
+                        {m.invocations} invocation{m.invocations === 1 ? '' : 's'} attributed to this model
+                        (linked at write time, or matched by the recorded model ref/label — the invocation
+                        logger's own rule). Latency is computed from those invocations. Cost per 1k stays
+                        blank until a call records a cost — {m.costed_invocations} of {m.invocations} attributed
+                        calls recorded one; an unrecorded cost is not a $0 cost.
                       </td>
                     </tr>
                   )}

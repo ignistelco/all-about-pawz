@@ -6,9 +6,16 @@ import {
   appendTicketMessage, getTicketById, listTicketEvents, listTicketMessages, logTicketEvent,
   SUPPORT_CATEGORIES, type SupportCategory, type SupportPriority, type SupportTicketStatus,
 } from "@/lib/support/tickets"
-import { notifyTicketReply, notifyTicketResolved } from "@/lib/support/notify"
+import { notifyTicketReplyDetailed, notifyTicketResolved } from "@/lib/support/notify"
+import { registerThreadKeys } from "@/lib/support/channels"
+import { notifyAssignment } from "@/lib/support/notifications"
 import { resolveActingStaff } from "@/lib/support/actor"
+import { getRawTicketRow, runTicketAutomations } from "@/lib/support/intake"
+import { loadSlaEvaluation } from "@/lib/support/sla"
+import { iso } from "@/lib/support/engine-shared"
 import { maybeSendSmsReply } from "@/lib/support/twilio"
+import { noteConfidentialAccess } from "@/lib/support/compliance"
+import { getTicketForDesk } from "@/lib/support/grants"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -41,9 +48,16 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const id = await ctxId(ctx)
 
   const out = await withPg(async (c) => {
-    const tenant = resolveTenantId(req)
-    const ticket = await getTicketById(c, tenant, id)
-    if (!ticket) return NextResponse.json({ error: "Ticket not found" }, { status: 404 })
+    const resolvedTenant = resolveTenantId(req)
+    // §5 honoring: the ticket resolves for its owning tenant (the
+    // long-standing path) or through an ACTIVE access grant naming
+    // the resolved tenant; accessGrantLevel reports which.
+    const found = await getTicketForDesk(c, resolvedTenant, id)
+    if (!found) return NextResponse.json({ error: "Ticket not found" }, { status: 404 })
+    const { ticket, grantLevel } = found
+    // Every read below is of the ticket's own rows — they live in the
+    // OWNING tenant (identical to the resolved tenant for owners).
+    const tenant = ticket.tenantId
     const messages = await listTicketMessages(c, ticket, { includeInternal: true })
     const events = await listTicketEvents(c, ticket.id)
     let dmca: any = null
@@ -54,7 +68,76 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       ).catch(() => ({ rows: [] as any[] }))
       dmca = d.rows[0] ?? null
     }
-    return NextResponse.json({ ticket, messages, events, dmca })
+
+    // Engine state (rewire): the ticket's stamped SLA clocks evaluated
+    // live (pause-aware), its escalation trail, and any engine drafts
+    // waiting for a human to send — all from the real rows.
+    const raw = await getRawTicketRow(c, tenant, ticket.id)
+    // §18: reading a CONFIDENTIAL ticket on the desk is itself a
+    // compliance event — the access lands in the ticket's own trail.
+    if ((raw as any)?.visibility_level === "confidential") {
+      const staff = await resolveActingStaff().catch(() => null)
+      await noteConfidentialAccess(c, tenant, ticket.id, staff?.staffId ?? null, staff?.name ?? null).catch(() => {})
+    }
+    const slaLoaded = raw ? await loadSlaEvaluation(c, tenant, raw).catch(() => null) : null
+    let teamName: string | null = null
+    if (raw?.assigned_team_id) {
+      const t = await c.query(
+        `SELECT name FROM public.support_teams WHERE id = $1::uuid LIMIT 1`,
+        [raw.assigned_team_id],
+      ).catch(() => ({ rows: [] as any[] }))
+      teamName = t.rows[0]?.name ?? null
+    }
+    const draftsRes = await c.query(
+      `SELECT id::text AS id, body, metadata, created_at::text AS created_at
+         FROM public.support_drafts
+        WHERE tenant_id = $1 AND ticket_id = $2::uuid
+        ORDER BY created_at ASC`,
+      [tenant, ticket.id],
+    ).catch(() => ({ rows: [] as any[] }))
+    const escalationEvents = events.filter((e) =>
+      ["sla_warning", "sla_breached", "escalated", "escalated_to_master"].includes(e.type))
+    const engineTicket = {
+      ...ticket,
+      visibilityLevel: (raw as any)?.visibility_level ?? "standard",
+      assignedTeamId: raw?.assigned_team_id ?? null,
+      teamName,
+      slaPolicyId: raw?.sla_policy_id ?? null,
+      firstResponseDueAt: iso(raw?.first_response_due_at),
+      nextReplyDueAt: iso(raw?.next_reply_due_at),
+      resolutionDueAt: iso(raw?.resolution_due_at),
+      firstResponseBreachedAt: iso(raw?.first_response_breached_at),
+      resolutionBreachedAt: iso(raw?.resolution_breached_at),
+      // §14: the ticket's time-spent rollup, off the raw row the route
+      // already loads. The §17 reporting fold reads this same column.
+      // The §14 writer that maintains it (per-entry log/edit/delete +
+      // recompute) awaits the support_time_entries store, which was
+      // never created — a schema decision, specified in B13's report —
+      // so today this carries the column's honest value (0 until the
+      // store exists and entries land), never a fabricated figure.
+      timeSpentSeconds: raw ? Number(raw.time_spent_seconds ?? 0) : 0,
+    }
+    return NextResponse.json({
+      ticket: engineTicket,
+      accessGrantLevel: grantLevel,
+      messages,
+      events,
+      dmca,
+      sla: slaLoaded
+        ? { policyId: slaLoaded.policy.id, ...slaLoaded.evaluation }
+        : null,
+      escalation: {
+        firstResponseBreachedAt: engineTicket.firstResponseBreachedAt,
+        resolutionBreachedAt: engineTicket.resolutionBreachedAt,
+        warnings: escalationEvents.filter((e) => e.type === "sla_warning").length,
+        breaches: escalationEvents.filter((e) => e.type === "sla_breached").length,
+        escalations: escalationEvents.filter((e) => e.type === "escalated" || e.type === "escalated_to_master").length,
+        lastEvent: escalationEvents.length > 0 ? escalationEvents[escalationEvents.length - 1] : null,
+      },
+      drafts: draftsRes.rows.map((d: any) => ({
+        id: d.id, body: d.body, metadata: d.metadata ?? {}, createdAt: d.created_at,
+      })),
+    })
   })
   return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 })
 }
@@ -71,9 +154,20 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const staff = await resolveActingStaff()
 
   const out = await withPg(async (c) => {
-    const tenant = resolveTenantId(req)
-    const ticket = await getTicketById(c, tenant, id)
-    if (!ticket) return NextResponse.json({ ok: false, error: "Ticket not found" }, { status: 404 })
+    const resolvedTenant = resolveTenantId(req)
+    const found = await getTicketForDesk(c, resolvedTenant, id)
+    if (!found) return NextResponse.json({ ok: false, error: "Ticket not found" }, { status: 404 })
+    const { ticket, grantLevel } = found
+    // §5: a 'view' grant is read-only (the RLS parity: SELECT admits
+    // 'view', UPDATE demands 'collaborate').
+    if (grantLevel === "view") {
+      return NextResponse.json(
+        { ok: false, error: "This ticket is shared with your tenant at view level — replies and notes are disabled" },
+        { status: 403 },
+      )
+    }
+    // Writes land on the ticket's own rows, in the OWNING tenant.
+    const tenant = ticket.tenantId
 
     if (kind === "note") {
       const msg = await appendTicketMessage(c, tenant, ticket, {
@@ -143,7 +237,30 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         ).then(() => { bell = true }).catch(() => {})
       }
     }
-    const emailed = await notifyTicketReply(ticket, text)
+    // §3 outbound threading: the send carries the ticket's ingest
+    // Reply-To plus References/In-Reply-To pointing at the requester's
+    // latest inbound message id; the Resend id is stamped on the
+    // outbound row (provider_message_id — an id a reply can match),
+    // and the ticket ref becomes a channel thread key for this
+    // conversation so a plus-addressed answer resolves even if every
+    // header is stripped in transit.
+    const lastInbound = await c.query(
+      `SELECT rfc822_message_id FROM public.crm_messages
+        WHERE conversation_id = $1::uuid AND direction = 'inbound' AND rfc822_message_id IS NOT NULL
+        ORDER BY created_at DESC LIMIT 1`,
+      [ticket.conversationId],
+    ).catch(() => ({ rows: [] as any[] }))
+    const sentMail = await notifyTicketReplyDetailed(ticket, text, {
+      inReplyToId: lastInbound.rows[0]?.rfc822_message_id ?? null,
+    })
+    const emailed = sentMail.sent
+    if (sentMail.messageId) {
+      await c.query(
+        `UPDATE public.crm_messages SET provider = 'resend', provider_message_id = $2 WHERE id = $1::uuid`,
+        [msg.id, sentMail.messageId],
+      ).catch(() => {})
+    }
+    await registerThreadKeys(c, tenant, ticket.conversationId, [ticket.ticketRef])
     const sms = await maybeSendSmsReply(c, ticket, text)
 
     return NextResponse.json({ ok: true, kind, messageId: msg.id, bell, emailed, sms })
@@ -163,9 +280,19 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const staff = await resolveActingStaff()
 
   const out = await withPg(async (c) => {
-    const tenant = resolveTenantId(req)
-    const ticket = await getTicketById(c, tenant, id)
-    if (!ticket) return NextResponse.json({ ok: false, error: "Ticket not found" }, { status: 404 })
+    const resolvedTenant = resolveTenantId(req)
+    const found = await getTicketForDesk(c, resolvedTenant, id)
+    if (!found) return NextResponse.json({ ok: false, error: "Ticket not found" }, { status: 404 })
+    const { ticket, grantLevel } = found
+    if (grantLevel === "view") {
+      return NextResponse.json(
+        { ok: false, error: "This ticket is shared with your tenant at view level — changes are disabled" },
+        { status: 403 },
+      )
+    }
+    // Writes land on the ticket's own rows, in the OWNING tenant
+    // (merge targets and assignees resolve there too).
+    const tenant = ticket.tenantId
 
     const sets: string[] = ["updated_at = now()"]
     const args: any[] = [ticket.id]
@@ -233,6 +360,16 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       await logTicketEvent(c, tenant, ticket.id, {
         type: e.type, actorStaffId: staff?.staffId ?? null, actorLabel: staff?.name ?? null, detail: e.detail,
       }).catch(() => {})
+    }
+    // §12: a desk assignment tells the new assignee — the single
+    // notification path (fail-soft; the assignment itself has landed).
+    if (typeof payload.assignedStaffId === "string" && payload.assignedStaffId !== ticket.assignedStaffId) {
+      await notifyAssignment(c as any, tenant, { id: ticket.id, ticket_ref: ticket.ticketRef }, payload.assignedStaffId)
+    }
+    // The ticket_updated automations see every desk-driven change
+    // (fail-soft — an engine failure never fails the desk action).
+    if (events.length > 0) {
+      await runTicketAutomations(c, tenant, ticket.id, "ticket_updated").catch(() => {})
     }
 
     const updated = await getTicketById(c, tenant, id)
