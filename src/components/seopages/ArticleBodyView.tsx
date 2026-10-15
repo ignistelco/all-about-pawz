@@ -63,6 +63,35 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({
               ))}
             </nav>
 
+            {/* Shop this guide — the guide's products live on the left rail,
+                with the links, not in a bottom list. Shop Now goes to the
+                guide's pillar shop hub until the catalog rewire gives each
+                card its own product page. */}
+            {!isProductCategory && data.relatedProducts.length > 0 && (
+              <div className="mt-6 pt-5 border-t border-stone-300">
+                <div className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-3">
+                  Shop This Guide
+                </div>
+                <div className="space-y-3">
+                  {data.relatedProducts.map((product) => (
+                    <div key={product.id} className="border border-stone-200 bg-white p-3">
+                      <p className="text-xs font-bold text-stone-950 leading-snug">{product.name}</p>
+                      <p className="mt-0.5 text-[11px] text-stone-500">{product.category}</p>
+                      <div className="mt-2 flex items-center justify-between">
+                        <span className="text-sm font-black text-stone-950">{product.price}</span>
+                        <Link
+                          href={/^[a-z0-9-]+$/.test(data.pillar) ? `/${data.pillar}` : "/shop"}
+                          className="bg-stone-900 px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-stone-700"
+                        >
+                          Shop Now
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Author & Reviewer Stamp */}
             <div className="mt-6 pt-5 border-t border-stone-300 text-xs space-y-2 text-stone-600">
               <div className="flex items-center gap-2">
@@ -183,65 +212,6 @@ export const ArticleBodyView: React.FC<ArticleBodyViewProps> = ({
                 ))}
               </div>
             </section>
-          )}
-
-          {/* Related Supplies & Equipment Grid (Square Cards) */}
-          {!isProductCategory && (
-          <section id="recommended-gear" className="pt-8 border-t border-stone-300">
-            <div className="flex items-center justify-between mb-6">
-              <div>
-                <h2 className="text-2xl font-black text-stone-950 tracking-tight">
-                  Recommended Equipment & Mid-South Supplies
-                </h2>
-                <p className="text-sm text-stone-600 mt-1">
-                  Professional equipment proven to maintain health between salon visits
-                </p>
-              </div>
-              <Link 
-                href="/feeding-and-watering"
-                className="hidden sm:flex items-center gap-1 text-xs font-bold text-stone-900 hover:text-orange-600 transition-colors"
-              >
-                <span>View Full Catalog</span>
-                <ChevronRight className="w-4 h-4" />
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {data.relatedProducts.map((product) => (
-                <div
-                  key={product.id}
-                  className="bg-white border border-stone-300 p-5 flex flex-col justify-between hover:border-stone-500 transition-colors rounded-none shadow-xs"
-                >
-                  <div>
-                    <h4 className="text-sm font-bold text-stone-950 mb-1 leading-snug">
-                      {product.name}
-                    </h4>
-                    <p className="text-xs text-stone-500 mb-2 font-mono">
-                      {product.category}
-                    </p>
-                    <p className="text-xs text-stone-600 mb-4 line-clamp-3">
-                      {product.description}
-                    </p>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between pt-3 border-t border-stone-100 mb-3">
-                      <span className="text-base font-black text-stone-950">
-                        {product.price}
-                      </span>
-                    </div>
-
-                    <Link 
-                      href="/feeding-and-watering"
-                      className="w-full py-2.5 bg-stone-900 hover:bg-[#FF6200] text-white text-xs font-bold transition-colors flex items-center justify-center rounded-none"
-                    >
-                      Shop Product
-                    </Link>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
           )}
 
           {/* Local Mid-South Cities Showcase (Square) */}

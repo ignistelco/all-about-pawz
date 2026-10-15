@@ -108,7 +108,7 @@ export const SeoPageTemplate: React.FC<SeoPageTemplateProps> = ({ data, useSiteC
       {!useSiteChrome && <TopNav onBookClick={() => setIsBookingModalOpen(true)} />}
 
       {/* Main Website Container */}
-      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-8 w-full">
+      <main className="flex-1 px-4 sm:px-8 w-full">
         <nav className="flex items-center gap-2 border-b border-stone-200 py-3 text-xs text-stone-500" aria-label="Breadcrumb">
           <Link href="/pawzsly-u" className="font-semibold text-stone-700 hover:text-orange-700">Pawzsly U</Link>
           <span aria-hidden="true">/</span>
