@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import PrivacyAppealsSection from '@/components/pawz/customer/privacy-appeals';
 
 // ============================================================================
 // Customer Settings — wired to the real account endpoints:
@@ -230,6 +231,9 @@ export default function CustomerSettingsPage() {
           <a href="/customer/subscriptions">View my subscriptions</a>
         </Button>
       </section>
+
+      {/* Privacy appeals (Admin tree F2) — contest a privacy request's outcome */}
+      <PrivacyAppealsSection />
     </div>
   );
 }
