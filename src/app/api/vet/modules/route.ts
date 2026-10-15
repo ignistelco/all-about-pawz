@@ -87,14 +87,14 @@ export async function GET(req: NextRequest) {
       if (role === "vet") {
         const p = await client.query(
           `SELECT license_number, license_state, license_expires_at, specialty, clinic_name, status
-             FROM public.vet_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
+             FROM clinical.vet_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
           [portalUser.id],
         );
         profile = p.rows[0] || null;
       } else if (role === "pharmacy") {
         const p = await client.query(
           `SELECT license_number, license_state, license_expires_at, pharmacy_name, dea_number_on_file, status
-             FROM public.pharmacy_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
+             FROM clinical.pharmacy_profiles WHERE portal_user_id = $1::uuid LIMIT 1`,
           [portalUser.id],
         );
         profile = p.rows[0] || null;
