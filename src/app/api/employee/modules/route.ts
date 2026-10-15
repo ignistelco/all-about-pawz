@@ -16,7 +16,11 @@ import { employeeUserId } from "@/lib/employee/staff";
 // the employee's own view of that truth: which modules they hold, and
 // at what level. Additive model — an ungranted module is simply absent,
 // and 'none' rows are not grants. This surface never invents access the
-// grant store doesn't hold.
+// grant store doesn't hold. There is no separate employee 'orders'
+// entry: the employee Orders surface (Admin Data Graph C1) rides under
+// §7.8 Inventory (Sunny, folded 2026-10-14) — it keys off the
+// 'inventory' grant in this view, and /api/employee/orders enforces
+// that same grant server-side.
 // ============================================================================
 
 const EMPLOYEE_MODULES: { code: string; label: string }[] = [
