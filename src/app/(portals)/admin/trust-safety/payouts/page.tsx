@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Hourglass, Snowflake, ArrowLeft, ShieldAlert } from 'lucide-react';
+import TrustSafetyNav from '@/components/admin/TrustSafetyNav';
 
 // Trust Center · Payout Delay & Cases — the control pane for the decided
 // Connect model (agency model, destination charges, delay_days 3/5/7 by
@@ -110,6 +111,8 @@ export default function PayoutDelayPage() {
           Stripe Express account — locked by a payout delay of 3, 5, or 7 days set by the seller&apos;s tier.
         </p>
       </div>
+
+      <TrustSafetyNav />
 
       {error && (
         <div className="bg-card border border-destructive/40 rounded-xl px-5 py-3 text-[13px] text-destructive">

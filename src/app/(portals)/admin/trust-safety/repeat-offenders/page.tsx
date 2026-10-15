@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Repeat, Flag } from 'lucide-react';
+import TrustSafetyNav from '@/components/admin/TrustSafetyNav';
 
 type Offender = {
   seller_id: string;
@@ -51,6 +52,8 @@ export default function RepeatOffendersPage() {
           .
         </p>
       </div>
+
+      <TrustSafetyNav />
 
       {loading ? (
         <div className="text-muted-foreground text-[13px]">Loading…</div>
