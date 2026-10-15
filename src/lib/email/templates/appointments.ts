@@ -372,6 +372,41 @@ export function pickupReadyHtml(d: PickupReadyData): string {
   })
 }
 
+// ---- Thank you (post-visit note — employee portal step 4.2.10) ----------------
+// Sent by the groomer as its OWN action from the employee portal, separate
+// from the pickup-ready email above: it thanks the customer for the visit
+// and points at the visit photos the Images Sent step (4.2.7) published to
+// the customer's Pet Gallery. The step records only when this email is
+// actually delivered — a failed send leaves the step undone.
+
+export interface ThankYouData extends AppointmentData {
+  groomerName?: string
+  imageCount?: number
+}
+
+export function thankYouHtml(d: ThankYouData): string {
+  return frame({
+    preheader: `Thank you for visiting ${BRAND.name} — ${d.dogName ? d.dogName + "'s" : "your pet's"} visit photos are in your gallery.`,
+    body: [
+      eyebrow("Thank you", "sage"),
+      h1(`Thank you, ${esc(d.firstName)}!`),
+      taglineFlourish(),
+      p(
+        `Thank you for trusting us with ${d.dogName ? `<strong style="color:#1a1a1a">${esc(d.dogName)}</strong>` : "your pet"} today. ${d.dogName ? `<strong style="color:#1a1a1a">${esc(d.dogName)}</strong>` : "Your pet"} went home fresh from a <strong style="color:#1a1a1a">${esc(serviceLabel(d))}</strong>${d.groomerName ? ` with ${esc(d.groomerName)}` : ""} — and we loved having ${d.dogName ? esc(d.dogName) : "them"} in.`,
+      ),
+      apptCard("Today's visit", d, "sage"),
+      p(
+        d.imageCount && d.imageCount > 0
+          ? `We sent ${d.imageCount} photo${d.imageCount === 1 ? "" : "s"} from the visit to your Pet Gallery — see how the day went, any time.`
+          : `The photos from the visit are in your Pet Gallery — see how the day went, any time.`,
+      ),
+      button(BRAND.portalUrl, d.dogName ? `View ${d.dogName}'s photos` : "View visit photos"),
+      p(`Questions about today's visit, or ready to book the next one? Call us at ${BRAND.phone} — we're happy to help.`, { muted: true, small: true }),
+    ].join(""),
+    reason: `You're receiving this because your pet just had a grooming visit at All About Pawz.`,
+  })
+}
+
 // ---- Sample data (Template Studio previews & test sends) ------------------------
 
 export const SAMPLE_APPOINTMENT: AppointmentData = {

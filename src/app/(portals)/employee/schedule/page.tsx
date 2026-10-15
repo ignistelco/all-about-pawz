@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Calendar, Camera, CheckCircle2, Clock, Loader2, LogIn, Pause, PawPrint, Play,
+  Calendar, Camera, CheckCircle2, ChevronLeft, ChevronRight, Clock, Loader2, LogIn, Pause, PawPrint, Play,
   Send, ShoppingBag, StickyNote, X,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
@@ -11,7 +11,8 @@ import { cn } from '@/lib/utils';
 // ============================================================================
 // Employee schedule — SA-128 (View Schedule) + the A.11.2 appointment
 // actions, all against real APIs:
-//   views      Today / Tomorrow / This Week / This Month / By Hour over
+//   views      Calendar (Month / Week grid, tree §2.1) / Today / Tomorrow /
+//              This Week / This Month / By Hour over
 //              GET /api/employee/appointments (own assignments only)
 //   shifts     My Shifts roster — GET /api/employee/shifts (crm_staff_shifts)
 //   SA-26      check-in → start → complete, hold / resume — PATCH
@@ -20,6 +21,11 @@ import { cn } from '@/lib/utils';
 //              'sub_step' (recorded as status-history steps, B.7.3)
 //   SA-131     Release to Front Desk — PATCH action 'release' (stamps
 //              pickup_notification_sent_at once the groom is complete)
+//   tree 4.2.7  Images Sent — PATCH action 'send_images' (publishes the
+//              appointment's grooming photos to the customer's gallery)
+//   tree 4.2.10 Thank You Note & Images Sent — PATCH action
+//              'send_thank_you' (standalone Resend thank-you email;
+//              records only when the send lands)
 //   SA-09      Add Groomer Notes — POST /api/employee/notes (crm_notes)
 //   SA-129     Upload Images — POST /api/employee/photos (grooming-photos
 //              bucket + crm_grooming_photos)
@@ -65,6 +71,11 @@ const SUB_STEP_BUTTONS: { step: string; label: string }[] = [
   { step: 'notes_complete', label: 'Groomer Notes Completed' },
 ];
 
+// Message steps (tree 4.2.7 / 4.2.10) — their done state reads back from
+// the same status-history labels (sub_steps_done), keyed by these labels.
+const IMAGES_SENT_LABEL = 'Images Sent';
+const THANK_YOU_LABEL = 'Thank You Note & Images Sent';
+
 const TZ = 'America/Chicago';
 
 function dayKey(d: Date): string {
@@ -88,6 +99,34 @@ function fmtDay(iso: string): string {
 function hourLabel(iso: string): string {
   return new Date(iso).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric' });
 }
+
+// Calendar-grid helpers (§2.1) — all arithmetic on dayKeys, the same
+// Chicago-day bucketing the window views use.
+function keyWeekday(key: string): number {
+  return new Date(`${key}T12:00:00`).getDay();
+}
+
+function addMonths(key: string, n: number): string {
+  const [y, m] = key.split('-').map(Number);
+  const total = y * 12 + (m - 1) + n;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  return `${ny}-${String(nm).padStart(2, '0')}-01`;
+}
+
+function monthLabel(key: string): string {
+  return new Date(`${key.slice(0, 7)}-15T17:00:00Z`).toLocaleDateString('en-US', {
+    timeZone: TZ, month: 'long', year: 'numeric',
+  });
+}
+
+function fmtKeyDay(key: string): string {
+  return new Date(`${key}T17:00:00Z`).toLocaleDateString('en-US', {
+    timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric',
+  });
+}
+
+const WEEKDAY_HEADS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const STATUS_PRESENTATION: Record<string, { label: string; tone: string }> = {
   scheduled: { label: 'Scheduled', tone: 'bg-muted text-muted-foreground border-border' },
@@ -116,8 +155,9 @@ const NEXT_ACTION: Record<string, { action: string; label: string; icon: 'checki
   hold: { action: 'resume', label: 'Resume', icon: 'resume' },
 };
 
-type View = 'today' | 'tomorrow' | 'week' | 'month' | 'hour';
+type View = 'calendar' | 'today' | 'tomorrow' | 'week' | 'month' | 'hour';
 const VIEWS: { id: View; label: string }[] = [
+  { id: 'calendar', label: 'Calendar' },
   { id: 'today', label: 'Today' },
   { id: 'tomorrow', label: 'Tomorrow' },
   { id: 'week', label: 'This Week' },
@@ -135,6 +175,9 @@ export default function GroomerSchedulePage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [view, setView] = useState<View>('today');
+  const [calMode, setCalMode] = useState<'month' | 'week'>('month');
+  const [calCursor, setCalCursor] = useState<string>(() => dayKey(new Date()));
+  const [selectedDay, setSelectedDay] = useState<string>(() => dayKey(new Date()));
   const [openTool, setOpenTool] = useState<{ id: string; tool: 'note' | 'photos' | 'recommend' } | null>(null);
   const [shifts, setShifts] = useState<MyShift[]>([]);
 
@@ -221,6 +264,45 @@ export default function GroomerSchedulePage() {
     return [...groups.entries()];
   }, [visible, view]);
 
+  // §2.1 Appointment Calendar — the same own-assignment set the windows
+  // filter, bucketed by Chicago day for the grid. No second data path:
+  // month and week grids, period navigation, and the selected day's list
+  // all read this one map.
+  const byDay = useMemo(() => {
+    const map = new Map<string, GroomerAppointment[]>();
+    for (const a of appointments) {
+      const k = dayKey(new Date(a.starts_at));
+      const list = map.get(k) || [];
+      list.push(a);
+      map.set(k, list);
+    }
+    return map;
+  }, [appointments]);
+
+  const calWeekStartK = addDays(calCursor, -keyWeekday(calCursor));
+  const calMonthFirstK = `${calCursor.slice(0, 7)}-01`;
+  const calGridStartK = addDays(calMonthFirstK, -keyWeekday(calMonthFirstK));
+  const calDays = useMemo(() => {
+    if (calMode === 'week') return Array.from({ length: 7 }, (_, i) => addDays(calWeekStartK, i));
+    const firstWeekday = keyWeekday(calMonthFirstK);
+    const daysInMonth = new Date(`${addMonths(calMonthFirstK, 1)}T12:00:00`);
+    daysInMonth.setDate(0);
+    const cellCount = Math.ceil((firstWeekday + daysInMonth.getDate()) / 7) * 7;
+    return Array.from({ length: cellCount }, (_, i) => addDays(calGridStartK, i));
+  }, [calMode, calWeekStartK, calMonthFirstK, calGridStartK]);
+
+  const calStep = (dir: 1 | -1) => {
+    setCalCursor((c) => (calMode === 'month' ? addMonths(c, dir) : addDays(c, dir * 7)));
+  };
+
+  const pickDay = (k: string) => {
+    setSelectedDay(k);
+    if (calMode === 'month' && k.slice(0, 7) !== calCursor.slice(0, 7)) setCalCursor(k);
+    if (calMode === 'week' && (k < calWeekStartK || k >= addDays(calWeekStartK, 7))) setCalCursor(k);
+  };
+
+  const selectedList = byDay.get(selectedDay) || [];
+
   const todayAll = useMemo(() => appointments.filter((a) => dayKey(new Date(a.starts_at)) === todayK), [appointments, todayK]);
   const inProgress = todayAll.filter((a) => a.status === 'in_service').length;
   const completedToday = todayAll.filter((a) => a.status === 'completed').length;
@@ -298,6 +380,38 @@ export default function GroomerSchedulePage() {
                   </button>
                 );
               })}
+              {(canSubStep || appt.status === 'completed') && (() => {
+                const imagesDone = (appt.sub_steps_done || []).includes(IMAGES_SENT_LABEL);
+                return imagesDone ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-success/20 text-[11px] font-medium text-success">
+                    <CheckCircle2 className="size-3" /> {IMAGES_SENT_LABEL}
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => patch(appt, 'send_images')}
+                    disabled={busyId === appt.id}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/30 bg-primary/5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Camera className="size-3" /> {IMAGES_SENT_LABEL}
+                  </button>
+                );
+              })()}
+              {appt.status === 'completed' && (appt.sub_steps_done || []).includes(IMAGES_SENT_LABEL) && (() => {
+                const thankYouDone = (appt.sub_steps_done || []).includes(THANK_YOU_LABEL);
+                return thankYouDone ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-success/20 text-[11px] font-medium text-success">
+                    <CheckCircle2 className="size-3" /> {THANK_YOU_LABEL}
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => patch(appt, 'send_thank_you')}
+                    disabled={busyId === appt.id}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/30 bg-primary/5 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Send className="size-3" /> Send Thank You Note
+                  </button>
+                );
+              })()}
               {appt.status === 'completed' && !released && (
                 <button
                   onClick={() => patch(appt, 'release')}
@@ -447,6 +561,137 @@ export default function GroomerSchedulePage() {
             Retry
           </button>
         </div>
+      ) : view === 'calendar' ? (
+        <div className="space-y-4">
+          <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
+            <div className="bg-muted/40 border-b border-border px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => calStep(-1)}
+                  className="inline-flex items-center justify-center size-7 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground cursor-pointer"
+                  aria-label={calMode === 'month' ? 'Previous month' : 'Previous week'}
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
+                <span className="text-[13px] font-medium text-foreground min-w-44 text-center">
+                  {calMode === 'month' ? monthLabel(calCursor) : `${fmtKeyDay(calDays[0])} – ${fmtKeyDay(calDays[6])}`}
+                </span>
+                <button
+                  onClick={() => calStep(1)}
+                  className="inline-flex items-center justify-center size-7 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground cursor-pointer"
+                  aria-label={calMode === 'month' ? 'Next month' : 'Next week'}
+                >
+                  <ChevronRight className="size-4" />
+                </button>
+                <button
+                  onClick={() => { setCalCursor(todayK); setSelectedDay(todayK); }}
+                  className="px-2.5 py-1 rounded-lg border border-border bg-card text-[12px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  Today
+                </button>
+              </div>
+              <div className="flex gap-1.5">
+                {(['month', 'week'] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setCalMode(m)}
+                    className={cn(
+                      'px-3 py-1.5 rounded-lg border text-[12px] font-semibold cursor-pointer capitalize',
+                      calMode === m
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-card border-border text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <div className={cn('grid grid-cols-7', calMode === 'month' ? 'min-w-[720px]' : 'min-w-[840px]')}>
+                {WEEKDAY_HEADS.map((h) => (
+                  <div key={h} className="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border">
+                    {h}
+                  </div>
+                ))}
+                {calDays.map((k) => {
+                  const list = byDay.get(k) || [];
+                  const inMonth = k.slice(0, 7) === calCursor.slice(0, 7);
+                  const isToday = k === todayK;
+                  const isSelected = k === selectedDay;
+                  return (
+                    <button
+                      key={k}
+                      onClick={() => pickDay(k)}
+                      className={cn(
+                        'text-left align-top border-b border-r border-border/60 p-1.5 cursor-pointer transition-colors last:border-r-0',
+                        calMode === 'month' ? 'min-h-24' : 'min-h-40',
+                        calMode === 'month' && !inMonth ? 'bg-muted/30' : 'bg-card',
+                        isSelected ? 'ring-2 ring-inset ring-primary/50' : 'hover:bg-accent/40',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'inline-flex items-center justify-center text-[12px] font-semibold tabular-nums size-6 rounded-full',
+                          isToday ? 'bg-primary text-primary-foreground' : calMode === 'month' && !inMonth ? 'text-muted-foreground/60' : 'text-foreground',
+                        )}
+                      >
+                        {Number(k.slice(8))}
+                      </span>
+                      <span className="mt-1 space-y-1 block">
+                        {calMode === 'month' ? (
+                          <>
+                            {list.slice(0, 3).map((a) => {
+                              const pres = STATUS_PRESENTATION[a.status] || { label: a.status, tone: 'bg-muted text-muted-foreground border-border' };
+                              return (
+                                <span key={a.id} className={cn('block truncate rounded border px-1.5 py-0.5 text-[11px] font-medium', pres.tone)}>
+                                  {fmtTime(a.starts_at)} · {(a.pet_names || 'Pet').split(', ')[0]}
+                                </span>
+                              );
+                            })}
+                            {list.length > 3 && (
+                              <span className="block px-1 text-[11px] font-medium text-muted-foreground">+{list.length - 3} more</span>
+                            )}
+                          </>
+                        ) : list.length === 0 ? (
+                          <span className="block px-1 text-[11px] text-muted-foreground/70">No appointments</span>
+                        ) : (
+                          list.map((a) => {
+                            const pres = STATUS_PRESENTATION[a.status] || { label: a.status, tone: 'bg-muted text-muted-foreground border-border' };
+                            return (
+                              <span key={a.id} className="block rounded-lg border border-border bg-background px-2 py-1.5">
+                                <span className="block text-[11px] font-semibold tabular-nums text-foreground">
+                                  {fmtTime(a.starts_at)}{a.ends_at ? ` – ${fmtTime(a.ends_at)}` : ''}
+                                </span>
+                                <span className="block truncate text-[12px] font-medium text-foreground">{a.pet_names || 'Pet'}</span>
+                                <span className="block truncate text-[11px] text-muted-foreground">{a.service_names || 'Grooming service'}</span>
+                                <span className={cn('mt-1 inline-flex items-center text-[10px] font-semibold px-1.5 py-0.5 rounded-full border uppercase', pres.tone)}>
+                                  {pres.label}
+                                </span>
+                              </span>
+                            );
+                          })
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
+            <div className="bg-muted/40 border-b border-border px-4 py-2.5 flex items-center justify-between">
+              <span className="text-[13px] font-medium text-foreground">{fmtKeyDay(selectedDay)}{selectedDay === todayK ? ' · Today' : ''}</span>
+              <span className="text-[11px] text-muted-foreground">{selectedList.length} appointment{selectedList.length === 1 ? '' : 's'}</span>
+            </div>
+            {selectedList.length === 0 ? (
+              <p className="p-6 text-[13px] text-muted-foreground">No appointments assigned to you on this day.</p>
+            ) : (
+              <div className="divide-y divide-border">{selectedList.map((a) => renderRow(a, false))}</div>
+            )}
+          </div>
+        </div>
       ) : view === 'hour' ? (
         <div className="space-y-4">
           {hourGroups.length === 0 ? (
@@ -572,7 +817,6 @@ function PhotosTool({ appt, userId }: { appt: GroomerAppointment; userId?: strin
   const [photos, setPhotos] = useState<PhotoRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [visible, setVisible] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -604,7 +848,6 @@ function PhotosTool({ appt, userId }: { appt: GroomerAppointment; userId?: strin
       form.set('appointment_id', appt.id);
       form.set('file', file);
       form.set('photo_type', 'after');
-      form.set('customer_visible', visible ? 'true' : 'false');
       form.set('user_id', userId);
       const res = await fetch('/api/employee/photos', { method: 'POST', body: form });
       const j = await res.json().catch(() => ({}));
@@ -659,10 +902,9 @@ function PhotosTool({ appt, userId }: { appt: GroomerAppointment; userId?: strin
         >
           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />} Upload photo
         </button>
-        <label className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground cursor-pointer">
-          <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} className="size-3.5" />
-          Show in the customer’s pet gallery
-        </label>
+        <span className="text-[11px] text-muted-foreground">
+          Photos stay internal until you tap “Images Sent” on the appointment — that step sends them to the customer’s pet gallery.
+        </span>
         {err && <span className="text-[12px] text-destructive">{err}</span>}
       </div>
     </div>

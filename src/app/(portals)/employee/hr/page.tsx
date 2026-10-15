@@ -1,17 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, Award, FileText, GraduationCap, Loader2, Save, TrendingUp, User,
+  AlertTriangle, Award, BookOpen, Camera, FileText, GraduationCap, Loader2, Plus, Save, TrendingUp, User, X,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useAppStore } from '@/lib/store';
 import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 
 // ============================================================================
 // HR & Profile — the employee's own HR surface, all real:
 //   profile + edit (phone / bio)  GET + PATCH /api/employee/hr
+//   profile photo (§6.4.1)       POST + DELETE /api/employee/hr (staff-photos)
+//   service specialties (§6.4.3)  edited with the profile, same PATCH
 //   documents (SA-134)            crm_staff_documents
-//   training (SA-137)             crm_staff_training_records
+//   training records              crm_staff_training_records (certificates)
+//   training & resources (§6.5,   /api/employee/training → lms enrollments
+//     SA-137 View Training)       + published catalog, launch to course
 //   performance (SA-135)          this month's appointments, hours, and
 //                                 commission from the real ledgers
 //   time clock (SA-132/133)       ClockWidget → crm_staff_time_clock_entries
@@ -23,6 +28,7 @@ interface HrData {
   profile: {
     name: string | null; email: string | null; phone: string | null;
     bio: string | null; role: string | null; isGroomer: boolean; hireDate: string | null;
+    imageUrl: string | null; serviceSpecialties: string[];
   } | null;
   documents: { id: string; name: string | null; type: string | null; status: string | null; uploadedAt: string | null; expiresAt: string | null; url: string | null }[];
   training: { id: string; name: string | null; status: string | null; completedAt: string | null; expiresAt: string | null; certificateUri: string | null }[];
@@ -30,6 +36,21 @@ interface HrData {
     completedThisMonth: number; appointmentsThisMonth: number; inServiceNow: number;
     hoursThisMonth: number; commissionPending: number; commissionPaid: number;
   };
+}
+
+interface TrainingCourse {
+  id: string; title: string; code: string | null; slug: string; description: string | null;
+  courseType: string; difficultyLevel: string; totalEstimatedHours: number | null;
+  coverImageUrl: string | null; category: string | null;
+}
+
+interface TrainingData {
+  staff: { id: string; name: string | null } | null;
+  enrollments: {
+    id: string; status: string; progressPercentage: number;
+    enrolledAt: string | null; completedAt: string | null; course: TrainingCourse;
+  }[];
+  catalog: (TrainingCourse & { enrolled: boolean })[];
 }
 
 interface IncidentRow {
@@ -54,6 +75,8 @@ export default function EmployeeHrPage() {
   const userId = currentUser?.id;
 
   const [data, setData] = useState<HrData | null>(null);
+  const [training, setTraining] = useState<TrainingData | null>(null);
+  const [trainingErr, setTrainingErr] = useState(false);
   const [incidents, setIncidents] = useState<IncidentRow[]>([]);
   const [myAppointments, setMyAppointments] = useState<MyAppointment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,6 +87,12 @@ export default function EmployeeHrPage() {
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+
+  const [specialties, setSpecialties] = useState<string[]>([]);
+  const [specInput, setSpecInput] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoErr, setPhotoErr] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [severity, setSeverity] = useState('low');
   const [description, setDescription] = useState('');
@@ -88,10 +117,23 @@ export default function EmployeeHrPage() {
       setData(hr);
       setPhone(hr.profile?.phone || '');
       setBio(hr.profile?.bio || '');
+      setSpecialties(Array.isArray(hr.profile?.serviceSpecialties) ? hr.profile.serviceSpecialties : []);
       const inc = await incRes.json().catch(() => ({}));
       if (incRes.ok) setIncidents(Array.isArray(inc.incidents) ? inc.incidents : []);
       const appts = await apptRes.json().catch(() => ({}));
       if (apptRes.ok) setMyAppointments(Array.isArray(appts.appointments) ? appts.appointments : []);
+      try {
+        const tRes = await fetch(`/api/employee/training?user_id=${encodeURIComponent(userId)}`, { cache: 'no-store' });
+        const t = await tRes.json().catch(() => ({}));
+        if (tRes.ok) {
+          setTraining(t as TrainingData);
+          setTrainingErr(false);
+        } else {
+          setTrainingErr(true);
+        }
+      } catch {
+        setTrainingErr(true);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load HR profile');
     } finally {
@@ -113,7 +155,7 @@ export default function EmployeeHrPage() {
       const res = await fetch('/api/employee/hr', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: userId, phone: phone.trim(), bio: bio.trim() }),
+        body: JSON.stringify({ user_id: userId, phone: phone.trim(), bio: bio.trim(), service_specialties: specialties }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || 'Could not save profile');
@@ -124,6 +166,50 @@ export default function EmployeeHrPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const uploadPhoto = async (file: File | null) => {
+    if (!userId || !file) return;
+    setPhotoBusy(true);
+    setPhotoErr(null);
+    try {
+      const form = new FormData();
+      form.set('user_id', userId);
+      form.set('file', file);
+      const res = await fetch('/api/employee/hr', { method: 'POST', body: form });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not upload photo');
+      await load();
+    } catch (e) {
+      setPhotoErr(e instanceof Error ? e.message : 'Could not upload photo');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const removePhoto = async () => {
+    if (!userId) return;
+    setPhotoBusy(true);
+    setPhotoErr(null);
+    try {
+      const res = await fetch(`/api/employee/hr?user_id=${encodeURIComponent(userId)}`, { method: 'DELETE' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not remove photo');
+      await load();
+    } catch (e) {
+      setPhotoErr(e instanceof Error ? e.message : 'Could not remove photo');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const addSpecialty = () => {
+    const v = specInput.trim();
+    if (!v) return;
+    if (specialties.some((s) => s.toLowerCase() === v.toLowerCase())) { setSpecInput(''); return; }
+    if (specialties.length >= 20) return;
+    setSpecialties([...specialties, v]);
+    setSpecInput('');
   };
 
   const fileIncident = async () => {
@@ -193,6 +279,46 @@ export default function EmployeeHrPage() {
               <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
                 <User className="size-4 text-muted-foreground" /> My profile
               </h2>
+              <div className="flex items-center gap-4">
+                {data.profile.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={data.profile.imageUrl} alt={data.profile.name || 'Profile photo'} className="size-16 rounded-full object-cover border border-border" />
+                ) : (
+                  <div className="size-16 rounded-full border border-border bg-muted flex items-center justify-center text-lg font-semibold text-muted-foreground">
+                    {(data.profile.name || '?').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => photoInputRef.current?.click()}
+                      disabled={photoBusy}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-[12px] font-semibold text-foreground hover:bg-muted disabled:opacity-60 cursor-pointer"
+                    >
+                      {photoBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />}
+                      {data.profile.imageUrl ? 'Change photo' : 'Upload photo'}
+                    </button>
+                    {data.profile.imageUrl && (
+                      <button
+                        onClick={removePhoto}
+                        disabled={photoBusy}
+                        className="text-[12px] font-semibold text-muted-foreground hover:text-destructive disabled:opacity-60 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">Your profile photo, shown on your staff profile.</p>
+                  {photoErr && <p className="text-[12px] text-destructive">{photoErr}</p>}
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/gif,image/webp,image/heic"
+                    className="hidden"
+                    onChange={(e) => { uploadPhoto(e.target.files?.[0] || null); e.target.value = ''; }}
+                  />
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-3 text-[13px]">
                 <div>
                   <p className="text-[11px] text-muted-foreground">Name</p>
@@ -219,6 +345,43 @@ export default function EmployeeHrPage() {
                 <div>
                   <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Bio</label>
                   <textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={3} maxLength={1000} className={inputCls} placeholder="A line or two customers and teammates see about you" />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Service specialties</label>
+                  {specialties.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mb-2">
+                      {specialties.map((s) => (
+                        <span key={s} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[12px] font-medium text-foreground">
+                          {s}
+                          <button
+                            onClick={() => setSpecialties(specialties.filter((x) => x !== s))}
+                            className="text-muted-foreground hover:text-destructive cursor-pointer"
+                            aria-label={`Remove ${s}`}
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={specInput}
+                      onChange={(e) => setSpecInput(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSpecialty(); } }}
+                      maxLength={60}
+                      className={inputCls}
+                      placeholder="e.g. Doodle cuts, anxious dogs, cat grooming"
+                    />
+                    <button
+                      onClick={addSpecialty}
+                      disabled={!specInput.trim()}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-border text-[12px] font-semibold text-foreground hover:bg-muted disabled:opacity-60 cursor-pointer shrink-0"
+                    >
+                      <Plus className="size-3.5" /> Add
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-1.5">The services you specialize in — saved with your profile.</p>
                 </div>
                 <div className="flex items-center gap-3">
                   <button
@@ -335,6 +498,66 @@ export default function EmployeeHrPage() {
             </div>
           </div>
 
+          <div className="bg-card border border-border rounded-xl shadow-card p-5">
+            <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground mb-1">
+              <BookOpen className="size-4 text-muted-foreground" /> Training &amp; Resources
+            </h2>
+            <p className="text-[12px] text-muted-foreground mb-3">
+              Your mandated and enrolled training. The classroom canvas is one surface for
+              every audience — Launch opens it with your courses in it. Courses are assigned
+              by management — your completions are recorded under Training &amp; certifications above.
+            </p>
+            {trainingErr ? (
+              <p className="text-[13px] text-muted-foreground">Couldn&apos;t load your courses right now — try again in a moment.</p>
+            ) : (
+              <>
+                {!training || training.enrollments.length === 0 ? (
+                  <p className="text-[13px] text-muted-foreground">No courses on your list yet. When management assigns you training, it will appear here with your progress.</p>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {training.enrollments.map((e) => (
+                      <div key={e.id} className="flex items-center justify-between gap-3 py-2.5">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-medium text-foreground truncate">{e.course.title}</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            <span className="capitalize">{e.status}</span>
+                            {e.course.category ? ` · ${e.course.category}` : ''}
+                            {e.course.totalEstimatedHours ? ` · ${e.course.totalEstimatedHours}h` : ''}
+                            {e.completedAt ? ` · completed ${fmtDay(e.completedAt)}` : e.enrolledAt ? ` · enrolled ${fmtDay(e.enrolledAt)}` : ''}
+                          </p>
+                          <div className="mt-1.5 h-1.5 w-full max-w-xs rounded-full bg-muted">
+                            <div className="h-1.5 rounded-full bg-primary" style={{ width: `${Math.min(100, Math.max(0, e.progressPercentage))}%` }} />
+                          </div>
+                        </div>
+                        <span className="text-[12px] tabular-nums text-muted-foreground shrink-0">{Math.round(e.progressPercentage)}%</span>
+                        <a href="/customer/learn" target="_blank" rel="noreferrer" className="text-[12px] font-semibold text-primary hover:text-primary/80 shrink-0">
+                          Launch
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {training && training.catalog.some((c) => !c.enrolled) && (
+                  <div className="border-t border-border mt-3 pt-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Resources — course catalog</p>
+                    <div className="divide-y divide-border">
+                      {training.catalog.filter((c) => !c.enrolled).map((c) => (
+                        <div key={c.id} className="py-2">
+                          <p className="text-[13px] font-medium text-foreground truncate">{c.title}</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {c.category || c.courseType || 'Course'}
+                            {c.totalEstimatedHours ? ` · ${c.totalEstimatedHours}h` : ''}
+                            {c.difficultyLevel ? ` · ${c.difficultyLevel}` : ''}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
           <div className="bg-card border border-border rounded-xl shadow-card p-5 space-y-4">
             <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
               <AlertTriangle className="size-4 text-muted-foreground" /> File an incident report
@@ -397,6 +620,17 @@ export default function EmployeeHrPage() {
                 ))}
               </div>
             )}
+          </div>
+          <div className="bg-card border border-border rounded-xl shadow-card p-5">
+            <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground mb-2">
+              <FileText className="size-4 text-muted-foreground" /> Shop policies
+            </h2>
+            <p className="text-[13px] text-muted-foreground">
+              The published policies that govern this shop, and your own acceptance record.{' '}
+              <Link href="/employee/policies" className="font-semibold text-primary hover:text-primary/80">
+                Read the policies →
+              </Link>
+            </p>
           </div>
         </>
       )}

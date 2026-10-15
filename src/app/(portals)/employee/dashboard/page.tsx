@@ -1,10 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, Clock, Loader2, PawPrint, ArrowRight } from 'lucide-react';
+import { Bell, Calendar, CheckCircle2, Clock, Loader2, PawPrint, ArrowRight, Receipt } from 'lucide-react';
 import Link from 'next/link';
 import { useAppStore } from '@/lib/store';
 import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
+import { ModuleDoorRows, moduleDoors } from '@/components/pawz/employee/ModuleDoors';
 import { cn } from '@/lib/utils';
 
 // ============================================================================
@@ -44,8 +45,6 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 interface MyModule { code: string; label: string; accessLevel: string }
-
-const ACCESS_LABEL: Record<string, string> = { read: 'Read', write: 'Write', full: 'Full access' };
 
 export default function GroomerDashboardPage() {
   const currentUser = useAppStore((s) => s.currentUser);
@@ -181,32 +180,59 @@ export default function GroomerDashboardPage() {
       </div>
 
       <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
-        <div className="bg-muted/40 border-b border-border px-4 py-2.5">
+        <div className="bg-muted/40 border-b border-border px-4 py-2.5 flex items-center justify-between">
           <span className="text-[13px] font-medium text-foreground">My modules</span>
+          {moduleDoors(modules).length > 0 && (
+            <Link
+              href="/employee/modules"
+              className="inline-flex items-center gap-1 text-[12px] font-semibold text-primary hover:text-primary/80"
+            >
+              All my modules <ArrowRight className="size-3.5" />
+            </Link>
+          )}
         </div>
         {modules.length === 0 ? (
           <p className="p-6 text-[13px] text-muted-foreground">
-            No extra modules are granted to you. Management can grant modules — customers, invoices,
-            inventory, and more — from Admin → Staff; anything granted to you shows here with its access level.
+            Your portal covers your station tools. Areas management assigns to you — customers,
+            invoices, inventory, and more — appear here as regular pages in your portal.
+          </p>
+        ) : moduleDoors(modules).length === 0 ? (
+          <p className="p-6 text-[13px] text-muted-foreground">
+            The areas assigned to you don’t have pages in the portal yet — they’ll appear here as
+            regular pages as they’re added.
           </p>
         ) : (
-          <div className="p-4 flex gap-2 flex-wrap">
-            {modules.map((m) => (
-              <span
-                key={m.code}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-primary/20 bg-primary/5 text-[12px] font-medium text-foreground"
-              >
-                {m.label}
-                <span className="text-[10px] font-semibold uppercase text-primary">
-                  {ACCESS_LABEL[m.accessLevel] || m.accessLevel}
-                </span>
-              </span>
-            ))}
-            <p className="w-full text-[11px] text-muted-foreground mt-1">
-              Granted modules open in the admin portal — your access level is set by management.
-            </p>
-          </div>
+          <ModuleDoorRows modules={modules} />
         )}
+      </div>
+
+      <div className="bg-card border border-border rounded-xl shadow-card overflow-hidden">
+        <div className="bg-muted/40 border-b border-border px-4 py-2.5">
+          <span className="text-[13px] font-medium text-foreground">Shop floor</span>
+        </div>
+        <div className="p-4 flex flex-wrap gap-2">
+          {/* Orders rides under the Inventory grant (Sunny, folded
+              2026-10-14): like every granted surface in this portal it
+              is hidden until granted — the grant view above
+              (GET /api/employee/modules) is the source (the 'inventory'
+              entry), and /api/employee/orders enforces it server-side. */}
+          {modules.some((m) => m.code === 'inventory') && (
+            <Link
+              href="/employee/orders"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-background text-[12px] font-medium text-foreground hover:border-primary/40 hover:text-primary transition-colors"
+            >
+              <Receipt className="size-3.5" /> Orders — shop order queue
+              <ArrowRight className="size-3.5" />
+            </Link>
+          )}
+          <Link
+            href="/employee/notifications"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-background text-[12px] font-medium text-foreground hover:border-primary/40 hover:text-primary transition-colors"
+          >
+            <Bell className="size-3.5" /> Notifications
+            <ArrowRight className="size-3.5" />
+          </Link>
+        </div>
       </div>
 
       {nextUp && (

@@ -6,14 +6,21 @@ import { employeeUserId } from "@/lib/employee/staff";
 // ============================================================================
 // GET /api/employee/modules — B.7.7 Permission-Based Modules, employee side.
 //
-// The twelve modules an employee can be granted (Master Tree B.7.7) are
-// grant rows in platform_module_permissions, assigned per staff member in
-// Admin → Staff; the admin APIs enforce them via requireModuleApi. This
-// endpoint is the employee's own view of that truth: which of the twelve
-// they hold, and at what level. Additive model — an ungranted module is
-// simply absent, and 'none' rows are not grants. Modules themselves open
-// in the admin portal (the standing role model routes admin-scope work
-// there); this surface never invents access the grant store doesn't hold.
+// The modules an employee can be granted are grant rows in
+// platform_module_permissions, assigned per staff member in Admin →
+// Staff; the admin APIs enforce them via requireModuleApi. The twelve
+// below are Master Tree B.7.7's; 'support' rides the same store under
+// the platform's own module code (the desk's code) — Sunny's §7 doors
+// ruling (2026-10-14) puts the support WORK surface in this portal for
+// assigned staff, so its assignment resolves here too. This endpoint is
+// the employee's own view of that truth: which modules they hold, and
+// at what level. Additive model — an ungranted module is simply absent,
+// and 'none' rows are not grants. This surface never invents access the
+// grant store doesn't hold. There is no separate employee 'orders'
+// entry: the employee Orders surface (Admin Data Graph C1) rides under
+// §7.8 Inventory (Sunny, folded 2026-10-14) — it keys off the
+// 'inventory' grant in this view, and /api/employee/orders enforces
+// that same grant server-side.
 // ============================================================================
 
 const EMPLOYEE_MODULES: { code: string; label: string }[] = [
@@ -29,6 +36,7 @@ const EMPLOYEE_MODULES: { code: string; label: string }[] = [
   { code: "purchasing", label: "Purchasing" },
   { code: "communications", label: "Communications" },
   { code: "reports", label: "Reports" },
+  { code: "support", label: "Support" },
 ];
 
 export async function GET(req: NextRequest) {

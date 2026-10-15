@@ -4,7 +4,7 @@ import { resolveTenantId } from "@/lib/admin-api";
 import { accrueCommissionsForAppointment, runnerFromClient } from "@/lib/crm/commissions";
 import { employeeUserId } from "@/lib/employee/staff";
 import { sendEmail } from "@/lib/email";
-import { pickupReadyHtml } from "@/lib/email/templates/appointments";
+import { pickupReadyHtml, thankYouHtml } from "@/lib/email/templates/appointments";
 
 // GET /api/employee/appointments — appointments assigned to the logged-in groomer.
 // Resolves the groomer via crm_staff.user_id matched to the session user.
@@ -105,6 +105,18 @@ const SUB_STEPS: Record<string, string> = {
   notes_complete: "Groomer Notes Completed",
 };
 
+// Message steps (employee tree 4.2.7 / 4.2.10) — real send actions, not
+// checklist ticks: 4.2.7 publishes the appointment's grooming photos
+// (crm_grooming_photos.customer_visible) in one act; 4.2.10 sends the
+// standalone thank-you email and records ONLY when the send lands. Both
+// record in the same status-history reason pattern as the sub-steps, so
+// the GET read-back (sub_steps_done) and the page chips treat them like
+// every other step.
+const IMAGES_SENT_LABEL = "Images Sent";
+const THANK_YOU_LABEL = "Thank You Note & Images Sent";
+const IMAGES_SENT_REASON = `Groomer portal sub-step: ${IMAGES_SENT_LABEL}`;
+const THANK_YOU_REASON = `Groomer portal sub-step: ${THANK_YOU_LABEL}`;
+
 export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const appointmentId = body?.appointment_id ? String(body.appointment_id) : "";
@@ -117,8 +129,8 @@ export async function PATCH(req: NextRequest) {
   if (action === "sub_step" && !subStepLabel) {
     return NextResponse.json({ error: `step must be one of ${Object.keys(SUB_STEPS).join(", ")}` }, { status: 400 });
   }
-  if (!appointmentId || (!transition && action !== "release" && action !== "sub_step")) {
-    return NextResponse.json({ error: "appointment_id and a valid action (check_in | in_service | hold | resume | complete | release | sub_step) are required" }, { status: 400 });
+  if (!appointmentId || (!transition && action !== "release" && action !== "sub_step" && action !== "send_images" && action !== "send_thank_you")) {
+    return NextResponse.json({ error: "appointment_id and a valid action (check_in | in_service | hold | resume | complete | release | sub_step | send_images | send_thank_you) are required" }, { status: 400 });
   }
   if (!staffId && !userId) {
     return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
@@ -261,6 +273,154 @@ export async function PATCH(req: NextRequest) {
           [tenant, appointmentId, fromStatus, fromStatus, resolvedStaffId, reason]
         );
         return NextResponse.json({ ok: true, appointment_id: appointmentId, status: fromStatus, sub_step: subStepLabel });
+      }
+
+      // IMAGES SENT (tree 4.2.7) — the deliberate publish act for the
+      // appointment's grooming photos. Uploads land internal
+      // (crm_grooming_photos.customer_visible = false); this step flips
+      // every photo on the appointment visible in ONE act — that flag is
+      // what the customer's Pet Gallery reads — and records the step in
+      // the status history. Re-running is a conflict, like every sub-step.
+      if (action === "send_images") {
+        if (fromStatus !== "checked_in" && fromStatus !== "in_service" && fromStatus !== "completed") {
+          return NextResponse.json(
+            { error: `Cannot send images for an appointment in status "${fromStatus}" — check the pet in first` },
+            { status: 409 }
+          );
+        }
+        const dup = await client.query(
+          `SELECT 1 FROM public.crm_appointment_status_history
+            WHERE tenant_id = $1 AND appointment_id = $2::uuid AND reason = $3 LIMIT 1`,
+          [tenant, appointmentId, IMAGES_SENT_REASON],
+        );
+        if (dup.rows.length > 0) {
+          return NextResponse.json({ error: `"${IMAGES_SENT_LABEL}" is already recorded for this appointment` }, { status: 409 });
+        }
+        const upd = await client.query(
+          `UPDATE public.crm_grooming_photos ph
+              SET customer_visible = true
+             FROM public.crm_grooming_records gr
+            WHERE gr.id = ph.grooming_record_id AND gr.tenant_id = ph.tenant_id
+              AND ph.tenant_id = $1 AND gr.appointment_id = $2::uuid
+            RETURNING ph.id`,
+          [tenant, appointmentId],
+        );
+        const sentCount = upd.rows.length;
+        if (sentCount === 0) {
+          return NextResponse.json(
+            { error: "No photos to send for this appointment yet — upload photos first" },
+            { status: 409 }
+          );
+        }
+        await client.query(
+          `INSERT INTO public.crm_appointment_status_history
+             (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
+           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now(), $6)`,
+          [tenant, appointmentId, fromStatus, fromStatus, resolvedStaffId, IMAGES_SENT_REASON]
+        );
+        return NextResponse.json({ ok: true, appointment_id: appointmentId, status: fromStatus, images_sent: sentCount });
+      }
+
+      // THANK YOU NOTE & IMAGES SENT (tree 4.2.10) — a standalone
+      // thank-you email on its own template (appointment_thank_you),
+      // separate from the pickup email fused into 'release' above (which
+      // is untouched). The step IS the email: the status-history row is
+      // written only after the send lands, so a failed send never marks
+      // the step done — it is reported in the response instead (release
+      // can stamp first because its stamp records a physical handoff;
+      // here there is nothing to record but the send itself). Requires
+      // the groom complete and Images Sent done first: the note points
+      // the customer at those now-visible photos.
+      if (action === "send_thank_you") {
+        if (fromStatus !== "completed") {
+          return NextResponse.json(
+            { error: `Cannot send a thank-you note for an appointment in status "${fromStatus}" — complete the groom first` },
+            { status: 409 }
+          );
+        }
+        const dup = await client.query(
+          `SELECT 1 FROM public.crm_appointment_status_history
+            WHERE tenant_id = $1 AND appointment_id = $2::uuid AND reason = $3 LIMIT 1`,
+          [tenant, appointmentId, THANK_YOU_REASON],
+        );
+        if (dup.rows.length > 0) {
+          return NextResponse.json({ error: "The thank-you note was already sent for this appointment" }, { status: 409 });
+        }
+        const img = await client.query(
+          `SELECT 1 FROM public.crm_appointment_status_history
+            WHERE tenant_id = $1 AND appointment_id = $2::uuid AND reason = $3 LIMIT 1`,
+          [tenant, appointmentId, IMAGES_SENT_REASON],
+        );
+        if (img.rows.length === 0) {
+          return NextResponse.json(
+            { error: `Send the visit images first — the thank-you note points your customer to them (step: ${IMAGES_SENT_LABEL})` },
+            { status: 409 }
+          );
+        }
+        const cust = await client.query(
+          `SELECT c.email, c.first_name,
+                  (SELECT string_agg(p.name, ', ') FROM public.crm_appointment_pets ap
+                     JOIN public.crm_pets p ON p.id = ap.pet_id AND p.tenant_id = a.tenant_id
+                    WHERE ap.appointment_id = a.id) AS pet_names,
+                  (SELECT string_agg(sv.name, ', ') FROM public.crm_appointment_services aps
+                     JOIN public.crm_services sv ON sv.id = aps.service_id AND sv.tenant_id = a.tenant_id
+                    WHERE aps.appointment_id = a.id) AS service_names,
+                  (SELECT count(*)::int FROM public.crm_grooming_photos ph
+                     JOIN public.crm_grooming_records gr ON gr.id = ph.grooming_record_id AND gr.tenant_id = ph.tenant_id
+                    WHERE ph.tenant_id = a.tenant_id AND gr.appointment_id = a.id AND ph.customer_visible) AS image_count,
+                  a.appointment_number, s.display_name AS groomer_name
+             FROM public.crm_appointments a
+             LEFT JOIN public.crm_customers c ON c.id = a.customer_id
+             LEFT JOIN public.crm_staff s ON s.id = a.assigned_groomer_id
+            WHERE a.id = $1::uuid AND a.tenant_id = $2`,
+          [appointmentId, tenant],
+        );
+        const crow = cust.rows[0] || {};
+        if (!crow.email) {
+          return NextResponse.json(
+            { ok: false, emailed: false, emailError: "No customer email on this appointment", error: "No customer email on this appointment — the thank-you note was not sent and the step was not recorded" },
+            { status: 502 }
+          );
+        }
+        let emailed = false;
+        let emailError: string | null = null;
+        try {
+          const petName = crow.pet_names ? String(crow.pet_names).split(", ")[0] : undefined;
+          const res = await sendEmail({
+            to: String(crow.email),
+            customerId: cur.rows[0].customer_id || undefined,
+            template: "appointment_thank_you",
+            tenantId: tenant,
+            relatedBookingId: appointmentId,
+            subject: `Thank you! ${petName ? petName + "'s" : "Your pet's"} visit photos are ready`,
+            html: thankYouHtml({
+              firstName: crow.first_name || "there",
+              dogName: petName,
+              service: crow.service_names || "grooming",
+              date: new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
+              bookingRef: crow.appointment_number || undefined,
+              groomerName: crow.groomer_name || undefined,
+              imageCount: Number(crow.image_count || 0),
+            }),
+          });
+          emailed = !!res?.ok;
+          if (!emailed) emailError = res?.error || "Email send failed";
+        } catch (e: any) {
+          emailError = e?.message || "Email send failed";
+        }
+        if (!emailed) {
+          return NextResponse.json(
+            { ok: false, appointment_id: appointmentId, emailed: false, emailError, error: `Thank-you email failed to send (${emailError}) — the step was not recorded` },
+            { status: 502 }
+          );
+        }
+        await client.query(
+          `INSERT INTO public.crm_appointment_status_history
+             (id, tenant_id, appointment_id, from_status, to_status, changed_by, changed_at, reason)
+           VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4, $5::uuid, now(), $6)`,
+          [tenant, appointmentId, fromStatus, fromStatus, resolvedStaffId, THANK_YOU_REASON]
+        );
+        return NextResponse.json({ ok: true, appointment_id: appointmentId, status: fromStatus, thank_you_sent: true, emailed: true });
       }
 
       if (!transition.from.includes(fromStatus)) {

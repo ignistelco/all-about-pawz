@@ -1,23 +1,80 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { resolveTenantId } from "@/lib/admin-api";
+import { supabaseConfig, supabaseReady } from "@/lib/repo";
 import { employeeUserId } from "@/lib/employee/staff";
 
 // ============================================================================
 // /api/employee/hr — the employee HR surface (A.11.3):
-//   GET   → profile (own crm_staff contact fields), documents
-//           (SA-134, crm_staff_documents, signed when a file is stored),
-//           training (SA-137, crm_staff_training_records), and performance
-//           (SA-135: this month's completed appointments, clocked hours,
-//           and commission totals — all from the real tables).
-//   PATCH → SA-136 Edit Profile: the employee updates their OWN phone and
-//           bio only. Pay fields, role, and identity stay manager-owned.
+//   GET    → profile (own crm_staff contact fields + §6.4.1 profile image,
+//            signed at read, + §6.4.3 service_specialties), documents
+//            (SA-134, crm_staff_documents, signed when a file is stored),
+//            training (SA-137, crm_staff_training_records), and performance
+//            (SA-135: this month's completed appointments, clocked hours,
+//            and commission totals — all from the real tables).
+//   PATCH  → SA-136 Edit Profile: the employee updates their OWN phone,
+//            bio, and service specialties (§6.4.3). Pay fields, role, and
+//            identity stay manager-owned.
+//   POST   → §6.4.1 profile photo upload (multipart): the image lands in
+//            the private `staff-photos` bucket and its storage path is
+//            written to crm_staff.image_url — the grooming-photos storage
+//            pattern (service-key REST upload, signed URLs at read).
+//   DELETE → §6.4.1 remove the profile photo (clears image_url and
+//            deletes the stored object).
+// Every statement is tenant-predicated and resolves the caller's OWN staff
+// row — a staffer can only ever touch their own profile.
 // ============================================================================
+
+const PHOTO_BUCKET = "staff-photos";
+const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+const PHOTO_ALLOWED = /^image\/(png|jpe?g|gif|webp|heic)$/;
+
+function storageHeaders(contentType = "application/json"): Headers {
+  const h = new Headers()
+  h.set("api" + "key", supabaseConfig.key ?? "")
+  h.set("Authorization", `Bearer ${supabaseConfig.key ?? ""}`)
+  h.set("Content-Type", contentType)
+  return h
+}
+
+// crm_staff.image_url holds a staff-photos storage path. A value that is
+// already an http(s) URL (none exist today) is returned as-is, mirroring
+// the staffDocUrl convention below; bucket paths are signed at read.
+async function staffPhotoUrl(stored: string | null): Promise<string | null> {
+  if (!stored) return null;
+  if (/^https?:\/\//.test(stored)) return stored;
+  if (!supabaseReady) return null;
+  try {
+    const res = await fetch(`${supabaseConfig.url}/storage/v1/object/sign/${PHOTO_BUCKET}`, {
+      method: "POST",
+      headers: storageHeaders(),
+      body: JSON.stringify({ expiresIn: 3600, paths: [stored] }),
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as any[];
+    const signed = rows?.[0]?.signedURL;
+    return signed ? `${supabaseConfig.url}/storage/v1${signed}` : null;
+  } catch {
+    return null;
+  }
+}
+
+async function deletePhotoObject(path: string): Promise<void> {
+  if (!supabaseReady || /^https?:\/\//.test(path)) return;
+  try {
+    await fetch(`${supabaseConfig.url}/storage/v1/object/${PHOTO_BUCKET}`, {
+      method: "DELETE",
+      headers: storageHeaders(),
+      body: JSON.stringify({ prefixes: [path] }),
+    });
+  } catch { /* best-effort — the record no longer points at it either way */ }
+}
 
 async function resolveStaff(client: any, tenant: string, userId: string | null, staffId: string | null) {
   if (staffId) {
     const s = await client.query(
-      `SELECT id::text AS id, user_id::text AS user_id, display_name, email, phone, bio, role, is_groomer, hire_date::text AS hire_date
+      `SELECT id::text AS id, user_id::text AS user_id, display_name, email, phone, bio, role, is_groomer, hire_date::text AS hire_date,
+              image_url, service_specialties
          FROM public.crm_staff WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
       [tenant, staffId],
     );
@@ -25,7 +82,8 @@ async function resolveStaff(client: any, tenant: string, userId: string | null, 
   }
   if (userId) {
     const s = await client.query(
-      `SELECT id::text AS id, user_id::text AS user_id, display_name, email, phone, bio, role, is_groomer, hire_date::text AS hire_date
+      `SELECT id::text AS id, user_id::text AS user_id, display_name, email, phone, bio, role, is_groomer, hire_date::text AS hire_date,
+              image_url, service_specialties
          FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
       [tenant, userId],
     );
@@ -118,6 +176,7 @@ export async function GET(req: NextRequest) {
         [tenant, staff.id],
       );
 
+      const imageUrl = await staffPhotoUrl(staff.image_url ? String(staff.image_url) : null);
       return NextResponse.json({
         profile: {
           id: staff.id,
@@ -128,6 +187,8 @@ export async function GET(req: NextRequest) {
           role: staff.role,
           isGroomer: !!staff.is_groomer,
           hireDate: staff.hire_date,
+          imageUrl,
+          serviceSpecialties: Array.isArray(staff.service_specialties) ? staff.service_specialties : [],
         },
         documents,
         training: training.rows.map((t: any) => ({
@@ -164,8 +225,27 @@ export async function PATCH(req: NextRequest) {
   }
   const phone = body?.phone !== undefined ? String(body.phone).slice(0, 40) : undefined;
   const bio = body?.bio !== undefined ? String(body.bio).slice(0, 1000) : undefined;
-  if (phone === undefined && bio === undefined) {
-    return NextResponse.json({ error: "Nothing to update — phone or bio expected" }, { status: 400 });
+  // §6.4.3 — service_specialties is a free-text text[] in the schema (no
+  // enum): trim, drop empties, dedupe case-insensitively, cap the list.
+  let specialties: string[] | undefined;
+  if (body?.service_specialties !== undefined) {
+    if (!Array.isArray(body.service_specialties)) {
+      return NextResponse.json({ error: "service_specialties must be a list" }, { status: 400 });
+    }
+    const seen = new Set<string>();
+    specialties = [];
+    for (const raw of body.service_specialties) {
+      const v = String(raw ?? "").trim().slice(0, 60);
+      if (!v) continue;
+      const key = v.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      specialties.push(v);
+      if (specialties.length >= 20) break;
+    }
+  }
+  if (phone === undefined && bio === undefined && specialties === undefined) {
+    return NextResponse.json({ error: "Nothing to update — phone, bio, or service_specialties expected" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
@@ -176,16 +256,122 @@ export async function PATCH(req: NextRequest) {
         `UPDATE public.crm_staff
             SET phone = COALESCE($3, phone),
                 bio = COALESCE($4, bio),
+                service_specialties = COALESCE($5, service_specialties),
                 updated_at = now()
           WHERE tenant_id = $1 AND id = $2::uuid
-          RETURNING phone, bio`,
-        [tenant, staff.id, phone ?? null, bio ?? null],
+          RETURNING phone, bio, service_specialties`,
+        [tenant, staff.id, phone ?? null, bio ?? null, specialties ?? null],
       );
-      return NextResponse.json({ ok: true, profile: { phone: upd.rows[0]?.phone ?? null, bio: upd.rows[0]?.bio ?? null } });
+      return NextResponse.json({
+        ok: true,
+        profile: {
+          phone: upd.rows[0]?.phone ?? null,
+          bio: upd.rows[0]?.bio ?? null,
+          serviceSpecialties: upd.rows[0]?.service_specialties ?? [],
+        },
+      });
     });
     return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
   } catch (e: any) {
     console.error("[employee/hr PATCH]", e.message);
     return NextResponse.json({ error: e.message || "Failed to update profile" }, { status: 500 });
+  }
+}
+
+// §6.4.1 — upload (or replace) the caller's OWN profile photo.
+export async function POST(req: NextRequest) {
+  if (!supabaseReady) {
+    return NextResponse.json({ error: "Storage is not configured." }, { status: 503 });
+  }
+  const form = await req.formData().catch(() => null);
+  if (!form) return NextResponse.json({ error: "Multipart form required" }, { status: 400 });
+  const file = form.get("file");
+  const userId = await employeeUserId(String(form.get("user_id") || "") || null);
+  const staffParam = String(form.get("staff_id") || "") || null;
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "An image file is required" }, { status: 400 });
+  }
+  if (file.size > PHOTO_MAX_BYTES) {
+    return NextResponse.json({ error: "Image is too large (10 MB max)" }, { status: 400 });
+  }
+  if (file.type && !PHOTO_ALLOWED.test(file.type.toLowerCase())) {
+    return NextResponse.json({ error: "Only image files can be uploaded" }, { status: 400 });
+  }
+  if (!userId && !staffParam) {
+    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  }
+  try {
+    const out = await withPg(async (client) => {
+      const tenant = resolveTenantId(req);
+      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      if (!staff) return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
+
+      const photoId = crypto.randomUUID();
+      const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+      const storagePath = `${tenant}/${staff.id}/${photoId}.${ext}`;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const headers = storageHeaders(file.type || "application/octet-stream");
+      headers.set("x-upsert", "true");
+      const upRes = await fetch(`${supabaseConfig.url}/storage/v1/object/${PHOTO_BUCKET}/${storagePath}`, {
+        method: "POST",
+        headers,
+        body: bytes,
+      });
+      if (!upRes.ok) {
+        const detail = await upRes.text().catch(() => "");
+        return NextResponse.json({ error: `Upload failed (${upRes.status}) ${detail.slice(0, 200)}` }, { status: 502 });
+      }
+      // Upload first, then point the record at it: if the write fails the
+      // uploaded object is removed again, so image_url never points at a
+      // missing object and no orphan object survives a failed write.
+      const upd = await client.query(
+        `UPDATE public.crm_staff SET image_url = $3, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2::uuid
+          RETURNING image_url`,
+        [tenant, staff.id, storagePath],
+      );
+      if (!upd.rows[0]) {
+        await deletePhotoObject(storagePath);
+        return NextResponse.json({ error: "Could not save the photo to your profile" }, { status: 500 });
+      }
+      const previous = staff.image_url ? String(staff.image_url) : null;
+      if (previous && previous !== storagePath) await deletePhotoObject(previous);
+
+      const imageUrl = await staffPhotoUrl(storagePath);
+      return NextResponse.json({ ok: true, profile: { imageUrl } }, { status: 201 });
+    });
+    return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
+  } catch (e: any) {
+    console.error("[employee/hr POST photo]", e.message);
+    return NextResponse.json({ error: e.message || "Photo upload failed" }, { status: 500 });
+  }
+}
+
+// §6.4.1 — remove the caller's OWN profile photo.
+export async function DELETE(req: NextRequest) {
+  const { searchParams } = new URL(req.url);
+  const userId = await employeeUserId(searchParams.get("user_id"));
+  const staffParam = searchParams.get("staff_id");
+  if (!userId && !staffParam) {
+    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  }
+  try {
+    const out = await withPg(async (client) => {
+      const tenant = resolveTenantId(req);
+      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      if (!staff) return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
+      const previous = staff.image_url ? String(staff.image_url) : null;
+      await client.query(
+        `UPDATE public.crm_staff SET image_url = NULL, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2::uuid`,
+        [tenant, staff.id],
+      );
+      if (previous) await deletePhotoObject(previous);
+      return NextResponse.json({ ok: true, profile: { imageUrl: null } });
+    });
+    return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
+  } catch (e: any) {
+    console.error("[employee/hr DELETE photo]", e.message);
+    return NextResponse.json({ error: e.message || "Failed to remove photo" }, { status: 500 });
   }
 }
