@@ -55,6 +55,7 @@ import {
   LogOut,
   CalendarPlus,
   Store,
+  Video,
   Plus,
   Minus,
   Boxes,
@@ -424,12 +425,12 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
       { label: 'My Prescriptions', icon: Pill, href: '/customer/health/prescriptions' },
       { label: 'My Vet', icon: Building2, href: '/customer/health/my-vet' },
       { label: 'Insurance', icon: ShieldCheck, href: '/customer/health/insurance' },
+      { label: 'Telemedicine', icon: Video, href: '/customer/health/telemedicine' },
+      { label: 'Book a Vet Visit', icon: CalendarPlus, href: '/customer/health/telemedicine/book' },
+      { label: 'Vet Directory', icon: Users, href: '/customer/health/telemedicine/directory' },
+      { label: 'Symptom Triage', icon: ClipboardList, href: '/customer/health/telemedicine/triage' },
+      { label: 'Health File Cabinet', icon: FolderOpen, href: '/customer/health/telemedicine/cabinet' },
     ],
-  },
-  {
-    // Learn sits BELOW My Records (owner ruling 2026-10-13) — the classroom
-    // face imported into the portal lives at /customer/learn.
-    items: [{ label: 'Learn Courses', icon: GraduationCap, href: '/customer/learn' }],
   },
   {
     category: 'My Profile',
@@ -441,6 +442,12 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
       { label: 'Documents', icon: FileText, href: '/customer/documents' },
       { label: 'Pet Gallery', icon: PawPrint, href: '/customer/pets/gallery' },
     ],
+  },
+  {
+    // Learning Center at its tree position (canonical §6.16) — deep inside
+    // the portal, after Profile/Messages, never a top-level rail peer.
+    category: 'Learning Center',
+    items: [{ label: 'Learn Courses', icon: GraduationCap, href: '/customer/learn' }],
   },
   {
     items: [{ label: 'Support', icon: LifeBuoy, href: '/customer/support' }],
