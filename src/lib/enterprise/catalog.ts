@@ -246,13 +246,22 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
               ci.name,
               ci.metadata->>'cj_vid' as cj_vid,
               ci.active,
-              COALESCE(cp.price, es.unit_price, 0)::int as price_cents,
-              COALESCE(cp.compare_at_price, 0)::int as compare_at_cents,
+              -- Prices are stored in DOLLARS in both commerce_prices and
+              -- erp_product_skus (verified identical where both exist);
+              -- convert to cents here. The old ::int cast truncated
+              -- dollars and mislabeled them as cents.
+              ROUND(COALESCE(cp.price, es.unit_price, 0) * 100)::int as price_cents,
+              ROUND(COALESCE(cp.compare_at_price, 0) * 100)::int as compare_at_cents,
               (SELECT url FROM commerce_product_media WHERE catalog_item_id = ci.id ORDER BY sort_order ASC LIMIT 1) as image,
               COALESCE((ev.attributes->>'in_stock')::bool, true) as in_stock
          FROM commerce_catalog_items ci
-         LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id AND cp.price_list_id = 'retail'
-         LEFT JOIN erp_product_skus es ON es.id = (ci.metadata->>'erp_sku_id')::uuid
+         -- price_list_id is a UUID; the old literal 'retail' made this
+         -- query throw 22P02 on every call, so the PDP variant selector
+         -- silently rendered empty for every CJ product.
+         LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
+           AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
+           AND (cp.valid_to IS NULL OR cp.valid_to >= now())
+         LEFT JOIN erp_product_skus es ON es.id = ci.sku_id
          LEFT JOIN erp_product_variants ev ON ev.id = es.variant_id
         WHERE ci.tenant_id = $1
           AND ci.metadata->>'cj_pid' = $2
