@@ -268,9 +268,26 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
         ORDER BY price_cents ASC`,
       [DEFAULT_TENANT(), cjPid]
     )
+    // Labels: sibling names share the family base name; what differs
+    // IS the option ("...Khaki 30x35x30cm" vs "...Dark Grey 30x35x30cm").
+    // Strip the family's longest common prefix before falling back to
+    // single-name parsing — the old fallback gave every sibling the
+    // same first-40-chars label, making options indistinguishable.
+    const names = rows.map((r: Record<string, unknown>) => String(r.name))
+    let prefix = names.length > 1 ? names[0] : ""
+    for (const n of names.slice(1)) {
+      let i = 0
+      while (i < prefix.length && i < n.length && prefix[i] === n[i]) i++
+      prefix = prefix.slice(0, i)
+    }
+    const familyLabel = (name: string): string | null => {
+      if (!prefix || !name.startsWith(prefix)) return null
+      const rest = name.slice(prefix.length).replace(/^[\s\-–—:,]+/, "").trim()
+      return rest.length >= 2 && rest.length <= 48 ? rest : null
+    }
     return rows.map((r: Record<string, unknown>) => ({
       id: String(r.id),
-      label: extractVariantLabel(String(r.name)),
+      label: familyLabel(String(r.name)) ?? extractVariantLabel(String(r.name)),
       priceCents: r.price_cents ? Number(r.price_cents) : null,
       compareAtPriceCents: r.compare_at_cents ? Number(r.compare_at_cents) : null,
       image: r.image ? String(r.image) : null,
