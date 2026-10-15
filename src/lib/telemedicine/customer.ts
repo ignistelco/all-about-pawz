@@ -348,12 +348,37 @@ export interface DirectoryPractice {
   is24hr: boolean
   specialties: string[]
   hoursSummary: string | null
+  /** Miles from the visitor, when both sides have coordinates — else null. */
+  distanceMiles: number | null
 }
 
-/** §19.1 — the local-practice referral directory (vet_referrals, active). */
+/**
+ * §19.1 — the local-practice referral directory (vet_referrals, active).
+ *
+ * §10.1 emergency intent (Sunny, 2026-10-14): a crisis arrival
+ * (emergencyIntent) sees emergency / 24hr practices FIRST, nearest first
+ * when the visitor's coordinates ride along (lat/lng) — in-person care,
+ * where distance matters. Distance is a haversine over the directory's
+ * own latitude/longitude columns; it is computed only when BOTH the
+ * visitor's position and the practice's coordinates exist, and is null
+ * otherwise. Honest state of the data (verified 2026-10-14): the
+ * coordinate columns exist on vet_referrals but no row carries them
+ * yet, so today every distance is null and the emergency ordering
+ * degrades to emergency-first, then name — the surface says so rather
+ * than inventing distances. Non-emergency searches keep the directory's
+ * original name ordering untouched.
+ */
 export async function searchDirectory(
   client: pg.Client,
-  filters: { q?: string; state?: string; region?: string; emergency?: boolean },
+  filters: {
+    q?: string
+    state?: string
+    region?: string
+    emergency?: boolean
+    emergencyIntent?: boolean
+    lat?: number | null
+    lng?: number | null
+  },
 ): Promise<DirectoryPractice[]> {
   const clauses = [`tenant_id = $1`, `is_active = true`]
   const params: any[] = [MASTER_TENANT()]
@@ -372,13 +397,40 @@ export async function searchDirectory(
     clauses.push(`region = $${params.length}`)
   }
   if (filters.emergency) clauses.push(`is_emergency = true`)
+
+  const hasGeo =
+    typeof filters.lat === "number" &&
+    Number.isFinite(filters.lat) &&
+    typeof filters.lng === "number" &&
+    Number.isFinite(filters.lng)
+  let distanceExpr = `NULL::double precision`
+  if (hasGeo) {
+    params.push(filters.lat as number)
+    const latIdx = params.length
+    params.push(filters.lng as number)
+    const lngIdx = params.length
+    distanceExpr = `CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL THEN
+        3959 * acos(LEAST(1.0, GREATEST(-1.0,
+          cos(radians($${latIdx})) * cos(radians(latitude)) *
+          cos(radians(longitude) - radians($${lngIdx})) +
+          sin(radians($${latIdx})) * sin(radians(latitude)))))
+      ELSE NULL END`
+  }
+
+  const orderParts: string[] = []
+  if (filters.emergencyIntent) {
+    orderParts.push(`(is_emergency OR is_24hr) DESC`)
+    if (hasGeo) orderParts.push(`distance_miles ASC NULLS LAST`)
+  }
+  orderParts.push(`practice_name ASC`)
+
   const res = await client.query(
     `SELECT id, practice_name, address_city, address_state, address_zip,
             region, phone, website, is_emergency, is_24hr, specialties,
-            hours_summary
+            hours_summary, ${distanceExpr} AS distance_miles
        FROM public.vet_referrals
       WHERE ${clauses.join(" AND ")}
-      ORDER BY practice_name ASC
+      ORDER BY ${orderParts.join(", ")}
       LIMIT 200`,
     params,
   )
@@ -395,7 +447,26 @@ export async function searchDirectory(
     is24hr: r.is_24hr,
     specialties: Array.isArray(r.specialties) ? r.specialties : [],
     hoursSummary: r.hours_summary ?? null,
+    distanceMiles:
+      r.distance_miles != null
+        ? Math.round(Number(r.distance_miles) * 10) / 10
+        : null,
   }))
+}
+
+/**
+ * §2.1 handoff — the Pawzsly tele-triage intake a consult grew out of.
+ * Triage hands off, it doesn't diagnose: Pawzsly collects the symptoms
+ * and they reach the vet ON the consult record, through the family's
+ * own link (triage_sessions.consultation_id → consultation_sessions).
+ * Present only when a triage session is linked to the consult.
+ */
+export interface TriageIntake {
+  sessionId: string
+  symptomsText: string
+  aiUrgency: string | null
+  aiRecommendation: string | null
+  redFlags: string[]
 }
 
 export interface ConsultRecord {
@@ -415,6 +486,7 @@ export interface ConsultRecord {
   createdAt: string
   /** §2.4.1's owner-side video door. Host URL is never selected here. */
   video: SessionVideoDoor
+  triageIntake: TriageIntake | null
 }
 
 const CONSULT_SELECT = `
@@ -424,10 +496,22 @@ const CONSULT_SELECT = `
          s.video_provider, s.video_meeting_id, s.video_join_url,
          s.video_recorded_at, s.consent_recording, s.consent_at,
          COALESCE(v.display_name, NULLIF(TRIM(COALESCE(v.first_name,'') || ' ' || COALESCE(v.last_name,'')), '')) AS vet_name,
-         p.name AS pet_name
+         p.name AS pet_name,
+         ti.id AS triage_session_id, ti.symptoms_text AS triage_symptoms_text,
+         ti.ai_urgency AS triage_ai_urgency,
+         ti.ai_recommendation AS triage_ai_recommendation,
+         ti.red_flags AS triage_red_flags
     FROM public.consultation_sessions s
     LEFT JOIN public.veterinarians v ON v.id = s.vet_id
-    LEFT JOIN public.crm_pets p ON p.id = s.pet_id`
+    LEFT JOIN public.crm_pets p ON p.id = s.pet_id
+    LEFT JOIN LATERAL (
+      SELECT t.id, t.symptoms_text, t.ai_urgency, t.ai_recommendation,
+             t.red_flags
+        FROM public.triage_sessions t
+       WHERE t.consultation_id = s.id AND t.tenant_id = s.tenant_id
+       ORDER BY t.created_at ASC
+       LIMIT 1
+    ) ti ON true`
 
 function shapeConsult(
   r: any,
@@ -462,6 +546,17 @@ function shapeConsult(
       configuredVideoProvider,
       "pet_owner",
     ),
+    triageIntake: r.triage_session_id
+      ? {
+          sessionId: r.triage_session_id,
+          symptomsText: r.triage_symptoms_text,
+          aiUrgency: r.triage_ai_urgency ?? null,
+          aiRecommendation: r.triage_ai_recommendation ?? null,
+          redFlags: Array.isArray(r.triage_red_flags)
+            ? r.triage_red_flags.map(String)
+            : [],
+        }
+      : null,
   }
 }
 
@@ -546,6 +641,38 @@ export async function bookConsult(
   const id = ins.rows[0]?.id
   if (!id) return null
   return getMyConsult(client, identity, id)
+}
+
+/**
+ * §2.1 handoff — link the Pawzsly tele-triage session a consult
+ * originates from onto the consult record (triage_sessions
+ * .consultation_id → consultation_sessions.id, the family's own FK).
+ * Once linked, the intake — symptoms, AI urgency, triage note, red
+ * flags — reads through the consult (ConsultRecord.triageIntake), so
+ * the vet sees it at intake and it rides the §19.6 record packet.
+ *
+ * Trust basis: the triage session id is an unguessable uuid held only
+ * in the visitor's Pawzsly session storage — the session-token model
+ * the triage store already runs on (the Pawzsly chat route's own
+ * session UPDATE writes under the same id + tenant predicates). Live
+ * rows carry no client_id or pet_id to cross-check (verified
+ * 2026-10-14: 32 rows, all NULL) — the id itself is the credential.
+ * First link wins: a session already linked to a consult is never
+ * re-pointed. Returns whether the link landed.
+ */
+export async function linkTriageSessionToConsult(
+  client: pg.Client,
+  triageSessionId: string,
+  consultId: string,
+): Promise<boolean> {
+  const res = await client.query(
+    `UPDATE public.triage_sessions
+        SET consultation_id = $2
+      WHERE id = $1 AND tenant_id = $3 AND consultation_id IS NULL
+      RETURNING id`,
+    [triageSessionId, consultId, MASTER_TENANT()],
+  )
+  return Boolean(res.rows[0]?.id)
 }
 
 export interface PrescriptionRecord {

@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Building2,
   Pill,
+  HeartPulse,
   ChevronRight,
   Video,
 } from 'lucide-react';
@@ -219,6 +220,18 @@ export default function TelemedicineHomePage() {
             <p className="text-[13px] font-medium">My Prescriptions</p>
             <p className="text-[12px] text-muted-foreground">
               Compare pharmacies, request a transfer or a refill.
+            </p>
+          </div>
+        </Link>
+        <Link
+          href="/customer/health/telemedicine/triage"
+          className="bg-card border border-border rounded-xl shadow-card p-4 flex items-center gap-3 hover:border-primary/40 transition-colors"
+        >
+          <HeartPulse className="size-5 text-primary shrink-0" />
+          <div>
+            <p className="text-[13px] font-medium">Tele-triage sessions</p>
+            <p className="text-[12px] text-muted-foreground">
+              Health check-ins Pawzsly collected for your pets, with their urgency scores.
             </p>
           </div>
         </Link>
