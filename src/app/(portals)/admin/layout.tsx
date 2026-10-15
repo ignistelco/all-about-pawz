@@ -11,7 +11,17 @@ import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkelet
 import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
 import { useTenantLocations } from '@/lib/useTenantLocations';
 import { allowedSectionIds } from '@/lib/admin/portal-nav';
+import { QuickActionProvider, useQuickActionPalette } from '@/providers/QuickActionProvider';
+import { GlobalCommandPalette } from '@/components/common/GlobalCommandPalette';
 import { cn } from '@/lib/utils';
+
+// The Header's Search / ⌘K trigger opens the GLOBAL quick-action palette
+// (the registry palette: every quick action + global search). It must live
+// inside QuickActionProvider to reach the palette's open().
+function PaletteHeader(props: Omit<React.ComponentProps<typeof Header>, 'onOpenSearch'>) {
+  const { open } = useQuickActionPalette();
+  return <Header {...props} onOpenSearch={open} />;
+}
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -223,6 +233,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const handleAddPet = (_newPet: Partial<PetRecord>) => {};
 
   return (
+    <QuickActionProvider>
     <div className="h-screen w-screen flex overflow-hidden bg-background text-foreground antialiased font-sans">
       <Sidebar
         activeSection={activeSection}
@@ -242,10 +253,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         isSidebarCollapsed ? 'lg:ml-16' : 'lg:ml-64',
         'transition-[margin] duration-200 ease-in-out'
       )}>
-        <Header
+        <PaletteHeader
           onOpenMobileMenu={() => setMobileOpen(true)}
-          onOpenSearch={() => setActiveModal('search')}
-          currentDate="May 12, 2025"
+          currentDate={new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
           onNavigateSection={navigate}
           activeSection={activeSection}
           isSidebarCollapsed={isSidebarCollapsed}
@@ -280,7 +290,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         onSavePet={handleAddPet}
         onNavigateSection={navigate}
       />
+
+      {/* Global quick actions — persistent across the whole admin portal:
+          ⌘K or the Header's Search trigger opens the registry palette. */}
+      <GlobalCommandPalette />
     </div>
+    </QuickActionProvider>
   );
 }
 
