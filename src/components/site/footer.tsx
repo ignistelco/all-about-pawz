@@ -190,11 +190,13 @@ export function SiteFooter() {
             <Link href="/docs/help/contact/contact-us" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Contact</Link>
             <Pipe />
             <Link href="/process" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Our Process</Link>
-            <Pipe />
-            <Link href="/shop" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">/shop</Link>
           </div>
-          {/* Group 2: Pet type nav — tall vertical line on left (desktop row only) */}
+          {/* Group 2: Pet type nav — tall vertical line on left (desktop row only).
+              /shop leads this group: it is the shop root (parent of Dog/Cat/
+              Collections), and as Group 1's tail it wrapped onto its own
+              orphan line under Pricing/Services on phones. */}
           <div className="flex flex-wrap items-center justify-center gap-3 xl:border-l xl:border-gold/30 xl:pl-6">
+            <Link href="/shop" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">/shop</Link>
             <Link href="/shop/dog" className="flex items-center gap-1 text-sm font-semibold text-on-dark-muted hover:text-gold-deep"><Dog size={14} className="text-gold-deep" /> Dog</Link>
             <Link href="/shop/cat" className="flex items-center gap-1 text-sm font-semibold text-on-dark-muted hover:text-gold-deep"><Cat size={14} className="text-gold-deep" /> Cat</Link>
             <Link href="/shop" className="flex items-center gap-1 text-sm font-semibold text-on-dark-muted hover:text-gold-deep"><Package size={14} className="text-gold-deep" /> Product</Link>
@@ -245,7 +247,10 @@ export function SiteFooter() {
             <span className="text-gold-deep/20">|</span>
             <Link href="/sitemap" className="text-sm text-on-dark-muted hover:text-gold-deep">Sitemap</Link>
           </div>
-          <div className="flex items-center gap-3">
+          {/* flex-wrap: on narrow phones the five payment logos + the scroll-top
+              button exceed the content width in one row, and the button (last
+              item) was pushed past the screen edge and clipped. */}
+          <div className="flex flex-wrap items-center justify-center gap-3">
             <VisaLogo />
             <MastercardLogo />
             <AmexLogo />
