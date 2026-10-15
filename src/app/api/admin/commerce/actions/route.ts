@@ -1315,6 +1315,74 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, count: registeredDiscounts, discounts: results });
       }
 
+      case "coupons": {
+        // reg_coupons → coupons ("Register: Accept Coupon"). Validates a
+        // coupon code for the register and returns the discount terms the
+        // sale applies. Acceptance is validation only — the redemption is
+        // recorded when the sale completes. A coupon resolves either as a
+        // commerce_coupons row (optionally carrying its terms on the linked
+        // commerce_promotions row) or directly as a promotion code.
+        const code = String(payload.code || "").trim().toUpperCase();
+        if (!code) {
+          return NextResponse.json({ ok: false, error: "Coupon code is required" }, { status: 400 });
+        }
+        const reject = (reason: string) =>
+          NextResponse.json({ ok: false, error: `Coupon not accepted: ${reason}` }, { status: 422 });
+        const couponRows = await pgQuery<{
+          id: string; status: string; usage_limit: number | null; usage_count: number;
+          valid_from: string | null; valid_to: string | null; promotion_id: string | null;
+        }>(
+          `SELECT id, status, usage_limit, usage_count, valid_from, valid_to, promotion_id
+             FROM public.commerce_coupons
+            WHERE tenant_id = $1 AND UPPER(code) = $2
+            LIMIT 1`,
+          [tenant, code],
+        );
+        const coupon = couponRows[0];
+        if (coupon) {
+          if (String(coupon.status).toLowerCase() !== "active") return reject(`coupon is ${coupon.status}`);
+          const now = Date.now();
+          if (coupon.valid_from && new Date(coupon.valid_from).getTime() > now) return reject("coupon is not yet valid");
+          if (coupon.valid_to && new Date(coupon.valid_to).getTime() < now) return reject("coupon has expired");
+          if (coupon.usage_limit != null && Number(coupon.usage_count) >= Number(coupon.usage_limit)) return reject("coupon usage limit reached");
+          let terms: Record<string, unknown> = {};
+          if (coupon.promotion_id) {
+            const promos = await pgQuery<Record<string, unknown>>(
+              `SELECT name, promotion_type, value, minimum_subtotal, maximum_discount
+                 FROM public.commerce_promotions WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
+              [coupon.promotion_id, tenant],
+            );
+            terms = promos[0] || {};
+          }
+          await auditAction({ action, domain: "commerce", tableName: "commerce_coupons", recordId: coupon.id, afterData: { code, accepted: true }, actorUserId: actorId, ipAddress: ip });
+          return NextResponse.json({ ok: true, code, couponId: coupon.id, ...terms });
+        }
+        const promoRows = await pgQuery<{
+          id: string; name: string; promotion_type: string; value: number;
+          minimum_subtotal: number | null; maximum_discount: number | null;
+          start_at: string | null; end_at: string | null; usage_limit: number | null; usage_count: number;
+        }>(
+          `SELECT id, name, promotion_type, value, minimum_subtotal, maximum_discount,
+                  start_at, end_at, usage_limit, usage_count
+             FROM public.commerce_promotions
+            WHERE tenant_id = $1 AND UPPER(code) = $2 AND active = true
+            LIMIT 1`,
+          [tenant, code],
+        );
+        const promo = promoRows[0];
+        if (!promo) return NextResponse.json({ ok: false, error: "Coupon not recognized" }, { status: 404 });
+        const now = Date.now();
+        if (promo.start_at && new Date(promo.start_at).getTime() > now) return reject("promotion has not started");
+        if (promo.end_at && new Date(promo.end_at).getTime() < now) return reject("promotion has ended");
+        if (promo.usage_limit != null && Number(promo.usage_count) >= Number(promo.usage_limit)) return reject("promotion usage limit reached");
+        await auditAction({ action, domain: "commerce", tableName: "commerce_promotions", recordId: promo.id, afterData: { code, accepted: true }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({
+          ok: true, code, promotionId: promo.id, name: promo.name,
+          promotion_type: promo.promotion_type, value: promo.value,
+          minimum_subtotal: promo.minimum_subtotal, maximum_discount: promo.maximum_discount,
+        });
+      }
+
       // ───────────────────────────────────────────────────────────────────
       // RETURNS — list, review, track, view. Uses erp_return_authorizations
       // (the RMA table) + erp_return_lines for itemized breakdowns.
