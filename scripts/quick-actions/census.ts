@@ -97,6 +97,7 @@ mock.module("@/lib/crm/enterprise", () => ({
 mock.module("@/lib/admin/modules", () => ({
   requireModuleApi: async () => null,
   requireModule: async () => null,
+  MODULE_CODES: [],
 }))
 // Every sender in @/lib/email becomes a recorded no-op — the census must
 // never fire a real email, and a partial stub breaks route imports.
@@ -118,6 +119,7 @@ mock.module("@/lib/quick-actions/audit", () => ({
   auditAction: async () => {},
   getActorIdFromRequest: () => null,
   logCustomerNote: async () => {},
+  issueStoreCredit: async () => "SC-CENSUS",
 }))
 
 // ── Registry enumeration (same derivation the palette uses) ──
