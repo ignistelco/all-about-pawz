@@ -6,6 +6,7 @@ import { useAppStore } from '@/lib/store';
 import { Sidebar } from '@/components/pawz/Sidebar';
 import { Header } from '@/components/pawz/Header';
 import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkeleton';
+import { SellerQuickActionsBar } from '@/components/pawz/seller/SellerQuickActionsBar';
 import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
 import { useTenantLocations } from '@/lib/useTenantLocations';
 import {
@@ -198,6 +199,7 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
           locationsList={locations.map((l) => l.name)}
         />
 
+        <SellerQuickActionsBar section={effectiveSection} />
         <div className="flex-1 overflow-y-auto custom-scrollbar bg-background">
           {children}
         </div>
