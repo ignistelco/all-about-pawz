@@ -12,9 +12,10 @@ export const dynamic = "force-dynamic"
 // ===========================================================================
 // GET /api/admin/support/ops — the desk's §13 operations surface:
 // queue health over support_jobs, failure + dead-letter inspection, and
-// the failed-ingest quarantine view. READ-ONLY by design (see
-// src/lib/support/ops.ts): no job consumer exists in the codebase, so
-// no retry/requeue action is offered — a requeued row would never run.
+// the failed-ingest quarantine view. READ-ONLY: queued jobs are claimed
+// and retried by the §13 consumer (jobs.ts, driven by the sweep and
+// /api/cron/support-jobs) — retry discipline is automatic, so no manual
+// requeue action is offered here.
 //
 // Scoping: job rows are tenant-stamped by every writer today. A
 // franchisee reads only its own tenant's jobs. The MASTER tenant's desk

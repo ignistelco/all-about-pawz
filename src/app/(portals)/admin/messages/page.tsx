@@ -60,7 +60,7 @@ type Detail = {
   // §5: the viewer's access level when the ticket is shared INTO
   // their tenant by a grant; null when they own the ticket.
   accessGrantLevel?: string | null;
-  messages: { id: string; from: string; channel: string; text: string; internal: boolean; at: string }[];
+  messages: { id: string; from: string; channel: string; text: string; internal: boolean; status?: string; presend?: { state: string; heldUntil: string | null } | null; at: string }[];
   events: { id: string; type: string; actorLabel: string | null; detail: Record<string, unknown>; at: string }[];
   dmca: Record<string, any> | null;
   sla: { policyId: string; firstResponse: SlaClock; resolution: SlaClock; pausedNow: boolean } | null;
@@ -172,6 +172,27 @@ const SCAN_BADGE: Record<string, { label: string; cls: string }> = {
   clean: { label: 'Scan clean', cls: 'bg-emerald-100 text-emerald-800' },
   infected: { label: 'Scan failed — infected', cls: 'bg-red-100 text-red-700' },
   failed: { label: 'Scan failed', cls: 'bg-red-100 text-red-700' },
+};
+
+type SavedView = {
+  id: string; name: string; scope: string; ownerType: string;
+  filter: Record<string, string>; isShared: boolean; canWrite?: boolean;
+};
+
+type SideConversationRow = {
+  id: string; subject: string; status: string; createdAt: string;
+  participants: { id: string; staffId: string | null; email: string | null }[];
+  messages: { id: string; authorLabel: string | null; body: string; createdAt: string }[];
+};
+
+type SupportWebhookRow = {
+  id: string; name: string; url: string; eventTypes: string[];
+  hasSecret: boolean; isActive: boolean;
+};
+
+type WebhookDeliveryRow = {
+  id: string; webhookId: string; eventType: string; status: string;
+  attempts: number; signature: string | null; lastError: string | null; createdAt: string;
 };
 
 const fmtBytes = (n: number | null) => {
@@ -349,6 +370,25 @@ export default function SupportDeskPage() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [composer, setComposer] = useState('');
   const [composerKind, setComposerKind] = useState<'reply' | 'note'>('reply');
+  const [composerCc, setComposerCc] = useState('');
+  // §10 saved views (support_queues) — the rail's second nav section.
+  const [savedViews, setSavedViews] = useState<SavedView[]>([]);
+  const [newViewName, setNewViewName] = useState('');
+  // §14 side conversations on the open ticket.
+  const [sideConversations, setSideConversations] = useState<SideConversationRow[]>([]);
+  const [sideSubject, setSideSubject] = useState('');
+  const [sideBody, setSideBody] = useState('');
+  const [sideEmails, setSideEmails] = useState('');
+  const [sideReplyDrafts, setSideReplyDrafts] = useState<Record<string, string>>({});
+  const [sideBusy, setSideBusy] = useState(false);
+  // §16 outbound webhooks (shown with Operations).
+  const [webhooks, setWebhooks] = useState<SupportWebhookRow[]>([]);
+  const [webhookDeliveries, setWebhookDeliveries] = useState<WebhookDeliveryRow[]>([]);
+  const [hookName, setHookName] = useState('');
+  const [hookUrl, setHookUrl] = useState('');
+  const [hookEvents, setHookEvents] = useState('');
+  const [hookSecret, setHookSecret] = useState('');
+  const [hookBusy, setHookBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [searchDraft, setSearchDraft] = useState(filters.q);
@@ -405,6 +445,55 @@ export default function SupportDeskPage() {
   }, [qs]);
 
   useEffect(() => { loadQueue(); }, [loadQueue]);
+
+  // §10 saved views load once — they are desk navigation, so they
+  // sit in the rail beside the built-in views.
+  const loadViews = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/support/queues');
+      const json = await res.json();
+      if (res.ok) setSavedViews(json.views || []);
+    } catch { /* the built-in views still work */ }
+  }, []);
+  useEffect(() => { loadViews(); }, [loadViews]);
+
+  const applySavedView = (v: SavedView) => {
+    setParam({
+      status: '', type: '', category: '', priority: '', assignee: '', q: '', sort: '', scope: '',
+      ...v.filter,
+    });
+  };
+
+  const saveCurrentView = async () => {
+    const name = newViewName.trim();
+    if (!name) { flash('Name the view first.'); return; }
+    setBusy(true);
+    try {
+      await post('/api/admin/support/queues', {
+        name,
+        ownerType: 'personal',
+        filter: {
+          status: filters.status, type: filters.type, category: filters.category,
+          priority: (filters as any).priority || '', assignee: filters.assignee,
+          q: filters.q, sort: (filters as any).sort || '', scope: filters.scope,
+        },
+      });
+      setNewViewName('');
+      flash(`View "${name}" saved — it is in the rail now.`);
+      await loadViews();
+    } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
+
+  const deleteSavedView = async (v: SavedView) => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/support/queues/${v.id}`, { method: 'DELETE' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Delete failed');
+      flash(`View "${v.name}" deleted.`);
+      await loadViews();
+    } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
   useEffect(() => {
     // Queue freshness by poll/invalidation (no realtime firehose on the list).
     pollRef.current = setInterval(() => loadQueue(true), 30000);
@@ -437,6 +526,102 @@ export default function SupportDeskPage() {
       .catch(() => {});
     return () => { live = false; };
   }, [detailId]);
+
+  // §14 side conversations load with the ticket — staff-only threads
+  // the requester never sees.
+  const loadSides = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${id}/side-conversations`);
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(j.sideConversations)) setSideConversations(j.sideConversations);
+    } catch { /* keep the last good list */ }
+  }, []);
+
+  useEffect(() => {
+    if (!detailId) { setSideConversations([]); return; }
+    loadSides(detailId);
+  }, [detailId, loadSides]);
+
+  const openSide = async () => {
+    if (!detailId || !sideSubject.trim() || !sideBody.trim()) return;
+    setSideBusy(true);
+    try {
+      await post(`/api/admin/support/tickets/${detailId}/side-conversations`, {
+        subject: sideSubject, body: sideBody,
+        emails: sideEmails.split(',').map((s) => s.trim()).filter(Boolean),
+      });
+      setSideSubject(''); setSideBody(''); setSideEmails('');
+      flash('Side conversation opened — the requester cannot see it.');
+      await loadSides(detailId);
+    } catch (e: any) { flash(e.message); } finally { setSideBusy(false); }
+  };
+
+  const sideAction = async (sideId: string, body: Record<string, unknown>) => {
+    if (!detailId) return;
+    setSideBusy(true);
+    try {
+      await post(`/api/admin/support/tickets/${detailId}/side-conversations/${sideId}`, body);
+      if (body.action === 'reply') setSideReplyDrafts((d) => ({ ...d, [sideId]: '' }));
+      await loadSides(detailId);
+    } catch (e: any) { flash(e.message); } finally { setSideBusy(false); }
+  };
+
+  // §16 outbound webhooks load with Operations.
+  const loadWebhooks = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/support/webhooks');
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setWebhooks(j.webhooks || []);
+        setWebhookDeliveries(j.deliveries || []);
+      }
+    } catch { /* keep the last good list */ }
+  }, []);
+
+  const createHook = async () => {
+    if (!hookName.trim() || !hookUrl.trim()) { flash('Name and URL first.'); return; }
+    setHookBusy(true);
+    try {
+      await post('/api/admin/support/webhooks', {
+        name: hookName, url: hookUrl,
+        eventTypes: hookEvents.split(',').map((s) => s.trim()).filter(Boolean),
+        secret: hookSecret || undefined,
+      });
+      setHookName(''); setHookUrl(''); setHookEvents(''); setHookSecret('');
+      flash('Webhook registered — ticket events it subscribes to will queue signed deliveries.');
+      await loadWebhooks();
+    } catch (e: any) { flash(e.message); } finally { setHookBusy(false); }
+  };
+
+  const toggleHook = async (h: SupportWebhookRow) => {
+    setHookBusy(true);
+    try {
+      await post(`/api/admin/support/webhooks/${h.id}`, { isActive: !h.isActive }, 'PATCH');
+      await loadWebhooks();
+    } catch (e: any) { flash(e.message); } finally { setHookBusy(false); }
+  };
+
+  const deleteHook = async (h: SupportWebhookRow) => {
+    setHookBusy(true);
+    try {
+      const res = await fetch(`/api/admin/support/webhooks/${h.id}`, { method: 'DELETE' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Delete failed');
+      flash(`Webhook "${h.name}" removed.`);
+      await loadWebhooks();
+    } catch (e: any) { flash(e.message); } finally { setHookBusy(false); }
+  };
+
+  // §16 pre-send undo: cancel a reply still inside its window.
+  const undoSend = async (messageId: string) => {
+    if (!detailId) return;
+    setBusy(true);
+    try {
+      await post(`/api/admin/support/tickets/${detailId}/undo`, { messageId });
+      flash('Send undone — the reply was never delivered.');
+      await loadDetail(detailId);
+    } catch (e: any) { flash(e.message); } finally { setBusy(false); }
+  };
 
   // §7 attachments load with the ticket, internal files included. A
   // file downloads only once its scan is clean; until then its state
@@ -815,11 +1000,19 @@ export default function SupportDeskPage() {
     if (detail?.accessGrantLevel === 'view') { flash('This ticket is shared with your tenant at view level — read-only.'); return; }
     setBusy(true);
     try {
-      const r = await post(`/api/admin/support/tickets/${detailId}`, { body: composer, kind: composerKind });
+      const cc = composerKind === 'reply'
+        ? composerCc.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+      const r = await post(`/api/admin/support/tickets/${detailId}`, { body: composer, kind: composerKind, cc });
       setComposer('');
       if (composerKind === 'reply') {
-        flash(`Reply sent.${r.bell ? ' Customer bell notified.' : ''}${r.emailed ? ' Email copy delivered.' : ''}${r.sms?.sent ? ' Text delivered.' : r.sms?.reason === 'twilio_not_configured' ? ' (SMS leg: Twilio not configured — reply is in the thread.)' : ''}`);
-      } else flash('Internal note added — staff only.');
+        setComposerCc('');
+        if (r.held) {
+          flash(`Reply held by the pre-send undo window — it sends at ${String(r.heldUntil || '').slice(0, 19).replace('T', ' ')}. Undo it from the thread until then.`);
+        } else {
+          flash(`Reply sent.${r.bell ? ' Customer bell notified.' : ''}${r.emailed ? ' Email copy delivered.' : ''}${r.sms?.sent ? ' Text delivered.' : r.sms?.reason === 'twilio_not_configured' ? ' (SMS leg: Twilio not configured — reply is in the thread.)' : ''}`);
+        }
+      } else flash(`Internal note added — staff only.${Array.isArray(r.mentioned) && r.mentioned.length ? ` ${r.mentioned.length} mention notification${r.mentioned.length === 1 ? '' : 's'} sent.` : ''}`);
       await loadDetail(detailId);
       loadQueue(true);
     } catch (e: any) { flash(e.message); } finally { setBusy(false); }
@@ -916,6 +1109,7 @@ export default function SupportDeskPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to load operations');
       setOps(json);
+      loadWebhooks();
     } catch (e: any) { flash(e.message); }
   };
 
@@ -972,6 +1166,52 @@ export default function SupportDeskPage() {
             </button>
           ))}
         </nav>
+        {/* §10 saved views — real rows from support_queues; clicking
+            one applies its stored filter set to the desk. */}
+        <div className="mt-4 border-t border-stone-100 pt-3 px-1">
+          <label className="text-[11px] font-medium uppercase tracking-wide text-stone-400">Saved views</label>
+          <div className="mt-1 space-y-0.5">
+            {savedViews.map((v) => (
+              <div key={v.id} className="group flex items-center gap-1">
+                <button
+                  onClick={() => applySavedView(v)}
+                  className="flex-1 rounded-md px-2 py-1.5 text-left text-[13px] text-stone-600 hover:bg-stone-50"
+                  title={`${v.ownerType}${v.scope === 'master' ? ' · platform' : ''}${v.isShared ? ' · shared' : ''}`}
+                >
+                  {v.name}
+                  <span className="ml-1 text-[11px] text-stone-400">{v.ownerType === 'personal' ? 'mine' : v.ownerType}</span>
+                </button>
+                {v.canWrite && (
+                  <button
+                    onClick={() => deleteSavedView(v)}
+                    className="rounded px-1 text-[11px] text-stone-400 hover:text-red-600"
+                    title="Delete this view"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            ))}
+            {savedViews.length === 0 && (
+              <p className="px-2 text-[11px] leading-snug text-stone-400">No saved views yet — filter the queue, name it below, and it lives here.</p>
+            )}
+          </div>
+          <div className="mt-2 flex gap-1 px-0">
+            <input
+              value={newViewName}
+              onChange={(e) => setNewViewName(e.target.value)}
+              placeholder="Name current filters…"
+              className="min-w-0 flex-1 rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+            />
+            <button
+              onClick={saveCurrentView}
+              disabled={busy || !newViewName.trim()}
+              className="rounded-md bg-stone-100 px-2 py-1 text-[12px] text-stone-600 hover:bg-stone-200 disabled:opacity-50"
+            >
+              Save
+            </button>
+          </div>
+        </div>
         <div className="mt-4 border-t border-stone-100 pt-3 px-1">
           <label className="text-[11px] font-medium uppercase tracking-wide text-stone-400">Scope</label>
           <select
@@ -1212,7 +1452,7 @@ export default function SupportDeskPage() {
             ) : (
               <div className="space-y-3">
                 <p className="text-xs text-stone-400">
-                  support_jobs ledger · scope: {ops.scope === 'all' ? 'all tenants (master)' : 'this tenant'} · read-only — no job consumer exists yet, so retry/requeue is not offered; it arrives with the job worker.
+                  support_jobs ledger · scope: {ops.scope === 'all' ? 'all tenants (master)' : 'this tenant'} · read-only — queued jobs are claimed and retried automatically by the §13 consumer (in the sweep and /api/cron/support-jobs), so no manual requeue is offered here.
                 </p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
                   {[
@@ -1287,6 +1527,54 @@ export default function SupportDeskPage() {
                 {ops.health.byType.every((t) => t.total === 0) && (
                   <p className="text-xs text-stone-400">No job rows yet — the ledger fills when the sweep and retention runs record themselves after the ship.</p>
                 )}
+                {/* §16 outbound webhooks — registrations + deliveries */}
+                <div className="space-y-2 border-t border-stone-200 pt-3">
+                  <p className="text-xs font-medium text-stone-600">Outbound webhooks — signed ticket-event deliveries</p>
+                  <p className="text-xs text-stone-500">
+                    A registration receives the ticket events it names; each emission queues a delivery the job consumer signs
+                    (sha256 HMAC over the canonical payload) and records. The signing secret is write-only — it is never shown back.
+                  </p>
+                  {webhooks.map((h) => (
+                    <div key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-stone-500">
+                      <span className="font-medium text-stone-600">{h.name}</span>
+                      <span className="font-mono">{h.url}</span>
+                      <span>{h.eventTypes.length ? h.eventTypes.join(', ') : 'no events subscribed'}</span>
+                      <span>{h.hasSecret ? 'signed' : 'unsigned (no secret)'}</span>
+                      <span>{h.isActive ? 'active' : 'inactive'}</span>
+                      <button onClick={() => toggleHook(h)} disabled={hookBusy} className="font-medium text-orange-700 underline decoration-dotted underline-offset-2 disabled:opacity-50">
+                        {h.isActive ? 'Deactivate' : 'Activate'}
+                      </button>
+                      <button onClick={() => deleteHook(h)} disabled={hookBusy} className="font-medium text-red-600 underline decoration-dotted underline-offset-2 disabled:opacity-50">
+                        Delete
+                      </button>
+                    </div>
+                  ))}
+                  {webhooks.length === 0 && <p className="text-xs text-stone-400">No webhooks registered for this tenant.</p>}
+                  <div className="flex flex-wrap gap-1">
+                    <input value={hookName} onChange={(e) => setHookName(e.target.value)} placeholder="Name" className="rounded-md border border-stone-200 bg-white px-2 py-1 text-[12px]" />
+                    <input value={hookUrl} onChange={(e) => setHookUrl(e.target.value)} placeholder="https://example.com/hook" className="min-w-48 flex-1 rounded-md border border-stone-200 bg-white px-2 py-1 font-mono text-[12px]" />
+                    <input value={hookEvents} onChange={(e) => setHookEvents(e.target.value)} placeholder="Events: reply, status_changed, …" className="min-w-48 flex-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[12px]" />
+                    <input value={hookSecret} onChange={(e) => setHookSecret(e.target.value)} placeholder="Signing secret (write-only)" type="password" className="rounded-md border border-stone-200 bg-white px-2 py-1 text-[12px]" />
+                    <button onClick={createHook} disabled={hookBusy || !hookName.trim() || !hookUrl.trim()} className="rounded-md bg-orange-600 px-2 py-1 text-[12px] text-white hover:bg-orange-700 disabled:opacity-50">
+                      Register webhook
+                    </button>
+                  </div>
+                  {webhookDeliveries.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-stone-600">Recent deliveries</p>
+                      {webhookDeliveries.map((d) => (
+                        <div key={d.id} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-stone-500">
+                          <span className="font-medium text-stone-600">{d.eventType}</span>
+                          <span>{d.status}</span>
+                          <span>attempts {d.attempts}</span>
+                          {d.signature && <span className="font-mono">{d.signature.slice(0, 18)}…</span>}
+                          {d.lastError && <span className="text-red-600">{d.lastError}</span>}
+                          <span>{d.createdAt.slice(0, 16).replace('T', ' ')}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -1444,6 +1732,23 @@ export default function SupportDeskPage() {
                         <div className="mb-0.5 flex items-center gap-2 text-[11px] text-stone-400">
                           <span>{m.internal ? 'Internal note' : m.from === 'requester' ? (detail.ticket.requesterName || 'Requester') : 'Support'}</span>
                           <span>·</span><span>{m.channel}</span><span>·</span><span>{fmtFull(m.at)}</span>
+                          {m.presend?.state === 'held' && (
+                            <>
+                              <span className="rounded bg-sky-100 px-1 py-px font-medium text-sky-800">
+                                Sending — held until {m.presend.heldUntil ? m.presend.heldUntil.slice(0, 19).replace('T', ' ') : '…'}
+                              </span>
+                              <button
+                                onClick={() => undoSend(m.id)}
+                                disabled={busy}
+                                className="font-medium text-sky-700 underline decoration-dotted underline-offset-2 hover:text-sky-900 disabled:opacity-50"
+                              >
+                                Undo send
+                              </button>
+                            </>
+                          )}
+                          {m.presend?.state === 'undone' && (
+                            <span className="rounded bg-stone-200 px-1 py-px font-medium text-stone-600">Send undone — never delivered</span>
+                          )}
                           {m.text === '[REDACTED]' ? (
                             <span className="rounded bg-red-100 px-1 py-px font-medium text-red-700">Redacted</span>
                           ) : (
@@ -1494,6 +1799,17 @@ export default function SupportDeskPage() {
                       <button onClick={() => setComposerKind('note')} className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[13px] ${composerKind === 'note' ? 'bg-amber-500 text-white' : 'bg-stone-100 text-stone-600'}`}><StickyNote className="h-3.5 w-3.5" /> Internal note</button>
                       <button onClick={remind} disabled={busy || detail.ticket.status === 'resolved' || detail.ticket.status === 'closed'} className="ml-auto inline-flex items-center gap-1 rounded-md bg-stone-100 px-2 py-1 text-[13px] text-stone-600 disabled:opacity-40"><BellRing className="h-3.5 w-3.5" /> Send reminder</button>
                     </div>
+                    {composerKind === 'reply' && (
+                      <div className="mb-2 flex items-center gap-2">
+                        <label className="text-[11px] font-medium uppercase tracking-wide text-stone-400">CC</label>
+                        <input
+                          value={composerCc}
+                          onChange={(e) => setComposerCc(e.target.value)}
+                          placeholder="Optional — every address must be on the tenant's CC allow-list"
+                          className="min-w-0 flex-1 rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                        />
+                      </div>
+                    )}
                     {/* Engine shelf — macros / canned replies / templates as drafts */}
                     {shelf && (shelf.macros.length > 0 || shelf.cannedReplies.length > 0 || shelf.templates.length > 0) && (
                       <div className="mb-2 flex flex-wrap items-center gap-2 text-[13px]">
@@ -1564,6 +1880,97 @@ export default function SupportDeskPage() {
                       </ul>
                     </div>
                   )}
+
+                  {/* §14 Side conversations — linked threads with their
+                      own participants. The requester never sees these. */}
+                  <div className="mt-4 border-t border-stone-100 pt-3">
+                    <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-stone-400">
+                      Side conversations — staff &amp; external, requester-invisible
+                    </h3>
+                    <div className="space-y-3">
+                      {sideConversations.map((s) => (
+                        <div key={s.id} className="rounded-md border border-teal-200 bg-teal-50/40 px-3 py-2">
+                          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                            <span className="font-medium text-stone-700">{s.subject}</span>
+                            <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${s.status === 'open' ? 'bg-teal-100 text-teal-800' : 'bg-stone-200 text-stone-600'}`}>{s.status}</span>
+                            <span className="text-stone-400">
+                              {s.participants.map((p) => p.email || 'staff').join(', ') || 'no participants'}
+                            </span>
+                            {s.status === 'open' && detail.accessGrantLevel !== 'view' && (
+                              <button
+                                onClick={() => sideAction(s.id, { action: 'close' })}
+                                disabled={sideBusy}
+                                className="ml-auto text-[11px] font-medium text-stone-500 underline decoration-dotted underline-offset-2 hover:text-stone-700 disabled:opacity-50"
+                              >
+                                Close thread
+                              </button>
+                            )}
+                          </div>
+                          <div className="mt-2 space-y-1.5">
+                            {s.messages.map((m) => (
+                              <p key={m.id} className="text-[13px] text-stone-700">
+                                <span className="text-[11px] text-stone-400">{m.authorLabel || 'Staff'} · {fmtFull(m.createdAt)} — </span>
+                                <span className="whitespace-pre-wrap">{m.body}</span>
+                              </p>
+                            ))}
+                          </div>
+                          {s.status === 'open' && detail.accessGrantLevel !== 'view' && (
+                            <div className="mt-2 flex gap-1">
+                              <input
+                                value={sideReplyDrafts[s.id] || ''}
+                                onChange={(e) => setSideReplyDrafts((d) => ({ ...d, [s.id]: e.target.value }))}
+                                placeholder="Reply inside this side thread…"
+                                className="min-w-0 flex-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-[12px]"
+                              />
+                              <button
+                                onClick={() => sideAction(s.id, { action: 'reply', body: sideReplyDrafts[s.id] || '' })}
+                                disabled={sideBusy || !(sideReplyDrafts[s.id] || '').trim()}
+                                className="rounded-md bg-teal-700 px-2 py-1 text-[12px] text-white hover:bg-teal-800 disabled:opacity-50"
+                              >
+                                Reply
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      {sideConversations.length === 0 && (
+                        <p className="text-[13px] text-stone-400">No side conversations on this ticket.</p>
+                      )}
+                      {detail.accessGrantLevel !== 'view' && (
+                        <div className="rounded-md border border-stone-200 px-3 py-2">
+                          <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-stone-400">Open a side conversation</p>
+                          <div className="flex flex-col gap-1">
+                            <input
+                              value={sideSubject}
+                              onChange={(e) => setSideSubject(e.target.value)}
+                              placeholder="Subject — e.g. Ask the vendor about the refund"
+                              className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                            />
+                            <textarea
+                              value={sideBody}
+                              onChange={(e) => setSideBody(e.target.value)}
+                              placeholder="Opening message…"
+                              rows={2}
+                              className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                            />
+                            <input
+                              value={sideEmails}
+                              onChange={(e) => setSideEmails(e.target.value)}
+                              placeholder="External participants by email, comma-separated (optional)"
+                              className="rounded-md border border-stone-200 px-2 py-1 text-[12px]"
+                            />
+                            <button
+                              onClick={openSide}
+                              disabled={sideBusy || !sideSubject.trim() || !sideBody.trim()}
+                              className="self-start rounded-md bg-teal-700 px-2 py-1 text-[12px] text-white hover:bg-teal-800 disabled:opacity-50"
+                            >
+                              Open side conversation
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
 
                   {/* §7 Attachments — files live on the ticket. Nothing
                       downloads until its security scan is clean; the

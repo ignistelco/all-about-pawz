@@ -1,19 +1,22 @@
 import { NextRequest, NextResponse } from "next/server"
 import { resolveTenantId } from "@/lib/admin-api"
 import { requireModuleApi } from "@/lib/admin/modules"
-import { withPg } from "@/lib/crm/enterprise"
+import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import {
   appendTicketMessage, getTicketById, listTicketEvents, listTicketMessages, logTicketEvent,
   SUPPORT_CATEGORIES, type SupportCategory, type SupportPriority, type SupportTicketStatus,
 } from "@/lib/support/tickets"
-import { notifyTicketReplyDetailed, notifyTicketResolved } from "@/lib/support/notify"
-import { registerThreadKeys } from "@/lib/support/channels"
+import { notifyTicketResolved } from "@/lib/support/notify"
 import { notifyAssignment } from "@/lib/support/notifications"
+import { notifyMentions } from "@/lib/support/mentions"
+import {
+  checkCcRecipients, dispatchReplyNotifications, loadPresendConfig,
+  normalizeCcList, PresendError, releaseDueHeldReplies,
+} from "@/lib/support/presend"
 import { resolveActingStaff } from "@/lib/support/actor"
 import { getRawTicketRow, runTicketAutomations } from "@/lib/support/intake"
 import { loadSlaEvaluation } from "@/lib/support/sla"
 import { iso } from "@/lib/support/engine-shared"
-import { maybeSendSmsReply } from "@/lib/support/twilio"
 import { noteConfidentialAccess } from "@/lib/support/compliance"
 import { getTicketForDesk } from "@/lib/support/grants"
 
@@ -24,14 +27,17 @@ export const dynamic = "force-dynamic"
 // /api/admin/support/tickets/[id]
 //   GET   → ticket + full conversation (internal notes included — staff)
 //           + the append-only event history (every event, dated).
-//   POST  → { body, kind: 'reply' | 'note' }
-//           reply: outbound conversation row, first-reply stamp, open →
+//   POST  → { body, kind: 'reply' | 'note', cc? }
+//           reply: through the §16 pre-send controls (CC allow-list
+//           gate; the undo window when configured — a held reply is
+//           requester-invisible and its legs run at release), then the
+//           outbound conversation row, first-reply stamp, open →
 //           pending, requester notified (bell for shop-linked customers +
 //           the support_agent_reply email; SMS leg for SMS-origin
 //           tickets when Twilio is configured).
 //           note: INTERNAL note — staff-only forever: customer_id NULL +
 //           metadata.internal_note = true, so no requester read path can
-//           surface it.
+//           surface it. @mentions in the body notify matched staff.
 //   PATCH → { status?, priority?, category?, assignedStaffId?,
 //             mergedIntoId? } — every change lands a ticket_events row;
 //           resolved/closed transitions fire the thank-you email.
@@ -58,6 +64,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     // Every read below is of the ticket's own rows — they live in the
     // OWNING tenant (identical to the resolved tenant for owners).
     const tenant = ticket.tenantId
+    // §16 pre-send: a held reply whose undo window has elapsed is
+    // released (legs run) before the thread renders, so the desk
+    // never shows a stale "sending" state. Fail-soft leg.
+    await releaseDueHeldReplies(c, tenant).catch(() => {})
     const messages = await listTicketMessages(c, ticket, { includeInternal: true })
     const events = await listTicketEvents(c, ticket.id)
     let dmca: any = null
@@ -184,20 +194,62 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         type: "internal_note", actorStaffId: staff?.staffId ?? null, actorLabel: staff?.name ?? null,
         detail: { messageId: msg.id },
       }).catch(() => {})
-      return NextResponse.json({ ok: true, kind, messageId: msg.id })
+      // §8 @mentions: the note body is parsed for @tokens; each
+      // uniquely-matched staffer is notified once through the single
+      // notification path (their §10 prefs apply). Fail-soft — a
+      // mention never fails the note that carries it.
+      const mentioned = await notifyMentions(c, {
+        tenantId: tenant, ticketId: ticket.id, ticketRef: ticket.ticketRef,
+        body: text,
+        author: staff ? { staffId: staff.staffId, label: staff.name || staff.email } : null,
+      })
+      return NextResponse.json({ ok: true, kind, messageId: msg.id, mentioned })
     }
 
-    // Reply — the conversation row the requester's portal thread renders.
+    // ── Reply — the conversation row the requester's portal thread
+    // renders, through the §16 PRE-SEND controls first:
+    //   1. CC allow-list: any cc recipient not on the tenant's
+    //      allow-list refuses the send (nothing is written).
+    //   2. Undo window: when configured, the reply is written HELD
+    //      (status 'queued', presend state) — requester-invisible,
+    //      legs not run — and can be undone until release.
+    let cc: string[]
+    try {
+      cc = normalizeCcList(payload?.cc)
+    } catch (e: any) {
+      if (e instanceof PresendError) {
+        return NextResponse.json({ ok: false, error: e.message }, { status: e.status })
+      }
+      throw e
+    }
+    const presend = await loadPresendConfig(c, tenant, TENANT_ID())
+    const ccGate = checkCcRecipients(presend, cc)
+    if (!ccGate.ok) {
+      return NextResponse.json(
+        { ok: false, error: ccGate.reason, rejectedCc: ccGate.rejected },
+        { status: 400 },
+      )
+    }
+    const held = presend.undoSeconds > 0
+    const heldUntil = held ? new Date(Date.now() + presend.undoSeconds * 1000).toISOString() : null
+
     const msg = await appendTicketMessage(c, tenant, ticket, {
       customerId: ticket.requesterCustomerId,
       channel: "chat",
       direction: "outbound",
-      status: "sent",
+      status: held ? "queued" : "sent",
       fromAddress: staff?.email ?? null,
       toAddress: ticket.requesterEmail,
       body: text,
       createdBy: staff?.staffId ?? null,
-      metadata: { source: "support_desk" },
+      ccAddresses: cc,
+      metadata: {
+        source: "support_desk",
+        ...(cc.length ? { cc } : {}),
+        ...(held
+          ? { presend_held: true, presend: { state: "held", held_until: heldUntil, cc } }
+          : {}),
+      },
     })
 
     // First public reply stamp + the open → pending transition (we've
@@ -212,58 +264,26 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     )
     await logTicketEvent(c, tenant, ticket.id, {
       type: "reply", actorStaffId: staff?.staffId ?? null, actorLabel: staff?.name ?? null,
-      detail: { messageId: msg.id },
+      detail: { messageId: msg.id, ...(held ? { presendHeld: true, heldUntil } : {}) },
     }).catch(() => {})
 
-    // Notify: bell for shop-linked customers + the reply email for
-    // everyone with an address + the SMS leg for SMS-origin tickets.
-    // All best-effort — the reply itself has already landed.
-    let bell = false
-    let shopCustomerId: string | null = null
-    if (ticket.requesterType === "customer" && ticket.requesterCustomerId) {
-      const link = await c.query(
-        `SELECT source_customer_id::text AS scid FROM public.crm_customers WHERE id = $1::uuid AND tenant_id = $2`,
-        [ticket.requesterCustomerId, tenant],
-      )
-      shopCustomerId = link.rows[0]?.scid ?? null
-      if (shopCustomerId) {
-        await c.query(
-          `INSERT INTO public.customer_notifications
-             (id, tenant_id, "customerId", type, title, body, link, "relatedId", "createdAt")
-           VALUES (gen_random_uuid()::text, $1, $2, 'message', $3,
-                   'Support replied to your ticket — read it in Support.',
-                   '/customer/support', $4, now())`,
-          [tenant, shopCustomerId, ticket.subject, msg.id],
-        ).then(() => { bell = true }).catch(() => {})
-      }
+    if (held) {
+      return NextResponse.json({
+        ok: true, kind, messageId: msg.id, held: true, heldUntil, cc,
+        bell: false, emailed: false, sms: null,
+      })
     }
-    // §3 outbound threading: the send carries the ticket's ingest
-    // Reply-To plus References/In-Reply-To pointing at the requester's
-    // latest inbound message id; the Resend id is stamped on the
-    // outbound row (provider_message_id — an id a reply can match),
-    // and the ticket ref becomes a channel thread key for this
-    // conversation so a plus-addressed answer resolves even if every
-    // header is stripped in transit.
-    const lastInbound = await c.query(
-      `SELECT rfc822_message_id FROM public.crm_messages
-        WHERE conversation_id = $1::uuid AND direction = 'inbound' AND rfc822_message_id IS NOT NULL
-        ORDER BY created_at DESC LIMIT 1`,
-      [ticket.conversationId],
-    ).catch(() => ({ rows: [] as any[] }))
-    const sentMail = await notifyTicketReplyDetailed(ticket, text, {
-      inReplyToId: lastInbound.rows[0]?.rfc822_message_id ?? null,
-    })
-    const emailed = sentMail.sent
-    if (sentMail.messageId) {
-      await c.query(
-        `UPDATE public.crm_messages SET provider = 'resend', provider_message_id = $2 WHERE id = $1::uuid`,
-        [msg.id, sentMail.messageId],
-      ).catch(() => {})
-    }
-    await registerThreadKeys(c, tenant, ticket.conversationId, [ticket.ticketRef])
-    const sms = await maybeSendSmsReply(c, ticket, text)
 
-    return NextResponse.json({ ok: true, kind, messageId: msg.id, bell, emailed, sms })
+    // Notify: bell for shop-linked customers + the reply email for
+    // everyone with an address + the SMS leg for SMS-origin tickets
+    // (§3 threading rides along inside the dispatch). All
+    // best-effort — the reply itself has already landed. The held
+    // path runs this same dispatch at release time.
+    const { bell, emailed, sms } = await dispatchReplyNotifications(c, tenant, ticket, {
+      id: msg.id, body: text,
+    })
+
+    return NextResponse.json({ ok: true, kind, messageId: msg.id, bell, emailed, sms, cc })
   })
   return out ?? NextResponse.json({ ok: false, error: "Database unavailable" }, { status: 500 })
 }
