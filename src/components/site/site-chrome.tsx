@@ -8,11 +8,14 @@ import {
   LayoutDashboard, Receipt, RotateCcw, Heart, Repeat, CalendarClock, Gift, Calendar,
   Stethoscope, GraduationCap, Pill, Building2, ShieldCheck, PawPrint, CreditCard,
   House, Bell, LifeBuoy, BriefcaseBusiness, LogOut, ChevronRight, ChevronDown, X,
+  Dog, Cat, Rabbit, Award, BadgePercent, BedDouble, UtensilsCrossed, Drumstick,
+  Cookie, Bone, Feather, Puzzle, Scissors, Bath, Bug, HeartPulse, Tag, Shirt,
+  SprayCan, Trash2, Sofa, Footprints, Waves, Turtle,
 } from "lucide-react"
 import { PawGlyph } from "./brand"
 import { HeaderSearch } from "./header-search"
 import { NAV } from "./nav"
-import { SHOP_NAV_TAXONOMY, departmentPath } from "@/lib/shop-nav"
+import { SHOP_NAV_TAXONOMY, departmentPath, subcategoryPath } from "@/lib/shop-nav"
 import { useNavPromoGate, type PromoPlacement } from "./islands/promo-popup"
 import { useCart } from "@/lib/wizard/cart-store"
 import { useWishlist } from "@/lib/wishlist-store"
@@ -150,18 +153,46 @@ function HeaderFavoritesLink({ variant = "label" }: { variant?: "label" | "icon"
 // Deals + the "Happy Pets. Healthier Lives." tagline. Animal items open a
 // hover dropdown of real departments; everything links to a real route.
 // ---------------------------------------------------------------------------
-const SHOP_NAV_ROW: { label: string; href: string; animalSlug?: string }[] = [
-  { label: "Dogs", href: "/shop/dog", animalSlug: "dog" },
-  { label: "Cats", href: "/shop/cat", animalSlug: "cat" },
-  { label: "Small Pets", href: "/shop/small-pet", animalSlug: "small-pet" },
-  { label: "Brands", href: "/shop/brands" },
-  { label: "Deals", href: "/shop" },
+const SHOP_NAV_ROW: { label: string; href: string; animalSlug?: string; icon: React.ElementType }[] = [
+  { label: "Dogs", href: "/shop/dog", animalSlug: "dog", icon: Dog },
+  { label: "Cats", href: "/shop/cat", animalSlug: "cat", icon: Cat },
+  { label: "Small Pets", href: "/shop/small-pet", animalSlug: "small-pet", icon: Rabbit },
+  { label: "Brands", href: "/shop/brands", icon: Award },
+  { label: "Deals", href: "/shop", icon: BadgePercent },
 ]
+
+/** Department iconography for the mega menu — matched on the department
+ *  slug's own words (the taxonomy's vocabulary), animal-aware where the
+ *  same department means a different thing per pet (toys: a bone for
+ *  dogs, a feather wand for cats). Anything unmatched keeps the paw. */
+function departmentIconFor(animalSlug: string, deptSlug: string): React.ElementType {
+  const s = deptSlug.toLowerCase()
+  if (s.includes("litter")) return Trash2
+  if (s.includes("bed")) return BedDouble
+  if (s.includes("bowl") || s.includes("feeder") || s.includes("feeding") || s.includes("dishes") || s.includes("waterer")) return UtensilsCrossed
+  if (s.includes("food")) return Drumstick
+  if (s.includes("treat") || s.includes("chew")) return Cookie
+  if (s.includes("toy")) return animalSlug === "cat" ? Feather : animalSlug === "dog" ? Bone : Puzzle
+  if (s.includes("groom")) return Scissors
+  if (s.includes("bath")) return Bath
+  if (s.includes("flea") || s.includes("tick")) return Bug
+  if (s.includes("health") || s.includes("wellness") || s.includes("dental") || s.includes("vitamin") || s.includes("supplement") || s.includes("calming") || s.includes("allergy")) return HeartPulse
+  if (s.includes("collar") || s.includes("leash") || s.includes("harness")) return Tag
+  if (s.includes("apparel") || s.includes("clothing") || s.includes("clothes") || s.includes("coat")) return Shirt
+  if (s.includes("crate") || s.includes("carrier") || s.includes("containment") || s.includes("cage") || s.includes("housing") || s.includes("gate")) return House
+  if (s.includes("clean") || s.includes("waste") || s.includes("potty")) return SprayCan
+  if (s.includes("furniture") || s.includes("scratch")) return Sofa
+  if (s.includes("travel") || s.includes("outdoor") || s.includes("car-")) return Footprints
+  if (s.includes("training") || s.includes("behavior")) return GraduationCap
+  if (s.includes("aquarium") || s.includes("aquatic")) return Waves
+  if (s.includes("habitat") || s.includes("terrarium")) return Turtle
+  return PawPrint
+}
 
 function ShopNavRow() {
   const pathname = usePathname()
   return (
-    <nav aria-label="Shop departments" className="hidden border-t border-gold/20 bg-cream md:block">
+    <nav aria-label="Shop departments" className="relative hidden border-t border-gold/20 bg-cream md:block">
       <div className="mx-auto flex max-w-7xl items-center gap-1 px-4 lg:px-6">
         {SHOP_NAV_ROW.map((item) => {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
@@ -169,38 +200,82 @@ function ShopNavRow() {
             ? SHOP_NAV_TAXONOMY.find((a) => a.slug === item.animalSlug)
             : null
           const depts = animal?.departments ?? []
+          const ItemIcon = item.icon
           return (
-            <div key={item.label} className="group relative">
+            <div key={item.label} className="group">
               <Link
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 aria-haspopup={depts.length > 0 ? "true" : undefined}
-                className={`flex items-center gap-1 px-3.5 py-2.5 text-[10.5px] font-bold tracking-[0.13em] transition-colors ${
+                className={`flex items-center gap-1.5 px-3.5 py-2.5 text-[10.5px] font-bold tracking-[0.13em] transition-colors ${
                   active ? "text-black" : "text-ink-soft group-hover:text-black"
                 }`}
               >
+                <ItemIcon className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" />
                 {item.label.toUpperCase()}
                 {depts.length > 0 && (
                   <ChevronDown className="h-3 w-3 transition-transform group-hover:rotate-180" aria-hidden="true" />
                 )}
               </Link>
               {depts.length > 0 && (
-                <div className="invisible absolute left-0 top-full z-50 w-[240px] translate-y-1 rounded-b-xl border border-gold/30 border-t-0 bg-white py-2 opacity-0 shadow-lg transition-all group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
-                  {depts.slice(0, 10).map((d) => (
-                    <Link
-                      key={d.slug}
-                      href={departmentPath(animal!.slug, d.slug)}
-                      className="block px-4 py-2 text-[12px] font-semibold text-ink-soft transition-colors hover:bg-cream hover:text-black"
-                    >
-                      {d.name}
-                    </Link>
-                  ))}
-                  <Link
-                    href={item.href}
-                    className="mt-1 block border-t border-gold/20 px-4 py-2.5 text-[11px] font-bold tracking-[0.1em] text-black transition-colors hover:bg-cream"
-                  >
-                    SHOP ALL {item.label.toUpperCase()} →
-                  </Link>
+                <div className="invisible absolute inset-x-0 top-full z-50 translate-y-1 opacity-0 transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                  <div className="border-b border-gold/30 bg-white shadow-[0_28px_48px_-16px_rgba(0,0,0,0.28)]">
+                    <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
+                      <div className="grid grid-cols-3 gap-x-8 gap-y-6 lg:grid-cols-4 xl:grid-cols-5">
+                        {depts.map((d) => {
+                          const DeptIcon = departmentIconFor(animal!.slug, d.slug)
+                          const deptHref = departmentPath(animal!.slug, d.slug)
+                          return (
+                            <div key={d.slug} className="min-w-0">
+                              <Link href={deptHref} className="group/dept flex items-center gap-2.5">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cream-deep/70 text-ink transition-colors group-hover/dept:bg-gold/25">
+                                  <DeptIcon className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
+                                </span>
+                                <span className="text-[12.5px] font-bold leading-tight text-ink underline-offset-4 group-hover/dept:underline group-hover/dept:decoration-gold group-hover/dept:decoration-2">
+                                  {d.name}
+                                </span>
+                              </Link>
+                              {d.subcategories.length > 0 && (
+                                <ul className="mt-2 space-y-1 pl-[46px]">
+                                  {d.subcategories.slice(0, 5).map((sub) => (
+                                    <li key={sub.slug}>
+                                      <Link
+                                        href={subcategoryPath(animal!.slug, d.slug, sub.slug)}
+                                        className="block text-[12px] leading-snug text-ink-soft underline-offset-4 transition-colors hover:text-black hover:underline hover:decoration-gold"
+                                      >
+                                        {sub.name}
+                                      </Link>
+                                    </li>
+                                  ))}
+                                  {d.subcategories.length > 5 && (
+                                    <li>
+                                      <Link
+                                        href={deptHref}
+                                        className="block text-[10.5px] font-bold tracking-[0.08em] text-ink underline-offset-4 transition-colors hover:text-black hover:underline hover:decoration-gold"
+                                      >
+                                        VIEW ALL →
+                                      </Link>
+                                    </li>
+                                  )}
+                                </ul>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                      <div className="mt-6 flex items-center justify-between gap-4 border-t border-gold/20 pt-4">
+                        <Link
+                          href={item.href}
+                          className="text-[11px] font-bold tracking-[0.12em] text-black underline-offset-4 transition-colors hover:underline hover:decoration-gold hover:decoration-2"
+                        >
+                          SHOP ALL {item.label.toUpperCase()} →
+                        </Link>
+                        {animal?.tagline && (
+                          <p className="hidden text-[12px] font-medium text-ink-soft lg:block">{animal.tagline}</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
