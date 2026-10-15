@@ -77,17 +77,35 @@ export async function POST(req: NextRequest) {
     const customerId = cust[0].id
 
     // One open cart per customer.
-    let cart = await pgQuery<{ id: string }>(
-      `select id from public.commerce_carts where tenant_id = $1 and customer_id = $2 and status = 'active' order by created_at desc limit 1`,
+    let cart = await pgQuery<{ id: string; abandon_email_sent_at: string | null }>(
+      `select id, abandon_email_sent_at from public.commerce_carts where tenant_id = $1 and customer_id = $2 and status = 'active' order by created_at desc limit 1`,
       [tenantId, customerId],
     )
     if (cart.length === 0) {
-      cart = await pgQueryStrict<{ id: string }>(
-        `insert into public.commerce_carts (tenant_id, customer_id, status, currency) values ($1, $2, 'active', 'USD') returning id`,
+      cart = await pgQueryStrict<{ id: string; abandon_email_sent_at: string | null }>(
+        `insert into public.commerce_carts (tenant_id, customer_id, status, currency) values ($1, $2, 'active', 'USD') returning id, abandon_email_sent_at`,
         [tenantId, customerId],
       )
     }
     const cartId = cart[0].id
+    const wasStamped = cart[0].abandon_email_sent_at != null
+
+    // The stored lines are the previous episode's contents. If this sync
+    // ADDS a product the stored bag did not hold, that is a new
+    // abandonment episode: the sweep's stamp must reset (below) or the
+    // new episode could never email — one stamp per cart row, and the
+    // row is per-customer persistent, so without this a single lifetime
+    // email was all any customer ever got. (This exact trap swallowed
+    // real abandons on 2026-10-15: they synced into an already-stamped
+    // cart.) Removal-only changes do NOT reset — the remaining items
+    // were already emailed in the episode that covered them.
+    const storedLines = await pgQuery<{ catalog_item_id: string | null; description: string }>(
+      `select catalog_item_id, description from public.commerce_cart_lines where cart_id = $1`,
+      [cartId],
+    )
+    const storedIds = new Set(storedLines.map((l) => l.catalog_item_id).filter(Boolean))
+    const storedNames = new Set(storedLines.map((l) => l.description))
+    let gainedNewItem = false
 
     await pgQueryStrict(`delete from public.commerce_cart_lines where cart_id = $1`, [cartId])
 
@@ -113,15 +131,26 @@ export async function POST(req: NextRequest) {
         )
         if (hit.length) catalogItemId = hit[0].id
       }
+      const lineName = String(it.name || "Item").slice(0, 300)
+      if (!storedNames.has(lineName) && !(catalogItemId && storedIds.has(catalogItemId))) {
+        gainedNewItem = true
+      }
       await pgQueryStrict(
         `insert into public.commerce_cart_lines (cart_id, line_no, catalog_item_id, description, quantity, unit_price, line_total)
          values ($1, $2, $3, $4, $5, $6, $7)`,
-        [cartId, lineNo, catalogItemId, String(it.name || "Item").slice(0, 300), qty, unit, unit * qty],
+        [cartId, lineNo, catalogItemId, lineName, qty, unit, unit * qty],
       )
     }
 
+    // A stamped cart that gained a new item starts a fresh episode: the
+    // stamp clears so the sweep can email about the new contents once
+    // they sit idle (this sync also bumps updated_at, so the 4-hour idle
+    // clock restarts from here — no instant re-fire).
+    const resetStamp = wasStamped && gainedNewItem && items.length > 0
     await pgQueryStrict(
-      `update public.commerce_carts set subtotal = $2, total = $2, status = $3, updated_at = now() where id = $1`,
+      resetStamp
+        ? `update public.commerce_carts set subtotal = $2, total = $2, status = $3, abandon_email_sent_at = null, updated_at = now() where id = $1`
+        : `update public.commerce_carts set subtotal = $2, total = $2, status = $3, updated_at = now() where id = $1`,
       [cartId, subtotal, items.length ? "active" : "expired"],
     )
 

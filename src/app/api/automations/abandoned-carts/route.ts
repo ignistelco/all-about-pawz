@@ -13,8 +13,12 @@ import { TENANT_ID } from "@/lib/crm/enterprise"
 // less than 7 days, send exactly ONE branded "complete your purchase" email
 // (template abandoned_cart) with the bag's items and a link back to the bag.
 // Idempotent by the cart's abandon_email_sent_at stamp — one recovery email
-// per cart, ever. A customer whose CRM record opts out of transactional
-// email receives NOTHING (Sunny's soft-track ruling, same as bookings).
+// per ABANDONMENT EPISODE. An episode ends when the stamp fires; a later
+// sync that ADDS a product the bag did not hold starts a new episode and
+// clears the stamp (see /api/shop/bag/sync), so a partial checkout — buy
+// one item, leave another behind — still earns the leftover its email. A
+// customer whose CRM record opts out of transactional email receives
+// NOTHING (Sunny's soft-track ruling, same as bookings).
 //
 // TRIGGERS:
 //   - Vercel Cron (vercel.json) — daily 13:30 UTC.
