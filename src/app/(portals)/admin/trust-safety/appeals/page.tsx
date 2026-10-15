@@ -1,14 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Scale, Search, ArrowLeft, ClipboardList } from 'lucide-react';
+import { Scale, Search, ArrowLeft } from 'lucide-react';
+import TrustSafetyNav from '@/components/admin/TrustSafetyNav';
+import { APPEAL_TYPES, APPEAL_TYPE_LABELS, type AppealType } from '@/lib/trust-safety';
 
 type AppealStatus = 'pending' | 'approved' | 'denied';
 
 type Appeal = {
   id: string;
-  sellerName: string;
+  sellerName: string | null;
+  appealType: AppealType | null;
+  ticketRef: string | null;
   violationId: string;
   violationType: string | null;
   appealText: string | null;
@@ -29,22 +33,32 @@ const STATUS_LABELS: Record<AppealStatus, string> = {
   denied: 'Denied',
 };
 
-export default function AppealsPage() {
+function AppealsInner() {
   const [appeals, setAppeals] = useState<Appeal[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [type, setType] = useState<string>('all');
+
+  // The per-type queues are nav-carried views: the active type rides
+  // the ?type= query param (F2's leaves in the §F navigation).
+  useEffect(() => {
+    setType(new URLSearchParams(window.location.search).get('type') || 'all');
+  }, []);
 
   useEffect(() => {
-    // Real data from seller_appeals via the trust-safety API.
-    fetch('/api/admin/trust-safety/appeals')
+    setLoading(true);
+    const qs = type !== 'all' ? `?type=${type}` : '';
+    fetch(`/api/admin/trust-safety/appeals${qs}`)
       .then((r) => (r.ok ? r.json() : { appeals: [] }))
       .then((j) => {
         const rows = (j.appeals || []) as any[];
         setAppeals(
           rows.map((r) => ({
             id: r.id,
-            sellerName: r.seller_name || 'Unknown seller',
+            sellerName: r.seller_name ?? null,
+            appealType: (r.appeal_type ?? null) as AppealType | null,
+            ticketRef: Array.isArray(r.evidence_urls) ? (r.evidence_urls[0]?.ticket_ref ?? null) : null,
             violationId: r.violation_id || '—',
             violationType: r.violation_type ?? null,
             appealText: r.appeal_text ?? null,
@@ -56,7 +70,7 @@ export default function AppealsPage() {
       })
       .catch(() => setAppeals([]))
       .finally(() => setLoading(false));
-  }, []);
+  }, [type]);
 
   const decide = async (id: string, status: AppealStatus) => {
     // Apply the decision locally only after the server confirms it recorded.
@@ -80,11 +94,21 @@ export default function AppealsPage() {
     }
   };
 
+  const switchType = (t: string) => {
+    setType(t);
+    window.history.replaceState(null, '', t === 'all' ? '/admin/trust-safety/appeals' : `/admin/trust-safety/appeals?type=${t}`);
+  };
+
   const filtered = appeals.filter((a) => {
-    if (search && !(a.id.toLowerCase().includes(search.toLowerCase()) || a.sellerName.toLowerCase().includes(search.toLowerCase()))) return false;
+    if (search && !(a.id.toLowerCase().includes(search.toLowerCase()) || (a.sellerName || '').toLowerCase().includes(search.toLowerCase()))) return false;
     if (statusFilter !== 'all' && a.status !== statusFilter) return false;
     return true;
   });
+
+  const tabCls = (active: boolean) =>
+    `px-3 py-1.5 rounded-lg text-[13px] font-semibold border transition-colors cursor-pointer ${
+      active ? 'bg-foreground text-background border-foreground' : 'border-border text-muted-foreground hover:text-foreground bg-card'
+    }`;
 
   return (
     <div className="p-6 space-y-6">
@@ -95,7 +119,25 @@ export default function AppealsPage() {
         <h1 className="text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2">
           <Scale className="size-6" /> Appeals
         </h1>
-        <p className="text-[13px] text-muted-foreground mt-1">Seller appeals of enforcement actions.</p>
+        <p className="text-[13px] text-muted-foreground mt-1">
+          Appeals of enforcement actions, by the tree&apos;s types. Sellers file four types from the
+          seller portal; privacy appeals file from the customer portal and link their privacy
+          request by reference.
+        </p>
+      </div>
+
+      <TrustSafetyNav />
+
+      {/* F2 per-type queues */}
+      <div className="flex flex-wrap gap-2">
+        <button onClick={() => switchType('all')} className={tabCls(type === 'all')}>
+          All appeals
+        </button>
+        {APPEAL_TYPES.map((t) => (
+          <button key={t} onClick={() => switchType(t)} className={tabCls(type === t)}>
+            {APPEAL_TYPE_LABELS[t]}
+          </button>
+        ))}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -126,8 +168,10 @@ export default function AppealsPage() {
       ) : filtered.length === 0 ? (
         <div className="bg-card border border-border rounded-xl p-12 text-center">
           <Scale className="size-10 mx-auto text-muted-foreground/40" />
-          <p className="text-[14px] font-medium text-foreground mt-3">No pending appeals</p>
-          <p className="text-[13px] text-muted-foreground mt-1">Appeals submitted by sellers against enforcement actions will appear here.</p>
+          <p className="text-[14px] font-medium text-foreground mt-3">
+            {type === 'all' ? 'No appeals' : `No ${APPEAL_TYPE_LABELS[type as AppealType] || 'appeals'}`}
+          </p>
+          <p className="text-[13px] text-muted-foreground mt-1">Appeals filed against enforcement actions will appear in their type queue here.</p>
         </div>
       ) : (
         <div className="border border-border rounded-lg overflow-hidden">
@@ -135,7 +179,8 @@ export default function AppealsPage() {
             <thead className="bg-muted">
               <tr>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Appeal ID</th>
-                <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Seller</th>
+                <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Type</th>
+                <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Filed by</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Related Violation</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Appeal</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Submitted</th>
@@ -147,7 +192,13 @@ export default function AppealsPage() {
               {filtered.map((a) => (
                 <tr key={a.id} className="border-t border-border hover:bg-muted/50">
                   <td className="p-3 font-medium" title={a.id}>{a.id.slice(0, 8)}…</td>
-                  <td className="p-3 text-muted-foreground">{a.sellerName}</td>
+                  <td className="p-3 text-muted-foreground">
+                    {a.appealType ? APPEAL_TYPE_LABELS[a.appealType] : 'Untyped'}
+                  </td>
+                  <td className="p-3 text-muted-foreground">
+                    {a.sellerName ?? (a.appealType === 'privacy' ? 'Customer (privacy)' : 'Unknown seller')}
+                    {a.ticketRef ? <span className="block text-[11px]">Request {a.ticketRef}</span> : null}
+                  </td>
                   <td className="p-3 text-muted-foreground">
                     <span title={a.violationId}>{a.violationId === '—' ? '—' : `${a.violationId.slice(0, 8)}…`}</span>
                     {a.violationType ? <span className="block text-[11px] capitalize">{a.violationType.replace(/_/g, ' ')}</span> : null}
@@ -189,5 +240,13 @@ export default function AppealsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function AppealsPage() {
+  return (
+    <Suspense fallback={null}>
+      <AppealsInner />
+    </Suspense>
   );
 }
