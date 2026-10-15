@@ -6,6 +6,7 @@ import {
   verifyZoomSignature,
   zoomWebhookCrcResponse,
 } from "@/lib/telemedicine/video-events"
+import { fetchConsultEncounterLive } from "@/lib/telemedicine/video-encounter"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -86,6 +87,29 @@ export async function POST(req: NextRequest) {
       payload,
       req,
     })
+    // §2.4 encounter leg: once Zoom reports the recording is complete,
+    // fetch the encounter (chat transcript + attendance) onto the
+    // consult record. FAIL-SOFT by design: the webhook's answer to
+    // Zoom never depends on the fetch — a failed fetch records
+    // nothing false, and a redelivery re-runs it (both record acts
+    // converge). The fetch gates on the ended stamp meeting.ended
+    // recorded, so an out-of-order delivery simply records nothing.
+    if (event === "recording.completed" && outcome.matched && outcome.sessionId) {
+      try {
+        await fetchConsultEncounterLive(client, {
+          tenantId: tenant.tenantId,
+          sessionId: outcome.sessionId,
+          actorId: null,
+          actorType: "zoom_webhook",
+          req,
+        })
+      } catch (err) {
+        console.error(
+          "[telemed video] encounter fetch threw (non-fatal):",
+          err instanceof Error ? err.message : "unknown",
+        )
+      }
+    }
     return { kind: "event" as const, outcome }
   })
 

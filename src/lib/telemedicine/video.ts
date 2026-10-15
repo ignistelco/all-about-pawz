@@ -60,14 +60,14 @@ import {
 // exists for the mint seam and must never be serialized to a client.
 //
 // DESCRIPTOR DISCIPLINE: the builders below are PURE — they construct
-// the exact requests production will send and parse the exact
-// responses production will receive. NO live Zoom/Meet call is made
-// by any code in this build. The live executor is ONE named seam —
-// mintSessionVideoLive() — which throws in this build; production
-// wiring performs: resolveVideoConfig → token request → meeting
-// request → recordSessionVideo(response). The token request carries
-// the secret (Basic auth) and therefore NEVER leaves the server: no
-// route returns a descriptor, ever.
+// the exact requests the executor sends and parse the exact responses
+// it receives. The live executor is ONE named seam —
+// mintSessionVideoLive() — which performs, server-side only:
+// resolveVideoConfig → token request → meeting request →
+// recordSessionVideo(response). The token request carries the secret
+// (Basic auth) and therefore NEVER leaves the server: no route
+// returns a descriptor, ever, and no descriptor or provider response
+// body is ever logged.
 //
 // THE SESSION LEG (consultation_sessions video_* columns, 20261065):
 // daily_room_url / daily_room_name / stream_channel_id are another
@@ -818,19 +818,116 @@ export async function recordSessionVideo(
 }
 
 /**
- * ⚠️ THE LIVE EXECUTOR SEAM — production-side, deliberately not
- * implemented in this build. Production wiring performs, server-side
- * only: resolveVideoConfig → the provider's token request (the
- * secret-carrying descriptor) → its create request →
- * recordSessionVideo(response). NO live Zoom/Meet call is made by
- * any code path in this build; the seam throws so no caller can
- * mistake a descriptor for a minted meeting.
+ * Perform one descriptor against the provider. Returns the parsed
+ * JSON body on a 2xx; throws a code-only error otherwise. Descriptors
+ * and response bodies are NEVER logged — the token descriptor carries
+ * the account secret (Basic auth), and provider bodies can carry
+ * meeting links (bearer credentials for the room).
+ */
+export async function executeDescriptor(d: HttpDescriptor): Promise<any> {
+  let res: Response
+  try {
+    res = await fetch(d.url, {
+      method: d.method,
+      headers: d.headers,
+      body:
+        d.body == null
+          ? undefined
+          : typeof d.body === "string"
+            ? d.body
+            : JSON.stringify(d.body),
+    })
+  } catch {
+    throw new Error("provider_unreachable")
+  }
+  if (!res.ok) throw new Error(`provider_http_${res.status}`)
+  return res.json().catch(() => null)
+}
+
+export type MintLiveResult =
+  | RecordVideoResult
+  | { ok: false; error: "provider_request_failed" }
+
+/**
+ * THE LIVE EXECUTOR. Server-side only: resolves the tenant's plugged
+ * provider config, mints an access token with the stored credentials,
+ * creates the meeting, and records the provider's response on the
+ * session via recordSessionVideo (which re-checks configuration,
+ * parses the response through the pure parsers, guards the live
+ * window + no-meeting-yet, and writes the §20.4 audit event).
+ *
+ * Failure honesty: a provider that cannot be reached or refuses the
+ * request yields { ok: false, error: "provider_request_failed" } —
+ * no meeting is recorded, no link is fabricated, and the only trace
+ * is a code-only server log line (never a descriptor, never a body,
+ * never a credential).
  */
 export async function mintSessionVideoLive(
-  _client: pg.Client,
-  _input: { tenantId: string; sessionId: string },
-): Promise<never> {
-  throw new Error(
-    "video_mint_production_side: live meeting minting executes server-side in production with the tenant's plugged credentials",
+  client: pg.Client,
+  input: {
+    tenantId: string
+    sessionId: string
+    actorId?: string | null
+    actorType: TelemedActorType
+    req?: Request | null
+  },
+): Promise<MintLiveResult> {
+  const config = await resolveVideoConfig(client, input.tenantId)
+  if (!config) return { ok: false, error: "video_not_configured" }
+
+  // The session facts the create request is built from — the same
+  // read prepareSessionVideo makes (status gate lives in the record
+  // act; an unrecordable session fails there, not at the provider).
+  const res = await client.query(
+    `SELECT s.status, s.video_meeting_id, s.scheduled_at,
+            s.consent_recording, p.name AS pet_name
+       FROM clinical.consultation_sessions s
+       LEFT JOIN public.crm_pets p ON p.id = s.pet_id
+      WHERE s.tenant_id = $1 AND s.id = $2 LIMIT 1`,
+    [input.tenantId, input.sessionId],
   )
+  const row = res.rows[0]
+  if (!row) return { ok: false, error: "consult_not_found" }
+  if (row.video_meeting_id) return { ok: false, error: "already_recorded" }
+
+  try {
+    const tokenDescriptor =
+      config.provider === "zoom"
+        ? buildZoomTokenRequest(config.credentials)
+        : buildGoogleTokenRequest(config.credentials)
+    const tokenJson = await executeDescriptor(tokenDescriptor)
+    const accessToken =
+      typeof tokenJson?.access_token === "string" ? tokenJson.access_token : ""
+    if (!accessToken) throw new Error("provider_token_missing")
+
+    const topic = `Telemedicine visit${row.pet_name ? ` — ${row.pet_name}` : ""}`
+    const createDescriptor =
+      config.provider === "zoom"
+        ? buildZoomCreateMeetingRequest({
+            accessToken,
+            topic,
+            startTimeIso: row.scheduled_at ?? null,
+            recordingConsentGranted: row.consent_recording === true,
+          })
+        : buildGoogleCreateSpaceRequest({ accessToken })
+    const meetingJson = await executeDescriptor(createDescriptor)
+
+    return recordSessionVideo(client, {
+      tenantId: input.tenantId,
+      sessionId: input.sessionId,
+      providerResponse: meetingJson,
+      actorId: input.actorId ?? null,
+      actorType: input.actorType,
+      req: input.req ?? null,
+    })
+  } catch (err) {
+    // Code-only: the message is one of our own provider_* codes by
+    // construction; anything else collapses to the same code.
+    const code = err instanceof Error ? err.message : "provider_request_failed"
+    console.error(
+      "[telemed video] live mint failed:",
+      code.startsWith("provider_") ? code : "provider_request_failed",
+    )
+    return { ok: false, error: "provider_request_failed" }
+  }
 }

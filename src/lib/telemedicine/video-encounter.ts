@@ -7,6 +7,11 @@ import {
   type TelemedActorType,
 } from "@/lib/telemedicine/audit"
 import type { HttpDescriptor } from "@/lib/telemedicine/video"
+import {
+  buildZoomTokenRequest,
+  executeDescriptor,
+  resolveVideoConfig,
+} from "@/lib/telemedicine/video"
 
 // ============================================================================
 // telemedicine/video-encounter.ts — §2.4 THE CONSULT ENCOUNTER LEG:
@@ -643,29 +648,136 @@ export async function listConsultAttendance(
 }
 
 // ----------------------------------------------------------------------------
-// The live executor seams — production-side, deliberately not
-// implemented in this build (the mintSessionVideoLive pattern).
+// The live executors. fetchConsultEncounterLive performs the fetch
+// recipe server-side (invoked by the §2.4.2 events route when Zoom
+// reports recording.completed). The host-settings seam remains
+// production-side by design — see its note.
 // ----------------------------------------------------------------------------
 
+/** Fetch a descriptor's body as TEXT (the chat file is a TXT, not
+ *  JSON). The URL is a bearer credential: fetched server-side, never
+ *  logged, never stored. */
+async function executeDescriptorText(d: HttpDescriptor): Promise<string> {
+  let res: Response
+  try {
+    res = await fetch(d.url, { method: d.method, headers: d.headers })
+  } catch {
+    throw new Error("provider_unreachable")
+  }
+  if (!res.ok) throw new Error(`provider_http_${res.status}`)
+  return res.text()
+}
+
+export type FetchEncounterLiveResult =
+  | {
+      ok: true
+      transcript: RecordTranscriptResult | null
+      attendance: RecordAttendanceResult
+    }
+  | {
+      ok: false
+      error: EncounterGateError | "video_not_configured" | "provider_request_failed"
+    }
+
 /**
- * ⚠️ THE ENCOUNTER FETCH SEAM — production-side. Production wiring
- * performs, server-side only: resolveVideoConfig → token request →
- * buildZoomMeetingRecordingsRequest → parseZoomRecordingsForChatFile
- * → (chat file present) buildZoomChatFileDownloadRequest → fetch
- * the TXT → parseZoomChatTranscriptText → recordConsultChatTranscript;
- * and buildZoomPastMeetingParticipantsRequest (following
- * nextPageToken) → parseZoomPastParticipants →
- * recordConsultAttendance. NO live Zoom call is made by any code
- * path in this build; the seam throws so no caller can mistake a
- * descriptor for a recorded encounter.
+ * THE ENCOUNTER FETCH EXECUTOR — server-side only: resolveVideoConfig
+ * → token request → the meeting's recordings → (chat file present)
+ * download its TXT → recordConsultChatTranscript; and the past-meeting
+ * participants (following nextPageToken) → recordConsultAttendance.
+ * Both record acts re-check the encounter gates (recorded Zoom
+ * meeting + ended stamp) in their own SQL paths. A meeting with no
+ * saved chat file records attendance only — transcript: null is the
+ * honest state (the account-side "Save chat messages" enablement is
+ * what makes the file exist at all). Failures answer
+ * provider_request_failed with a code-only server log line: no
+ * descriptor, no download URL, no body is ever logged.
  */
 export async function fetchConsultEncounterLive(
-  _client: pg.Client,
-  _input: { tenantId: string; sessionId: string },
-): Promise<never> {
-  throw new Error(
-    "video_encounter_fetch_production_side: encounter fetch executes server-side in production with the tenant's plugged credentials",
-  )
+  client: pg.Client,
+  input: {
+    tenantId: string
+    sessionId: string
+    actorId?: string | null
+    actorType: TelemedActorType
+    req?: Request | null
+  },
+): Promise<FetchEncounterLiveResult> {
+  const facts = await readSessionEncounterFacts(client, input.tenantId, input.sessionId)
+  const gate = gateError(facts)
+  if (gate) return { ok: false, error: gate }
+  const config = await resolveVideoConfig(client, input.tenantId)
+  if (!config || config.provider !== "zoom") {
+    return { ok: false, error: "video_not_configured" }
+  }
+  const meetingId = facts!.video_meeting_id!
+  try {
+    const tokenJson = await executeDescriptor(buildZoomTokenRequest(config.credentials))
+    const accessToken =
+      typeof tokenJson?.access_token === "string" ? tokenJson.access_token : ""
+    if (!accessToken) throw new Error("provider_token_missing")
+
+    // Chat transcript — only when Zoom saved a chat file.
+    let transcript: RecordTranscriptResult | null = null
+    const recordingsJson = await executeDescriptor(
+      buildZoomMeetingRecordingsRequest({ accessToken, meetingId }),
+    )
+    const recordings = parseZoomRecordingsForChatFile(recordingsJson)
+    if (recordings.chatFile) {
+      const raw = await executeDescriptorText(
+        buildZoomChatFileDownloadRequest({
+          accessToken,
+          downloadUrl: recordings.chatFile.downloadUrl,
+        }),
+      )
+      const parsed = parseZoomChatTranscriptText(raw)
+      transcript = await recordConsultChatTranscript(client, {
+        tenantId: input.tenantId,
+        sessionId: input.sessionId,
+        transcriptText: parsed.text,
+        providerFileId: recordings.chatFile.fileId,
+        messageCount: parsed.messageCount,
+        actorId: input.actorId ?? null,
+        actorType: input.actorType,
+        req: input.req ?? null,
+      })
+    }
+
+    // Attendance — every page, then one replacing record act.
+    const participants: ZoomParticipant[] = []
+    let nextPageToken: string | null = null
+    for (let page = 0; page < 10; page++) {
+      const pageJson = await executeDescriptor(
+        buildZoomPastMeetingParticipantsRequest({
+          accessToken,
+          meetingId,
+          nextPageToken,
+        }),
+      )
+      const parsedPage = parseZoomPastParticipants(pageJson)
+      participants.push(...parsedPage.participants)
+      nextPageToken = parsedPage.nextPageToken
+      if (!nextPageToken) break
+    }
+    const attendance = await recordConsultAttendance(client, {
+      tenantId: input.tenantId,
+      sessionId: input.sessionId,
+      participants,
+      actorId: input.actorId ?? null,
+      actorType: input.actorType,
+      req: input.req ?? null,
+    })
+    if (!attendance.ok) return { ok: false, error: attendance.error }
+    return { ok: true, transcript, attendance }
+  } catch (err) {
+    const code = err instanceof Error ? err.message : "provider_request_failed"
+    console.error(
+      "[telemed video] encounter fetch failed:",
+      code.startsWith("provider_") || code.startsWith("zoom_")
+        ? code
+        : "provider_request_failed",
+    )
+    return { ok: false, error: "provider_request_failed" }
+  }
 }
 
 /**

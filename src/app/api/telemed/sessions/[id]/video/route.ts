@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server"
-import type pg from "pg"
 import { withPg } from "@/lib/crm/enterprise"
 import { MASTER_TENANT } from "@/lib/telemedicine/customer"
 import {
@@ -24,11 +23,11 @@ export const dynamic = "force-dynamic"
 //
 // POST is the start act. A meeting already recorded on the session is
 // returned as-is. An unconfigured tenant returns the honest
-// not_configured door. A configured session in its live window reaches
-// the production mint seam: live Zoom/Meet minting is production-side
-// (it uses the tenant's plugged credentials server-side), so in this
-// build the seam's refusal is surfaced as 503 video_mint_production_side
-// rather than a fabricated meeting or link.
+// not_configured door. A configured session in its live window runs
+// the live mint (mintSessionVideoLive): the tenant's plugged provider
+// credentials create the meeting server-side and the provider's real
+// response is recorded on the session — a provider failure answers an
+// honest 503 with a human message, never a fabricated meeting or link.
 // ============================================================================
 
 const UUID_RE =
@@ -91,7 +90,7 @@ export async function GET(
 }
 
 export async function POST(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const user = await rxSessionUser()
@@ -124,32 +123,57 @@ export async function POST(
     )
   }
 
-  try {
-    // The seam intentionally throws in this build: no live provider
-    // call is made here, and no meeting is recorded without the
-    // provider's real production-side response.
-    await mintSessionVideoLive(null as unknown as pg.Client, {
+  const minted = await withPg((client) =>
+    mintSessionVideoLive(client, {
       tenantId: MASTER_TENANT(),
       sessionId: id,
-    })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : ""
-    if (message.startsWith("video_mint_production_side")) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "video_mint_production_side",
-          message:
-            "Live meeting creation runs server-side in production with this tenant’s plugged provider credentials.",
-          video: door,
-        },
-        { status: 503 },
-      )
-    }
-    throw err
+      actorId: user.authUserId ?? null,
+      actorType: "vet",
+      req,
+    }),
+  )
+  if (!minted) {
+    return NextResponse.json({ ok: false, error: "Database unavailable." }, { status: 503 })
   }
+  if (minted.ok) {
+    return NextResponse.json({ ok: true, video: minted.door })
+  }
+  if (minted.error === "already_recorded") {
+    // A concurrent start won the race — the door now reads recorded.
+    const again = await readOwnDoor(id, user.authUserId)
+    if (again?.kind === "door") {
+      return NextResponse.json({ ok: true, video: again.door })
+    }
+    return NextResponse.json({ ok: false, error: "That consult isn't on your schedule." }, { status: 404 })
+  }
+  if (minted.error === "consult_not_found") {
+    return NextResponse.json({ ok: false, error: "That consult isn't on your schedule." }, { status: 404 })
+  }
+  if (minted.error === "consult_closed") {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "consult_closed",
+        message: "Video can only be started while the consult is booked or in progress.",
+        video: door,
+      },
+      { status: 409 },
+    )
+  }
+  if (minted.error === "video_not_configured") {
+    return NextResponse.json({ ok: true, video: { ...door, state: "not_configured" } })
+  }
+  // provider_request_failed / bad_provider_response: the provider
+  // didn't produce a meeting. Human message only — the code-only
+  // detail stays in the server log.
   return NextResponse.json(
-    { ok: false, error: "video_mint_unavailable", video: door },
+    {
+      ok: false,
+      error: "video_provider_unavailable",
+      message:
+        "The video provider couldn't create the meeting just now. Nothing was recorded — please try starting video again in a moment.",
+      video: door,
+    },
     { status: 503 },
   )
 }
