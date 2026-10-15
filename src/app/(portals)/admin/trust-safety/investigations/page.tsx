@@ -2,7 +2,9 @@
 
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { FileSearch, Search, Eye, ArrowLeft } from 'lucide-react';
+import { FileSearch, Search, Eye, ArrowLeft, Plus } from 'lucide-react';
+import TrustSafetyNav from '@/components/admin/TrustSafetyNav';
+import { INVESTIGATION_TYPES, INVESTIGATION_TYPE_LABELS, type InvestigationType } from '@/lib/trust-safety';
 
 // Status/priority vocabulary is the live seller_investigations vocabulary —
 // the same one the Trust & Safety console summary counts (open / in_progress).
@@ -10,6 +12,7 @@ type Investigation = {
   id: string;
   sellerId: string | null;
   sellerName: string | null;
+  investigationType: InvestigationType | null;
   status: string;
   priority: string | null;
   findings: string | null;
@@ -19,6 +22,8 @@ type Investigation = {
   createdAt: string | null;
   updatedAt: string | null;
 };
+
+type SellerOption = { id: string; display_name: string };
 
 const STATUS_STYLES: Record<string, string> = {
   open: 'bg-red-100 text-red-700',
@@ -56,9 +61,43 @@ export default function InvestigationsPage() {
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
 
+  // F3 per-type queues ride ?type= (the node's leaves in the §F nav).
+  const [type, setType] = useState<string>('all');
+  // Open-investigation form (the store's writer — POST on the same route).
+  const [sellers, setSellers] = useState<SellerOption[]>([]);
+  const [form, setForm] = useState<{ seller_id: string; investigation_type: string; priority: string; violation_id: string; notes: string }>({
+    seller_id: '',
+    investigation_type: INVESTIGATION_TYPES[0],
+    priority: 'medium',
+    violation_id: '',
+    notes: '',
+  });
+  const [showForm, setShowForm] = useState(false);
+  const [openMsg, setOpenMsg] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    setType(q.get('type') || 'all');
+    // Deep-link prefill from a violation/case row's Investigate action.
+    const seller = q.get('seller');
+    const violation = q.get('violation');
+    const t = q.get('type');
+    if (seller || violation) {
+      setForm((f) => ({
+        ...f,
+        seller_id: seller || f.seller_id,
+        violation_id: violation || f.violation_id,
+        investigation_type: t && (INVESTIGATION_TYPES as readonly string[]).includes(t) ? t : f.investigation_type,
+      }));
+      setShowForm(true);
+    }
+  }, []);
+
   const load = useCallback(() => {
-    // Real data from seller_investigations via the trust-safety API.
-    fetch('/api/admin/trust-safety/investigations')
+    setLoading(true);
+    const qs = type !== 'all' ? `?type=${type}` : '';
+    fetch(`/api/admin/trust-safety/investigations${qs}`)
       .then((r) => (r.ok ? r.json() : { investigations: [] }))
       .then((j) => {
         const rows = (j.investigations || []) as any[];
@@ -67,6 +106,7 @@ export default function InvestigationsPage() {
             id: r.id,
             sellerId: r.seller_id ?? null,
             sellerName: r.seller_name ?? null,
+            investigationType: (r.investigation_type ?? null) as InvestigationType | null,
             status: r.status || 'open',
             priority: r.priority ?? null,
             findings: r.findings ?? null,
@@ -80,11 +120,57 @@ export default function InvestigationsPage() {
       })
       .catch(() => setInvestigations([]))
       .finally(() => setLoading(false));
-  }, []);
+  }, [type]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    fetch('/api/admin/sellers')
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((j) => {
+        const rows = (j.sellers || j.rows || []) as any[];
+        setSellers(rows.map((r) => ({ id: r.id, display_name: r.display_name || r.legal_name || r.id })));
+      })
+      .catch(() => setSellers([]));
+  }, []);
+
+  const switchType = (t: string) => {
+    setType(t);
+    window.history.replaceState(null, '', t === 'all' ? '/admin/trust-safety/investigations' : `/admin/trust-safety/investigations?type=${t}`);
+  };
+
+  const openInvestigation = async () => {
+    setOpening(true);
+    setOpenMsg(null);
+    try {
+      const res = await fetch('/api/admin/trust-safety/investigations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          seller_id: form.seller_id,
+          investigation_type: form.investigation_type,
+          priority: form.priority,
+          violation_id: form.violation_id || null,
+          notes: form.notes || null,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.investigation) {
+        setOpenMsg(j.error || 'The investigation could not be opened.');
+        return;
+      }
+      setOpenMsg('Investigation opened.');
+      setForm((f) => ({ ...f, violation_id: '', notes: '' }));
+      if (type !== 'all' && type !== form.investigation_type) switchType(form.investigation_type);
+      load();
+    } catch {
+      setOpenMsg('The investigation could not be opened.');
+    } finally {
+      setOpening(false);
+    }
+  };
 
   const openCase = (inv: Investigation) => {
     if (expandedId === inv.id) {
@@ -140,6 +226,12 @@ export default function InvestigationsPage() {
     return true;
   });
 
+  const tabCls = (active: boolean) =>
+    `px-3 py-1.5 rounded-lg text-[13px] font-semibold border transition-colors cursor-pointer ${
+      active ? 'bg-foreground text-background border-foreground' : 'border-border text-muted-foreground hover:text-foreground bg-card'
+    }`;
+  const inputCls = 'border border-border rounded-lg px-3 py-2 text-[13px] bg-card w-full';
+
   return (
     <div className="p-6 space-y-6">
       <div>
@@ -149,8 +241,91 @@ export default function InvestigationsPage() {
         <h1 className="text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2">
           <FileSearch className="size-6" /> Investigations
         </h1>
-        <p className="text-[13px] text-muted-foreground mt-1">Deep-dive cases into seller conduct, worked from the live investigations queue.</p>
+        <p className="text-[13px] text-muted-foreground mt-1">Deep-dive cases into seller conduct, by the tree&apos;s types — opened from this desk or from a violation row, worked from the live queue.</p>
       </div>
+
+      <TrustSafetyNav />
+
+      {/* F3 per-type queues */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => switchType('all')} className={tabCls(type === 'all')}>
+          All investigations
+        </button>
+        {INVESTIGATION_TYPES.map((t) => (
+          <button key={t} onClick={() => switchType(t)} className={tabCls(type === t)}>
+            {INVESTIGATION_TYPE_LABELS[t]}
+          </button>
+        ))}
+        <button
+          onClick={() => setShowForm((v) => !v)}
+          className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
+        >
+          <Plus className="size-3.5" /> Open investigation
+        </button>
+      </div>
+
+      {showForm && (
+        <div className="bg-card border border-border rounded-xl p-5 space-y-4">
+          <h2 className="text-[15px] font-semibold">Open a typed investigation</h2>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Seller</label>
+              <select value={form.seller_id} onChange={(e) => setForm({ ...form, seller_id: e.target.value })} className={inputCls}>
+                <option value="">Select a seller…</option>
+                {sellers.map((s) => (
+                  <option key={s.id} value={s.id}>{s.display_name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Type</label>
+              <select value={form.investigation_type} onChange={(e) => setForm({ ...form, investigation_type: e.target.value })} className={inputCls}>
+                {INVESTIGATION_TYPES.map((t) => (
+                  <option key={t} value={t}>{INVESTIGATION_TYPE_LABELS[t]}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Priority</label>
+              <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })} className={inputCls}>
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Linked violation ID (optional)</label>
+              <input
+                value={form.violation_id}
+                onChange={(e) => setForm({ ...form, violation_id: e.target.value })}
+                placeholder="Violation UUID — must belong to the seller"
+                className={inputCls}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Opening notes (optional)</label>
+            <textarea
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              rows={2}
+              className={inputCls}
+              placeholder="Why this investigation is being opened…"
+            />
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={openInvestigation}
+              disabled={opening || !form.seller_id}
+              className="bg-primary text-primary-foreground rounded-lg px-4 py-2 text-[13px] font-medium cursor-pointer disabled:opacity-50"
+            >
+              {opening ? 'Opening…' : 'Open investigation'}
+            </button>
+            {openMsg && <span className="text-[12px] text-muted-foreground">{openMsg}</span>}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative">
@@ -191,8 +366,8 @@ export default function InvestigationsPage() {
       ) : filtered.length === 0 ? (
         <div className="bg-card border border-border rounded-xl p-12 text-center">
           <FileSearch className="size-10 mx-auto text-muted-foreground/40" />
-          <p className="text-[14px] font-medium text-foreground mt-3">No active investigations</p>
-          <p className="text-[13px] text-muted-foreground mt-1">Escalated trust and safety cases will appear here.</p>
+          <p className="text-[14px] font-medium text-foreground mt-3">No investigations in this queue</p>
+          <p className="text-[13px] text-muted-foreground mt-1">Open one from this desk or from a violation row — opened cases will appear here by type.</p>
         </div>
       ) : (
         <div className="border border-border rounded-lg overflow-hidden">
@@ -200,6 +375,7 @@ export default function InvestigationsPage() {
             <thead className="bg-muted">
               <tr>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Case ID</th>
+                <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Type</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Seller</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Status</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Priority</th>
@@ -212,6 +388,9 @@ export default function InvestigationsPage() {
                 <Fragment key={i.id}>
                   <tr className="border-t border-border hover:bg-muted/50">
                     <td className="p-3 font-medium" title={i.id}>{i.id.slice(0, 8)}…</td>
+                    <td className="p-3 text-muted-foreground">
+                      {i.investigationType ? INVESTIGATION_TYPE_LABELS[i.investigationType] : 'Untyped'}
+                    </td>
                     <td className="p-3 text-muted-foreground">{i.sellerName ? `Seller: ${i.sellerName}` : '—'}</td>
                     <td className="p-3">
                       <span className={`px-2 py-1 rounded text-xs font-semibold ${STATUS_STYLES[i.status] || 'bg-muted text-muted-foreground'}`}>{STATUS_LABELS[i.status] || i.status}</span>
@@ -235,7 +414,7 @@ export default function InvestigationsPage() {
                   </tr>
                   {expandedId === i.id && draft && (
                     <tr className="border-t border-border bg-muted/30">
-                      <td colSpan={6} className="p-4">
+                      <td colSpan={7} className="p-4">
                         <div className="grid gap-4 md:grid-cols-2">
                           <div className="space-y-3">
                             <div>
@@ -266,6 +445,7 @@ export default function InvestigationsPage() {
                             </div>
                             <div className="text-[12px] text-muted-foreground space-y-1">
                               <p>Case: <span className="font-mono">{i.id}</span></p>
+                              <p>Type: {i.investigationType ? INVESTIGATION_TYPE_LABELS[i.investigationType] : 'Untyped'}</p>
                               <p>Linked violation: {i.violationId ? <span className="font-mono">{i.violationId}</span> : 'None'}</p>
                               <p>Investigator: {i.investigatorId ? <span className="font-mono">{i.investigatorId}</span> : 'Unassigned'}</p>
                               <p>Opened: {fmtDate(i.createdAt)}</p>
