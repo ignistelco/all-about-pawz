@@ -470,7 +470,7 @@ export default function OrdersPage() {
                 : `${o.pets.length} pets`;
               return (
                 <tr key={o.id} className="border-t border-border hover:bg-muted/50">
-                  <td className="p-3 font-mono text-xs">{o.id.slice(0, 8)}</td>
+                  <td className="p-3 font-mono text-xs"><a href={`/admin/order-details?id=${o.id}`} className="underline decoration-dotted underline-offset-4 hover:text-foreground" title="View order details">{o.id.slice(0, 8)}</a></td>
                   <td className="p-3">
                     <div className="font-medium">{o.customerName || o.email || '—'}</div>
                     {petLabel && <div className="text-xs text-muted-foreground">{petLabel}</div>}

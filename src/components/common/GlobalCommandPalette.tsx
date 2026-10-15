@@ -83,12 +83,13 @@ export function GlobalCommandPalette() {
     // Land on the RECORD, not just the section, wherever the target
     // view supports a deep link: customers open via ?customer_id=
     // (CustomersView deep link), appointments via ?appointment_id=
-    // (AppointmentsView deep link). Pets, documents and messages live
+    // (AppointmentsView deep link), orders via /admin/order-details?id=
+    // (OrderDetailsView reads ?id=). Pets, documents and messages live
     // on their owner's profile, so they deep-link there when the hit
     // carries the owning customer.
     if (result.type === 'customer') router.push(`/admin/customers?customer_id=${result.id}`);
     else if (result.type === 'appointment') router.push(`/admin/appointments?appointment_id=${result.id}`);
-    else if (result.type === 'order') router.push(`/admin/orders`);
+    else if (result.type === 'order') router.push(`/admin/order-details?id=${result.id}`);
     else if (result.type === 'pet') {
       if (result.customerId) router.push(`/admin/customers?customer_id=${result.customerId}`);
       else router.push(`/admin/pets`);
