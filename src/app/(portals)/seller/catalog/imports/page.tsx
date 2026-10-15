@@ -1,7 +1,27 @@
+'use client'
+
+// Imports — the seller's real import history (seller_catalog_imports):
+// every spreadsheet and supplier run with its row counts and outcome.
+
 import Link from "next/link"
 import { Upload, Plus } from "lucide-react"
+import {
+  SellerLoading,
+  SellerLoadError,
+  SellerTable,
+  StatusPill,
+  fmtDate,
+  field,
+  useSellerApi,
+} from "@/components/pawz/seller/SellerData"
+
+interface ImportsData {
+  imports: Record<string, unknown>[]
+}
 
 export default function CatalogImportsPage() {
+  const { data, loading, error } = useSellerApi<ImportsData>("/api/seller/imports")
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -19,31 +39,38 @@ export default function CatalogImportsPage() {
         </Link>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border bg-card">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b bg-muted/50 text-left">
-              <th className="px-4 py-3 font-medium text-muted-foreground">Import</th>
-              <th className="px-4 py-3 font-medium text-muted-foreground">Source</th>
-              <th className="px-4 py-3 font-medium text-muted-foreground">Started</th>
-              <th className="px-4 py-3 font-medium text-muted-foreground">Status</th>
-              <th className="px-4 py-3 font-medium text-muted-foreground">Rows</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td colSpan={5} className="px-4 py-12 text-center">
-                <Upload className="mx-auto h-8 w-8 text-muted-foreground/50" />
-                <p className="mt-3 font-medium">No imports yet</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  The catalog_imports table isn&rsquo;t connected yet — import runs will
-                  appear here once it&rsquo;s wired up.
-                </p>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      {loading ? (
+        <SellerLoading label="Loading import history…" />
+      ) : error || !data ? (
+        <SellerLoadError error={error || "Failed to load"} />
+      ) : (
+        <SellerTable
+          rows={data.imports}
+          empty={
+            <div className="rounded-xl border bg-card px-4 py-12 text-center">
+              <Upload className="mx-auto h-8 w-8 text-muted-foreground/50" />
+              <p className="mt-3 font-medium">No imports yet</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Import runs will appear here with their row counts and outcomes. Bulk import is
+                available when the bulk-import grant is enabled on your account.
+              </p>
+            </div>
+          }
+          columns={[
+            { header: "Import", cell: (r) => <span className="font-medium">{field(r, "filename")}</span> },
+            { header: "Source", cell: (r) => <span className="capitalize">{field(r, "source")}</span> },
+            { header: "Started", cell: (r) => fmtDate(r.created_at) },
+            { header: "Status", cell: (r) => <StatusPill value={r.status} /> },
+            {
+              header: "Rows",
+              cell: (r) =>
+                `${String(r.success_rows ?? 0)} of ${String(r.total_rows ?? 0)} imported${
+                  Number(r.error_count ?? 0) > 0 ? ` · ${String(r.error_count)} errors` : ""
+                }`,
+            },
+          ]}
+        />
+      )}
     </div>
   )
 }

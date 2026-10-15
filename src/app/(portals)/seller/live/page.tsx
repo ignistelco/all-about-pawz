@@ -1,0 +1,387 @@
+'use client'
+
+// ---------------------------------------------------------------------------
+// Seller Center → Go Live: the live-selling console.
+// A seller creates a live (title + the products it promotes), points
+// their encoder at the ingest door, and the live runs ON their public
+// storefront page — viewers buy the promoted products through the
+// normal product pages and checkout. States are the record's own:
+// provisioning (Mux setup completes on the platform side), idle
+// (ready), active (Mux reports the stream live), ended — the console
+// never invents a state the record doesn't carry.
+// ---------------------------------------------------------------------------
+
+import { useCallback, useEffect, useState } from "react"
+import { Radio, Eye, EyeOff, Square, Plus } from "lucide-react"
+import {
+  SellerEmptyState,
+  SellerPageHeader,
+} from "@/components/pawz/seller/SellerShared"
+import {
+  SellerLoadError,
+  SellerLoading,
+  StatusPill,
+  fmtDateTime,
+} from "@/components/pawz/seller/SellerData"
+
+type Promotable = {
+  listingId: string
+  title: string
+  sku: string
+  brand: string | null
+  eligible: boolean
+  reason: string | null
+}
+
+type Live = {
+  id: string
+  title: string
+  status: "provisioning" | "idle" | "active" | "ended"
+  promotedCount: number
+  mux_playback_id: string | null
+  recording_playback_id: string | null
+  created_at: string
+  started_at: string | null
+  ended_at: string | null
+  replay_ready_at: string | null
+}
+
+type LiveDetail = Live & {
+  promotions: Array<{
+    listingId: string
+    title: string
+    eligibleNow: boolean
+    reason: string | null
+  }>
+}
+
+type ConsoleData = {
+  ok: boolean
+  muxConfigured: boolean
+  lives: Live[]
+  promotable: Promotable[]
+}
+
+const STATUS_COPY: Record<Live["status"], string> = {
+  provisioning:
+    "Recorded — stream setup completes on the platform side before this live can take an encoder.",
+  idle: "Ready. Reveal the ingest details, point your encoder at them, and start streaming.",
+  active: "Live now on your storefront page.",
+  ended: "Ended.",
+}
+
+export default function SellerLivePage() {
+  const [data, setData] = useState<ConsoleData | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const [title, setTitle] = useState("")
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [detail, setDetail] = useState<LiveDetail | null>(null)
+  const [ingest, setIngest] = useState<{ rtmpUrl: string; streamKey: string } | null>(null)
+  const [ingestError, setIngestError] = useState<string | null>(null)
+  const [ending, setEnding] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const r = await fetch("/api/seller/live")
+      const j = await r.json()
+      if (!r.ok || !j.ok) throw new Error(j.error || "Failed to load")
+      setData(j as ConsoleData)
+      setError(null)
+    } catch (e: any) {
+      setError(e?.message || "Failed to load")
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const togglePick = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  const create = async () => {
+    setCreating(true)
+    setCreateError(null)
+    try {
+      const r = await fetch("/api/seller/live", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, listingIds: [...picked] }),
+      })
+      const j = await r.json()
+      if (!r.ok || !j.ok) throw new Error(j.error || "Failed to create live")
+      setTitle("")
+      setPicked(new Set())
+      await load()
+    } catch (e: any) {
+      setCreateError(e?.message || "Failed to create live")
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const openLive = async (id: string) => {
+    if (openId === id) {
+      setOpenId(null)
+      setDetail(null)
+      setIngest(null)
+      return
+    }
+    setOpenId(id)
+    setDetail(null)
+    setIngest(null)
+    setIngestError(null)
+    try {
+      const r = await fetch(`/api/seller/live/${id}`)
+      const j = await r.json()
+      if (r.ok && j.ok) setDetail(j.live as LiveDetail)
+    } catch {
+      // The list row still shows the live's own state.
+    }
+  }
+
+  const revealIngest = async (id: string) => {
+    setIngestError(null)
+    try {
+      const r = await fetch(`/api/seller/live/${id}/ingest`)
+      const j = await r.json()
+      if (!r.ok || !j.ok) {
+        throw new Error(
+          j.error === "Live not found"
+            ? "Ingest isn't available yet — this live is still being set up on the platform side."
+            : j.error || "Failed to load ingest",
+        )
+      }
+      setIngest(j.ingest)
+    } catch (e: any) {
+      setIngestError(e?.message || "Failed to load ingest")
+    }
+  }
+
+  const endLive = async (id: string) => {
+    setEnding(true)
+    try {
+      const r = await fetch(`/api/seller/live/${id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "end" }),
+      })
+      const j = await r.json()
+      if (!r.ok || !j.ok) throw new Error(j.error || "Failed to end live")
+      setIngest(null)
+      await load()
+      if (openId === id) {
+        const d = await fetch(`/api/seller/live/${id}`)
+        const dj = await d.json()
+        if (d.ok && dj.ok) setDetail(dj.live as LiveDetail)
+      }
+    } catch {
+      // State re-reads on next load; the record is the truth.
+    } finally {
+      setEnding(false)
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <SellerPageHeader
+        title="Go live"
+        description="Sell live from your storefront page. Viewers watch there and buy the products you promote through the normal product pages and checkout — the live promotes your marketplace listings, it isn't a separate store."
+      />
+      {loading ? (
+        <SellerLoading />
+      ) : error || !data ? (
+        <SellerLoadError message={error} />
+      ) : (
+        <>
+          {!data.muxConfigured && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              The platform's streaming account isn't connected yet. You can
+              create lives and choose the products they'll promote; streaming
+              itself starts once the platform plug is in.
+            </p>
+          )}
+
+          {/* ---- Create ---- */}
+          <section className="space-y-3 rounded-xl border border-border bg-card p-5">
+            <h3 className="flex items-center gap-2 font-semibold">
+              <Plus className="h-4 w-4" aria-hidden="true" /> New live
+            </h3>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Live title — e.g. Fall grooming favorites, live"
+              className="w-full rounded border border-border bg-background p-2 text-sm"
+            />
+            <div>
+              <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                Products this live promotes
+              </p>
+              {data.promotable.length === 0 ? (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  No listings yet — a live promotes your approved listings, so
+                  there's nothing to promote until your first listing is
+                  approved.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-1.5">
+                  {data.promotable.map((p) => (
+                    <li key={p.listingId} className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        disabled={!p.eligible}
+                        checked={picked.has(p.listingId)}
+                        onChange={() => togglePick(p.listingId)}
+                      />
+                      <span>
+                        <span className={p.eligible ? "" : "text-muted-foreground"}>
+                          {p.title}
+                          {p.brand ? ` · ${p.brand}` : ""}
+                        </span>
+                        {!p.eligible && p.reason && (
+                          <span className="block text-xs text-red-700">{p.reason}</span>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {createError && <p className="text-sm text-red-700">{createError}</p>}
+            <button
+              onClick={create}
+              disabled={creating || !title.trim() || picked.size === 0}
+              className="rounded bg-stone-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+            >
+              {creating ? "Creating…" : "Create live"}
+            </button>
+          </section>
+
+          {/* ---- Lives ---- */}
+          <section className="space-y-3">
+            <h3 className="font-semibold">Your lives</h3>
+            {data.lives.length === 0 ? (
+              <SellerEmptyState
+                icon={Radio}
+                title="No lives yet"
+                description="Create your first live above. When it runs, it leads your public storefront page with the products you promote."
+              />
+            ) : (
+              <ul className="space-y-3">
+                {data.lives.map((live) => (
+                  <li key={live.id} className="rounded-xl border border-border bg-card p-5">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="font-semibold">{live.title}</span>
+                      <StatusPill status={live.status} />
+                      <span className="text-xs text-muted-foreground">
+                        {live.promotedCount} promoted product
+                        {live.promotedCount === 1 ? "" : "s"} · created{" "}
+                        {fmtDateTime(live.created_at)}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {STATUS_COPY[live.status]}
+                      {live.status === "ended" &&
+                        (live.recording_playback_id
+                          ? " Its replay is on your storefront page."
+                          : " No replay is attached to this live.")}
+                      {live.started_at && ` Started ${fmtDateTime(live.started_at)}.`}
+                      {live.ended_at && ` Ended ${fmtDateTime(live.ended_at)}.`}
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        onClick={() => openLive(live.id)}
+                        className="rounded border border-border px-3 py-1.5 text-xs font-semibold"
+                      >
+                        {openId === live.id ? "Hide details" : "Details"}
+                      </button>
+                      {live.status !== "ended" && (
+                        <>
+                          <button
+                            onClick={() => {
+                              if (ingest && openId === live.id) {
+                                setIngest(null)
+                                return
+                              }
+                              setOpenId(live.id)
+                              void revealIngest(live.id)
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-xs font-semibold"
+                          >
+                            {ingest && openId === live.id ? (
+                              <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            Ingest details
+                          </button>
+                          <button
+                            onClick={() => endLive(live.id)}
+                            disabled={ending}
+                            className="inline-flex items-center gap-1.5 rounded border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 disabled:opacity-40"
+                          >
+                            <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                            End live
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    {openId === live.id && ingestError && (
+                      <p className="mt-2 text-sm text-amber-800">{ingestError}</p>
+                    )}
+                    {openId === live.id && ingest && (
+                      <div className="mt-3 space-y-1 rounded-lg bg-stone-100 p-3 font-mono text-xs break-all">
+                        <p>
+                          <span className="font-sans font-semibold">Stream server:</span>{" "}
+                          {ingest.rtmpUrl}
+                        </p>
+                        <p>
+                          <span className="font-sans font-semibold">Stream key:</span>{" "}
+                          {ingest.streamKey}
+                        </p>
+                        <p className="font-sans text-[11px] text-muted-foreground">
+                          Your stream key is a credential — it is shown only to
+                          you, only here. Anyone holding it can stream as this
+                          live.
+                        </p>
+                      </div>
+                    )}
+                    {openId === live.id && detail && (
+                      <ul className="mt-3 space-y-1 text-sm">
+                        {detail.promotions.map((p) => (
+                          <li key={p.listingId}>
+                            {p.title}
+                            {!p.eligibleNow && p.reason && (
+                              <span className="block text-xs text-red-700">
+                                No longer promotable: {p.reason}
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  )
+}

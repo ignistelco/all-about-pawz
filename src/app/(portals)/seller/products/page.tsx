@@ -1,6 +1,7 @@
-import { redirect } from "next/navigation"
+'use client'
 
-// Legacy route — the seller catalog moved to /seller/catalog/*.
-export default function LegacySellerProductsPage() {
-  redirect("/seller/catalog/listings")
-}
+// Products (Tree A: /seller/products) — the catalog listings surface.
+// One implementation lives under Catalog; this is the Tree's door
+// onto the same live listings.
+
+export { default } from "../catalog/listings/page"

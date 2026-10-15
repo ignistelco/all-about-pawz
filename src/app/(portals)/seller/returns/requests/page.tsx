@@ -23,11 +23,7 @@ export default function ReturnRequestsPage() {
         <SellerEmptyState
           icon={Inbox}
           title="No return requests"
-          description={
-            data.tables.return_requests
-              ? "You're all caught up — there are no pending return requests."
-              : "The return_requests table isn't wired yet, so requests can't be listed. Once it's connected, incoming requests will appear here."
-          }
+          description="You're all caught up — there are no pending return requests."
         />
       ) : (
         <div className="overflow-x-auto rounded-xl border bg-card">

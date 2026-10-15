@@ -16,6 +16,8 @@ export type OrderRow = {
   created_at?: string | null
   customer_email?: string | null
   email?: string | null
+  /** From seller_orders — the platform's lateness record for this order. */
+  is_late?: boolean | null
 }
 
 export function orderTotal(row: OrderRow): number {
@@ -62,10 +64,11 @@ export function formatOrderDate(iso?: string | null): string {
   return isNaN(d.getTime()) ? "—" : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
 }
 
-export type OrdersFilter = "all" | "unshipped" | "cancelled"
+export type OrdersFilter = "all" | "unshipped" | "cancelled" | "late"
 
 export function filterOrders(orders: OrderRow[], filter: OrdersFilter): OrderRow[] {
   if (filter === "all") return orders
+  if (filter === "late") return orders.filter((o) => o.is_late === true)
   if (filter === "cancelled")
     return orders.filter(
       (o) =>

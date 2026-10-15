@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
 
 export const dynamic = "force-dynamic"
 
@@ -58,6 +59,13 @@ export async function sellerScopedRows(
 }
 
 // GET /api/seller/returns — return requests, rules, refunds, disputes.
+// The designed stores are the seller_* tables (seller_return_requests,
+// seller_return_rules, seller_refunds, seller_disputes); the generic
+// names the original feature tree's diagram used (return_requests,
+// return_rules, refunds, disputes) do not exist in the live schema —
+// this route read them and so read nothing. Commerce refunds the
+// platform issued against the seller's orders merge in alongside the
+// seller's own refund record.
 export async function GET(req: NextRequest) {
   try {
     const email = await authedEmail()
@@ -69,23 +77,31 @@ export async function GET(req: NextRequest) {
       if (!sellerId) return { error: "Seller not found", status: 404 }
 
       const [requests, rules, refunds, commerceRefunds, disputes] = await Promise.all([
-        sellerScopedRows(c, "return_requests", sellerId),
-        sellerScopedRows(c, "return_rules", sellerId),
-        sellerScopedRows(c, "refunds", sellerId),
+        sellerScopedRows(c, "seller_return_requests", sellerId),
+        sellerScopedRows(c, "seller_return_rules", sellerId),
+        sellerScopedRows(c, "seller_refunds", sellerId),
         sellerScopedRows(c, "commerce_refunds", sellerId),
-        sellerScopedRows(c, "disputes", sellerId),
+        sellerScopedRows(c, "seller_disputes", sellerId),
       ])
       const allRefunds = [...refunds.rows, ...commerceRefunds.rows]
+      // A rule's name lives in its conditions (seller_return_rules has
+      // no name column) — surface it at the top level so the rules
+      // surface renders the name the seller gave the rule.
+      const shapedRules = rules.rows.map((r: any) => {
+        const cond =
+          r && typeof r.conditions === "object" && r.conditions !== null ? r.conditions : {}
+        return { ...r, name: r.name ?? (cond as any).name ?? null }
+      })
       return {
         requests: requests.rows,
-        rules: rules.rows,
+        rules: shapedRules,
         refunds: allRefunds,
         disputes: disputes.rows,
         tables: {
-          return_requests: requests.exists,
-          return_rules: rules.exists,
+          seller_return_requests: requests.exists,
+          seller_return_rules: rules.exists,
           refunds: refunds.exists || commerceRefunds.exists,
-          disputes: disputes.exists,
+          seller_disputes: disputes.exists,
         },
       }
     })
@@ -102,8 +118,10 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST /api/seller/returns/rules — create a return rule.
-// Honest 501 when the return_rules table isn't wired yet.
+// POST /api/seller/returns (also served at /api/seller/returns/rules) —
+// create a return rule in seller_return_rules. The rule's name rides in
+// conditions (the table carries rule_type, an optional listing link,
+// conditions, is_active — no name/config/metadata columns).
 export async function POST(req: NextRequest) {
   try {
     const email = await authedEmail()
@@ -115,35 +133,37 @@ export async function POST(req: NextRequest) {
       const sellerId = await authedSeller(c, tenant, email)
       if (!sellerId) return { error: "Seller not found", status: 404 }
 
-      const t = await c.query(
-        `SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='return_rules' LIMIT 1`
-      )
-      if (!t.rows.length) {
-        return { error: "Return rules storage is not wired yet — your rule was not saved.", status: 501 }
+      const ruleType = String(body.rule_type || body.type || "general").trim() || "general"
+      const name = String(body.name || "Untitled rule").trim() || "Untitled rule"
+      const conditions: Record<string, unknown> = {
+        ...(body.config && typeof body.config === "object" ? body.config : {}),
+        ...(body.conditions && typeof body.conditions === "object" ? body.conditions : {}),
+        name,
       }
-      const cols = await c.query(
-        `SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='return_rules'`
-      )
-      const names = new Set(cols.rows.map((r: any) => r.column_name))
-      const insertCols: string[] = []
-      const values: any[] = []
-      const push = (col: string, val: any) => {
-        if (names.has(col)) {
-          insertCols.push(col)
-          values.push(val)
-        }
-      }
-      push("tenant_id", tenant)
-      push("seller_id", sellerId)
-      push("rule_type", body.rule_type || body.type || "general")
-      push("name", body.name || "Untitled rule")
-      if (names.has("config") && body.config !== undefined) push("config", JSON.stringify(body.config))
-      if (names.has("metadata")) push("metadata", JSON.stringify({ seller_id: sellerId, ...(body.metadata || {}) }))
-      if (!insertCols.length) return { error: "return_rules table has no writable columns — rule not saved.", status: 501 }
+      const listingId =
+        typeof body.listing_id === "string" && body.listing_id ? body.listing_id : null
 
-      const placeholders = insertCols.map((_, i) => `$${i + 1}`).join(", ")
-      await c.query(`INSERT INTO public.return_rules (${insertCols.join(", ")}) VALUES (${placeholders})`, values)
-      return { ok: true }
+      const ins = await c.query(
+        `INSERT INTO public.seller_return_rules
+           (tenant_id, seller_id, rule_type, listing_id, conditions, is_active)
+         VALUES ($1, $2::uuid, $3, $4::uuid, $5::jsonb, true)
+         RETURNING id, rule_type, is_active, created_at`,
+        [tenant, sellerId, ruleType, listingId, JSON.stringify(conditions)],
+      )
+      const rule = ins.rows[0]
+
+      await writeSellerAudit(c, {
+        tenantId: tenant,
+        sellerId,
+        actorType: "seller",
+        action: "return_rule.created",
+        entityType: "seller_return_rule",
+        entityId: String(rule.id),
+        afterState: { rule_type: ruleType, name },
+        ipAddress: requestIp(req),
+      })
+
+      return { ok: true, rule: { ...rule, name } }
     })
 
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })

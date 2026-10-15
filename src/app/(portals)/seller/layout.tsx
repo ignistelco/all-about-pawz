@@ -1,13 +1,20 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import { useAppStore } from '@/lib/store';
 import { Sidebar } from '@/components/pawz/Sidebar';
 import { Header } from '@/components/pawz/Header';
 import { PortalShellSkeleton } from '@/components/pawz/_shared/PortalShellSkeleton';
 import { useSessionQuery } from '@/lib/hooks/useSessionQuery';
 import { useTenantLocations } from '@/lib/useTenantLocations';
+import {
+  SELLER_SECTION_HREFS,
+  sellerVisibleSections,
+  sellerSectionBadges,
+  type SellerShellData,
+} from '@/lib/sellers/nav';
+import type { DawgNavSection } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 // ============================================================================
@@ -26,7 +33,14 @@ const SELLER_ROLES = ['seller', 'seller', 'reception'];
 
 export default function SellerLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [hasHydrated, setHasHydrated] = useState(false);
+  // The shell's source of truth: the seller's own database state from
+  // GET /api/seller/shell (record status + capability grants + counts).
+  // Until it loads, NO marketplace sections render — an applicant must
+  // never glimpse the full seller center before activation.
+  const [shell, setShell] = useState<SellerShellData | null>(null);
+  const [shellLoaded, setShellLoaded] = useState(false);
   const {
     currentUser,
     setUser,
@@ -88,19 +102,65 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
     router.replace('/access-customer');
   }, [session.isResolved, session.user, router]);
 
+  // Load the seller shell once the session has admitted a seller. A failed
+  // load still resolves shellLoaded with a null shell, which yields the
+  // most restricted nav (onboarding / communication / account / docs).
+  useEffect(() => {
+    if (!session.isResolved || !session.user || !isSeller(session.user)) return;
+    let cancelled = false;
+    fetch('/api/seller/shell', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled) {
+          setShell(d);
+          setShellLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setShellLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.isResolved, session.user]);
+
   if (!hasHydrated || !currentUser || !isSeller(currentUser)) {
     return <PortalShellSkeleton />;
   }
 
-  const navigate = (section: any) => {
-    setActiveSection(section);
-    router.push(`/seller/${section === 'dashboard' ? 'dashboard' : section}`);
+  // Active section follows the route (segment after /seller) when it maps
+  // to a seller-center section — direct visits and in-page links highlight
+  // correctly, not just sidebar clicks. Tree A segment aliases map onto
+  // their nav sections (products→catalog, messages→communication,
+  // settings→account, catalog/account/communication keep their own ids).
+  const SEGMENT_ALIASES: Partial<Record<string, DawgNavSection>> = {
+    products: "catalog",
+    messages: "communication",
+    settings: "account",
   };
+  const rawSegment = (pathname || '').split('/')[2];
+  const pathSection = (SEGMENT_ALIASES[rawSegment || ""] || rawSegment) as DawgNavSection | undefined;
+  const effectiveSection: DawgNavSection =
+    pathSection && SELLER_SECTION_HREFS[pathSection] ? pathSection : activeSection;
+
+  const navigate = (section: DawgNavSection) => {
+    setActiveSection(section);
+    router.push(SELLER_SECTION_HREFS[section] || `/seller/${section}`);
+  };
+
+  const visibleSections = shellLoaded ? sellerVisibleSections(shell) : [];
+  const today = new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
 
   return (
     <div className="h-screen w-screen flex overflow-hidden bg-background text-foreground antialiased font-sans">
       <Sidebar
-        activeSection={activeSection}
+        activeSection={effectiveSection}
         onSelectSection={navigate}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
@@ -110,6 +170,8 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={toggleSidebar}
         variant="seller"
+        visibleSections={visibleSections}
+        sectionBadges={sellerSectionBadges(shell)}
       />
 
       <main
@@ -122,9 +184,9 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
         <Header
           onOpenMobileMenu={() => setMobileOpen(true)}
           onOpenSearch={() => setActiveModal('search')}
-          currentDate="May 12, 2025"
+          currentDate={today}
           onNavigateSection={navigate}
-          activeSection={activeSection}
+          activeSection={effectiveSection}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebarCollapse={toggleSidebar}
           showPillars={false}

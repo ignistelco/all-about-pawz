@@ -1,58 +1,120 @@
 "use client"
 
-import { useState } from "react"
+// Stock editor — WIRED. Rows are the seller's real seller_inventory
+// records (titles/SKUs joined from seller_listings); saving a quantity
+// POSTs the adjustment to /api/seller/inventory, which updates the
+// inventory row AND appends the movement-ledger entry. Bulk apply
+// saves each selected row the same way.
+
+import { useEffect, useState } from "react"
 import { Boxes, Check } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+import { SellerLoading, sellerPost } from "@/components/pawz/seller/SellerData"
 import { cn } from "@/lib/utils"
 
 type StockRow = {
+  id: string
   sku: string
   product: string
   quantity: number
+  reserved: number
+  bin: string
 }
 
 export default function InventoryStockPage() {
-  // Wired to the inventory table when it exists; empty until then.
-  const [rows, setRows] = useState<StockRow[]>([])
+  const [rows, setRows] = useState<StockRow[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [bulkValue, setBulkValue] = useState("")
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [toast, setToast] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
 
   const showToast = (msg: string) => {
     setToast(msg)
-    window.setTimeout(() => setToast(null), 2500)
+    window.setTimeout(() => setToast(null), 3000)
   }
 
-  const setDraft = (sku: string, value: string) =>
-    setDrafts((d) => ({ ...d, [sku]: value }))
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([
+      fetch("/api/seller/inventory", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/seller/catalog", { cache: "no-store" }).then((r) => r.json()),
+    ])
+      .then(([inv, cat]) => {
+        if (cancelled) return
+        if (inv.error) throw new Error(inv.error)
+        const listings = new Map<string, { title?: string; sku?: string }>(
+          (Array.isArray(cat.listings) ? cat.listings : []).map((l: Record<string, unknown>) => [
+            String(l.id),
+            { title: l.title as string, sku: l.sku as string },
+          ]),
+        )
+        const mapped: StockRow[] = (Array.isArray(inv.inventory) ? inv.inventory : []).map(
+          (r: Record<string, unknown>) => {
+            const listing = listings.get(String(r.listing_id))
+            return {
+              id: String(r.id),
+              sku: listing?.sku || "—",
+              product: listing?.title || "Listing",
+              quantity: Number(r.available ?? 0),
+              reserved: Number(r.reserved ?? 0),
+              bin: String(r.bin_location ?? ""),
+            }
+          },
+        )
+        setRows(mapped)
+      })
+      .catch((e) => {
+        if (!cancelled) setLoadError(e instanceof Error ? e.message : "Failed to load stock")
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
-  const commitDraft = (sku: string) => {
-    const raw = drafts[sku]
+  const setDraft = (id: string, value: string) => setDrafts((d) => ({ ...d, [id]: value }))
+
+  const saveRow = async (row: StockRow, qty: number): Promise<boolean> => {
+    try {
+      await sellerPost("/api/seller/inventory", { inventory_id: row.id, available: qty })
+      setRows((r) => (r || []).map((x) => (x.id === row.id ? { ...x, quantity: qty } : x)))
+      return true
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Save failed")
+      return false
+    }
+  }
+
+  const commitDraft = async (row: StockRow) => {
+    const raw = drafts[row.id]
     if (raw === undefined) return
     const qty = Number(raw)
     if (!Number.isInteger(qty) || qty < 0) {
       showToast("Enter a whole number of 0 or more.")
       return
     }
-    setRows((r) => r.map((row) => (row.sku === sku ? { ...row, quantity: qty } : row)))
-    setDrafts((d) => {
-      const next = { ...d }
-      delete next[sku]
-      return next
-    })
-    showToast(`Stock updated for ${sku}.`)
+    setSaving(true)
+    if (await saveRow(row, qty)) {
+      setDrafts((d) => {
+        const next = { ...d }
+        delete next[row.id]
+        return next
+      })
+      showToast(`Stock updated for ${row.sku}.`)
+    }
+    setSaving(false)
   }
 
-  const toggleSelect = (sku: string) =>
+  const toggleSelect = (id: string) =>
     setSelected((s) => {
       const next = new Set(s)
-      if (next.has(sku)) next.delete(sku)
-      else next.add(sku)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
       return next
     })
 
-  const applyBulk = () => {
+  const applyBulk = async () => {
     const qty = Number(bulkValue)
     if (!Number.isInteger(qty) || qty < 0) {
       showToast("Enter a whole number of 0 or more.")
@@ -62,15 +124,23 @@ export default function InventoryStockPage() {
       showToast("Select at least one SKU first.")
       return
     }
-    setRows((r) =>
-      r.map((row) => (selected.has(row.sku) ? { ...row, quantity: qty } : row))
-    )
+    setSaving(true)
+    let ok = 0
+    for (const row of (rows || []).filter((r) => selected.has(r.id))) {
+      if (await saveRow(row, qty)) ok++
+    }
     setSelected(new Set())
     setBulkValue("")
-    showToast("Bulk update applied.")
+    setSaving(false)
+    showToast(`Bulk update applied to ${ok} SKU${ok === 1 ? "" : "s"}.`)
   }
 
-  const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.sku))
+  if (rows === null && !loadError) return <SellerLoading label="Loading your stock…" />
+  if (loadError) {
+    return <p className="text-sm text-destructive">Couldn't load stock: {loadError}</p>
+  }
+  const list = rows || []
+  const allSelected = list.length > 0 && list.every((r) => selected.has(r.id))
 
   return (
     <div className="space-y-4">
@@ -89,19 +159,20 @@ export default function InventoryStockPage() {
               onChange={(e) => setBulkValue(e.target.value)}
               placeholder="0"
               className="mt-1 block w-32 rounded-md border bg-background px-3 py-2 text-sm"
-              disabled={rows.length === 0}
+              disabled={list.length === 0}
             />
           </div>
           <button
             type="button"
             onClick={applyBulk}
-            disabled={rows.length === 0}
+            disabled={list.length === 0 || saving}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             Apply to selected ({selected.size})
           </button>
           <p className="w-full text-xs text-muted-foreground">
-            Select SKUs below, enter a quantity, and apply it to all selected rows at once.
+            Select SKUs below, enter a quantity, and apply it to all selected rows at once. Every
+            change is recorded in your movement ledger.
           </p>
         </div>
       </div>
@@ -115,40 +186,44 @@ export default function InventoryStockPage() {
                   type="checkbox"
                   checked={allSelected}
                   onChange={() =>
-                    setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.sku)))
+                    setSelected(allSelected ? new Set() : new Set(list.map((r) => r.id)))
                   }
                   aria-label="Select all SKUs"
-                  disabled={rows.length === 0}
+                  disabled={list.length === 0}
                 />
               </th>
               <th className="px-4 py-3 font-medium">SKU</th>
               <th className="px-4 py-3 font-medium">Product</th>
-              <th className="px-4 py-3 font-medium">Current stock</th>
+              <th className="px-4 py-3 font-medium">Available</th>
+              <th className="px-4 py-3 font-medium">Reserved</th>
+              <th className="px-4 py-3 font-medium">Bin</th>
               <th className="px-4 py-3 font-medium">Edit</th>
               <th className="w-24 px-4 py-3" />
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row.sku} className="border-b last:border-0">
+            {list.map((row) => (
+              <tr key={row.id} className="border-b last:border-0">
                 <td className="px-4 py-3">
                   <input
                     type="checkbox"
-                    checked={selected.has(row.sku)}
-                    onChange={() => toggleSelect(row.sku)}
+                    checked={selected.has(row.id)}
+                    onChange={() => toggleSelect(row.id)}
                     aria-label={`Select ${row.sku}`}
                   />
                 </td>
                 <td className="px-4 py-3 font-mono text-xs">{row.sku}</td>
                 <td className="px-4 py-3">{row.product}</td>
                 <td className="px-4 py-3 font-semibold">{row.quantity}</td>
+                <td className="px-4 py-3 text-muted-foreground">{row.reserved}</td>
+                <td className="px-4 py-3 text-muted-foreground">{row.bin || "—"}</td>
                 <td className="px-4 py-3">
                   <input
                     type="number"
                     min={0}
                     step={1}
-                    value={drafts[row.sku] ?? ""}
-                    onChange={(e) => setDraft(row.sku, e.target.value)}
+                    value={drafts[row.id] ?? ""}
+                    onChange={(e) => setDraft(row.id, e.target.value)}
                     placeholder={String(row.quantity)}
                     aria-label={`New quantity for ${row.sku}`}
                     className="w-24 rounded-md border bg-background px-2 py-1.5 text-sm"
@@ -157,14 +232,14 @@ export default function InventoryStockPage() {
                 <td className="px-4 py-3">
                   <button
                     type="button"
-                    onClick={() => commitDraft(row.sku)}
+                    onClick={() => commitDraft(row)}
                     className={cn(
                       "inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium",
-                      drafts[row.sku] !== undefined
+                      drafts[row.id] !== undefined
                         ? "bg-primary text-primary-foreground hover:bg-primary/90"
                         : "text-muted-foreground"
                     )}
-                    disabled={drafts[row.sku] === undefined}
+                    disabled={drafts[row.id] === undefined || saving}
                   >
                     <Check className="h-3.5 w-3.5" />
                     Save
@@ -172,15 +247,15 @@ export default function InventoryStockPage() {
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && (
+            {list.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-8">
+                <td colSpan={8} className="px-4 py-8">
                   <SellerEmptyState
                     icon={Boxes}
                     title="No SKUs to manage"
-                    description="Your stock list will appear here once you add products with inventory."
-                    actionLabel="Go to Products"
-                    actionHref="/seller/products"
+                    description="Your stock list will appear here once inventory records exist for your listings."
+                    actionLabel="Go to listings"
+                    actionHref="/seller/catalog/listings"
                   />
                 </td>
               </tr>

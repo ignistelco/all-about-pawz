@@ -23,11 +23,7 @@ export default function LabelsPage() {
         <SellerEmptyState
           icon={Tag}
           title="No labels yet"
-          description={
-            data.tables.shipping_labels
-              ? "Labels you purchase from the order pages will be listed here with tracking numbers."
-              : "The shipping_labels table isn't wired yet. Once it's connected, every label you buy will be listed here with its tracking number."
-          }
+          description="Labels you purchase from the order pages will be listed here with tracking numbers."
         />
       ) : (
         <div className="overflow-x-auto rounded-xl border bg-card">
