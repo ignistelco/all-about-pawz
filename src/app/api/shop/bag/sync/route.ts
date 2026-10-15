@@ -78,12 +78,12 @@ export async function POST(req: NextRequest) {
 
     // One open cart per customer.
     let cart = await pgQuery<{ id: string }>(
-      `select id from public.commerce_carts where tenant_id = $1 and customer_id = $2 and status = 'open' order by created_at desc limit 1`,
+      `select id from public.commerce_carts where tenant_id = $1 and customer_id = $2 and status = 'active' order by created_at desc limit 1`,
       [tenantId, customerId],
     )
     if (cart.length === 0) {
       cart = await pgQueryStrict<{ id: string }>(
-        `insert into public.commerce_carts (tenant_id, customer_id, status, currency) values ($1, $2, 'open', 'USD') returning id`,
+        `insert into public.commerce_carts (tenant_id, customer_id, status, currency) values ($1, $2, 'active', 'USD') returning id`,
         [tenantId, customerId],
       )
     }
@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
 
     await pgQueryStrict(
       `update public.commerce_carts set subtotal = $2, total = $2, status = $3, updated_at = now() where id = $1`,
-      [cartId, subtotal, items.length ? "open" : "cleared"],
+      [cartId, subtotal, items.length ? "active" : "expired"],
     )
 
     return NextResponse.json({ ok: true, cartId, lines: lineNo })

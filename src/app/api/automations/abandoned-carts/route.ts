@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
          from public.commerce_carts c
          join public.crm_customers cu on cu.tenant_id = c.tenant_id and cu.id = c.customer_id
         where c.tenant_id = $1
-          and c.status = 'open'
+          and c.status = 'active'
           and c.abandon_email_sent_at is null
           and c.updated_at < now() - ($2 || ' hours')::interval
           and c.updated_at > now() - ($3 || ' days')::interval
