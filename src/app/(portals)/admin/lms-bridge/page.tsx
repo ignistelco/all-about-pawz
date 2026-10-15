@@ -1,20 +1,18 @@
 'use client';
-import { useRouter } from 'next/navigation';
-import type { DawgNavSection } from '@/lib/types';
+import { BridgeSyncSurface, RolesAccessSurface } from '@/components/pawz/LmsBridgeSurfaces';
 
-export default function LmsbridgePage() {
-  const router = useRouter();
-  const navigate = (s: DawgNavSection) => router.push(`/admin/${s}`);
+// LMS admin — Platform Bridge. The full Cluster 9 surfaces: bridge
+// sync queues and logs, and roles/access/integration (also mounted as
+// the Platform Bridge tab in the LMS dashboard console).
+export default function LmsBridgePage() {
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-6 space-y-10">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Bridge</h1>
-        <p className="text-[13px] text-muted-foreground mt-1">LMS admin — Bridge management.</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Platform Bridge</h1>
+        <p className="text-[13px] text-muted-foreground mt-1">LMS admin — commerce/CRM sync, conversions, licenses, roles, credentials, and cross-tenant access.</p>
       </div>
-      <div className="border border-border rounded-xl p-12 text-center">
-        <p className="text-[14px] font-medium text-foreground">No data yet</p>
-        <p className="text-[13px] text-muted-foreground mt-1">This module will be wired to the lms.bridge tables.</p>
-      </div>
+      <BridgeSyncSurface />
+      <RolesAccessSurface />
     </div>
   );
 }

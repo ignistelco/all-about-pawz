@@ -12,6 +12,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminList, resolveTenantId} from "@/lib/admin-api";
+import { requireModuleApi } from "@/lib/admin/modules";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -67,6 +68,15 @@ const SEARCH_CONFIG: Record<
 };
 
 export async function GET(req: NextRequest) {
+  // Module gate — this route previously had NONE while every sibling
+  // admin route gates. The dashboard-family contract is analytics/read
+  // (same gate as /api/admin/dashboard, /kpis, /widgets): global search
+  // is a dashboard surface, and it fans out over customers, invoices,
+  // payments and messages — it must not answer unauthenticated or
+  // ungranted callers.
+  const gate = await requireModuleApi("analytics", "read");
+  if (gate) return gate;
+
   const { searchParams } = new URL(req.url);
   const q = (searchParams.get("q") || "").trim();
   const type = (searchParams.get("type") || "all").toLowerCase();

@@ -259,6 +259,290 @@ export async function GET() {
       completedAt: iso(r.completed_at),
     }));
 
+    // Cluster 7 portal homes: announcements published for the learner's
+    // courses (or school-wide), their direct in-app messages, conversation
+    // threads they participate in, notification center + notification log,
+    // notification preferences, learner reminders, wellness + navigator
+    // check-ins, and the active resource directories — all read live,
+    // learner-scoped to the signed-in user.
+    const boolOrNull = (v: any) =>
+      v === null || v === undefined ? null : Boolean(v);
+    const [
+      announcementRows,
+      inAppMessageRows,
+      conversationRows,
+      notifCenterRows,
+      userNotifRows,
+      notifPrefRows,
+      reminderRows,
+      wellnessRows,
+      navigatorCheckInRows,
+      communityResourceRows,
+      resourceDirectoryRows,
+    ] = await Promise.all([
+      pgQuery<Record<string, any>>(
+        `SELECT id, title, audience_scope, published_at, body
+           FROM lms.announcements
+          WHERE is_published
+            AND (course_id IS NULL OR course_id = ANY($1::uuid[]))
+          ORDER BY published_at DESC NULLS LAST, created_at DESC
+          LIMIT 10`,
+        [courseIds],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, sender_type, message_body, is_read, created_at
+           FROM lms.in_app_messages
+          WHERE recipient_id = $1
+          ORDER BY created_at DESC
+          LIMIT 25`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT c.id, c.title, c.conversation_type, c.last_message_at
+           FROM lms.conversations c
+           JOIN lms.conversation_participants p
+             ON p.conversation_id = c.id AND p.user_id = $1 AND p.left_at IS NULL
+          WHERE NOT c.is_archived
+          ORDER BY c.last_message_at DESC NULLS LAST
+          LIMIT 25`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, title, notification_type, category, priority, is_read, created_at
+           FROM lms.notification_center
+          WHERE user_id = $1
+          ORDER BY created_at DESC
+          LIMIT 25`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, title, notification_type, priority, is_read, created_at
+           FROM lms.user_notifications
+          WHERE user_id = $1
+          ORDER BY created_at DESC
+          LIMIT 25`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, category, preferred_channel, enabled
+           FROM lms.notification_preferences
+          WHERE user_id = $1
+          ORDER BY category`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, reminder_type, scheduled_for, delivered
+           FROM lms.learner_reminders
+          WHERE user_id = $1
+          ORDER BY scheduled_for DESC
+          LIMIT 25`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, check_in_date, mood_rating, stress_level, sleep_quality, follow_up_status
+           FROM lms.learner_wellness_checkins
+          WHERE learner_user_id = $1
+          ORDER BY check_in_date DESC
+          LIMIT 10`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, check_in_date, check_in_type, topics_discussed, mood_assessment
+           FROM lms.navigator_check_ins
+          WHERE learner_user_id = $1
+          ORDER BY check_in_date DESC
+          LIMIT 10`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, resource_name, resource_type, organization_name, service_area
+           FROM lms.community_resources
+          WHERE is_active
+          ORDER BY resource_name
+          LIMIT 25`,
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, resource_name, resource_type, provider_organization,
+                contact_phone, contact_email, city, state
+           FROM lms.resource_directory
+          WHERE is_active
+          ORDER BY resource_name
+          LIMIT 25`,
+      ).catch(() => []),
+    ]);
+
+    const announcements = announcementRows.map((r) => ({
+      id: String(r.id),
+      title: String(r.title || ""),
+      audienceScope: r.audience_scope ? String(r.audience_scope) : null,
+      publishedAt: iso(r.published_at),
+      body: r.body ? String(r.body) : null,
+    }));
+    const inAppMessages = inAppMessageRows.map((r) => ({
+      id: String(r.id),
+      senderType: r.sender_type ? String(r.sender_type) : null,
+      messageBody: r.message_body ? String(r.message_body) : null,
+      isRead: boolOrNull(r.is_read),
+      createdAt: iso(r.created_at),
+    }));
+    const conversations = conversationRows.map((r) => ({
+      id: String(r.id),
+      title: r.title ? String(r.title) : null,
+      conversationType: r.conversation_type ? String(r.conversation_type) : null,
+      lastMessageAt: iso(r.last_message_at),
+    }));
+    const notificationCenter = notifCenterRows.map((r) => ({
+      id: String(r.id),
+      title: r.title ? String(r.title) : null,
+      notificationType: r.notification_type ? String(r.notification_type) : null,
+      category: r.category ? String(r.category) : null,
+      priority: r.priority ? String(r.priority) : null,
+      isRead: boolOrNull(r.is_read),
+      createdAt: iso(r.created_at),
+    }));
+    const userNotifications = userNotifRows.map((r) => ({
+      id: String(r.id),
+      title: r.title ? String(r.title) : null,
+      notificationType: r.notification_type ? String(r.notification_type) : null,
+      priority: r.priority ? String(r.priority) : null,
+      isRead: boolOrNull(r.is_read),
+      createdAt: iso(r.created_at),
+    }));
+    const notificationPreferences = notifPrefRows.map((r) => ({
+      id: String(r.id),
+      category: r.category ? String(r.category) : null,
+      preferredChannel: r.preferred_channel ? String(r.preferred_channel) : null,
+      enabled: boolOrNull(r.enabled),
+    }));
+    const learnerReminders = reminderRows.map((r) => ({
+      id: String(r.id),
+      reminderType: r.reminder_type ? String(r.reminder_type) : null,
+      scheduledFor: iso(r.scheduled_for),
+      delivered: boolOrNull(r.delivered),
+    }));
+    const wellnessCheckins = wellnessRows.map((r) => ({
+      id: String(r.id),
+      checkInDate: iso(r.check_in_date),
+      moodRating: r.mood_rating == null ? null : num(r.mood_rating),
+      stressLevel: r.stress_level ? String(r.stress_level) : null,
+      sleepQuality: r.sleep_quality ? String(r.sleep_quality) : null,
+      followUpStatus: r.follow_up_status ? String(r.follow_up_status) : null,
+    }));
+    const navigatorCheckIns = navigatorCheckInRows.map((r) => ({
+      id: String(r.id),
+      checkInDate: iso(r.check_in_date),
+      checkInType: r.check_in_type ? String(r.check_in_type) : null,
+      topicsDiscussed: Array.isArray(r.topics_discussed)
+        ? r.topics_discussed.map(String)
+        : [],
+      moodAssessment: r.mood_assessment ? String(r.mood_assessment) : null,
+    }));
+    const communityResources = communityResourceRows.map((r) => ({
+      id: String(r.id),
+      resourceName: r.resource_name ? String(r.resource_name) : null,
+      resourceType: r.resource_type ? String(r.resource_type) : null,
+      organizationName: r.organization_name ? String(r.organization_name) : null,
+      serviceArea: r.service_area ? String(r.service_area) : null,
+    }));
+    // Cluster 10 portal homes: the learner's workspace — folders,
+    // uploads, links they created, and their storage usage row. The
+    // shared-links read never selects password_hash or the share token.
+    const [
+      fileFolderRows,
+      fileUploadRows,
+      sharedLinkRows,
+      storageUsageRows,
+    ] = await Promise.all([
+      pgQuery<Record<string, any>>(
+        `SELECT id, name, folder_type, course_id, file_count,
+                total_size_bytes, is_shared
+           FROM lms.file_folders
+          WHERE user_id = $1 AND NOT is_archived
+          ORDER BY sort_order, name
+          LIMIT 25`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, file_name, file_type, file_size_bytes, upload_status,
+                is_starred, download_count, created_at
+           FROM lms.file_uploads
+          WHERE user_id = $1
+          ORDER BY created_at DESC
+          LIMIT 25`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, resource_type, access_level, is_password_protected,
+                expires_at, max_views, current_views, is_active
+           FROM lms.shared_links
+          WHERE created_by = $1
+          ORDER BY created_at DESC
+          LIMIT 25`,
+        [userId],
+      ).catch(() => []),
+      pgQuery<Record<string, any>>(
+        `SELECT id, total_files, total_size_bytes, storage_limit_bytes,
+                last_calculated_at
+           FROM lms.storage_usage
+          WHERE user_id = $1
+          LIMIT 1`,
+        [userId],
+      ).catch(() => []),
+    ]);
+
+    const fileFolders = fileFolderRows.map((r) => ({
+      id: String(r.id),
+      name: r.name ? String(r.name) : null,
+      folderType: r.folder_type ? String(r.folder_type) : null,
+      courseId: r.course_id ? String(r.course_id) : null,
+      fileCount: r.file_count == null ? null : num(r.file_count),
+      totalSizeBytes:
+        r.total_size_bytes == null ? null : num(r.total_size_bytes),
+      isShared: boolOrNull(r.is_shared),
+    }));
+    const fileUploads = fileUploadRows.map((r) => ({
+      id: String(r.id),
+      fileName: r.file_name ? String(r.file_name) : null,
+      fileType: r.file_type ? String(r.file_type) : null,
+      fileSizeBytes: r.file_size_bytes == null ? null : num(r.file_size_bytes),
+      uploadStatus: r.upload_status ? String(r.upload_status) : null,
+      isStarred: boolOrNull(r.is_starred),
+      downloadCount: r.download_count == null ? null : num(r.download_count),
+      createdAt: iso(r.created_at),
+    }));
+    const sharedLinks = sharedLinkRows.map((r) => ({
+      id: String(r.id),
+      resourceType: r.resource_type ? String(r.resource_type) : null,
+      accessLevel: r.access_level ? String(r.access_level) : null,
+      isPasswordProtected: boolOrNull(r.is_password_protected),
+      expiresAt: iso(r.expires_at),
+      maxViews: r.max_views == null ? null : num(r.max_views),
+      currentViews: r.current_views == null ? null : num(r.current_views),
+      isActive: boolOrNull(r.is_active),
+    }));
+    const storageUsage = storageUsageRows.map((r) => ({
+      id: String(r.id),
+      totalFiles: r.total_files == null ? null : num(r.total_files),
+      totalSizeBytes:
+        r.total_size_bytes == null ? null : num(r.total_size_bytes),
+      storageLimitBytes:
+        r.storage_limit_bytes == null ? null : num(r.storage_limit_bytes),
+      lastCalculatedAt: iso(r.last_calculated_at),
+    }));
+
+    const resourceDirectory = resourceDirectoryRows.map((r) => ({
+      id: String(r.id),
+      resourceName: r.resource_name ? String(r.resource_name) : null,
+      resourceType: r.resource_type ? String(r.resource_type) : null,
+      providerOrganization: r.provider_organization
+        ? String(r.provider_organization)
+        : null,
+      contactPhone: r.contact_phone ? String(r.contact_phone) : null,
+      contactEmail: r.contact_email ? String(r.contact_email) : null,
+      city: r.city ? String(r.city) : null,
+      state: r.state ? String(r.state) : null,
+    }));
+
     return noStore({
       learnerName: profileRow?.preferred_name ?? null,
       profile: profileRow
@@ -283,6 +567,21 @@ export async function GET() {
       catalog,
       streaks,
       readingProgress,
+      announcements,
+      inAppMessages,
+      conversations,
+      notificationCenter,
+      userNotifications,
+      notificationPreferences,
+      learnerReminders,
+      wellnessCheckins,
+      navigatorCheckIns,
+      communityResources,
+      resourceDirectory,
+      fileFolders,
+      fileUploads,
+      sharedLinks,
+      storageUsage,
     });
   } catch (err: any) {
     console.error("[GET /api/customer/learn]", err);

@@ -174,7 +174,14 @@ export async function POST(req: NextRequest) {
         const customerId = String(p.customer_id || "");
         const campaignId = String(p.campaign_id || "");
         if (!customerId || !campaignId) return NextResponse.json({ error: "customer_id and campaign_id required" }, { status: 400 });
-        const r = await adminCreate(T.campaigns, { customer_id: customerId, campaign_id: campaignId, status: "added", added_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
+        // CHECK (crm_campaign_members_status_check): status IN
+        // ('queued','sent','delivered','opened','clicked','converted',
+        // 'failed','unsubscribed','skipped') — the old status "added"
+        // was rejected by the DB on every call, and the old "added_at"
+        // column does not exist (the enrollment timestamp is
+        // enrolled_at). 'queued' is the enrollment state, matching
+        // the pg actions route's add_to_campaign.
+        const r = await adminCreate(T.campaigns, { customer_id: customerId, campaign_id: campaignId, status: "queued", enrolled_at: new Date().toISOString() }, { tenantId: resolveTenantId(req) });
         const rj = await r.json().catch(() => ({}));
         if (rj?.error) return r;
         if (rj?._empty) return NextResponse.json({ error: "Campaign members table not available" }, { status: 501 });

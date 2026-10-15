@@ -149,6 +149,14 @@ const SB_KEY = isPlaceholder(process.env.SUPABASE_SERVICE_ROLE_KEY)
 export const supabaseReady = !!(SB_URL && SB_KEY)
 export const supabaseConfig = { url: SB_URL, key: SB_KEY }
 
+/** Escape a literal value for a PostgREST ilike pattern (same convention as
+ *  /api/account's ilikeLiteral): backslash-escape the LIKE wildcards, then
+ *  URI-encode. An escaped ilike with no wildcards is a case-insensitive
+ *  exact match — the query-level form of the old JS `toLowerCase()` compare. */
+export function ilikeLiteral(value: string): string {
+  return encodeURIComponent(value.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_"))
+}
+
 const NOT_CONFIGURED = new Error(
   "Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY in .env, then restart the dev server.",
 )
@@ -177,6 +185,7 @@ async function sb<T = any>(path: string, init: RequestInit = {}): Promise<T> {
 // ---- Shared shape ----
 export type Repo = {
   list(resource: CmsResource): Promise<Row[]>
+  listWhere(resource: CmsResource, query: string): Promise<Row[]>
   get(resource: CmsResource, id: string): Promise<Row | null>
   create(resource: CmsResource, data: Row): Promise<Row>
   update(resource: CmsResource, id: string, data: Row): Promise<Row>
@@ -226,6 +235,25 @@ export const repo: Repo = {
     // Chrome/public lists render per page view — 60s TTL, invalidated on write.
     if (CACHEABLE_LISTS.has(r)) return cached(`cms:list:${r}`, READ_CACHE_TTL_MS, fetchRows)
     return fetchRows()
+  },
+  // Scoped list: the caller supplies PostgREST filter predicates (tenant +
+  // identity) that become WHERE clauses in the database query itself —
+  // e.g. listWhere("commerce_orders", "tenant_id=eq.<t>&or=(email.ilike.<e>)").
+  // Customer-facing routes MUST use this (never the unscoped list above):
+  // an unfiltered full-table fetch must never leave the data layer on a
+  // customer path. Scoped results are never cached. The resource's standard
+  // order is appended unless the query already carries one.
+  async listWhere(r, query) {
+    if (!supabaseReady) return []
+    const t = TABLE[r]
+    const order = CUSTOM_ORDER[r] ?? (ORDERED.has(r) ? "order.asc" : "createdAt.desc")
+    const qs = query.includes("order=") ? query : `${query}${query ? "&" : ""}order=${order}`
+    try {
+      return (await sb<Row[]>(`${t}?${qs}`)) || []
+    } catch (e) {
+      console.error(`[repo] listWhere failed for ${r}:`, e instanceof Error ? e.message : String(e))
+      return []
+    }
   },
   async get(r, id) {
     if (!supabaseReady) return null

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import Stripe from "stripe"
-import { repo } from "@/lib/repo"
+import { repo, ilikeLiteral } from "@/lib/repo"
+import { resolveTenantId } from "@/lib/admin-api"
 import { sendEmail, sendAppointmentRescheduled, sendAppointmentCanceled, sendPreCheckIn } from "@/lib/email"
 import { esc, simpleEmail } from "@/lib/email/design"
 import { sessionForPortal } from "@/lib/portal-session-scope"
@@ -19,9 +20,14 @@ import { getBookingDepositRule, depositCentsForRule, type BookingDepositRule } f
 import { reconcilePastDueBookingDeposits } from "@/lib/booking/deposit-reconcile"
 import { TENANT_ID } from "@/lib/crm/enterprise"
 
+// "No rule" as a VALUE (a tenant whose stored rule is off/absent) —
+// the pure helpers below take it as their default. It is never a
+// fallback for a FAILED read: tenantDepositRule() has no catch, so a
+// read failure throws and fails the request loudly instead of
+// quoting the customer $0 terms the tenant never set.
 const NO_DEPOSIT_RULE: BookingDepositRule = { required: false, flatAmount: 0, percent: 0 }
 async function tenantDepositRule(): Promise<BookingDepositRule> {
-  return getBookingDepositRule(TENANT_ID()).catch(() => NO_DEPOSIT_RULE)
+  return getBookingDepositRule(TENANT_ID())
 }
 
 // ============================================================================
@@ -126,13 +132,14 @@ function payableCents(b: any, rule: BookingDepositRule = NO_DEPOSIT_RULE): numbe
 // ---------------------------------------------------------------------------
 // GET — the registry
 // ---------------------------------------------------------------------------
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const { user } = await sessionForPortal("customer")
     if (!user) {
       return NextResponse.json({ error: "not_signed_in", code: "NO_SESSION" }, { status: 401 })
     }
     const email = String(user.email || "").toLowerCase()
+    const tenant = resolveTenantId(req)
 
     // Real signals stay honest — sweep stale unpaid checkouts on read.
     await abandonStaleBookings().catch(() => {})
@@ -141,14 +148,40 @@ export async function GET() {
     // customer credit — never limbo). Best-effort, never blocks the list.
     await reconcilePastDueBookingDeposits(TENANT_ID()).catch(() => {})
 
-    const [bookings, dogs, customers] = await Promise.all([
-      repo.list("bookings").catch(() => []),
-      repo.list("dogs").catch(() => []),
-      repo.list("customers").catch(() => []),
-    ])
-    const customer = (customers as any[]).find(
+    // Scoped at the QUERY (2026-10-14 security fix): identity + tenant are
+    // WHERE predicates on every fetch — the whole bookings/dogs/customers
+    // tables never leave the data layer. Tenant arm is (active tenant OR
+    // unstamped): most live bookings/dogs/customers rows predate tenant
+    // stamping (tenant_id NULL), so a strict eq would hide the customer's
+    // own records; a row stamped to a DIFFERENT tenant can never match.
+    const tenantArm = `or(tenant_id.eq.${tenant},tenant_id.is.null)`
+    const customers = (await repo
+      .listWhere(
+        "customers",
+        `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),${tenantArm})&limit=5`,
+      )
+      .catch(() => [])) as any[]
+    const customer = customers.find(
       (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
     )
+
+    const customerPart = customer ? `,customerId.eq.${encodeURIComponent(String(customer.id))}` : ""
+    const bookings = (await repo
+      .listWhere(
+        "bookings",
+        `and=(or(email.ilike.${ilikeLiteral(email)}${customerPart}),${tenantArm})`,
+      )
+      .catch(() => [])) as any[]
+
+    const dogIds = [...new Set(bookings.map((b) => b.dogId).filter(Boolean).map(String))]
+    const dogs = dogIds.length
+      ? ((await repo
+          .listWhere(
+            "dogs",
+            `id=in.(${dogIds.map((id) => encodeURIComponent(id)).join(",")})&or=(tenant_id.eq.${tenant},tenant_id.is.null)`,
+          )
+          .catch(() => [])) as any[])
+      : []
 
     const mine = (bookings as any[]).filter((b) => {
       const byEmail = String(b.email || "").toLowerCase() === email

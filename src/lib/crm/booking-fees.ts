@@ -34,7 +34,7 @@
 // charges nothing twice.
 // ---------------------------------------------------------------------------
 
-import { pgQuery } from "@/lib/pg";
+import { pgQuery, pgQueryStrict } from "@/lib/pg";
 import {
   ensureAcctCustomer,
   resolveEntityId,
@@ -64,9 +64,18 @@ export interface BookingDepositRule {
  * rows only, read by tenant_id, locale 'en-US'. No stored rule, the
  * toggle off, or no amount set means NO deposit is charged — honest
  * absence, never a baked-in default.
+ *
+ * The read is STRICT (pgQueryStrict): "the tenant has no rule" and
+ * "the rule read FAILED" must never collapse into the same answer.
+ * pgQuery swallows failures into [], which made a DB hiccup
+ * indistinguishable from deposits-off — checkout then silently
+ * charged a $0 deposit for a tenant whose rule says $25. A failed
+ * read now THROWS, and callers must let it fail the request loudly
+ * (5xx at the route boundary) instead of quoting a $0 deposit the
+ * tenant never set. Only a successful read can say "no deposit".
  */
 export async function getBookingDepositRule(tenantId: string): Promise<BookingDepositRule> {
-  const rows = await pgQuery<{ content_key: string; value_text: string | null }>(
+  const rows = await pgQueryStrict<{ content_key: string; value_text: string | null }>(
     `SELECT content_key, value_text FROM public.cms_global_content
       WHERE tenant_id = $1 AND locale = 'en-US'
         AND content_key IN ('booking_require_deposit', 'booking_deposit_flat_amount', 'booking_deposit_percent')`,

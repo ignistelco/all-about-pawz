@@ -1,20 +1,21 @@
 'use client';
-import { useRouter } from 'next/navigation';
-import type { DawgNavSection } from '@/lib/types';
+import { AnnouncementsSurface, ConversationsSurface, NotificationsSurface, CommunityResourcesSurface } from '@/components/pawz/LmsCommsSurfaces';
 
-export default function LmscommunicationPage() {
-  const router = useRouter();
-  const navigate = (s: DawgNavSection) => router.push(`/admin/${s}`);
+// LMS admin — Communication. The full Cluster 7 comms surfaces:
+// announcements + message templates, conversations, notifications, and
+// the community resource directories (also mounted across the LMS
+// dashboard console tabs).
+export default function LmsCommunicationPage() {
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-6 space-y-10">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-foreground">Communication</h1>
-        <p className="text-[13px] text-muted-foreground mt-1">LMS admin — Communication management.</p>
+        <p className="text-[13px] text-muted-foreground mt-1">LMS admin — announcements, messaging, notifications, and learner resource directories.</p>
       </div>
-      <div className="border border-border rounded-xl p-12 text-center">
-        <p className="text-[14px] font-medium text-foreground">No data yet</p>
-        <p className="text-[13px] text-muted-foreground mt-1">This module will be wired to the lms.communication tables.</p>
-      </div>
+      <AnnouncementsSurface />
+      <ConversationsSurface />
+      <NotificationsSurface />
+      <CommunityResourcesSurface />
     </div>
   );
 }

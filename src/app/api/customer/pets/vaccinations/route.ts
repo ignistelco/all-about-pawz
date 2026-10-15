@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { repo, supabaseConfig, usingSupabase, supabaseReady } from "@/lib/repo"
+import { repo, supabaseConfig, usingSupabase, supabaseReady, ilikeLiteral } from "@/lib/repo"
+import { resolveTenantId } from "@/lib/admin-api"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 
 // ============================================================================
@@ -21,20 +22,32 @@ function noStore(body: Record<string, unknown>, status = 200): NextResponse {
   return res
 }
 
-async function resolveCustomer(user: any) {
+// Scoped at the QUERY (2026-10-14 security fix): the session's identity
+// AND the active tenant are WHERE predicates — never a whole-table list
+// filtered in memory. The tenant arm is (active tenant OR unstamped):
+// most live customers rows predate tenant stamping (tenant_id NULL); a
+// row stamped to a DIFFERENT tenant can never match.
+async function resolveCustomer(user: any, tenant: string) {
   const email = String(user.email || "").toLowerCase()
-  const customers = (await repo.list("customers").catch(() => [])) as any[]
+  const customers = (await repo
+    .listWhere(
+      "customers",
+      `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),or(tenant_id.eq.${tenant},tenant_id.is.null))&limit=5`,
+    )
+    .catch(() => [])) as any[]
   return customers.find(
     (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
   )
 }
 
-/** The dog row IF it belongs to the session's customer — else null. */
-async function ownedDog(user: any, dogId: string) {
-  const customer = await resolveCustomer(user)
+/** The dog row IF it belongs to the session's customer — else null.
+ *  Fetched by id-predicate query (not a whole-table list); ownership is
+ *  verified on the single returned row. */
+async function ownedDog(user: any, dogId: string, tenant: string) {
+  const customer = await resolveCustomer(user, tenant)
   if (!customer) return null
-  const dogs = (await repo.list("dogs").catch(() => [])) as any[]
-  return dogs.find((d) => d.id === dogId && d.customerId === customer.id) || null
+  const dog = (await repo.get("dogs", dogId).catch(() => null)) as any
+  return dog && dog.customerId === customer.id ? dog : null
 }
 
 /** vaccinationPhotoUrls arrives as a jsonb array (or a JSON string). */
@@ -87,7 +100,7 @@ export async function POST(req: NextRequest) {
     if (file.size > MAX) return noStore({ error: "Image too large (5 MB max)." }, 413)
     if (!/^image\//.test(file.type || "")) return noStore({ error: "File must be an image." }, 415)
 
-    const dog = await ownedDog(user, dogId)
+    const dog = await ownedDog(user, dogId, resolveTenantId(req))
     if (!dog) return noStore({ error: "Pet not found." }, 404)
 
     // ---- Upload to Supabase Storage (cms-media bucket) ----
@@ -141,7 +154,7 @@ export async function DELETE(req: NextRequest) {
     const url = new URL(req.url).searchParams.get("url") || ""
     if (!dogId || !url) return noStore({ error: "Pet id and url are required." }, 400)
 
-    const dog = await ownedDog(user, dogId)
+    const dog = await ownedDog(user, dogId, resolveTenantId(req))
     if (!dog) return noStore({ error: "Pet not found." }, 404)
 
     const next = parseVaxUrls(dog).filter((u) => u !== url)

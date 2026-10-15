@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { repo } from "@/lib/repo"
+import { repo, ilikeLiteral } from "@/lib/repo"
+import { resolveTenantId } from "@/lib/admin-api"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { sizeTierFromWeight } from "@/lib/booking/pricing"
 
@@ -25,12 +26,27 @@ function noStore(body: Record<string, unknown>, status = 200): NextResponse {
   return res
 }
 
-async function resolveCustomer(user: any) {
+// Scoped at the QUERY (2026-10-14 security fix): the session's identity
+// AND the active tenant are WHERE predicates — never a whole-table list
+// filtered in memory. The tenant arm is (active tenant OR unstamped):
+// most live customers/dogs rows predate tenant stamping (tenant_id NULL),
+// so a strict eq would hide the customer's own records; a row stamped to
+// a DIFFERENT tenant can never match.
+async function resolveCustomer(user: any, tenant: string) {
   const email = String(user.email || "").toLowerCase()
-  const customers = (await repo.list("customers").catch(() => [])) as any[]
+  const customers = (await repo
+    .listWhere(
+      "customers",
+      `and=(or(email.ilike.${ilikeLiteral(email)},userId.eq.${encodeURIComponent(String(user.authUserId || ""))}),or(tenant_id.eq.${tenant},tenant_id.is.null))&limit=5`,
+    )
+    .catch(() => [])) as any[]
   return customers.find(
     (c) => String(c.email || "").toLowerCase() === email || c.userId === user.authUserId,
   )
+}
+
+function dogsQuery(customerId: string, tenant: string): string {
+  return `customerId=eq.${encodeURIComponent(String(customerId))}&or=(tenant_id.eq.${tenant},tenant_id.is.null)`
 }
 
 function petShape(d: any) {
@@ -53,15 +69,16 @@ function petShape(d: any) {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const { user } = await sessionForSiteFlow()
     if (!user) return noStore({ error: "not_signed_in", code: "NO_SESSION" }, 401)
 
-    const customer = await resolveCustomer(user)
+    const tenant = resolveTenantId(req)
+    const customer = await resolveCustomer(user, tenant)
     if (!customer) return noStore({ pets: [] })
 
-    const dogs = (await repo.list("dogs").catch(() => [])) as any[]
+    const dogs = (await repo.listWhere("dogs", dogsQuery(customer.id, tenant)).catch(() => [])) as any[]
     const pets = dogs
       .filter((d) => d.customerId === customer.id)
       .map(petShape)
@@ -94,7 +111,7 @@ export async function POST(req: NextRequest) {
 
     // Find-or-create the customer row: the Pet step may save a pet BEFORE the
     // first checkout creates the record — the registry must never dead-end.
-    let customer = await resolveCustomer(user)
+    let customer = await resolveCustomer(user, resolveTenantId(req))
     if (!customer) {
       const ownerName = String(user.name || email.split("@")[0])
       customer = await repo.create("customers", {
@@ -132,13 +149,16 @@ export async function PATCH(req: NextRequest) {
     const petId = String(body.id || "")
     if (!petId) return NextResponse.json({ error: "Pet id is required." }, { status: 400 })
 
-    const customer = await resolveCustomer(user)
+    const customer = await resolveCustomer(user, resolveTenantId(req))
     if (!customer) return NextResponse.json({ error: "Customer record not found." }, { status: 404 })
 
-    // Ownership: the pet must belong to THIS customer — never trust a bare id.
-    const dogs = (await repo.list("dogs").catch(() => [])) as any[]
-    const dog = dogs.find((d) => d.id === petId && d.customerId === customer.id)
-    if (!dog) return NextResponse.json({ error: "Pet not found." }, { status: 404 })
+    // Ownership: the pet must belong to THIS customer — never trust a bare
+    // id. Fetched by id-predicate query (not a whole-table list), then the
+    // owner is verified on the single returned row.
+    const dog = (await repo.get("dogs", petId).catch(() => null)) as any
+    if (!dog || dog.customerId !== customer.id) {
+      return NextResponse.json({ error: "Pet not found." }, { status: 404 })
+    }
 
     const updates: Record<string, string> = {}
     if (body.name !== undefined) {
@@ -181,12 +201,13 @@ export async function DELETE(req: NextRequest) {
     const petId = new URL(req.url).searchParams.get("id") || ""
     if (!petId) return NextResponse.json({ error: "Pet id is required." }, { status: 400 })
 
-    const customer = await resolveCustomer(user)
+    const customer = await resolveCustomer(user, resolveTenantId(req))
     if (!customer) return NextResponse.json({ error: "Customer record not found." }, { status: 404 })
 
-    const dogs = (await repo.list("dogs").catch(() => [])) as any[]
-    const dog = dogs.find((d) => d.id === petId && d.customerId === customer.id)
-    if (!dog) return NextResponse.json({ error: "Pet not found." }, { status: 404 })
+    const dog = (await repo.get("dogs", petId).catch(() => null)) as any
+    if (!dog || dog.customerId !== customer.id) {
+      return NextResponse.json({ error: "Pet not found." }, { status: 404 })
+    }
 
     await repo.remove("dogs", petId)
     return noStore({ ok: true })

@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react"
 import { CheckCircle2, Info, Loader2, User } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import { PortalThemeSetting } from "@/components/pawz/settings/PortalThemeSetting"
 
 type Seller = {
   display_name?: string | null
@@ -214,6 +215,12 @@ export default function ProfilePage() {
           </button>
         </div>
       </form>
+      {/* The account's own Appearance pick (portal color profile) — the
+          same shared setting every portal's account surface carries;
+          stored per auth user, applied by the shared shell. */}
+      <div className="mt-6">
+        <PortalThemeSetting />
+      </div>
     </div>
   )
 }

@@ -12,6 +12,9 @@ import { LiveCommunitySurface } from '@/components/pawz/LmsDeliverySurfaces';
 import { GradingQueueSurface, QuizAuthoringSurface, RubricsSurface, SubmissionsSurface } from '@/components/pawz/LmsAssessmentSurfaces';
 import { SkillsRegistrySurface, CredentialsSurface, BadgesGamificationSurface } from '@/components/pawz/LmsSkillsSurfaces';
 import { AiTeachingSessionsSurface, AiConsentSurface, AiEscalationSurface, AiAssessmentSurface, AiInstructorConfigSurface, AiContentStudioSurface, AiRagCorpusSurface, AiRoleplaySurface } from '@/components/pawz/LmsAiTeachingSurfaces';
+import { AnnouncementsSurface, NotificationsSurface, SupportReferralsSurface, SafetyWellnessSurface } from '@/components/pawz/LmsCommsSurfaces';
+import { ClockHoursSurface, AuditLedgerSurface, FunderReportsSurface, OutcomesSurface } from '@/components/pawz/LmsComplianceSurfaces';
+import { BridgeSyncSurface } from '@/components/pawz/LmsBridgeSurfaces';
 
 // ============================================================================
 // LMS Admin Portal — tabbed layout matching the Settings page design.
@@ -293,7 +296,7 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
     case 'progress':
       return <LearnerTrackingSurface />;
     case 'clock-hours':
-      return <ClockHoursTab />;
+      return <ClockHoursSurface />;
 
     // 7. Assessment & 8. Credentials
     case 'grading-queue':
@@ -315,25 +318,25 @@ function LmsTabContent({ tabId, stats }: { tabId: LmsTabId; stats: any }) {
 
     // 9. Support & 10. Comms
     case 'referrals':
-      return <ReferralsTab />;
+      return <SupportReferralsSurface />;
     case 'safety':
-      return <SafetyTab />;
+      return <SafetyWellnessSurface />;
     case 'outcomes':
-      return <OutcomesTab />;
+      return <OutcomesSurface />;
     case 'learner-feedback':
       return <LearnerFeedbackSurface />;
     case 'announcements':
-      return <AnnouncementsTab />;
+      return <AnnouncementsSurface />;
     case 'notifications':
-      return <NotificationsTab />;
+      return <NotificationsSurface />;
 
     // 11. Compliance & 12. Bridge
     case 'audit-ledger':
-      return <AuditLedgerTab />;
+      return <AuditLedgerSurface />;
     case 'funder-reports':
-      return <FunderReportsTab />;
+      return <FunderReportsSurface />;
     case 'bridge':
-      return <BridgeTab />;
+      return <BridgeSyncSurface />;
 
     // 13. AI Instructor
     case 'ai-config':
@@ -445,15 +448,15 @@ function DomainTabShell({ title, description, columns, tables }: { title: string
 // ai_safety_incidents, ai_competency_assessments,
 // ai_remediation_recommendations) and are mounted by the router above.
 // NOTE: the old Consent Gate shell also named lms.consent_records — that
-// table belongs to Cluster 8 (Compliance) and its component is still owed
-// there, tracked in the component map.
+// table belongs to Cluster 8 (Compliance); its component stands in the
+// Audit Ledger surface (LmsComplianceSurfaces.tsx).
 // NOTE: lms.ai_safety_incidents is also named in the Safety Incidents
 // placeholder below — that naming belongs to Cluster 7 and stays until
 // that cluster mounts its surface; the table's Cluster 6 home is the
 // Human Escalation Queue surface.
-function ClockHoursTab() {
-  return <DomainTabShell title="Clock-Hour Ledger" description="Audit-grade immutable clock-hour records for state board compliance." columns={['Learner', 'Date', 'Hours', 'Verified By']} tables={['lms.clock_hour_ledger', 'lms.clock_hour_audit_view']} />;
-}
+// ClockHoursTab placeholder replaced by Cluster 8's ClockHoursSurface
+// (src/components/pawz/LmsComplianceSurfaces.tsx): clock_hour_ledger +
+// clock_hour_audit_view.
 
 // --- 7. Assessment & 8. Credentials ---
 // Real per-table surfaces for the Grading Queue, Quiz Bank (authoring),
@@ -472,38 +475,49 @@ function ClockHoursTab() {
 // sync log, salon conversions, badge definitions, learner badges,
 // learner points, point transactions, leaderboards + snapshots,
 // gamification settings) and are mounted by the router above.
-// NOTE: lms.salon_conversions is also named in the Platform Bridge
-// placeholder below — that naming belongs to Cluster 9 and stays until
-// that cluster mounts its surface; the table's Cluster 5 home is the
-// Credentials surface.
+// NOTE: lms.salon_conversions was also named in the old Platform Bridge
+// placeholder — Cluster 9's bridge surface does not duplicate it; the
+// table's Cluster 5 home is the Credentials surface.
 
 // --- 9. Support & 10. Comms ---
-function ReferralsTab() {
-  return <DomainTabShell title="Support Referrals" description="Housing, transportation, benefits, legal, childcare referrals." columns={['Learner', 'Type', 'Status', 'Navigator']} tables={['lms.support_referrals', 'lms.support_case_notes']} />;
-}
-function SafetyTab() {
-  return <DomainTabShell title="Safety Incidents" description="Reported safety incidents across the roster." columns={['Incident', 'Learner', 'Severity', 'Status']} tables={['lms.safety_incidents', 'lms.ai_safety_incidents']} />;
-}
-function OutcomesTab() {
-  return <DomainTabShell title="Workforce Outcomes" description="Employment, wage changes, business launches, retention." columns={['Learner', 'Outcome', 'Date', 'Verified']} tables={['lms.workforce_outcomes', 'lms.workforce_placement_tracking', 'lms.benefits_cliff_coaching']} />;
-}
-function AnnouncementsTab() {
-  return <DomainTabShell title="Announcements" description="Course and cohort-level announcements." columns={['Title', 'Audience', 'Posted', 'Status']} tables={['lms.announcements']} />;
-}
-function NotificationsTab() {
-  return <DomainTabShell title="Notification Log" description="Email/SMS/push notification delivery log." columns={['Recipient', 'Channel', 'Subject', 'Status']} tables={['lms.notification_queue', 'lms.user_notifications']} />;
-}
+// ReferralsTab placeholder replaced by Cluster 7's SupportReferralsSurface
+// (src/components/pawz/LmsCommsSurfaces.tsx): support_referrals + its
+// support_case_notes panel + navigator profiles/caseloads/check-ins +
+// benefits-cliff coaching.
+// SafetyTab placeholder replaced by Cluster 7's SafetyWellnessSurface
+// (src/components/pawz/LmsCommsSurfaces.tsx): safety_incidents +
+// crisis_response_log + learner_wellness_checkins. NOTE: the shell also
+// named lms.ai_safety_incidents — its Cluster 6 home is the Human
+// Escalation Queue in LmsAiTeachingSurfaces.tsx; it is not duplicated here.
+// OutcomesTab placeholder replaced by Cluster 8's OutcomesSurface
+// (src/components/pawz/LmsComplianceSurfaces.tsx): workforce_outcomes +
+// workforce_placement_tracking. NOTE: the shell also named
+// lms.benefits_cliff_coaching — its Cluster 7 home is the Support &
+// Navigators surface in LmsCommsSurfaces.tsx; it is not duplicated here.
+// AnnouncementsTab placeholder replaced by Cluster 7's AnnouncementsSurface
+// (src/components/pawz/LmsCommsSurfaces.tsx): announcements (live) +
+// message_templates.
+// NotificationsTab placeholder replaced by Cluster 7's NotificationsSurface
+// (src/components/pawz/LmsCommsSurfaces.tsx): notification_center +
+// user_notifications + notification_queue + its notification_delivery_log
+// panel.
 
 // --- 11. Compliance & 12. Bridge ---
-function AuditLedgerTab() {
-  return <DomainTabShell title="Audit Ledger" description="Immutable audit trail for state board and funder compliance." columns={['Date', 'Action', 'Actor', 'Details']} tables={['lms.platform_audit_log', 'lms.audit_trail_details', 'lms.clock_hour_audit_view']} />;
-}
-function FunderReportsTab() {
-  return <DomainTabShell title="Funder Reports" description="Generate EDA grant and state-board compliance reports." columns={['Report', 'Period', 'Type', 'Status']} tables={['lms.compliance_report_runs', 'lms.compliance_documents']} />;
-}
-function BridgeTab() {
-  return <DomainTabShell title="Platform Bridge" description="Credential → software license conversion records." columns={['Learner', 'Credential', 'Salon Stub', 'Status']} tables={['lms.salon_conversions', 'lms.commerce_sync_queue', 'lms.platform_bridge_sync_log']} />;
-}
+// AuditLedgerTab placeholder replaced by Cluster 8's AuditLedgerSurface
+// (src/components/pawz/LmsComplianceSurfaces.tsx): platform_audit_log +
+// its audit_trail_details panel + consent_records +
+// data_retention_policies. NOTE: the shell also named
+// lms.clock_hour_audit_view — its single home is the Clock Hours
+// surface, per the component map.
+// FunderReportsTab placeholder replaced by Cluster 8's
+// FunderReportsSurface (src/components/pawz/LmsComplianceSurfaces.tsx):
+// compliance_report_runs + compliance_documents + funder_reports.
+// BridgeTab placeholder replaced by Cluster 9's BridgeSyncSurface
+// (src/components/pawz/LmsBridgeSurfaces.tsx): commerce_sync_queue +
+// crm_sync_queue + platform_bridge_sync_log + conversion_records +
+// free_license_grants + webhook_log. NOTE: the shell also named
+// lms.salon_conversions — its Cluster 5 home is the Credentials
+// surface in LmsSkillsSurfaces.tsx; it is not duplicated here.
 
 // --- 13. AI Instructor ---
 // Real per-table surfaces for the AI Instructor Config, AI Content

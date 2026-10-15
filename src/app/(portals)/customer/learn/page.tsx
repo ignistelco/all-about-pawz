@@ -55,8 +55,32 @@ import {
   QuizzesPortalPanel,
   ReviewsPortalPanel,
 } from '@/components/pawz/LmsAssessmentSurfaces';
+import { LEARN_SECTIONS } from '@/components/pawz/customer/learn-sections';
 import { AchievementsPortalPanel } from '@/components/pawz/LmsSkillsSurfaces';
 import { AiTutorPortalPanel } from '@/components/pawz/LmsAiTeachingSurfaces';
+import {
+  MessagesPortalPanel,
+  NotificationsPortalPanel,
+  SupportResourcesPortalPanel,
+  type AnnouncementData,
+  type CommunityResourceData,
+  type ConversationData,
+  type InAppMessageData,
+  type LearnerReminderData,
+  type NavigatorCheckInData,
+  type NotificationCenterData,
+  type NotificationPreferenceData,
+  type ResourceDirectoryData,
+  type UserNotificationData,
+  type WellnessCheckinData,
+} from '@/components/pawz/LmsCommsSurfaces';
+import {
+  FilesPortalPanel,
+  type FileFolderData,
+  type FileUploadData,
+  type SharedLinkData,
+  type StorageUsageData,
+} from '@/components/pawz/LmsWorkspaceSurfaces';
 
 interface CourseInfo {
   id: string;
@@ -115,6 +139,21 @@ interface LearnPayload {
   catalog: CatalogCourse[];
   streaks: StreakData[];
   readingProgress: ReadingProgressData[];
+  announcements: AnnouncementData[];
+  inAppMessages: InAppMessageData[];
+  conversations: ConversationData[];
+  notificationCenter: NotificationCenterData[];
+  userNotifications: UserNotificationData[];
+  notificationPreferences: NotificationPreferenceData[];
+  learnerReminders: LearnerReminderData[];
+  wellnessCheckins: WellnessCheckinData[];
+  navigatorCheckIns: NavigatorCheckInData[];
+  communityResources: CommunityResourceData[];
+  resourceDirectory: ResourceDirectoryData[];
+  fileFolders: FileFolderData[];
+  fileUploads: FileUploadData[];
+  sharedLinks: SharedLinkData[];
+  storageUsage: StorageUsageData[];
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -187,6 +226,21 @@ export default function LearnPage() {
           catalog: Array.isArray(d.catalog) ? d.catalog : [],
           streaks: Array.isArray(d.streaks) ? d.streaks : [],
           readingProgress: Array.isArray(d.readingProgress) ? d.readingProgress : [],
+          announcements: Array.isArray(d.announcements) ? d.announcements : [],
+          inAppMessages: Array.isArray(d.inAppMessages) ? d.inAppMessages : [],
+          conversations: Array.isArray(d.conversations) ? d.conversations : [],
+          notificationCenter: Array.isArray(d.notificationCenter) ? d.notificationCenter : [],
+          userNotifications: Array.isArray(d.userNotifications) ? d.userNotifications : [],
+          notificationPreferences: Array.isArray(d.notificationPreferences) ? d.notificationPreferences : [],
+          learnerReminders: Array.isArray(d.learnerReminders) ? d.learnerReminders : [],
+          wellnessCheckins: Array.isArray(d.wellnessCheckins) ? d.wellnessCheckins : [],
+          navigatorCheckIns: Array.isArray(d.navigatorCheckIns) ? d.navigatorCheckIns : [],
+          communityResources: Array.isArray(d.communityResources) ? d.communityResources : [],
+          resourceDirectory: Array.isArray(d.resourceDirectory) ? d.resourceDirectory : [],
+          fileFolders: Array.isArray(d.fileFolders) ? d.fileFolders : [],
+          fileUploads: Array.isArray(d.fileUploads) ? d.fileUploads : [],
+          sharedLinks: Array.isArray(d.sharedLinks) ? d.sharedLinks : [],
+          storageUsage: Array.isArray(d.storageUsage) ? d.storageUsage : [],
         });
         setPageError(null);
       })
@@ -273,6 +327,24 @@ export default function LearnPage() {
           progress, no separate sign-in.
         </p>
       </div>
+
+      {/* Classroom sections — the pages behind the canvas components
+          (§6.16 dock): each destination is a real page on real data. */}
+      <nav aria-label="Learning Center sections" className="flex flex-wrap gap-1.5">
+        {LEARN_SECTIONS.filter((s) => s.key !== 'home').map((s) => {
+          const Icon = s.icon;
+          return (
+            <Link
+              key={s.key}
+              href={s.href}
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-[12px] font-semibold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+            >
+              <Icon className="size-3.5" aria-hidden="true" />
+              {s.label}
+            </Link>
+          );
+        })}
+      </nav>
 
       {loading ? (
         <div className="space-y-4" aria-busy="true">
@@ -522,6 +594,37 @@ export default function LearnPage() {
 
           {/* ------- AI tutor: consent, competency, recommendations, roleplay (Cluster 6 portal) ------- */}
           <AiTutorPortalPanel />
+
+          {/* ------- Messages & announcements (Cluster 7 portal) ------- */}
+          <MessagesPortalPanel
+            announcements={data?.announcements ?? []}
+            inAppMessages={data?.inAppMessages ?? []}
+            conversations={data?.conversations ?? []}
+          />
+
+          {/* ------- Notifications & reminders (Cluster 7 portal) ------- */}
+          <NotificationsPortalPanel
+            notificationCenter={data?.notificationCenter ?? []}
+            userNotifications={data?.userNotifications ?? []}
+            notificationPreferences={data?.notificationPreferences ?? []}
+            learnerReminders={data?.learnerReminders ?? []}
+          />
+
+          {/* ------- Support & resources (Cluster 7 portal) ------- */}
+          <SupportResourcesPortalPanel
+            wellnessCheckins={data?.wellnessCheckins ?? []}
+            navigatorCheckIns={data?.navigatorCheckIns ?? []}
+            communityResources={data?.communityResources ?? []}
+            resourceDirectory={data?.resourceDirectory ?? []}
+          />
+
+          {/* ------- My files & workspace (Cluster 10 portal) ------- */}
+          <FilesPortalPanel
+            fileFolders={data?.fileFolders ?? []}
+            fileUploads={data?.fileUploads ?? []}
+            sharedLinks={data?.sharedLinks ?? []}
+            storageUsage={data?.storageUsage ?? []}
+          />
 
           {/* ------------------------- Catalog ------------------------- */}
           <section aria-label="Course catalog" className="space-y-4">

@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { QueryProvider } from "@/components/providers/QueryProvider";
+import { PortalThemeApplier } from "@/components/pawz/PortalThemeApplier";
 
 // ============================================================================
 // (portals) route-group layout — shared chrome for the All About Pawz portals
@@ -45,6 +46,9 @@ export default function PortalsLayout({
   return (
     <div className="pawz-theme" style={fontVars}>
       <link rel="stylesheet" href={PORTAL_FONT_CSS} />
+      {/* The ONE theme application point: stamps the signed-in user's saved
+          band/sidebar color on this root for every portal under the group. */}
+      <PortalThemeApplier />
       <QueryProvider>{children}</QueryProvider>
     </div>
   );

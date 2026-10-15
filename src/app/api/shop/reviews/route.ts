@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { repo } from "@/lib/repo"
+import { resolveTenantId } from "@/lib/admin-api"
 
 // /api/shop/reviews — public product reviews.
 //
@@ -18,13 +19,20 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "productId required" }, { status: 400 })
   }
   try {
-    const rows = await repo.list("product_reviews")
-    const reviews = rows
-      .filter((r: any) => r.productId === productId && r.visible)
-      .sort(
-        (a: any, b: any) =>
-          new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime(),
-      )
+    // Scoped at the QUERY (2026-10-14 security fix): tenant + product +
+    // visible are WHERE predicates — the whole review table (including
+    // unmoderated, pending reviews) no longer leaves the data layer on
+    // a public path. (The previous version listed the table whole and
+    // filtered in memory.)
+    const tenant = resolveTenantId(req)
+    const rows = await repo.listWhere(
+      "product_reviews",
+      `tenant_id=eq.${tenant}&productId=eq.${encodeURIComponent(productId)}&visible=eq.true`,
+    )
+    const reviews = rows.sort(
+      (a: any, b: any) =>
+        new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime(),
+    )
     return NextResponse.json({ reviews })
   } catch (e: any) {
     console.error("[shop/reviews GET]", e)

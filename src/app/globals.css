@@ -456,6 +456,80 @@ input, textarea, select { font-family: var(--font-body); }
   color: var(--foreground);
 }
 
+/* Per-user portal themes (Sunny, 2026-10-14) — the signed-in user picks the
+   top band + sidebar color in their portal/profile settings: White, Black,
+   Blue, Orange, Turquoise. Applied ONCE at the shared shell: the (portals)
+   layout's PortalThemeApplier stamps data-portal-theme on the .pawz-theme
+   root from the user's saved portal_user_preferences row (migration
+   20261048; /api/account/theme). Each theme overrides ONLY the --sidebar* /
+   --topbar* tokens the one Sidebar and the one Header read — every portal
+   under this layout inherits it; no per-portal variants exist. No attribute
+   (no saved preference / signed out) = the default gray tokens above,
+   unchanged. Foreground pairing per theme (band vs its text, WCAG ratio):
+   white #111827 on #ffffff (17.7:1), black #fbfcfd on #111111 (18.4:1),
+   blue #ffffff on #1d4ed8 (6.7:1), orange #ffffff on #c2410c (5.2:1),
+   turquoise #ffffff on #0f766e (5.5:1) — all pass AA for normal text. */
+.pawz-theme[data-portal-theme="white"] {
+  --sidebar: #ffffff;
+  --sidebar-foreground: #111827;
+  --sidebar-primary: #e7e5e2;
+  --sidebar-primary-foreground: #111827;
+  --sidebar-accent: #f0efed;
+  --sidebar-accent-foreground: #111827;
+  --sidebar-border: #e2e0dc;
+  --topbar: #ffffff;
+  --topbar-foreground: #111827;
+  --topbar-border: #e2e0dc;
+}
+.pawz-theme[data-portal-theme="black"] {
+  --sidebar: #111111;
+  --sidebar-foreground: #fbfcfd;
+  --sidebar-primary: #2b2b2b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #2b2b2b;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #262626;
+  --topbar: #111111;
+  --topbar-foreground: #fbfcfd;
+  --topbar-border: #262626;
+}
+.pawz-theme[data-portal-theme="blue"] {
+  --sidebar: #1d4ed8;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #2563eb;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #2563eb;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1e40af;
+  --topbar: #1d4ed8;
+  --topbar-foreground: #ffffff;
+  --topbar-border: #1e40af;
+}
+.pawz-theme[data-portal-theme="orange"] {
+  --sidebar: #c2410c;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #ea580c;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ea580c;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #9a3412;
+  --topbar: #c2410c;
+  --topbar-foreground: #ffffff;
+  --topbar-border: #9a3412;
+}
+.pawz-theme[data-portal-theme="turquoise"] {
+  --sidebar: #0f766e;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #0d9488;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #0d9488;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #115e59;
+  --topbar: #0f766e;
+  --topbar-foreground: #ffffff;
+  --topbar-border: #115e59;
+}
+
 /* Portal base rules (scoped — never leak to the public site) */
 .pawz-theme *,
 .pawz-theme *::before,

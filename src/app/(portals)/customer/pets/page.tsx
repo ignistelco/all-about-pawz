@@ -61,11 +61,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { BreedAutocomplete } from '@/components/pawz/customer/BreedAutocomplete';
 
 interface Pet {
   id: string;
   name: string;
   breed: string | null;
+  breedId?: string | null;
   birthDate: string | null;
   weightLbs: string | number | null;
   size: string | null;
@@ -164,7 +166,7 @@ export default function CustomerPetsPage() {
   // ---- Add / Edit pet dialog (spec §8.3 — the same form both ways) ---------
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingPet, setEditingPet] = useState<Pet | null>(null);
-  const [form, setForm] = useState({ name: '', breedName: '', birthDate: '', weightLbs: '' });
+  const [form, setForm] = useState({ name: '', breedName: '', breedId: null as string | null, birthDate: '', weightLbs: '' });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -174,7 +176,7 @@ export default function CustomerPetsPage() {
 
   const openAdd = () => {
     setEditingPet(null);
-    setForm({ name: '', breedName: '', birthDate: '', weightLbs: '' });
+    setForm({ name: '', breedName: '', breedId: null, birthDate: '', weightLbs: '' });
     setFormError(null);
     setDialogOpen(true);
   };
@@ -184,6 +186,7 @@ export default function CustomerPetsPage() {
     setForm({
       name: pet.name || '',
       breedName: pet.breed || '',
+      breedId: pet.breedId ?? null,
       birthDate: pet.birthDate || '',
       weightLbs: pet.weightLbs != null ? String(pet.weightLbs) : '',
     });
@@ -220,6 +223,7 @@ export default function CustomerPetsPage() {
           ...(editing ? { id: editingPet!.id } : {}),
           name,
           breedName,
+          breedId: form.breedId,
           birthDate: form.birthDate || null,
           weightLbs: weight,
         }),
@@ -796,10 +800,11 @@ export default function CustomerPetsPage() {
               >
                 Breed
               </Label>
-              <Input
+              <BreedAutocomplete
                 id="pet-breed"
                 value={form.breedName}
-                onChange={(e) => setForm((f) => ({ ...f, breedName: e.target.value }))}
+                breedId={form.breedId}
+                onChange={(breedName, breedId) => setForm((f) => ({ ...f, breedName, breedId }))}
                 placeholder="Goldendoodle, Lab, rescue mix…"
                 className="h-11 rounded-md border-ink/15 text-[13.5px] text-ink focus-visible:ring-gold-deep"
               />
