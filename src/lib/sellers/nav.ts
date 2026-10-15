@@ -69,6 +69,7 @@ export const SELLER_SECTION_HREFS: Partial<Record<DawgNavSection, string>> = {
   communication: "/seller/messages/inbox",
   success: "/seller/success",
   account: "/seller/settings/profile",
+  profile: "/seller/settings/profile",
   docs: "/seller/docs",
   settings: "/seller/settings/profile",
 };
