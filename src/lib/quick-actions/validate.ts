@@ -49,3 +49,33 @@ export function guardPayloadIds(payload: Record<string, unknown>): NextResponse 
     { status: 400 },
   );
 }
+
+// Second half of the guard, driven by the registry itself: every quick
+// action declares its required payload fields (the palette form is
+// generated from the same declarations, so real UI calls always carry
+// them). A required field that arrives missing or empty used to fall
+// through to the handler, which defaulted it to '' and fed a ::uuid cast —
+// the other 500 class. Enforcing the declaration at the router turns those
+// into honest 400s for every action, present and future.
+import { QUICK_ACTIONS } from "@/config/quickActionRegistry";
+
+export function guardRequiredFields(
+  action: string,
+  payload: Record<string, unknown>,
+): NextResponse | null {
+  const entry = QUICK_ACTIONS.find(
+    (a) => a.id === action || a.id.replace(/-/g, "_") === action,
+  );
+  if (!entry?.payloadFields) return null;
+  for (const field of entry.payloadFields) {
+    if (!field.required) continue;
+    const value = payload[field.name];
+    if (value === undefined || value === null || value === "") {
+      return NextResponse.json(
+        { error: `${field.label} is required` },
+        { status: 400 },
+      );
+    }
+  }
+  return null;
+}

@@ -27,7 +27,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
-import { guardPayloadIds } from "@/lib/quick-actions/validate";
+import { guardPayloadIds, guardRequiredFields } from "@/lib/quick-actions/validate";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery, getPgWithRetry } from "@/lib/pg";
@@ -72,6 +72,8 @@ export async function POST(req: NextRequest) {
     delete (payload as Record<string, unknown>).action;
     const idGuard = guardPayloadIds(payload);
     if (idGuard) return idGuard;
+    const reqGuard = guardRequiredFields(action, payload);
+    if (reqGuard) return reqGuard;
     actorId = await getActorIdFromRequest(req);
     ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
   } catch (e) {
@@ -2370,6 +2372,21 @@ export async function POST(req: NextRequest) {
         }
         if (!registerId) {
           return NextResponse.json({ ok: false, error: "Failed to find or create register" }, { status: 500 });
+        }
+        // One open session per register (DB constraint
+        // commerce_one_open_register_session) — a second open is a 409
+        // naming the live session, never a 500 from the constraint.
+        const openRows = await pgQuery<{ id: string }>(
+          `SELECT id FROM public.commerce_register_sessions
+            WHERE tenant_id = $1 AND register_id = $2::uuid AND status = 'open'
+            LIMIT 1`,
+          [resolveTenantId(req), registerId],
+        );
+        if (openRows[0]?.id) {
+          return NextResponse.json(
+            { ok: false, error: "This register already has an open session", sessionId: openRows[0].id, registerId },
+            { status: 409 },
+          );
         }
         const sessRows = await pgQuery<{ id: string }>(
           `INSERT INTO public.commerce_register_sessions

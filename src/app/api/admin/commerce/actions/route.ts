@@ -27,7 +27,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
-import { guardPayloadIds } from "@/lib/quick-actions/validate";
+import { guardPayloadIds, guardRequiredFields } from "@/lib/quick-actions/validate";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { getPg, pgExec, pgQuery } from "@/lib/pg";
@@ -369,6 +369,8 @@ export async function POST(req: NextRequest) {
     delete (payload as Record<string, unknown>).action;
     const idGuard = guardPayloadIds(payload);
     if (idGuard) return idGuard;
+    const reqGuard = guardRequiredFields(action, payload);
+    if (reqGuard) return reqGuard;
     actorId = await getActorIdFromRequest(req);
     ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
   } catch (e) {
