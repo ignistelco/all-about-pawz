@@ -230,6 +230,12 @@ export default function TelemedLayout({ children }: { children: React.ReactNode 
         <Header
           onOpenMobileMenu={() => setMobileOpen(true)}
           onOpenSearch={() => setActiveModal('search')}
+          onNavigateSection={(section: string) => {
+            // The Header's account menu routes "Personal Settings" to
+            // 'profile' in every portal; this shell previously passed no
+            // handler, so the item silently did nothing.
+            if (section === 'profile') router.push('/telemed/profile');
+          }}
           currentDate={today}
           activeSection="dashboard"
           isSidebarCollapsed={isSidebarCollapsed}
