@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { accrueSellerEarnings } from "@/lib/sellers/accrual";
 
 export const dynamic = "force-dynamic";
 
@@ -144,8 +145,44 @@ export async function GET(req: NextRequest) {
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     return NextResponse.json(out);
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "payout queue failed" }, { status: 500 });
+    return NextResponse.json({ error: "payout queue failed" }, { status: 500 });
   }
+}
+
+// POST /api/admin/payouts { action: "accrue_earnings" } -> run the
+// earnings accrual (lib/sellers/accrual): every paid + delivered seller
+// order not yet accrued becomes, per seller, one pending payout record
+// (scheduled by the Trust Center delay policy), a wallet credit, and a
+// ledger row — atomically, in one transaction. This is the writer that
+// feeds this desk's queue; running it when nothing is earnable is a
+// no-op the summary reports honestly (zero orders, zero sellers).
+export async function POST(req: NextRequest) {
+  const denied = await requireModuleApi("sellers", "write");
+  if (denied) return denied;
+  const b = await req.json().catch(() => ({}));
+  const tenant = resolveTenantId(req);
+  const action = String(b.action || "").trim().toLowerCase();
+  if (action !== "accrue_earnings") {
+    return NextResponse.json(
+      { error: `Unknown action "${action}". This desk's run action: "accrue_earnings".` },
+      { status: 400 }
+    );
+  }
+  const actorId = await getActorIdFromRequest(req).catch(() => null);
+  const ipAddress = requestIp(req);
+  const out = await withPg(async (c) => {
+    await c.query("BEGIN");
+    try {
+      const summary = await accrueSellerEarnings(c as any, tenant, { actorId, ipAddress });
+      await c.query("COMMIT");
+      return summary;
+    } catch (e) {
+      await c.query("ROLLBACK").catch(() => {});
+      throw e;
+    }
+  });
+  if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+  return NextResponse.json({ accrual: out }, { status: 201 });
 }
 
 // PATCH /api/admin/payouts { id, action } -> a RECORD transition on one
@@ -230,6 +267,6 @@ export async function PATCH(req: NextRequest) {
     }
     return NextResponse.json({ payout: out.payout });
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "payout action failed" }, { status: 500 });
+    return NextResponse.json({ error: "payout action failed" }, { status: 500 });
   }
 }

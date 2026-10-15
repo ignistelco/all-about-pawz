@@ -1,0 +1,412 @@
+// ---------------------------------------------------------------------------
+// Seller earnings accrual + statement generation — the WRITER the money
+// desks were missing (built 2026-10-15, Admin seller-money section).
+//
+// Census that forced this module: every seller-money store (wallets,
+// payouts, statements) was designed and every desk (A5 standing, E1
+// oversight, E2 fees, E3 tax register, Trust Center payout delay) reads
+// them — but NOTHING anywhere wrote an earnings record. No order
+// pipeline credited a wallet, no run created a payout, no generator
+// produced a statement. The desks read zero because zero was all that
+// had ever been recorded.
+//
+// THE SOURCE, as it actually exists in the schema:
+//   public.commerce_orders — the shop's order record. A marketplace
+//   order belongs to a seller when metadata->>'seller_id' names that
+//   seller (the seller orders read keys on exactly this). An order is
+//   earnable when payment_status = 'paid' AND fulfillment_status =
+//   'delivered' AND its status is not a cancelled/refunded void.
+//   Money is TEXT dollars on this table ("$102.00"); the amount is the
+//   FIRST number in total_amount (falling back to subtotal), parsed in
+//   SQL — ranges never concatenate. (The parse pattern's decimal group
+//   is NON-capturing on purpose: with a capturing group, regexp_match
+//   returns the group — ".00" — instead of the whole match.)
+//
+// WHAT AN ACCRUAL RUN DOES (one transaction per run):
+//   1. Claims the tenant's un-accrued earnable orders (SELECT … FOR
+//      UPDATE; an order is accrued when its metadata carries
+//      earnings_accrued_at — the stamp is the idempotency key, so a
+//      re-run is a no-op, never a double credit).
+//   2. Per seller, resolves the REFERRAL fee the platform strips
+//      (agency model: the platform is Merchant of Record and strips
+//      its fees from the platform balance before the net passes):
+//        a. an effective seller_fee_schedules 'referral' row for this
+//           seller (seller-specific beats tenant default; category-
+//           scoped rows do not apply to whole-order accrual), else
+//        b. the tenant-default 'referral' row, else
+//        c. sellers.commission_rate, else
+//        d. no fee — recorded as fee_source 'none', never invented.
+//      A rate row charges rate × order total; a flat row charges its
+//      flat_amount per order (capped at the order total). UNITS, as the
+//      stores themselves define them: seller_fee_schedules.rate is a
+//      PERCENT (the E2 page's form labels it "Rate (%)" and its table
+//      renders "12.50%"), while sellers.commission_rate is a 0..1
+//      FRACTION (its CHECK). The two are converted accordingly —
+//      confusing them would misprice every fee by 100×.
+//   3. Writes ONE seller_payouts record per seller for the run
+//      (status 'pending' — the E1 desk's review vocabulary), amount =
+//      gross − fees, scheduled_at = run time + the seller's payout
+//      delay from the Trust Center policy (deriveSellerPayoutDelay:
+//      tier band → default band). When no delay is configured the
+//      schedule is left NULL and the run reports it — no delay is
+//      promised that policy never set. The payout is linked to the
+//      seller's default active payment method when one is on file.
+//   4. Credits the seller's wallet available balance by the net and
+//      writes the seller_wallet_transactions ledger row ('earnings').
+//      The wallet row is born here if none exists (the A5 pattern).
+//   5. Stamps every claimed order's metadata with earnings_accrued_at,
+//      earnings_fee, and earnings_payout_id.
+//   Zero/negative-net sellers are stamped but get no payout and no
+//   credit (nothing to disburse); the run summary counts them.
+//
+// STATEMENTS (generateSellerStatements): one seller_statements row per
+// seller per period, aggregated from the orders ACCRUED in the period
+// (gross = order totals, fees = the stamped per-order fees, net =
+// gross − fees; status takes the table's own 'generated' default).
+// A seller who already has a statement for the exact period is
+// skipped — regeneration never duplicates. statement_url stays NULL:
+// the artifact store for generated statements does not exist yet, and
+// a URL is never invented.
+//
+// NOT HERE, named rather than faked: refund clawbacks against accrued
+// orders (seller_refunds has no accrual link yet — a refund on an
+// accrued order is handled today by an A5 hold, recorded by hand) and
+// disbursement itself (the Trust Center Connect follow-on owns it;
+// these records are what it will execute against).
+// ---------------------------------------------------------------------------
+
+import { writeSellerAudit } from "@/lib/sellers/audit";
+import {
+  readPayoutDelayPolicy,
+  deriveSellerPayoutDelay,
+} from "@/lib/sellers/payout-delay";
+
+type Client = {
+  query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>;
+};
+
+const FIRST_NUMBER = `(regexp_match(COALESCE(NULLIF(o.total_amount, ''), o.subtotal, ''), '[0-9]+(?:\\.[0-9]+)?'))[1]`;
+
+function money(v: unknown): number {
+  const n = typeof v === "string" ? Number(v) : (v as number);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
+export type AccrualSellerResult = {
+  seller_id: string;
+  seller_name: string;
+  orders: number;
+  gross: number;
+  fees: number;
+  net: number;
+  fee_source: "seller_schedule" | "default_schedule" | "commission_rate" | "none";
+  payout_id: string | null;
+  delay_days: number | null;
+  delay_source: string;
+};
+
+export type AccrualSummary = {
+  sellers: AccrualSellerResult[];
+  orders_accrued: number;
+  total_net: number;
+  zero_net_sellers: number;
+  delay_unconfigured_sellers: number;
+  /** Earnable orders whose recorded amount could not be parsed —
+   *  never stamped, never silently dropped: the run reports them. */
+  unparseable_orders: number;
+};
+
+export async function accrueSellerEarnings(
+  client: Client,
+  tenantId: string,
+  actor: { actorId: string | null; ipAddress: string | null },
+): Promise<AccrualSummary> {
+  const policy = await readPayoutDelayPolicy(client as any, tenantId);
+
+  // Claim the earnable, un-accrued orders for this tenant.
+  const { rows: orders } = await client.query(
+    `SELECT o.id, o.metadata->>'seller_id' AS seller_id,
+            ${FIRST_NUMBER}::numeric AS total
+       FROM public.commerce_orders o
+       JOIN public.sellers s
+         ON s.id::text = o.metadata->>'seller_id' AND s.tenant_id = o.tenant_id
+      WHERE o.tenant_id = $1
+        AND o.payment_status = 'paid'
+        AND o.fulfillment_status = 'delivered'
+        AND lower(o.status) NOT IN ('cancelled', 'canceled', 'refunded', 'void')
+        AND o.metadata->>'earnings_accrued_at' IS NULL
+        AND ${FIRST_NUMBER} IS NOT NULL
+      ORDER BY o.created_at ASC
+      FOR UPDATE OF o`,
+    [tenantId],
+  );
+
+  const summary: AccrualSummary = {
+    sellers: [],
+    orders_accrued: 0,
+    total_net: 0,
+    zero_net_sellers: 0,
+    delay_unconfigured_sellers: 0,
+    unparseable_orders: 0,
+  };
+  {
+    const { rows: bad } = await client.query(
+      `SELECT count(*)::int AS n
+         FROM public.commerce_orders o
+         JOIN public.sellers s
+           ON s.id::text = o.metadata->>'seller_id' AND s.tenant_id = o.tenant_id
+        WHERE o.tenant_id = $1
+          AND o.payment_status = 'paid'
+          AND o.fulfillment_status = 'delivered'
+          AND lower(o.status) NOT IN ('cancelled', 'canceled', 'refunded', 'void')
+          AND o.metadata->>'earnings_accrued_at' IS NULL
+          AND ${FIRST_NUMBER} IS NULL`,
+      [tenantId],
+    );
+    summary.unparseable_orders = Number(bad[0]?.n || 0);
+  }
+  if (orders.length === 0) return summary;
+
+  const bySeller = new Map<string, { id: string; total: number }[]>();
+  for (const o of orders) {
+    const list = bySeller.get(String(o.seller_id)) ?? [];
+    list.push({ id: String(o.id), total: money(o.total) });
+    bySeller.set(String(o.seller_id), list);
+  }
+
+  for (const [sellerId, sellerOrders] of bySeller) {
+    const { rows: sellerRows } = await client.query(
+      `SELECT display_name, commission_rate::float AS commission_rate
+         FROM public.sellers WHERE tenant_id = $1 AND id = $2::uuid`,
+      [tenantId, sellerId],
+    );
+    const seller = sellerRows[0];
+    if (!seller) continue;
+
+    // Referral fee resolution: seller schedule -> default schedule ->
+    // commission_rate -> none. Category-scoped rows never apply to a
+    // whole-order accrual.
+    const { rows: feeRows } = await client.query(
+      `SELECT seller_id, rate::float AS rate, flat_amount::float AS flat_amount
+         FROM public.seller_fee_schedules
+        WHERE tenant_id = $1 AND fee_type = 'referral' AND category_id IS NULL
+          AND (seller_id = $2::uuid OR seller_id IS NULL)
+          AND (effective_from IS NULL OR effective_from <= CURRENT_DATE)
+          AND (effective_to IS NULL OR effective_to >= CURRENT_DATE)
+        ORDER BY (seller_id IS NULL) ASC, created_at DESC
+        LIMIT 1`,
+      [tenantId, sellerId],
+    );
+    const feeRow = feeRows[0];
+    let feeSource: AccrualSellerResult["fee_source"] = "none";
+    let feeFor = (_total: number) => 0;
+    if (feeRow && (feeRow.rate !== null || feeRow.flat_amount !== null)) {
+      feeSource = feeRow.seller_id ? "seller_schedule" : "default_schedule";
+      feeFor = (total) =>
+        feeRow.rate !== null
+          ? money(total * (Number(feeRow.rate) / 100))
+          : Math.min(money(feeRow.flat_amount), total);
+    } else if (seller.commission_rate !== null && seller.commission_rate !== undefined) {
+      feeSource = "commission_rate";
+      const rate = Number(seller.commission_rate);
+      feeFor = (total) => money(total * rate);
+    }
+
+    let gross = 0;
+    let fees = 0;
+    const perOrder: { id: string; fee: number }[] = [];
+    for (const o of sellerOrders) {
+      const fee = feeFor(o.total);
+      perOrder.push({ id: o.id, fee });
+      gross = money(gross + o.total);
+      fees = money(fees + fee);
+    }
+    const net = money(gross - fees);
+
+    const delay = await deriveSellerPayoutDelay(client as any, tenantId, sellerId, policy);
+    if (delay.delayDays === null) summary.delay_unconfigured_sellers += 1;
+
+    let payoutId: string | null = null;
+    if (net > 0) {
+      const { rows: methodRows } = await client.query(
+        `SELECT id FROM public.seller_payment_methods
+          WHERE tenant_id = $1 AND seller_id = $2::uuid AND status = 'active'
+          ORDER BY is_default DESC, created_at DESC LIMIT 1`,
+        [tenantId, sellerId],
+      );
+      const { rows: payoutRows } = await client.query(
+        `INSERT INTO public.seller_payouts
+           (tenant_id, seller_id, amount, status, payout_method_id, scheduled_at)
+         VALUES ($1, $2::uuid, $3, 'pending', $4::uuid,
+                 CASE WHEN $5::int IS NULL THEN NULL
+                      ELSE now() + ($5::int || ' days')::interval END)
+         RETURNING id`,
+        [tenantId, sellerId, net, methodRows[0]?.id ?? null, delay.delayDays],
+      );
+      payoutId = String(payoutRows[0].id);
+
+      // Credit the wallet's available bucket + ledger row (A5 pattern:
+      // the wallet is born on first use; the schema has no unique
+      // (tenant, seller) constraint, so create-if-absent is explicit).
+      await client.query(
+        `INSERT INTO public.seller_wallets (tenant_id, seller_id)
+         SELECT $1, $2::uuid
+          WHERE NOT EXISTS (
+            SELECT 1 FROM public.seller_wallets
+             WHERE tenant_id = $1 AND seller_id = $2::uuid)`,
+        [tenantId, sellerId],
+      );
+      const { rows: walletRows } = await client.query(
+        `UPDATE public.seller_wallets
+            SET balance = balance + $3, updated_at = now()
+          WHERE tenant_id = $1 AND seller_id = $2::uuid
+          RETURNING id, balance::float AS balance`,
+        [tenantId, sellerId, net],
+      );
+      const wallet = walletRows[0];
+      await client.query(
+        `INSERT INTO public.seller_wallet_transactions
+           (tenant_id, seller_id, wallet_id, transaction_type, amount, balance_after, notes)
+         VALUES ($1, $2::uuid, $3::uuid, 'earnings', $4, $5, $6)`,
+        [
+          tenantId,
+          sellerId,
+          wallet.id,
+          net,
+          money(wallet.balance),
+          `Earnings accrual — ${sellerOrders.length} delivered order${sellerOrders.length === 1 ? "" : "s"}`,
+        ],
+      );
+    } else {
+      summary.zero_net_sellers += 1;
+    }
+
+    // Stamp the orders: the accrual record that makes re-runs no-ops
+    // and feeds statement generation.
+    for (const o of perOrder) {
+      await client.query(
+        `UPDATE public.commerce_orders
+            SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                  'earnings_accrued_at', to_jsonb(now()),
+                  'earnings_fee', to_jsonb($3::numeric),
+                  'earnings_payout_id', to_jsonb($4::text)),
+                updated_at = now()
+          WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, o.id, o.fee, payoutId],
+      );
+    }
+
+    await writeSellerAudit(client as any, {
+      tenantId,
+      sellerId,
+      actorId: actor.actorId,
+      ipAddress: actor.ipAddress,
+      action: "payout.earnings_accrued",
+      entityType: "seller_payout",
+      entityId: payoutId,
+      afterState: {
+        orders: sellerOrders.length,
+        gross,
+        fees,
+        net,
+        fee_source: feeSource,
+        delay_days: delay.delayDays,
+        delay_source: delay.source,
+      },
+    });
+
+    summary.sellers.push({
+      seller_id: sellerId,
+      seller_name: String(seller.display_name || ""),
+      orders: sellerOrders.length,
+      gross,
+      fees,
+      net,
+      fee_source: feeSource,
+      payout_id: payoutId,
+      delay_days: delay.delayDays,
+      delay_source: delay.source,
+    });
+    summary.orders_accrued += sellerOrders.length;
+    summary.total_net = money(summary.total_net + Math.max(net, 0));
+  }
+  return summary;
+}
+
+export type StatementSummary = {
+  generated: { seller_id: string; seller_name: string; gross: number; fees: number; net: number }[];
+  skipped_existing: number;
+  period_start: string;
+  period_end: string;
+};
+
+export async function generateSellerStatements(
+  client: Client,
+  tenantId: string,
+  periodStart: string,
+  periodEnd: string,
+  actor: { actorId: string | null; ipAddress: string | null },
+): Promise<StatementSummary> {
+  const { rows: agg } = await client.query(
+    `SELECT s.id AS seller_id, s.display_name,
+            COALESCE(SUM(${FIRST_NUMBER}::numeric), 0)::float AS gross,
+            COALESCE(SUM((o.metadata->>'earnings_fee')::numeric), 0)::float AS fees
+       FROM public.commerce_orders o
+       JOIN public.sellers s
+         ON s.id::text = o.metadata->>'seller_id' AND s.tenant_id = o.tenant_id
+      WHERE o.tenant_id = $1
+        AND o.metadata->>'earnings_accrued_at' IS NOT NULL
+        AND (o.metadata->>'earnings_accrued_at')::timestamptz::date BETWEEN $2::date AND $3::date
+      GROUP BY s.id, s.display_name
+      ORDER BY s.display_name`,
+    [tenantId, periodStart, periodEnd],
+  );
+
+  const out: StatementSummary = {
+    generated: [],
+    skipped_existing: 0,
+    period_start: periodStart,
+    period_end: periodEnd,
+  };
+  for (const r of agg) {
+    const gross = money(r.gross);
+    const fees = money(r.fees);
+    const net = money(gross - fees);
+    const { rows: existing } = await client.query(
+      `SELECT id FROM public.seller_statements
+        WHERE tenant_id = $1 AND seller_id = $2::uuid
+          AND period_start = $3::date AND period_end = $4::date
+        LIMIT 1`,
+      [tenantId, r.seller_id, periodStart, periodEnd],
+    );
+    if (existing.length > 0) {
+      out.skipped_existing += 1;
+      continue;
+    }
+    const { rows: inserted } = await client.query(
+      `INSERT INTO public.seller_statements
+         (tenant_id, seller_id, period_start, period_end, gross, fees, net)
+       VALUES ($1, $2::uuid, $3::date, $4::date, $5, $6, $7)
+       RETURNING id`,
+      [tenantId, r.seller_id, periodStart, periodEnd, gross, fees, net],
+    );
+    await writeSellerAudit(client as any, {
+      tenantId,
+      sellerId: String(r.seller_id),
+      actorId: actor.actorId,
+      ipAddress: actor.ipAddress,
+      action: "statement.generated",
+      entityType: "seller_statement",
+      entityId: String(inserted[0].id),
+      afterState: { period_start: periodStart, period_end: periodEnd, gross, fees, net },
+    });
+    out.generated.push({
+      seller_id: String(r.seller_id),
+      seller_name: String(r.display_name || ""),
+      gross,
+      fees,
+      net,
+    });
+  }
+  return out;
+}

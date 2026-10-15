@@ -168,7 +168,7 @@ export async function GET(req: NextRequest) {
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     return NextResponse.json(out);
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "payout-delay pane failed" }, { status: 500 });
+    return NextResponse.json({ error: "payout-delay pane failed" }, { status: 500 });
   }
 }
 
@@ -443,6 +443,6 @@ export async function POST(req: NextRequest) {
     const { kind: _kind, ...rest } = out;
     return NextResponse.json(rest);
   } catch (e: any) {
-    return NextResponse.json({ error: e?.message || "payout-delay action failed" }, { status: 500 });
+    return NextResponse.json({ error: "payout-delay action failed" }, { status: 500 });
   }
 }

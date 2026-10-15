@@ -280,7 +280,7 @@ export default function SellerPaymentsPage() {
                 <h3 className="text-[13px] font-semibold">Statements</h3>
                 {detail.statements.length === 0 ? (
                   <p className="mt-2 text-[13px] text-muted-foreground">
-                    No statements yet. Statements are recorded once seller earnings exist to summarize; this desk does not generate them from empty data.
+                    No statements yet. Statements are generated from recorded earnings at Payout Management (Earnings runs) — once this seller has accrued earnings in a period, its statement can be generated there.
                   </p>
                 ) : (
                   <ul className="mt-2 divide-y divide-border text-[13px]">

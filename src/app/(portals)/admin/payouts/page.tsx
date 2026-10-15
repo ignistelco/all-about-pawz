@@ -72,6 +72,9 @@ export default function PayoutsPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const [runMsg, setRunMsg] = useState<string | null>(null);
+  const [stmtMonth, setStmtMonth] = useState('');
 
   const load = useCallback(() => {
     const q = filter ? `?status=${encodeURIComponent(filter)}` : '';
@@ -114,6 +117,65 @@ export default function PayoutsPage() {
       else setError(msg);
     } finally {
       setActing(null);
+    }
+  };
+
+  const runAccrual = async () => {
+    setError(null);
+    setNotice(null);
+    setRunMsg(null);
+    setRunning(true);
+    try {
+      const r = await fetch('/api/admin/payouts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'accrue_earnings' }),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error || 'Accrual failed');
+      const a = d.accrual || {};
+      const parts = [
+        `${a.orders_accrued ?? 0} order${a.orders_accrued === 1 ? '' : 's'} accrued`,
+        `${(a.sellers || []).length} seller${(a.sellers || []).length === 1 ? '' : 's'}`,
+        `$${Number(a.total_net || 0).toFixed(2)} net credited`,
+      ];
+      if (a.delay_unconfigured_sellers) parts.push(`${a.delay_unconfigured_sellers} seller(s) with no payout-delay policy configured — their payouts carry no schedule yet`);
+      if (a.unparseable_orders) parts.push(`${a.unparseable_orders} earnable order(s) skipped — recorded amount could not be read`);
+      setRunMsg(`Accrual run complete: ${parts.join(' · ')}.`);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Accrual failed');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const generateStatements = async () => {
+    if (!stmtMonth) return;
+    setError(null);
+    setRunMsg(null);
+    setRunning(true);
+    try {
+      const [y, m] = stmtMonth.split('-').map(Number);
+      const start = `${stmtMonth}-01`;
+      const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+      const r = await fetch('/api/admin/sellers/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'generate_statements', period_start: start, period_end: end }),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error || 'Statement generation failed');
+      const s = d.statements || {};
+      setRunMsg(
+        `Statements for ${start} – ${end}: ${s.generated?.length ?? 0} generated` +
+          (s.skipped_existing ? ` · ${s.skipped_existing} already on record for that period` : '') +
+          '. Sellers see them under Seller Payments.',
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Statement generation failed');
+    } finally {
+      setRunning(false);
     }
   };
 
@@ -194,6 +256,43 @@ export default function PayoutsPage() {
       {notice && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">{notice}</div>
       )}
+      {runMsg && (
+        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-900">{runMsg}</div>
+      )}
+
+      <section className="bg-card border border-border rounded-xl px-5 py-4">
+        <h2 className="text-[14px] font-semibold">Earnings runs</h2>
+        <p className="text-[12px] text-muted-foreground mt-1">
+          Payouts are born here: the accrual converts every paid + delivered seller order into a
+          pending payout (scheduled by the Trust Center delay policy), credits the seller&apos;s
+          wallet, and writes the ledger row. It is safe to re-run — an accrued order is never
+          credited twice. Statements summarize a month&apos;s accrued earnings per seller.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            onClick={runAccrual}
+            disabled={running}
+            className="rounded-md bg-foreground px-3 py-2 text-[12px] font-medium text-background disabled:opacity-50"
+          >
+            {running ? 'Running…' : 'Accrue delivered earnings'}
+          </button>
+          <span className="inline-flex items-center gap-2 text-[12px] text-muted-foreground">
+            <input
+              type="month"
+              value={stmtMonth}
+              onChange={(e) => setStmtMonth(e.target.value)}
+              className="rounded-md border border-border bg-background px-2 py-1.5 text-[12px]"
+            />
+            <button
+              onClick={generateStatements}
+              disabled={running || !stmtMonth}
+              className="rounded-md border px-3 py-2 text-[12px] font-medium hover:bg-muted disabled:opacity-50"
+            >
+              Generate statements
+            </button>
+          </span>
+        </div>
+      </section>
 
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((f) => (
@@ -218,7 +317,7 @@ export default function PayoutsPage() {
         {loading ? (
           <div className="px-5 py-6 text-muted-foreground text-[13px]">Loading…</div>
         ) : (
-          table(payouts, 'No payouts recorded. Payout requests and scheduled payouts will appear here as seller money is recorded.')
+          table(payouts, 'No payouts recorded. Paid + delivered seller orders become payouts here when the earnings accrual runs — until seller orders exist, this queue is honestly empty.')
         )}
       </section>
 
