@@ -244,10 +244,12 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
               COALESCE(cp.price, es.unit_price, 0)::int as price_cents,
               COALESCE(cp.compare_at_price, 0)::int as compare_at_cents,
               (SELECT url FROM commerce_product_media WHERE catalog_item_id = ci.id ORDER BY sort_order ASC LIMIT 1) as image,
-              COALESCE((SELECT SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship') THEN -quantity ELSE quantity END) FROM erp_inventory_movements WHERE sku_id = es.id), 0) > 0 as in_stock
+              COALESCE((ev.attributes->>'in_stock')::bool,
+                       COALESCE((SELECT SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship') THEN -quantity ELSE quantity END) FROM erp_inventory_movements WHERE sku_id = es.id), 0) > 0) as in_stock
          FROM commerce_catalog_items ci
          LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id AND cp.price_list_id = 'retail'
          LEFT JOIN erp_product_skus es ON es.id = (ci.metadata->>'erp_sku_id')::uuid
+         LEFT JOIN erp_product_variants ev ON ev.id = es.variant_id
         WHERE ci.tenant_id = $1
           AND ci.metadata->>'cj_pid' = $2
         ORDER BY price_cents ASC`,

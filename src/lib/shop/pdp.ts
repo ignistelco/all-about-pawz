@@ -308,7 +308,10 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
       specifications: (legacy.specs as string) ?? null,
       directions: (legacy.directions as string) ?? null,
       warranty: (legacy.warranty as string) ?? null,
-      inStock: (legacy.stock ?? 0) > 0,
+      // Mirror the buy box truth above (dropship default purchasable);
+      // the movement-ledger stock is 0 for every dropship item and made
+      // every PDP claim "backorder" in its FAQ while selling the item.
+      inStock: true,
     }),
     reship: { firstOrderPct: 35, firstOrderCapCents: 2000, ongoingPct: 5 },
   }
