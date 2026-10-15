@@ -180,9 +180,9 @@ export function SiteFooter() {
             the text links group, short | pipes separate individual links.
             Expandable sections push DOWN within their column. No box/border
             around expanded content — flat on black canvas. */}
-        <div className="mt-10 flex items-start justify-evenly border-t border-gold/15 pt-8 pb-10">
+        <div className="mt-10 flex flex-wrap items-start justify-center gap-x-10 gap-y-7 border-t border-gold/15 pt-8 pb-10 xl:flex-nowrap xl:justify-evenly xl:gap-x-0">
           {/* Group 1: Text links (short pipes between items, no tall line) */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <Link href="/pricing" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Pricing</Link>
             <Pipe />
             <Link href="/services" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Services</Link>
@@ -193,15 +193,15 @@ export function SiteFooter() {
             <Pipe />
             <Link href="/shop" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">/shop</Link>
           </div>
-          {/* Group 2: Pet type nav — tall vertical line on left */}
-          <div className="flex items-center gap-3 border-l border-gold/30 pl-6">
+          {/* Group 2: Pet type nav — tall vertical line on left (desktop row only) */}
+          <div className="flex flex-wrap items-center justify-center gap-3 xl:border-l xl:border-gold/30 xl:pl-6">
             <Link href="/shop/dog" className="flex items-center gap-1 text-sm font-semibold text-on-dark-muted hover:text-gold-deep"><Dog size={14} className="text-gold-deep" /> Dog</Link>
             <Link href="/shop/cat" className="flex items-center gap-1 text-sm font-semibold text-on-dark-muted hover:text-gold-deep"><Cat size={14} className="text-gold-deep" /> Cat</Link>
             <Link href="/shop" className="flex items-center gap-1 text-sm font-semibold text-on-dark-muted hover:text-gold-deep"><Package size={14} className="text-gold-deep" /> Product</Link>
             <Link href="/shop/collections" className="flex items-center gap-1 text-sm font-semibold text-on-dark-muted hover:text-gold-deep"><LayoutGrid size={14} className="text-gold-deep" /> Collections</Link>
           </div>
           {/* Group 3: Booking — tall vertical line on left, expands DOWN */}
-          <div className="border-l border-gold/30 pl-6">
+          <div className="xl:border-l xl:border-gold/30 xl:pl-6">
             <DropdownBar icon={CalendarDays} label="Booking" items={[
               { label: "Booking Overview", href: "/book" },
               { label: "Book Appointment", href: "/book/appointment" },
@@ -209,7 +209,7 @@ export function SiteFooter() {
             ]} />
           </div>
           {/* Group 4: Serving — tall vertical line on left, expands DOWN */}
-          <div className="border-l border-gold/30 pl-6">
+          <div className="xl:border-l xl:border-gold/30 xl:pl-6">
             <DropdownBar icon={MapPin} label="Serving" items={[
               { label: "Dog Grooming in Arlington, TN", href: "/grooming/arlington-tn" },
               { label: "Dog Grooming in Bartlett, TN", href: "/grooming/bartlett-tn" },
@@ -220,7 +220,7 @@ export function SiteFooter() {
             ]} />
           </div>
           {/* Group 5: Policies — tall vertical line on left, expands DOWN */}
-          <div className="border-l border-gold/30 pl-6">
+          <div className="xl:border-l xl:border-gold/30 xl:pl-6">
             <DropdownBar icon={ShieldCheck} label="Policies" items={[
               { label: "All Policies", href: "/policies" },
               { label: "Cancellations", href: "/policies/cancellations" },
