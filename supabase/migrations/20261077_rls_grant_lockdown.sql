@@ -1,0 +1,39 @@
+-- 20261077 — Database security hardening: RLS + grant lockdown (public schema)
+-- Executed live in Supabase 2026-10-15 (Sunny's "back to security" order).
+-- This file is the RECORD; the statements below already ran.
+--
+-- Finding: 62 of 641 public tables had RLS disabled, and the anon +
+-- authenticated roles held full DML grants (SELECT/INSERT/UPDATE/DELETE/
+-- TRUNCATE) on them via project default privileges. Proven exposure: the
+-- public anon key alone read commerce_orders (incl. customer emails)
+-- through PostgREST. The app's data layer is server-side (service role),
+-- so lockdown does not affect application reads/writes.
+--
+-- Phase 1a (24 sensitive tables) + 1b (38 catalog/CMS/reference tables):
+--   REVOKE ALL ON public.<t> FROM anon, authenticated, PUBLIC;
+--   ALTER TABLE public.<t> ENABLE ROW LEVEL SECURITY;  (no policies =
+--   deny-all for anon/authenticated; service_role unaffected)
+-- Phase 1 result: 0 public tables with RLS off; anon requests to
+-- commerce_orders / subscriptions / vendor_invoices / taxonomy_nodes /
+-- vendors now return 42501; live site smoke 200s.
+--
+-- Phase 2 (policy audit): anon holds exactly 29 policies platform-wide,
+-- all SELECT, all on reference/lookup tables (breeds, coat/grooming
+-- taxonomies, currencies, pet catalog filters) — public by design.
+-- Authenticated permissive SELECT on business prefixes: only
+-- acct_currencies_read_all (lookup). No anon write policies exist.
+--
+-- Phase 3 (default privileges — stop future leakage):
+--   ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+--     REVOKE ALL ON TABLES FROM anon, authenticated;
+--   ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+--     REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+-- Verified: a probe table created after the change received ZERO
+-- anon/authenticated grants (postgres + service_role + the deliberate
+-- Algolia-connector SELECT grant only).
+--
+-- RESIDUAL: supabase_admin's own default ACLs still grant anon/
+-- authenticated DML on tables IT creates (dashboard path). Postgres
+-- cannot alter another role's defaults (42501). This project's tables
+-- are created via SQL/migrations (postgres — sealed). Closing the
+-- residual needs Supabase support / a supabase_admin session.
