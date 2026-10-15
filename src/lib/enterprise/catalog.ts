@@ -58,6 +58,9 @@ export type CatalogProduct = {
   alt: string | null
   // inventory (sum of erp_inventory_movements.quantity for this sku)
   stock: number
+  // supplier-reported quantity for dropship variants (CJ stock sync);
+  // null = supplier availability unknown — NOT the same as zero.
+  supplierStock: number | null
   // flags
   ecommerceEnabled: boolean
   active: boolean
@@ -115,10 +118,12 @@ const LIST_SQL = `
     cp.price AS price,
     cp.compare_at_price AS compare_at_price,
     COALESCE(stock.qty, 0) AS stock,
+    (ev.attributes->>'stock_quantity')::int AS supplier_stock,
     COALESCE(media.aggregated, '[]'::json) AS media
   FROM public.commerce_catalog_items ci
   JOIN public.erp_product_skus sku ON sku.id = ci.sku_id
   JOIN public.erp_products ep ON ep.id = sku.product_id
+  LEFT JOIN public.erp_product_variants ev ON ev.id = sku.variant_id
   LEFT JOIN public.commerce_prices cp
     ON cp.catalog_item_id = ci.id
     AND cp.price_list_id = (SELECT id FROM public.commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active = true LIMIT 1)
@@ -244,8 +249,7 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
               COALESCE(cp.price, es.unit_price, 0)::int as price_cents,
               COALESCE(cp.compare_at_price, 0)::int as compare_at_cents,
               (SELECT url FROM commerce_product_media WHERE catalog_item_id = ci.id ORDER BY sort_order ASC LIMIT 1) as image,
-              COALESCE((ev.attributes->>'in_stock')::bool,
-                       COALESCE((SELECT SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship') THEN -quantity ELSE quantity END) FROM erp_inventory_movements WHERE sku_id = es.id), 0) > 0) as in_stock
+              COALESCE((ev.attributes->>'in_stock')::bool, true) as in_stock
          FROM commerce_catalog_items ci
          LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id AND cp.price_list_id = 'retail'
          LEFT JOIN erp_product_skus es ON es.id = (ci.metadata->>'erp_sku_id')::uuid
@@ -707,6 +711,7 @@ function rowToCatalogProduct(r: any): CatalogProduct {
     image: primary?.url || null,
     alt: primary?.altText || r.name,
     stock: Number(r.stock) || 0,
+    supplierStock: r.supplier_stock != null ? Number(r.supplier_stock) : null,
     ecommerceEnabled: r.ecommerceEnabled,
     active: r.active,
     featured: epMeta.featured === true,

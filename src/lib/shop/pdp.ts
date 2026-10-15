@@ -286,7 +286,11 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
     // items are purchasable by default (mirrors the grid's variant-attribute
     // default in_stock = true).
     inStock: true,
-    stockQuantity: legacy.stock ?? null,
+    // Quantity shown to the buy box: the supplier's own count when the
+    // CJ sync has captured one; else owned-stock only when positive;
+    // else null (unknown). The movement sum is 0 for every dropship
+    // item, and passing it as a quantity disabled buying storewide.
+    stockQuantity: legacy.supplierStock ?? (legacy.stock > 0 ? legacy.stock : null),
     ratingAvg: avg != null ? Math.round(avg * 10) / 10 : null,
     ratingCount: reviews.length,
     reviews,
