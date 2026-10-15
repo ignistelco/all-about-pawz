@@ -28,7 +28,7 @@ import { getCatalogEntries, getCatalogTopics } from "@/lib/seopages/catalog"
 import { pgQuery } from "@/lib/pg"
 import {
   PAWZSLY_CONTEXT_META,
-  TELEMEDICINE_NOT_AVAILABLE,
+  TELEMEDICINE_STATUS,
   isPawzslyContext,
   type PawzslyContext,
 } from "@/lib/pawzsly/context"
@@ -650,11 +650,15 @@ export async function POST(req: NextRequest) {
   let triageSessionId: string | null = null
 
   if (context === "telemedicine") {
-    // The B.13 consult product is not built — never invent a consult
-    // capability. Honest state + the two real alternatives.
-    reply = TELEMEDICINE_NOT_AVAILABLE
+    // Consults are requestable today (the §19 hub is live); the vet
+    // roster is still empty, so the reply states exactly that and
+    // links the real doors — never a promised live visit.
+    reply = TELEMEDICINE_STATUS
     actions = [{ type: "context", context: "triage", label: "Start tele-triage" }]
-    links = [{ label: "Book an appointment", href: "/book/appointment" }]
+    links = [
+      { label: "Telemedicine", href: "/customer/health/telemedicine" },
+      { label: "Book an appointment", href: "/book/appointment" },
+    ]
   } else if (context === "book") {
     // The capture machine first: it remembers the conversation, fills
     // the booking slots in wizard order, presents the pre-check, and

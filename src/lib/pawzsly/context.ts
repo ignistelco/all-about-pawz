@@ -94,10 +94,12 @@ export const PAWZSLY_CONTEXT_META: Record<PawzslyContext, PawzslyContextMeta> = 
   },
 };
 
-/** The honest telemedicine answer — the B.13 consult product is not built,
- *  so this context never invents a consult capability. */
-export const TELEMEDICINE_NOT_AVAILABLE =
-  "Telemedicine consults aren't available yet — we haven't opened live video visits with a vet. What I can do right now: run tele-triage to help you judge how urgent things are, or point you to booking a visit with us. If this is an emergency, call an emergency vet right away.";
+/** The honest telemedicine answer — consults CAN be requested today
+ *  (the §19 hub, intake, and booking are live), but the veterinarian
+ *  roster is still empty, so this context never promises a staffed,
+ *  live visit yet. */
+export const TELEMEDICINE_STATUS =
+  "Telemedicine is open in your pet's health portal — you can run tele-triage and request a video consult with a vet there. One honest caveat: our first veterinarians are still joining, so consult requests are taken now and scheduled as soon as a vet is available — I can't promise a live visit today. If this is an emergency, call an emergency vet right away.";
 
 /** AI tele-triage disclosure (§9.5). The original feature tree tags this
  *  disclosure "pawzsly-ai-tele-triage" (ai_disclosures); no ai_disclosures
