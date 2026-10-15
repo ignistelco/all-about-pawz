@@ -4,7 +4,9 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import { provisionSellerGrants, linkSellerPortalUser } from "@/lib/sellers/provisioning"
 import { sendEmail } from "@/lib/email"
+import { SITE_URL } from "@/lib/site-url"
 
 export const dynamic = "force-dynamic"
 
@@ -40,6 +42,59 @@ async function sendRejectionEmail(opts: {
   } catch {
     /* the audited decision stands even if the notice cannot be sent */
   }
+}
+
+// Tree A1, the other direction: an APPROVED seller hears it from us —
+// and approval provisions their account (lib/sellers/provisioning).
+// Same best-effort contract as the rejection notice: the decision is
+// committed and audited before any of this runs, and a failure here
+// never unwinds it. Returns what the post-commit steps achieved so the
+// admin surface can show it.
+async function sendApprovalEmail(opts: {
+  tenantId: string
+  to: string | null
+  business: string
+}) {
+  if (!opts.to) return
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  try {
+    await sendEmail({
+      to: opts.to,
+      tenantId: opts.tenantId,
+      template: "seller_application_approved",
+      subject: "Your All About Pawz seller account is approved",
+      html: [
+        `<p>Hello ${esc(opts.business)},</p>`,
+        `<p>Good news — your application to sell on All About Pawz has been approved, and your Seller Center account is ready.</p>`,
+        `<p>Sign in with this email address at <a href="${SITE_URL}/access-seller">${SITE_URL.replace(/^https?:\/\//, "")}/access-seller</a>. If you don't have a sign-in yet, create one with this same email address and your seller account will be waiting for you.</p>`,
+        `<p>Next steps inside your Seller Center: finish onboarding — bank information, tax identity, and policy acceptance — so listings and payouts can go live. Category permissions and capability upgrades are enabled by our team as you complete onboarding; reply to this email with any questions.</p>`,
+        `<p>— All About Pawz</p>`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    })
+  } catch {
+    /* the audited decision stands even if the notice cannot be sent */
+  }
+}
+
+async function afterApproval(opts: {
+  tenantId: string
+  sellerId: string
+  email: string | null
+  business: string
+  actorId: string | null
+}): Promise<{ portal_link: string }> {
+  const portalLink = await linkSellerPortalUser({
+    tenantId: opts.tenantId,
+    sellerId: opts.sellerId,
+    email: opts.email,
+    displayName: opts.business,
+    actorId: opts.actorId,
+  }).catch(() => "unavailable" as const)
+  await sendApprovalEmail({ tenantId: opts.tenantId, to: opts.email, business: opts.business })
+  return { portal_link: portalLink }
 }
 
 const PAGE = 50
@@ -298,9 +353,33 @@ export async function POST(req: NextRequest) {
         beforeState: { status: app.status },
         afterState: { status: "approved", seller_status: "approved", seller_type: sellerType },
       })
-      return { ok: true, seller, application: { id: applicationId, status: "approved" } }
+      // Approval provisions the account in the same commit: the
+      // capabilities row (defaults — upgrades are granted separately).
+      const grants = await provisionSellerGrants(c, {
+        tenantId: tenant, sellerId: seller.id, actorId, ipAddress,
+      })
+      return {
+        ok: true,
+        seller,
+        application: { id: applicationId, status: "approved" },
+        provisioning: { capabilities_created: grants.capabilitiesCreated },
+        approved_email: app.email,
+        approved_business: app.business_name,
+      }
     })
     if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    if (!("error" in result) && (result as any).seller) {
+      const post = await afterApproval({
+        tenantId: tenant,
+        sellerId: (result as any).seller.id,
+        email: (result as any).approved_email || null,
+        business: (result as any).approved_business || "Seller",
+        actorId,
+      }).catch(() => ({ portal_link: "unavailable" }))
+      ;(result as any).provisioning = { ...(result as any).provisioning, ...post }
+      delete (result as any).approved_email
+      delete (result as any).approved_business
+    }
     return NextResponse.json(result, { status: "error" in result ? result.status || 400 : 200 })
   }
 
@@ -406,7 +485,7 @@ export async function POST(req: NextRequest) {
 
   const result = await withPg(async (c) => {
     const { rows: before } = await c.query(
-      `SELECT status, email FROM public.sellers WHERE tenant_id = $1 AND id = $2`,
+      `SELECT status, email, display_name, legal_name FROM public.sellers WHERE tenant_id = $1 AND id = $2`,
       [tenant, id],
     )
     if (!before[0]) return { error: "Seller not found" }
@@ -445,8 +524,34 @@ export async function POST(req: NextRequest) {
         })
       }
     }
+    // Approval provisions the account in the same commit (capabilities
+    // row at defaults), whichever door the approval came through.
+    if (nextStatus === "approved") {
+      const grants = await provisionSellerGrants(c, {
+        tenantId: tenant, sellerId: id, actorId, ipAddress,
+      })
+      return {
+        ok: true,
+        seller: rows[0],
+        provisioning: { capabilities_created: grants.capabilitiesCreated },
+        approved_email: before[0].email || null,
+        approved_business: before[0].display_name || before[0].legal_name || "Seller",
+      }
+    }
     return { ok: true, seller: rows[0] }
   })
   if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+  if (!("error" in result) && (result as any).approved_email !== undefined) {
+    const post = await afterApproval({
+      tenantId: tenant,
+      sellerId: id,
+      email: (result as any).approved_email,
+      business: (result as any).approved_business || "Seller",
+      actorId,
+    }).catch(() => ({ portal_link: "unavailable" }))
+    ;(result as any).provisioning = { ...(result as any).provisioning, ...post }
+    delete (result as any).approved_email
+    delete (result as any).approved_business
+  }
   return NextResponse.json(result, { status: "error" in result ? 400 : 200 })
 }

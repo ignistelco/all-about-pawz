@@ -67,6 +67,7 @@ import {
   ClipboardList,
   BadgeDollarSign,
   Undo2,
+  Lock,
 } from 'lucide-react';
 import {
   Tooltip,
@@ -98,10 +99,12 @@ import { cn } from '@/lib/utils';
 //   seller  — SELLER CENTER: the real seller-center tree (dashboard,
 //                onboarding, catalog, inventory, orders, returns, shipping,
 //                payments, pricing, analytics, performance, governance,
-//                communication, account). Which sections render is driven
-//                by the seller's database state — the layout passes
-//                visibleSections from GET /api/seller/shell (applicants
-//                see onboarding + support only until activated).
+//                communication, account). The FULL tree always renders;
+//                the layout passes visibleSections (the whole tree) plus
+//                lockedSections from GET /api/seller/shell — the seller's
+//                database state locks what it doesn't grant, with the
+//                reason on the item (an applicant sees the marketplace
+//                sections locked until activation, never hidden).
 //   lms        — LEARNING CENTER: my learning, catalog, in progress,
 //                completed, certificates, resources
 // ============================================================================
@@ -123,12 +126,17 @@ interface SidebarProps {
   /** Customer variant only: fires the pinned Sign Out button (POST logout,
    * then redirect). Other variants ignore it. */
   onSignOut?: () => void;
-  /** Seller variant only: when provided, only these sections render —
-   * the seller layout derives them from the seller's database state
-   * (onboarding status + capability grants via /api/seller/shell), so an
-   * applicant's shell shows no marketplace sections until activation.
-   * Other variants ignore it and render their full groups. */
+  /** Seller variant only: when provided, it names the whole tree (the
+   * navigation renders entire) — access is expressed through
+   * lockedSections, not by trimming this list. Other variants ignore it
+   * and render their full groups. */
   visibleSections?: DawgNavSection[];
+  /** Seller variant only: when provided, the sections it names render
+   * LOCKED — visible in the tree (the tree is the navigation), inert,
+   * with the lock reason the layout derived from the seller's database
+   * state. Grants lock access; they never hide the node. Other variants
+   * ignore it. */
+  lockedSections?: Partial<Record<DawgNavSection, string>>;
   /** Seller variant only: live count badges per section id (open
    * violations, unread notifications). Other variants ignore it. */
   sectionBadges?: Partial<Record<DawgNavSection, string>>;
@@ -142,6 +150,8 @@ interface NavGroup {
     label: string;
     icon: React.ElementType;
     badge?: string;
+    /** Seller variant only: the section renders locked with this reason. */
+    lockedReason?: string;
   }[];
 }
 
@@ -469,6 +479,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   variant = 'admin',
   onSignOut,
   visibleSections,
+  lockedSections,
   sectionBadges,
 }) => {
   const pathname = usePathname();
@@ -496,10 +507,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : [];
 
   const config = VARIANT_CONFIG[variant];
-  // Seller shell: the layout passes the sections the seller's database
-  // state makes visible (see lib/sellers/nav.ts). Filtering happens here
-  // so every other variant renders its groups untouched; empty groups
-  // drop out, and live count badges layer onto the static item defs.
+  // Seller shell: the layout passes the FULL tree as visibleSections
+  // (the tree is the navigation — nothing is hidden) plus the lock map
+  // derived from the seller's database state (see lib/sellers/nav.ts).
+  // Filtering to the visible set happens here only as the legacy
+  // no-prop fallback; with the lock map present, locked items render
+  // inert with their reason. Empty groups drop out, and live count
+  // badges layer onto the static item defs.
   const navGroups: NavGroup[] =
     variant === 'seller' && visibleSections
       ? (config.groups ?? [])
@@ -510,6 +524,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               .map((item) => ({
                 ...item,
                 badge: sectionBadges?.[item.id] ?? item.badge,
+                lockedReason: lockedSections?.[item.id],
               })),
           }))
           .filter((group) => group.items.length > 0)
@@ -688,8 +703,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {group.items.map((item) => {
                     const Icon = item.icon;
                     const isActive = activeSection === item.id;
+                    const lockedReason = item.lockedReason;
 
-                    const button = (
+                    const button = lockedReason ? (
+                      <button
+                        type="button"
+                        aria-disabled="true"
+                        title={lockedReason}
+                        className={cn(navButtonClass(false), 'cursor-not-allowed opacity-50 hover:bg-transparent')}
+                      >
+                        <Icon className="h-4 w-4 shrink-0 text-sidebar-foreground/50" />
+                        {!isCollapsed && (
+                          <span className="truncate">{item.label}</span>
+                        )}
+                        {!isCollapsed && (
+                          <Lock className="ml-auto h-3.5 w-3.5 shrink-0 text-sidebar-foreground/60" aria-label={lockedReason} />
+                        )}
+                      </button>
+                    ) : (
                       <button
                         onClick={() => {
                           onSelectSection(item.id);
@@ -722,7 +753,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <Tooltip>
                             <TooltipTrigger asChild>{button}</TooltipTrigger>
                             <TooltipContent side="right" sideOffset={8}>
-                              {item.label}
+                              {lockedReason ? `${item.label} — ${lockedReason}` : item.label}
                             </TooltipContent>
                           </Tooltip>
                         ) : (

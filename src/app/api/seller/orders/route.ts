@@ -33,7 +33,9 @@ export async function GET(req: NextRequest) {
       // merge its is_late flag so the Late Shipments surface reads truth
       // instead of guessing from dates.
       const { rows } = await c.query(
-        `SELECT o.id, o.total_cents, o.status, o.payment_status, o.fulfillment_status,
+        `SELECT o.id,
+                (ROUND((regexp_match(COALESCE(NULLIF(o.total_amount, ''), o.subtotal, ''), '[0-9]+(?:\\.[0-9]+)?'))[1]::numeric * 100))::int AS total_cents,
+                o.status, o.payment_status, o.fulfillment_status,
                 o.created_at, o.customer_email,
                 COALESCE(so.is_late, false) AS is_late
            FROM public.commerce_orders o
@@ -54,7 +56,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(out)
   } catch (e) {
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Failed to load orders" },
+      { error: "Failed to load orders" },
       { status: 500 }
     )
   }
