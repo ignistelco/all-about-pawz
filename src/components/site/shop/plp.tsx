@@ -205,7 +205,14 @@ export async function Plp({
       categoryFilter,
     })
     result = legacy as unknown as { items: Array<Record<string, unknown>>; total: number; page: number; pages: number }
-    gridItems = legacy.items as unknown as Array<Record<string, unknown>>
+    // Legacy items carry `stock` (null = untracked). Derive the card's
+    // inStock with the same rule the legacy catalog's own facet counts
+    // use (stock == null || stock > 0), so a card's Sold Out state
+    // always agrees with the sidebar's availability counts.
+    gridItems = (legacy.items as unknown as Array<Record<string, unknown>>).map((p) => ({
+      ...p,
+      inStock: p.stock == null || Number(p.stock) > 0,
+    }))
     merchCollections = merch
   }
 
@@ -402,6 +409,7 @@ function taxProductToCard(p: TaxProduct, fallbackImage?: string | null) {
     isOnSale: p.isOnSale,
     isNew: p.isNew,
     isBestseller: p.isBestseller,
+    inStock: p.inStock,
     rating: { avg: p.ratingAvg ?? 0, count: p.ratingCount },
   }
 }

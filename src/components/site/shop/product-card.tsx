@@ -36,6 +36,10 @@ type ProductData = {
   isNew?: boolean
   isBestseller?: boolean
   isLowStock?: boolean
+  /** Availability truth when the source knows it. Explicit false →
+   *  the card shows SOLD OUT instead of Quick Add. Undefined = the
+   *  source doesn't track it (dropship default: purchasable). */
+  inStock?: boolean
   compareAtPriceCents?: number | null
   priceCents?: number | null
   basePriceCents?: number | null
@@ -130,7 +134,17 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
             </div>
           )}
         </Link>
-        {/* Hover quick-add — appears on hover; always visible on touch devices */}
+        {/* Hover quick-add — appears on hover; always visible on touch devices.
+            A product KNOWN to be sold out says so instead of offering
+            a Quick Add that cannot be fulfilled. */}
+        {product.inStock === false ? (
+          <div
+            aria-label={`${product.name} is sold out`}
+            className="absolute bottom-3 left-3 right-3 flex cursor-not-allowed items-center justify-center gap-2 bg-neutral-500 py-3 text-[12px] font-bold tracking-[0.1em] text-white uppercase opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+          >
+            Sold Out
+          </div>
+        ) : (
         <button
           onClick={handleAddToCart}
           disabled={added}
@@ -145,6 +159,7 @@ export function ProductCard({ product, priority = false }: { product: ProductDat
             </>
           )}
         </button>
+        )}
       </div>
 
       {/* 2-7. Info block */}
