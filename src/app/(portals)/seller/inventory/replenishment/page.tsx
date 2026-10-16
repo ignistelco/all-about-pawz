@@ -1,9 +1,12 @@
 'use client'
 
 // Replenishment — the platform's reorder recommendations for this
-// seller (seller_replenishment_recommendations): recommended quantity,
-// the demand forecast behind it, and the recommendation's status.
+// seller (seller_replenishment_recommendations), produced by
+// lib/sellers/replenishment.ts from live stock under the platform's
+// low-stock rule (available ≤ 5). No demand series is recorded for a
+// seller's SKUs, so forecast demand honestly renders "—".
 
+import { useState } from "react"
 import { BrainCircuit } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 import {
@@ -12,6 +15,7 @@ import {
   SellerTable,
   StatusPill,
   field,
+  sellerPost,
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
 
@@ -20,13 +24,54 @@ interface InventoryData {
 }
 
 export default function InventoryReplenishmentPage() {
-  const { data, loading, error } = useSellerApi<InventoryData>("/api/seller/inventory")
+  const { data, loading, error, reload } = useSellerApi<InventoryData>("/api/seller/inventory")
+  const [recomputing, setRecomputing] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
 
   if (loading) return <SellerLoading label="Loading recommendations…" />
   if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
 
+  // Recommendations are computed from live stock (available ≤ 5, the
+  // platform's low-stock rule) when this data loads; this button runs
+  // the same computation on demand via the inventory POST.
+  const recompute = async () => {
+    setRecomputing(true)
+    setNotice(null)
+    try {
+      const res = await sellerPost("/api/seller/inventory", {
+        action: "recompute_recommendations",
+      })
+      setNotice(
+        `Recomputed from your stock: ${Number(res.lowCount ?? 0)} low SKU(s), ` +
+          `${Number(res.created ?? 0)} new, ${Number(res.refreshed ?? 0)} updated, ` +
+          `${Number(res.resolved ?? 0)} resolved.`,
+      )
+      reload()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Recompute failed")
+    } finally {
+      setRecomputing(false)
+    }
+  }
+
   return (
-    <SellerTable
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Recommendations come from your live stock: any SKU at 5 or fewer available units gets a
+          restock suggestion to bring it back above the low-stock threshold.
+        </p>
+        <button
+          type="button"
+          onClick={recompute}
+          disabled={recomputing}
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+        >
+          {recomputing ? "Recomputing…" : "Recompute now"}
+        </button>
+      </div>
+      {notice && <p className="rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      <SellerTable
       rows={data.recommendations}
       empty={
         <div className="rounded-xl border bg-card p-6">
@@ -44,6 +89,7 @@ export default function InventoryReplenishmentPage() {
         { header: "Reason", cell: (r) => <span className="text-muted-foreground">{field(r, "reason")}</span> },
         { header: "Status", cell: (r) => <StatusPill value={r.status} /> },
       ]}
-    />
+      />
+    </div>
   )
 }

@@ -37,7 +37,14 @@ export async function GET(req: NextRequest) {
           ...t,
           service: t.service ?? t.service_level ?? t.carrier ?? null,
         })),
-        carriers: carriers.rows,
+        // A carrier account's standing is its is_active flag (the
+        // store carries no status column) — surface it in the shape
+        // the carriers page renders, with the carrier name alongside.
+        carriers: carriers.rows.map((c: any) => ({
+          ...c,
+          carrier_name: c.carrier_name ?? c.carrier ?? null,
+          status: c.status ?? (c.is_active === false ? "inactive" : "active"),
+        })),
         labels: labels.rows,
         exceptions: exceptions.rows,
         promises: promises.rows,
@@ -63,7 +70,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST /api/seller/shipping — { kind: "template" | "promise", ...fields }
+// POST /api/seller/shipping — { kind: "template" | "promise" | "carrier", ...fields }
 // Writes the designed seller_* stores with their real columns:
 // a template is (name, carrier, service_level, rate_type, base_rate,
 // free_over, is_active); a delivery promise is (listing_id, region,
@@ -74,12 +81,40 @@ export async function POST(req: NextRequest) {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
     const body = await req.json().catch(() => ({}))
-    const kind = body.kind === "promise" ? "promise" : "template"
+    const kind =
+      body.kind === "promise" ? "promise" : body.kind === "carrier" ? "carrier" : "template"
     const tenant = TENANT_ID()
 
     const out = await withPg(async (c) => {
       const sellerId = await authedSeller(c, tenant, email)
       if (!sellerId) return { error: "Seller not found", status: 404 }
+
+      if (kind === "carrier") {
+        // Carrier-account connect (tree §7.2): the seller records
+        // their own carrier account — the carrier and their account
+        // reference with that carrier. No credentials are collected
+        // or stored here; the reference is the account identifier the
+        // seller holds with the carrier (account number / customer
+        // id), and label buying itself still runs through the
+        // platform's configured providers.
+        const carrier = String(body.carrier || "").trim()
+        if (!carrier) return { error: "A carrier is required.", status: 400 }
+        const ins = await c.query(
+          `INSERT INTO public.seller_carrier_accounts
+             (tenant_id, seller_id, carrier, account_ref, is_active)
+           VALUES ($1, $2::uuid, $3, $4, true)
+           RETURNING id, carrier, account_ref, is_active, created_at`,
+          [
+            tenant,
+            sellerId,
+            carrier,
+            typeof body.account_ref === "string" && body.account_ref.trim()
+              ? body.account_ref.trim()
+              : null,
+          ],
+        )
+        return { ok: true, carrier: ins.rows[0] }
+      }
 
       if (kind === "promise") {
         const meta = body.metadata && typeof body.metadata === "object" ? body.metadata : {}
