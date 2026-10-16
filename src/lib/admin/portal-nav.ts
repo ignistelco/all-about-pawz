@@ -55,6 +55,8 @@ export const SECTION_MODULE: Record<string, string> = {
   taxes: 'accounting',
   reports: 'reports',
   analytics: 'analytics',
+  social: 'social',
+  'social/platform-keys': 'social',
   'financial-settings': 'accounting',
   'stripe-connections': 'payments',
   pos: 'payments',
