@@ -110,10 +110,13 @@ export default function FeesPage() {
           <p className="text-[13px] text-muted-foreground mt-1">
             E2 · Fee Management — the marketplace fee schedules: referral, fulfillment, storage,
             advertising, and payment processing. A schedule with no seller applies platform-wide;
-            effective dates version a change so past orders keep their history. The referral fee is
-            the applied schedule today — the earnings accrual (Payout Management) strips it from
-            delivered orders. The other four are recorded here, ready for their charge sources;
-            no charges are invented for them.
+            effective dates version a change so past orders keep their history. All five types are
+            applied by the earnings accrual (Payout Management) on delivered orders: referral,
+            fulfillment, advertising, and payment processing charge per order (rate % of the order
+            total, else the flat amount per order), and storage charges once per accrual run
+            (rate % of the run&apos;s gross, else the flat amount once). A type with no active
+            schedule charges nothing, and category-scoped schedules are not applied to whole-order
+            accrual — the table below marks which schedules the accrual actually applies.
           </p>
         </div>
         <button
@@ -248,6 +251,7 @@ export default function FeesPage() {
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Rate</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Flat</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Effective</th>
+                <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">In accrual</th>
                 <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Created</th>
               </tr>
             </thead>
@@ -262,6 +266,7 @@ export default function FeesPage() {
                   <td className="p-3 text-muted-foreground">{f.rate != null ? `${Number(f.rate).toFixed(2)}%` : '—'}</td>
                   <td className="p-3 text-muted-foreground">{f.flat_amount != null ? `$${Number(f.flat_amount).toFixed(2)}` : '—'}</td>
                   <td className="p-3 text-muted-foreground">{fmtDate(f.effective_from)} → {f.effective_to ? fmtDate(f.effective_to) : 'open'}</td>
+                  <td className="p-3 text-muted-foreground">{f.category_id ? 'Not applied — category-scoped' : f.fee_type === 'storage' ? 'Applied per accrual run' : 'Applied per order'}</td>
                   <td className="p-3 text-muted-foreground">{fmtDate(f.created_at)}</td>
                 </tr>
               ))}
