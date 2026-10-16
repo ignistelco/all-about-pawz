@@ -25,6 +25,7 @@ import {
   moveInOrder,
   nextSortOrder,
 } from './LmsAuthoringShared';
+import { LmsAiDraftPanel, type LmsLessonDraft } from './LmsAiDraftPanel';
 
 // ============================================================================
 // LMS Authoring Tool — course structure + lesson editor (the lower half of
@@ -337,6 +338,114 @@ function LessonEditorPanel({
   const [isRequired, setIsRequired] = useState(lesson ? !!lesson.is_required : true);
   const [contentBody, setContentBody] = useState(str(lesson?.content_body));
   const [state, setState] = useState<SaveState>(IDLE);
+  const [aiState, setAiState] = useState<SaveState>(IDLE);
+  // Bumped after an AI draft attaches blocks/checks so the editors below
+  // remount and show what was written.
+  const [editorTick, setEditorTick] = useState(0);
+
+  // AI draft → this form. Title/description/body only FILL the form (they
+  // stay unsaved until the author clicks "Save lesson"). The worked example
+  // and quick checks attach to a SAVED lesson through the same write paths
+  // BlocksEditor / QuickChecksEditor use (see_it block; draft quiz +
+  // question_bank + quiz_questions, short_answer with no answer key — the
+  // draft's checks are prompts, graded by hand). Objectives have no lesson
+  // field anywhere in the readers, so they stay visible in the draft panel
+  // for the author instead of being written somewhere nothing reads.
+  const applyDraft = async (draft: LmsLessonDraft) => {
+    if (draft.title.trim()) setTitle(draft.title.trim());
+    if (draft.summary.trim()) setDescription(draft.summary.trim());
+    if (draft.body.trim()) setContentBody(draft.body.trim());
+    if (!lesson) {
+      setAiState({
+        kind: 'done',
+        message:
+          'Draft filled into the form above — nothing saved yet. Save the lesson, then Apply the draft again to attach its worked example and quick checks to the saved lesson.',
+      });
+      return;
+    }
+    const attached: string[] = [];
+    const failed: string[] = [];
+    setAiState({ kind: 'saving' });
+    if (draft.workedExample.trim()) {
+      try {
+        const blocksRes = await fetchList(
+          `${BLOCKS_API}?lesson_id=${String(lesson.id)}&limit=200&order=sort_order.asc`,
+        );
+        const blocks = [...blocksRes.rows].sort(bySortOrder);
+        const existing = blocks.find((b) => str(b.block_type) === 'see_it');
+        if (existing) {
+          await patchRow(BLOCKS_API, String(existing.id), { body: draft.workedExample.trim() });
+          attached.push('worked example written onto the lesson’s see_it block');
+        } else {
+          await postRow(BLOCKS_API, {
+            lesson_id: String(lesson.id),
+            block_type: 'see_it',
+            title: 'Worked example',
+            body: draft.workedExample.trim(),
+            sort_order: nextSortOrder(blocks),
+          });
+          attached.push('worked example added as a see_it block');
+        }
+      } catch {
+        failed.push('worked example');
+      }
+    }
+    if (draft.checks.length) {
+      try {
+        const quiz = await postRow(QUIZZES_API, {
+          course_id: String(course.id),
+          lesson_id: String(lesson.id),
+          title: `${(draft.title || str(lesson.title)).trim() || 'Lesson'} — quick check`,
+          quiz_type: 'quiz',
+          passing_score: 70,
+        });
+        let order = 0;
+        let written = 0;
+        for (const check of draft.checks) {
+          const text = check.trim();
+          if (!text) continue;
+          order += 10;
+          const bank = await postRow(QBANK_API, {
+            question_type: 'short_answer',
+            question_text: text,
+            answer_options: [],
+            explanation: null,
+            points_possible: 1,
+            correct_answer: {},
+            course_id: String(course.id),
+          });
+          await postRow(QQUESTIONS_API, {
+            quiz_id: String(quiz.id),
+            question_id: String(bank.id),
+            sort_order: order,
+            points_possible: 1,
+          });
+          written += 1;
+        }
+        attached.push(
+          `${written} quick-check question(s) added to a new DRAFT check — publish the check from Quick checks below when ready`,
+        );
+      } catch {
+        failed.push('quick checks');
+      }
+    }
+    if (attached.length) setEditorTick((t) => t + 1);
+    if (failed.length) {
+      setAiState({
+        kind: 'error',
+        message: `Draft filled into the form. Couldn't attach: ${failed.join(', ')} — add them in the editors below.${
+          attached.length ? ` Attached: ${attached.join('; ')}.` : ''
+        }`,
+      });
+    } else {
+      setAiState({
+        kind: 'done',
+        message: `Draft applied. Title/description/body are in the form — click "Save lesson" to keep them.${
+          attached.length ? ` Attached to the saved lesson: ${attached.join('; ')}.` : ''
+        }`,
+      });
+    }
+  };
 
   const save = async () => {
     if (!title.trim()) {
@@ -436,8 +545,8 @@ function LessonEditorPanel({
 
       {lesson ? (
         <>
-          <BlocksEditor lesson={lesson} />
-          <QuickChecksEditor course={course} lesson={lesson} />
+          <BlocksEditor key={`blocks-${editorTick}`} lesson={lesson} />
+          <QuickChecksEditor key={`checks-${editorTick}`} course={course} lesson={lesson} />
         </>
       ) : (
         <p className="text-[12.5px] text-muted-foreground">
@@ -446,22 +555,23 @@ function LessonEditorPanel({
       )}
 
       {/* ==================================================================
-          AI DRAFT PANEL — MOUNT POINT FOR THE PARENT / PARALLEL CREW
-          The AI lesson-drafting panel (built by a parallel crew) mounts
-          inside this section. Crew A intentionally builds NO AI here:
-          no draft generation, no fake content — just the named,
-          stable mount point below.
+          AI DRAFT PANEL (mounted by the coordinator)
+          LmsAiDraftPanel generates a draft through the platform AI gateway
+          (POST /api/admin/lms/authoring/ai-draft, invocations recorded
+          under feature "lms_lesson_draft"). Applying a draft fills this
+          form and, on a saved lesson, attaches the worked example and
+          quick checks through the same writers the editors above use —
+          nothing is published by applying, and the lesson's own fields
+          still save only on the author's "Save lesson" click.
           ================================================================== */}
       <section
         id="lms-ai-draft-panel-mount"
         data-ai-draft-mount="lesson-editor"
-        aria-label="AI draft panel mount point"
+        aria-label="AI lesson drafting"
         className="rounded-lg border border-dashed border-border p-4"
       >
-        <p className="text-[12px] text-muted-foreground">
-          AI draft panel mount point (<span className="font-mono text-[11px]">#lms-ai-draft-panel-mount</span>) —
-          the AI lesson-drafting panel mounts here when it lands. This tool ships no AI drafting of its own.
-        </p>
+        <LmsAiDraftPanel onApply={(draft) => void applyDraft(draft)} />
+        <SaveStateNote state={aiState} />
       </section>
     </div>
   );
