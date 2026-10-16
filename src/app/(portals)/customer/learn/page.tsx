@@ -36,6 +36,7 @@ import {
   LifeBuoy,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { OpenInClassroom } from '@/components/learn/open-in-classroom';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -978,18 +979,21 @@ export default function LearnPage() {
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setOpenCourseId(open ? null : e.course.id)}
-                        aria-expanded={open}
-                        className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-primary transition-colors hover:text-foreground"
-                      >
-                        <Layers className="size-3.5" />
-                        {open ? 'Hide curriculum' : 'View curriculum'}
-                        <ChevronDown
-                          className={cn('size-3.5 transition-transform', open && 'rotate-180')}
-                        />
-                      </button>
+                      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+                        <button
+                          type="button"
+                          onClick={() => setOpenCourseId(open ? null : e.course.id)}
+                          aria-expanded={open}
+                          className="inline-flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-primary transition-colors hover:text-foreground"
+                        >
+                          <Layers className="size-3.5" />
+                          {open ? 'Hide curriculum' : 'View curriculum'}
+                          <ChevronDown
+                            className={cn('size-3.5 transition-transform', open && 'rotate-180')}
+                          />
+                        </button>
+                        <OpenInClassroom courseUuid={e.course.id} />
+                      </div>
                     </div>
 
                     {open && (
@@ -1194,10 +1198,13 @@ export default function LearnPage() {
                     )}
                     <div className="mt-auto pt-4">
                       {c.enrolled ? (
-                        <p className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary">
-                          <CheckCircle2 className="size-4" />
-                          In your courses above
-                        </p>
+                        <div className="flex flex-col items-start gap-2">
+                          <p className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary">
+                            <CheckCircle2 className="size-4" />
+                            In your courses above
+                          </p>
+                          <OpenInClassroom courseUuid={c.id} />
+                        </div>
                       ) : c.enrollable ? (
                         <>
                           <Button

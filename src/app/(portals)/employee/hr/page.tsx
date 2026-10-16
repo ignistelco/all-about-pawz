@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { useAppStore } from '@/lib/store';
 import { ClockWidget } from '@/components/pawz/employee/ClockWidget';
 import { PortalThemeSetting } from '@/components/pawz/settings/PortalThemeSetting';
+import { OpenInClassroom } from '@/components/learn/open-in-classroom';
 
 // ============================================================================
 // HR & Profile — the employee's own HR surface, all real:
@@ -617,6 +618,11 @@ export default function EmployeeHrPage() {
                         >
                           Launch
                         </button>
+                        <OpenInClassroom
+                          courseUuid={e.course.id}
+                          label="Classroom"
+                          className="text-[12px] font-semibold text-primary hover:text-primary/80 shrink-0 disabled:opacity-50"
+                        />
                       </div>
                     ))}
                   </div>
