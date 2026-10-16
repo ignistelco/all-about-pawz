@@ -1,4 +1,4 @@
-import { screenSymptoms } from "../src/lib/telemedicine/triage-rules.ts"
+import { screenSymptoms } from "../src/lib/telemedicine/triage-rules"
 
 const cases: Array<[string, "dog" | "cat" | null, string[]]> = [
   ["my dog ate rat poison an hour ago", "dog", ["EMERGENCY"]],

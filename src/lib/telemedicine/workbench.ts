@@ -470,6 +470,21 @@ const QUERIES: Record<string, QueryFn> = {
     )
     return shape(res.rows, ["created_at", "insurer_name", "claim_number", "amount_claimed_cents", "amount_approved_cents", "status"])
   },
+  // §7.2 — the insurance-partner register (reference data; the admin
+  // desk maintains it). Fail-soft until migration 20261085 lands.
+  "claims:insurance_partners": async (client) => {
+    const res = await client
+      .query(
+        `SELECT id, name, status, contact_name, contact_email,
+                contact_phone, website, claims_portal_url
+           FROM clinical.insurance_partners
+          WHERE tenant_id = $1
+          ORDER BY (status = 'active') DESC, name ASC LIMIT 100`,
+        [T()],
+      )
+      .catch(() => ({ rows: [] as any[] }))
+    return shape(res.rows, ["name", "status", "contact_name", "contact_email", "contact_phone", "website", "claims_portal_url"])
+  },
 
   // ── Incidents ───────────────────────────────────────────────────
   "incidents:telemed_incidents": async (client, actor) => {
