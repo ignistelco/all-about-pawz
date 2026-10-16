@@ -15,7 +15,7 @@
 -- key so an acceptance record survives the policy row being revised —
 -- version + signer + signed_at are the durable evidence.
 
-CREATE TABLE public.seller_data_processing (
+CREATE TABLE IF NOT EXISTS public.seller_data_processing (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
   seller_id uuid NOT NULL REFERENCES public.sellers(id),
@@ -27,11 +27,11 @@ CREATE TABLE public.seller_data_processing (
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, seller_id)
 );
-CREATE INDEX seller_data_processing_tenant_seller_idx
+CREATE INDEX IF NOT EXISTS seller_data_processing_tenant_seller_idx
   ON public.seller_data_processing (tenant_id, seller_id);
 ALTER TABLE public.seller_data_processing ENABLE ROW LEVEL SECURITY;
 
-CREATE TABLE public.seller_dpa_acceptances (
+CREATE TABLE IF NOT EXISTS public.seller_dpa_acceptances (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
   seller_id uuid NOT NULL REFERENCES public.sellers(id),
@@ -40,6 +40,6 @@ CREATE TABLE public.seller_dpa_acceptances (
   signer_name text NOT NULL,
   signed_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX seller_dpa_acceptances_tenant_seller_idx
+CREATE INDEX IF NOT EXISTS seller_dpa_acceptances_tenant_seller_idx
   ON public.seller_dpa_acceptances (tenant_id, seller_id, signed_at DESC);
 ALTER TABLE public.seller_dpa_acceptances ENABLE ROW LEVEL SECURITY;
