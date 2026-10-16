@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
 
         // S4 policy-class guardrail: a non-master tenant's policy article
         // publishes only after master sign-off (signoff_status =
-        // 'approved', migration 20261096). Enforced HERE, at publish
+        // 'approved', migration 20261112). Enforced HERE, at publish
         // time — and it fails closed: until the sign-off state exists
         // and reads 'approved', tenant policy content does not publish.
         // The master's own policies and all non-policy content are

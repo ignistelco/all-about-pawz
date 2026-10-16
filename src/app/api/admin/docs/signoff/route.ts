@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 // The caller must be operating as the MASTER tenant (the identity-bound
 // resolved tenant IS the master) and hold docs.publish. The target must
 // be another tenant's content_type='policy' article. The decision lands
-// on the article row (signoff_status/by/at, migration 20261096) and in
+// on the article row (signoff_status/by/at, migration 20261112) and in
 // the doc audit log. Approval does not publish the article — the tenant
 // publishes it themselves afterwards; the publish route refuses until
 // this approval exists. A master session deciding on its OWN articles is

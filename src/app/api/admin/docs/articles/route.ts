@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
       if (!a.rows.length) throw Object.assign(new Error("Unknown audience."), { statusCode: 400 });
       // S4 sign-off: a non-master tenant's policy-class article starts at
       // 'pending' — it cannot publish until a master session signs off
-      // (migration 20261096). Everything else is 'not_required'.
+      // (migration 20261112). Everything else is 'not_required'.
       const masterId = await masterTenantId(c);
       const signoff = contentType === "policy" && masterId !== null && tenant !== masterId ? "pending" : "not_required";
       const { rows } = await c.query(
