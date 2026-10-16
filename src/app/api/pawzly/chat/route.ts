@@ -27,25 +27,37 @@ import { logAiInvocation } from "@/lib/ai/log-invocation"
 import { getCatalogEntries, getCatalogTopics } from "@/lib/seopages/catalog"
 import { pgQuery } from "@/lib/pg"
 import {
+  BOOK_DOCTOR_HREF,
+  EMERGENCY_VET_HREF,
   PAWZSLY_CONTEXT_META,
   TELEMEDICINE_STATUS,
   isPawzslyContext,
   type PawzslyContext,
 } from "@/lib/pawzsly/context"
+import {
+  classifyTriage,
+  retrieveTriageDocs,
+} from "@/lib/telemedicine/triage-engine"
+import type { KbDoc } from "@/lib/telemedicine/triage-rules"
+import {
+  ensureCrmPetForDog,
+  listTelemedPets,
+  resolveTelemedIdentity,
+} from "@/lib/telemedicine/customer"
 
 // POST /api/pawzly/chat
 //   Triage + shopping assistant. Triage (urgency, red flags, vet escalation)
-//   comes from the deployed `triage-chat` edge function; product picks are
-//   resolved HERE against the live enterprise catalog (search_enterprise_
-//   products), because the edge function still reads the legacy `products`
-//   table and returns nothing. Signed-in customers also get their pets on
-//   file as context and their conversation saved; guests can still chat.
+//   comes from the IN-REPO triage engine (lib/telemedicine/triage-engine.ts
+//   + triage-rules.ts — framework installation I-7), which replaced the
+//   deployed-only `triage-chat` edge function whose source was never in
+//   this repository and which stopped answering in production. Product
+//   picks are resolved HERE against the live enterprise catalog
+//   (search_enterprise_products). Signed-in customers also get their pets
+//   on file as context and their conversation saved; guests can still chat.
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 45
 
-const SUPABASE_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "")
-const ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || ""
 const GATEWAY_KEY = process.env.AI_GATEWAY_API_KEY || ""
 // Free model first; the paid model only answers if the free one is down or empty.
 const MODELS = ["inclusionai/ling-3.1-flash-free", "openai/gpt-4o-mini"]
@@ -648,6 +660,7 @@ export async function POST(req: NextRequest) {
   let actions: { type: "context"; context: PawzslyContext; label: string }[] = []
   let triageId: string | null = null
   let triageSessionId: string | null = null
+  let triageUnavailable = false
 
   if (context === "telemedicine") {
     // Consults are requestable today (the §19 hub is live); the vet
@@ -944,26 +957,64 @@ export async function POST(req: NextRequest) {
       }
     }
   } else {
-  // 1) Triage + conversational reply
-  let triage: any = null
-  if (SUPABASE_URL && ANON) {
-    try {
-      const r = await fetch(`${SUPABASE_URL}/functions/v1/triage-chat`, {
-        method: "POST",
-        headers: { "content-type": "application/json", apikey: ANON, Authorization: `Bearer ${ANON}` },
-        body: JSON.stringify({
-          message: pets ? `${message}\n\n(Context from the customer's account — pets on file: ${pets})` : message,
-          conversation_history: history,
-        }),
-        signal: AbortSignal.timeout(30_000),
-      })
-      if (r.ok) triage = await r.json()
-    } catch {
-      /* fall through to the gateway reply */
-    }
+  // 1) Triage classification + conversational reply — the in-repo engine
+  // (lib/telemedicine/triage-engine.ts, I-7): deterministic red-flag
+  // screen → KB retrieval → gateway classification floored by the
+  // screen. This replaces the deployed-only `triage-chat` edge function
+  // (source never in this repo; silent in production since 2026-10-14).
+  let triageMsg = ""
+  let engineModel: string | null = null
+  let engineDocIds: string[] = []
+  let engineFollowUps: string[] = []
+  let engineOk = false
+  const reportText = [
+    ...history.filter((h) => h.role === "user").map((h) => h.content),
+    message,
+  ].join("\n")
+  const triageDocs: KbDoc[] =
+    (await withPg((c) => retrieveTriageDocs(c, reportText, species)).catch(
+      () => null,
+    )) ?? []
+  const cls = await classifyTriage(
+    {
+      message,
+      history,
+      petContext: pets,
+      species,
+      chat: (msgs, maxTokens, json, feature) => gateway(msgs, maxTokens, json, feature),
+    },
+    triageDocs,
+  ).catch(() => null)
+  if (cls?.ok) {
+    engineOk = true
+    urgency = cls.urgency
+    escalate = cls.escalate
+    redFlags = cls.redFlags
+    triageMsg = cls.message
+    engineModel = cls.model
+    engineDocIds = cls.retrievedDocIds
+    engineFollowUps = cls.followUpQuestions
+  } else {
+    engineDocIds = cls?.retrievedDocIds ?? triageDocs.map((d) => d.id)
+    // Fail-safe (I-7): in Tele-triage, when the engine cannot classify a
+    // symptom report, the surface says so and routes to the emergency
+    // directory — no unclassifying fallback improvises reassurance. In
+    // Shop context the generic conversational fallback below still
+    // answers (shopping help makes no clinical claim; urgency stays
+    // INFO and no triage session is written from Shop).
+    if (context === "triage") triageUnavailable = true
   }
 
-  reply = triage?.message || ""
+  if (triageUnavailable) {
+    reply =
+      "I'm sorry — I can't assess symptoms right now, because the triage assessment isn't available at this moment. If your pet is struggling to breathe, has collapsed, is seizing, is bleeding heavily, can't urinate, or may have eaten something poisonous, please go to an emergency vet right away — don't wait on this chat. Otherwise, book a vet consult below and describe the symptoms there; a veterinarian will review them."
+    links = [
+      { label: "Find emergency vet near you", href: EMERGENCY_VET_HREF },
+      { label: "Book a Dr", href: BOOK_DOCTOR_HREF },
+    ]
+  } else {
+    reply = triageMsg
+  }
   if (!reply) {
     reply =
       (await gateway([
@@ -980,8 +1031,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ message: "I couldn't reach the assistant just now. Please try again in a moment — and for anything urgent, call your vet.", urgency: "INFO", products: [] })
   }
 
-  urgency = triage?.urgency || "INFO"
-  escalate = Boolean(triage?.escalate_to_vet) || urgency === "EMERGENCY"
+  // urgency / escalate / redFlags were set from the engine result above
+  // (defaults INFO / false / [] stand when the engine could not run and
+  // the generic reply answered — no clinical claim is made then).
 
   // 2) Products via Algolia (fast, ~15ms) — swapped from DB which timed out (504)
   // The searchAlgoliaProducts function already filters zero-prices and cleans
@@ -998,7 +1050,7 @@ export async function POST(req: NextRequest) {
   // 2b) Ground the final wording on the real products so the reply never
   // invents a brand or product line. Emergencies keep the triage text as-is.
   // Shop context only — Tele-triage keeps the triage engine's words verbatim.
-  if (triage?.message && urgency !== "EMERGENCY" && context === "shop") {
+  if (triageMsg && urgency !== "EMERGENCY" && context === "shop") {
     const list = products.map((p) => `- ${p.name} (${p.brand})`).join("\n")
     const grounded = await gateway(
       [
@@ -1020,49 +1072,83 @@ export async function POST(req: NextRequest) {
     if (grounded) reply = grounded.trim()
   }
 
-  redFlags = triage?.red_flags || []
-  triageId = triage?.triage_id || null
+  // triageId is the in-repo triage session's id — assigned after the
+  // session write below (the engine has no separate id space).
 
   // Tele-triage context: record the intake in the real triage_sessions
   // table (the original tree's AI tele-triage store). One row per triage
   // conversation — the first message inserts, later messages update the
   // same row; the client carries the id. The row id is an unguessable
   // uuid held only in the visitor's session storage (the session-token
-  // model), and the update is tenant-scoped. client_id is the caller's
-  // shop customer record when signed in and uuid-shaped, NULL for guests
-  // (nullable by design). A failed write leaves triage_session_id null in
-  // the response — a save is never claimed that didn't happen.
+  // model), and the update is tenant-scoped.
+  //
+  // Identity (I-7): client_id is the caller's CRM customer id — the
+  // identity space the triage readers match (lib/telemedicine/triage.ts
+  // listMyTriageSessions joins on crm_customers.id). The old write used
+  // the SHOP `customers` row id, which no reader matches — one reason
+  // every historical row reads as ownerless. pet_id is the crm_pets id
+  // the readers join: the visitor's active pet matched by name (a
+  // shop-only dog gets its crm_pets twin via ensureCrmPetForDog), else
+  // the only pet on file, else NULL — never a guessed pet. Both are
+  // NULL for guests (nullable by design). A failed write leaves
+  // triage_session_id null in the response — a save is never claimed
+  // that didn't happen.
   if (context === "triage") {
+    let clientId: string | null = null
+    let petId: string | null = null
+    if (user) {
+      try {
+        const identity = await resolveTelemedIdentity(user)
+        if (identity && identity.crmCustomerId) {
+          clientId = identity.crmCustomerId
+          petId = await withPg(async (c) => {
+            const { pets: mine, shopOnlyPets } = await listTelemedPets(c, identity)
+            const activeName = String(body?.activePet?.name || "")
+              .trim()
+              .toLowerCase()
+            if (activeName) {
+              const m = mine.find((p) => p.name.trim().toLowerCase() === activeName)
+              if (m) return m.crmPetId
+              const s = shopOnlyPets.find(
+                (p) => p.name.trim().toLowerCase() === activeName,
+              )
+              if (s) return ensureCrmPetForDog(c, identity, s.dogId)
+              return null
+            }
+            if (mine.length === 1) return mine[0].crmPetId
+            if (mine.length === 0 && shopOnlyPets.length === 1) {
+              return ensureCrmPetForDog(c, identity, shopOnlyPets[0].dogId)
+            }
+            return null
+          })
+        }
+      } catch (e) {
+        console.error("[pawzly/chat] triage identity resolution failed", e)
+      }
+    }
     try {
       triageSessionId = await withPg(async (c) => {
         const tenant = TENANT_ID()
-        let clientId: string | null = null
-        if (user) {
-          const cust = await c.query(
-            `SELECT id FROM customers WHERE tenant_id=$1 AND (lower(email)=lower($2) OR "userId"=$3) LIMIT 1`,
-            [tenant, String(user.email || "").toLowerCase(), user.authUserId || ""],
-          )
-          if (cust.rowCount) {
-            const cid = String(cust.rows[0].id)
-            clientId = /^[0-9a-f-]{36}$/i.test(cid) ? cid : null
-          }
-        }
         const symptoms = [...history.filter((h) => h.role === "user").map((h) => h.content), message]
           .join("\n")
           .slice(0, 4000)
-        const flags = Array.isArray(triage?.red_flags) ? triage.red_flags.map(String) : []
+        const flags = redFlags.map(String)
+        // An unavailable engine writes ai_urgency/ai_model NULL — the
+        // same "nobody classified this" marker the historical rows
+        // carry — never a defaulted INFO dressed as a verdict.
+        const urgencyValue = engineOk ? urgency : null
         const sidIn =
           body?.triageSessionId && /^[0-9a-f-]{36}$/i.test(body.triageSessionId) ? body.triageSessionId : null
         if (sidIn) {
           const upd = await c.query(
-            `UPDATE clinical.triage_sessions SET symptoms_text=$1, ai_urgency=$2, ai_recommendation=$3, red_flags=$4, escalated_to_booking=$5 WHERE id=$6 AND tenant_id=$7 RETURNING id`,
-            [symptoms, urgency, reply.slice(0, 2000), flags, escalate, sidIn, tenant],
+            `UPDATE clinical.triage_sessions SET symptoms_text=$1, ai_urgency=$2, ai_recommendation=$3, red_flags=$4, escalated_to_booking=$5, client_id=COALESCE(client_id,$6), pet_id=COALESCE(pet_id,$7), ai_model=$8, retrieved_doc_ids=$9, follow_up_questions=$10 WHERE id=$11 AND tenant_id=$12 RETURNING id`,
+            [symptoms, urgencyValue, reply.slice(0, 2000), flags, escalate, clientId, petId, engineModel, engineDocIds, engineFollowUps, sidIn, tenant],
           )
           if (upd.rowCount) return String(upd.rows[0].id)
         }
         const ins = await c.query(
-          `INSERT INTO clinical.triage_sessions (tenant_id, client_id, symptoms_text, ai_urgency, ai_recommendation, ai_model, escalated_to_booking, red_flags) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-          [tenant, clientId, symptoms, urgency, reply.slice(0, 2000), triage?.message ? "triage-chat" : null, escalate, flags],
+          `INSERT INTO clinical.triage_sessions (tenant_id, client_id, pet_id, symptoms_text, ai_urgency, ai_recommendation, ai_model, escalated_to_booking, red_flags, retrieved_doc_ids, follow_up_questions) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+          [tenant, clientId, petId, symptoms, urgencyValue, reply.slice(0, 2000), engineModel, escalate, flags, engineDocIds, engineFollowUps],
         )
         return String(ins.rows[0].id)
       })
@@ -1070,6 +1156,7 @@ export async function POST(req: NextRequest) {
       console.error("[pawzly/chat] triage session write failed", e)
       triageSessionId = null
     }
+    if (triageSessionId) triageId = triageSessionId
   }
   } // end Shop / Tele-triage pipeline
 
@@ -1145,5 +1232,6 @@ export async function POST(req: NextRequest) {
     links,
     actions,
     triage_session_id: triageSessionId,
+    triage_unavailable: triageUnavailable,
   })
 }

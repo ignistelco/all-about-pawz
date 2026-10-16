@@ -529,17 +529,141 @@ function TriageOutcomeAction({ m }: { m: Message }) {
       ? `${action.href}?triage=${encodeURIComponent(triageSessionId)}`
       : action.href;
   return (
-    <a
-      href={href}
-      className={
-        action.kind === "emergency"
-          ? "mt-2 inline-block bg-red-600 text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-red-700"
-          : "mt-2 inline-block bg-black text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-neutral-800"
-      }
-    >
-      {action.kind === "emergency" ? "🚨 " : "🩺 "}
-      {action.label}
-    </a>
+    <div>
+      <a
+        href={href}
+        className={
+          action.kind === "emergency"
+            ? "mt-2 inline-block bg-red-600 text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-red-700"
+            : "mt-2 inline-block bg-black text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-neutral-800"
+        }
+      >
+        {action.kind === "emergency" ? "🚨 " : "🩺 "}
+        {action.label}
+      </a>
+      {/* The §9 handoff's second door: a consented vet lead on the
+          designed vet_leads path, linked to this triage session.
+          Book-tier escalations only — at EMERGENCY the only route is
+          in-person (the lead form itself is "not for emergencies"). */}
+      {action.kind === "book" && triageSessionId && (
+        <TriageLeadForm triageSessionId={triageSessionId} />
+      )}
+    </div>
+  );
+}
+
+// Consent-gated vet-lead capture under a triage outcome. The lead is
+// created by POST /api/pawzly/triage-lead against the visitor's own
+// triage session; consent is the same hard gate as every vet_leads
+// writer, and it is recorded as data on the lead.
+function TriageLeadForm({ triageSessionId }: { triageSessionId: string }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await fetch("/api/pawzly/triage-lead", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          triageSessionId,
+          consent,
+          ownerName: name,
+          ownerEmail: email,
+          ownerPhone: phone,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || "Could not submit right now.");
+      setDone(true);
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Could not submit right now.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <p className="mt-2 text-xs font-medium text-green-800">
+        Request sent — a partner veterinarian will reach out using the details
+        you gave. If your pet gets worse, go to an emergency vet.
+      </p>
+    );
+  }
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="mt-2 ml-2 inline-block rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 transition-colors hover:border-black"
+      >
+        Or have a partner vet contact me
+      </button>
+    );
+  }
+  const inputCls =
+    "w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-neutral-900 focus:border-black focus:outline-none";
+  return (
+    <form onSubmit={submit} className="mt-3 space-y-2 rounded-xl bg-white p-3">
+      <p className="text-xs font-semibold text-neutral-800">
+        Have a partner vet contact you about this
+      </p>
+      <input
+        className={inputCls}
+        placeholder="Your name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        autoComplete="name"
+      />
+      <input
+        className={inputCls}
+        placeholder="Email"
+        type="email"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        autoComplete="email"
+      />
+      <input
+        className={inputCls}
+        placeholder="Phone (optional if you gave an email)"
+        type="tel"
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
+        autoComplete="tel"
+      />
+      <label className="flex items-start gap-2 text-[11px] leading-snug text-neutral-600">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={consent}
+          onChange={(e) => setConsent(e.target.checked)}
+        />
+        I agree to be contacted by a licensed partner veterinarian about this
+        request. This is not for emergencies.
+      </label>
+      {err && (
+        <p className="text-xs text-red-700" role="alert">
+          {err}
+        </p>
+      )}
+      <button
+        type="submit"
+        disabled={busy || !consent}
+        className="rounded-full bg-black px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 disabled:opacity-50"
+      >
+        {busy ? "Sending…" : "Send request"}
+      </button>
+    </form>
   );
 }
 

@@ -351,3 +351,113 @@ export async function getMyTriageSession(
   )
   return res.rows[0] ? shapeDetail(res.rows[0]) : null
 }
+
+// ---------------------------------------------------------------------------
+// Vet-lead creation from a triage session — the designed path (§9 hands
+// off; clinical.vet_leads is the store partner vets work from, and its
+// triage_session_id column is the family's own link). Until now the
+// only writer was the standalone intake form (POST /api/vet-leads) and
+// no triage session ever produced a lead. This writer runs the same
+// store under the same rules:
+//   - Consent is a hard gate, recorded as data (consent_to_contact +
+//     consent_at) — no consent, no lead, exactly like every other
+//     vet_leads writer.
+//   - The lead inherits the session's own facts: urgency tier,
+//     symptoms, AI recommendation, and — when the session carries
+//     identity — the owner's contact and the pet's name/species/breed
+//     from the CRM records. Caller-supplied contact fields win (a guest
+//     session has no identity to inherit).
+//   - One lead per session: a second call returns the existing lead
+//     rather than duplicating the intake.
+// Trust basis: the session id is the unguessable uuid of the
+// session-token model (see linkTriageSessionToConsult).
+// ---------------------------------------------------------------------------
+
+export interface CreateTriageLeadInput {
+  sessionId: string
+  consent: boolean
+  ownerName?: string | null
+  ownerEmail?: string | null
+  ownerPhone?: string | null
+  ownerZip?: string | null
+}
+
+export type CreateTriageLeadResult =
+  | { ok: true; id: string; existing: boolean }
+  | {
+      ok: false
+      code: "CONSENT_REQUIRED" | "SESSION_NOT_FOUND" | "CONTACT_REQUIRED"
+    }
+
+const LEAD_URGENCIES = new Set(["EMERGENCY", "URGENT", "ROUTINE", "INFO"])
+
+export async function createVetLeadForTriageSession(
+  client: pg.Client,
+  input: CreateTriageLeadInput,
+): Promise<CreateTriageLeadResult> {
+  if (input.consent !== true) return { ok: false, code: "CONSENT_REQUIRED" }
+  const tenant = MASTER_TENANT()
+
+  const existing = await client.query(
+    `SELECT id FROM clinical.vet_leads
+      WHERE tenant_id = $1 AND triage_session_id = $2
+      ORDER BY created_at ASC LIMIT 1`,
+    [tenant, input.sessionId],
+  )
+  if (existing.rows[0]?.id) {
+    return { ok: true, id: String(existing.rows[0].id), existing: true }
+  }
+
+  const ses = await client.query(
+    `SELECT t.id, t.symptoms_text, t.ai_urgency, t.ai_recommendation,
+            t.client_id, t.pet_id,
+            NULLIF(TRIM(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')), '') AS owner_name,
+            c.email AS owner_email,
+            COALESCE(c.mobile_phone, c.phone) AS owner_phone,
+            p.name AS pet_name, p.species AS pet_species, p.breed AS pet_breed
+       FROM clinical.triage_sessions t
+       LEFT JOIN public.crm_customers c
+         ON c.id = t.client_id AND c.tenant_id = t.tenant_id
+       LEFT JOIN public.crm_pets p
+         ON p.id = t.pet_id AND p.tenant_id = t.tenant_id
+      WHERE t.tenant_id = $1 AND t.id = $2 LIMIT 1`,
+    [tenant, input.sessionId],
+  )
+  const s = ses.rows[0]
+  if (!s) return { ok: false, code: "SESSION_NOT_FOUND" }
+
+  const ownerName = input.ownerName || s.owner_name || null
+  const ownerEmail = input.ownerEmail || s.owner_email || null
+  const ownerPhone = input.ownerPhone || s.owner_phone || null
+  if (!ownerName || (!ownerEmail && !ownerPhone)) {
+    return { ok: false, code: "CONTACT_REQUIRED" }
+  }
+  const urgency = LEAD_URGENCIES.has(String(s.ai_urgency || "").toUpperCase())
+    ? String(s.ai_urgency).toUpperCase()
+    : "ROUTINE"
+
+  const ins = await client.query(
+    `INSERT INTO clinical.vet_leads
+       (tenant_id, triage_session_id, owner_name, owner_phone, owner_email,
+        owner_zip, pet_name, pet_species, pet_breed, urgency,
+        symptoms_summary, ai_recommendation, consent_to_contact, consent_at,
+        status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, true, now(), 'new')
+     RETURNING id`,
+    [
+      tenant,
+      s.id,
+      ownerName,
+      ownerPhone,
+      ownerEmail,
+      input.ownerZip || null,
+      s.pet_name || null,
+      s.pet_species || null,
+      s.pet_breed || null,
+      urgency,
+      String(s.symptoms_text || "").slice(0, 2000),
+      s.ai_recommendation || null,
+    ],
+  )
+  return { ok: true, id: String(ins.rows[0].id), existing: false }
+}
