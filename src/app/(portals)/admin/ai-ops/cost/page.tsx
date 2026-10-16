@@ -10,7 +10,7 @@ type CostData = {
   total30d: number; invocations30d: number; costedInvocations30d: number; tokens30d: number;
   byModel: CostBreakdown[]; byFeature: CostBreakdown[];
   byTenant: TenantBreakdown[] | null;
-  budget: { limitUsd: number | null; spend30d: number; state: 'not_set' | 'within' | 'over'; pctUsed: number | null };
+  budget: { limitUsd: number | null; spend30d: number; state: 'not_set' | 'within' | 'over'; pctUsed: number | null; lastAlert: { id: string; period: string; limit_usd: number; observed_spend: number; notified_count: number; created_at: string } | null };
   recentInvocations: Array<{
     id: string; feature: string; status: string; input_tokens: number; output_tokens: number;
     cost: number; latency_ms: number | null; created_at: string; model_name: string | null; prompt_name: string | null;
@@ -30,6 +30,8 @@ export default function AiCostPage() {
   const [saving, setSaving] = useState(false);
   const [budgetInput, setBudgetInput] = useState('');
   const [savingBudget, setSavingBudget] = useState(false);
+  const [checkingAlert, setCheckingAlert] = useState(false);
+  const [checkMsg, setCheckMsg] = useState<string | null>(null);
   const [form, setForm] = useState({ feature: '', model_id: '', prompt_id: '', input_tokens: '', output_tokens: '', cost: '', latency_ms: '', status: 'success' });
 
   const load = () =>
@@ -81,6 +83,27 @@ export default function AiCostPage() {
       setBudgetInput('');
       await load();
     } catch (e: any) { setError(e.message); } finally { setSavingBudget(false); }
+  };
+
+  const checkAlert = async () => {
+    setCheckingAlert(true); setCheckMsg(null); setError(null);
+    try {
+      const res = await fetch('/api/admin/ai-ops/cost/alerts', { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+      setCheckMsg(
+        d.alerted
+          ? `Alert recorded for ${d.period}: ${d.notifiedCount} staff notified.`
+          : d.alreadyAlerted
+            ? `Already alerted for ${d.period} — one alert per period.`
+            : d.state === 'over'
+              ? 'Over budget, but no new alert was recorded.'
+              : d.state === 'not_set'
+                ? 'No budget is set — nothing to alert on.'
+                : 'Within budget — no alert sent.',
+      );
+      await load();
+    } catch (e: any) { setError(e.message); } finally { setCheckingAlert(false); }
   };
 
   const fmt = (n: number) => `$${n.toFixed(2)}`;
@@ -170,7 +193,8 @@ export default function AiCostPage() {
               {data.budget.state === 'not_set' ? (
                 <p className="text-[13px] text-muted-foreground mt-2">
                   No budget recorded. Set a monthly limit and this face reports the recorded spend against
-                  it (the alert state is computed here — setting a budget sends nothing anywhere).
+                  it. When a check finds spend over the limit, the alert is recorded and the tenant&apos;s
+                  active staff are notified — once per period.
                 </p>
               ) : (
                 <p className="text-[13px] text-muted-foreground mt-2">
@@ -193,7 +217,15 @@ export default function AiCostPage() {
                     Clear
                   </button>
                 )}
+                <button onClick={checkAlert} disabled={checkingAlert} className="px-3 py-2 border border-border rounded-lg text-[12px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap">
+                  {checkingAlert ? 'Checking…' : 'Check budget alert'}
+                </button>
               </div>
+              <p className="text-[12px] text-muted-foreground mt-3">
+                {checkMsg ? checkMsg : data.budget.lastAlert
+                  ? `Last alert: ${data.budget.lastAlert.period} — spend ${fmt(data.budget.lastAlert.observed_spend)} over the ${fmt(data.budget.lastAlert.limit_usd)} limit; ${data.budget.lastAlert.notified_count} staff notified on ${new Date(data.budget.lastAlert.created_at).toLocaleDateString()}.`
+                  : 'No budget alert has been recorded for this tenant.'}
+              </p>
             </div>
 
             {data.byTenant !== null && (

@@ -68,6 +68,8 @@
 //   real population is a true fact, stated as such.
 // ---------------------------------------------------------------------------
 
+import { searchStats } from "@/lib/analytics/search-stats";
+
 type PgClientLike = {
   query: (
     text: string,
@@ -752,9 +754,9 @@ export async function customerAnalytics(client: PgClientLike, tenantId: string) 
       churned90d: int(churn.churned_90d),
       derivation: "Last activity = the later of the customer's most recent crm_appointments.starts_at and most recent linked commerce_orders.created_at. Churned = has activity, but none in the last 90 days. Customers with no recorded activity at all are counted separately as never-active, never silently folded into churn.",
     },
-    searchBehavior: {
+    searchBehavior: (await searchStats(client, tenantId)) ?? {
       recorded: false,
-      derivation: "Not recorded anywhere in the platform's data: analytics_events (88 rows) carries booking / commerce event names and zero search events, and no search-query store exists in any schema. Shop search runs on Algolia (external); its query analytics are not in this database. The leaf is served as this stated absence — never as invented numbers.",
+      derivation: "The search-event store (public.search_events, migration 20261090) is not queryable yet, so no figures are served. Once it is live, this leaf reports the searches the header search itself records — never invented numbers.",
     },
   };
 }

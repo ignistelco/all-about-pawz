@@ -4,18 +4,112 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
 
 // ============================================================================
-// /api/admin/media — canonical server-side image upload proxy.
+// /api/admin/media — canonical server-side image upload proxy + the G1
+// media library over the same store.
 //
 //   POST  multipart/form-data:
 //           file   (required, image/*, <= 10 MB)
 //           path   (optional sub-folder, default "products")
-//
-//   Returns { url, path }.
+//         Returns { url, path }.
+//   GET   ?prefix=<folder> — list the cms-media bucket: the folder list
+//         plus the objects under the prefix (name, size, updated_at,
+//         public URL). The library face (/admin/media) reads this.
+//   DELETE { path } — remove one object from cms-media.
 //
 // Used by every admin page that needs a media URL (products, brands,
 // categories' hero_image, etc.) so the browser anon key is never used for
 // uploads — the service-role key is the only credential involved.
 // ============================================================================
+
+const MEDIA_BUCKET = "cms-media"
+
+function sbHeaders(extra?: Record<string, string>): Record<string, string> {
+  const k = supabaseConfig.key as string
+  return { apikey: k, Authorization: "Bearer " + k, ...(extra ?? {}) }
+}
+
+type StorageEntry = {
+  name: string
+  id: string | null
+  metadata?: { size?: number; mimetype?: string } | null
+  updated_at?: string | null
+  created_at?: string | null
+}
+
+async function storageList(prefix: string, limit = 200): Promise<StorageEntry[]> {
+  const res = await fetch(`${supabaseConfig.url}/storage/v1/object/list/${MEDIA_BUCKET}`, {
+    method: "POST",
+    headers: sbHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      prefix,
+      limit,
+      offset: 0,
+      sortBy: { column: "name", order: "asc" },
+    }),
+  })
+  if (!res.ok) throw new Error(`Storage list failed (${res.status})`)
+  const rows = (await res.json().catch(() => [])) as StorageEntry[]
+  return Array.isArray(rows) ? rows : []
+}
+
+export async function GET(req: NextRequest) {
+  const gate = await requireModuleApi("products_services", "read")
+  if (gate) return gate
+  if (!supabaseReady) {
+    return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 })
+  }
+  const prefix = String(req.nextUrl.searchParams.get("prefix") || "")
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/[^a-zA-Z0-9_/-]+/g, "")
+  try {
+    // Root listing gives the folders; the prefix listing gives its files.
+    const root = prefix ? null : await storageList("")
+    const folders = (root ?? [])
+      .filter((e) => e.id === null)
+      .map((e) => e.name)
+    const entries = await storageList(prefix)
+    const items = entries
+      .filter((e) => e.id !== null)
+      .map((e) => {
+        const path = prefix ? `${prefix}/${e.name}` : e.name
+        return {
+          path,
+          name: e.name,
+          size: e.metadata?.size ?? null,
+          mimetype: e.metadata?.mimetype ?? null,
+          updated_at: e.updated_at ?? e.created_at ?? null,
+          url: `${supabaseConfig.url}/storage/v1/object/public/${MEDIA_BUCKET}/${path}`,
+        }
+      })
+    const subfolders = entries.filter((e) => e.id === null).map((e) => e.name)
+    return NextResponse.json({ prefix, folders, subfolders, items })
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || "Media list failed" }, { status: 502 })
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const gate = await requireModuleApi("products_services", "write")
+  if (gate) return gate
+  if (!supabaseReady) {
+    return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 })
+  }
+  const body = await req.json().catch(() => ({}))
+  const path = String(body.path || "").replace(/^\/+/, "")
+  if (!path || path.includes("..")) {
+    return NextResponse.json({ error: "path is required" }, { status: 400 })
+  }
+  const res = await fetch(`${supabaseConfig.url}/storage/v1/object/${MEDIA_BUCKET}`, {
+    method: "DELETE",
+    headers: sbHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ prefixes: [path] }),
+  })
+  if (!res.ok) {
+    const t = await res.text().catch(() => res.statusText)
+    return NextResponse.json({ error: `Delete failed (${res.status}): ${t}` }, { status: 502 })
+  }
+  return NextResponse.json({ deleted: path })
+}
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"

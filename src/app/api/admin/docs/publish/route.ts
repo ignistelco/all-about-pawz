@@ -3,7 +3,7 @@ import { withPg } from "@/lib/crm/enterprise";
 import { getCurrentUser } from "@/lib/auth/server";
 import {
   requireDocs, resolveTenantId, isMissingTable, DOCS_SCHEMA_MSG,
-  DOCS_CONTENT_TYPES, docsAudit, revalidateDocPaths,
+  DOCS_CONTENT_TYPES, docsAudit, revalidateDocPaths, masterTenantId,
 } from "@/lib/admin/docs-store";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +42,26 @@ export async function POST(req: NextRequest) {
         if (!row) { await c.query("ROLLBACK"); return { error: "Not found.", status: 404 }; }
         if (row.status === "published") { await c.query("ROLLBACK"); return { error: "Already published.", status: 409 }; }
         if (row.status === "retired") { await c.query("ROLLBACK"); return { error: "Retired articles cannot be republished — restore a version to draft first.", status: 409 }; }
+
+        // S4 policy-class guardrail: a non-master tenant's policy article
+        // publishes only after master sign-off (signoff_status =
+        // 'approved', migration 20261096). Enforced HERE, at publish
+        // time — and it fails closed: until the sign-off state exists
+        // and reads 'approved', tenant policy content does not publish.
+        // The master's own policies and all non-policy content are
+        // unaffected.
+        if (row.content_type === "policy") {
+          const masterId = await masterTenantId(c);
+          if (tenant !== masterId && row.signoff_status !== "approved") {
+            await c.query("ROLLBACK");
+            return {
+              error: row.signoff_status === "rejected"
+                ? "Master sign-off was rejected for this policy — revise it with the master tenant before publishing."
+                : "This is a tenant policy article: publishing requires master sign-off first (the master queue lives in the Document Center).",
+              status: 403,
+            };
+          }
+        }
 
         // ---- validation (Sunny's spec) ----
         if (!row.title?.trim()) { await c.query("ROLLBACK"); return { error: "Title is required.", status: 422 }; }

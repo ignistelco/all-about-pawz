@@ -14,9 +14,9 @@ interface ScreenProps {
 
 // ---------------------------------------------------------------------------
 // Legal & Waivers — wired to the REAL policies store.
-//   Read:  GET /api/admin/policies (public.policies)
+//   Read:  GET /api/admin/policies (doc store: doc_articles, policy type)
 //   Write: POST /api/admin/cms/actions cms_edit_legal_waivers
-//          (upserts into `policies` by title — the exact table the public
+//          (upserts into the doc store by title — the exact store the public
 //          /policies/[slug] pages render, and the store booking waivers
 //          resolve from; proven round-trip in Section A.9).
 // The old screen kept 3 invented waivers in local state and wrote policy

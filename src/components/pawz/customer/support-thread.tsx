@@ -165,6 +165,35 @@ export function SupportThread() {
     }
   };
 
+  // F5 · Report a salon message to Trust & Safety (public.message_flags,
+  // worked in Admin → Trust & Safety → Message Flag Review).
+  const [flaggingId, setFlaggingId] = useState<string | null>(null);
+  const [flagReason, setFlagReason] = useState('');
+  const [flagBusy, setFlagBusy] = useState(false);
+  const [flagError, setFlagError] = useState<string | null>(null);
+  const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
+
+  const submitFlag = async (messageId: string) => {
+    setFlagBusy(true);
+    setFlagError(null);
+    try {
+      const res = await fetch('/api/customer/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'flag', message_id: messageId, reason: flagReason.trim() || undefined }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not report this message');
+      setReportedIds((prev) => new Set(prev).add(messageId));
+      setFlaggingId(null);
+      setFlagReason('');
+    } catch (e) {
+      setFlagError(e instanceof Error ? e.message : 'Could not report this message');
+    } finally {
+      setFlagBusy(false);
+    }
+  };
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages.length]);
@@ -229,6 +258,31 @@ export function SupportThread() {
                 <p className={cn('text-[10px] mt-1', m.from === 'customer' ? 'text-primary-foreground/70' : 'text-muted-foreground')}>
                   {m.from === 'customer' ? 'You' : 'All About Pawz'} · {fmtWhen(m.at)}
                 </p>
+                {m.from !== 'customer' && (
+                  reportedIds.has(m.id) ? (
+                    <p className="text-[10px] mt-1 text-muted-foreground">Reported to our Trust &amp; Safety team</p>
+                  ) : flaggingId === m.id ? (
+                    <span className="block mt-2">
+                      <input value={flagReason} onChange={(e) => setFlagReason(e.target.value)}
+                        placeholder="Why are you reporting this? (optional)"
+                        className="w-full rounded-md border border-border bg-background px-2 py-1 text-[12px] text-foreground" />
+                      {flagError && <span className="block text-[11px] text-destructive mt-1">{flagError}</span>}
+                      <span className="flex gap-2 mt-1.5">
+                        <button onClick={() => submitFlag(m.id)} disabled={flagBusy}
+                          className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer">
+                          {flagBusy ? 'Reporting…' : 'Send report'}
+                        </button>
+                        <button onClick={() => { setFlaggingId(null); setFlagError(null); }}
+                          className="rounded-md border border-border px-2 py-0.5 text-[11px] font-medium cursor-pointer">Cancel</button>
+                      </span>
+                    </span>
+                  ) : (
+                    <button onClick={() => { setFlaggingId(m.id); setFlagError(null); }}
+                      className="block text-[10px] mt-1 underline underline-offset-2 text-muted-foreground hover:text-foreground cursor-pointer">
+                      Report
+                    </button>
+                  )
+                )}
               </div>
             </div>
           ))

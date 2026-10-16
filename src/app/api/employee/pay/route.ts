@@ -13,6 +13,11 @@ import { employeeUserId } from "@/lib/employee/staff";
 //   period  — this calendar month's commission totals by ledger status.
 //   lines   — this month's commission ledger lines (per appointment/service)
 //             from crm_commission_entries.
+//   payStubs — the employee's lines in real payroll runs
+//             (public.payroll_run_items ⋈ public.payroll_runs, the store
+//             the payroll engine writes): run number, period, pay date,
+//             run status, hours, gross, tax withheld, commission, net —
+//             the recorded figures, never recomputed here.
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const staffId = searchParams.get("staff_id");
@@ -35,7 +40,7 @@ export async function GET(req: NextRequest) {
         resolvedStaffId = s.rows[0]?.id || null;
       }
       if (!resolvedStaffId) {
-        return NextResponse.json({ staff: null, clockToday: [], period: null, lines: [] });
+        return NextResponse.json({ staff: null, clockToday: [], period: null, lines: [], payStubs: [] });
       }
 
       const prof = await client.query(
@@ -49,7 +54,7 @@ export async function GET(req: NextRequest) {
       );
       const staff = prof.rows[0];
       if (!staff) {
-        return NextResponse.json({ staff: null, clockToday: [], period: null, lines: [] });
+        return NextResponse.json({ staff: null, clockToday: [], period: null, lines: [], payStubs: [] });
       }
 
       const tzRow = await client.query(
@@ -106,6 +111,23 @@ export async function GET(req: NextRequest) {
         [tenant, resolvedStaffId],
       );
 
+      // Pay stubs: this employee's items in payroll runs (fail-soft —
+      // an unavailable runs store reads as no stubs, never an error).
+      const stubs = await client.query(
+        `SELECT i.id::text AS id, r.number AS run_number, r.status AS run_status,
+                r.pay_period_start::text AS period_start, r.pay_period_end::text AS period_end,
+                r.pay_date::text AS pay_date,
+                i.hours_regular::numeric AS hours_regular, i.hours_overtime::numeric AS hours_overtime,
+                i.gross_wages::numeric AS gross_wages, i.tax_withheld::numeric AS tax_withheld,
+                i.commission_amount::numeric AS commission_amount, i.net_paid::numeric AS net_paid
+           FROM public.payroll_run_items i
+           JOIN public.payroll_runs r ON r.id = i.payroll_run_id AND r.tenant_id = $1
+          WHERE i.employee_id = $2::uuid
+          ORDER BY r.pay_date DESC, r.created_at DESC
+          LIMIT 24`,
+        [tenant, resolvedStaffId],
+      ).catch(() => ({ rows: [] as any[] }));
+
       const t = totals.rows[0] || {};
       return NextResponse.json({
         staff: {
@@ -140,6 +162,20 @@ export async function GET(req: NextRequest) {
           ratePercent: l.rate_percent == null ? null : Number(l.rate_percent),
           commissionAmount: Number(l.commission_amount || 0),
           status: l.status,
+        })),
+        payStubs: stubs.rows.map((s: any) => ({
+          id: s.id,
+          runNumber: s.run_number,
+          runStatus: s.run_status,
+          periodStart: s.period_start,
+          periodEnd: s.period_end,
+          payDate: s.pay_date,
+          hoursRegular: Number(s.hours_regular || 0),
+          hoursOvertime: Number(s.hours_overtime || 0),
+          grossWages: Number(s.gross_wages || 0),
+          taxWithheld: Number(s.tax_withheld || 0),
+          commissionAmount: Number(s.commission_amount || 0),
+          netPaid: Number(s.net_paid || 0),
         })),
       });
     });

@@ -15,8 +15,9 @@ export const dynamic = "force-dynamic"
 // Three different things are called "policies" on this platform; this route
 // is ONLY the third:
 //   1. Document Center articles — authored at /admin/docs.
-//   2. SITE policies (public.policies, the legal pages) — edited in place
-//      via /api/admin/policies. Separate store; never touched here.
+//   2. SITE policies (doc_articles content_type='policy', the legal pages)
+//      — authored in the Document Center, served via /api/admin/policies.
+//      Separate store; never touched here.
 //   3. MARKETPLACE SELLER POLICIES — the governance rules sellers read and
 //      accept. Real stores (columns verified firsthand via
 //      information_schema, 2026-10-14; every table carries ONLY a primary

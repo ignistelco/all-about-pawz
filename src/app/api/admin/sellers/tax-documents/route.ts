@@ -30,10 +30,11 @@ export const dynamic = "force-dynamic";
 //     it. The desk records the state; the document itself lives at
 //     document_url when one is supplied.
 //   1099-K 'issued' — recordable ONLY with a document_url: the issued
-//     form's artifact must exist for the record to point at. Generating or
-//     filing a 1099-K is NOT built (no generation machinery, no IRS
-//     filing integration) — this desk registers the issued artifact, it
-//     does not pretend to produce it.
+//     form's artifact must exist for the record to point at. Generation
+//     IS built (see ./generate — it computes the form from recorded
+//     seller orders and the register row points at the generated form);
+//     IRS filing is NOT built (no filing integration) — a manually
+//     recorded 'issued' still registers an artifact produced elsewhere.
 // The other two E3 leaves have NO seller-side store, and are named rather
 // than faked: sales-tax remittance is platform accounting (acct_tax_* —
 // the tenant Taxes surface in Accounting), and no tax-exemption field
@@ -195,7 +196,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error:
-          "An issued 1099-K record needs the issued form's document_url. Generation and IRS filing are not built — this desk registers the artifact, it does not produce it.",
+          "An issued 1099-K record needs the issued form's document_url. Use the 1099-K generation action on this desk to produce one in-platform; IRS filing is not performed by the platform.",
       },
       { status: 400 }
     );
@@ -286,7 +287,7 @@ export async function PATCH(req: NextRequest) {
         return {
           kind: "bad_transition" as const,
           error:
-            "An issued 1099-K record needs the issued form's document_url. Generation and IRS filing are not built — this desk registers the artifact, it does not produce it.",
+            "An issued 1099-K record needs the issued form's document_url. Use the 1099-K generation action on this desk to produce one in-platform; IRS filing is not performed by the platform.",
         };
       }
       const { rows: updated } = await c.query(

@@ -10,8 +10,9 @@ export const dynamic = "force-dynamic";
 // GET /api/admin/analytics/customers — Admin tree I3 · CUSTOMER ANALYTICS
 // (Cohorts · Lifetime value · Churn · Search behavior — ADMIN PORTAL only
 // per the tree). Computed at read from crm_customers + their real
-// activity records; the Search behavior leaf is served as its stated
-// absence (no search store exists — see the lib census header). Gate:
+// activity records; the Search behavior leaf reads public.search_events
+// (recorded by the header search — migration 20261090; stated absence
+// only until that store lands). Gate:
 // 'reports' read, matching the existing analytics routes.
 export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("reports", "read");

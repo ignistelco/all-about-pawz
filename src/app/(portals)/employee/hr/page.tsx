@@ -53,8 +53,9 @@ interface TrainingData {
   enrollments: {
     id: string; status: string; progressPercentage: number;
     enrolledAt: string | null; completedAt: string | null; course: TrainingCourse;
+    launchUrl?: string;
   }[];
-  catalog: (TrainingCourse & { enrolled: boolean })[];
+  catalog: (TrainingCourse & { enrolled: boolean; launchUrl?: string })[];
 }
 
 interface IncidentRow {
@@ -97,6 +98,10 @@ export default function EmployeeHrPage() {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoErr, setPhotoErr] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const [docBusy, setDocBusy] = useState(false);
+  const [docErr, setDocErr] = useState<string | null>(null);
+  const [docType, setDocType] = useState('certification');
+  const docInputRef = useRef<HTMLInputElement | null>(null);
 
   const [severity, setSeverity] = useState('low');
   const [description, setDescription] = useState('');
@@ -188,6 +193,43 @@ export default function EmployeeHrPage() {
       setPhotoErr(e instanceof Error ? e.message : 'Could not upload photo');
     } finally {
       setPhotoBusy(false);
+    }
+  };
+
+  const uploadDocument = async (file: File | null) => {
+    if (!userId || !file) return;
+    setDocBusy(true);
+    setDocErr(null);
+    try {
+      const form = new FormData();
+      form.set('user_id', userId);
+      form.set('kind', 'document');
+      form.set('document_type', docType);
+      form.set('file', file);
+      const res = await fetch('/api/employee/hr', { method: 'POST', body: form });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not upload document');
+      await load();
+    } catch (e) {
+      setDocErr(e instanceof Error ? e.message : 'Could not upload document');
+    } finally {
+      setDocBusy(false);
+    }
+  };
+
+  const removeDocument = async (documentId: string) => {
+    if (!userId) return;
+    setDocBusy(true);
+    setDocErr(null);
+    try {
+      const res = await fetch(`/api/employee/hr?user_id=${encodeURIComponent(userId)}&document_id=${encodeURIComponent(documentId)}`, { method: 'DELETE' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not remove document');
+      await load();
+    } catch (e) {
+      setDocErr(e instanceof Error ? e.message : 'Could not remove document');
+    } finally {
+      setDocBusy(false);
     }
   };
 
@@ -447,8 +489,22 @@ export default function EmployeeHrPage() {
               <h2 className="flex items-center gap-2 text-[13px] font-semibold text-foreground mb-3">
                 <FileText className="size-4 text-muted-foreground" /> My documents
               </h2>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <select value={docType} onChange={(e) => setDocType(e.target.value)} className="rounded-md border px-2 py-1.5 text-[12px]">
+                  <option value="certification">Certification</option>
+                  <option value="offer_letter">Offer letter</option>
+                  <option value="handbook_acknowledgement">Handbook acknowledgement</option>
+                  <option value="identification">Identification</option>
+                  <option value="other">Other</option>
+                </select>
+                <button type="button" disabled={docBusy} onClick={() => docInputRef.current?.click()} className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50">
+                  {docBusy ? 'Uploading…' : 'Upload document'}
+                </button>
+                <input ref={docInputRef} type="file" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.txt" className="hidden" onChange={(e) => { uploadDocument(e.target.files?.[0] || null); e.target.value = ''; }} />
+                {docErr && <span className="text-[12px] text-red-600">{docErr}</span>}
+              </div>
               {data.documents.length === 0 ? (
-                <p className="text-[13px] text-muted-foreground">No documents on your file yet. Management uploads offer letters, certifications, and handbook acknowledgements here.</p>
+                <p className="text-[13px] text-muted-foreground">No documents on your file yet. Upload certifications and acknowledgements here; management can add offer letters and other records to the same file.</p>
               ) : (
                 <div className="divide-y divide-border">
                   {data.documents.map((d) => (
@@ -460,11 +516,16 @@ export default function EmployeeHrPage() {
                           {d.expiresAt ? ` · expires ${fmtDay(d.expiresAt)}` : ''}
                         </p>
                       </div>
-                      {d.url && (
-                        <a href={d.url} target="_blank" rel="noreferrer" className="text-[12px] font-semibold text-primary hover:text-primary/80 shrink-0">
-                          Open
-                        </a>
-                      )}
+                      <div className="flex items-center gap-3 shrink-0">
+                        {d.url && (
+                          <a href={d.url} target="_blank" rel="noreferrer" className="text-[12px] font-semibold text-primary hover:text-primary/80">
+                            Open
+                          </a>
+                        )}
+                        <button type="button" disabled={docBusy} onClick={() => removeDocument(d.id)} className="text-[12px] font-medium text-muted-foreground hover:text-red-600 disabled:opacity-50">
+                          Remove
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -534,9 +595,28 @@ export default function EmployeeHrPage() {
                           </div>
                         </div>
                         <span className="text-[12px] tabular-nums text-muted-foreground shrink-0">{Math.round(e.progressPercentage)}%</span>
-                        <a href="/customer/learn" target="_blank" rel="noreferrer" className="text-[12px] font-semibold text-primary hover:text-primary/80 shrink-0">
+                        <button
+                          type="button"
+                          className="text-[12px] font-semibold text-primary hover:text-primary/80 shrink-0"
+                          onClick={async () => {
+                            // Record the launch in the training register, then
+                            // open the canvas at this course. The canvas opens
+                            // either way — a failed record never traps the
+                            // learner — and the register row is what the
+                            // Training & certifications list above reads.
+                            try {
+                              await fetch('/api/employee/training', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ user_id: userId, course_id: e.course.id, action: 'launch' }),
+                              });
+                            } catch { /* canvas still opens */ }
+                            window.open(e.launchUrl || `/customer/learn?course=${encodeURIComponent(e.course.id)}`, '_blank', 'noreferrer');
+                            load();
+                          }}
+                        >
                           Launch
-                        </a>
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -546,13 +626,18 @@ export default function EmployeeHrPage() {
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Resources — course catalog</p>
                     <div className="divide-y divide-border">
                       {training.catalog.filter((c) => !c.enrolled).map((c) => (
-                        <div key={c.id} className="py-2">
-                          <p className="text-[13px] font-medium text-foreground truncate">{c.title}</p>
-                          <p className="text-[11px] text-muted-foreground">
-                            {c.category || c.courseType || 'Course'}
-                            {c.totalEstimatedHours ? ` · ${c.totalEstimatedHours}h` : ''}
-                            {c.difficultyLevel ? ` · ${c.difficultyLevel}` : ''}
-                          </p>
+                        <div key={c.id} className="py-2 flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-medium text-foreground truncate">{c.title}</p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {c.category || c.courseType || 'Course'}
+                              {c.totalEstimatedHours ? ` · ${c.totalEstimatedHours}h` : ''}
+                              {c.difficultyLevel ? ` · ${c.difficultyLevel}` : ''}
+                            </p>
+                          </div>
+                          <a href={c.launchUrl || `/customer/learn?course=${encodeURIComponent(c.id)}`} target="_blank" rel="noreferrer" className="text-[12px] font-semibold text-primary hover:text-primary/80 shrink-0">
+                            View
+                          </a>
                         </div>
                       ))}
                     </div>

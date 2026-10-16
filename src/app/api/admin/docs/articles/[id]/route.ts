@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import {
   requireDocs, resolveTenantId, isMissingTable, DOCS_SCHEMA_MSG,
-  DOCS_CONTENT_TYPES, slugify, docsAudit,
+  DOCS_CONTENT_TYPES, slugify, docsAudit, masterTenantId,
 } from "@/lib/admin/docs-store";
 
 export const dynamic = "force-dynamic";
@@ -103,7 +103,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           RETURNING *`,
         vals,
       );
-      return { article: rows[0] || null };
+      const article = rows[0] || null;
+      // S4: editing the title/body of a tenant policy article after
+      // master approval returns it to 'pending' — the approval covered
+      // the earlier text, not this one. (Guarded: pre-20261096 schemas
+      // have no signoff column; the publish gate fails closed there.)
+      if (article && article.content_type === "policy" && ("title" in b || "body" in b)) {
+        const masterId = await masterTenantId(c).catch(() => null);
+        if (masterId && tenant !== masterId && article.signoff_status === "approved") {
+          const upd = await c.query(
+            `UPDATE public.doc_articles SET signoff_status = 'pending', signoff_by = NULL, signoff_at = NULL
+              WHERE tenant_id = $1 AND id = $2::uuid RETURNING *`,
+            [tenant, id],
+          ).catch(() => null);
+          if (upd?.rows[0]) return { article: upd.rows[0] };
+        }
+      }
+      return { article };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     if (!out.article) return NextResponse.json({ error: "Not found." }, { status: 404 });

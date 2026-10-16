@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { lastBudgetAlert } from "@/lib/ai/budget-alerts";
 
 export const dynamic = "force-dynamic";
 
@@ -106,6 +107,7 @@ export async function GET(req: NextRequest) {
           spend30d,
           state: limitUsd === null ? "not_set" : spend30d > limitUsd ? "over" : "within",
           pctUsed: limitUsd !== null && limitUsd > 0 ? Math.round((spend30d / limitUsd) * 1000) / 10 : null,
+          lastAlert: await lastBudgetAlert(c, tenant),
         },
         recentInvocations: recent.rows,
       };

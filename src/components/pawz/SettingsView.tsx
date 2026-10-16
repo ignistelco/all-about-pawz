@@ -27,6 +27,7 @@ import {
   GraduationCap,
   Activity,
   Mail,
+  Shield,
 } from 'lucide-react';
 
 // Import All 16 Dedicated Design Screens
@@ -50,6 +51,7 @@ import { CustomerPortalScreen } from './settings/screens/CustomerPortalScreen';
 import { OrgSocialDirectoriesScreen } from './settings/screens/OrgSocialDirectoriesScreen';
 import { OmsAddProductScreen } from './settings/screens/OmsAddProductScreen';
 import { SystemHealthTelemetryScreen } from './settings/screens/SystemHealthTelemetryScreen';
+import { SecurityPostureScreen } from './settings/screens/SecurityPostureScreen';
 import { AnalyticsReportingScreen } from './settings/screens/AnalyticsReportingScreen';
 import { EscrowDepositsForfeituresScreen } from './settings/screens/EscrowDepositsForfeituresScreen';
 import { EmailTemplatesScreen } from './settings/screens/EmailTemplatesScreen';
@@ -103,6 +105,7 @@ export type SettingsTabId =
   | 'health'
   | 'system'
   | 'system-telemetry'
+  | 'security-posture'
   | 'analytics-reporting'
   | 'escrow-deposits';
 
@@ -145,6 +148,7 @@ const TAB_CATEGORIES: TabCategory[] = [
     title: 'HEALTH & SYSTEM STATUS',
     tabs: [
       { id: 'system-telemetry', label: 'System Health', icon: Activity, badge: 'Live' },
+      { id: 'security-posture', label: 'Security Posture', icon: Shield },
     ],
   },
   {

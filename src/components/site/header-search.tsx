@@ -346,7 +346,23 @@ function SearchField({
     setActiveIndex(-1)
   }
 
+  // I2/I3: record the search (and result clicks) into public.search_events
+  // via the beacon endpoint — fire-and-forget; analytics never block or
+  // break the shopper's search.
+  const recordSearchEvent = (payload: Record<string, unknown>) => {
+    try {
+      const body = JSON.stringify(payload)
+      if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+        navigator.sendBeacon("/api/shop/search/events", new Blob([body], { type: "application/json" }))
+      } else {
+        void fetch("/api/shop/search/events", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {})
+      }
+    } catch { /* analytics are best-effort */ }
+  }
+
   const navigateTo = (href: string) => {
+    const q = debouncedQuery.trim()
+    if (q.length >= 2) recordSearchEvent({ query: q, surface: "header", clicked_ref: href })
     setOpen(false)
     onClose?.()
     router.push(href)
@@ -355,6 +371,7 @@ function SearchField({
   const submitSearch = (q: string) => {
     const trimmed = q.trim()
     if (!trimmed) return
+    recordSearchEvent({ query: trimmed, surface: "header", result_count: products.length })
     setOpen(false)
     onClose?.()
     router.push(`/shop?q=${encodeURIComponent(trimmed)}`)

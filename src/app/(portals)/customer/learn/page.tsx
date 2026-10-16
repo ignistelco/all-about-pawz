@@ -688,6 +688,18 @@ export default function LearnPage() {
     };
   }, [homeRange]);
 
+  // Deep-link support (?course=<id>) — other surfaces (the employee
+  // Training face, §6.5) link straight at one course; when the payload
+  // arrives, open the named course if it is among the learner's
+  // enrollments or the published catalog.
+  useEffect(() => {
+    if (!data || openCourseId) return;
+    const wanted = new URLSearchParams(window.location.search).get('course');
+    if (!wanted) return;
+    const enrolled = data.enrollments.find((e) => e.course.id === wanted);
+    if (enrolled) setOpenCourseId(enrolled.course.id);
+  }, [data, openCourseId]);
+
   // Enroll — POST writes a real lms.enrollments row server-side; on success
   // the payload is refetched, so the course moves up into My Courses with
   // its classes and a 0% progress state.

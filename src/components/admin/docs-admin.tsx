@@ -12,6 +12,11 @@ export type DocArticle = {
   published_at: string | null; updated_at: string;
   section_number?: string | null; section_title?: string | null; section_slug?: string | null;
   domain_slug?: string | null; domain_title?: string | null; domain_number?: string | null;
+  // S4 per-tenant authoring: scope marks whose row this is in the editor
+  // ('own' | 'master' read-only | 'signoff' queue); sign-off state rides
+  // tenant policy-class articles (migration 20261096).
+  scope?: string; signoff_status?: string | null; signoff_at?: string | null;
+  owner_tenant_name?: string | null;
 };
 export type DocSection = {
   id: string; domain_id: string | null; parent_id: string | null; number: string; title: string;

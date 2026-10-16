@@ -12,9 +12,11 @@ import { employeeUserId } from "@/lib/employee/staff";
 // own acceptances back.
 //
 // Stores (live schema, read before writing this route):
-//   public.policies               — the site policy store the admin edits
-//                                   (id, title, body, "order", tenant_id).
-//                                   The 8 real shop policies live here.
+//   public.doc_articles           — the site policy store the admin edits
+//                                   (content_type='policy', status='published';
+//                                   S1 consolidation moved site policies into
+//                                   the Document Center doc store — the real
+//                                   shop policies live here).
 //   public.cms_policy_acceptances — the acceptance registry (page_id,
 //                                   page_version, customer_id | user_id,
 //                                   accepted_at). The employee's own rows
@@ -50,12 +52,28 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ policies: [], acceptances: [] });
       }
 
+      // S4 read-time shadowing: the staff member's own tenant's published
+      // policies, with the master tenant's published policies filling any
+      // slug the tenant has not shadowed with its own version. Master
+      // rows are read, never mutated; a tenant policy that shadows a
+      // master slug replaces it for this tenant's staff only. (When the
+      // resolved tenant IS the master, the fill is a no-op.)
+      const master = await client.query(
+        `SELECT id::text AS id FROM public.tenants WHERE slug = 'all-about-pawz' LIMIT 1`,
+      ).catch(() => ({ rows: [] as any[] }));
+      const masterId = master.rows[0]?.id ?? null;
       const policies = await client.query(
-        `SELECT id, title, body, "order" AS sort_order, "updatedAt" AS updated_at
-           FROM public.policies
-          WHERE tenant_id = $1
-          ORDER BY "order" ASC NULLS LAST, title ASC`,
-        [tenant],
+        `SELECT id, title, body, sort AS sort_order, updated_at
+           FROM public.doc_articles
+          WHERE content_type = 'policy' AND status = 'published'
+            AND (tenant_id = $1
+                 OR ($2::uuid IS NOT NULL AND tenant_id = $2::uuid
+                     AND NOT EXISTS (
+                       SELECT 1 FROM public.doc_articles t
+                        WHERE t.tenant_id = $1 AND t.content_type = 'policy'
+                          AND t.status = 'published' AND t.slug = doc_articles.slug)))
+          ORDER BY sort ASC NULLS LAST, title ASC`,
+        [tenant, masterId],
       );
 
       const acceptances = await client.query(

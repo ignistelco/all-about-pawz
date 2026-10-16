@@ -42,8 +42,14 @@ export const dynamic = "force-dynamic";
 // already identity-keyed, so serving the employee audience there is a
 // session-scope widening on the canvas side — not an employee-side build.
 //
-// Read-only by the action's own spec (SA-137): assignments/enrollments are
+// Read by the action's own spec (SA-137): assignments/enrollments are
 // written from the admin/LMS side; this face displays and launches.
+// §6.5 completion (this build): Launch is per-course — each enrollment and
+// catalog row carries a launchUrl into the one canvas (?course=<id>, which
+// the canvas honors by opening that course), and a launch is RECORDED in
+// crm_staff_training_records (POST action=launch) so the register the HR
+// page shows beside this face reflects the staffer's real activity
+// (status 'in_progress'; completions still land from the LMS/admin side).
 // ============================================================================
 
 const num = (v: unknown): number => {
@@ -115,6 +121,7 @@ export async function GET(req: NextRequest) {
       completedAt: iso(e.completed_at),
       lastActivityAt: iso(e.last_activity_at),
       progressPercentage: num(e.progress_percentage),
+      launchUrl: `/customer/learn?course=${encodeURIComponent(String(e.course_id))}`,
       course: {
         id: String(e.course_id),
         title: String(e.course_title || ""),
@@ -144,6 +151,7 @@ export async function GET(req: NextRequest) {
       coverImageUrl: c.cover_image_url ? String(c.cover_image_url) : null,
       category: c.category ? String(c.category) : null,
       enrolled: enrolledCourseIds.has(String(c.id)),
+      launchUrl: `/customer/learn?course=${encodeURIComponent(String(c.id))}`,
     }));
 
     return NextResponse.json({
@@ -154,6 +162,69 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Failed to load training" },
+      { status: 500 },
+    );
+  }
+}
+
+// POST /api/employee/training { user_id, course_id, action: 'launch' } —
+// record a course launch in the caller's OWN training register
+// (crm_staff_training_records). One open ('in_progress') record per course
+// per staffer: a repeat launch returns the existing record instead of
+// stacking duplicates. The register keys on the course title (its design
+// has no course_id column); the title is read from lms.courses, never
+// taken from the request body.
+export async function POST(req: NextRequest) {
+  const b = await req.json().catch(() => ({}));
+  const userId = await employeeUserId(b.user_id ? String(b.user_id) : null);
+  const courseId = String(b.course_id || "").trim();
+  const action = String(b.action || "launch");
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
+  }
+  if (!courseId) {
+    return NextResponse.json({ error: "course_id required" }, { status: 400 });
+  }
+  if (action !== "launch") {
+    return NextResponse.json({ error: "action must be 'launch'" }, { status: 400 });
+  }
+  try {
+    const tenant = resolveTenantId(req);
+    const courseRows = await pgQuery<{ id: string; title: string }>(
+      `SELECT id, title FROM lms.courses WHERE id = $1::uuid LIMIT 1`,
+      [courseId],
+    ).catch(() => []);
+    const course = courseRows[0];
+    if (!course) {
+      return NextResponse.json({ error: "Course not found" }, { status: 404 });
+    }
+    const out = await withPg(async (client) => {
+      const staff = await resolveStaffByUserId(client, tenant, userId);
+      if (!staff) {
+        return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
+      }
+      const existing = await client.query(
+        `SELECT id::text AS id, status FROM public.crm_staff_training_records
+          WHERE tenant_id = $1 AND staff_id = $2::uuid AND training_name = $3
+            AND status IN ('in_progress', 'launched')
+          ORDER BY created_at DESC LIMIT 1`,
+        [tenant, staff.id, course.title],
+      );
+      if (existing.rows[0]) {
+        return NextResponse.json({ ok: true, record: { id: existing.rows[0].id, status: existing.rows[0].status }, alreadyRecorded: true });
+      }
+      const ins = await client.query(
+        `INSERT INTO public.crm_staff_training_records (tenant_id, staff_id, training_name, status)
+         VALUES ($1, $2::uuid, $3, 'in_progress')
+         RETURNING id::text AS id, status`,
+        [tenant, staff.id, course.title],
+      );
+      return NextResponse.json({ ok: true, record: ins.rows[0] }, { status: 201 });
+    });
+    return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to record launch" },
       { status: 500 },
     );
   }

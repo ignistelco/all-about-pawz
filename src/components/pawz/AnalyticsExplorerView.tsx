@@ -9,9 +9,9 @@
 //   · SQL editor — any single read-only SELECT, run inside a read-only
 //     transaction with a 5s timeout and a 500-row cap (server-enforced).
 //   · Saved queries — stored in the designed report-definitions store
-//     (platform-level rows); a recorded SCHEDULE is an intent —
-//     unattended execution is not built (no platform scheduler; stated
-//     on the face and by the API), Run-now executes on demand.
+//     (platform-level rows); a daily/weekly SCHEDULE is executed
+//     unattended by the analytics-exports cron (runs + CSV downloads
+//     listed below), Run-now executes on demand.
 //   · Data governance — the enforcement list + the activity_log trail of
 //     every run/save/delete, read back from the API.
 //   · The NL half: Translate sends the question to the explorer API,
@@ -190,8 +190,12 @@ export const AnalyticsExplorerView: React.FC = () => {
           </button>
           <input value={saveName} onChange={(e) => setSaveName(e.target.value)} placeholder="Save as…"
             className="border border-border rounded-md px-2 py-1.5 text-[12px] bg-background" />
-          <input value={saveSchedule} onChange={(e) => setSaveSchedule(e.target.value)} placeholder="Schedule (optional, recorded)"
-            className="border border-border rounded-md px-2 py-1.5 text-[12px] bg-background" />
+          <select value={saveSchedule} onChange={(e) => setSaveSchedule(e.target.value)}
+            className="border border-border rounded-md px-2 py-1.5 text-[12px] bg-background">
+            <option value="">No schedule</option>
+            <option value="daily">Daily export</option>
+            <option value="weekly">Weekly export</option>
+          </select>
           <button onClick={save} disabled={!saveName.trim()}
             className="px-3 py-1.5 text-[11px] font-semibold rounded-md border border-border bg-background hover:bg-muted/40 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
             <Save className="w-3 h-3" /> SAVE QUERY
@@ -229,7 +233,9 @@ export const AnalyticsExplorerView: React.FC = () => {
           <div key={q.id} className="border border-border/60 rounded-md p-3 bg-background mb-2">
             <div className="flex items-center justify-between">
               <div className="font-semibold text-[13px]">{q.name}
-                {q.schedule && <span className="text-muted-foreground font-normal"> · schedule recorded: {q.schedule} (unattended execution not built)</span>}
+                {q.schedule && (q.schedule === 'daily' || q.schedule === 'weekly'
+                  ? <span className="text-muted-foreground font-normal"> · scheduled: {q.schedule} — runs unattended via the analytics-exports cron</span>
+                  : <span className="text-muted-foreground font-normal"> · schedule recorded: {q.schedule} (unsupported — only daily/weekly run unattended)</span>)}
               </div>
               <div className="flex gap-2">
                 <button onClick={() => run(q.sql, q.id)} disabled={busy}
@@ -245,6 +251,21 @@ export const AnalyticsExplorerView: React.FC = () => {
             <pre className="text-[11px] bg-muted/40 rounded p-2 mt-2 overflow-auto">{q.sql}</pre>
           </div>
         ))}
+
+        <h3 className="font-semibold text-[12px] mt-4 mb-1">Export runs (latest 50)</h3>
+        {!meta.exportRuns || meta.exportRuns.length === 0
+          ? <p className="text-[11px] text-muted-foreground">No scheduled export runs recorded yet. Runs appear here after the analytics-exports cron executes a due schedule.</p>
+          : meta.exportRuns.map((r: Any) => (
+            <div key={r.id} className="flex items-center justify-between border-t border-border/40 py-1.5 text-[11px]">
+              <span>
+                <span className="font-semibold">{r.definitionName}</span> · {r.schedule ?? '—'} · {String(r.createdAt)}
+                {' '}· {r.status}{r.status === 'succeeded' ? ` · ${r.rowCount ?? 0} row(s)${r.truncated ? ' (truncated at cap)' : ''}` : ` · ${r.error ?? 'failed'}`}
+              </span>
+              {r.status === 'succeeded' && (
+                <a href={`/api/admin/analytics/explorer/runs/${r.id}`} className="font-semibold underline underline-offset-2">Download CSV</a>
+              )}
+            </div>
+          ))}
       </div>
 
       {/* Governance */}

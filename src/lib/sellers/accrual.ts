@@ -27,15 +27,33 @@
 //      UPDATE; an order is accrued when its metadata carries
 //      earnings_accrued_at — the stamp is the idempotency key, so a
 //      re-run is a no-op, never a double credit).
-//   2. Per seller, resolves the REFERRAL fee the platform strips
+//   2. Per seller, resolves EVERY fee type the platform strips
 //      (agency model: the platform is Merchant of Record and strips
-//      its fees from the platform balance before the net passes):
-//        a. an effective seller_fee_schedules 'referral' row for this
-//           seller (seller-specific beats tenant default; category-
-//           scoped rows do not apply to whole-order accrual), else
-//        b. the tenant-default 'referral' row, else
-//        c. sellers.commission_rate, else
-//        d. no fee — recorded as fee_source 'none', never invented.
+//      its fees from the platform balance before the net passes).
+//      For each of the five schedule types (referral, fulfillment,
+//      storage, advertising, payment_processing):
+//        a. an effective seller_fee_schedules row of that type for
+//           this seller (seller-specific beats tenant default;
+//           category-scoped rows do not apply to whole-order
+//           accrual), else
+//        b. the tenant-default row of that type, else
+//        c. no fee for that type — recorded as source 'none', never
+//           invented. A type with no active schedule charges nothing.
+//      REFERRAL alone keeps its legacy fallback: when no referral
+//      schedule exists, sellers.commission_rate applies (source
+//      'commission_rate'). No other type falls back to it.
+//      SEMANTICS PER TYPE (the schedule store carries only rate /
+//      flat_amount, so the basis is the type's own):
+//        referral, fulfillment, advertising, payment_processing —
+//          PER ORDER: rate % of the order total, else the flat
+//          amount per order (capped at the order total), exactly
+//          the pattern the referral fee has always used.
+//        storage — PER PERIOD: charged once per accrual run for
+//          the seller (rate % of the run's gross, else the flat
+//          amount once, capped at the run's gross), then allocated
+//          across the run's orders pro-rata by order total (final
+//          order absorbs rounding) so per-order stamps and period
+//          statements sum exactly to the run's fees.
 //      A rate row charges rate × order total; a flat row charges its
 //      flat_amount per order (capped at the order total). UNITS, as the
 //      stores themselves define them: seller_fee_schedules.rate is a
@@ -92,6 +110,20 @@ function money(v: unknown): number {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
 }
 
+export const FEE_TYPES = [
+  "referral",
+  "fulfillment",
+  "storage",
+  "advertising",
+  "payment_processing",
+] as const;
+export type FeeType = (typeof FEE_TYPES)[number];
+export type FeeSource =
+  | "seller_schedule"
+  | "default_schedule"
+  | "commission_rate"
+  | "none";
+
 export type AccrualSellerResult = {
   seller_id: string;
   seller_name: string;
@@ -99,11 +131,34 @@ export type AccrualSellerResult = {
   gross: number;
   fees: number;
   net: number;
-  fee_source: "seller_schedule" | "default_schedule" | "commission_rate" | "none";
+  /** The referral fee's source — kept for the E1 desk's summary. */
+  fee_source: FeeSource;
+  /** Total charged per fee type for this seller in this run. */
+  fee_breakdown: Record<FeeType, number>;
+  /** Where each fee type's charge came from ('none' = no active
+   *  schedule for that type, so nothing was charged for it). */
+  fee_sources: Record<FeeType, FeeSource>;
   payout_id: string | null;
   delay_days: number | null;
   delay_source: string;
 };
+
+type ResolvedFee = {
+  source: FeeSource;
+  rate: number | null;
+  flat: number | null;
+};
+
+const NO_FEE: ResolvedFee = { source: "none", rate: null, flat: null };
+
+/** One fee's amount on one money basis: rate % of the basis when a
+ *  rate is set, else the flat amount capped at the basis — the exact
+ *  computation the referral fee has always used. */
+function feeOnBasis(fee: ResolvedFee, basis: number): number {
+  if (fee.rate !== null) return money(basis * (fee.rate / 100));
+  if (fee.flat !== null) return Math.min(money(fee.flat), basis);
+  return 0;
+}
 
 export type AccrualSummary = {
   sellers: AccrualSellerResult[];
@@ -183,43 +238,97 @@ export async function accrueSellerEarnings(
     const seller = sellerRows[0];
     if (!seller) continue;
 
-    // Referral fee resolution: seller schedule -> default schedule ->
-    // commission_rate -> none. Category-scoped rows never apply to a
-    // whole-order accrual.
-    const { rows: feeRows } = await client.query(
-      `SELECT seller_id, rate::float AS rate, flat_amount::float AS flat_amount
-         FROM public.seller_fee_schedules
-        WHERE tenant_id = $1 AND fee_type = 'referral' AND category_id IS NULL
-          AND (seller_id = $2::uuid OR seller_id IS NULL)
-          AND (effective_from IS NULL OR effective_from <= CURRENT_DATE)
-          AND (effective_to IS NULL OR effective_to >= CURRENT_DATE)
-        ORDER BY (seller_id IS NULL) ASC, created_at DESC
-        LIMIT 1`,
-      [tenantId, sellerId],
-    );
-    const feeRow = feeRows[0];
-    let feeSource: AccrualSellerResult["fee_source"] = "none";
-    let feeFor = (_total: number) => 0;
-    if (feeRow && (feeRow.rate !== null || feeRow.flat_amount !== null)) {
-      feeSource = feeRow.seller_id ? "seller_schedule" : "default_schedule";
-      feeFor = (total) =>
-        feeRow.rate !== null
-          ? money(total * (Number(feeRow.rate) / 100))
-          : Math.min(money(feeRow.flat_amount), total);
-    } else if (seller.commission_rate !== null && seller.commission_rate !== undefined) {
-      feeSource = "commission_rate";
-      const rate = Number(seller.commission_rate);
-      feeFor = (total) => money(total * rate);
+    // Fee resolution, per type: seller schedule -> tenant-default
+    // schedule -> none. Category-scoped rows never apply to a
+    // whole-order accrual. Referral alone falls back to the seller's
+    // commission_rate when it has no schedule (its legacy behavior).
+    const resolved = {} as Record<FeeType, ResolvedFee>;
+    for (const feeType of FEE_TYPES) {
+      const { rows: feeRows } = await client.query(
+        `SELECT seller_id, rate::float AS rate, flat_amount::float AS flat_amount
+           FROM public.seller_fee_schedules
+          WHERE tenant_id = $1 AND fee_type = $3 AND category_id IS NULL
+            AND (seller_id = $2::uuid OR seller_id IS NULL)
+            AND (effective_from IS NULL OR effective_from <= CURRENT_DATE)
+            AND (effective_to IS NULL OR effective_to >= CURRENT_DATE)
+          ORDER BY (seller_id IS NULL) ASC, created_at DESC
+          LIMIT 1`,
+        [tenantId, sellerId, feeType],
+      );
+      const feeRow = feeRows[0];
+      resolved[feeType] =
+        feeRow && (feeRow.rate !== null || feeRow.flat_amount !== null)
+          ? {
+              source: feeRow.seller_id ? "seller_schedule" : "default_schedule",
+              rate: feeRow.rate !== null ? Number(feeRow.rate) : null,
+              flat: feeRow.flat_amount !== null ? Number(feeRow.flat_amount) : null,
+            }
+          : NO_FEE;
     }
+    if (
+      resolved.referral.source === "none" &&
+      seller.commission_rate !== null &&
+      seller.commission_rate !== undefined
+    ) {
+      // commission_rate is a 0..1 FRACTION (its CHECK) — converted to
+      // the schedule PERCENT scale so feeOnBasis applies uniformly.
+      resolved.referral = {
+        source: "commission_rate",
+        rate: Number(seller.commission_rate) * 100,
+        flat: null,
+      };
+    }
+    const feeSource = resolved.referral.source;
 
+    // Per-order types charge on every order in the run; storage is
+    // per-period and is charged once below, after gross is known.
+    const PER_ORDER_TYPES: FeeType[] = [
+      "referral",
+      "fulfillment",
+      "advertising",
+      "payment_processing",
+    ];
     let gross = 0;
     let fees = 0;
-    const perOrder: { id: string; fee: number }[] = [];
+    const feeBreakdown = {} as Record<FeeType, number>;
+    for (const t of FEE_TYPES) feeBreakdown[t] = 0;
+    const perOrder: { id: string; fee: number; byType: Record<FeeType, number> }[] = [];
     for (const o of sellerOrders) {
-      const fee = feeFor(o.total);
-      perOrder.push({ id: o.id, fee });
+      const byType = {} as Record<FeeType, number>;
+      for (const t of FEE_TYPES) byType[t] = 0;
+      let fee = 0;
+      for (const t of PER_ORDER_TYPES) {
+        const amount = feeOnBasis(resolved[t], o.total);
+        byType[t] = amount;
+        feeBreakdown[t] = money(feeBreakdown[t] + amount);
+        fee = money(fee + amount);
+      }
+      perOrder.push({ id: o.id, fee, byType });
       gross = money(gross + o.total);
       fees = money(fees + fee);
+    }
+
+    // Storage — PER PERIOD: a single charge for this accrual run
+    // (rate % of the run's gross, else the flat amount once, capped
+    // at the run's gross), never multiplied per order. It is then
+    // allocated across the run's orders pro-rata by order total —
+    // the final order absorbs rounding — so each order's stamped
+    // earnings_fee / earnings_fees and the period statements built
+    // from those stamps sum exactly to the run's total fees.
+    const storageFee = feeOnBasis(resolved.storage, gross);
+    if (storageFee > 0 && gross > 0) {
+      feeBreakdown.storage = storageFee;
+      fees = money(fees + storageFee);
+      let allocated = 0;
+      perOrder.forEach((o, i) => {
+        const share =
+          i === perOrder.length - 1
+            ? money(storageFee - allocated)
+            : money(storageFee * (sellerOrders[i].total / gross));
+        allocated = money(allocated + share);
+        o.byType.storage = share;
+        o.fee = money(o.fee + share);
+      });
     }
     const net = money(gross - fees);
 
@@ -289,10 +398,11 @@ export async function accrueSellerEarnings(
             SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
                   'earnings_accrued_at', to_jsonb(now()),
                   'earnings_fee', to_jsonb($3::numeric),
+                  'earnings_fees', $5::jsonb,
                   'earnings_payout_id', to_jsonb($4::text)),
                 updated_at = now()
           WHERE tenant_id = $1 AND id = $2`,
-        [tenantId, o.id, o.fee, payoutId],
+        [tenantId, o.id, o.fee, payoutId, JSON.stringify(o.byType)],
       );
     }
 
@@ -310,6 +420,10 @@ export async function accrueSellerEarnings(
         fees,
         net,
         fee_source: feeSource,
+        fee_breakdown: feeBreakdown,
+        fee_sources: Object.fromEntries(
+          FEE_TYPES.map((t) => [t, resolved[t].source]),
+        ),
         delay_days: delay.delayDays,
         delay_source: delay.source,
       },
@@ -323,6 +437,10 @@ export async function accrueSellerEarnings(
       fees,
       net,
       fee_source: feeSource,
+      fee_breakdown: feeBreakdown,
+      fee_sources: Object.fromEntries(
+        FEE_TYPES.map((t) => [t, resolved[t].source]),
+      ) as Record<FeeType, FeeSource>,
       payout_id: payoutId,
       delay_days: delay.delayDays,
       delay_source: delay.source,

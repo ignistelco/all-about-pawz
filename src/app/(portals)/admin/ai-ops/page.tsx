@@ -6,7 +6,7 @@ import { Cpu, FileText, FlaskConical, AlertTriangle, Wallet, Activity, ArrowUpRi
 import { Badge } from '@/components/ui/badge';
 
 type Overview = {
-  counts: { models: number; prompts: number; evals: number; open_incidents: number; invocations: number; tasks_proposed: number; disclosures: number };
+  counts: { models: number; prompts: number; evals: number; open_incidents: number; invocations: number; tasks_proposed: number; disclosures: number; ab_tests?: number; agents?: number };
   spend30d: number;
   recentInvocations: Array<{
     id: string; feature: string; status: string; input_tokens: number; output_tokens: number;
@@ -39,6 +39,8 @@ export default function AiOpsOverviewPage() {
         { label: 'Spend (30d)', value: `$${data.spend30d.toFixed(2)}`, icon: Wallet, href: '/admin/ai-ops/cost', description: 'Last 30 days' },
         { label: 'Functions — proposed', value: String(data.counts.tasks_proposed), icon: Bot, href: '/admin/ai-ops/functions', description: 'AI work awaiting a human decision' },
         { label: 'Disclosures', value: String(data.counts.disclosures), icon: FileCheck, href: '/admin/ai-ops/disclosures', description: 'Registry records (J6)' },
+        { label: 'A/B tests', value: String(data.counts.ab_tests ?? 0), icon: FlaskConical, href: '/admin/ai-ops/ab-tests', description: 'Prompt experiments (J2)' },
+        { label: 'AI agents', value: String(data.counts.agents ?? 0), icon: Bot, href: '/admin/ai-ops/agents', description: 'Agent + MCP registries (J6)' },
       ]
     : [];
 

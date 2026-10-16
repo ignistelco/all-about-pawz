@@ -10,6 +10,7 @@ import {
   KPI_DEFINITIONS,
   METRIC_DEFINITIONS,
 } from "@/lib/analytics/platform";
+import { searchStats } from "@/lib/analytics/search-stats";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,9 +24,9 @@ export const dynamic = "force-dynamic";
 //        read — check-then-insert per key, PK-only stores), the recorded
 //        facts + snapshots per seller, category performance computed from
 //        seller_listings, listing quality from the listings' recorded
-//        health_score + the KPI snapshots, and Search performance served
-//        as its stated absence (no search store exists; shop search is
-//        Algolia, external — see below).
+//        health_score + the KPI snapshots, and Search performance read
+//        from public.search_events (the store the header search records
+//        into — migration 20261090; stated absence only until it lands).
 // POST {action:"compute"} — the writer run: recomputes the computable
 //        metric facts + KPI snapshots from real rows
 //        (idempotent per day — a rerun replaces that day's rows), audited
@@ -137,7 +138,8 @@ export async function GET(req: NextRequest) {
          FROM public.seller_capabilities WHERE tenant_id = $1::uuid`,
       [tenant],
     );
-    return { seeded, kpiDefs: kpiDefs.rows, metricDefs: metricDefs.rows, sellers: sellers.rows, facts: facts.rows, snapshots: snapshots.rows, categories: categories.rows, quality: quality.rows, tiers: tiers.rows };
+    const search = await searchStats(client, tenant);
+    return { seeded, kpiDefs: kpiDefs.rows, metricDefs: metricDefs.rows, sellers: sellers.rows, facts: facts.rows, snapshots: snapshots.rows, categories: categories.rows, quality: quality.rows, tiers: tiers.rows, search };
   }).catch(() => null);
 
   if (!result) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
@@ -208,9 +210,9 @@ export async function GET(req: NextRequest) {
       })),
       derivation: "The tenant's seller_listings grouped by their recorded category_id (the column carries no FK; names resolve against taxonomy_nodes where the id matches). Order/GMV performance by category is not computable — orders carry no seller or listing attribution.",
     },
-    searchPerformance: {
+    searchPerformance: result.search ?? {
       recorded: false,
-      derivation: "Not recorded: no search-performance store exists in any schema and shop search runs on Algolia (external) — its query analytics are not in this database. Served as this stated absence, never as invented numbers.",
+      derivation: "The search-event store (public.search_events, migration 20261090) is not queryable yet, so no figures are served. Once it is live, this leaf reports the searches the header search itself records — never invented numbers.",
     },
     notComputableMetrics: notComputable,
     kpiDefinitionKeys: KPI_DEFINITIONS.map((d) => d.key),

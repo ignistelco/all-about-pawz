@@ -5,10 +5,10 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { generateText } from "@/lib/ai";
+import { runGovernedExplorerQuery } from "@/lib/analytics/explorer-run";
 import {
   BUILDER_TABLES,
   EXPLORER_ROW_CAP,
-  EXPLORER_TIMEOUT_MS,
   validateExplorerSql,
 } from "@/lib/analytics/platform";
 
@@ -37,12 +37,12 @@ export const dynamic = "force-dynamic";
 //     'admin_saved_query'; the SQL + an optional schedule ride the
 //     definition jsonb). 0 rows before this bite; zero code references.
 //   · SCHEDULED EXPORTS — the schedule is RECORDED on the saved query's
-//     definition. Unattended execution is NOT built: there is no
-//     platform scheduler for it (seller_report_runs.seller_id is NOT
-//     NULL, so admin runs cannot ride the seller runs store, and the
-//     platform-cron question is a standing ship-prep item, the support
-//     sweep precedent). "Run now" executes any saved query on demand.
-//     The face states this exactly — nothing pretends to be scheduled.
+//     definition and executed unattended by /api/cron/analytics-exports
+//     (vercel.json, daily; due-ness per recorded frequency) through this
+//     same governed gate; runs + CSVs record in analytics_export_runs
+//     (migration 20261091 — seller_report_runs.seller_id is NOT NULL, so
+//     admin runs cannot ride the seller store). "Run now" executes any
+//     saved query on demand.
 //   · DATA GOVERNANCE — enforced, not described: (1) every run executes
 //     inside a READ-ONLY transaction (SET TRANSACTION READ ONLY) with a
 //     5s statement timeout, behind a conservative single-statement
@@ -76,32 +76,9 @@ async function logExplorer(
   }).catch(() => null);
 }
 
-async function runGovernedQuery(sql: string): Promise<{ columns: string[]; rows: Row[]; truncated: boolean; ms: number }> {
-  const started = Date.now();
-  const out = await withPg(async (client) => {
-    await client.query("BEGIN");
-    try {
-      await client.query("SET TRANSACTION READ ONLY");
-      await client.query(`SET LOCAL statement_timeout = '${EXPLORER_TIMEOUT_MS}'`);
-      const res = await client.query(
-        `SELECT * FROM (${sql}) AS _explorer LIMIT ${EXPLORER_ROW_CAP + 1}`,
-      );
-      await client.query("ROLLBACK");
-      const rows = (res.rows as Row[]).slice(0, EXPLORER_ROW_CAP);
-      return {
-        columns: res.fields.map((f) => f.name),
-        rows,
-        truncated: res.rows.length > EXPLORER_ROW_CAP,
-        ms: Date.now() - started,
-      };
-    } catch (e) {
-      await client.query("ROLLBACK").catch(() => null);
-      throw e;
-    }
-  });
-  if (!out) throw new Error("DB unavailable");
-  return out;
-}
+// The governed runner lives in lib/analytics/explorer-run (shared with
+// the scheduled-exports cron) — one read-only gate for every execution.
+const runGovernedQuery = runGovernedExplorerQuery;
 
 export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("reports", "read");
@@ -129,7 +106,19 @@ export async function GET(req: NextRequest) {
         ORDER BY "createdAt" DESC LIMIT 50`,
       [tenant],
     );
-    return { saved: saved.rows, cols: cols.rows, trail: trail.rows };
+    // I4 export runs — fail-soft until migration 20261091 lands.
+    let exportRuns: any[] = [];
+    try {
+      const runs = await client.query(
+        `SELECT id::text AS id, definition_id::text AS definition_id, definition_name,
+                schedule, status, row_count, truncated, error, created_at
+           FROM public.analytics_export_runs
+          WHERE tenant_id = $1::uuid ORDER BY created_at DESC LIMIT 50`,
+        [tenant],
+      );
+      exportRuns = runs.rows;
+    } catch { /* runs store not applied yet */ }
+    return { saved: saved.rows, cols: cols.rows, trail: trail.rows, exportRuns };
   }).catch(() => null);
 
   if (!result) return NextResponse.json({ error: "DB unavailable" }, { status: 503 });
@@ -167,7 +156,18 @@ export async function GET(req: NextRequest) {
       })),
     },
     nlGate: "Natural-language → SQL is wired through the platform AI provider (the J section's machinery — lib/ai, logged as feature analytics_nl_sql). Translate drafts a SELECT from your question and places it in the editor; it is never executed by the translator. Run executes it through the same read-only gate as hand-written SQL, and the translation is written to the governance trail.",
-    scheduledExports: "A schedule recorded on a saved query is a recorded intent. Unattended execution is not built — there is no platform scheduler for it yet (admin runs cannot ride seller_report_runs: its seller_id is NOT NULL). Run-now executes any saved query on demand.",
+    scheduledExports: "A saved query with a schedule (daily or weekly) is executed unattended by the analytics-exports cron (/api/cron/analytics-exports, registered in vercel.json) through this same governed read-only gate; each run and its CSV are recorded below and on the governance trail. Schedules with any other value are recorded intent only — the runner reports them as unsupported rather than pretending they run. Run-now still executes any saved query on demand.",
+    exportRuns: (result.exportRuns ?? []).map((r) => ({
+      id: String(r.id),
+      definitionId: r.definition_id ? String(r.definition_id) : null,
+      definitionName: String(r.definition_name),
+      schedule: r.schedule ?? null,
+      status: String(r.status),
+      rowCount: r.row_count ?? null,
+      truncated: Boolean(r.truncated),
+      error: r.error ?? null,
+      createdAt: r.created_at,
+    })),
   });
 }
 

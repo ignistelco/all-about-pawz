@@ -16,41 +16,25 @@ import { guardPayloadIds, guardRequiredFields } from "@/lib/quick-actions/valida
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import { pgExec, pgQuery } from "@/lib/pg";
+import { withPg } from "@/lib/crm/enterprise";
+import { upsertDocPolicy } from "@/lib/policies/site-policies";
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Policy pages on the public site are served from the `policies` table
+// Policy pages on the public site are served from the Document Center doc
+// store (doc_articles, content_type='policy') via repo.list("policies")
 // (policy-boxes island + /policies/[slug], slug = slugified title). The
-// legal-waivers and policies-page quick actions write there so an edit in
-// the admin is what the site renders. (They used to write cms_pages,
+// legal-waivers and policies-page quick actions write there — through the
+// single-store writer in lib/policies/site-policies.ts — so an edit in the
+// admin is what the site renders. (S1 consolidation: public.policies is
+// retired as a write target; they used to write cms_pages before that,
 // which has no public renderer.)
-const slugifyTitle = (title: string) =>
-  title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-
 async function upsertPolicy(tenant: string, title: string, body: string | null): Promise<{ id: string; slug: string; created: boolean }> {
-  const slug = slugifyTitle(title);
-  const existing = await pgQuery<{ id: string; title: string }>(
-    `SELECT id, title FROM public.policies WHERE tenant_id = $1`,
-    [tenant],
-  );
-  const match = existing.find((p) => slugifyTitle(p.title) === slug);
-  if (match) {
-    await pgExec(
-      `UPDATE public.policies SET title = $1, body = COALESCE($2, body) WHERE id = $3 AND tenant_id = $4`,
-      [title, body, match.id, tenant],
-    );
-    return { id: match.id, slug, created: false };
-  }
-  const rows = await pgQuery<{ id: string }>(
-    `INSERT INTO public.policies (id, title, body, "order", tenant_id)
-     VALUES (gen_random_uuid()::text, $1, $2,
-             (SELECT COALESCE(MAX("order"), 0) + 1 FROM public.policies WHERE tenant_id = $3), $3)
-     RETURNING id`,
-    [title, body ?? "", tenant],
-  );
-  return { id: rows[0]?.id ?? "", slug, created: true };
+  const out = await withPg(async (c) => upsertDocPolicy(c, tenant, title, body));
+  if (!out) throw new Error("Database unavailable");
+  return { id: out.policy.id, slug: out.policy.slug, created: out.created };
 }
 
 export async function POST(req: NextRequest) {
