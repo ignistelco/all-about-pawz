@@ -55,8 +55,17 @@ export async function GET(req: NextRequest) {
         );
         abTests = rows[0]?.n ?? 0;
       } catch { /* table not applied yet */ }
+      // J6 agent registry count — fail-soft until migration 20261094 lands.
+      let agents = 0;
+      try {
+        const { rows } = await c.query(
+          `SELECT count(*)::int AS n FROM public.ai_agents WHERE tenant_id IS NULL OR tenant_id = $1`,
+          [tenant]
+        );
+        agents = rows[0]?.n ?? 0;
+      } catch { /* table not applied yet */ }
       return {
-        counts: { ...counts.rows[0], ab_tests: abTests },
+        counts: { ...counts.rows[0], ab_tests: abTests, agents },
         spend30d: spend.rows[0]?.spend_30d ?? 0,
         recentInvocations: recent.rows,
       };
