@@ -104,6 +104,29 @@ export async function resolveMuxCredentials(): Promise<MuxCredentials | null> {
   return { tokenId, tokenSecret, signingSecret }
 }
 
+/**
+ * The API credential pair ONLY (token id + secret) — creating and
+ * disabling streams never need the webhook signing secret, so a
+ * missing signing secret must not block provisioning (it blocks
+ * only the webhook door, which resolves its secret separately).
+ * Server-internal, same discipline as resolveMuxCredentials.
+ */
+export async function resolveMuxApiCredentials(): Promise<{
+  tokenId: string
+  tokenSecret: string
+} | null> {
+  const { values } = await readRaw()
+  const tokenId = values.get("mux.token_id")
+  const tokenSecret = values.get("mux.token_secret")
+  if (!tokenId || !tokenSecret) return null
+  return { tokenId, tokenSecret }
+}
+
+/** Whether the streaming API pair is plugged in (values never leave). */
+export async function isMuxApiConfigured(): Promise<boolean> {
+  return (await resolveMuxApiCredentials()) !== null
+}
+
 /** Signing secret only (the webhook endpoint's resolver). */
 export async function resolveMuxSigningSecret(): Promise<string | null> {
   const { values } = await readRaw()

@@ -55,7 +55,9 @@ export interface HttpDescriptor {
   body?: unknown
 }
 
-const basicAuth = (creds: MuxCredentials): string =>
+type MuxApiCredentials = Pick<MuxCredentials, "tokenId" | "tokenSecret">
+
+const basicAuth = (creds: MuxApiCredentials): string =>
   `Basic ${Buffer.from(`${creds.tokenId}:${creds.tokenSecret}`).toString("base64")}`
 
 /** Mux create-live-stream request (secret-carrying — server-internal).
@@ -63,7 +65,7 @@ const basicAuth = (creds: MuxCredentials): string =>
  *  record (seller_live_streams.title) is the title of record, so the
  *  title is not sent. */
 export function buildMuxCreateLiveStreamRequest(
-  creds: MuxCredentials,
+  creds: MuxApiCredentials,
 ): HttpDescriptor {
   return {
     method: "POST",
@@ -85,7 +87,7 @@ export function buildMuxCreateLiveStreamRequest(
  *  PUT /video/v1/live-streams/{id}/disable — the stream can no longer
  *  be streamed to; its recording still completes). */
 export function buildMuxDisableLiveStreamRequest(
-  creds: MuxCredentials,
+  creds: MuxApiCredentials,
   muxLiveStreamId: string,
 ): HttpDescriptor {
   return {
@@ -234,7 +236,7 @@ export function parseMuxEvent(json: any): MuxEvent {
  * the error: it carries the stream key, a credential.
  */
 export async function createMuxLiveStreamLive(
-  creds: MuxCredentials,
+  creds: MuxApiCredentials,
 ): Promise<ProvisionedStream> {
   const req = buildMuxCreateLiveStreamRequest(creds)
   let res: Response
@@ -263,7 +265,7 @@ export async function createMuxLiveStreamLive(
  * create executor: a throw carries only a stable code + status.
  */
 export async function disableMuxLiveStreamLive(
-  creds: MuxCredentials,
+  creds: MuxApiCredentials,
   muxLiveStreamId: string,
 ): Promise<void> {
   const req = buildMuxDisableLiveStreamRequest(creds, muxLiveStreamId)
