@@ -366,28 +366,56 @@ export async function GET(req: NextRequest) {
       }
 
       case "calendar": {
-        const [sessionRows, eventRows] = await Promise.all([
+        // §6.16.8 — the calendar carries three real event kinds: live
+        // sessions, cohort events, and assignment due dates
+        // (lms.assignments.due_date for the learner's enrolled courses,
+        // with the learner's own submission status). The window is wide
+        // (± months) so month navigation has real data to show in
+        // either direction; the page grids/filters client-side.
+        const [sessionRows, eventRows, assignmentRows] = await Promise.all([
           courseIds.length
             ? pgQuery<Record<string, any>>(
-                `SELECT s.id, s.title, s.session_type, s.starts_at,
-                        s.ends_at, s.status, c.title AS course_title
+                `SELECT s.id, s.title, s.session_type, s.description,
+                        s.starts_at, s.ends_at, s.status, s.meeting_url,
+                        c.title AS course_title
                    FROM lms.live_sessions s
                    LEFT JOIN lms.courses c ON c.id = s.course_id
                   WHERE s.course_id = ANY($1::uuid[])
-                    AND s.starts_at >= now() - interval '30 days'
-                  ORDER BY s.starts_at LIMIT 100`,
+                    AND s.starts_at >= now() - interval '6 months'
+                    AND s.starts_at < now() + interval '12 months'
+                  ORDER BY s.starts_at LIMIT 200`,
                 [courseIds],
               )
             : Promise.resolve([] as Record<string, any>[]),
           pgQuery<Record<string, any>>(
-            `SELECT e.id, e.title, e.event_type, e.start_time, e.end_time, e.location
+            `SELECT e.id, e.title, e.event_type, e.description,
+                    e.start_time, e.end_time, e.location
                FROM lms.cohort_calendar e
                JOIN lms.cohort_members m ON m.cohort_id = e.cohort_id
               WHERE m.learner_user_id = $1 AND m.status NOT IN ('dropped', 'withdrawn')
-                AND e.start_time >= now() - interval '30 days'
-              ORDER BY e.start_time LIMIT 100`,
+                AND e.start_time >= now() - interval '6 months'
+                AND e.start_time < now() + interval '12 months'
+              ORDER BY e.start_time LIMIT 200`,
             [userId],
           ),
+          courseIds.length
+            ? pgQuery<Record<string, any>>(
+                `SELECT a.id, a.title, a.assignment_type, a.submission_type,
+                        a.due_date, a.late_submission_allowed,
+                        c.title AS course_title,
+                        s.status AS submission_status, s.submitted_at
+                   FROM lms.assignments a
+                   JOIN lms.courses c ON c.id = a.course_id
+                   LEFT JOIN lms.artifact_submissions s
+                     ON s.assignment_id = a.id AND s.learner_user_id = $2
+                  WHERE a.is_published AND a.course_id = ANY($1::uuid[])
+                    AND a.due_date IS NOT NULL
+                    AND a.due_date >= now() - interval '6 months'
+                    AND a.due_date < now() + interval '12 months'
+                  ORDER BY a.due_date LIMIT 200`,
+                [courseIds, userId],
+              )
+            : Promise.resolve([] as Record<string, any>[]),
         ]);
         const events = [
           ...sessionRows.map((r) => ({
@@ -395,6 +423,11 @@ export async function GET(req: NextRequest) {
             kind: "live_session" as const,
             title: str(r.title) ?? "",
             detail: str(r.course_title),
+            courseTitle: str(r.course_title),
+            description: str(r.description),
+            location: null,
+            meetingUrl: str(r.meeting_url),
+            href: "/customer/learn/meet",
             startsAt: iso(r.starts_at),
             endsAt: iso(r.ends_at),
             status: str(r.status),
@@ -404,36 +437,224 @@ export async function GET(req: NextRequest) {
             kind: "cohort_event" as const,
             title: str(r.title) ?? "",
             detail: str(r.location),
+            courseTitle: null,
+            description: str(r.description),
+            location: str(r.location),
+            meetingUrl: null,
+            href: null,
             startsAt: iso(r.start_time),
             endsAt: iso(r.end_time),
             status: str(r.event_type),
           })),
+          ...assignmentRows.map((r) => ({
+            id: `assignment-${String(r.id)}`,
+            kind: "assignment_due" as const,
+            title: str(r.title) ?? "",
+            detail: str(r.course_title),
+            courseTitle: str(r.course_title),
+            description: null,
+            location: null,
+            meetingUrl: null,
+            href: "/customer/learn/assignments",
+            startsAt: iso(r.due_date),
+            endsAt: iso(r.due_date),
+            status: str(r.submission_status) ?? "not_submitted",
+          })),
         ].sort((a, b) => String(a.startsAt ?? "").localeCompare(String(b.startsAt ?? "")));
-        return noStore({ section, events });
+        const upcomingAssignments = assignmentRows
+          .filter((r) => r.due_date && new Date(iso(r.due_date) ?? "").getTime() >= Date.now())
+          .map((r) => ({
+            id: String(r.id),
+            title: str(r.title) ?? "",
+            courseTitle: str(r.course_title),
+            assignmentType: str(r.assignment_type),
+            submissionType: str(r.submission_type),
+            dueDate: iso(r.due_date),
+            lateSubmissionAllowed: Boolean(r.late_submission_allowed),
+            submissionStatus: str(r.submission_status),
+            submittedAt: iso(r.submitted_at),
+          }));
+        return noStore({ section, events, upcomingAssignments });
       }
 
       case "messages": {
-        const [inboxRows, convoRows] = await Promise.all([
-          pgQuery<Record<string, any>>(
-            `SELECT id, message_body, sender_type, is_read, created_at
-               FROM lms.in_app_messages
-              WHERE recipient_id = $1
-              ORDER BY created_at DESC LIMIT 50`,
-            [userId],
-          ),
-          pgQuery<Record<string, any>>(
-            `SELECT cv.id, cv.title, cv.conversation_type, cv.last_message_at,
-                    (SELECT body FROM lms.conversation_messages cm
-                      WHERE cm.conversation_id = cv.id
-                      ORDER BY cm.created_at DESC LIMIT 1) AS last_body
-               FROM lms.conversations cv
+        // §6.16.9 — folders are real partitions of the same stores:
+        //   Inbox  = lms.in_app_messages addressed to the learner +
+        //            their active (not archived) conversations
+        //   Sent   = lms.conversation_messages the learner sent +
+        //            in_app_messages they sent
+        //   Trash  = their archived conversations (lms.conversations
+        //            .is_archived)
+        // Participant display names resolve from the profile stores
+        // that actually carry names: lms.learner_profiles
+        // (preferred_name) then lms.instructor_profiles (display_name).
+        const nameFor = (uid: string) =>
+          `COALESCE(
+             (SELECT lp.preferred_name FROM lms.learner_profiles lp
+               WHERE lp.user_id = ${uid} ORDER BY lp.created_at ASC LIMIT 1),
+             (SELECT ip.display_name FROM lms.instructor_profiles ip
+               WHERE ip.user_id = ${uid} ORDER BY ip.created_at ASC LIMIT 1))`;
+        const convoSelect = `
+            SELECT cv.id, cv.title, cv.conversation_type, cv.course_id,
+                   cv.cohort_id, cv.last_message_at, cv.created_at,
+                   c.title AS course_title,
+                   (SELECT body FROM lms.conversation_messages cm
+                      WHERE cm.conversation_id = cv.id AND cm.deleted_at IS NULL
+                      ORDER BY cm.created_at DESC LIMIT 1) AS last_body,
+                   (SELECT count(*)::int FROM lms.conversation_messages cm
+                      WHERE cm.conversation_id = cv.id AND cm.deleted_at IS NULL
+                        AND cm.sender_id <> $1
+                        AND cm.created_at > COALESCE(p.last_read_at, 'epoch'::timestamptz)
+                   ) AS unread_count
+              FROM lms.conversations cv
+              JOIN lms.conversation_participants p
+                ON p.conversation_id = cv.id AND p.user_id = $1 AND p.left_at IS NULL
+              LEFT JOIN lms.courses c ON c.id = cv.course_id`;
+        const [inboxRows, convoRows, archivedRows, participantRows, sentRows, sentInboxRows, contactRows] =
+          await Promise.all([
+            pgQuery<Record<string, any>>(
+              `SELECT id, message_body, sender_type, sender_id, is_read, created_at,
+                      ${nameFor("sender_id")} AS sender_name
+                 FROM lms.in_app_messages
+                WHERE recipient_id = $1
+                ORDER BY created_at DESC LIMIT 50`,
+              [userId],
+            ),
+            pgQuery<Record<string, any>>(
+              `${convoSelect}
+                WHERE NOT cv.is_archived
+                ORDER BY cv.last_message_at DESC NULLS LAST LIMIT 50`,
+              [userId],
+            ),
+            pgQuery<Record<string, any>>(
+              `${convoSelect}
+                WHERE cv.is_archived
+                ORDER BY cv.last_message_at DESC NULLS LAST LIMIT 50`,
+              [userId],
+            ),
+            pgQuery<Record<string, any>>(
+              `SELECT p.conversation_id, p.user_id, p.role,
+                      ${nameFor("p.user_id")} AS display_name
+                 FROM lms.conversation_participants p
+                 JOIN lms.conversations cv ON cv.id = p.conversation_id
+                 JOIN lms.conversation_participants mine
+                   ON mine.conversation_id = cv.id AND mine.user_id = $1 AND mine.left_at IS NULL
+                WHERE p.left_at IS NULL
+                ORDER BY p.joined_at ASC LIMIT 500`,
+              [userId],
+            ),
+            pgQuery<Record<string, any>>(
+              `SELECT cm.id, cm.conversation_id, cm.body, cm.created_at,
+                      cv.title AS conversation_title, cv.conversation_type
+                 FROM lms.conversation_messages cm
+                 JOIN lms.conversations cv ON cv.id = cm.conversation_id
+                WHERE cm.sender_id = $1 AND cm.deleted_at IS NULL
+                ORDER BY cm.created_at DESC LIMIT 50`,
+              [userId],
+            ),
+            pgQuery<Record<string, any>>(
+              `SELECT id, message_body, recipient_id, created_at,
+                      ${nameFor("recipient_id")} AS recipient_name
+                 FROM lms.in_app_messages
+                WHERE sender_id = $1
+                ORDER BY created_at DESC LIMIT 50`,
+              [userId],
+            ),
+            // Real contacts the learner may start a conversation with:
+            // instructors of their enrolled courses, peers in their
+            // cohorts, and people they already converse with.
+            pgQuery<Record<string, any>>(
+              `SELECT contact_id, display_name, context FROM (
+                 SELECT ci.instructor_user_id AS contact_id,
+                        ${nameFor("ci.instructor_user_id")} AS display_name,
+                        ('Instructor · ' || c.title) AS context, 1 AS rank
+                   FROM lms.course_instructors ci
+                   JOIN lms.courses c ON c.id = ci.course_id
+                  WHERE ci.is_active AND ci.course_id = ANY($2::uuid[])
+                 UNION
+                 SELECT peer.learner_user_id AS contact_id,
+                        ${nameFor("peer.learner_user_id")} AS display_name,
+                        'Classmate · cohort' AS context, 2 AS rank
+                   FROM lms.cohort_members mine
+                   JOIN lms.cohort_members peer ON peer.cohort_id = mine.cohort_id
+                  WHERE mine.learner_user_id = $1 AND peer.learner_user_id <> $1
+                    AND peer.status NOT IN ('dropped', 'withdrawn', 'removed')
+                 UNION
+                 SELECT p.user_id AS contact_id,
+                        ${nameFor("p.user_id")} AS display_name,
+                        'Existing conversation' AS context, 3 AS rank
+                   FROM lms.conversation_participants p
+                   JOIN lms.conversation_participants mine
+                     ON mine.conversation_id = p.conversation_id
+                    AND mine.user_id = $1 AND mine.left_at IS NULL
+                  WHERE p.user_id <> $1 AND p.left_at IS NULL
+               ) contacts
+               ORDER BY rank, display_name NULLS LAST LIMIT 100`,
+              [userId, courseIds],
+            ),
+          ]);
+        const participantsByConvo = new Map<string, Record<string, unknown>[]>();
+        for (const r of participantRows) {
+          const list = participantsByConvo.get(String(r.conversation_id)) ?? [];
+          list.push({
+            userId: String(r.user_id),
+            name: str(r.display_name),
+            role: str(r.role),
+            isSelf: String(r.user_id) === userId,
+          });
+          participantsByConvo.set(String(r.conversation_id), list);
+        }
+        const mapConvo = (r: Record<string, any>) => ({
+          id: String(r.id),
+          subject: str(r.title),
+          conversationType: str(r.conversation_type),
+          courseId: r.course_id ? String(r.course_id) : null,
+          courseTitle: str(r.course_title),
+          lastMessageAt: iso(r.last_message_at),
+          lastBody: str(r.last_body),
+          unreadCount: num(r.unread_count),
+          participants: participantsByConvo.get(String(r.id)) ?? [],
+        });
+        // §6.16.9.1.5 search: full-text over the learner's own stores —
+        // inbox bodies, conversation titles, and the full thread bodies
+        // in lms.conversation_messages (scoped to their conversations).
+        const q = String(req.nextUrl.searchParams.get("q") || "").trim();
+        let searchMatches: Record<string, unknown>[] = [];
+        if (q.length >= 2) {
+          const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
+          const matchRows = await pgQuery<Record<string, any>>(
+            `SELECT cm.id, cm.conversation_id, cm.body, cm.created_at,
+                    cm.sender_id, cv.title AS conversation_title,
+                    ${nameFor("cm.sender_id")} AS sender_name
+               FROM lms.conversation_messages cm
+               JOIN lms.conversations cv ON cv.id = cm.conversation_id
                JOIN lms.conversation_participants p
                  ON p.conversation_id = cv.id AND p.user_id = $1 AND p.left_at IS NULL
-              WHERE NOT cv.is_archived
-              ORDER BY cv.last_message_at DESC NULLS LAST LIMIT 50`,
-            [userId],
-          ),
-        ]);
+              WHERE cm.deleted_at IS NULL AND cm.body ILIKE $2 ESCAPE '\\'
+              ORDER BY cm.created_at DESC LIMIT 50`,
+            [userId, like],
+          );
+          searchMatches = matchRows.map((r) => ({
+            id: String(r.id),
+            conversationId: String(r.conversation_id),
+            conversationTitle: str(r.conversation_title),
+            body: str(r.body) ?? "",
+            senderName: str(r.sender_name),
+            isSelf: String(r.sender_id) === userId,
+            createdAt: iso(r.created_at),
+          }));
+        }
+        const contactsById = new Map<string, Record<string, unknown>>();
+        for (const r of contactRows) {
+          const id = String(r.contact_id);
+          if (!contactsById.has(id)) {
+            contactsById.set(id, {
+              userId: id,
+              name: str(r.display_name),
+              context: str(r.context),
+            });
+          }
+        }
         return noStore({
           section,
           inbox: inboxRows.map((r) => ({
@@ -441,17 +662,35 @@ export async function GET(req: NextRequest) {
             subject: null,
             body: str(r.message_body) ?? "",
             messageType: str(r.sender_type),
+            senderName: str(r.sender_name),
             priority: null,
             isRead: Boolean(r.is_read),
             sentAt: iso(r.created_at),
           })),
-          conversations: convoRows.map((r) => ({
-            id: String(r.id),
-            subject: str(r.title),
-            conversationType: str(r.conversation_type),
-            lastMessageAt: iso(r.last_message_at),
-            lastBody: str(r.last_body),
-          })),
+          conversations: convoRows.map(mapConvo),
+          archivedConversations: archivedRows.map(mapConvo),
+          sent: [
+            ...sentRows.map((r) => ({
+              id: `cm-${String(r.id)}`,
+              kind: "conversation_message" as const,
+              conversationId: String(r.conversation_id),
+              conversationTitle: str(r.conversation_title),
+              conversationType: str(r.conversation_type),
+              body: str(r.body) ?? "",
+              sentAt: iso(r.created_at),
+            })),
+            ...sentInboxRows.map((r) => ({
+              id: `inapp-${String(r.id)}`,
+              kind: "in_app" as const,
+              conversationId: null,
+              conversationTitle: str(r.recipient_name),
+              conversationType: null,
+              body: str(r.message_body) ?? "",
+              sentAt: iso(r.created_at),
+            })),
+          ].sort((a, b) => String(b.sentAt ?? "").localeCompare(String(a.sentAt ?? ""))),
+          contacts: [...contactsById.values()],
+          searchMatches,
         });
       }
 
