@@ -550,6 +550,15 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
       },
     ],
   },
+  {
+    slug: "commercial",
+    label: "Agreements & Terms",
+    blurb:
+      "The §12 commercial instruments published to your audience — data processing addendum, professional liability, termination, dispute resolution, the single partner agreement, non-circumvention, and the liability allocation matrix — read from the same published store the admin desk oversees (GET /api/telemed/commercial), with your §12.2 liability standing. Authoring lives in the admin Document Center; unpublished instruments are an honest absence here.",
+    roles: ["vet", "pharmacy"],
+    module: "telemed",
+    surfaces: [],
+  },
 ];
 
 export function telemedSection(slug: string): TelemedSectionDef | null {
