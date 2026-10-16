@@ -4,6 +4,7 @@ import { requireAdminApi } from "@/lib/admin/gate"
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/pawz-auth"
 import { getCurrentUser } from "@/lib/auth/server"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { isModuleDeniedForTenant } from "@/lib/franchise-access"
 
 // Module permissions: the owner assigns these per employee in Admin → Staff
 // (platform_module_permissions). Admins always pass. An employee passes when
@@ -60,19 +61,25 @@ export async function requireModuleApi(module: ModuleCode, level: AccessLevel): 
     let email = payload?.email?.toLowerCase()
     if (!email) email = (await getCurrentUser())?.email?.toLowerCase()
     if (email) {
+      const masterTenantId = TENANT_ID()
       const granted = await withPg(async (c) => {
         const { rows } = await c.query(
-          `SELECT s.role, p.access_level
+          `SELECT s.role, s.tenant_id::text AS tenant_id, p.access_level
              FROM public.crm_staff s
              LEFT JOIN public.platform_module_permissions p
                ON p.staff_id = s.id AND p.module_code = $2
             WHERE lower(s.email) = $1 AND s.is_active
             ORDER BY (s.tenant_id = $3) DESC
             LIMIT 1`,
-          [email, module, TENANT_ID()],
+          [email, module, masterTenantId],
         )
         const r = rows[0]
         if (!r) return false
+        // Franchise deny guard: master-only modules (Marketplace, Trust &
+        // Safety, AI Ops, policies) are denied to every child-tenant
+        // staff record — including a child tenant's "owner" — regardless
+        // of any module grant. Master-tenant records are unaffected.
+        if (isModuleDeniedForTenant(module, r.tenant_id, masterTenantId)) return false
         if (r.role === "owner") return true
         return (RANK[r.access_level || "none"] ?? 0) >= RANK[level]
       })
