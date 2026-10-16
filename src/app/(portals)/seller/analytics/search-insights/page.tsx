@@ -12,7 +12,7 @@ export default function SearchInsightsPage() {
       description="The searches that find your products — and the ones that should."
       needles={["search", "query", "term", "keyword"]}
       emptyTitle="No search data yet"
-      emptyDescription="When shoppers' searches start matching your listings, the top terms, click-through, and missed-query insights will appear here."
+      emptyDescription="Shop search runs on Algolia (external) — its query analytics are not recorded in this platform's database, so no search measurements exist to show. Nothing is estimated or backfilled; if search measurement is connected, top terms and click-through will appear here."
     />
   )
 }

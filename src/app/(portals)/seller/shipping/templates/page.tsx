@@ -9,6 +9,11 @@ export default function ShippingTemplatesPage() {
   const { data, loading, error, reload } = useShippingData()
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState("")
+  const [carrier, setCarrier] = useState("")
+  const [serviceLevel, setServiceLevel] = useState("")
+  const [rateType, setRateType] = useState("flat")
+  const [baseRate, setBaseRate] = useState("")
+  const [freeOver, setFreeOver] = useState("")
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -20,13 +25,26 @@ export default function ShippingTemplatesPage() {
       const r = await fetch("/api/seller/shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "template", name: name.trim() }),
+        body: JSON.stringify({
+          kind: "template",
+          name: name.trim(),
+          carrier: carrier.trim() || undefined,
+          service_level: serviceLevel.trim() || undefined,
+          rate_type: rateType || undefined,
+          base_rate: baseRate.trim() === "" ? undefined : Number(baseRate),
+          free_over: freeOver.trim() === "" ? undefined : Number(freeOver),
+        }),
       })
       const d = await r.json()
       if (d.error) throw new Error(d.error)
       setNotice("Template saved.")
       setAdding(false)
       setName("")
+      setCarrier("")
+      setServiceLevel("")
+      setRateType("flat")
+      setBaseRate("")
+      setFreeOver("")
       reload()
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Failed to save template")
@@ -72,6 +90,13 @@ export default function ShippingTemplatesPage() {
               <p className="mt-1 text-sm capitalize text-muted-foreground">
                 {field(t, "service", "carrier").replace(/_/g, " ")}
               </p>
+              {(t.base_rate != null || t.free_over != null || t.rate_type) && (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t.rate_type ? `${String(t.rate_type).replace(/_/g, " ")}` : ""}
+                  {t.base_rate != null ? ` · $${Number(t.base_rate).toFixed(2)}` : ""}
+                  {t.free_over != null ? ` · free over $${Number(t.free_over).toFixed(2)}` : ""}
+                </p>
+              )}
             </div>
           ))}
         </div>
@@ -86,15 +111,73 @@ export default function ShippingTemplatesPage() {
                 <X className="h-5 w-5 text-muted-foreground" />
               </button>
             </div>
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium">Template name</span>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Standard USPS Ground"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-              />
-            </label>
+            <div className="space-y-3">
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium">Template name</span>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Standard USPS Ground"
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium">Carrier</span>
+                <input
+                  value={carrier}
+                  onChange={(e) => setCarrier(e.target.value)}
+                  placeholder="e.g. USPS"
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium">Service level</span>
+                <input
+                  value={serviceLevel}
+                  onChange={(e) => setServiceLevel(e.target.value)}
+                  placeholder="e.g. Ground Advantage"
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium">Rate type</span>
+                <select
+                  value={rateType}
+                  onChange={(e) => setRateType(e.target.value)}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option value="flat">Flat rate</option>
+                  <option value="calculated">Calculated at checkout</option>
+                  <option value="free">Free shipping</option>
+                </select>
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium">Base rate ($)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={baseRate}
+                    onChange={(e) => setBaseRate(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium">Free over ($)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={freeOver}
+                    onChange={(e) => setFreeOver(e.target.value)}
+                    placeholder="Optional"
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  />
+                </label>
+              </div>
+            </div>
             <div className="mt-5 flex justify-end gap-2">
               <button
                 onClick={() => setAdding(false)}

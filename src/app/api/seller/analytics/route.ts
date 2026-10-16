@@ -1,16 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { computeSellerMetrics, ensureAnalyticsDefinitions } from "@/lib/analytics/platform";
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/seller/analytics — the seller's analytics record: metric facts
 // (seller_metric_facts), generated insights, saved report definitions and
-// their runs. NOTE the honest state of this layer (data-graph I3): the
-// metric-facts writer does not exist yet, so facts/insights are empty
-// until the platform instrumentation lands — the surfaces render them
-// truthfully instead of fabricating numbers. Report RUNS, by contrast,
-// execute here against the seller's real orders/returns/inventory rows.
+// their runs. The metric-facts/KPI writer is computeSellerMetrics
+// (src/lib/analytics/platform.ts): it computes sales/pricing/inventory/
+// carrier/regional facts and the §11 KPI snapshots from the seller's real
+// stores. It runs admin-side (POST /api/admin/analytics/sellers) and
+// seller-side via POST here with { action: "compute" } (below).
 export async function GET() {
   try {
     const sc = await sellerContext();
@@ -63,6 +65,43 @@ export async function POST(req: NextRequest) {
     const { tenant, sellerId } = sc.ctx;
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+
+    // { action: "compute" } — the seller-reachable measurement run:
+    // recomputes THIS seller's metric facts + KPI snapshots from their
+    // real stores (computeSellerMetrics scoped to the signed-in seller),
+    // seeds any missing metric/KPI definitions for the tenant, and
+    // audits the run. Idempotent per day (a rerun replaces today's
+    // facts/snapshots). Rates over a zero attributed-order denominator
+    // are not written — see the lib's derivation notes.
+    if (body.action === "compute") {
+      const computed = await withPg(async (c) => {
+        const seeded = await ensureAnalyticsDefinitions(c, tenant);
+        const result = await computeSellerMetrics(c, tenant, { sellerId });
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          sellerId,
+          actorId: null,
+          actorType: "seller",
+          action: "analytics.kpi_compute",
+          entityType: "seller_kpi",
+          entityId: null,
+          afterState: {
+            sellersComputed: result.sellersComputed,
+            factsWritten: result.factsWritten,
+            snapshotsWritten: result.snapshotsWritten,
+            seededConfiguration: seeded,
+            trigger: "seller",
+          },
+          ipAddress: requestIp(req),
+        });
+        return result;
+      });
+      if (!computed) {
+        return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+      }
+      return NextResponse.json({ ok: true, action: "compute", ...computed });
+    }
+
     const reportType = typeof body.report_type === "string" ? body.report_type : "";
     const range = typeof body.date_range === "string" ? body.date_range : "30d";
     if (!REPORT_TYPES.includes(reportType as (typeof REPORT_TYPES)[number])) {

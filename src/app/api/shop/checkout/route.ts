@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import Stripe from "stripe"
 import { repo } from "@/lib/repo"
 import { callbackBase } from "@/lib/site-url"
-import { pgQuery } from "@/lib/pg"
+import { pgQueryStrict } from "@/lib/pg"
 import { resolveShopLines } from "@/lib/shop/checkout-lines"
 import { resolveShopDiscount, recordShopRedemption, type ShopDiscount } from "@/lib/shop/promo"
 import type { PromoLine } from "@/lib/enterprise/promotions"
@@ -277,12 +277,18 @@ export async function POST(req: NextRequest) {
     //     + the seller_orders bridge row) when its lines resolve to
     //     exactly one seller. Mixed-seller orders cannot be represented
     //     by that contract and are left unattributed, logged here.
-    //     Failure-isolated: attribution never breaks checkout.
+    //     Failure-isolated: attribution never breaks checkout. The
+    //     adapter is pgQueryStrict on purpose: pgQuery swallows every
+    //     error into [], which inside the writer reads as "order
+    //     missing" / "no seller" — a failed attribution would be
+    //     indistinguishable from a platform order and never logged.
+    //     Strict queries throw, so a real failure reaches the catch
+    //     with its actual cause while checkout still completes.
     // ------------------------------------------------------------------
     if (commerceOrder?.id) {
       try {
         const attr = await attributeCommerceOrder(
-          (sql, params) => pgQuery<Record<string, unknown>>(sql, params),
+          (sql, params) => pgQueryStrict<Record<string, unknown>>(sql, params),
           {
             tenantId: TENANT_ID,
             orderId: String(commerceOrder.id),

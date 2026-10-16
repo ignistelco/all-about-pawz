@@ -231,14 +231,18 @@ export const PlatformAnalyticsView: React.FC = () => {
             </table>
           )}
 
-        <h3 className="font-semibold text-[12px] mt-3 mb-1">Defined but not computed by the KPI compute</h3>
-        <p className="text-[11px] text-muted-foreground">
-          {sellers.notComputableMetrics.join(' · ')} — the KPI compute above never writes these rates.
-          They are evaluated separately by the A4 performance-alerts run below, from the seller_orders
-          attribution bridge (and commerce_orders seller metadata where the bridge holds no rows): a seller
-          with no attributed orders gets a recorded &lsquo;not computable — no attributed orders&rsquo; outcome,
-          never a fabricated 0. Each definition&apos;s recorded formula states its source.
-        </p>
+        {sellers.notComputableMetrics.length > 0 && (
+          <>
+            <h3 className="font-semibold text-[12px] mt-3 mb-1">Defined but not computed by the KPI compute</h3>
+            <p className="text-[11px] text-muted-foreground">
+              {sellers.notComputableMetrics.join(' · ')} — the KPI compute above never writes these rates.
+              They are evaluated separately by the A4 performance-alerts run below, from the seller_orders
+              attribution bridge (and commerce_orders seller metadata where the bridge holds no rows): a seller
+              with no attributed orders gets a recorded &lsquo;not computable — no attributed orders&rsquo; outcome,
+              never a fabricated 0. Each definition&apos;s recorded formula states its source.
+            </p>
+          </>
+        )}
         <Note><Search className="w-3 h-3 inline" /> Search performance — {sellers.searchPerformance.derivation}</Note>
       </Section>
 

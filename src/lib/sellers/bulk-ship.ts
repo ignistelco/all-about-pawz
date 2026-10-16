@@ -6,12 +6,14 @@
 // label): double-buy guard → ship-to parse → carrier purchase through
 // the configured provider (Shippo, or USPS via usps-client) → persist
 // ONLY a real label (tracking + carrier on the order, the
-// commerce_shipping_labels record, the label_purchased fulfillment
-// event) and mark the order shipped. A failed purchase saves nothing
-// and is reported for that order with the same error the single flow
-// returns — where no carrier credential exists, the order reports
-// "not configured", exactly as the single flow does. Labels are the
-// carrier's; nothing here invents one.
+// commerce_shipping_labels record, the seller_shipping_labels record
+// the seller's label history/performance read, the label_purchased
+// fulfillment event) and mark the order shipped. A failed purchase
+// saves no label and is reported for that order with the same error
+// the single flow returns — where no carrier credential exists, the
+// order reports "not configured", exactly as the single flow does —
+// and the failure is recorded as a seller shipping exception. Labels
+// are the carrier's; nothing here invents one.
 //
 // Seller scoping: the order must carry metadata->>'seller_id' = the
 // signed-in seller (the scoping /api/seller/orders reads with). An
@@ -61,6 +63,29 @@ export async function shipSellerOrder(
     message,
   });
 
+  // Shipping exceptions (tree §7.5): a genuine failure in THIS flow —
+  // a label that could not be bought for a real, shippable order — is
+  // recorded in seller_shipping_exceptions, the store the exceptions
+  // and performance surfaces read. Scoping/precondition rejections
+  // (not the seller's order, cancelled, already shipped/labeled) are
+  // not shipment exceptions and are never recorded. Failure-isolated:
+  // recording an exception must never mask the failure itself.
+  const recordException = async (exceptionType: string, notes: string) => {
+    await client
+      .query(
+        `INSERT INTO public.seller_shipping_exceptions
+           (tenant_id, seller_id, order_id, exception_type, status, notes)
+         VALUES ($1, $2::uuid, $3::uuid, $4, 'open', $5)`,
+        [tenant, sellerId, orderId, exceptionType, notes],
+      )
+      .catch((err: Error) =>
+        console.error(
+          "[seller/bulk-ship] exception row insert failed (non-fatal):",
+          err?.message || err,
+        ),
+      );
+  };
+
   const order = await loadOrder(client, tenant, orderId);
   if (!order) return fail("not_found", "Order not found");
   const metaSeller =
@@ -92,6 +117,10 @@ export async function shipSellerOrder(
   const fallbackName = order.customer_name || order.customer_email_resolved || "Customer";
   const to = parseShipTo(order.shipping_address, fallbackName);
   if (!to || !to.zip) {
+    await recordException(
+      "address_issue",
+      "Label purchase could not proceed: the order has no usable shipping address (a ZIP is required).",
+    );
     return fail(
       "no_shipping_address",
       "This order has no usable shipping address (a ZIP is required) — cannot purchase a label.",
@@ -127,6 +156,10 @@ export async function shipSellerOrder(
         orderId, // ship-from resolves to the order's seller / house tenant
       });
       if (!usps) {
+        await recordException(
+          "carrier_not_configured",
+          "Label purchase failed: USPS is not configured on the platform.",
+        );
         return fail(
           "usps_not_configured",
           "USPS is not configured — add USPS API credentials in Admin → Settings → Shipping.",
@@ -135,6 +168,10 @@ export async function shipSellerOrder(
       if ((usps as { simulated?: boolean }).simulated) {
         // A simulated label carries an invented tracking number — it is a
         // failed purchase, never something to save on a real order.
+        await recordException(
+          "label_unavailable",
+          "Label purchase failed: USPS could not issue a real label for this order.",
+        );
         return fail(
           "label_unavailable",
           "USPS could not issue a real label for this order. Nothing was saved.",
@@ -168,14 +205,23 @@ export async function shipSellerOrder(
     const err = e as Error & { name?: string };
     const msg = String(err?.message || "");
     if (msg === "shippo_not_configured") {
+      await recordException(
+        "carrier_not_configured",
+        "Label purchase failed: Shippo is not configured on the platform.",
+      );
       return fail(
         "shippo_not_configured",
         "Shipping is not configured — set a Shippo API key in Admin → Settings → Shipping.",
       );
     }
     if (err?.name === "ReturnAddressError" || msg.startsWith("Return address")) {
+      await recordException("label_purchase_failed", msg);
       return fail("return_address_not_set", msg);
     }
+    await recordException(
+      "label_purchase_failed",
+      `Label purchase failed via ${provider}: ${msg || "unknown carrier error"}`,
+    );
     return fail("label_purchase_failed", msg || "Label purchase failed");
   }
 
@@ -188,6 +234,8 @@ export async function shipSellerOrder(
         SET tracking_number = $2, carrier = $3, fulfillment_status = 'shipped',
             metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
               'label_purchased_at', now()::text,
+              'shipped_at', now()::text,
+              'shipped_by', 'seller',
               'label_provider', $4,
               'label_test_mode', $5),
             updated_at = now()
@@ -203,6 +251,34 @@ export async function shipSellerOrder(
     )
     .catch((err: Error) =>
       console.error("[seller/bulk-ship] label row insert failed (non-fatal):", err?.message || err),
+    );
+  // Seller shipping history (tree §7.3/§7.4): the same purchase also
+  // lands in seller_shipping_labels — the store shipping/labels and
+  // shipping/performance read — with the same carrier, tracking, and
+  // cost. cost is stored in cents, the unit the performance surface
+  // renders (fmtCents). Failure-isolated like the commerce row above:
+  // the label is bought and the order is shipped either way.
+  await client
+    .query(
+      `INSERT INTO public.seller_shipping_labels
+         (tenant_id, seller_id, order_id, tracking_number, carrier, provider, label_url, cost)
+       VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8)`,
+      [
+        tenant,
+        sellerId,
+        orderId,
+        label.trackingNumber,
+        label.provider,
+        provider,
+        label.labelUrl || null,
+        label.rateCents,
+      ],
+    )
+    .catch((err: Error) =>
+      console.error(
+        "[seller/bulk-ship] seller label row insert failed (non-fatal):",
+        err?.message || err,
+      ),
     );
   await logOrderEvent(client, tenant, orderId, "label_purchased", oldStatus, "shipped", {
     carrier: label.provider,

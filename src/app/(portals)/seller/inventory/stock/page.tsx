@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils"
 
 type StockRow = {
   id: string
+  listingId: string
   sku: string
   product: string
   quantity: number
@@ -21,8 +22,17 @@ type StockRow = {
   bin: string
 }
 
+type UnstockedListing = {
+  id: string
+  sku: string
+  title: string
+}
+
 export default function InventoryStockPage() {
   const [rows, setRows] = useState<StockRow[] | null>(null)
+  const [unstocked, setUnstocked] = useState<UnstockedListing[]>([])
+  const [initQty, setInitQty] = useState<Record<string, string>>({})
+  const [reloadKey, setReloadKey] = useState(0)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [bulkValue, setBulkValue] = useState("")
@@ -55,6 +65,7 @@ export default function InventoryStockPage() {
             const listing = listings.get(String(r.listing_id))
             return {
               id: String(r.id),
+              listingId: String(r.listing_id ?? ""),
               sku: listing?.sku || "—",
               product: listing?.title || "Listing",
               quantity: Number(r.available ?? 0),
@@ -64,6 +75,18 @@ export default function InventoryStockPage() {
           },
         )
         setRows(mapped)
+        // Listings with no inventory row yet — the initialize-stock
+        // panel below creates their row (POST { listing_id, available }).
+        const stockedListingIds = new Set(mapped.map((r) => r.listingId))
+        setUnstocked(
+          (Array.isArray(cat.listings) ? cat.listings : [])
+            .filter((l: Record<string, unknown>) => !stockedListingIds.has(String(l.id)))
+            .map((l: Record<string, unknown>) => ({
+              id: String(l.id),
+              sku: String(l.sku || "—"),
+              title: String(l.title || "Listing"),
+            })),
+        )
       })
       .catch((e) => {
         if (!cancelled) setLoadError(e instanceof Error ? e.message : "Failed to load stock")
@@ -71,7 +94,25 @@ export default function InventoryStockPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [reloadKey])
+
+  const initializeStock = async (listing: UnstockedListing) => {
+    const qty = Number(initQty[listing.id] ?? "")
+    if (!Number.isInteger(qty) || qty < 0) {
+      showToast("Enter a whole number of 0 or more.")
+      return
+    }
+    setSaving(true)
+    try {
+      await sellerPost("/api/seller/inventory", { listing_id: listing.id, available: qty })
+      showToast(`Stock initialized for ${listing.sku}.`)
+      setReloadKey((k) => k + 1)
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Initialize failed")
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const setDraft = (id: string, value: string) => setDrafts((d) => ({ ...d, [id]: value }))
 
@@ -144,6 +185,42 @@ export default function InventoryStockPage() {
 
   return (
     <div className="space-y-4">
+      {unstocked.length > 0 && (
+        <div className="rounded-xl border bg-card p-4">
+          <h2 className="font-semibold">Listings without a stock record</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            These listings have no inventory row yet. Set an initial quantity to create one —
+            the opening quantity is recorded in your movement ledger.
+          </p>
+          <div className="mt-3 space-y-2">
+            {unstocked.map((l) => (
+              <div key={l.id} className="flex flex-wrap items-center gap-3 text-sm">
+                <span className="font-mono text-xs">{l.sku}</span>
+                <span className="min-w-40 flex-1">{l.title}</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={initQty[l.id] ?? ""}
+                  onChange={(e) => setInitQty((q) => ({ ...q, [l.id]: e.target.value }))}
+                  placeholder="0"
+                  aria-label={`Initial quantity for ${l.sku}`}
+                  className="w-24 rounded-md border bg-background px-2 py-1.5 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => initializeStock(l)}
+                  disabled={saving}
+                  className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  Initialize stock
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="rounded-xl border bg-card p-4">
         <div className="flex flex-wrap items-end gap-3">
           <div>

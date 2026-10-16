@@ -11,6 +11,7 @@ import {
   HeartPulse,
   FileCheck2,
   Repeat,
+  Globe2,
 } from "lucide-react"
 
 const TABS = [
@@ -19,6 +20,7 @@ const TABS = [
   { id: "contact", label: "Contact", href: "/seller/account/contact", icon: Phone },
   { id: "users", label: "Users", href: "/seller/account/users", icon: Users },
   { id: "notifications", label: "Notifications", href: "/seller/account/notifications", icon: Bell },
+  { id: "markets-favorites", label: "Markets & Favorites", href: "/seller/account/markets-favorites", icon: Globe2 },
   { id: "security", label: "Security", href: "/seller/account/security", icon: ShieldCheck },
   { id: "health-compliance", label: "Health Compliance", href: "/seller/account/health-compliance", icon: HeartPulse },
   { id: "policy-acceptances", label: "Policy Acceptances", href: "/seller/account/policy-acceptances", icon: FileCheck2 },

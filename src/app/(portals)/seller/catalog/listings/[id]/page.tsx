@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, Loader2, Package } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
+import { SellerSocialShare } from "@/components/pawz/seller/SellerSocialShare"
 
 export default function ListingDetailPage() {
   const params = useParams()
@@ -14,6 +15,10 @@ export default function ListingDetailPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState({ name: "", description: "", price: "", brand: "" })
+  const [shareMeta, setShareMeta] = useState<{ slug: string | null; imageUrl: string | null }>({
+    slug: null,
+    imageUrl: null,
+  })
 
   useEffect(() => {
     fetch(`/api/seller/products/${id}`, { cache: "no-store" })
@@ -26,6 +31,10 @@ export default function ListingDetailPage() {
           description: p.metadata?.description || "",
           price: p.price_cents ? (p.price_cents / 100).toFixed(2) : "",
           brand: p.metadata?.brand || "",
+        })
+        setShareMeta({
+          slug: p.metadata?.slug || null,
+          imageUrl: p.metadata?.image_url || p.metadata?.image || null,
         })
       })
       .catch((e) => setError(e.message))
@@ -127,6 +136,19 @@ export default function ListingDetailPage() {
             {saving ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save Changes"}
           </button>
         </form>
+      )}
+
+      {!error && (
+        <section className="mt-6 rounded-xl border bg-card p-6">
+          <h2 className="mb-3 text-sm font-semibold">Promote this listing</h2>
+          <SellerSocialShare
+            listingId={id}
+            title={form.name}
+            slug={shareMeta.slug}
+            imageUrl={shareMeta.imageUrl}
+            description={form.description || null}
+          />
+        </section>
       )}
     </div>
   )

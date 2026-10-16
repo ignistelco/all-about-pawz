@@ -54,16 +54,15 @@
 //   commerce_order_items carry NO seller_id (§C's named finding). The
 //   designed attribution bridge DOES exist — public.seller_orders
 //   (seller_id, order_id, total, is_late) with seller_order_lines /
-//   seller_order_events — but it holds 0 rows and has NO writer anywhere
-//   (the same unpopulated-bridge family as §C's erp_orders mirror), and
-//   no seller shipment store exists (pg_class: no seller_shipments in any
-//   schema; seller_shipping_labels / seller_wfs_inbound_shipments are
-//   label/inbound stores, also 0 rows). The tree-named rate KPIs
-//   (return_rate, inr_rate, late_shipment_rate) therefore have no
-//   attributable denominator TODAY and are DEFINED (configuration,
-//   formula recorded) but NEVER COMPUTED — a 0/0 written as 0 would be a
-//   fabricated rate; they become computable the day the seller_orders
-//   bridge is populated. Count facts whose populations are real
+//   seller_order_events. UPDATE (Crew G, §9/§11 writer): the attribution
+//   writer now exists (src/lib/sellers/attribution.ts, called from shop
+//   checkout / express checkout / the Stripe webhook), so attributed
+//   orders populate seller_orders and commerce_orders.metadata.seller_id.
+//   computeSellerMetrics below therefore computes the tree-named rate
+//   KPIs (return_rate, inr_rate, late_shipment_rate) as snapshots — but
+//   ONLY over a real attributed-order denominator > 0; a 0/0 written as
+//   0 would still be a fabricated rate, so with no attributed orders no
+//   snapshot is written. Count facts whose populations are real
 //   (listings, disputes, violations, seller refunds, attributable
 //   negative reviews) ARE computed and recorded; a count of 0 over a
 //   real population is a true fact, stated as such.
@@ -102,6 +101,11 @@ export const KPI_DEFINITIONS: { key: string; name: string; unit: string }[] = [
   { key: "inr_rate", name: "Item-not-received rate", unit: "%" },
   { key: "negative_feedback", name: "Negative feedback", unit: "count" },
   { key: "late_shipment_rate", name: "Late shipment rate", unit: "%" },
+  // §11.6 Carrier — no definition existed among the original five. Seeded
+  // through this same code-seeded store (ensureAnalyticsDefinitions),
+  // exactly like the other five; computed in computeSellerMetrics from
+  // attributed commerce_orders carrying a carrier (see KPI section).
+  { key: "carrier_delivery_rate", name: "Carrier delivery rate", unit: "%" },
 ];
 
 // Metric definitions carry the PLAIN READING of each metric as its
@@ -117,9 +121,26 @@ export const METRIC_DEFINITIONS: { key: string; name: string; formula: string; u
   { key: "refunds_issued_count", name: "Refunds issued", formula: "Count of the seller's seller_refunds with status 'completed'.", unit: "count", computable: true },
   { key: "refunds_issued_amount", name: "Refunds issued (amount)", formula: "Sum of amount over the seller's seller_refunds with status 'completed'.", unit: "USD", computable: true },
   { key: "negative_feedback_count", name: "Negative feedback", formula: "Count of reviews with rating 1–2 on products the seller lists (reviews joined through seller_listings.product_id).", unit: "count", computable: true },
-  { key: "return_rate", name: "Return rate", formula: "Seller-attributed return requests ÷ seller-attributed orders. NOT COMPUTED: the designed attribution store (seller_orders) holds 0 rows and has no writer, and the commerce spine carries no seller attribution — no honest denominator exists.", unit: "%", computable: false },
-  { key: "inr_rate", name: "Item-not-received rate", formula: "Item-not-received disputes ÷ seller-attributed orders. NOT COMPUTED: the designed attribution store (seller_orders) holds 0 rows and has no writer.", unit: "%", computable: false },
-  { key: "late_shipment_rate", name: "Late shipment rate", formula: "Seller orders marked late (seller_orders.is_late) ÷ seller orders. NOT COMPUTED: seller_orders holds 0 rows and has no writer.", unit: "%", computable: false },
+  { key: "return_rate", name: "Return rate", formula: "Seller return requests (seller_return_requests) ÷ seller-attributed orders (seller_orders bridge rows). Written as a KPI snapshot only when the attributed-order denominator is > 0 — never as a fabricated 0/0.", unit: "%", computable: true },
+  { key: "inr_rate", name: "Item-not-received rate", formula: "Seller disputes whose dispute_type marks item-not-received (ILIKE '%not_received%' / '%not-received%' / '%item_not%' / '%inr%') ÷ seller-attributed orders (seller_orders). KPI snapshot only when the denominator is > 0.", unit: "%", computable: true },
+  { key: "late_shipment_rate", name: "Late shipment rate", formula: "Seller orders marked late (seller_orders.is_late) ÷ seller orders. is_late is computed by the same run: an order is late when its delivery-promise window (the seller's shortest seller_delivery_promises.promised_days, from commerce_orders.created_at) elapsed before shipment (label purchase time in commerce_orders.metadata.label_purchased_at) or elapsed while still unshipped. No promise on record → lateness is not computed and no snapshot is written.", unit: "%", computable: true },
+  { key: "sales_revenue", name: "Sales revenue (period)", formula: "Sum of commerce_orders totals (text totals parsed) over the seller's attributed (metadata.seller_id), non-cancelled orders in the period named in the fact's dimension (7d / 30d).", unit: "USD", computable: true },
+  { key: "sales_orders_count", name: "Sales orders (period)", formula: "Count of the seller's attributed, non-cancelled commerce_orders in the period named in the fact's dimension (7d / 30d); with dimension {region} instead of {period}, the all-time count for orders whose shipping address carries that US state.", unit: "count", computable: true },
+  { key: "units_sold", name: "Units sold (period)", formula: "Sum of commerce_order_items.quantity over the seller's attributed, non-cancelled orders in the period named in the fact's dimension.", unit: "count", computable: true },
+  { key: "sales_aov", name: "Average order value (period)", formula: "sales_revenue ÷ sales_orders_count for the period; written only when the period's order count is > 0.", unit: "USD", computable: true },
+  { key: "sales_revenue_by_region", name: "Sales revenue by region", formula: "All-time sum of commerce_orders totals over the seller's attributed, non-cancelled orders, grouped by the US state parsed from commerce_orders.shipping_address (JSON state field, or the ', ST ZIP' tail of the text address). Facts carry dimension {region: STATE}; orders with no parseable state produce no regional fact.", unit: "USD", computable: true },
+  { key: "pricing_priced_listings_count", name: "Priced listings", formula: "Count of the seller's commerce_catalog_items whose latest commerce_prices row (valid_from DESC) is > 0 — the same price reading /api/seller/products serves.", unit: "count", computable: true },
+  { key: "pricing_min_price", name: "Lowest listing price", formula: "Minimum latest price across the seller's priced commerce_catalog_items (commerce_prices.price is cents; the fact is dollars).", unit: "USD", computable: true },
+  { key: "pricing_avg_price", name: "Average listing price", formula: "Mean latest price across the seller's priced commerce_catalog_items (dollars).", unit: "USD", computable: true },
+  { key: "pricing_max_price", name: "Highest listing price", formula: "Maximum latest price across the seller's priced commerce_catalog_items (dollars).", unit: "USD", computable: true },
+  { key: "inventory_skus_count", name: "Inventory SKUs tracked", formula: "Count of the seller's seller_inventory rows.", unit: "count", computable: true },
+  { key: "inventory_units_available", name: "Units available", formula: "Sum of seller_inventory.available over the seller's rows.", unit: "count", computable: true },
+  { key: "inventory_low_stock_count", name: "Low-stock SKUs", formula: "Count of the seller's seller_inventory rows with available <= 5 (the threshold the inventory surfaces use).", unit: "count", computable: true },
+  { key: "inventory_out_of_stock_count", name: "Out-of-stock SKUs", formula: "Count of the seller's seller_inventory rows with available = 0.", unit: "count", computable: true },
+  { key: "inventory_sell_through_rate", name: "Sell-through rate (30d)", formula: "Units sold in the last 30 days ÷ (units sold in the last 30 days + units currently available) × 100, aggregate over the seller's attributed orders and seller_inventory. Written only when the denominator is > 0.", unit: "%", computable: true },
+  { key: "inventory_days_of_supply", name: "Days of supply", formula: "Units available ÷ (units sold in the last 30 days ÷ 30). Written only when units were sold in the last 30 days.", unit: "days", computable: true },
+  { key: "carrier_orders_count", name: "Carrier orders", formula: "All-time count of the seller's attributed commerce_orders carrying the carrier named in the fact's dimension {carrier}.", unit: "count", computable: true },
+  { key: "carrier_delivered_count", name: "Carrier delivered orders", formula: "All-time count of the seller's attributed commerce_orders with that carrier whose fulfillment_status (or status) is 'delivered'. Facts carry dimension {carrier}.", unit: "count", computable: true },
 ];
 
 /** Idempotent seed of the definition configuration for one tenant.
@@ -166,9 +187,59 @@ export async function ensureAnalyticsDefinitions(
 // IDEMPOTENCY: a same-day rerun REPLACES that day's facts (delete by
 // tenant+seller+metric_key+measured day, then insert) and that date's
 // snapshots — a second run leaves the fact/snapshot counts unchanged.
+/** Write one measured fact for today, replacing today's same-dimension
+ *  fact for the key (manual-override facts are governed and never
+ *  touched — same rule as the legacy fact loop below). */
+async function writeFact(
+  client: PgClientLike,
+  tenantId: string,
+  sellerId: string,
+  key: string,
+  value: number,
+  dimension: Record<string, unknown>,
+): Promise<void> {
+  const dim = JSON.stringify(dimension);
+  await client.query(
+    `DELETE FROM public.seller_metric_facts
+      WHERE tenant_id = $1::uuid AND seller_id = $2::uuid AND metric_key = $3
+        AND measured_at::date = CURRENT_DATE
+        AND dimension = $4::jsonb
+        AND coalesce(dimension->>'source', '') <> 'manual_override'`,
+    [tenantId, sellerId, key, dim],
+  );
+  await client.query(
+    `INSERT INTO public.seller_metric_facts (tenant_id, seller_id, metric_key, value, dimension)
+     VALUES ($1::uuid, $2::uuid, $3, $4, $5::jsonb)`,
+    [tenantId, sellerId, key, value, dim],
+  );
+}
+
+/** Write one KPI snapshot for today, replacing today's snapshot for the
+ *  key (same per-day idempotency as the listing_quality snapshot). */
+async function writeSnapshot(
+  client: PgClientLike,
+  tenantId: string,
+  sellerId: string,
+  kpiKey: string,
+  value: number,
+): Promise<void> {
+  await client.query(
+    `DELETE FROM public.seller_kpi_snapshots
+      WHERE tenant_id = $1::uuid AND seller_id = $2::uuid AND kpi_key = $3
+        AND snapshot_date = CURRENT_DATE`,
+    [tenantId, sellerId, kpiKey],
+  );
+  await client.query(
+    `INSERT INTO public.seller_kpi_snapshots (tenant_id, seller_id, kpi_key, value, snapshot_date)
+     VALUES ($1::uuid, $2::uuid, $3, $4, CURRENT_DATE)`,
+    [tenantId, sellerId, kpiKey, value],
+  );
+}
+
 export async function computeSellerMetrics(
   client: PgClientLike,
   tenantId: string,
+  opts?: { sellerId?: string },
 ): Promise<{
   sellersComputed: number;
   factsWritten: number;
@@ -176,8 +247,11 @@ export async function computeSellerMetrics(
   perSeller: Record<string, Record<string, number>>;
 }> {
   const { rows: sellers } = await client.query(
-    `SELECT id::text AS id FROM public.sellers WHERE tenant_id = $1::uuid ORDER BY created_at`,
-    [tenantId],
+    `SELECT id::text AS id FROM public.sellers
+      WHERE tenant_id = $1::uuid
+        AND ($2::uuid IS NULL OR id = $2::uuid)
+      ORDER BY created_at`,
+    [tenantId, opts?.sellerId ?? null],
   );
   let factsWritten = 0;
   let snapshotsWritten = 0;
@@ -207,6 +281,11 @@ export async function computeSellerMetrics(
     const values: Record<string, number> = {};
     for (const d of METRIC_DEFINITIONS) {
       if (!d.computable) continue;
+      // Only keys the aggregate query actually selected are legacy facts.
+      // The rate KPIs and the period/pricing/inventory/carrier facts are
+      // computed (conditionally — never as fabricated zeros) in the
+      // extended section below, which writes them with their dimensions.
+      if (!(d.key in r)) continue;
       values[d.key] = num(r[d.key]);
     }
     perSeller[sellerId] = values;
@@ -249,6 +328,244 @@ export async function computeSellerMetrics(
       );
       snapshotsWritten += 1;
       perSeller[sellerId].listing_quality = num(r.listing_quality_avg);
+    }
+
+    // ── Extended writer (§9 analytics facts + §11 KPI snapshots) ──────
+    // Every value below is derived in SQL from a named real store; the
+    // derivation is recorded on each metric/KPI definition above.
+    const OT = ORDER_TOTAL_SQL.replaceAll("total_amount", "o.total_amount");
+
+    // is_late (§11.5) — computed here, from the seller's own delivery
+    // promise and the order's real fields only. No promise on record →
+    // the UPDATE matches nothing and lateness stays uncomputed.
+    await client.query(
+      `UPDATE public.seller_orders so
+          SET is_late = (
+            SELECT CASE
+              WHEN o.id IS NULL THEN false
+              WHEN o.status = 'cancelled' THEN false
+              WHEN (o.fulfillment_status IN ('shipped','in_transit','delivered')
+                    OR o.tracking_number IS NOT NULL)
+                   AND nullif(o.metadata->>'label_purchased_at','') IS NOT NULL
+                THEN (o.metadata->>'label_purchased_at')::timestamptz
+                     > o.created_at + (p.promised_days || ' days')::interval
+              WHEN o.fulfillment_status IN ('shipped','in_transit','delivered')
+                    OR o.tracking_number IS NOT NULL
+                THEN false
+              ELSE now() > o.created_at + (p.promised_days || ' days')::interval
+            END
+            FROM (SELECT min(promised_days) AS promised_days
+                    FROM public.seller_delivery_promises
+                   WHERE tenant_id = $1::uuid AND seller_id = $2::uuid
+                     AND promised_days IS NOT NULL) p
+            LEFT JOIN public.commerce_orders o ON o.id::text = so.order_id::text
+            WHERE p.promised_days IS NOT NULL
+          )
+        WHERE so.tenant_id = $1::uuid AND so.seller_id = $2::uuid
+          AND EXISTS (SELECT 1 FROM public.seller_delivery_promises dp
+                       WHERE dp.tenant_id = $1::uuid AND dp.seller_id = $2::uuid
+                         AND dp.promised_days IS NOT NULL)
+          AND so.order_id IS NOT NULL`,
+      [tenantId, sellerId],
+    );
+
+    // Sales facts by period (7d / 30d) — attributed commerce_orders.
+    for (const days of [7, 30]) {
+      const { rows: srows } = await client.query(
+        `SELECT count(*)::int AS orders,
+                coalesce(sum(${OT}), 0)::numeric AS revenue,
+                (SELECT coalesce(sum(oi.quantity), 0)::int
+                   FROM public.commerce_order_items oi
+                   JOIN public.commerce_orders o2 ON o2.id::text = oi.order_id::text
+                  WHERE o2.tenant_id = $1::uuid AND o2.metadata->>'seller_id' = $2
+                    AND o2.status <> 'cancelled'
+                    AND o2.created_at >= now() - ($3 || ' days')::interval) AS units
+           FROM public.commerce_orders o
+          WHERE o.tenant_id = $1::uuid AND o.metadata->>'seller_id' = $2
+            AND o.status <> 'cancelled'
+            AND o.created_at >= now() - ($3 || ' days')::interval`,
+        [tenantId, sellerId, String(days)],
+      );
+      const s = srows[0] ?? {};
+      const dim = { period: `${days}d` };
+      const orders = int(s.orders);
+      const revenue = num(s.revenue);
+      await writeFact(client, tenantId, sellerId, "sales_orders_count", orders, dim);
+      await writeFact(client, tenantId, sellerId, "sales_revenue", revenue, dim);
+      await writeFact(client, tenantId, sellerId, "units_sold", int(s.units), dim);
+      factsWritten += 3;
+      if (orders > 0) {
+        await writeFact(client, tenantId, sellerId, "sales_aov", num(revenue / orders), dim);
+        factsWritten += 1;
+      }
+      if (days === 30) {
+        perSeller[sellerId].sales_orders_30d = orders;
+        perSeller[sellerId].sales_revenue_30d = revenue;
+      }
+    }
+
+    // Regional facts (§11.7) — all-time, grouped by the US state parsed
+    // from the order's shipping address. No parseable state → no fact.
+    const { rows: regionRows } = await client.query(
+      `SELECT region, count(*)::int AS orders, coalesce(sum(${ORDER_TOTAL_SQL}), 0)::numeric AS revenue
+         FROM (
+           SELECT o.*,
+             upper(coalesce(
+               CASE WHEN o.shipping_address LIKE '{%'
+                    THEN o.shipping_address::jsonb->>'state' END,
+               (regexp_match(coalesce(o.shipping_address, ''),
+                             ',\\s*([A-Za-z]{2})\\s+\\d{5}'))[1]
+             )) AS region
+             FROM public.commerce_orders o
+            WHERE o.tenant_id = $1::uuid AND o.metadata->>'seller_id' = $2
+              AND o.status <> 'cancelled'
+         ) s
+        WHERE region IS NOT NULL AND region <> ''
+        GROUP BY region ORDER BY region`,
+      [tenantId, sellerId],
+    );
+    for (const rr of regionRows) {
+      const dim = { region: String(rr.region) };
+      await writeFact(client, tenantId, sellerId, "sales_orders_count", int(rr.orders), dim);
+      await writeFact(client, tenantId, sellerId, "sales_revenue_by_region", num(rr.revenue), dim);
+      factsWritten += 2;
+    }
+
+    // Pricing facts — the seller's own listings at their latest price.
+    const { rows: prows } = await client.query(
+      `SELECT count(*)::int AS priced,
+              coalesce(min(p.price), 0)::numeric AS min_cents,
+              coalesce(avg(p.price), 0)::numeric AS avg_cents,
+              coalesce(max(p.price), 0)::numeric AS max_cents
+         FROM public.commerce_catalog_items ci
+         JOIN LATERAL (SELECT price FROM public.commerce_prices
+                        WHERE catalog_item_id = ci.id
+                        ORDER BY valid_from DESC LIMIT 1) p ON true
+        WHERE ci.tenant_id = $1::uuid AND ci.metadata->>'seller_id' = $2 AND p.price > 0`,
+      [tenantId, sellerId],
+    );
+    const pr = prows[0] ?? {};
+    if (int(pr.priced) > 0) {
+      const pdim = { scope: "own_listings" };
+      await writeFact(client, tenantId, sellerId, "pricing_priced_listings_count", int(pr.priced), pdim);
+      await writeFact(client, tenantId, sellerId, "pricing_min_price", num(int(pr.min_cents) / 100), pdim);
+      await writeFact(client, tenantId, sellerId, "pricing_avg_price", num(num(pr.avg_cents) / 100), pdim);
+      await writeFact(client, tenantId, sellerId, "pricing_max_price", num(int(pr.max_cents) / 100), pdim);
+      factsWritten += 4;
+    }
+
+    // Inventory facts — seller_inventory posture + sell-through derived
+    // from attributed units sold in the last 30 days (sales query above).
+    const { rows: irows } = await client.query(
+      `SELECT count(*)::int AS skus,
+              coalesce(sum(available), 0)::int AS units_available,
+              count(*) FILTER (WHERE available <= 5)::int AS low_stock,
+              count(*) FILTER (WHERE available = 0)::int AS out_of_stock,
+              (SELECT coalesce(sum(oi.quantity), 0)::int
+                 FROM public.commerce_order_items oi
+                 JOIN public.commerce_orders o ON o.id::text = oi.order_id::text
+                WHERE o.tenant_id = $1::uuid AND o.metadata->>'seller_id' = $2
+                  AND o.status <> 'cancelled'
+                  AND o.created_at >= now() - interval '30 days') AS units_sold_30d
+         FROM public.seller_inventory
+        WHERE tenant_id = $1::uuid AND seller_id = $2::uuid`,
+      [tenantId, sellerId],
+    );
+    const inv = irows[0] ?? {};
+    const idim = { scope: "seller_inventory" };
+    await writeFact(client, tenantId, sellerId, "inventory_skus_count", int(inv.skus), idim);
+    await writeFact(client, tenantId, sellerId, "inventory_units_available", int(inv.units_available), idim);
+    await writeFact(client, tenantId, sellerId, "inventory_low_stock_count", int(inv.low_stock), idim);
+    await writeFact(client, tenantId, sellerId, "inventory_out_of_stock_count", int(inv.out_of_stock), idim);
+    factsWritten += 4;
+    const sold30 = int(inv.units_sold_30d);
+    const avail = int(inv.units_available);
+    if (sold30 + avail > 0) {
+      await writeFact(client, tenantId, sellerId, "inventory_sell_through_rate", num((sold30 / (sold30 + avail)) * 100), idim);
+      factsWritten += 1;
+    }
+    if (sold30 > 0) {
+      await writeFact(client, tenantId, sellerId, "inventory_days_of_supply", num(avail / (sold30 / 30)), idim);
+      factsWritten += 1;
+    }
+
+    // Carrier facts (§11.6 support) — attributed orders grouped by the
+    // carrier recorded on the order itself.
+    const { rows: carrierRows } = await client.query(
+      `SELECT carrier, count(*)::int AS orders,
+              count(*) FILTER (WHERE fulfillment_status = 'delivered' OR status = 'delivered')::int AS delivered
+         FROM public.commerce_orders
+        WHERE tenant_id = $1::uuid AND metadata->>'seller_id' = $2
+          AND carrier IS NOT NULL AND carrier <> ''
+        GROUP BY carrier ORDER BY carrier`,
+      [tenantId, sellerId],
+    );
+    for (const cr of carrierRows) {
+      const dim = { carrier: String(cr.carrier) };
+      await writeFact(client, tenantId, sellerId, "carrier_orders_count", int(cr.orders), dim);
+      await writeFact(client, tenantId, sellerId, "carrier_delivered_count", int(cr.delivered), dim);
+      factsWritten += 2;
+    }
+
+    // KPI snapshots (§11) — rates are written ONLY over a real
+    // attributed-order denominator; a 0/0 rate is never fabricated.
+    const { rows: krows } = await client.query(
+      `SELECT
+         (SELECT count(*)::int FROM public.seller_orders
+           WHERE tenant_id = $1::uuid AND seller_id = $2::uuid) AS attributed_orders,
+         (SELECT count(*)::int FROM public.seller_orders
+           WHERE tenant_id = $1::uuid AND seller_id = $2::uuid AND is_late) AS late_orders,
+         (SELECT count(*)::int FROM public.seller_return_requests
+           WHERE tenant_id = $1::uuid AND seller_id = $2::uuid) AS return_requests,
+         (SELECT count(*)::int FROM public.seller_disputes
+           WHERE tenant_id = $1::uuid AND seller_id = $2::uuid
+             AND (dispute_type ILIKE '%not_received%' OR dispute_type ILIKE '%not-received%'
+                  OR dispute_type ILIKE '%item_not%' OR dispute_type ILIKE '%inr%')) AS inr_disputes,
+         (SELECT count(*)::int FROM public.seller_delivery_promises
+           WHERE tenant_id = $1::uuid AND seller_id = $2::uuid AND promised_days IS NOT NULL) AS promise_rows,
+         (SELECT count(*)::int FROM public.commerce_orders
+           WHERE tenant_id = $1::uuid AND metadata->>'seller_id' = $2
+             AND carrier IS NOT NULL AND carrier <> ''
+             AND (fulfillment_status IN ('shipped','in_transit','delivered') OR status = 'delivered')) AS carrier_shipped,
+         (SELECT count(*)::int FROM public.commerce_orders
+           WHERE tenant_id = $1::uuid AND metadata->>'seller_id' = $2
+             AND carrier IS NOT NULL AND carrier <> ''
+             AND (fulfillment_status = 'delivered' OR status = 'delivered')) AS carrier_delivered`,
+      [tenantId, sellerId],
+    );
+    const k = krows[0] ?? {};
+    const denom = int(k.attributed_orders);
+    if (denom > 0) {
+      const returnRate = num((int(k.return_requests) / denom) * 100);
+      await writeSnapshot(client, tenantId, sellerId, "return_rate", returnRate);
+      const inrRate = num((int(k.inr_disputes) / denom) * 100);
+      await writeSnapshot(client, tenantId, sellerId, "inr_rate", inrRate);
+      snapshotsWritten += 2;
+      perSeller[sellerId].return_rate = returnRate;
+      perSeller[sellerId].inr_rate = inrRate;
+      // Late rate rests on the is_late computation above, which only
+      // runs when the seller has a delivery promise on record.
+      if (int(k.promise_rows) > 0) {
+        const lateRate = num((int(k.late_orders) / denom) * 100);
+        await writeSnapshot(client, tenantId, sellerId, "late_shipment_rate", lateRate);
+        snapshotsWritten += 1;
+        perSeller[sellerId].late_shipment_rate = lateRate;
+      }
+    }
+    // Negative feedback (§11.4) — the count the legacy loop already
+    // computes into facts, now ALSO as the KPI snapshot its page reads.
+    // A count over a real population: 0 is a true fact.
+    const negFb = num(r.negative_feedback_count);
+    await writeSnapshot(client, tenantId, sellerId, "negative_feedback", negFb);
+    snapshotsWritten += 1;
+    perSeller[sellerId].negative_feedback = negFb;
+    // Carrier delivery rate (§11.6) — delivered ÷ shipped-or-beyond
+    // among attributed orders carrying a carrier.
+    if (int(k.carrier_shipped) > 0) {
+      const carrierRate = num((int(k.carrier_delivered) / int(k.carrier_shipped)) * 100);
+      await writeSnapshot(client, tenantId, sellerId, "carrier_delivery_rate", carrierRate);
+      snapshotsWritten += 1;
+      perSeller[sellerId].carrier_delivery_rate = carrierRate;
     }
   }
   return { sellersComputed: sellers.length, factsWritten, snapshotsWritten, perSeller };

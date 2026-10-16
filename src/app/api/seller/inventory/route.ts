@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { computeReplenishmentRecommendations } from "@/lib/sellers/replenishment";
+import type { SellerQueryFn } from "@/lib/sellers/attribution";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +19,24 @@ export async function GET() {
       const err = sellerContextError(sc.reason);
       return NextResponse.json({ error: err.error }, { status: err.status });
     }
-    const { sellerId } = sc.ctx;
+    const { tenant, sellerId } = sc.ctx;
 
     const out = await withPg(async (c) => {
+      // Replenishment producer (tree §3.4): recommendations are
+      // computed from the seller's real stock on read and persisted,
+      // so the surface never depends on a job that doesn't exist.
+      // Failure-isolated — a failed computation must not take the
+      // whole inventory read down with it.
+      try {
+        const q: SellerQueryFn = async (sql, params) =>
+          (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[];
+        await computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId });
+      } catch (e) {
+        console.error(
+          "[seller/inventory] replenishment computation failed:",
+          e instanceof Error ? e.message : e,
+        );
+      }
       const [inventory, movements, recommendations, inbound] = await Promise.all([
         scopedRows(c, "seller_inventory", sellerId, "updated_at DESC"),
         scopedRows(c, "seller_inventory_movements", sellerId),
@@ -51,11 +68,204 @@ export async function POST(req: NextRequest) {
     const { tenant, sellerId } = sc.ctx;
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const inventoryId = typeof body.inventory_id === "string" ? body.inventory_id : "";
+
+    // Replenishment (§3.4): explicit recompute trigger — the same
+    // computation GET performs on read, on demand.
+    if (body.action === "recompute_recommendations") {
+      const out = await withPg(async (c) => {
+        const q: SellerQueryFn = async (sql, params) =>
+          (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[];
+        return computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId });
+      });
+      if (!out) {
+        return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+      }
+      return NextResponse.json({ ok: true, ...out });
+    }
+
+    // WFS inbound (§3.5): create a shipment to the fulfillment
+    // warehouse from stock the seller holds. Items reference the
+    // seller's own listings; the shipment is recorded with the
+    // reference, carrier, and tracking the reader displays.
+    if (body.kind === "wfs_inbound") {
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      const items: { listing_id: string | null; sku: string; quantity: number }[] = [];
+      for (const raw of rawItems) {
+        if (!raw || typeof raw !== "object") continue;
+        const r = raw as Record<string, unknown>;
+        const quantity = Math.trunc(Number(r.quantity));
+        if (!Number.isFinite(quantity) || quantity <= 0) continue;
+        items.push({
+          listing_id: typeof r.listing_id === "string" && r.listing_id ? r.listing_id : null,
+          sku: typeof r.sku === "string" ? r.sku : "",
+          quantity,
+        });
+      }
+      if (items.length === 0) {
+        return NextResponse.json(
+          { error: "Add at least one item with a quantity to the shipment." },
+          { status: 400 },
+        );
+      }
+      const carrier = typeof body.carrier === "string" ? body.carrier.trim() : "";
+      const tracking =
+        typeof body.tracking_number === "string" ? body.tracking_number.trim() : "";
+      const status =
+        body.status === "in_transit" || body.status === "received" ? body.status : "draft";
+
+      const out = await withPg(async (c) => {
+        // Every referenced listing must be the seller's own; its SKU
+        // fills in when the item didn't carry one.
+        const listingIds = [...new Set(items.map((i) => i.listing_id).filter(Boolean))] as string[];
+        if (listingIds.length > 0) {
+          const lres = await c.query(
+            `SELECT id, sku FROM public.seller_listings
+              WHERE tenant_id = $1 AND seller_id = $2::uuid AND id = ANY($3::uuid[])`,
+            [tenant, sellerId, listingIds],
+          );
+          const byId = new Map<string, string>(
+            (lres.rows as Record<string, unknown>[]).map((r) => [String(r.id), String(r.sku ?? "")]),
+          );
+          for (const item of items) {
+            if (!item.listing_id) continue;
+            if (!byId.has(item.listing_id)) return { badListing: true as const };
+            if (!item.sku) item.sku = byId.get(item.listing_id) || "";
+          }
+        }
+        const shipmentRef = `WFS-${globalThis.crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+        const ins = await c.query(
+          `INSERT INTO public.seller_wfs_inbound_shipments
+             (tenant_id, seller_id, shipment_ref, status, tracking_number, carrier, items)
+           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb)
+           RETURNING id, shipment_ref, status, carrier, tracking_number, created_at`,
+          [
+            tenant,
+            sellerId,
+            shipmentRef,
+            status,
+            tracking || null,
+            carrier || null,
+            JSON.stringify(items),
+          ],
+        );
+        return { shipment: ins.rows[0] as Record<string, unknown> };
+      });
+
+      if (!out) {
+        return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+      }
+      if ("badListing" in out) {
+        return NextResponse.json(
+          { error: "A shipment item references a listing that isn't yours." },
+          { status: 400 },
+        );
+      }
+      return NextResponse.json({ ok: true, shipment: out.shipment }, { status: 201 });
+    }
+
     const available = Number(body.available);
-    if (!inventoryId || !Number.isFinite(available) || available < 0) {
+    if (!Number.isFinite(available) || available < 0) {
       return NextResponse.json(
-        { error: "inventory_id and a non-negative available quantity are required" },
+        { error: "A non-negative available quantity is required" },
+        { status: 400 },
+      );
+    }
+
+    // Initialize stock (§3.2): a listing with no inventory row gets
+    // one here — created at the posted quantity with the movement
+    // ledger entry that backs it — instead of the adjustment path's
+    // by-id-only update, which could never create the row. If the
+    // listing already has a row, this sets its quantity the same way
+    // an adjustment does.
+    const listingId = typeof body.listing_id === "string" ? body.listing_id : "";
+    if (listingId && typeof body.inventory_id !== "string") {
+      const qty = Math.trunc(available);
+      const out = await withPg(async (c) => {
+        const lres = await c.query(
+          `SELECT id, sku FROM public.seller_listings
+            WHERE id = $1::uuid AND tenant_id = $2 AND seller_id = $3::uuid
+            LIMIT 1`,
+          [listingId, tenant, sellerId],
+        );
+        const listing = lres.rows[0] as Record<string, unknown> | undefined;
+        if (!listing) return { notFound: true as const };
+        const sku = String(listing.sku ?? "");
+
+        const existing = await c.query(
+          `SELECT id, available FROM public.seller_inventory
+            WHERE tenant_id = $1 AND seller_id = $2::uuid AND listing_id = $3::uuid
+            LIMIT 1`,
+          [tenant, sellerId, listingId],
+        );
+        const row = existing.rows[0] as Record<string, unknown> | undefined;
+        if (row) {
+          const before = Number(row.available ?? 0);
+          const delta = qty - before;
+          await c.query(
+            `UPDATE public.seller_inventory SET available = $1, updated_at = now()
+              WHERE id = $2::uuid`,
+            [qty, String(row.id)],
+          );
+          if (delta !== 0) {
+            await c.query(
+              `INSERT INTO public.seller_inventory_movements
+                 (tenant_id, seller_id, listing_id, sku, movement_type, quantity, notes)
+               VALUES ($1, $2::uuid, $3::uuid, $4, 'adjustment', $5, $6)`,
+              [
+                tenant,
+                sellerId,
+                listingId,
+                sku,
+                delta,
+                `Stock set in seller portal: ${before} → ${qty}`,
+              ],
+            );
+          }
+          return { created: false as const, inventoryId: String(row.id), delta };
+        }
+
+        const ins = await c.query(
+          `INSERT INTO public.seller_inventory
+             (tenant_id, seller_id, listing_id, sku, available, reserved)
+           VALUES ($1, $2::uuid, $3::uuid, $4, $5, 0)
+           RETURNING id`,
+          [tenant, sellerId, listingId, sku, qty],
+        );
+        const inventoryId = String((ins.rows[0] as Record<string, unknown>).id);
+        if (qty !== 0) {
+          await c.query(
+            `INSERT INTO public.seller_inventory_movements
+               (tenant_id, seller_id, listing_id, sku, movement_type, quantity, notes)
+             VALUES ($1, $2::uuid, $3::uuid, $4, 'initial_stock', $5, $6)`,
+            [
+              tenant,
+              sellerId,
+              listingId,
+              sku,
+              qty,
+              "Initial stock recorded in seller portal",
+            ],
+          );
+        }
+        return { created: true as const, inventoryId, delta: qty };
+      });
+
+      if (!out) {
+        return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+      }
+      if ("notFound" in out) {
+        return NextResponse.json({ error: "Listing not found" }, { status: 404 });
+      }
+      return NextResponse.json(
+        { ok: true, created: out.created, inventory_id: out.inventoryId, delta: out.delta },
+        { status: out.created ? 201 : 200 },
+      );
+    }
+
+    const inventoryId = typeof body.inventory_id === "string" ? body.inventory_id : "";
+    if (!inventoryId) {
+      return NextResponse.json(
+        { error: "inventory_id (adjust an existing row) or listing_id (initialize stock) is required" },
         { status: 400 },
       );
     }

@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { Package, Search, Plus, Loader2, X } from "lucide-react"
+import { Package, Search, Plus, Loader2, X, FileSpreadsheet } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+import { SellerSocialShare } from "@/components/pawz/seller/SellerSocialShare"
 
 type Listing = {
   id: string
@@ -84,12 +85,20 @@ export default function CatalogListingsPage() {
             {loading ? "Loading…" : `${filtered.length} of ${listings.length} listings`}
           </p>
         </div>
-        <Link
-          href="/seller/catalog/listings/new"
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" /> Add listing
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/seller/catalog/listings/bulk"
+            className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+          >
+            <FileSpreadsheet className="h-4 w-4" /> Bulk CSV
+          </Link>
+          <Link
+            href="/seller/catalog/listings/new"
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" /> Add listing
+          </Link>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -157,6 +166,7 @@ export default function CatalogListingsPage() {
                 <th className="px-4 py-3 font-medium text-muted-foreground">Price</th>
                 <th className="px-4 py-3 font-medium text-muted-foreground">Stock</th>
                 <th className="px-4 py-3 font-medium text-muted-foreground">Health</th>
+                <th className="px-4 py-3 font-medium text-muted-foreground">Promote</th>
               </tr>
             </thead>
             <tbody>
@@ -194,6 +204,14 @@ export default function CatalogListingsPage() {
                     {l.stock != null ? l.stock : "—"}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">—</td>
+                  <td className="min-w-56 px-4 py-3 align-top">
+                    <SellerSocialShare
+                      listingId={l.id}
+                      title={l.name}
+                      slug={l.slug}
+                      imageUrl={l.image}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>

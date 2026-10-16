@@ -2,9 +2,11 @@
 
 // Regional Performance — metric facts broken out by dimension
 // (seller_metric_facts carries a dimension column — region is where
-// regional performance lives). The platform's metric writer isn't
-// producing facts yet, so this page renders whatever facts exist and
-// an honest empty state until they do.
+// regional performance lives). computeSellerMetrics writes regional
+// facts with dimension {region: STATE}, the state parsed from each
+// attributed order's shipping address; orders without a parseable
+// state produce no regional fact, and the page stays honestly empty
+// until a compute run records some.
 
 import { MapPin } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
@@ -27,11 +29,25 @@ export default function RegionalPage() {
   if (loading) return <SellerLoading label="Loading regional performance…" />
   if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
 
-  const regional = data.facts.filter((f) => {
+  // dimension is jsonb: regional facts carry { region: "ST" } (written by
+  // computeSellerMetrics from the state in each order's shipping
+  // address). Only facts with a real region dimension belong here —
+  // period/pricing/inventory facts carry other dimensions and don't.
+  const regionOf = (f: Record<string, unknown>): string => {
     const dim = f.dimension
-    const hasDim = dim !== null && dim !== undefined && String(dim).trim() !== ""
-    return hasDim || String(f.metric_key || "").includes("region")
-  })
+    if (dim && typeof dim === "object") return String((dim as Record<string, unknown>).region || "")
+    if (typeof dim === "string" && dim.trim().startsWith("{")) {
+      try {
+        return String((JSON.parse(dim) as Record<string, unknown>).region || "")
+      } catch {
+        return ""
+      }
+    }
+    return ""
+  }
+  const regional = data.facts.filter(
+    (f) => regionOf(f) !== "" || String(f.metric_key || "").includes("region"),
+  )
 
   return (
     <div className="space-y-6">
@@ -52,7 +68,7 @@ export default function RegionalPage() {
         }
         columns={[
           { header: "Metric", cell: (f) => <span className="font-medium">{field(f, "metric_key")}</span> },
-          { header: "Region", cell: (f) => field(f, "dimension") },
+          { header: "Region", cell: (f) => regionOf(f) || field(f, "dimension") },
           { header: "Value", cell: (f) => field(f, "value") },
           { header: "Measured", cell: (f) => fmtDate(f.measured_at) },
         ]}
