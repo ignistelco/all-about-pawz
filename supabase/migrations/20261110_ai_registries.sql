@@ -21,6 +21,16 @@ CREATE TABLE IF NOT EXISTS public.ai_agents (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- RECONCILIATION (2026-10-16, at application): public.ai_agents already
+-- exists live in the earlier AI-substrate registry shape (purpose, model,
+-- prompt_id, code_path, owner — 6 rows, preserved). The CREATE TABLE above
+-- no-ops on the live DB; these ALTERs add the columns the J6 registry code
+-- reads (key, description, capabilities, created_by) alongside the old
+-- shape. Nothing is dropped or renamed.
+ALTER TABLE public.ai_agents ADD COLUMN IF NOT EXISTS key text;
+ALTER TABLE public.ai_agents ADD COLUMN IF NOT EXISTS description text;
+ALTER TABLE public.ai_agents ADD COLUMN IF NOT EXISTS capabilities jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.ai_agents ADD COLUMN IF NOT EXISTS created_by uuid;
 CREATE UNIQUE INDEX IF NOT EXISTS ai_agents_key ON public.ai_agents (key) WHERE tenant_id IS NULL;
 CREATE INDEX IF NOT EXISTS ai_agents_tenant_idx ON public.ai_agents (tenant_id);
 ALTER TABLE public.ai_agents ENABLE ROW LEVEL SECURITY;
@@ -54,6 +64,12 @@ CREATE TABLE IF NOT EXISTS public.ai_mcp_connections (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- RECONCILIATION (2026-10-16, at application): public.ai_mcp_connections
+-- already exists live (0 rows) with 'endpoint' where this file's shape says
+-- 'endpoint_url', and no last_check_ok. Add the code's columns additively;
+-- the original columns stay for their existing readers.
+ALTER TABLE public.ai_mcp_connections ADD COLUMN IF NOT EXISTS endpoint_url text;
+ALTER TABLE public.ai_mcp_connections ADD COLUMN IF NOT EXISTS last_check_ok boolean;
 CREATE INDEX IF NOT EXISTS ai_mcp_connections_tenant_idx ON public.ai_mcp_connections (tenant_id);
 ALTER TABLE public.ai_mcp_connections ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS ai_mcp_connections_select ON public.ai_mcp_connections;
