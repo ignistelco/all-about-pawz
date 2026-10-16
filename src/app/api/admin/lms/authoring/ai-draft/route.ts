@@ -44,7 +44,7 @@ export const dynamic = "force-dynamic";
 
 const FEATURE = "lms_lesson_draft";
 
-export interface LmsLessonDraft {
+interface LmsLessonDraft {
   title: string;
   summary: string;
   body: string;
