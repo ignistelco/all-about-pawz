@@ -13,6 +13,7 @@ import { useShippingData, field } from "../_components/useShippingData"
 export default function CarriersPage() {
   const { data, loading, error, reload } = useShippingData()
   const [adding, setAdding] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
   const [carrier, setCarrier] = useState("")
   const [accountRef, setAccountRef] = useState("")
   const [saving, setSaving] = useState(false)
@@ -43,6 +44,45 @@ export default function CarriersPage() {
       setNotice(e instanceof Error ? e.message : "Failed to connect carrier")
     } finally {
       setSaving(false)
+    }
+  }
+
+  const patchCarrier = async (cRow: any, payload: Record<string, unknown>, okText: string) => {
+    setBusyId(String(cRow.id))
+    setNotice(null)
+    try {
+      const r = await fetch("/api/seller/shipping", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "carrier", id: String(cRow.id), ...payload }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "That update didn't go through — please try again.")
+      setNotice(okText)
+      reload()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "That update didn't go through — please try again.")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const disconnectCarrier = async (cRow: any) => {
+    setBusyId(String(cRow.id))
+    setNotice(null)
+    try {
+      const r = await fetch(
+        `/api/seller/shipping?kind=carrier&id=${encodeURIComponent(String(cRow.id))}`,
+        { method: "DELETE" },
+      )
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "Disconnect failed — please try again.")
+      setNotice("Carrier account disconnected.")
+      reload()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Disconnect failed — please try again.")
+    } finally {
+      setBusyId(null)
     }
   }
 
@@ -78,7 +118,7 @@ export default function CarriersPage() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {data.carriers.map((c: any, i: number) => (
-            <div key={i} className="rounded-xl border bg-card p-5">
+            <div key={field(c, "id") + i} className="rounded-xl border bg-card p-5">
               <p className="font-medium">{field(c, "carrier_name", "carrier", "name")}</p>
               <p className="mt-1 text-sm capitalize text-muted-foreground">
                 {field(c, "status").replace(/_/g, " ")}
@@ -88,6 +128,22 @@ export default function CarriersPage() {
                   Account {String(c.account_ref)}
                 </p>
               ) : null}
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <button
+                  onClick={() => patchCarrier(c, { action: "toggle" }, "Carrier account updated.")}
+                  disabled={busyId !== null}
+                  className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                >
+                  {busyId === String(c.id) ? "Working…" : c.is_active === false ? "Activate" : "Deactivate"}
+                </button>
+                <button
+                  onClick={() => disconnectCarrier(c)}
+                  disabled={busyId !== null}
+                  className="rounded-md border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
+                >
+                  Disconnect
+                </button>
+              </div>
             </div>
           ))}
         </div>

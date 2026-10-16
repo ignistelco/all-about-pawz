@@ -7,7 +7,7 @@
 
 import { Loader2, BarChart3 } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-import { useReturnsData, field, centsToDollars } from "../_components/useReturnsData"
+import { useReturnsData, field, refundDollars } from "../_components/useReturnsData"
 
 export default function ReturnInsightsPage() {
   const { data, loading, error } = useReturnsData()
@@ -49,8 +49,10 @@ export default function ReturnInsightsPage() {
     const status = field(r, "status") || "unknown"
     byStatus.set(status, (byStatus.get(status) || 0) + 1)
   }
+  // Refund amounts are dollar numerics (see refundDollars) — summing
+  // them and then rendering as cents understated the total 100×.
   const refundTotal = (refunds as Record<string, unknown>[]).reduce(
-    (sum, r) => sum + (Number(r.amount) || 0),
+    (sum, r) => sum + refundDollars(r),
     0,
   )
 
@@ -65,7 +67,7 @@ export default function ReturnInsightsPage() {
         {[
           { label: "Return requests", value: String(requests.length) },
           { label: "Refunds issued", value: String(refunds.length) },
-          { label: "Refund total", value: centsToDollars(refundTotal) },
+          { label: "Refund total", value: `$${refundTotal.toFixed(2)}` },
           { label: "Open disputes", value: String(disputes.length) },
         ].map((c) => (
           <div key={c.label} className="rounded-xl border bg-card p-5">

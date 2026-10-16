@@ -2,7 +2,7 @@
 
 import { Loader2, Wallet } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-import { useReturnsData, field, formatDate, centsToDollars } from "../_components/useReturnsData"
+import { useReturnsData, field, formatDate, refundAmount } from "../_components/useReturnsData"
 
 export default function RefundsPage() {
   const { data, loading, error } = useReturnsData()
@@ -33,6 +33,7 @@ export default function RefundsPage() {
                 <th className="px-4 py-3 font-medium">Refund</th>
                 <th className="px-4 py-3 font-medium">Order</th>
                 <th className="px-4 py-3 font-medium text-right">Amount</th>
+                <th className="px-4 py-3 font-medium">Method</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Date</th>
               </tr>
@@ -43,8 +44,9 @@ export default function RefundsPage() {
                   <td className="px-4 py-3 font-medium">#{field(r, "id").slice(0, 8)}</td>
                   <td className="px-4 py-3">#{field(r, "order_id", "orderId").slice(0, 8)}</td>
                   <td className="px-4 py-3 text-right font-medium">
-                    {centsToDollars(r.amount_cents ?? r.amount)}
+                    {refundAmount(r)}
                   </td>
+                  <td className="px-4 py-3 capitalize">{field(r, "refund_type", "refund_method").replace(/_/g, " ")}</td>
                   <td className="px-4 py-3 capitalize">{field(r, "status").replace(/_/g, " ")}</td>
                   <td className="px-4 py-3 text-muted-foreground">{formatDate(r.created_at)}</td>
                 </tr>

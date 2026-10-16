@@ -3,6 +3,7 @@ import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { authedEmail, authedSeller, sellerScopedRows } from "@/app/api/seller/returns/route"
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
 
 export const dynamic = "force-dynamic"
 
@@ -173,6 +174,219 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Failed to save" },
+      { status: 500 }
+    )
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PATCH /api/seller/shipping — update the seller's shipping records:
+//   kind:"template"  — edit fields (name, carrier, service_level,
+//                      rate_type, base_rate, free_over) or toggle
+//                      is_active (action:"toggle").
+//   kind:"carrier"   — toggle is_active (action:"toggle") or edit the
+//                      account reference.
+//   kind:"exception" — action:"resolve" marks a shipping exception
+//                      resolved; action:"reopen" puts it back to open.
+// DELETE /api/seller/shipping?kind=template|carrier|promise&id=… —
+//   remove the seller's own row of that kind.
+// Every write is scoped to the signed-in seller's own rows and audited.
+// ---------------------------------------------------------------------------
+export async function PATCH(req: NextRequest) {
+  try {
+    const email = await authedEmail()
+    if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+    const body = await req.json().catch(() => ({}))
+    const kind = String((body as any)?.kind || "")
+    if (!["template", "carrier", "exception"].includes(kind)) {
+      return NextResponse.json({ error: "Unknown kind" }, { status: 400 })
+    }
+    const id = typeof (body as any)?.id === "string" ? (body as any).id : ""
+    if (!id) return NextResponse.json({ error: "An id is required." }, { status: 400 })
+    const action = String((body as any)?.action || "update")
+    const tenant = TENANT_ID()
+
+    const out = await withPg(async (c) => {
+      const sellerId = await authedSeller(c, tenant, email)
+      if (!sellerId) return { error: "Seller not found", status: 404 }
+
+      if (kind === "template") {
+        const cur = await c.query(
+          `SELECT * FROM public.seller_shipping_templates
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+          [id, sellerId, tenant],
+        )
+        const row = cur.rows[0]
+        if (!row) return { error: "Template not found", status: 404 }
+        const next = {
+          name: typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 200) : row.name,
+          carrier: typeof body.carrier === "string" ? body.carrier.trim() || null : row.carrier,
+          service_level:
+            typeof body.service_level === "string" ? body.service_level.trim() || null : row.service_level,
+          rate_type: typeof body.rate_type === "string" ? body.rate_type.trim() || null : row.rate_type,
+          base_rate:
+            body.base_rate === null || body.base_rate === ""
+              ? null
+              : body.base_rate !== undefined && Number.isFinite(Number(body.base_rate))
+                ? Number(body.base_rate)
+                : row.base_rate,
+          free_over:
+            body.free_over !== undefined
+              ? body.free_over === null || body.free_over === ""
+                ? null
+                : Number.isFinite(Number(body.free_over))
+                  ? Number(body.free_over)
+                  : row.free_over
+              : row.free_over,
+          is_active:
+            action === "toggle"
+              ? row.is_active === false
+              : typeof body.is_active === "boolean"
+                ? body.is_active
+                : row.is_active,
+        }
+        const upd = await c.query(
+          `UPDATE public.seller_shipping_templates
+              SET name = $4, carrier = $5, service_level = $6, rate_type = $7,
+                  base_rate = $8, free_over = $9, is_active = $10, updated_at = now()
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3
+            RETURNING id, name, carrier, service_level, rate_type, base_rate, free_over, is_active`,
+          [id, sellerId, tenant, next.name, next.carrier, next.service_level, next.rate_type, next.base_rate, next.free_over, next.is_active],
+        )
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          sellerId,
+          actorType: "seller",
+          action: action === "toggle" ? "shipping_template.toggled" : "shipping_template.updated",
+          entityType: "seller_shipping_template",
+          entityId: id,
+          afterState: { is_active: next.is_active },
+          ipAddress: requestIp(req),
+        })
+        return { ok: true, template: upd.rows[0] }
+      }
+
+      if (kind === "carrier") {
+        const cur = await c.query(
+          `SELECT * FROM public.seller_carrier_accounts
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+          [id, sellerId, tenant],
+        )
+        const row = cur.rows[0]
+        if (!row) return { error: "Carrier account not found", status: 404 }
+        const isActive =
+          action === "toggle"
+            ? row.is_active === false
+            : typeof body.is_active === "boolean"
+              ? body.is_active
+              : row.is_active
+        const accountRef =
+          typeof body.account_ref === "string" ? body.account_ref.trim() || null : row.account_ref
+        const upd = await c.query(
+          `UPDATE public.seller_carrier_accounts
+              SET is_active = $4, account_ref = $5, updated_at = now()
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3
+            RETURNING id, carrier, account_ref, is_active`,
+          [id, sellerId, tenant, isActive, accountRef],
+        )
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          sellerId,
+          actorType: "seller",
+          action: "carrier_account.updated",
+          entityType: "seller_carrier_account",
+          entityId: id,
+          afterState: { is_active: isActive },
+          ipAddress: requestIp(req),
+        })
+        return { ok: true, carrier: upd.rows[0] }
+      }
+
+      // kind === "exception"
+      if (!["resolve", "reopen"].includes(action)) {
+        return { error: "Unknown action", status: 400 }
+      }
+      const nextStatus = action === "resolve" ? "resolved" : "open"
+      const upd = await c.query(
+        `UPDATE public.seller_shipping_exceptions
+            SET status = $4, updated_at = now()
+          WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3
+          RETURNING id, status`,
+        [id, sellerId, tenant, nextStatus],
+      )
+      if (!upd.rows.length) return { error: "Exception not found", status: 404 }
+      await writeSellerAudit(c, {
+        tenantId: tenant,
+        sellerId,
+        actorType: "seller",
+        action: action === "resolve" ? "shipping_exception.resolved" : "shipping_exception.reopened",
+        entityType: "seller_shipping_exception",
+        entityId: id,
+        afterState: { status: nextStatus },
+        ipAddress: requestIp(req),
+      })
+      return { ok: true, exception: upd.rows[0] }
+    })
+
+    if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    if ((out as any).error)
+      return NextResponse.json({ error: (out as any).error }, { status: (out as any).status || 500 })
+    return NextResponse.json(out)
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "That update didn't go through — please try again." },
+      { status: 500 }
+    )
+  }
+}
+
+const DELETE_TABLES: Record<string, { table: string; entity: string }> = {
+  template: { table: "seller_shipping_templates", entity: "seller_shipping_template" },
+  carrier: { table: "seller_carrier_accounts", entity: "seller_carrier_account" },
+  promise: { table: "seller_delivery_promises", entity: "seller_delivery_promise" },
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const email = await authedEmail()
+    if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+    const sp = req.nextUrl.searchParams
+    const kind = sp.get("kind") || ""
+    const id = sp.get("id") || ""
+    const target = DELETE_TABLES[kind]
+    if (!target) return NextResponse.json({ error: "Unknown kind" }, { status: 400 })
+    if (!id) return NextResponse.json({ error: "An id is required." }, { status: 400 })
+    const tenant = TENANT_ID()
+
+    const out = await withPg(async (c) => {
+      const sellerId = await authedSeller(c, tenant, email)
+      if (!sellerId) return { error: "Seller not found", status: 404 }
+      const del = await c.query(
+        `DELETE FROM public.${target.table}
+          WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3
+          RETURNING id`,
+        [id, sellerId, tenant],
+      )
+      if (!del.rows.length) return { error: "Record not found", status: 404 }
+      await writeSellerAudit(c, {
+        tenantId: tenant,
+        sellerId,
+        actorType: "seller",
+        action: `${target.entity}.deleted`,
+        entityType: target.entity,
+        entityId: id,
+        ipAddress: requestIp(req),
+      })
+      return { ok: true, id, deleted: true }
+    })
+
+    if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    if ((out as any).error)
+      return NextResponse.json({ error: (out as any).error }, { status: (out as any).status || 500 })
+    return NextResponse.json(out)
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Delete failed — please try again." },
       { status: 500 }
     )
   }

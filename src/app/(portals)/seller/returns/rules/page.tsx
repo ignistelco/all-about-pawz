@@ -23,7 +23,14 @@ const SECTIONS = [
   },
 ]
 
-function RuleSection({ section, rules, onAdd }: { section: (typeof SECTIONS)[number]; rules: any[]; onAdd: (type: string) => void }) {
+function RuleSection({ section, rules, onAdd, onToggle, onDelete, busyId }: {
+  section: (typeof SECTIONS)[number]
+  rules: any[]
+  onAdd: (type: string) => void
+  onToggle: (rule: any) => void
+  onDelete: (rule: any) => void
+  busyId: string | null
+}) {
   const mine = rules.filter(
     (r) => String(r.rule_type || r.type || "").toLowerCase() === section.key
   )
@@ -34,12 +41,14 @@ function RuleSection({ section, rules, onAdd }: { section: (typeof SECTIONS)[num
           <h2 className="font-semibold">{section.title}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{section.desc}</p>
         </div>
-        <button
-          onClick={() => onAdd(section.key)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-        >
-          <Plus className="h-4 w-4" /> Add rule
-        </button>
+        {section.key !== "__other" && (
+          <button
+            onClick={() => onAdd(section.key)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+          >
+            <Plus className="h-4 w-4" /> Add rule
+          </button>
+        )}
       </div>
       <div className="mt-4">
         {mine.length === 0 ? (
@@ -47,8 +56,27 @@ function RuleSection({ section, rules, onAdd }: { section: (typeof SECTIONS)[num
         ) : (
           <ul className="divide-y rounded-md border">
             {mine.map((r: any, i: number) => (
-              <li key={i} className="px-4 py-2.5 text-sm">
-                <span className="font-medium">{field(r, "name", "title")}</span>
+              <li key={field(r, "id") + i} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <span className={r.is_active === false ? "text-muted-foreground" : ""}>
+                  <span className="font-medium">{field(r, "name", "title")}</span>
+                  {r.is_active === false && <span className="ml-2 text-xs">(inactive)</span>}
+                </span>
+                <span className="flex shrink-0 gap-1.5">
+                  <button
+                    onClick={() => onToggle(r)}
+                    disabled={busyId !== null}
+                    className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                  >
+                    {busyId === field(r, "id") ? "Working…" : r.is_active === false ? "Activate" : "Deactivate"}
+                  </button>
+                  <button
+                    onClick={() => onDelete(r)}
+                    disabled={busyId !== null}
+                    className="rounded-md border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
+                  >
+                    Delete
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
@@ -59,7 +87,8 @@ function RuleSection({ section, rules, onAdd }: { section: (typeof SECTIONS)[num
 }
 
 export default function ReturnRulesPage() {
-  const { data, loading, error } = useReturnsData()
+  const { data, loading, error, reload } = useReturnsData()
+  const [busyId, setBusyId] = useState<string | null>(null)
   const [addingType, setAddingType] = useState<string | null>(null)
   const [name, setName] = useState("")
   const [saving, setSaving] = useState(false)
@@ -80,10 +109,32 @@ export default function ReturnRulesPage() {
       setNotice("Rule saved.")
       setAddingType(null)
       setName("")
+      reload()
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Failed to save rule")
     } finally {
       setSaving(false)
+    }
+  }
+
+  const patchRule = async (rule: any, payload: Record<string, unknown>, okText: string) => {
+    const id = field(rule, "id")
+    setBusyId(id)
+    setNotice(null)
+    try {
+      const r = await fetch("/api/seller/returns", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "rule", id, ...payload }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "That update didn't go through — please try again.")
+      setNotice(okText)
+      reload()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "That update didn't go through — please try again.")
+    } finally {
+      setBusyId(null)
     }
   }
 
@@ -106,8 +157,36 @@ export default function ReturnRulesPage() {
         <p className="text-sm text-destructive">Couldn't load rules: {error}</p>
       ) : (
         <div className="grid gap-4">
+          {(() => {
+            // Rules whose type isn't one of the three desks (e.g. a
+            // 'general' rule created through the API) still belong to
+            // the seller — show them under their own section rather
+            // than hiding them.
+            const known = new Set(SECTIONS.map((x) => x.key))
+            const others = data.rules.filter(
+              (r: any) => !known.has(String(r.rule_type || r.type || "").toLowerCase()),
+            )
+            return others.length ? (
+              <RuleSection
+                section={{ key: "__other", title: "Other rules", desc: "Rules that don't belong to one of the desks above." }}
+                rules={others.map((r: any) => ({ ...r, rule_type: "__other" }))}
+                onAdd={setAddingType}
+                onToggle={(r) => patchRule(r, { action: "toggle" }, "Rule updated.")}
+                onDelete={(r) => patchRule(r, { action: "delete" }, "Rule deleted.")}
+                busyId={busyId}
+              />
+            ) : null
+          })()}
           {SECTIONS.map((s) => (
-            <RuleSection key={s.key} section={s} rules={data.rules} onAdd={setAddingType} />
+            <RuleSection
+              key={s.key}
+              section={s}
+              rules={data.rules}
+              onAdd={setAddingType}
+              onToggle={(r) => patchRule(r, { action: "toggle" }, "Rule updated.")}
+              onDelete={(r) => patchRule(r, { action: "delete" }, "Rule deleted.")}
+              busyId={busyId}
+            />
           ))}
         </div>
       )}

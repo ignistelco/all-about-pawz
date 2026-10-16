@@ -66,6 +66,16 @@ export async function sellerScopedRows(
 // this route read them and so read nothing. Commerce refunds the
 // platform issued against the seller's orders merge in alongside the
 // seller's own refund record.
+//
+// Requests come from TWO legs (see /api/admin/returns census): the
+// seller leg (seller_return_requests) and the CUSTOMER-filed leg
+// (customer_return_requests — the store customers actually file into,
+// carrying seller_id, the 12-state lifecycle CHECK, seller_response /
+// seller_read_at columns designed for the seller's answer). Reading
+// only the seller leg meant the Requests surface was permanently empty
+// no matter what customers filed, so both legs are served here, each
+// row tagged with its `source` so actions write back to the right
+// store.
 export async function GET(req: NextRequest) {
   try {
     const email = await authedEmail()
@@ -76,13 +86,27 @@ export async function GET(req: NextRequest) {
       const sellerId = await authedSeller(c, tenant, email)
       if (!sellerId) return { error: "Seller not found", status: 404 }
 
-      const [requests, rules, refunds, commerceRefunds, disputes] = await Promise.all([
+      const [sellerRequests, customerRequests, rules, refunds, commerceRefunds, disputes] = await Promise.all([
         sellerScopedRows(c, "seller_return_requests", sellerId),
+        sellerScopedRows(c, "customer_return_requests", sellerId),
         sellerScopedRows(c, "seller_return_rules", sellerId),
         sellerScopedRows(c, "seller_refunds", sellerId),
         sellerScopedRows(c, "commerce_refunds", sellerId),
         sellerScopedRows(c, "seller_disputes", sellerId),
       ])
+      const requests = [
+        ...sellerRequests.rows.map((r: any) => ({ ...r, source: "seller" as const })),
+        ...customerRequests.rows.map((r: any) => ({
+          ...r,
+          source: "customer" as const,
+          // The customer leg names its reason `reason_code` and carries
+          // the item the seller needs to see — surface both in the
+          // shared row shape the requests table renders.
+          reason: r.reason ?? r.reason_code ?? null,
+        })),
+      ].sort((a: any, b: any) =>
+        String(b.created_at || "").localeCompare(String(a.created_at || "")),
+      )
       const allRefunds = [...refunds.rows, ...commerceRefunds.rows]
       // A rule's name lives in its conditions (seller_return_rules has
       // no name column) — surface it at the top level so the rules
@@ -93,12 +117,13 @@ export async function GET(req: NextRequest) {
         return { ...r, name: r.name ?? (cond as any).name ?? null }
       })
       return {
-        requests: requests.rows,
+        requests,
         rules: shapedRules,
         refunds: allRefunds,
         disputes: disputes.rows,
         tables: {
-          seller_return_requests: requests.exists,
+          seller_return_requests: sellerRequests.exists,
+          customer_return_requests: customerRequests.exists,
           seller_return_rules: rules.exists,
           refunds: refunds.exists || commerceRefunds.exists,
           seller_disputes: disputes.exists,
@@ -118,16 +143,246 @@ export async function GET(req: NextRequest) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// POST kind:"refund" — issue a refund for one of the seller's returns.
+// Follows the house payments pattern (/api/admin/refunds): a refund to
+// the original payment method is EXECUTED through Stripe
+// (stripe.refunds.create against the order's payment intent) and only
+// then recorded; where the order carries no Stripe payment intent the
+// seller may instead record a manual / store-credit refund they have
+// made outside Stripe — recorded as exactly that in seller_refunds'
+// refund_type + notes, never dressed up as a Stripe refund. When Stripe
+// is not configured on the platform at all, an original-payment refund
+// cannot be executed from here and the route says so (owner-gated: the
+// platform's Stripe key is an admin setting) instead of faking success.
+// The money record also lands in commerce_refunds — the ledger the
+// admin refunds face reads — with the Stripe refund id as its
+// processor reference when Stripe executed it.
+// ---------------------------------------------------------------------------
+async function issueRefund(req: NextRequest, body: any, tenant: string, email: string) {
+  const fail = (error: string, status: number, extra?: Record<string, unknown>) =>
+    NextResponse.json({ error, ...extra }, { status })
+
+  // Phase 1 — resolve the request + order under the seller's scope.
+  const resolved = await withPg(async (c) => {
+    const sellerId = await authedSeller(c, tenant, email)
+    if (!sellerId) return { error: "Seller not found", status: 404 as const }
+
+    const source = body.source === "customer" ? "customer" : body.source === "seller" ? "seller" : null
+    const requestId = typeof body.request_id === "string" && body.request_id ? body.request_id : null
+    let request: any = null
+    let bridgeId: string | null = null // seller_orders.id (FK target for seller_refunds.order_id)
+    let commerceOrderId: string | null =
+      typeof body.order_id === "string" && body.order_id ? body.order_id : null
+
+    if (requestId && source === "customer") {
+      const r = await c.query(
+        `SELECT * FROM public.customer_return_requests
+          WHERE id = $1::uuid AND seller_id = $2::uuid LIMIT 1`,
+        [requestId, sellerId],
+      )
+      request = r.rows[0] || null
+      if (!request) return { error: "Return request not found", status: 404 as const }
+      if (["refunded", "rejected", "completed", "cancelled"].includes(String(request.status))) {
+        return { error: `This request is already ${String(request.status).replace(/_/g, " ")} — it can't be refunded again.`, status: 409 as const }
+      }
+      commerceOrderId = request.order_id ? String(request.order_id) : commerceOrderId
+    } else if (requestId && source === "seller") {
+      const r = await c.query(
+        `SELECT * FROM public.seller_return_requests
+          WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+        [requestId, sellerId, tenant],
+      )
+      request = r.rows[0] || null
+      if (!request) return { error: "Return request not found", status: 404 as const }
+      if (["refunded", "rejected", "completed", "cancelled"].includes(String(request.status))) {
+        return { error: `This request is already ${String(request.status).replace(/_/g, " ")} — it can't be refunded again.`, status: 409 as const }
+      }
+      // seller_return_requests.order_id is the seller_orders bridge id;
+      // the bridge row names the commerce order.
+      if (request.order_id) {
+        const b = await c.query(
+          `SELECT id, order_id::text AS commerce_id FROM public.seller_orders
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+          [String(request.order_id), sellerId, tenant],
+        )
+        bridgeId = b.rows[0]?.id ? String(b.rows[0].id) : null
+        commerceOrderId = b.rows[0]?.commerce_id || commerceOrderId
+      }
+    }
+
+    let order: any = null
+    if (commerceOrderId) {
+      const o = await c.query(
+        `SELECT id, stripe_payment_intent_id, payment_status, total_amount, subtotal
+           FROM public.commerce_orders WHERE id::text = $1 LIMIT 1`,
+        [commerceOrderId],
+      )
+      order = o.rows[0] || null
+      // Scope: the order must be this seller's — via its attribution
+      // stamp, via the bridge, or via the seller-scoped request itself.
+      if (order && !request) {
+        const s = await c.query(
+          `SELECT 1 FROM public.commerce_orders WHERE id::text = $1 AND metadata->>'seller_id' = $2 LIMIT 1`,
+          [commerceOrderId, sellerId],
+        )
+        if (!s.rows.length) return { error: "Order not found", status: 404 as const }
+      }
+      if (!bridgeId) {
+        const b = await c.query(
+          `SELECT id FROM public.seller_orders
+            WHERE order_id::text = $1 AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+          [commerceOrderId, sellerId, tenant],
+        )
+        bridgeId = b.rows[0]?.id ? String(b.rows[0].id) : null
+      }
+    }
+    return { sellerId, request, source, requestId, order, bridgeId, commerceOrderId }
+  })
+  if (!resolved) return fail("Database unavailable", 503)
+  if ((resolved as any).error) return fail((resolved as any).error, (resolved as any).status)
+  const { sellerId, request, source, requestId, order, bridgeId, commerceOrderId } = resolved as any
+
+  const moneyOf = (v: unknown) => {
+    const m = String(v ?? "").match(/[0-9]+(?:\.[0-9]+)?/)
+    return m ? Number(m[0]) : 0
+  }
+  const orderTotal = order ? moneyOf(order.total_amount) || moneyOf(order.subtotal) : 0
+  const amount = Number(body.amount)
+  const refundAmount = Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) / 100 : orderTotal
+  if (!(refundAmount > 0)) {
+    return fail("A refund amount is required — enter the amount you're refunding.", 400)
+  }
+  if (orderTotal > 0 && refundAmount > orderTotal + 0.001) {
+    return fail(`The refund can't exceed the order total ($${orderTotal.toFixed(2)}).`, 400)
+  }
+  const method =
+    body.refund_type === "manual" || body.refund_type === "store_credit"
+      ? String(body.refund_type)
+      : "original_payment"
+  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 300) : ""
+
+  // Phase 2 — execute the money movement when it's a Stripe refund.
+  let stripeRefundId: string | null = null
+  if (method === "original_payment") {
+    if (!order?.stripe_payment_intent_id) {
+      return fail(
+        "This order has no Stripe payment to refund to — it wasn't paid through Stripe. If you've already returned the money another way, record it as a manual refund instead.",
+        409,
+      )
+    }
+    const { getStripe } = await import("@/lib/stripe")
+    const stripe = getStripe()
+    if (!stripe) {
+      return fail(
+        "Stripe is not configured on the platform, so a refund to the original payment method can't be executed from here. This is an owner-side setting (Admin → Settings → Payments). Record a manual refund instead if you've already sent the money back.",
+        503,
+        { owner_gated: true },
+      )
+    }
+    try {
+      const refund = await stripe.refunds.create({
+        payment_intent: String(order.stripe_payment_intent_id),
+        amount: Math.round(refundAmount * 100),
+        reason: "requested_by_customer",
+      })
+      stripeRefundId = refund.id
+    } catch (e) {
+      return fail(
+        `Stripe could not execute this refund: ${e instanceof Error ? e.message : "unknown error"}. Nothing was recorded.`,
+        502,
+      )
+    }
+  }
+
+  // Phase 3 — record the refund + advance the request. seller_refunds is
+  // the seller leg's money record; commerce_refunds is the platform
+  // ledger the admin refunds face reads. The request moves to
+  // 'refunded' (a state both legs' lifecycles carry).
+  const recorded = await withPg(async (c) => {
+    const notes =
+      method === "original_payment"
+        ? `Stripe refund ${stripeRefundId} executed from the seller portal.${reason ? ` ${reason}` : ""}`
+        : method === "store_credit"
+          ? `Store credit issued by the seller from the returns desk.${reason ? ` ${reason}` : ""}`
+          : `Manual refund recorded by the seller (money returned outside Stripe).${reason ? ` ${reason}` : ""}`
+    const ins = await c.query(
+      `INSERT INTO public.seller_refunds
+         (tenant_id, seller_id, return_id, order_id, amount, refund_type, status, notes)
+       VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5, $6, 'completed', $7)
+       RETURNING id, amount, refund_type, status, created_at`,
+      [
+        tenant,
+        sellerId,
+        source === "seller" && requestId ? requestId : null,
+        bridgeId,
+        refundAmount,
+        method,
+        notes,
+      ],
+    )
+    const refundRow = ins.rows[0]
+    await c.query(
+      `INSERT INTO public.commerce_refunds
+         (tenant_id, refund_number, amount, reason, status, processor_reference, refund_method, processed_at)
+       VALUES ($1, $2, $3, $4, 'completed', $5, $6, now())`,
+      [
+        tenant,
+        `RFN-${Date.now().toString(36).toUpperCase()}`,
+        refundAmount,
+        reason || "requested_by_customer",
+        stripeRefundId,
+        method === "original_payment" ? "original_payment" : method,
+      ],
+    ).catch((e: Error) => console.error("[seller/returns refund] commerce_refunds ledger insert failed (non-fatal):", e.message))
+
+    if (requestId && source === "customer") {
+      await c.query(
+        `UPDATE public.customer_return_requests
+            SET status = 'refunded', seller_response = COALESCE(NULLIF($3, ''), seller_response),
+                handled_by = 'seller', updated_at = now()
+          WHERE id = $1::uuid AND seller_id = $2::uuid`,
+        [requestId, sellerId, reason],
+      )
+    } else if (requestId && source === "seller") {
+      await c.query(
+        `UPDATE public.seller_return_requests
+            SET status = 'refunded', updated_at = now()
+          WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3`,
+        [requestId, sellerId, tenant],
+      )
+    }
+
+    await writeSellerAudit(c, {
+      tenantId: tenant,
+      sellerId,
+      actorType: "seller",
+      action: "return_refund.issued",
+      entityType: "seller_refund",
+      entityId: String(refundRow.id),
+      afterState: { amount: refundAmount, method, stripe_refund: stripeRefundId, request_id: requestId, order_id: commerceOrderId },
+      ipAddress: requestIp(req),
+    })
+    return { ok: true, refund: refundRow, stripe_refund_id: stripeRefundId, method }
+  })
+  if (!recorded) return fail("Database unavailable", 503)
+  return NextResponse.json(recorded)
+}
+
 // POST /api/seller/returns (also served at /api/seller/returns/rules) —
 // create a return rule in seller_return_rules. The rule's name rides in
 // conditions (the table carries rule_type, an optional listing link,
 // conditions, is_active — no name/config/metadata columns).
+// Body kind:"refund" issues a refund instead (see issueRefund above).
 export async function POST(req: NextRequest) {
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
     const body = await req.json().catch(() => ({}))
     const tenant = TENANT_ID()
+    if ((body as any)?.kind === "refund") {
+      return issueRefund(req, body, tenant, email)
+    }
 
     const out = await withPg(async (c) => {
       const sellerId = await authedSeller(c, tenant, email)
@@ -173,6 +428,234 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Failed to save rule" },
+      { status: 500 }
+    )
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PATCH /api/seller/returns — the returns desk's mutations:
+//   kind:"request" — advance a return request through its lifecycle.
+//     Both legs share the 12-state vocabulary the customer store's CHECK
+//     carries (requested → approved → awaiting_package → in_transit →
+//     received → completed, or rejected). Actions: approve, reject,
+//     mark_shipped (awaiting_package), receive, complete. The customer
+//     leg also stamps seller_response / seller_read_at / handled_by —
+//     the columns designed for the seller's answer. Terminal states
+//     (rejected, refunded, exchanged, completed, cancelled) 409 instead
+//     of being rewritten.
+//   kind:"rule" — update a return rule: rename (conditions.name),
+//     replace conditions, toggle is_active, or delete the rule.
+//   kind:"dispute" — respond to a dispute: append an evidence URL to
+//     evidence_urls (the jsonb array the case stores use) and/or set the
+//     seller's notes; a dispute waiting on the seller moves to
+//     'evidence_submitted'.
+// Every write is scoped to the signed-in seller's own rows.
+// ---------------------------------------------------------------------------
+const REQUEST_TRANSITIONS: Record<string, { from: string[]; to: string }> = {
+  approve: { from: ["requested"], to: "approved" },
+  reject: { from: ["requested", "approved", "awaiting_package", "in_transit", "received", "inspection", "approved_for_refund"], to: "rejected" },
+  mark_shipped: { from: ["approved"], to: "awaiting_package" },
+  receive: { from: ["approved", "awaiting_package", "in_transit", "inspection"], to: "received" },
+  complete: { from: ["received", "inspection", "approved_for_refund"], to: "completed" },
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const email = await authedEmail()
+    if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+    const body = await req.json().catch(() => ({}))
+    const kind = String((body as any)?.kind || "")
+    if (!["request", "rule", "dispute"].includes(kind)) {
+      return NextResponse.json({ error: "Unknown kind" }, { status: 400 })
+    }
+    const id = typeof (body as any)?.id === "string" ? (body as any).id : ""
+    if (!id) return NextResponse.json({ error: "An id is required." }, { status: 400 })
+    const tenant = TENANT_ID()
+
+    const out = await withPg(async (c) => {
+      const sellerId = await authedSeller(c, tenant, email)
+      if (!sellerId) return { error: "Seller not found", status: 404 }
+
+      if (kind === "request") {
+        const source = (body as any).source === "customer" ? "customer" : "seller"
+        const action = String((body as any).action || "")
+        const t = REQUEST_TRANSITIONS[action]
+        if (!t) return { error: "Unknown action", status: 400 }
+        const response =
+          typeof (body as any).response === "string" ? (body as any).response.trim().slice(0, 1000) : ""
+        const table = source === "customer" ? "customer_return_requests" : "seller_return_requests"
+        const cur = await c.query(
+          `SELECT id, status FROM public.${table}
+            WHERE id = $1::uuid AND seller_id = $2::uuid ${source === "seller" ? "AND tenant_id = $3" : ""}
+            LIMIT 1`,
+          source === "seller" ? [id, sellerId, tenant] : [id, sellerId],
+        )
+        const row = cur.rows[0]
+        if (!row) return { error: "Return request not found", status: 404 }
+        const status = String(row.status || "requested")
+        if (!t.from.includes(status)) {
+          return {
+            error: `This request is ${status.replace(/_/g, " ")} — it can't be ${action.replace(/_/g, " ")} now.`,
+            status: 409,
+          }
+        }
+        if (source === "customer") {
+          await c.query(
+            `UPDATE public.customer_return_requests
+                SET status = $3,
+                    seller_response = CASE WHEN $4 <> '' THEN $4 ELSE seller_response END,
+                    seller_read_at = COALESCE(seller_read_at, now()),
+                    handled_by = 'seller',
+                    updated_at = now()
+              WHERE id = $1::uuid AND seller_id = $2::uuid`,
+            [id, sellerId, t.to, response],
+          )
+        } else {
+          await c.query(
+            `UPDATE public.seller_return_requests
+                SET status = $3, updated_at = now()
+              WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $4`,
+            [id, sellerId, t.to, tenant],
+          )
+        }
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          sellerId,
+          actorType: "seller",
+          action: `return_request.${action}`,
+          entityType: source === "customer" ? "customer_return_request" : "seller_return_request",
+          entityId: id,
+          beforeState: { status },
+          afterState: { status: t.to },
+          ipAddress: requestIp(req),
+        })
+        return { ok: true, id, status: t.to }
+      }
+
+      if (kind === "rule") {
+        const action = String((body as any).action || "update")
+        const cur = await c.query(
+          `SELECT id, rule_type, conditions, is_active FROM public.seller_return_rules
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+          [id, sellerId, tenant],
+        )
+        const row = cur.rows[0]
+        if (!row) return { error: "Rule not found", status: 404 }
+
+        if (action === "delete") {
+          await c.query(
+            `DELETE FROM public.seller_return_rules
+              WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3`,
+            [id, sellerId, tenant],
+          )
+          await writeSellerAudit(c, {
+            tenantId: tenant,
+            sellerId,
+            actorType: "seller",
+            action: "return_rule.deleted",
+            entityType: "seller_return_rule",
+            entityId: id,
+            beforeState: { rule_type: row.rule_type },
+            ipAddress: requestIp(req),
+          })
+          return { ok: true, id, deleted: true }
+        }
+
+        const cond =
+          row.conditions && typeof row.conditions === "object" ? { ...(row.conditions as any) } : {}
+        if (typeof (body as any).name === "string" && (body as any).name.trim()) {
+          cond.name = (body as any).name.trim().slice(0, 200)
+        }
+        if ((body as any).conditions && typeof (body as any).conditions === "object") {
+          Object.assign(cond, (body as any).conditions)
+        }
+        const isActive =
+          action === "toggle"
+            ? row.is_active === false
+            : typeof (body as any).is_active === "boolean"
+              ? (body as any).is_active
+              : row.is_active
+        const upd = await c.query(
+          `UPDATE public.seller_return_rules
+              SET conditions = $4::jsonb, is_active = $5, updated_at = now()
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3
+            RETURNING id, rule_type, is_active, conditions`,
+          [id, sellerId, tenant, JSON.stringify(cond), isActive],
+        )
+        const rule = upd.rows[0]
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          sellerId,
+          actorType: "seller",
+          action: action === "toggle" ? "return_rule.toggled" : "return_rule.updated",
+          entityType: "seller_return_rule",
+          entityId: id,
+          afterState: { is_active: isActive, name: (cond as any).name ?? null },
+          ipAddress: requestIp(req),
+        })
+        return { ok: true, rule: { ...rule, name: (rule.conditions as any)?.name ?? null } }
+      }
+
+      // kind === "dispute" — the seller's response: evidence + notes.
+      const evidenceUrl =
+        typeof (body as any).evidence_url === "string" ? (body as any).evidence_url.trim().slice(0, 2048) : ""
+      const notes = typeof (body as any).notes === "string" ? (body as any).notes.trim().slice(0, 2000) : ""
+      if (!evidenceUrl && !notes) {
+        return { error: "Add an evidence link or a note so the response says something.", status: 400 }
+      }
+      if (evidenceUrl && !/^https?:\/\//i.test(evidenceUrl)) {
+        return { error: "Evidence must be a link (https://…).", status: 400 }
+      }
+      const cur = await c.query(
+        `SELECT id, status, evidence_urls, notes FROM public.seller_disputes
+          WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+        [id, sellerId, tenant],
+      )
+      const row = cur.rows[0]
+      if (!row) return { error: "Dispute not found", status: 404 }
+      const evidence: unknown[] = Array.isArray(row.evidence_urls)
+        ? [...row.evidence_urls]
+        : row.evidence_urls && typeof row.evidence_urls === "object"
+          ? [row.evidence_urls]
+          : []
+      if (evidenceUrl) {
+        evidence.push({ url: evidenceUrl, added_by: "seller", added_at: new Date().toISOString() })
+      }
+      const waiting = ["open", "opened", "needs_response", "under_review"].includes(
+        String(row.status || "").toLowerCase(),
+      )
+      const nextStatus = waiting ? "evidence_submitted" : String(row.status || "")
+      const upd = await c.query(
+        `UPDATE public.seller_disputes
+            SET evidence_urls = $4::jsonb,
+                notes = CASE WHEN $5 <> '' THEN $5 ELSE notes END,
+                status = $6,
+                updated_at = now()
+          WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3
+          RETURNING id, status, evidence_urls, notes`,
+        [id, sellerId, tenant, JSON.stringify(evidence), notes, nextStatus],
+      )
+      await writeSellerAudit(c, {
+        tenantId: tenant,
+        sellerId,
+        actorType: "seller",
+        action: "dispute.responded",
+        entityType: "seller_dispute",
+        entityId: id,
+        afterState: { status: nextStatus, evidence_count: evidence.length },
+        ipAddress: requestIp(req),
+      })
+      return { ok: true, dispute: upd.rows[0] }
+    })
+
+    if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    if ((out as any).error)
+      return NextResponse.json({ error: (out as any).error }, { status: (out as any).status || 500 })
+    return NextResponse.json(out)
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "That update didn't go through — please try again." },
       { status: 500 }
     )
   }

@@ -263,7 +263,15 @@ export default function OrderDetailPage() {
                     <td className="py-2">{it.name || "Unnamed item"}</td>
                     <td className="py-2 text-right">{it.quantity ?? "—"}</td>
                     <td className="py-2 text-right">
-                      {it.unit_price != null ? `$${(Number(it.unit_price) / 100).toFixed(2)}` : "—"}
+                      {it.unit_price != null
+                        ? (() => {
+                            // commerce_order_items.unit_price is dollar
+                            // text ("$12.84"), not cents — parse the
+                            // number out and render it as dollars.
+                            const m = String(it.unit_price).match(/[0-9]+(?:\.[0-9]+)?/)
+                            return m ? `$${Number(m[0]).toFixed(2)}` : "—"
+                          })()
+                        : "—"}
                     </td>
                   </tr>
                 ))}

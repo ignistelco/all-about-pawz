@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { Loader2, RotateCcw, Inbox, ScrollText, Wallet, ShieldAlert, BarChart3 } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-import { useReturnsData } from "../_components/useReturnsData"
+import { useReturnsData, isOpenRequest, isOpenDispute } from "../_components/useReturnsData"
 
 const QUICK_LINKS = [
   { href: "/seller/returns/requests", label: "Return requests", icon: Inbox, desc: "Review and action incoming requests." },
@@ -27,11 +27,13 @@ export default function ReturnsOverviewPage() {
     return <p className="text-sm text-destructive">Couldn't load returns: {error}</p>
   }
 
+  // Counts are of OPEN work, not all-time totals: a closed request is
+  // not an open request, and an inactive rule is not an active rule.
   const stats = [
-    { label: "Open requests", value: String(data.requests.length) },
-    { label: "Refund requests", value: String(data.refunds.length) },
-    { label: "Open disputes", value: String(data.disputes.length) },
-    { label: "Active rules", value: String(data.rules.length) },
+    { label: "Open requests", value: String(data.requests.filter(isOpenRequest).length) },
+    { label: "Refunds recorded", value: String(data.refunds.length) },
+    { label: "Open disputes", value: String(data.disputes.filter(isOpenDispute).length) },
+    { label: "Active rules", value: String(data.rules.filter((r: any) => r.is_active !== false).length) },
   ]
 
   return (

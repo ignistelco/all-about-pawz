@@ -70,7 +70,7 @@ export default function ShippingPerformancePage() {
         {[
           { label: "Labels purchased", value: String(labels.length) },
           { label: "Label spend", value: centsToDollars(totalSpend) },
-          { label: "Open exceptions", value: String(exceptions.length) },
+          { label: "Open exceptions", value: String(exceptions.filter((e) => !["resolved", "closed"].includes(String(e.status || "open").toLowerCase())).length) },
         ].map((c) => (
           <div key={c.label} className="rounded-xl border bg-card p-5">
             <p className="text-sm text-muted-foreground">{c.label}</p>

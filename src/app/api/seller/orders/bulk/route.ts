@@ -36,6 +36,13 @@ export async function POST(req: NextRequest) {
       const sellerId = sr.rows[0]?.id
       if (!sellerId) return { error: "Seller not found", status: 404 }
 
+      // State guards: a bulk action never rewrites an order that has
+      // already moved past it — cancelled orders stay cancelled, shipped
+      // orders are not un-shipped back to acknowledged, and an order is
+      // never "shipped" twice. (Real label purchases go through
+      // /api/seller/orders/bulk-ship; this route's ship is the manual
+      // mark-shipped for orders the seller shipped with their own
+      // carrier, matching the order detail's ship transition.)
       const r = await c.query(
         `UPDATE public.commerce_orders
             SET fulfillment_status = $1,
@@ -46,7 +53,10 @@ export async function POST(req: NextRequest) {
                                 ELSE metadata END,
                 updated_at = now()
           WHERE id::text = ANY($2::text[])
-            AND metadata->>'seller_id' = $3`,
+            AND metadata->>'seller_id' = $3
+            AND LOWER(COALESCE(status, '')) <> 'cancelled'
+            AND LOWER(COALESCE(fulfillment_status, '')) NOT IN
+                ('cancelled', 'shipped', 'delivered', 'fulfilled', 'complete', 'completed')`,
         [newStatus, ids, String(sellerId)]
       )
       return { updated: r.rowCount ?? 0, action, status: newStatus }
