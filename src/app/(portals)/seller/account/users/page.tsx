@@ -3,11 +3,13 @@
 // Team Members — the seller's real team record (seller_users), with a
 // real seller-side writer (§12.4): POST /api/seller/account/users
 // creates a pending seller_users row (status 'invited', role chosen
-// here); PATCH changes role/status and DELETE removes (soft) from the
-// same API. An invite does NOT create an auth credential — seller
-// sign-ins are platform-provisioned, and the platform links the
-// person's sign-in to this row; Seller Support (kept, for other uses)
-// is no longer the invite path.
+// here) AND emails the person an acceptance link (hashed token, 7-day
+// expiry — migration 20261130). Accepting (signed in with the invited
+// email) flips the row to 'active' and sellerContext starts resolving
+// that session into this store with the role's sections
+// (src/lib/sellers/team.ts is the role → section contract). PATCH
+// changes role/status; DELETE removes (soft); resend re-issues the
+// invitation email with a fresh token.
 
 import { useState } from "react"
 import { CheckCircle2, Info, Users } from "lucide-react"
@@ -27,14 +29,18 @@ interface AccountData {
   team: Record<string, unknown>[]
 }
 
-const ROLES = ["admin", "fulfillment", "support", "catalog", "owner"]
+import { TEAM_ROLES, TEAM_ROLE_LABELS, TEAM_ROLE_DESCRIPTIONS, type TeamRole } from "@/lib/sellers/team"
+
+const ROLES = TEAM_ROLES
+const roleLabel = (r: string) => (r in TEAM_ROLE_LABELS ? TEAM_ROLE_LABELS[r as TeamRole] : r)
+const roleDescription = (r: string) => (r in TEAM_ROLE_DESCRIPTIONS ? TEAM_ROLE_DESCRIPTIONS[r as TeamRole] : "")
 
 export default function UsersPage() {
   const { data, loading, error, reload } = useSellerApi<AccountData>("/api/seller/account")
   const [showForm, setShowForm] = useState(false)
   const [inviteEmail, setInviteEmail] = useState("")
   const [inviteName, setInviteName] = useState("")
-  const [inviteRole, setInviteRole] = useState("fulfillment")
+  const [inviteRole, setInviteRole] = useState("sales")
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null)
   const [sending, setSending] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -51,7 +57,7 @@ export default function UsersPage() {
       })
       setNotice({
         kind: "ok",
-        text: `Invite recorded for ${inviteEmail} (${inviteRole}) — they now appear below as a pending team member. Their sign-in is linked by the platform when their account is provisioned.`,
+        text: `Invitation emailed to ${inviteEmail} (${roleLabel(inviteRole)}). They appear below as pending — the link in the email expires in 7 days, and accepting it (signed in with that email) activates their access.`,
       })
       setInviteEmail("")
       setInviteName("")
@@ -72,6 +78,19 @@ export default function UsersPage() {
       reload()
     } catch (err) {
       setNotice({ kind: "err", text: err instanceof Error ? err.message : "Failed to change role" })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function resendInvite(id: string, email: string) {
+    setBusyId(id)
+    setNotice(null)
+    try {
+      await sellerPost("/api/seller/account/users/resend", { id })
+      setNotice({ kind: "ok", text: `Invitation re-sent to ${email} with a fresh 7-day link.` })
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Failed to resend invite" })
     } finally {
       setBusyId(null)
     }
@@ -132,9 +151,9 @@ export default function UsersPage() {
       {showForm && (
         <form onSubmit={handleInvite} className="mb-6 space-y-4 rounded-xl border bg-card p-6">
           <p className="text-sm text-muted-foreground">
-            Inviting creates a pending team record for this seller account right away. The
-            person&apos;s sign-in is provisioned by the platform and linked to this record —
-            no support ticket is filed.
+            We&apos;ll email them an invitation link. When they accept it — signed in with
+            that email — they join your store with the role below, and their seller center
+            opens exactly the sections that role covers.
           </p>
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
@@ -175,11 +194,12 @@ export default function UsersPage() {
                 className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
               >
                 {ROLES.map((r) => (
-                  <option key={r} value={r} className="capitalize">
-                    {r}
+                  <option key={r} value={r}>
+                    {roleLabel(r)}
                   </option>
                 ))}
               </select>
+              <p className="mt-1 text-xs text-muted-foreground">{roleDescription(inviteRole)}</p>
             </div>
           </div>
           <div className="flex justify-end">
@@ -222,14 +242,14 @@ export default function UsersPage() {
             cell: (t) => (
               <select
                 aria-label="Role"
-                value={field(t, "role") === "—" ? "fulfillment" : field(t, "role")}
+                value={field(t, "role") === "—" ? "sales" : field(t, "role")}
                 disabled={busyId === String(t.id)}
                 onChange={(e) => changeRole(String(t.id), e.target.value)}
                 className="rounded-md border bg-background px-2 py-1 text-sm capitalize outline-none focus:border-primary disabled:opacity-50"
               >
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
-                    {r}
+                    {roleLabel(r)}
                   </option>
                 ))}
               </select>
@@ -239,14 +259,26 @@ export default function UsersPage() {
           {
             header: "",
             cell: (t) => (
-              <button
-                type="button"
-                disabled={busyId === String(t.id)}
-                onClick={() => removeMember(String(t.id), field(t, "name", "email", "user_id"))}
-                className="text-sm font-medium text-destructive hover:underline disabled:opacity-50"
-              >
-                Remove
-              </button>
+              <span className="flex items-center gap-3">
+                {field(t, "status") === "invited" && (
+                  <button
+                    type="button"
+                    disabled={busyId === String(t.id)}
+                    onClick={() => resendInvite(String(t.id), field(t, "email"))}
+                    className="text-sm font-medium text-primary hover:underline disabled:opacity-50"
+                  >
+                    Resend invite
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={busyId === String(t.id)}
+                  onClick={() => removeMember(String(t.id), field(t, "name", "email", "user_id"))}
+                  className="text-sm font-medium text-destructive hover:underline disabled:opacity-50"
+                >
+                  Remove
+                </button>
+              </span>
             ),
           },
         ]}

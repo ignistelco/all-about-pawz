@@ -22,8 +22,13 @@
 // ---------------------------------------------------------------------------
 
 import type { DawgNavSection } from "@/lib/types";
+import { roleAllowsSection, isTeamRole, TEAM_ROLE_LABELS } from "@/lib/sellers/team";
 
 export interface SellerShellData {
+  /** Team access: present when the session reaches the store through
+   * seller_users (or is the owner). role drives section locks for
+   * non-owner members — see src/lib/sellers/team.ts. */
+  team?: { role: string; isOwner: boolean } | null;
   seller: {
     id: string;
     display_name?: string | null;
@@ -133,7 +138,16 @@ export function sellerVisibleSections(shell: SellerShellData | null): DawgNavSec
   if (!shell || !shell.seller) {
     return ["onboarding", "communication", "account", "docs"];
   }
-  const status = String(shell.seller.status || "applied").toLowerCase();
+  const statusSections = sellerStatusSections(shell);
+  // Team members: the status rule opens the store, their ROLE narrows it.
+  if (shell.team && !shell.team.isOwner) {
+    return statusSections.filter((s) => roleAllowsSection(shell.team!.role, s));
+  }
+  return statusSections;
+}
+
+function sellerStatusSections(shell: SellerShellData): DawgNavSection[] {
+  const status = String(shell.seller?.status || "applied").toLowerCase();
   switch (status) {
     case "approved": {
       const sections: DawgNavSection[] = SELLER_ALL_SECTIONS.filter(
@@ -169,6 +183,10 @@ export function sellerLockedSections(
   const open = new Set(sellerVisibleSections(shell));
   const status = String(shell?.seller?.status || "").toLowerCase();
   const reasonFor = (section: DawgNavSection): string => {
+    if (shell?.team && !shell.team.isOwner && !roleAllowsSection(shell.team.role, section)) {
+      const label = isTeamRole(shell.team.role) ? TEAM_ROLE_LABELS[shell.team.role] : shell.team.role;
+      return `Your team role (${label}) doesn't include this section — ask your store owner if you need it.`;
+    }
     if (status === "approved" && section === "advertising") {
       return "Advertising opens with the advertising grant on your account — see Account → Subscriptions.";
     }

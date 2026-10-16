@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context"
+import { sellerContext, sellerContextError, sellerSectionGuard } from "@/lib/sellers/api-context"
 import { withPg } from "@/lib/crm/enterprise"
 
 export const dynamic = "force-dynamic"
@@ -17,6 +17,8 @@ export const dynamic = "force-dynamic"
 // ---------------------------------------------------------------------------
 
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("account");
+  if (denied) return denied;
   const sc = await sellerContext()
   if (!sc.ok) {
     const err = sellerContextError(sc.reason)

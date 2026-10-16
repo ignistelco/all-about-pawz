@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { sellerContext, sellerContextError, scopedRows, sellerSectionGuard } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +15,8 @@ export const dynamic = "force-dynamic";
 // — filed by the platform per jurisdiction; the table carries no
 // seller_id, so filings are tenant-level record, labeled as such).
 export async function GET() {
+  const denied = await sellerSectionGuard("tax");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -83,6 +85,8 @@ function optDate(v: unknown): string | null | "bad" {
 // write. Tax identity (tax_id_last4) is NOT written here: its writer is
 // the account Company Info surface, which stores last-four only.
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("tax");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

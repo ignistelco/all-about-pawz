@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { createHash, randomBytes } from "crypto";
+import { sendEmail } from "@/lib/email";
+import {
+  TEAM_ROLES,
+  TEAM_MANAGER_ROLES,
+  TEAM_ROLE_LABELS,
+  isTeamRole,
+} from "@/lib/sellers/team";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +29,11 @@ export const dynamic = "force-dynamic";
 // platform-provisioned; this row is the team record the portal lists
 // and the provisioning step links against.
 
-const ROLES = ["admin", "fulfillment", "support", "catalog", "owner"] as const;
+// Role set = the shared team contract (src/lib/sellers/team.ts): the
+// store roles (logistics, sales, marketing, go-live talent, AP,
+// receivables) plus the legacy fulfillment/support/catalog and the two
+// full-access roles. One list for API, nav, and guards.
+const ROLES = TEAM_ROLES;
 const PATCH_STATUSES = ["invited", "active", "suspended"] as const;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -30,10 +42,52 @@ function ctxError(reason: "unauthenticated" | "no-seller") {
   return NextResponse.json({ error: err.error }, { status: err.status });
 }
 
+/** Team management (invite / re-role / suspend / remove / resend) is
+ * owner + admin only — a team member in any other role gets a 403. */
+function managerDenied(sc: { ctx: { access: { kind: string; role?: string } } }) {
+  const a = sc.ctx.access;
+  if (a.kind === "owner") return null;
+  if (a.kind === "team" && a.role && TEAM_MANAGER_ROLES.includes(a.role)) return null;
+  return NextResponse.json(
+    { error: "Only the store owner or an admin can manage the team." },
+    { status: 403 },
+  );
+}
+
+/** Mint an invite token: the raw value goes ONLY into the emailed link;
+ * the database keeps its SHA-256 hash + a 7-day expiry. */
+function mintInviteToken() {
+  const raw = randomBytes(32).toString("base64url");
+  return {
+    raw,
+    hash: createHash("sha256").update(raw).digest("hex"),
+    expiresAt: new Date(Date.now() + 7 * 24 * 3600_000).toISOString(),
+  };
+}
+
+async function sendInviteEmail(args: {
+  to: string; name: string | null; role: string; storeName: string; rawToken: string;
+}) {
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+  const link = `${appUrl}/seller/team/accept?token=${args.rawToken}`;
+  const roleLabel = isTeamRole(args.role) ? TEAM_ROLE_LABELS[args.role] : args.role;
+  await sendEmail({
+    to: args.to,
+    template: "seller-team-invite",
+    subject: `You've been invited to join ${args.storeName} on All About Pawz`,
+    html: `<p>Hi${args.name ? ` ${args.name}` : ""},</p>
+<p><strong>${args.storeName}</strong> has invited you to join their seller team as <strong>${roleLabel}</strong>.</p>
+<p><a href="${link}">Accept the invitation</a> — sign in with this email address (${args.to}) and your team access activates. The link expires in 7 days.</p>
+<p>If you weren't expecting this invitation, you can ignore this email.</p>`,
+  }).catch(() => false);
+}
+
 export async function POST(req: NextRequest) {
   try {
     const sc = await sellerContext();
     if (!sc.ok) return ctxError(sc.reason);
+    const denied = managerDenied(sc);
+    if (denied) return denied;
     const { tenant, sellerId } = sc.ctx;
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -59,13 +113,23 @@ export async function POST(req: NextRequest) {
         [tenant, sellerId, email],
       );
       if (dup.rows[0]) return { conflict: true as const };
+      const invite = mintInviteToken();
+      const invitedBy =
+        sc.ctx.access.kind === "team" ? sc.ctx.access.sellerUserId : null;
       const res = await c.query(
-        `INSERT INTO public.seller_users (tenant_id, seller_id, user_id, email, name, role, status)
-         VALUES ($1, $2::uuid, NULL, $3, $4, $5, 'invited')
+        `INSERT INTO public.seller_users (tenant_id, seller_id, user_id, email, name, role, status, invite_token_hash, invite_expires_at, invited_by, last_invite_sent_at)
+         VALUES ($1, $2::uuid, NULL, $3, $4, $5, 'invited', $6, $7, $8::uuid, now())
          RETURNING id, email, name, role, status, user_id, created_at, updated_at`,
-        [tenant, sellerId, email, name, role],
+        [tenant, sellerId, email, name, role, invite.hash, invite.expiresAt, invitedBy],
       );
       const user = res.rows[0];
+      await sendInviteEmail({
+        to: email,
+        name,
+        role,
+        storeName: String(sc.ctx.seller.display_name ?? sc.ctx.seller.legal_name ?? "A seller"),
+        rawToken: invite.raw,
+      });
       await writeSellerAudit(c, {
         tenantId: tenant,
         sellerId,
@@ -99,6 +163,8 @@ export async function PATCH(req: NextRequest) {
   try {
     const sc = await sellerContext();
     if (!sc.ok) return ctxError(sc.reason);
+    const denied = managerDenied(sc);
+    if (denied) return denied;
     const { tenant, sellerId } = sc.ctx;
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -176,6 +242,8 @@ export async function DELETE(req: NextRequest) {
   try {
     const sc = await sellerContext();
     if (!sc.ok) return ctxError(sc.reason);
+    const denied = managerDenied(sc);
+    if (denied) return denied;
     const { tenant, sellerId } = sc.ctx;
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;

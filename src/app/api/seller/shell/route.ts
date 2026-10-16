@@ -20,10 +20,27 @@ export async function GET() {
     const tenant = TENANT_ID();
 
     const out = await withPg(async (c) => {
-      const sellerId = await authedSeller(c, tenant, email);
+      let sellerId = await authedSeller(c, tenant, email);
+      let team: { role: string; isOwner: boolean } | null = sellerId
+        ? { role: "owner", isOwner: true }
+        : null;
+      if (!sellerId) {
+        // Team member: an ACTIVE seller_users row reaches the owner's store.
+        const m = await c.query(
+          `SELECT seller_id, role FROM public.seller_users
+            WHERE tenant_id = $1 AND LOWER(email) = LOWER($2) AND status = 'active'
+            ORDER BY created_at ASC LIMIT 1`,
+          [tenant, email],
+        );
+        if (m.rows[0]) {
+          sellerId = String(m.rows[0].seller_id);
+          team = { role: String(m.rows[0].role), isOwner: false };
+        }
+      }
       if (!sellerId) {
         return {
           seller: null,
+          team: null,
           onboarding: [] as unknown[],
           capabilities: null,
           categoryPermissions: [] as unknown[],
@@ -81,6 +98,7 @@ export async function GET() {
 
       const counts = (countsRes.rows[0] || {}) as Record<string, number>;
       return {
+        team,
         seller: sellerRes.rows[0] || null,
         onboarding: onboardingRes.rows,
         capabilities: capRes.rows[0] || null,
