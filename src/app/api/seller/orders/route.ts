@@ -33,6 +33,21 @@ export async function GET(req: NextRequest) {
       const seller = sellerRes.rows[0]
       if (!seller) return { orders: [] }
 
+      // E.8 operations pause (migration 20261132): the list reports the
+      // flag so every orders surface can show it; the action routes
+      // enforce it. Failure-isolated — a missing column (pre-migration
+      // environment) reads as not paused, never as a broken list.
+      let operationsPaused = false
+      try {
+        const pr = await c.query(
+          `SELECT operations_paused FROM public.sellers WHERE id = $1::uuid LIMIT 1`,
+          [seller.id],
+        )
+        operationsPaused = pr.rows[0]?.operations_paused === true
+      } catch {
+        operationsPaused = false
+      }
+
       // §5.3 lateness leg: refresh seller_orders.is_late (and the
       // fulfillment status mirror) from the real promise/ship records
       // before the merge below reads them — nothing else ever computed
@@ -68,7 +83,7 @@ export async function GET(req: NextRequest) {
           LIMIT 100`,
         [seller.id, status]
       )
-      return { orders: rows }
+      return { orders: rows, operations_paused: operationsPaused }
     })
 
     if (!out) {

@@ -12,7 +12,7 @@ import { Loader2, Inbox } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { useReturnsData, field, formatDate, isOpenRequest } from "../_components/useReturnsData"
 
-type ActionMode = "reject" | "refund"
+type ActionMode = "reject" | "refund" | "dispute"
 
 const NEXT_ACTIONS: Record<string, { action: string; label: string }[]> = {
   requested: [{ action: "approve", label: "Approve" }],
@@ -102,6 +102,40 @@ export default function ReturnRequestsPage() {
     }
   }
 
+  const runDispute = async () => {
+    if (!panel) return
+    const row = panel.row
+    const id = field(row, "id")
+    if (!response.trim()) {
+      setNotice("Say what you're disputing — the grounds open the case.")
+      return
+    }
+    setBusyId(id + "dispute")
+    setNotice(null)
+    try {
+      const r = await fetch("/api/seller/returns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "dispute_open",
+          request_id: id,
+          source: row.source || "seller",
+          notes: response.trim(),
+        }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "The dispute didn't open — please try again.")
+      setNotice("Dispute opened — it's on the Disputes page, where you can add evidence to the case.")
+      setPanel(null)
+      setResponse("")
+      reload()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "The dispute didn't open — please try again.")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   const btn = "rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
   const inputCls = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
 
@@ -154,6 +188,8 @@ export default function ReturnRequestsPage() {
                       <td className="px-4 py-3 text-muted-foreground">
                         {field(r, "reason", "return_reason", "reason_code")}
                         {r.reason_category ? <span className="block text-xs capitalize">{String(r.reason_category).replace(/_/g, " ")}</span> : null}
+                        {r.details ? <span className="block text-xs">{String(r.details)}</span> : null}
+                        {r.seller_response ? <span className="block text-xs italic">Your response: {String(r.seller_response)}</span> : null}
                       </td>
                       <td className="px-4 py-3 capitalize">{status.replace(/_/g, " ")}</td>
                       <td className="px-4 py-3 text-muted-foreground">{formatDate(r.created_at)}</td>
@@ -186,9 +222,25 @@ export default function ReturnRequestsPage() {
                             >
                               Reject
                             </button>
+                            <button
+                              className={btn}
+                              disabled={busyId !== null}
+                              onClick={() => { setPanel({ row: r, mode: "dispute" }); setResponse("") }}
+                            >
+                              Dispute
+                            </button>
                           </div>
                         ) : (
-                          <span className="text-xs text-muted-foreground">Closed</span>
+                          <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                            Closed
+                            <button
+                              className={btn}
+                              disabled={busyId !== null}
+                              onClick={() => { setPanel({ row: r, mode: "dispute" }); setResponse("") }}
+                            >
+                              Dispute
+                            </button>
+                          </span>
                         )}
                       </td>
                     </tr>
@@ -200,7 +252,29 @@ export default function ReturnRequestsPage() {
 
           {panel && (
             <div className="mt-4 rounded-xl border bg-card p-5">
-              {panel.mode === "reject" ? (
+              {panel.mode === "dispute" ? (
+                <>
+                  <h3 className="font-semibold">Dispute request #{field(panel.row, "id").slice(0, 8)}</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Opens a case on the Disputes page — for an item that came back damaged, switched, or
+                    never arrived, or an outcome you contest. Add evidence to the case there.
+                  </p>
+                  <label className="mt-3 block">
+                    <span className="mb-1 block text-sm font-medium">Grounds for the dispute</span>
+                    <textarea value={response} onChange={(e) => setResponse(e.target.value)} rows={3} className={inputCls} placeholder="What happened, and what outcome are you asking for…" />
+                  </label>
+                  <div className="mt-4 flex gap-2">
+                    <button
+                      className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                      disabled={busyId !== null || !response.trim()}
+                      onClick={runDispute}
+                    >
+                      {busyId ? "Working…" : "Open dispute"}
+                    </button>
+                    <button className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted" onClick={() => setPanel(null)}>Cancel</button>
+                  </div>
+                </>
+              ) : panel.mode === "reject" ? (
                 <>
                   <h3 className="font-semibold">Reject request #{field(panel.row, "id").slice(0, 8)}</h3>
                   <label className="mt-3 block">

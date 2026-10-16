@@ -4,6 +4,7 @@ import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { authedEmail, authedSeller, sellerScopedRows } from "@/app/api/seller/returns/route"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import { logOrderEvent } from "@/lib/orders/lifecycle"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
@@ -74,7 +75,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST /api/seller/shipping — { kind: "template" | "promise" | "carrier", ...fields }
+// POST /api/seller/shipping — { kind: "template" | "promise" | "carrier" | "exception", ...fields }
 // Writes the designed seller_* stores with their real columns:
 // a template is (name, carrier, service_level, rate_type, base_rate,
 // free_over, is_active); a delivery promise is (listing_id, region,
@@ -88,12 +89,64 @@ export async function POST(req: NextRequest) {
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
     const body = await req.json().catch(() => ({}))
     const kind =
-      body.kind === "promise" ? "promise" : body.kind === "carrier" ? "carrier" : "template"
+      body.kind === "promise"
+        ? "promise"
+        : body.kind === "carrier"
+          ? "carrier"
+          : body.kind === "exception"
+            ? "exception"
+            : "template"
     const tenant = TENANT_ID()
 
     const out = await withPg(async (c) => {
       const sellerId = await authedSeller(c, tenant, email)
       if (!sellerId) return { error: "Seller not found", status: 404 }
+
+      if (kind === "exception") {
+        // G.6: the seller reports a shipping problem (address issue,
+        // delay, loss, damage…) — a real row in
+        // seller_shipping_exceptions, the store the exceptions surface
+        // and performance counts read. (The label flow also files its
+        // own exceptions there for failed purchases; this is the
+        // seller-reported path.) When an order is named it must be the
+        // seller's own; its id is stored when it fits the uuid column
+        // (commerce ids are mixed text — a slug id rides in the notes
+        // prefix instead of breaking the insert).
+        const exceptionType = String(body.exception_type || "").trim().slice(0, 80)
+        if (!exceptionType) return { error: "Say what kind of problem it is.", status: 400 }
+        const rawNotes = typeof body.notes === "string" ? body.notes.trim().slice(0, 1000) : ""
+        const orderId = typeof body.order_id === "string" && body.order_id ? body.order_id : null
+        const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+        let notes = rawNotes || null
+        if (orderId) {
+          const o = await c.query(
+            `SELECT id FROM public.commerce_orders WHERE id::text = $1 AND metadata->>'seller_id' = $2 LIMIT 1`,
+            [orderId, sellerId],
+          )
+          if (!o.rows.length) return { error: "That order isn't one of yours.", status: 404 }
+          if (!uuidRe.test(orderId)) {
+            notes = `Order ${orderId}${notes ? ` — ${notes}` : ""}`
+          }
+        }
+        const ins = await c.query(
+          `INSERT INTO public.seller_shipping_exceptions
+             (tenant_id, seller_id, order_id, exception_type, status, notes)
+           VALUES ($1, $2::uuid, $3::uuid, $4, 'open', $5)
+           RETURNING id, exception_type, status, created_at`,
+          [tenant, sellerId, orderId && uuidRe.test(orderId) ? orderId : null, exceptionType, notes],
+        )
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          sellerId,
+          actorType: "seller",
+          action: "shipping_exception.reported",
+          entityType: "seller_shipping_exception",
+          entityId: String(ins.rows[0].id),
+          afterState: { exception_type: exceptionType, order_id: orderId },
+          ipAddress: requestIp(req),
+        })
+        return { ok: true, exception: ins.rows[0] }
+      }
 
       if (kind === "carrier") {
         // Carrier-account connect (tree §7.2): the seller records
@@ -193,6 +246,7 @@ export async function POST(req: NextRequest) {
 //                      account reference.
 //   kind:"exception" — action:"resolve" marks a shipping exception
 //                      resolved; action:"reopen" puts it back to open.
+//   kind:"label"     — action:"void" voids a purchased label (G.4).
 // DELETE /api/seller/shipping?kind=template|carrier|promise&id=… —
 //   remove the seller's own row of that kind.
 // Every write is scoped to the signed-in seller's own rows and audited.
@@ -205,7 +259,7 @@ export async function PATCH(req: NextRequest) {
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
     const body = await req.json().catch(() => ({}))
     const kind = String((body as any)?.kind || "")
-    if (!["template", "carrier", "exception"].includes(kind)) {
+    if (!["template", "carrier", "exception", "label"].includes(kind)) {
       return NextResponse.json({ error: "Unknown kind" }, { status: 400 })
     }
     const id = typeof (body as any)?.id === "string" ? (body as any).id : ""
@@ -307,6 +361,83 @@ export async function PATCH(req: NextRequest) {
           ipAddress: requestIp(req),
         })
         return { ok: true, carrier: upd.rows[0] }
+      }
+
+      if (kind === "label") {
+        // G.4 void label — the house record-level void (the semantics
+        // the admin reroute flow uses: the void is recorded, the old
+        // tracking stops being the order's live tracking). The label
+        // row is marked voided with when/why; when it is still its
+        // order's live label and the order is merely 'shipped' (not
+        // delivered), the order's tracking is cleared and it returns to
+        // unshipped so a replacement label can be bought. A label whose
+        // parcel is already with the carrier can't be un-tendered from
+        // here — the copy on the labels page says exactly that; postage
+        // recovery for a tendered label is a carrier claim.
+        if (action !== "void") return { error: "Unknown action", status: 400 }
+        const reason =
+          typeof body.reason === "string" ? body.reason.trim().slice(0, 500) || null : null
+        const cur = await c.query(
+          `SELECT * FROM public.seller_shipping_labels
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+          [id, sellerId, tenant],
+        )
+        const label = cur.rows[0]
+        if (!label) return { error: "Label not found", status: 404 }
+        if (String(label.status || "active") === "voided") {
+          return { error: "This label is already voided.", status: 409 }
+        }
+        const upd = await c.query(
+          `UPDATE public.seller_shipping_labels
+              SET status = 'voided', voided_at = now(), void_reason = $4
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3
+            RETURNING id, status, voided_at`,
+          [id, sellerId, tenant, reason],
+        )
+        let orderReleased = false
+        if (label.order_id && label.tracking_number) {
+          const or = await c.query(
+            `SELECT id, fulfillment_status, tracking_number FROM public.commerce_orders
+              WHERE id::text = $1 AND metadata->>'seller_id' = $2 LIMIT 1`,
+            [String(label.order_id), sellerId],
+          )
+          const order = or.rows[0]
+          if (
+            order &&
+            String(order.tracking_number || "") === String(label.tracking_number) &&
+            String(order.fulfillment_status || "").toLowerCase() === "shipped"
+          ) {
+            await c.query(
+              `UPDATE public.commerce_orders
+                  SET tracking_number = NULL, carrier = NULL, fulfillment_status = 'pending',
+                      metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                        'label_voided_at', now()::text,
+                        'label_voided_tracking', $3::text,
+                        'label_voided_by', 'seller'),
+                      updated_at = now()
+                WHERE id::text = $1 AND metadata->>'seller_id' = $2`,
+              [String(label.order_id), sellerId, String(label.tracking_number)],
+            )
+            await logOrderEvent(c, tenant, String(label.order_id), "label_voided", "shipped", "pending", {
+              trackingNumber: String(label.tracking_number),
+              carrier: label.carrier ?? null,
+              reason,
+              via: "seller_portal",
+            })
+            orderReleased = true
+          }
+        }
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          sellerId,
+          actorType: "seller",
+          action: "shipping_label.voided",
+          entityType: "seller_shipping_label",
+          entityId: id,
+          afterState: { tracking_number: label.tracking_number, order_released: orderReleased, reason },
+          ipAddress: requestIp(req),
+        })
+        return { ok: true, label: upd.rows[0], order_released: orderReleased }
       }
 
       // kind === "exception"

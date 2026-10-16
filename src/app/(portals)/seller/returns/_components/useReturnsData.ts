@@ -10,6 +10,7 @@ export type ReturnsData = {
   rules: any[]
   refunds: any[]
   disputes: any[]
+  exemption_requests: any[]
   tables: Record<string, boolean>
 }
 
@@ -29,6 +30,7 @@ export function useReturnsData() {
           rules: d.rules || [],
           refunds: d.refunds || [],
           disputes: d.disputes || [],
+          exemption_requests: d.exemption_requests || [],
           tables: d.tables || {},
         })
       })

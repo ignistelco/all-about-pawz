@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
+import { operationsPaused, PAUSED_ERROR } from "@/app/api/seller/orders/paused"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
@@ -39,13 +40,21 @@ export async function POST(req: NextRequest) {
       const sellerId = sr.rows[0]?.id
       if (!sellerId) return { error: "Seller not found", status: 404 }
 
+      // E.8: while operations are paused, bulk acknowledge/ship refuse.
+      if (await operationsPaused(c, String(sellerId))) {
+        return { error: PAUSED_ERROR, status: 409 }
+      }
+
       // State guards: a bulk action never rewrites an order that has
       // already moved past it — cancelled orders stay cancelled, shipped
-      // orders are not un-shipped back to acknowledged, and an order is
-      // never "shipped" twice. (Real label purchases go through
-      // /api/seller/orders/bulk-ship; this route's ship is the manual
-      // mark-shipped for orders the seller shipped with their own
-      // carrier, matching the order detail's ship transition.)
+      // orders are not un-shipped back to acknowledged, an order is
+      // never "shipped" twice, and an acknowledge never re-stamps an
+      // order that is already acknowledged (it would inflate the
+      // reported count with orders nothing happened to). (Real label
+      // purchases go through /api/seller/orders/bulk-ship; this route's
+      // ship is the manual mark-shipped for orders the seller shipped
+      // with their own carrier, matching the order detail's ship
+      // transition.)
       const r = await c.query(
         `UPDATE public.commerce_orders
             SET fulfillment_status = $1,
@@ -59,7 +68,8 @@ export async function POST(req: NextRequest) {
             AND metadata->>'seller_id' = $3
             AND LOWER(COALESCE(status, '')) <> 'cancelled'
             AND LOWER(COALESCE(fulfillment_status, '')) NOT IN
-                ('cancelled', 'shipped', 'delivered', 'fulfilled', 'complete', 'completed')`,
+                ('cancelled', 'shipped', 'delivered', 'fulfilled', 'complete', 'completed')
+            AND ($1 <> 'acknowledged' OR LOWER(COALESCE(fulfillment_status, '')) <> 'acknowledged')`,
         [newStatus, ids, String(sellerId)]
       )
       return { updated: r.rowCount ?? 0, action, status: newStatus }

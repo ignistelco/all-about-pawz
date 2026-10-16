@@ -1,59 +1,92 @@
 'use client'
 
-// Pause operations — vacation mode is an operational change the
-// platform team applies to the seller's account (there is no
-// self-serve pause flag in the seller schema, and the previous version
-// stored a fake toggle in localStorage). This page shows the account's
-// real status and files the pause/resume request as a Seller Support
-// ticket with the requested dates — the team confirms through the
-// ticket when it's applied.
+// Pause operations (E.8) — vacation mode is a real seller-level flag
+// (sellers.operations_paused, migration 20261132), not a support
+// request: setting it here takes effect immediately, and the orders
+// APIs honor it — acknowledge, ship, and label purchases are refused
+// while paused, and every orders surface shows the paused banner.
+// Cancelling an order and updating tracking on shipped orders stay
+// available so a buyer is never trapped by the pause.
 
-import { useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, CheckCircle2, Info, Palmtree } from "lucide-react"
+import { ArrowLeft, CheckCircle2, Info, Palmtree, Play } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-import { SellerLoading, sellerPost, useSellerApi } from "@/components/pawz/seller/SellerData"
-import type { SellerShellData } from "@/lib/sellers/nav"
+import { SellerLoading } from "@/components/pawz/seller/SellerData"
+
+type PauseState = {
+  paused: boolean
+  from: string | null
+  to: string | null
+  note: string | null
+  paused_at: string | null
+}
 
 export default function PauseOperationsPage() {
-  const shell = useSellerApi<SellerShellData>("/api/seller/shell")
+  const [state, setState] = useState<PauseState | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [start, setStart] = useState("")
   const [end, setEnd] = useState("")
   const [note, setNote] = useState("")
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null)
-  const [sending, setSending] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  const load = useCallback(() => {
+    fetch("/api/seller/orders/pause", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.error) throw new Error(d.error)
+        setState(d)
+        setStart(d.from || "")
+        setEnd(d.to || "")
+        setNote(d.note || "")
+      })
+      .catch((e) => setLoadError(e instanceof Error ? e.message : "Couldn't load your pause status"))
+  }, [])
+
+  useEffect(load, [load])
 
   const invalidRange = Boolean(start && end && end < start)
-  const status = String(shell.data?.seller?.status || "")
 
   async function submit(action: "pause" | "resume") {
-    setSending(true)
+    setSaving(true)
     setNotice(null)
     try {
-      const res = (await sellerPost("/api/seller/support", {
-        category: "seller_support",
-        subject:
+      const r = await fetch("/api/seller/orders/pause", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
           action === "pause"
-            ? `Pause operations request — ${start || "ASAP"} to ${end || "open-ended"}`
-            : "Resume operations request",
-        body:
-          action === "pause"
-            ? `Please pause operations (vacation mode) for my shop from ${start || "as soon as possible"} to ${end || "open-ended"}. ${note}`.trim()
-            : `Please resume operations for my shop. ${note}`.trim(),
-      })) as { ticketRef?: string }
+            ? { action, from: start || undefined, to: end || undefined, note: note.trim() || undefined }
+            : { action },
+        ),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "That change didn't go through — please try again.")
+      setState(d)
       setNotice({
         kind: "ok",
-        text: `Request sent${res.ticketRef ? ` (ticket ${res.ticketRef})` : ""}. The platform team will confirm through Seller Support when it's applied.`,
+        text:
+          action === "pause"
+            ? "Operations are now paused. Acknowledging, shipping, and label purchases are on hold until you resume."
+            : "Operations resumed — you can acknowledge and ship orders again.",
       })
-      setNote("")
     } catch (e) {
-      setNotice({ kind: "err", text: e instanceof Error ? e.message : "Failed to send request" })
+      setNotice({ kind: "err", text: e instanceof Error ? e.message : "That change didn't go through" })
     } finally {
-      setSending(false)
+      setSaving(false)
     }
   }
 
-  if (shell.loading) return <SellerLoading label="Loading your account status…" />
+  if (loadError) {
+    return (
+      <div className="rounded-xl border bg-card p-8 text-center">
+        <p className="text-sm font-medium text-destructive">Couldn't load your pause status</p>
+        <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+      </div>
+    )
+  }
+  if (!state) return <SellerLoading label="Loading your operations status…" />
 
   return (
     <div>
@@ -65,21 +98,29 @@ export default function PauseOperationsPage() {
       </Link>
       <SellerPageHeader
         title="Pause operations"
-        description="Request vacation mode to pause new order fulfillment while you're away."
+        description="Vacation mode: pause new fulfillment while you're away. Takes effect immediately."
       />
 
       <div className="max-w-xl space-y-4">
         <div className="flex items-center gap-3 rounded-xl border bg-card p-6">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
-            <Palmtree className="h-5 w-5 text-muted-foreground" />
+          <div className={`flex h-10 w-10 items-center justify-center rounded-full ${state.paused ? "bg-amber-100 dark:bg-amber-900/30" : "bg-muted"}`}>
+            <Palmtree className={`h-5 w-5 ${state.paused ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`} />
           </div>
           <div>
-            <p className="font-medium">Account status: <span className="capitalize">{status || "—"}</span></p>
-            <p className="text-sm text-muted-foreground">
-              {status === "suspended"
-                ? "Your account is currently suspended — see Governance for the record."
-                : "Your shop is operating under its account status. Pausing is applied by the platform team on request."}
+            <p className="font-medium">
+              Operations:{" "}
+              <span className={state.paused ? "text-amber-700 dark:text-amber-300" : ""}>
+                {state.paused ? "Paused" : "Running"}
+              </span>
             </p>
+            <p className="text-sm text-muted-foreground">
+              {state.paused
+                ? `Paused${state.from ? ` from ${state.from}` : ""}${state.to ? ` until ${state.to}` : ""}. Acknowledge, ship, and label purchases are on hold; cancelling and tracking updates still work.`
+                : "Your shop is fulfilling orders normally."}
+            </p>
+            {state.paused && state.note && (
+              <p className="mt-1 text-sm text-muted-foreground">Note: {state.note}</p>
+            )}
           </div>
         </div>
 
@@ -125,35 +166,47 @@ export default function PauseOperationsPage() {
             <p className="mt-3 text-sm text-destructive">The return date must be after the away date.</p>
           )}
           <label className="mt-4 block">
-            <span className="mb-1 block text-sm font-medium">Note for the team (optional)</span>
+            <span className="mb-1 block text-sm font-medium">Note (optional)</span>
             <textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
               rows={3}
               className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-              placeholder="Anything they should know — pending orders, a contact while you're away…"
+              placeholder="Anything to remember about this pause — pending orders, a contact while you're away…"
             />
           </label>
           <div className="mt-6 flex flex-wrap items-center gap-3">
-            <button
-              onClick={() => submit("pause")}
-              disabled={invalidRange || sending}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-            >
-              {sending ? "Sending…" : "Request pause"}
-            </button>
-            <button
-              onClick={() => submit("resume")}
-              disabled={sending}
-              className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-            >
-              Request resume
-            </button>
+            {state.paused ? (
+              <>
+                <button
+                  onClick={() => submit("resume")}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  <Play className="h-4 w-4" /> {saving ? "Working…" : "Resume operations"}
+                </button>
+                <button
+                  onClick={() => submit("pause")}
+                  disabled={invalidRange || saving}
+                  className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                >
+                  Update pause window
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => submit("pause")}
+                disabled={invalidRange || saving}
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                <Palmtree className="h-4 w-4" /> {saving ? "Working…" : "Pause operations"}
+              </button>
+            )}
           </div>
           <p className="mt-6 border-t pt-4 text-xs text-muted-foreground">
-            Requests go to the platform team as a Seller Support ticket — pausing listings and
-            checkout is applied on their side so it holds across every device and session, and
-            they confirm on the ticket when it takes effect.
+            Pausing applies to your whole shop at once and holds across every device and session.
+            Orders already placed stay visible; new acknowledging, shipping, and label purchases
+            wait until you resume.
           </p>
         </div>
       </div>

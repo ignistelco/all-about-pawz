@@ -3,6 +3,7 @@ import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { shipSellerOrder, type BulkShipResult } from "@/lib/sellers/bulk-ship"
+import { operationsPaused, PAUSED_ERROR } from "@/app/api/seller/orders/paused"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
@@ -59,6 +60,11 @@ export async function POST(req: NextRequest) {
     if (!resolved) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
     if ("missing" in resolved) return NextResponse.json({ error: "Seller not found" }, { status: 404 })
     const sellerId = resolved.sellerId
+
+    // E.8: label purchases are fulfillment — refused while paused, for
+    // the whole batch, before any carrier is charged.
+    const paused = await withPg((c) => operationsPaused(c, sellerId))
+    if (paused) return NextResponse.json({ error: PAUSED_ERROR }, { status: 409 })
 
     const results: BulkShipResult[] = []
     for (const id of ids) {

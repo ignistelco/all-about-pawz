@@ -25,7 +25,15 @@ export default function BulkAcknowledgePage() {
       .then((r) => r.json())
       .then((d) => {
         if (d.error) throw new Error(d.error)
-        setOrders(filterOrders(Array.isArray(d.orders) ? d.orders : [], "unshipped"))
+        // Only orders still waiting for acknowledgement belong here —
+        // "unshipped" also matches acknowledged orders, which have
+        // nothing left to acknowledge (the bulk route now refuses to
+        // re-stamp them, so listing them only inflated the count).
+        setOrders(
+          filterOrders(Array.isArray(d.orders) ? d.orders : [], "unshipped").filter(
+            (o) => String(o.fulfillment_status || "").toLowerCase() !== "acknowledged",
+          ),
+        )
       })
       .catch((e) => setError(e.message))
   }

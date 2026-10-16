@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { useParams } from "next/navigation"
 import Link from "next/link"
-import { ArrowLeft, Loader2, User, MapPin, Truck, FileText, History, ClipboardCheck, PackageCheck, Ban, Save } from "lucide-react"
+import { ArrowLeft, Loader2, User, MapPin, Truck, FileText, History, ClipboardCheck, PackageCheck, Ban, Save, Split } from "lucide-react"
 import {
   OrderRow,
   OrderStatusBadge,
@@ -175,6 +175,164 @@ function OrderActions({ order, onDone }: { order: OrderRow & Record<string, any>
   )
 }
 
+// Split order (E.5): move whole items — or part of a line's quantity —
+// into a new child order so each part ships separately. The API performs
+// the split transactionally and links parent/child in both directions;
+// at least one unit always stays on this order.
+function SplitOrder({
+  order,
+  items,
+  onDone,
+}: {
+  order: OrderRow & Record<string, any>
+  items: OrderItem[]
+  onDone: () => void
+}) {
+  const fulfillment = String(order.fulfillment_status || order.status || "pending").toLowerCase()
+  const status = String(order.status || "").toLowerCase()
+  const cancelled = status === "cancelled" || fulfillment === "cancelled"
+  const shipped = SHIPPED_LIKE.includes(fulfillment)
+  const [qty, setQty] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const [childId, setChildId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  const totalUnits = items.reduce((s, it) => s + (Number(it.quantity) || 0), 0)
+  const moves = items
+    .map((it) => ({ item_id: String(it.id), quantity: Math.trunc(Number(qty[String(it.id)] ?? 0)) || 0 }))
+    .filter((m) => m.quantity > 0)
+  const movedUnits = moves.reduce((s, m) => s + m.quantity, 0)
+  const overMoved = items.some(
+    (it) => (Math.trunc(Number(qty[String(it.id)] ?? 0)) || 0) > (Number(it.quantity) || 0),
+  )
+  const valid = moves.length > 0 && !overMoved && movedUnits < totalUnits
+
+  const run = async () => {
+    setBusy(true)
+    setActionError(null)
+    setNote(null)
+    try {
+      const r = await fetch(`/api/seller/orders/${encodeURIComponent(String(order.id))}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "split", items: moves }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "The split didn't go through — please try again.")
+      setChildId(String(d.child_order_id))
+      setNote("Split complete — the moved items are now their own order.")
+      setQty({})
+      onDone()
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "The split didn't go through — please try again.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const meta = (order.metadata && typeof order.metadata === "object" ? order.metadata : {}) as Record<string, any>
+  const splitInto: string[] = Array.isArray(meta.split_into) ? meta.split_into.map(String) : []
+
+  return (
+    <Card title="Split order" icon={Split}>
+      {meta.split_from && (
+        <p className="mb-2 text-sm text-muted-foreground">
+          This order was split from{" "}
+          <Link href={`/seller/orders/${String(meta.split_from)}`} className="font-medium text-primary hover:underline">
+            order #{String(meta.split_from).slice(0, 8)}
+          </Link>
+          .
+        </p>
+      )}
+      {splitInto.length > 0 && (
+        <p className="mb-2 text-sm text-muted-foreground">
+          Split into:{" "}
+          {splitInto.map((cid, i) => (
+            <span key={cid}>
+              {i > 0 ? ", " : ""}
+              <Link href={`/seller/orders/${cid}`} className="font-medium text-primary hover:underline">
+                #{cid.slice(0, 8)}
+              </Link>
+            </span>
+          ))}
+        </p>
+      )}
+      {cancelled || shipped || items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {cancelled
+            ? "A cancelled order can't be split."
+            : shipped
+              ? "This order has shipped — it can no longer be split."
+              : "No line items are recorded for this order, so there is nothing to split."}
+        </p>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Choose how many units of each item move into a new order. At least one unit stays here;
+            the new order gets its own acknowledgement, shipment, and tracking.
+          </p>
+          {note && (
+            <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">
+              {note}
+              {childId && (
+                <>
+                  {" "}
+                  <Link href={`/seller/orders/${childId}`} className="font-medium underline">
+                    Open order #{childId.slice(0, 8)}
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
+          {actionError && (
+            <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{actionError}</p>
+          )}
+          <ul className="divide-y rounded-md border">
+            {items.map((it) => {
+              const id = String(it.id)
+              const max = Number(it.quantity) || 0
+              return (
+                <li key={id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                  <span>
+                    {it.name || "Unnamed item"}{" "}
+                    <span className="text-muted-foreground">· {max} on this order</span>
+                  </span>
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    Move
+                    <input
+                      type="number"
+                      min={0}
+                      max={max}
+                      step={1}
+                      value={qty[id] ?? ""}
+                      onChange={(e) => setQty((prev) => ({ ...prev, [id]: e.target.value }))}
+                      className="w-16 rounded-md border bg-background px-2 py-1 text-sm text-foreground"
+                      aria-label={`Units of ${it.name || "item"} to move`}
+                    />
+                  </label>
+                </li>
+              )
+            })}
+          </ul>
+          {moves.length > 0 && movedUnits >= totalUnits && (
+            <p className="text-xs text-destructive">A split has to leave at least one unit on this order.</p>
+          )}
+          {overMoved && <p className="text-xs text-destructive">You can't move more units than the order holds.</p>}
+          <button
+            type="button"
+            disabled={busy || !valid}
+            onClick={() => void run()}
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+          >
+            <Split className="h-4 w-4" /> {busy ? "Splitting…" : "Split into new order"}
+          </button>
+        </div>
+      )}
+    </Card>
+  )
+}
+
 export default function OrderDetailPage() {
   const params = useParams()
   const id = typeof params?.id === "string" ? params.id : ""
@@ -282,6 +440,8 @@ export default function OrderDetailPage() {
 
         <div className="grid gap-4">
           <OrderActions order={order} onDone={load} />
+
+          <SplitOrder order={order} items={items} onDone={load} />
 
           <Card title="Customer" icon={User}>
             <dl className="space-y-1 text-sm">

@@ -119,11 +119,29 @@ export async function GET(req: NextRequest) {
           r && typeof r.conditions === "object" && r.conditions !== null ? r.conditions : {}
         return { ...r, name: r.name ?? (cond as any).name ?? null }
       })
+      // F.9: the seller's return-policy exemption requests (filed into
+      // seller_appeals with appeal_type 'return_policy_exemption' —
+      // the same store governance appeals use, decided by the platform).
+      let exemptionRequests: any[] = []
+      try {
+        const er = await c.query(
+          `SELECT id, status, appeal_text, decision, created_at
+             FROM public.seller_appeals
+            WHERE seller_id = $1::uuid AND tenant_id = $2
+              AND appeal_type = 'return_policy_exemption'
+            ORDER BY created_at DESC LIMIT 50`,
+          [sellerId, tenant],
+        )
+        exemptionRequests = er.rows
+      } catch {
+        exemptionRequests = []
+      }
       return {
         requests,
         rules: shapedRules,
         refunds: allRefunds,
         disputes: disputes.rows,
+        exemption_requests: exemptionRequests,
         tables: {
           seller_return_requests: sellerRequests.exists,
           customer_return_requests: customerRequests.exists,
@@ -372,6 +390,335 @@ async function issueRefund(req: NextRequest, body: any, tenant: string, email: s
   return NextResponse.json(recorded)
 }
 
+// ---------------------------------------------------------------------------
+// POST kind:"adjustment" — F.5: issue a price adjustment on a return (or
+// directly on one of the seller's orders): a partial money correction
+// that is NOT a return refund — e.g. the customer keeps a damaged item
+// for a partial credit, or a shipping overcharge is corrected. The money
+// movement follows the refund path exactly (a real Stripe refund of the
+// adjustment amount against the order's payment intent for
+// original_payment, with the same owner gate; an honestly-labelled
+// manual / store-credit record otherwise), but it is RECORDED as an
+// adjustment (seller_refunds.refund_type = 'adjustment', the method in
+// its notes) and it never advances the return request's lifecycle —
+// the request stays exactly where it was.
+// ---------------------------------------------------------------------------
+async function issueAdjustment(req: NextRequest, body: any, tenant: string, email: string) {
+  const fail = (error: string, status: number, extra?: Record<string, unknown>) =>
+    NextResponse.json({ error, ...extra }, { status })
+
+  const amount = Number(body.amount)
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return fail("An adjustment amount is required — enter how much you're adjusting by.", 400)
+  }
+  const adjustmentAmount = Math.round(amount * 100) / 100
+  const method =
+    body.refund_type === "manual" || body.refund_type === "store_credit"
+      ? String(body.refund_type)
+      : "original_payment"
+  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 300) : ""
+
+  const resolved = await withPg(async (c) => {
+    const sellerId = await authedSeller(c, tenant, email)
+    if (!sellerId) return { error: "Seller not found", status: 404 as const }
+    const source = body.source === "customer" ? "customer" : body.source === "seller" ? "seller" : null
+    const requestId = typeof body.request_id === "string" && body.request_id ? body.request_id : null
+    let request: any = null
+    let bridgeId: string | null = null
+    let commerceOrderId: string | null =
+      typeof body.order_id === "string" && body.order_id ? body.order_id : null
+
+    if (requestId && source === "customer") {
+      const r = await c.query(
+        `SELECT * FROM public.customer_return_requests WHERE id = $1::uuid AND seller_id = $2::uuid LIMIT 1`,
+        [requestId, sellerId],
+      )
+      request = r.rows[0] || null
+      if (!request) return { error: "Return request not found", status: 404 as const }
+      commerceOrderId = request.order_id ? String(request.order_id) : commerceOrderId
+    } else if (requestId && source === "seller") {
+      const r = await c.query(
+        `SELECT * FROM public.seller_return_requests WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+        [requestId, sellerId, tenant],
+      )
+      request = r.rows[0] || null
+      if (!request) return { error: "Return request not found", status: 404 as const }
+      if (request.order_id) {
+        const b = await c.query(
+          `SELECT id, order_id::text AS commerce_id FROM public.seller_orders
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+          [String(request.order_id), sellerId, tenant],
+        )
+        bridgeId = b.rows[0]?.id ? String(b.rows[0].id) : null
+        commerceOrderId = b.rows[0]?.commerce_id || commerceOrderId
+      }
+    }
+    if (!request && !commerceOrderId) {
+      return { error: "Pick the return (or order) this adjustment belongs to.", status: 400 as const }
+    }
+    let order: any = null
+    if (commerceOrderId) {
+      const o = await c.query(
+        `SELECT id, stripe_payment_intent_id, total_amount, subtotal FROM public.commerce_orders WHERE id::text = $1 LIMIT 1`,
+        [commerceOrderId],
+      )
+      order = o.rows[0] || null
+      if (order && !request) {
+        const s = await c.query(
+          `SELECT 1 FROM public.commerce_orders WHERE id::text = $1 AND metadata->>'seller_id' = $2 LIMIT 1`,
+          [commerceOrderId, sellerId],
+        )
+        if (!s.rows.length) return { error: "Order not found", status: 404 as const }
+      }
+      if (!bridgeId) {
+        const b = await c.query(
+          `SELECT id FROM public.seller_orders WHERE order_id::text = $1 AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+          [commerceOrderId, sellerId, tenant],
+        )
+        bridgeId = b.rows[0]?.id ? String(b.rows[0].id) : null
+      }
+    }
+    return { sellerId, request, source, requestId, order, bridgeId, commerceOrderId }
+  })
+  if (!resolved) return fail("Database unavailable", 503)
+  if ((resolved as any).error) return fail((resolved as any).error, (resolved as any).status)
+  const { sellerId, source, requestId, order, bridgeId, commerceOrderId } = resolved as any
+
+  const moneyOf = (v: unknown) => {
+    const m = String(v ?? "").match(/[0-9]+(?:\.[0-9]+)?/)
+    return m ? Number(m[0]) : 0
+  }
+  const orderTotal = order ? moneyOf(order.total_amount) || moneyOf(order.subtotal) : 0
+  if (orderTotal > 0 && adjustmentAmount > orderTotal + 0.001) {
+    return fail(`The adjustment can't exceed the order total ($${orderTotal.toFixed(2)}).`, 400)
+  }
+
+  let stripeRefundId: string | null = null
+  if (method === "original_payment") {
+    if (!order?.stripe_payment_intent_id) {
+      return fail(
+        "This order has no Stripe payment to adjust against — it wasn't paid through Stripe. If you've already corrected the money another way, record it as a manual adjustment instead.",
+        409,
+      )
+    }
+    const { getStripe } = await import("@/lib/stripe")
+    const stripe = getStripe()
+    if (!stripe) {
+      return fail(
+        "Stripe is not configured on the platform, so an adjustment to the original payment method can't be executed from here. This is an owner-side setting (Admin → Settings → Payments). Record a manual adjustment instead if you've already sent the money back.",
+        503,
+        { owner_gated: true },
+      )
+    }
+    try {
+      const refund = await stripe.refunds.create({
+        payment_intent: String(order.stripe_payment_intent_id),
+        amount: Math.round(adjustmentAmount * 100),
+        reason: "requested_by_customer",
+      })
+      stripeRefundId = refund.id
+    } catch (e) {
+      return fail(
+        `Stripe could not execute this adjustment: ${e instanceof Error ? e.message : "unknown error"}. Nothing was recorded.`,
+        502,
+      )
+    }
+  }
+
+  const recorded = await withPg(async (c) => {
+    const methodLabel =
+      method === "original_payment"
+        ? `original payment method${stripeRefundId ? ` (Stripe refund ${stripeRefundId})` : ""}`
+        : method === "store_credit"
+          ? "store credit"
+          : "manual (money returned outside Stripe)"
+    const notes = `Price adjustment via ${methodLabel}, issued from the seller portal.${reason ? ` ${reason}` : ""}`
+    const ins = await c.query(
+      `INSERT INTO public.seller_refunds
+         (tenant_id, seller_id, return_id, order_id, amount, refund_type, status, notes)
+       VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5, 'adjustment', 'completed', $6)
+       RETURNING id, amount, refund_type, status, created_at`,
+      [
+        tenant,
+        sellerId,
+        source === "seller" && requestId ? requestId : null,
+        bridgeId,
+        adjustmentAmount,
+        notes,
+      ],
+    )
+    const row = ins.rows[0]
+    await c.query(
+      `INSERT INTO public.commerce_refunds
+         (tenant_id, refund_number, amount, reason, status, processor_reference, refund_method, processed_at)
+       VALUES ($1, $2, $3, $4, 'completed', $5, 'adjustment', now())`,
+      [
+        tenant,
+        `ADJ-${Date.now().toString(36).toUpperCase()}`,
+        adjustmentAmount,
+        reason || "price_adjustment",
+        stripeRefundId,
+      ],
+    ).catch((e: Error) => console.error("[seller/returns adjustment] commerce_refunds ledger insert failed (non-fatal):", e.message))
+    await writeSellerAudit(c, {
+      tenantId: tenant,
+      sellerId,
+      actorType: "seller",
+      action: "return_adjustment.issued",
+      entityType: "seller_refund",
+      entityId: String(row.id),
+      afterState: { amount: adjustmentAmount, method, stripe_refund: stripeRefundId, request_id: requestId, order_id: commerceOrderId },
+      ipAddress: requestIp(req),
+    })
+    return { ok: true, adjustment: row, stripe_refund_id: stripeRefundId, method }
+  })
+  if (!recorded) return fail("Database unavailable", 503)
+  return NextResponse.json(recorded)
+}
+
+// ---------------------------------------------------------------------------
+// POST kind:"dispute_open" — F.10: the seller disputes a return outcome
+// (e.g. an item that came back damaged, switched, or never arrived, or a
+// refund the platform issued they contest). Opens a real case in
+// seller_disputes (dispute_type 'return_dispute', status 'open') linked
+// to the return; the case then lives on the Disputes surface, where the
+// seller adds evidence with the existing respond flow. One open dispute
+// per return — a second live case for the same return 409s.
+// ---------------------------------------------------------------------------
+async function openReturnDispute(req: NextRequest, body: any, tenant: string, email: string) {
+  const fail = (error: string, status: number) =>
+    NextResponse.json({ error }, { status })
+  const notes = typeof body.notes === "string" ? body.notes.trim().slice(0, 2000) : ""
+  if (!notes) return fail("Say what you're disputing — the grounds become the case's opening note.", 400)
+  const requestId = typeof body.request_id === "string" && body.request_id ? body.request_id : null
+  if (!requestId) return fail("Pick the return you're disputing.", 400)
+  const source = body.source === "customer" ? "customer" : "seller"
+
+  const out = await withPg(async (c) => {
+    const sellerId = await authedSeller(c, tenant, email)
+    if (!sellerId) return { error: "Seller not found", status: 404 }
+
+    let request: any = null
+    let commerceOrderId: string | null = null
+    if (source === "customer") {
+      const r = await c.query(
+        `SELECT * FROM public.customer_return_requests WHERE id = $1::uuid AND seller_id = $2::uuid LIMIT 1`,
+        [requestId, sellerId],
+      )
+      request = r.rows[0] || null
+      commerceOrderId = request?.order_id ? String(request.order_id) : null
+    } else {
+      const r = await c.query(
+        `SELECT * FROM public.seller_return_requests WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+        [requestId, sellerId, tenant],
+      )
+      request = r.rows[0] || null
+      if (request?.order_id) {
+        const b = await c.query(
+          `SELECT order_id::text AS commerce_id FROM public.seller_orders
+            WHERE id = $1::uuid AND seller_id = $2::uuid AND tenant_id = $3 LIMIT 1`,
+          [String(request.order_id), sellerId, tenant],
+        )
+        commerceOrderId = b.rows[0]?.commerce_id || null
+      }
+    }
+    if (!request) return { error: "Return request not found", status: 404 }
+
+    const dup = await c.query(
+      `SELECT id FROM public.seller_disputes
+        WHERE seller_id = $1::uuid AND tenant_id = $2 AND return_id = $3::uuid
+          AND LOWER(COALESCE(status, 'open')) NOT IN ('released', 'refunded', 'reversed', 'closed', 'won', 'lost')
+        LIMIT 1`,
+      [sellerId, tenant, requestId],
+    )
+    if (dup.rows.length) {
+      return { error: "This return already has an open dispute — add your evidence to that case on the Disputes page.", status: 409 }
+    }
+
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    const ins = await c.query(
+      `INSERT INTO public.seller_disputes
+         (tenant_id, seller_id, order_id, return_id, status, dispute_type, evidence_urls, notes)
+       VALUES ($1, $2::uuid, $3::uuid, $4::uuid, 'open', 'return_dispute', '[]'::jsonb, $5)
+       RETURNING id, status, dispute_type, created_at`,
+      [
+        tenant,
+        sellerId,
+        commerceOrderId && uuidRe.test(commerceOrderId) ? commerceOrderId : null,
+        requestId,
+        notes,
+      ],
+    )
+    const dispute = ins.rows[0]
+    await writeSellerAudit(c, {
+      tenantId: tenant,
+      sellerId,
+      actorType: "seller",
+      action: "return_dispute.opened",
+      entityType: "seller_dispute",
+      entityId: String(dispute.id),
+      afterState: { return_id: requestId, source, order_id: commerceOrderId },
+      ipAddress: requestIp(req),
+    })
+    return { ok: true, dispute }
+  })
+  if (!out) return fail("Database unavailable", 503)
+  if ((out as any).error) return fail((out as any).error, (out as any).status)
+  return NextResponse.json(out)
+}
+
+// ---------------------------------------------------------------------------
+// POST kind:"exemption_request" — F.9: request an exemption from the
+// platform return policy (e.g. a category the policy's window shouldn't
+// cover for this shop). The request is a platform decision, so it files
+// into seller_appeals — the store governance appeals are decided from —
+// with appeal_type 'return_policy_exemption' and status 'pending'; the
+// seller watches the decision on the Return rules page.
+// ---------------------------------------------------------------------------
+async function requestPolicyExemption(req: NextRequest, body: any, tenant: string, email: string) {
+  const fail = (error: string, status: number) =>
+    NextResponse.json({ error }, { status })
+  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 2000) : ""
+  if (!reason) return fail("Say what exemption you're asking for and why — that text is the request the platform decides on.", 400)
+  const listingId = typeof body.listing_id === "string" && body.listing_id ? body.listing_id : null
+
+  const out = await withPg(async (c) => {
+    const sellerId = await authedSeller(c, tenant, email)
+    if (!sellerId) return { error: "Seller not found", status: 404 }
+    let appealText = reason
+    if (listingId) {
+      const l = await c.query(
+        `SELECT id, title FROM public.seller_listings WHERE id = $1::uuid AND seller_id = $2::uuid LIMIT 1`,
+        [listingId, sellerId],
+      )
+      if (!l.rows.length) return { error: "That listing isn't one of yours.", status: 400 }
+      appealText = `Listing: ${l.rows[0].title || listingId} (${listingId})\n\n${reason}`
+    }
+    const ins = await c.query(
+      `INSERT INTO public.seller_appeals
+         (tenant_id, violation_id, seller_id, status, appeal_type, appeal_text, evidence_urls)
+       VALUES ($1, NULL, $2::uuid, 'pending', 'return_policy_exemption', $3, '[]'::jsonb)
+       RETURNING id, status, appeal_type, created_at`,
+      [tenant, sellerId, appealText],
+    )
+    const appeal = ins.rows[0]
+    await writeSellerAudit(c, {
+      tenantId: tenant,
+      sellerId,
+      actorType: "seller",
+      action: "return_policy_exemption.requested",
+      entityType: "seller_appeal",
+      entityId: String(appeal.id),
+      afterState: { listing_id: listingId },
+      ipAddress: requestIp(req),
+    })
+    return { ok: true, request: appeal }
+  })
+  if (!out) return fail("Database unavailable", 503)
+  if ((out as any).error) return fail((out as any).error, (out as any).status)
+  return NextResponse.json(out, { status: 201 })
+}
+
 // POST /api/seller/returns (also served at /api/seller/returns/rules) —
 // create a return rule in seller_return_rules. The rule's name rides in
 // conditions (the table carries rule_type, an optional listing link,
@@ -388,6 +735,15 @@ export async function POST(req: NextRequest) {
     if ((body as any)?.kind === "refund") {
       return issueRefund(req, body, tenant, email)
     }
+    if ((body as any)?.kind === "adjustment") {
+      return issueAdjustment(req, body, tenant, email)
+    }
+    if ((body as any)?.kind === "dispute_open") {
+      return openReturnDispute(req, body, tenant, email)
+    }
+    if ((body as any)?.kind === "exemption_request") {
+      return requestPolicyExemption(req, body, tenant, email)
+    }
 
     const out = await withPg(async (c) => {
       const sellerId = await authedSeller(c, tenant, email)
@@ -402,6 +758,15 @@ export async function POST(req: NextRequest) {
       }
       const listingId =
         typeof body.listing_id === "string" && body.listing_id ? body.listing_id : null
+      // F.8: an item-level rule attaches to one of the seller's OWN
+      // listings — verify it before the rule can point at it.
+      if (listingId) {
+        const l = await c.query(
+          `SELECT id FROM public.seller_listings WHERE id = $1::uuid AND seller_id = $2::uuid LIMIT 1`,
+          [listingId, sellerId],
+        )
+        if (!l.rows.length) return { error: "That listing isn't one of yours.", status: 400 }
+      }
 
       const ins = await c.query(
         `INSERT INTO public.seller_return_rules

@@ -21,9 +21,17 @@ export type OrderRow = {
 }
 
 export function orderTotal(row: OrderRow): number {
-  const raw = row.total_cents ?? row.total_amount ?? 0
-  const n = Number(raw)
-  return isNaN(n) ? 0 : n / 100
+  // total_cents (the orders LIST API's computed field) is cents; the
+  // detail API carries total_amount / subtotal as dollar TEXT ("$34.00")
+  // with no total_cents. Dividing a dollar figure by 100 understated the
+  // detail header 100× — only the cents field is divided.
+  if (row.total_cents !== undefined && row.total_cents !== null && row.total_cents !== "") {
+    const n = Number(row.total_cents)
+    return isNaN(n) ? 0 : n / 100
+  }
+  const raw = row.total_amount ?? (row as Record<string, unknown>).subtotal ?? 0
+  const m = String(raw ?? "").match(/[0-9]+(?:\.[0-9]+)?/)
+  return m ? Number(m[0]) : 0
 }
 
 export function orderCustomer(row: OrderRow): string {
@@ -95,6 +103,7 @@ export function OrdersTable({
   emptyDescription: string
 }) {
   const [orders, setOrders] = useState<OrderRow[] | null>(null)
+  const [paused, setPaused] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -103,6 +112,7 @@ export function OrdersTable({
       .then((d) => {
         if (d.error) throw new Error(d.error)
         setOrders(Array.isArray(d.orders) ? d.orders : [])
+        setPaused(d.operations_paused === true)
       })
       .catch((e) => setError(e.message))
   }, [])
@@ -125,11 +135,30 @@ export function OrdersTable({
   }
 
   const visible = filterOrders(orders, filter)
+  // E.8: the operations pause is honored on every orders surface — the
+  // APIs refuse acknowledge/ship/label purchases while paused, and the
+  // seller sees why here instead of hitting unexplained refusals.
+  const pauseBanner = paused ? (
+    <p className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+      Operations are paused — acknowledging, shipping, and label purchases are on hold until you{" "}
+      <Link href="/seller/orders/pause-operations" className="font-medium underline">
+        resume operations
+      </Link>
+      . Cancelling an order and updating tracking on shipped orders still work.
+    </p>
+  ) : null
   if (!visible.length) {
-    return <SellerEmptyState icon={PackageSearch} title={emptyTitle} description={emptyDescription} />
+    return (
+      <div>
+        {pauseBanner}
+        <SellerEmptyState icon={PackageSearch} title={emptyTitle} description={emptyDescription} />
+      </div>
+    )
   }
 
   return (
+    <div>
+      {pauseBanner}
     <div className="overflow-x-auto rounded-xl border bg-card">
       <table className="w-full text-sm">
         <thead>
@@ -164,6 +193,7 @@ export function OrdersTable({
           ))}
         </tbody>
       </table>
+    </div>
     </div>
   )
 }

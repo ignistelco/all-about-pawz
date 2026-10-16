@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
+import { randomUUID } from "crypto"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
+import { logOrderEvent } from "@/lib/orders/lifecycle"
+import { operationsPaused, PAUSED_ERROR } from "@/app/api/seller/orders/paused"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
@@ -19,6 +22,8 @@ async function getSellerId(c: any, tenant: string, email: string) {
   )
   return r.rows[0]?.id || null
 }
+
+
 
 // GET /api/seller/orders/[id] — order detail for the signed-in seller:
 // the order row, its line items, and a timeline built only from real fields.
@@ -40,7 +45,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         `SELECT o.id, o.email, o.customer_email, o.customer_id, o.status,
                 o.payment_status, o.fulfillment_status, o.fulfillment_method,
                 o.subtotal, o.total_amount, o.shipping_address, o.notes,
-                o.tracking_number, o.carrier, o.tracking_status, o.created_at
+                o.tracking_number, o.carrier, o.tracking_status, o.created_at,
+                o.metadata,
+                (ROUND((regexp_match(COALESCE(NULLIF(o.total_amount, ''), o.subtotal, ''), '[0-9]+(?:\\.[0-9]+)?'))[1]::numeric * 100))::int AS total_cents
            FROM public.commerce_orders o
           WHERE o.id::text = $1 AND o.metadata->>'seller_id' = $2
           LIMIT 1`,
@@ -104,15 +111,18 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
 // POST /api/seller/orders/[id] — the single-order actions the detail
 // surface carries (tree quick actions E.1 acknowledge, E.3 ship,
-// E.6 cancel, E.7 update tracking). The bulk route covers the same
-// transitions for lists; this is their per-order form, with the same
+// E.5 split, E.6 cancel, E.7 update tracking). The bulk route covers the
+// same transitions for lists; this is their per-order form, with the same
 // scoping (the seller's own orders only, via metadata seller_id) and
 // the same field vocabulary the label flow writes (fulfillment_status,
 // carrier, tracking_number). Ship here records a shipment the seller
 // made with their own carrier — it never invents a label or tracking
 // number; buying a platform label lives in bulk ship / shipping labels.
-// Body: { action: "acknowledge" | "ship" | "cancel" | "update_tracking",
-//         carrier?, tracking_number?, reason? }
+// While operations are paused (E.8), acknowledge and ship are refused;
+// cancel and update-tracking stay available.
+// Body: { action: "acknowledge" | "ship" | "cancel" | "update_tracking" | "split",
+//         carrier?, tracking_number?, reason?,
+//         items?: { item_id: string, quantity: number }[]  (split only) }
 const SHIPPED_LIKE = ["shipped", "delivered", "fulfilled", "complete", "completed"]
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -126,8 +136,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const body = await req.json().catch(() => ({}))
     const action = typeof body?.action === "string" ? body.action : ""
-    if (!["acknowledge", "ship", "cancel", "update_tracking"].includes(action)) {
+    if (!["acknowledge", "ship", "cancel", "update_tracking", "split"].includes(action)) {
       return NextResponse.json({ error: "Unknown action" }, { status: 400 })
+    }
+    const splitItems: { item_id: string; quantity: number }[] = Array.isArray(body?.items)
+      ? body.items
+          .filter(
+            (x: any) =>
+              x && typeof x.item_id === "string" && x.item_id && Number.isFinite(Number(x.quantity)),
+          )
+          .map((x: any) => ({ item_id: String(x.item_id), quantity: Math.trunc(Number(x.quantity)) }))
+      : []
+    if (action === "split" && !splitItems.length) {
+      return NextResponse.json(
+        { error: "Choose at least one line item (and how many units) to move into the new order." },
+        { status: 400 },
+      )
     }
     const carrier = typeof body?.carrier === "string" ? body.carrier.trim().slice(0, 80) : ""
     const trackingNumber = typeof body?.tracking_number === "string" ? body.tracking_number.trim().slice(0, 120) : ""
@@ -158,6 +182,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const fulfillment = String(order.fulfillment_status || "pending").toLowerCase()
       const cancelled = status === "cancelled" || fulfillment === "cancelled"
       const shipped = SHIPPED_LIKE.includes(fulfillment)
+
+      if (action === "split") {
+        return splitOrder(c, { id, sellerId: String(sellerId), tenant, cancelled, shipped, splitItems })
+      }
+
+      if (
+        (action === "acknowledge" || action === "ship") &&
+        (await operationsPaused(c, String(sellerId)))
+      ) {
+        return { error: PAUSED_ERROR, status: 409 }
+      }
 
       if (action === "acknowledge") {
         if (cancelled) return { error: "This order is cancelled — it can't be acknowledged.", status: 409 }
@@ -226,5 +261,261 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       { error: "That update didn't go through — please try again." },
       { status: 500 },
     )
+  }
+}
+
+// ---------------------------------------------------------------------------
+// E.5 Split order — move whole line items (or part of a line's quantity)
+// from this order into a NEW child order in the house order model
+// (commerce_orders + commerce_order_items), so each part can be
+// acknowledged, shipped, and tracked separately. The child copies the
+// parent's customer / address / attribution (metadata seller_id — the
+// house scoping), is linked both ways in metadata (parent.split_into,
+// child.split_from), and carries NO payment identifiers: the payment
+// stays on the parent, the child is a fulfillment split of it. Money is
+// dollar TEXT on both tables: subtotals are recomputed exactly from the
+// line items, and the parent's total drops by the child's subtotal.
+// Guards: the parent must be the seller's own, unshipped and
+// uncancelled, and at least one unit must stay on the parent. The whole
+// split runs in one transaction on the route's client.
+// ---------------------------------------------------------------------------
+const moneyOf = (v: unknown): number => {
+  const m = String(v ?? "").match(/[0-9]+(?:\.[0-9]+)?/)
+  return m ? Number(m[0]) : 0
+}
+const moneyText = (template: unknown, n: number): string =>
+  String(template ?? "").includes("$") ? `$${n.toFixed(2)}` : n.toFixed(2)
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+async function splitOrder(
+  c: any,
+  args: {
+    id: string
+    sellerId: string
+    tenant: string
+    cancelled: boolean
+    shipped: boolean
+    splitItems: { item_id: string; quantity: number }[]
+  },
+): Promise<any> {
+  const { id, sellerId, tenant, cancelled, shipped, splitItems } = args
+  if (cancelled) return { error: "This order is cancelled — it can't be split.", status: 409 }
+  if (shipped) {
+    return { error: "This order has already shipped — it can no longer be split.", status: 409 }
+  }
+  await c.query("BEGIN")
+  const rollback = async (error: string, status: number) => {
+    await c.query("ROLLBACK").catch(() => {})
+    return { error, status }
+  }
+  try {
+    const or = await c.query(
+      `SELECT id, tenant_id, email, customer_email, customer_id, status,
+              payment_status, fulfillment_method, subtotal, total_amount,
+              shipping_address, notes, metadata
+         FROM public.commerce_orders
+        WHERE id::text = $1 AND metadata->>'seller_id' = $2
+        FOR UPDATE`,
+      [id, sellerId],
+    )
+    const parent = or.rows[0]
+    if (!parent) {
+      await c.query("ROLLBACK").catch(() => {})
+      return { error: "Order not found", status: 404 }
+    }
+    const ir = await c.query(
+      `SELECT id, product_id, name, quantity, unit_price, supplier, supplier_product_id
+         FROM public.commerce_order_items
+        WHERE order_id::text = $1
+        ORDER BY created_at ASC
+        FOR UPDATE`,
+      [id],
+    )
+    const items: any[] = ir.rows
+    if (!items.length) {
+      return rollback("This order has no line items recorded — there is nothing to split.", 409)
+    }
+    const byId = new Map<string, any>(items.map((it) => [String(it.id), it]))
+    const moves: { item: any; quantity: number }[] = []
+    for (const want of splitItems) {
+      const item = byId.get(want.item_id)
+      if (!item) return rollback("One of the chosen items isn't on this order.", 400)
+      if (want.quantity < 1) return rollback("Each moved item needs a quantity of at least 1.", 400)
+      if (want.quantity > Number(item.quantity || 0)) {
+        return rollback(
+          `You can't move more units of “${item.name || "an item"}” than the order holds.`,
+          400,
+        )
+      }
+      if (moves.some((m) => String(m.item.id) === want.item_id)) {
+        return rollback("Each line item can only be chosen once.", 400)
+      }
+      moves.push({ item, quantity: want.quantity })
+    }
+    const totalUnits = items.reduce((s, it) => s + (Number(it.quantity) || 0), 0)
+    const movedUnits = moves.reduce((s, m) => s + m.quantity, 0)
+    if (movedUnits >= totalUnits) {
+      return rollback(
+        "A split has to leave at least one unit on this order — move fewer items, or keep the order whole.",
+        400,
+      )
+    }
+
+    const childSubtotal = round2(
+      moves.reduce((s, m) => s + moneyOf(m.item.unit_price) * m.quantity, 0),
+    )
+    const parentSubtotal = round2(
+      items.reduce((s, it) => {
+        const mv = moves.find((m) => String(m.item.id) === String(it.id))
+        const remaining = (Number(it.quantity) || 0) - (mv ? mv.quantity : 0)
+        return s + moneyOf(it.unit_price) * remaining
+      }, 0),
+    )
+    const parentTotalBefore = moneyOf(parent.total_amount) || moneyOf(parent.subtotal)
+    const parentTotal = round2(Math.max(0, parentTotalBefore - childSubtotal))
+
+    const childId = randomUUID()
+    const parentMeta =
+      parent.metadata && typeof parent.metadata === "object" ? parent.metadata : {}
+    const priorSplits = Array.isArray((parentMeta as any).split_into)
+      ? [...(parentMeta as any).split_into]
+      : []
+    const childMeta = {
+      ...parentMeta,
+      split_from: id,
+      split_at: new Date().toISOString(),
+      split_by: "seller",
+    }
+    delete (childMeta as any).split_into
+    delete (childMeta as any).shipped_at
+    delete (childMeta as any).label_purchased_at
+
+    await c.query(
+      `INSERT INTO public.commerce_orders
+         (id, tenant_id, email, customer_email, customer_id, status,
+          payment_status, fulfillment_status, fulfillment_method,
+          subtotal, total_amount, shipping_address, notes, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $9, $10, $11, $12, $13::jsonb)`,
+      [
+        childId,
+        parent.tenant_id || tenant,
+        parent.email,
+        parent.customer_email,
+        parent.customer_id,
+        parent.status,
+        parent.payment_status,
+        parent.fulfillment_method,
+        moneyText(parent.subtotal ?? parent.total_amount, childSubtotal),
+        moneyText(parent.total_amount ?? parent.subtotal, childSubtotal),
+        parent.shipping_address,
+        parent.notes,
+        JSON.stringify(childMeta),
+      ],
+    )
+
+    for (const m of moves) {
+      await c.query(
+        `INSERT INTO public.commerce_order_items
+           (id, tenant_id, order_id, product_id, name, quantity, unit_price, supplier, supplier_product_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          randomUUID(),
+          parent.tenant_id || tenant,
+          childId,
+          m.item.product_id,
+          m.item.name,
+          m.quantity,
+          m.item.unit_price,
+          m.item.supplier,
+          m.item.supplier_product_id,
+        ],
+      )
+      const remaining = (Number(m.item.quantity) || 0) - m.quantity
+      if (remaining <= 0) {
+        await c.query(`DELETE FROM public.commerce_order_items WHERE id::text = $1`, [
+          String(m.item.id),
+        ])
+      } else {
+        await c.query(
+          `UPDATE public.commerce_order_items SET quantity = $2 WHERE id::text = $1`,
+          [String(m.item.id), remaining],
+        )
+      }
+    }
+
+    const parentMetaNext = {
+      ...parentMeta,
+      split_into: [...priorSplits, childId],
+      split_at: new Date().toISOString(),
+    }
+    await c.query(
+      `UPDATE public.commerce_orders
+          SET subtotal = $3, total_amount = $4, metadata = $5::jsonb, updated_at = now()
+        WHERE id::text = $1 AND metadata->>'seller_id' = $2`,
+      [
+        id,
+        sellerId,
+        moneyText(parent.subtotal ?? parent.total_amount, parentSubtotal),
+        moneyText(parent.total_amount ?? parent.subtotal, parentTotal),
+        JSON.stringify(parentMetaNext),
+      ],
+    )
+
+    // The seller_orders bridge (the platform's per-seller fulfillment
+    // record) follows the split when the parent has one, so lateness and
+    // the returns refund path keep working for the child.
+    const br = await c.query(
+      `SELECT id, order_number, customer_id, customer_name, customer_email, status
+         FROM public.seller_orders
+        WHERE order_id::text = $1 AND seller_id = $2::uuid AND tenant_id = $3
+        LIMIT 1`,
+      [id, sellerId, tenant],
+    )
+    if (br.rows[0]) {
+      const b = br.rows[0]
+      await c
+        .query(
+          `INSERT INTO public.seller_orders
+             (tenant_id, seller_id, order_id, order_number, customer_id,
+              customer_name, customer_email, status, subtotal, total)
+           VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $9)`,
+          [
+            tenant,
+            sellerId,
+            childId,
+            `${String(b.order_number)}-S${childId.slice(0, 4).toUpperCase()}`,
+            b.customer_id,
+            b.customer_name,
+            b.customer_email,
+            b.status,
+            childSubtotal,
+          ],
+        )
+        .catch((e: Error) =>
+          console.error("[seller/orders split] bridge insert failed (non-fatal):", e.message),
+        )
+    }
+
+    await logOrderEvent(c, tenant, id, "order_split", String(parent.status || ""), String(parent.status || ""), {
+      child_order_id: childId,
+      moved_items: moves.map((m) => ({
+        item_id: String(m.item.id),
+        name: m.item.name,
+        quantity: m.quantity,
+      })),
+      child_subtotal: childSubtotal,
+      via: "seller_portal",
+    })
+    await c.query("COMMIT")
+    return {
+      ok: true,
+      action: "split",
+      child_order_id: childId,
+      child_subtotal: childSubtotal,
+      parent_subtotal: parentSubtotal,
+    }
+  } catch (e) {
+    await c.query("ROLLBACK").catch(() => {})
+    throw e
   }
 }

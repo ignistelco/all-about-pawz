@@ -21,8 +21,39 @@ export default function LabelsPage() {
   const { data, loading, error, reload } = useShippingData()
   const [unshipped, setUnshipped] = useState<OrderRow[] | null>(null)
   const [buyingId, setBuyingId] = useState<string | null>(null)
+  const [voidingId, setVoidingId] = useState<string | null>(null)
+  const [confirmVoidId, setConfirmVoidId] = useState<string | null>(null)
   const [results, setResults] = useState<BuyResult[]>([])
   const [notice, setNotice] = useState<string | null>(null)
+
+  // G.4 — void a purchased label: the label is marked voided and, when
+  // it is still the order's live label, the order goes back to
+  // unshipped so a replacement can be bought.
+  const voidLabel = async (labelId: string) => {
+    setVoidingId(labelId)
+    setNotice(null)
+    try {
+      const r = await fetch("/api/seller/shipping", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "label", id: labelId, action: "void" }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || "The void didn't go through — please try again.")
+      setNotice(
+        d.order_released
+          ? "Label voided — its order is back to unshipped and can be labeled again."
+          : "Label voided.",
+      )
+      setConfirmVoidId(null)
+      loadOrders()
+      reload()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "The void didn't go through — please try again.")
+    } finally {
+      setVoidingId(null)
+    }
+  }
 
   const loadOrders = () => {
     fetch("/api/seller/orders", { cache: "no-store" })
@@ -129,6 +160,12 @@ export default function LabelsPage() {
       </div>
 
       <h2 className="mb-3 text-lg font-semibold">Label history</h2>
+      <p className="mb-3 max-w-2xl text-sm text-muted-foreground">
+        Void a label you bought by mistake or no longer need: it's marked voided, and if it's still
+        its order's live label the order returns to unshipped so you can buy a replacement. Destroy a
+        voided label instead of using it — a parcel already handed to the carrier can't be un-tendered
+        here, and postage recovery for it is a claim with the carrier.
+      </p>
       {loading ? (
         <div className="flex min-h-[200px] items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -150,28 +187,64 @@ export default function LabelsPage() {
                 <th className="px-4 py-3 font-medium">Order</th>
                 <th className="px-4 py-3 font-medium">Carrier</th>
                 <th className="px-4 py-3 font-medium">Tracking</th>
+                <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Date</th>
+                <th className="px-4 py-3 font-medium">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {data.labels.map((l: any, i: number) => (
-                <tr key={field(l, "id") + i} className="border-b last:border-0 hover:bg-muted/30">
+              {data.labels.map((l: any, i: number) => {
+                const lid = field(l, "id")
+                const voided = String(l.status || "active").toLowerCase() === "voided"
+                return (
+                <tr key={lid + i} className="border-b last:border-0 hover:bg-muted/30">
                   <td className="px-4 py-3 font-medium">
-                    <div>#{field(l, "id").slice(0, 8)}</div>
-                    {l.label_url ? (
+                    <div>#{lid.slice(0, 8)}</div>
+                    {l.label_url && !voided ? (
                       <a href={l.label_url} target="_blank" rel="noopener noreferrer" className="text-xs font-normal underline">
                         View / print carrier label
                       </a>
                     ) : (
-                      <div className="text-xs font-normal text-muted-foreground">No label file stored</div>
+                      <div className="text-xs font-normal text-muted-foreground">{voided ? "Voided — do not use" : "No label file stored"}</div>
                     )}
                   </td>
                   <td className="px-4 py-3">#{field(l, "order_id", "orderId").slice(0, 8)}</td>
                   <td className="px-4 py-3">{field(l, "carrier", "carrier_name")}</td>
                   <td className="px-4 py-3 font-mono text-xs">{field(l, "tracking_number", "trackingNumber")}</td>
+                  <td className="px-4 py-3 capitalize">{voided ? "Voided" : "Active"}</td>
                   <td className="px-4 py-3 text-muted-foreground">{formatDate(l.created_at)}</td>
+                  <td className="px-4 py-3">
+                    {voided ? (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    ) : confirmVoidId === lid ? (
+                      <span className="inline-flex gap-1.5">
+                        <button
+                          onClick={() => voidLabel(lid)}
+                          disabled={voidingId !== null}
+                          className="rounded-md border border-destructive/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-muted disabled:opacity-50"
+                        >
+                          {voidingId === lid ? "Voiding…" : "Confirm void"}
+                        </button>
+                        <button
+                          onClick={() => setConfirmVoidId(null)}
+                          disabled={voidingId !== null}
+                          className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                        >
+                          Keep label
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmVoidId(lid)}
+                        className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                      >
+                        Void label
+                      </button>
+                    )}
+                  </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>
