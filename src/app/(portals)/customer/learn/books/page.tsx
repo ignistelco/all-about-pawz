@@ -1,6 +1,21 @@
 'use client';
 
-import { Library } from 'lucide-react';
+// ============================================================================
+// Learn Books / Reads (Customer Portal Tree §6.16.7) — reading over
+// lms.reading_lists / reading_list_items / reading_progress /
+// content_library_items: stat cards (books read, hours this month from
+// time_spent_seconds), an aggregate progress dial, filter tabs
+// (Continue reading / Finished / My library / Add to library), book
+// cards with cover-or-initial tiles and subject (type) tags, a
+// Recently Finished list, and a real Add to Library write. Ratings
+// and reading goals have no store in the LMS today, so they are not
+// shown rather than invented.
+// ============================================================================
+
+import { useMemo, useState } from 'react';
+import { BookOpen, CheckCircle2, Clock, Library, Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import {
   LearnEmptyState,
   LearnSectionShell,
@@ -9,103 +24,403 @@ import {
   useLearnSection,
 } from '@/components/pawz/customer/learn-sections';
 
+interface ListItem {
+  id: string;
+  itemType: string | null;
+  contentItemId: string | null;
+  title: string | null;
+}
+
+interface ReadingList {
+  id: string;
+  title: string;
+  description: string | null;
+  listType: string | null;
+  itemCount: number;
+  items: ListItem[];
+}
+
+interface ProgressRow {
+  id: string;
+  contentItemId: string | null;
+  itemTitle: string | null;
+  itemType: string | null;
+  courseTitle: string | null;
+  readingStatus: string | null;
+  progressPercentage: number | null;
+  currentPage: number | null;
+  totalPages: number | null;
+  currentSection: string | null;
+  lastReadAt: string | null;
+  completedAt: string | null;
+}
+
+interface LibraryItem {
+  id: string;
+  title: string;
+  itemType: string | null;
+  coverUrl: string | null;
+  author: string | null;
+}
+
 interface BooksPayload {
-  readingLists: {
-    id: string;
-    title: string;
-    description: string | null;
-    listType: string | null;
-    itemCount: number;
-    items: { id: string; itemType: string | null; title: string | null }[];
-  }[];
-  readingProgress: {
-    id: string;
-    readingStatus: string | null;
-    progressPercentage: number | null;
-    currentPage: number | null;
-    totalPages: number | null;
-    currentSection: string | null;
-    lastReadAt: string | null;
-    completedAt: string | null;
-  }[];
+  readingLists: ReadingList[];
+  readingProgress: ProgressRow[];
+  hoursThisMonth: number;
+  libraryItems: LibraryItem[];
+}
+
+type BooksTab = 'continue' | 'finished' | 'library' | 'add';
+
+function CoverTile({ title, coverUrl, size = 'md' }: { title: string; coverUrl: string | null; size?: 'md' | 'sm' }) {
+  const cls = size === 'md' ? 'h-28 w-20 text-[22px]' : 'h-16 w-12 text-[16px]';
+  if (coverUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={coverUrl} alt="" className={cn('shrink-0 rounded-md border object-cover', cls)} />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'flex shrink-0 items-center justify-center rounded-md border bg-primary/10 font-bold text-primary',
+        cls,
+      )}
+    >
+      {(title.trim().charAt(0) || 'B').toUpperCase()}
+    </span>
+  );
+}
+
+function ProgressDial({ value }: { value: number | null }) {
+  const pct = value == null ? 0 : Math.max(0, Math.min(100, value));
+  const r = 30;
+  const circumference = 2 * Math.PI * r;
+  return (
+    <span className="relative inline-flex size-20 items-center justify-center">
+      <svg width="80" height="80" viewBox="0 0 80 80" role="img" aria-label={value == null ? 'No reading progress yet' : `Overall reading progress ${pct} percent`}>
+        <circle cx="40" cy="40" r={r} fill="none" strokeWidth="8" className="stroke-muted" />
+        <circle
+          cx="40"
+          cy="40"
+          r={r}
+          fill="none"
+          strokeWidth="8"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference - (pct / 100) * circumference}
+          transform="rotate(-90 40 40)"
+          className="stroke-primary"
+        />
+      </svg>
+      <span className="absolute text-[14px] font-bold tabular-nums text-foreground">
+        {value == null ? '—' : `${Math.round(pct)}%`}
+      </span>
+    </span>
+  );
 }
 
 export default function LearnBooksPage() {
   const { data, unauthorized, pageError, loading, reload } = useLearnSection<BooksPayload>('books');
   const lists = data?.readingLists ?? [];
   const progress = data?.readingProgress ?? [];
+  const libraryItems = data?.libraryItems ?? [];
+  const hoursThisMonth = data?.hoursThisMonth ?? 0;
   const blocked = unauthorized || !!pageError || loading;
-  const inProgress = progress.filter((p) => !p.completedAt);
-  const finished = progress.filter((p) => p.completedAt);
+
+  const [tab, setTab] = useState<BooksTab>('continue');
+  const [addingId, setAddingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+
+  const inProgress = useMemo(
+    () => progress.filter((p) => !p.completedAt && p.readingStatus !== 'completed'),
+    [progress],
+  );
+  const finished = useMemo(
+    () => progress.filter((p) => p.completedAt || p.readingStatus === 'completed'),
+    [progress],
+  );
+  const overallProgress = useMemo(() => {
+    const vals = progress
+      .map((p) => p.progressPercentage)
+      .filter((v): v is number => v != null);
+    if (vals.length === 0) return null;
+    return vals.reduce((a, b) => a + b, 0) / vals.length;
+  }, [progress]);
+
+  const addToLibrary = async (item: LibraryItem) => {
+    setAddingId(item.id);
+    setActionError(null);
+    try {
+      const res = await fetch('/api/customer/learn/sections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          section: 'books',
+          action: 'add_to_library',
+          contentItemId: item.id,
+        }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d?.ok) throw new Error('failed');
+      reload();
+      setTab('library');
+    } catch {
+      setActionError('That book could not be added. Please try again.');
+    } finally {
+      setAddingId(null);
+    }
+  };
+
+  const progressCard = (p: ProgressRow) => (
+    <article key={p.id} className="flex gap-4 rounded-xl border bg-card p-5 shadow-sm">
+      <CoverTile title={p.itemTitle || 'Reading'} coverUrl={null} />
+      <div className="min-w-0 flex-1">
+        <h3 className="truncate text-[14.5px] font-semibold text-foreground">
+          {p.itemTitle || 'Reading in progress'}
+        </h3>
+        <p className="mt-0.5 text-[12px] text-muted-foreground">
+          {p.itemType && (
+            <span className="mr-2 rounded-full bg-muted px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide">
+              {p.itemType.replace(/_/g, ' ')}
+            </span>
+          )}
+          {p.courseTitle ?? ''}
+        </p>
+        {p.currentSection && (
+          <p className="mt-1.5 text-[12.5px] text-muted-foreground">{p.currentSection}</p>
+        )}
+        <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+          {p.currentPage != null && p.totalPages != null
+            ? `Page ${p.currentPage} of ${p.totalPages}`
+            : p.currentPage != null
+              ? `Page ${p.currentPage}`
+              : ''}
+          {p.lastReadAt ? ` · Last read ${prettyDate(p.lastReadAt)}` : ''}
+        </p>
+        {p.progressPercentage != null && (
+          <div className="mt-2.5 flex items-center gap-2">
+            <div
+              role="progressbar"
+              aria-valuenow={Math.round(p.progressPercentage)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-2 flex-1 overflow-hidden rounded-full bg-muted"
+            >
+              <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, Math.max(0, p.progressPercentage))}%` }} />
+            </div>
+            <span className="text-[11.5px] font-semibold tabular-nums text-muted-foreground">
+              {Math.round(p.progressPercentage)}%
+            </span>
+          </div>
+        )}
+        {p.contentItemId && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setHighlightId(p.contentItemId);
+              setTab('library');
+            }}
+            className="mt-3 h-8 rounded-lg px-3 text-[12px] font-semibold"
+          >
+            <BookOpen className="mr-1.5 size-3.5" /> Continue
+          </Button>
+        )}
+      </div>
+    </article>
+  );
 
   return (
     <LearnSectionShell
       active="books"
       title="Books / Reads"
-      intro="Your reading lists, what's on them, and how far you've gotten."
+      intro="Your reading lists, what's in progress, and what you've finished."
     >
       <LearnSectionStates unauthorized={unauthorized} pageError={pageError} loading={loading} onRetry={reload} />
-      {!blocked && lists.length === 0 && progress.length === 0 && (
-        <LearnEmptyState icon={Library} title="No reading yet">
-          You don&apos;t have any reading lists or reading in progress. Books
-          and reads from your courses will collect here.
-        </LearnEmptyState>
+      {actionError && (
+        <p className="mb-4 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-2.5 text-[12.5px] font-medium text-destructive">
+          {actionError}
+        </p>
       )}
-      {!blocked && (lists.length > 0 || progress.length > 0) && (
-        <div className="space-y-6">
-          {inProgress.length > 0 && (
-            <section aria-label="Currently reading" className="space-y-3">
-              <h2 className="text-[15px] font-semibold text-foreground">Continue reading</h2>
-              {inProgress.map((p) => (
-                <article key={p.id} className="rounded-xl border bg-card p-5 shadow-sm">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <p className="text-[14px] font-semibold text-foreground">
-                      {p.currentSection || 'Reading in progress'}
-                    </p>
-                    <p className="shrink-0 text-[13px] font-semibold tabular-nums text-primary">
-                      {p.progressPercentage != null ? `${Math.round(p.progressPercentage)}%` : ''}
-                    </p>
-                  </div>
-                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted" role="progressbar"
-                    aria-valuenow={p.progressPercentage ?? 0} aria-valuemin={0} aria-valuemax={100}>
-                    <div className="h-full rounded-full bg-primary" style={{ width: `${p.progressPercentage ?? 0}%` }} />
-                  </div>
-                  <p className="mt-2 text-[12px] text-muted-foreground">
-                    {p.currentPage != null && p.totalPages != null
-                      ? `Page ${p.currentPage} of ${p.totalPages} · `
-                      : ''}
-                    {prettyDate(p.lastReadAt) ? `Last read ${prettyDate(p.lastReadAt)}` : ''}
-                  </p>
-                </article>
-              ))}
-            </section>
+      {!blocked && (
+        <div className="space-y-5">
+          {/* Stats (§6.16.7.3): overall dial, books read, hours this month */}
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="flex items-center gap-4 rounded-xl border bg-card p-4 shadow-sm">
+              <ProgressDial value={overallProgress} />
+              <span>
+                <span className="block text-[13px] font-semibold text-foreground">Reading progress</span>
+                <span className="block text-[12px] text-muted-foreground">Across everything you&apos;re reading</span>
+              </span>
+            </div>
+            <div className="rounded-xl border bg-card p-5 shadow-sm">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                <CheckCircle2 className="size-3.5" /> Books read
+              </p>
+              <p className="mt-1.5 text-[26px] font-bold tabular-nums text-foreground">{finished.length}</p>
+              <p className="text-[12px] text-muted-foreground">Finished reads</p>
+            </div>
+            <div className="rounded-xl border bg-card p-5 shadow-sm">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                <Clock className="size-3.5" /> Hours this month
+              </p>
+              <p className="mt-1.5 text-[26px] font-bold tabular-nums text-foreground">{hoursThisMonth}</p>
+              <p className="text-[12px] text-muted-foreground">Time spent reading</p>
+            </div>
+          </div>
+
+          {/* Filter tabs (§6.16.7.1) */}
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Books views">
+            {(
+              [
+                { key: 'continue', label: `Continue reading (${inProgress.length})` },
+                { key: 'finished', label: `Finished (${finished.length})` },
+                { key: 'library', label: 'My library' },
+                { key: 'add', label: 'Add to library' },
+              ] as { key: BooksTab; label: string }[]
+            ).map((t) => (
+              <button
+                key={t.key}
+                role="tab"
+                aria-selected={tab === t.key}
+                onClick={() => setTab(t.key)}
+                className={cn(
+                  'rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-colors',
+                  tab === t.key
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-muted text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'continue' && (
+            <div className="space-y-3">
+              {inProgress.length === 0 ? (
+                <LearnEmptyState icon={BookOpen} title="Nothing in progress">
+                  You don&apos;t have any reading under way. Add a book from
+                  the library and it will show up here as you read.
+                </LearnEmptyState>
+              ) : (
+                inProgress.map(progressCard)
+              )}
+            </div>
           )}
 
-          {lists.map((l) => (
-            <section key={l.id} aria-label={l.title} className="rounded-xl border bg-card p-5 shadow-sm">
-              <h2 className="text-[15px] font-semibold text-foreground">{l.title}</h2>
-              {l.description && (
-                <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">{l.description}</p>
-              )}
-              {l.items.length > 0 ? (
-                <ol className="mt-3 space-y-2">
-                  {l.items.map((i) => (
-                    <li key={i.id} className="flex items-baseline gap-2.5 text-[13px] text-foreground">
-                      <span className="mt-1 size-1.5 shrink-0 rounded-full bg-primary" />
-                      <span>{i.title || 'Untitled item'}{i.itemType ? <span className="text-muted-foreground"> · {i.itemType.replaceAll('_', ' ')}</span> : null}</span>
-                    </li>
-                  ))}
-                </ol>
+          {tab === 'finished' && (
+            <div className="space-y-3">
+              {finished.length === 0 ? (
+                <LearnEmptyState icon={CheckCircle2} title="No finished reads yet">
+                  Books you finish will be listed here.
+                </LearnEmptyState>
               ) : (
-                <p className="mt-3 text-[12.5px] text-muted-foreground">Nothing on this list yet.</p>
+                finished.map((p) => (
+                  <article key={p.id} className="flex items-center gap-4 rounded-xl border bg-card px-5 py-4 shadow-sm">
+                    <CoverTile title={p.itemTitle || 'Book'} coverUrl={null} size="sm" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-semibold text-foreground">
+                        {p.itemTitle || 'Finished read'}
+                      </span>
+                      <span className="block text-[12px] text-muted-foreground">
+                        {p.courseTitle ? `${p.courseTitle} · ` : ''}
+                        {p.completedAt ? `Finished ${prettyDate(p.completedAt)}` : 'Finished'}
+                      </span>
+                    </span>
+                    <CheckCircle2 className="size-5 shrink-0 text-primary" />
+                  </article>
+                ))
               )}
-            </section>
-          ))}
+            </div>
+          )}
 
-          {finished.length > 0 && (
-            <p className="text-[12.5px] text-muted-foreground">
-              {finished.length} {finished.length === 1 ? 'read' : 'reads'} finished — nice work.
-            </p>
+          {tab === 'library' && (
+            <div className="space-y-6">
+              {lists.length === 0 ? (
+                <LearnEmptyState icon={Library} title="Your library is empty">
+                  You haven&apos;t saved any reading lists yet. Add a book
+                  from the library and your shelf will start here.
+                </LearnEmptyState>
+              ) : (
+                lists.map((l) => (
+                  <section key={l.id} aria-label={l.title} className="space-y-3">
+                    <div>
+                      <h2 className="text-[15px] font-semibold text-foreground">{l.title}</h2>
+                      {l.description && (
+                        <p className="mt-0.5 text-[12.5px] text-muted-foreground">{l.description}</p>
+                      )}
+                    </div>
+                    {l.items.length === 0 ? (
+                      <p className="text-[13px] text-muted-foreground">This list is empty.</p>
+                    ) : (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {l.items.map((i) => (
+                          <article
+                            key={i.id}
+                            id={i.contentItemId ? `lib-${i.contentItemId}` : undefined}
+                            className={cn(
+                              'flex gap-3.5 rounded-xl border bg-card p-4 shadow-sm',
+                              i.contentItemId && i.contentItemId === highlightId && 'border-primary ring-1 ring-primary',
+                            )}
+                          >
+                            <CoverTile title={i.title || 'Book'} coverUrl={null} size="sm" />
+                            <span className="min-w-0">
+                              <span className="block truncate text-[13.5px] font-semibold text-foreground">
+                                {i.title || 'Untitled item'}
+                              </span>
+                              {i.itemType && (
+                                <span className="mt-1 inline-block rounded-full bg-muted px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                  {i.itemType.replace(/_/g, ' ')}
+                                </span>
+                              )}
+                            </span>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                ))
+              )}
+            </div>
+          )}
+
+          {tab === 'add' && (
+            <div className="space-y-3">
+              {libraryItems.length === 0 ? (
+                <LearnEmptyState icon={Library} title="Nothing to add right now">
+                  Every library book is already on your lists, or the
+                  school hasn&apos;t stocked the library yet.
+                </LearnEmptyState>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {libraryItems.map((item) => (
+                    <article key={item.id} className="flex gap-3.5 rounded-xl border bg-card p-4 shadow-sm">
+                      <CoverTile title={item.title} coverUrl={item.coverUrl} size="sm" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-semibold text-foreground">
+                          {item.title}
+                        </span>
+                        <span className="block text-[12px] text-muted-foreground">
+                          {item.author ?? ''}
+                          {item.itemType ? `${item.author ? ' · ' : ''}${item.itemType.replace(/_/g, ' ')}` : ''}
+                        </span>
+                        <Button
+                          onClick={() => addToLibrary(item)}
+                          disabled={addingId === item.id}
+                          className="mt-2 h-8 rounded-lg px-3 text-[11.5px] font-bold uppercase tracking-[0.08em]"
+                        >
+                          <Plus className="mr-1 size-3.5" />
+                          {addingId === item.id ? 'Adding…' : 'Add to library'}
+                        </Button>
+                      </span>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

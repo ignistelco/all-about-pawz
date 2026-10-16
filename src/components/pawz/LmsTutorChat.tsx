@@ -26,7 +26,7 @@ interface ChatMessage {
 
 type Phase = 'loading' | 'signed-out' | 'consent' | 'chat';
 
-export function AiTutorChatPanel() {
+export function AiTutorChatPanel({ prompts }: { prompts?: string[] } = {}) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [courses, setCourses] = useState<CourseOption[]>([]);
   const [courseId, setCourseId] = useState<string>('');
@@ -133,8 +133,8 @@ export function AiTutorChatPanel() {
     setPhase('consent');
   }
 
-  async function send() {
-    const text = input.trim();
+  async function send(textOverride?: string) {
+    const text = (textOverride ?? input).trim();
     if (!text || !courseId || sending) return;
     setInput('');
     setError(null);
@@ -272,6 +272,22 @@ export function AiTutorChatPanel() {
             <p className="border-t border-border px-4 py-2 text-[12.5px] text-destructive">{error}</p>
           )}
 
+          {prompts && prompts.length > 0 && messages.length === 0 && (
+            <div className="flex flex-wrap gap-1.5 border-t border-border px-4 pt-3" aria-label="Suggested prompts">
+              {prompts.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => send(p)}
+                  disabled={sending || !courseId}
+                  className="rounded-full border px-3 py-1.5 text-[12px] font-medium text-foreground transition-colors hover:border-primary/60 disabled:opacity-50"
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="flex items-end gap-2 border-t border-border px-4 py-3">
             <textarea
               value={input}
@@ -289,7 +305,7 @@ export function AiTutorChatPanel() {
             />
             <button
               type="button"
-              onClick={send}
+              onClick={() => send()}
               disabled={sending || !input.trim()}
               className="shrink-0 rounded-md bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >

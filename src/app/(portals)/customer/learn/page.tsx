@@ -54,9 +54,20 @@ import {
   AssignmentsPortalPanel,
   QuizzesPortalPanel,
   ReviewsPortalPanel,
+  type HomeSubmissionData,
 } from '@/components/pawz/LmsAssessmentSurfaces';
 import { LEARN_SECTIONS } from '@/components/pawz/customer/learn-sections';
-import { AchievementsPortalPanel } from '@/components/pawz/LmsSkillsSurfaces';
+import {
+  AchievementsPortalPanel,
+  MasteryMomentumPortalPanel,
+  type HomeBadgeData,
+  type HomeConfidenceData,
+  type HomeMasteryData,
+  type HomePointTxnData,
+  type HomePointsData,
+  type HomeSkillProgressData,
+  type HomeStreakData,
+} from '@/components/pawz/LmsSkillsSurfaces';
 import { AiTutorPortalPanel } from '@/components/pawz/LmsAiTeachingSurfaces';
 import { AiTutorChatPanel } from '@/components/pawz/LmsTutorChat';
 import {
@@ -74,6 +85,10 @@ import {
   type ResourceDirectoryData,
   type UserNotificationData,
   type WellnessCheckinData,
+} from '@/components/pawz/LmsCommsSurfaces';
+import {
+  TutorWelcomePortalPanel,
+  type HomePersonaData,
 } from '@/components/pawz/LmsCommsSurfaces';
 import {
   FilesPortalPanel,
@@ -193,11 +208,398 @@ const statusChip = (status: string): { label: string; className: string } => {
   }
 };
 
+// ---------------------------------------------------------------------------
+// Learn HOME stack (§6.16.2.4–2.5, 2.7.1, 2.10) — data from the home crew's
+// own route, /api/customer/learn/home (the main learn route is another
+// crew's). Every widget below renders real rows or its honest empty
+// state; the Day/Week/Quarter toggle re-fetches with a real window.
+// ---------------------------------------------------------------------------
+
+type HomeRange = 'day' | 'week' | 'quarter';
+
+interface HomeScheduleItem {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  status: string | null;
+}
+interface HomeDueItem {
+  id: string;
+  title: string;
+  assignmentType: string | null;
+  dueDate: string | null;
+  courseTitle: string | null;
+  submitted: boolean;
+}
+interface HomeLessonItem {
+  id: string;
+  title: string;
+  lessonType: string | null;
+  estimatedMinutes: number | null;
+  moduleTitle: string | null;
+  courseTitle: string | null;
+  myStatus: string | null;
+}
+interface HomeNoteItem {
+  id: string;
+  body: string;
+  aiSummary: string | null;
+  courseTitle: string | null;
+  updatedAt: string | null;
+}
+interface HomeReadingItem {
+  id: string;
+  title: string | null;
+  readingStatus: string | null;
+  progressPercentage: number;
+  currentPage: number | null;
+  totalPages: number | null;
+  currentSection: string | null;
+  timeSpentSeconds: number;
+  lastReadAt: string | null;
+}
+interface HomePayload {
+  badges: HomeBadgeData[];
+  points: HomePointsData | null;
+  pointTransactions: HomePointTxnData[];
+  skillProgress: HomeSkillProgressData[];
+  mastery: HomeMasteryData | null;
+  confidence: HomeConfidenceData | null;
+  streaks: HomeStreakData[];
+  submissions: HomeSubmissionData[];
+  notes: HomeNoteItem[];
+  currentBook: HomeReadingItem | null;
+  nextBook: { id: string; title: string | null; itemType: string | null; listName: string | null; isRequired: boolean } | null;
+  readingTime: { totalSeconds: number; inProgressCount: number; completedCount: number };
+  schedule: HomeScheduleItem[];
+  dueAssignments: HomeDueItem[];
+  nextLessons: HomeLessonItem[];
+  persona: HomePersonaData | null;
+  enrolledCourseCount: number;
+}
+
+const fmtWhen = (iso: string | null): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+};
+
+const fmtTimeSpent = (seconds: number): string => {
+  if (!seconds) return '0 min';
+  const h = Math.floor(seconds / 3600);
+  const m = Math.round((seconds % 3600) / 60);
+  return h > 0 ? `${h} hr ${m} min` : `${m} min`;
+};
+
+interface SequenceItem {
+  key: string;
+  kindLabel: string;
+  title: string;
+  detail: string;
+  at: string | null;
+}
+
+function HomeNowPanel({
+  range,
+  onRange,
+  schedule,
+  dueAssignments,
+  nextLessons,
+}: {
+  range: HomeRange;
+  onRange: (r: HomeRange) => void;
+  schedule: HomeScheduleItem[];
+  dueAssignments: HomeDueItem[];
+  nextLessons: HomeLessonItem[];
+}) {
+  const nowMs = Date.now();
+  const live = schedule.find(
+    (s) =>
+      s.startsAt &&
+      s.endsAt &&
+      new Date(s.startsAt).getTime() <= nowMs &&
+      new Date(s.endsAt).getTime() >= nowMs,
+  );
+  const timed: SequenceItem[] = [
+    ...schedule
+      .filter((s) => s.id !== live?.id && s.startsAt && new Date(s.startsAt).getTime() > nowMs)
+      .map((s) => ({
+        key: s.id,
+        kindLabel: s.kind === 'live_session' ? 'Class session' : 'Cohort event',
+        title: s.title,
+        detail: s.detail ?? '',
+        at: s.startsAt,
+      })),
+    ...dueAssignments
+      .filter((a) => !a.submitted)
+      .map((a) => ({
+        key: `due-${a.id}`,
+        kindLabel: 'Assignment due',
+        title: a.title,
+        detail: a.courseTitle ?? '',
+        at: a.dueDate,
+      })),
+  ].sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')));
+  const lessonItems: SequenceItem[] = nextLessons.map((l) => ({
+    key: `lesson-${l.id}`,
+    kindLabel: 'Lesson',
+    title: l.title,
+    detail: [l.courseTitle, l.moduleTitle].filter(Boolean).join(' · '),
+    at: null,
+  }));
+
+  const nowItem: SequenceItem | null = live
+    ? {
+        key: live.id,
+        kindLabel: 'Class session — happening now',
+        title: live.title,
+        detail: live.detail ?? '',
+        at: live.startsAt,
+      }
+    : (timed[0] ?? lessonItems[0] ?? null);
+  const rest: SequenceItem[] = live
+    ? [...timed, ...lessonItems]
+    : [...timed.slice(nowItem && timed[0] === nowItem ? 1 : 0), ...lessonItems.slice(nowItem && !timed.length ? 1 : 0)];
+  const nextThree = rest.slice(0, 3);
+  const upcoming = rest.slice(3, 9);
+  const stepLabels = ['Next', 'Then', 'Later'];
+
+  return (
+    <section aria-label="Now and next" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[15px] font-semibold text-foreground">Now &amp; next</h2>
+        {/* Day / Week / Quarter toggle — §6.16.2.5.1: re-fetches the
+            schedule + due work for the chosen window from the server. */}
+        <div className="flex overflow-hidden rounded-lg border" role="group" aria-label="Time window">
+          {(['day', 'week', 'quarter'] as HomeRange[]).map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => onRange(r)}
+              aria-pressed={range === r}
+              className={cn(
+                'px-3 py-1.5 text-[12px] font-semibold capitalize',
+                range === r ? 'bg-primary text-primary-foreground' : 'bg-card text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* NOW Card — §6.16.2.4.1 */}
+      <div className="rounded-xl border border-primary/40 bg-primary/5 p-5 shadow-sm">
+        <p className="text-[10.5px] font-bold uppercase tracking-[0.22em] text-primary">Now</p>
+        {nowItem ? (
+          <>
+            <h3 className="mt-1.5 text-[18px] font-semibold text-foreground">{nowItem.title}</h3>
+            <p className="mt-1 text-[12.5px] text-muted-foreground">
+              {nowItem.kindLabel}
+              {nowItem.detail ? ` · ${nowItem.detail}` : ''}
+              {nowItem.at ? ` · ${fmtWhen(nowItem.at)}` : ' · ready when you are'}
+            </p>
+          </>
+        ) : (
+          <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
+            Nothing is scheduled or due in this window, and no unfinished lessons are on your
+            record yet. When a class, a due date, or a lesson lands, it will stand here.
+          </p>
+        )}
+      </div>
+
+      {/* Next / Then / Later / Upcoming — §6.16.2.4.2 */}
+      {nextThree.length > 0 && (
+        <ol className="grid gap-3 sm:grid-cols-3">
+          {nextThree.map((item, i) => (
+            <li key={item.key} className="rounded-xl border bg-card p-4 shadow-sm">
+              <p className="text-[10.5px] font-bold uppercase tracking-[0.18em] text-primary">
+                {stepLabels[i]}
+              </p>
+              <h3 className="mt-1 text-[14px] font-semibold leading-snug text-foreground">{item.title}</h3>
+              <p className="mt-1 text-[12px] text-muted-foreground">
+                {item.kindLabel}
+                {item.detail ? ` · ${item.detail}` : ''}
+                {item.at ? ` · ${fmtWhen(item.at)}` : ''}
+              </p>
+            </li>
+          ))}
+        </ol>
+      )}
+      {upcoming.length > 0 && (
+        <div className="rounded-xl border bg-card p-4 shadow-sm">
+          <h3 className="text-[13px] font-semibold text-foreground">Upcoming</h3>
+          <ul className="mt-2 space-y-1.5">
+            {upcoming.map((item) => (
+              <li key={item.key} className="flex flex-wrap justify-between gap-2 text-[12.5px]">
+                <span className="text-foreground">
+                  {item.title} <span className="text-muted-foreground">· {item.kindLabel}</span>
+                </span>
+                <span className="text-muted-foreground">{item.at ? fmtWhen(item.at) : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Class Period List — §6.16.2.5.2: the window's class sessions
+          and cohort events, in order. */}
+      <div className="rounded-xl border bg-card p-4 shadow-sm">
+        <h3 className="text-[13px] font-semibold text-foreground">
+          Class periods — {range === 'day' ? 'today' : range === 'week' ? 'this week' : 'this quarter'}
+        </h3>
+        {schedule.length > 0 ? (
+          <ul className="mt-2 space-y-1.5">
+            {schedule.map((s) => (
+              <li key={s.id} className="flex flex-wrap justify-between gap-2 text-[12.5px]">
+                <span className="text-foreground">
+                  {s.title}
+                  <span className="text-muted-foreground">
+                    {' '}
+                    · {s.kind === 'live_session' ? 'Class session' : 'Cohort event'}
+                    {s.detail ? ` · ${s.detail}` : ''}
+                  </span>
+                </span>
+                <span className="text-muted-foreground">{fmtWhen(s.startsAt)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-[12.5px] text-muted-foreground">
+            No class sessions or cohort events in this window.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SavedBulletsPanel({ notes }: { notes: HomeNoteItem[] }) {
+  const bullets = notes
+    .flatMap((n) =>
+      n.body
+        .split('\n')
+        .map((line) => line.replace(/^[-•*]\s*/, '').trim())
+        .filter(Boolean)
+        .map((text) => ({ key: `${n.id}-${text.slice(0, 24)}`, text, courseTitle: n.courseTitle, updatedAt: n.updatedAt })),
+    )
+    .slice(0, 12);
+  return (
+    <section aria-label="Saved bullets" className="space-y-3">
+      <div>
+        <h2 className="text-[15px] font-semibold text-foreground">Saved bullets</h2>
+        <p className="mt-1 text-[12.5px] text-muted-foreground">
+          The notes you have saved, as bullets — from your learner notes (lms.learner_notes).
+        </p>
+      </div>
+      <div className="rounded-xl border bg-card p-5 shadow-sm">
+        {bullets.length > 0 ? (
+          <ul className="list-disc space-y-1.5 pl-5">
+            {bullets.map((b) => (
+              <li key={b.key} className="text-[13px] leading-relaxed text-foreground">
+                {b.text}
+                {b.courseTitle && <span className="text-muted-foreground"> — {b.courseTitle}</span>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[13px] text-muted-foreground">
+            No saved notes yet — notes you keep against your lessons will appear here as bullets.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function BooksHomePanel({
+  currentBook,
+  nextBook,
+}: {
+  currentBook: HomeReadingItem | null;
+  nextBook: HomePayload['nextBook'];
+}) {
+  const pct = currentBook ? Math.max(0, Math.min(100, Math.round(currentBook.progressPercentage))) : 0;
+  return (
+    <section aria-label="My books" className="space-y-3">
+      <h2 className="text-[15px] font-semibold text-foreground">My books</h2>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {/* Current Book — §6.16.2.10.1 */}
+        <div className="rounded-xl border bg-card p-5 shadow-sm">
+          <p className="text-[10.5px] font-bold uppercase tracking-[0.18em] text-primary">Current book</p>
+          {currentBook ? (
+            <>
+              <h3 className="mt-1.5 text-[15px] font-semibold leading-snug text-foreground">
+                {currentBook.title ?? currentBook.currentSection ?? 'Reading in progress'}
+              </h3>
+              <div
+                className="mt-3 h-2 overflow-hidden rounded-full bg-muted"
+                role="progressbar"
+                aria-valuenow={pct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Reading progress"
+              >
+                <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+              </div>
+              <p className="mt-2 text-[12px] text-muted-foreground">
+                {pct}% read
+                {currentBook.currentPage != null
+                  ? ` · page ${currentBook.currentPage}${currentBook.totalPages != null ? ` of ${currentBook.totalPages}` : ''}`
+                  : ''}
+                {currentBook.currentSection ? ` · ${currentBook.currentSection}` : ''}
+                {` · ${fmtTimeSpent(currentBook.timeSpentSeconds)} spent`}
+                {currentBook.lastReadAt ? ` · last read ${prettyDate(currentBook.lastReadAt)}` : ''}
+              </p>
+            </>
+          ) : (
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
+              No book in progress yet — when you start reading, your current book will stand here.
+            </p>
+          )}
+        </div>
+        {/* Next Book — §6.16.2.10.2 */}
+        <div className="rounded-xl border bg-card p-5 shadow-sm">
+          <p className="text-[10.5px] font-bold uppercase tracking-[0.18em] text-primary">Next book</p>
+          {nextBook ? (
+            <>
+              <h3 className="mt-1.5 text-[15px] font-semibold leading-snug text-foreground">
+                {nextBook.title ?? 'Untitled item'}
+              </h3>
+              <p className="mt-1 text-[12px] text-muted-foreground">
+                From your reading list{nextBook.listName ? ` “${nextBook.listName}”` : ''}
+                {nextBook.itemType ? ` · ${nextBook.itemType.replaceAll('_', ' ')}` : ''}
+                {nextBook.isRequired ? ' · Required' : ''}
+              </p>
+            </>
+          ) : (
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
+              Nothing is queued next on your reading lists yet.
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function LearnPage() {
   const [data, setData] = useState<LearnPayload | null>(null);
   const [unauthorized, setUnauthorized] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [openCourseId, setOpenCourseId] = useState<string | null>(null);
+  const [home, setHome] = useState<HomePayload | null>(null);
+  const [homeRange, setHomeRange] = useState<HomeRange>('week');
   const [enrollingId, setEnrollingId] = useState<string | null>(null);
   const [enrollError, setEnrollError] = useState<{ courseId: string; message: string } | null>(null);
 
@@ -251,6 +653,40 @@ export default function LearnPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Home-stack payload (§6.16.2 home widgets) — refetched whenever the
+  // Day/Week/Quarter toggle changes the window.
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/customer/learn/home?range=${homeRange}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled || !d) return;
+        setHome({
+          badges: Array.isArray(d.badges) ? d.badges : [],
+          points: d.points ?? null,
+          pointTransactions: Array.isArray(d.pointTransactions) ? d.pointTransactions : [],
+          skillProgress: Array.isArray(d.skillProgress) ? d.skillProgress : [],
+          mastery: d.mastery ?? null,
+          confidence: d.confidence ?? null,
+          streaks: Array.isArray(d.streaks) ? d.streaks : [],
+          submissions: Array.isArray(d.submissions) ? d.submissions : [],
+          notes: Array.isArray(d.notes) ? d.notes : [],
+          currentBook: d.currentBook ?? null,
+          nextBook: d.nextBook ?? null,
+          readingTime: d.readingTime ?? { totalSeconds: 0, inProgressCount: 0, completedCount: 0 },
+          schedule: Array.isArray(d.schedule) ? d.schedule : [],
+          dueAssignments: Array.isArray(d.dueAssignments) ? d.dueAssignments : [],
+          nextLessons: Array.isArray(d.nextLessons) ? d.nextLessons : [],
+          persona: d.persona ?? null,
+          enrolledCourseCount: Number(d.enrolledCourseCount ?? 0),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [homeRange]);
 
   // Enroll — POST writes a real lms.enrollments row server-side; on success
   // the payload is refetched, so the course moves up into My Courses with
@@ -374,6 +810,28 @@ export default function LearnPage() {
         <>
           {/* ---------------------- Learner profile ---------------------- */}
           <LearnerProfilePortalPanel profile={data?.profile ?? null} />
+
+          {/* ------- AI instructor: portrait, welcome, raise hand, request human (§6.16.2.1, 2.3.2–2.3.3) ------- */}
+          <TutorWelcomePortalPanel
+            persona={home?.persona ?? null}
+            learnerName={data?.learnerName ?? null}
+            enrolledCourseCount={home?.enrolledCourseCount ?? enrollments.length}
+            nextLessonTitle={home?.nextLessons[0]?.title ?? null}
+            currentStreakDays={
+              home?.streaks.length
+                ? Math.max(...home.streaks.map((s) => s.currentStreakDays))
+                : null
+            }
+          />
+
+          {/* ------- NOW / Next-Then-Later / class periods (§6.16.2.4–2.5) ------- */}
+          <HomeNowPanel
+            range={homeRange}
+            onRange={setHomeRange}
+            schedule={home?.schedule ?? []}
+            dueAssignments={home?.dueAssignments ?? []}
+            nextLessons={home?.nextLessons ?? []}
+          />
 
           {/* --------------- Study space (Cluster 3 portal) --------------- */}
           <StudySpacePortalPanel streaks={data?.streaks ?? []} />
@@ -579,19 +1037,42 @@ export default function LearnPage() {
           {/* ------- Notebook, library, community (Cluster 3 portal) ------- */}
           <NotebookPortalPanel />
 
+          {/* ------- Saved Bullets (§6.16.2.7.1) ------- */}
+          <SavedBulletsPanel notes={home?.notes ?? []} />
+
           <LibraryPortalPanel readingProgress={data?.readingProgress ?? []} />
+
+          {/* ------- Current / Next Book (§6.16.2.10) ------- */}
+          <BooksHomePanel
+            currentBook={home?.currentBook ?? null}
+            nextBook={home?.nextBook ?? null}
+          />
 
           <CommunityPortalPanel />
 
           {/* ------- Quizzes, assignments, reviews (Cluster 4 portal) ------- */}
           <QuizzesPortalPanel />
 
-          <AssignmentsPortalPanel />
+          <AssignmentsPortalPanel submissions={home?.submissions ?? []} />
 
           <ReviewsPortalPanel />
 
           {/* ------- Achievements: badges, points, leaderboards (Cluster 5 portal) ------- */}
-          <AchievementsPortalPanel />
+          <AchievementsPortalPanel
+            badges={home?.badges ?? []}
+            points={home?.points ?? null}
+            pointTransactions={home?.pointTransactions ?? []}
+          />
+
+          {/* ------- Mastery / Confidence / Momentum / Time Learned (§6.16.1.4.3–1.4.5, 2.8) ------- */}
+          <MasteryMomentumPortalPanel
+            mastery={home?.mastery ?? null}
+            skillProgress={home?.skillProgress ?? []}
+            confidence={home?.confidence ?? null}
+            streaks={home?.streaks ?? []}
+            points={home?.points ?? null}
+            readingTimeSeconds={home?.readingTime.totalSeconds ?? 0}
+          />
 
           {/* ------- AI tutor: the live tutor chat, then its records (Cluster 6 portal) ------- */}
           <AiTutorChatPanel />

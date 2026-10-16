@@ -694,7 +694,22 @@ export function QuizzesPortalPanel() {
 // submitted against them, and their practical assessment results.
 // ============================================================================
 
-export function AssignmentsPortalPanel() {
+export interface HomeSubmissionData {
+  id: string;
+  assignmentTitle: string | null;
+  courseTitle: string | null;
+  submittedAt: string | null;
+  isLate: boolean;
+  status: string | null;
+  fileCount: number;
+}
+
+export function AssignmentsPortalPanel({
+  submissions,
+}: {
+  submissions?: HomeSubmissionData[];
+} = {}) {
+  const submissionRows = (submissions ?? []) as unknown as Row[];
   return (
     <PortalPanelShell
       label="My assignments"
@@ -719,13 +734,15 @@ export function AssignmentsPortalPanel() {
         title="My Submissions"
         description="Work you have submitted — when it went in, whether it was late, and its review status."
         table="artifact_submissions"
-        live={false}
+        live
+        rows={submissionRows}
         emptyText="Nothing submitted yet — your submissions will appear here."
         columns={[
-          { label: 'Assignment', get: (r) => idShort(r.assignment_id) },
-          { label: 'Submitted', get: (r) => dDateTime(r.submitted_at) },
-          { label: 'Files', get: (r) => fileCount(r.file_urls), right: true },
-          { label: 'Late', get: (r) => boolYN(r.is_late) },
+          { label: 'Assignment', get: (r) => trunc(r.assignmentTitle, 50) },
+          { label: 'Course', get: (r) => trunc(r.courseTitle, 40) },
+          { label: 'Submitted', get: (r) => dDateTime(r.submittedAt) },
+          { label: 'Files', get: (r) => s(r.fileCount), right: true },
+          { label: 'Late', get: (r) => boolYN(r.isLate) },
           { label: 'Status', get: (r) => s(r.status) },
         ]}
       />

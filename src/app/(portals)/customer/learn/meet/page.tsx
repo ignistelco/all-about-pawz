@@ -1,6 +1,19 @@
 'use client';
 
-import { ExternalLink, Video } from 'lucide-react';
+// ============================================================================
+// Learn Meet (Customer Portal Tree §6.16.13) — live sessions over
+// lms.live_sessions for the learner's enrolled courses: upcoming vs
+// past, expandable session detail (description, provider, times),
+// join links out to the session's meeting provider (sessions run on
+// the provider — there is no in-app call surface to fake), recording
+// links after a session, and a Remind me action that writes a real
+// lms.learner_reminders row for 30 minutes before the start.
+// ============================================================================
+
+import { useMemo, useState } from 'react';
+import { Bell, BellRing, ChevronDown, ExternalLink, PlayCircle, Video } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import {
   LearnEmptyState,
   LearnSectionShell,
@@ -23,10 +36,165 @@ interface SessionRow {
   courseTitle: string | null;
 }
 
+interface MeetPayload {
+  sessions: SessionRow[];
+  reminderTimes: string[];
+}
+
+function remindAtFor(s: SessionRow): string | null {
+  if (!s.scheduledStart) return null;
+  const t = new Date(s.scheduledStart).getTime();
+  if (Number.isNaN(t)) return null;
+  return new Date(t - 30 * 60 * 1000).toISOString();
+}
+
 export default function LearnMeetPage() {
-  const { data, unauthorized, pageError, loading, reload } = useLearnSection<{ sessions: SessionRow[] }>('meet');
-  const sessions = data?.sessions ?? [];
+  const { data, unauthorized, pageError, loading, reload } = useLearnSection<MeetPayload>('meet');
+  const sessions = useMemo(() => data?.sessions ?? [], [data]);
+  const reminderTimes = useMemo(() => new Set(data?.reminderTimes ?? []), [data]);
   const blocked = unauthorized || !!pageError || loading;
+
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [justSet, setJustSet] = useState<Set<string>>(new Set());
+
+  const now = Date.now();
+  const upcoming = sessions.filter(
+    (s) => !s.scheduledStart || new Date(s.scheduledStart).getTime() >= now,
+  );
+  const past = sessions.filter(
+    (s) => s.scheduledStart && new Date(s.scheduledStart).getTime() < now,
+  );
+
+  const remind = async (s: SessionRow) => {
+    setBusyId(s.id);
+    setActionError(null);
+    try {
+      const res = await fetch('/api/customer/learn/sections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ section: 'meet', action: 'remind', sessionId: s.id }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d?.ok) throw new Error('failed');
+      setJustSet((prev) => new Set(prev).add(s.id));
+      reload();
+    } catch {
+      setActionError('That reminder could not be set. Please try again.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const hasReminder = (s: SessionRow) => {
+    const at = remindAtFor(s);
+    return justSet.has(s.id) || (at != null && reminderTimes.has(at));
+  };
+
+  const sessionCard = (s: SessionRow, isPast: boolean) => {
+    const open = openId === s.id;
+    return (
+      <article key={s.id} className="rounded-xl border bg-card p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-[15.5px] font-semibold leading-snug text-foreground">{s.title}</h2>
+            <p className="mt-1 text-[12.5px] text-muted-foreground">
+              {s.courseTitle ? `${s.courseTitle} · ` : ''}
+              {prettyDateTime(s.scheduledStart) ?? 'Time to be announced'}
+              {s.sessionType ? ` · ${s.sessionType.replace(/_/g, ' ')}` : ''}
+              {s.status ? ` · ${s.status.replace(/_/g, ' ')}` : ''}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {!isPast && s.meetingUrl && (
+              <a
+                href={s.meetingUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-[12px] font-bold uppercase tracking-[0.1em] text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                <Video className="size-4" /> Join
+              </a>
+            )}
+            {isPast && s.recordingUrl && (
+              <a
+                href={s.recordingUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-[12px] font-bold uppercase tracking-[0.1em] text-foreground transition-colors hover:border-primary/50"
+              >
+                <PlayCircle className="size-4" /> Recording
+              </a>
+            )}
+            {!isPast &&
+              (hasReminder(s) ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-primary/10 px-3 py-2 text-[12px] font-semibold text-primary">
+                  <BellRing className="size-4" /> Reminder set
+                </span>
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={() => remind(s)}
+                  disabled={busyId === s.id}
+                  className="h-9 rounded-lg px-3 text-[12px] font-semibold"
+                >
+                  <Bell className="mr-1.5 size-4" />
+                  {busyId === s.id ? 'Setting…' : 'Remind me'}
+                </Button>
+              ))}
+            <button
+              onClick={() => setOpenId(open ? null : s.id)}
+              aria-expanded={open}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-[12px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Details
+              <ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} />
+            </button>
+          </div>
+        </div>
+        {open && (
+          <div className="mt-3 space-y-2 border-t pt-3">
+            {s.description ? (
+              <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed text-foreground/85">
+                {s.description}
+              </p>
+            ) : (
+              <p className="text-[13px] text-muted-foreground">
+                The instructor hasn&apos;t added a description for this session.
+              </p>
+            )}
+            <p className="text-[12.5px] text-muted-foreground">
+              {s.scheduledStart ? `Starts ${prettyDateTime(s.scheduledStart)}` : ''}
+              {s.scheduledEnd ? ` · Ends ${prettyDateTime(s.scheduledEnd)}` : ''}
+              {s.meetingProvider ? ` · Runs on ${s.meetingProvider}` : ''}
+            </p>
+            {!isPast && s.meetingUrl && (
+              <p className="text-[12.5px] text-muted-foreground">
+                Joining opens the session in {s.meetingProvider || 'the meeting app'} — the call
+                itself runs there, not inside Learn.
+              </p>
+            )}
+            {isPast && !s.recordingUrl && (
+              <p className="text-[12.5px] text-muted-foreground">
+                No recording has been posted for this session yet.
+              </p>
+            )}
+            {isPast && s.recordingUrl && (
+              <a
+                href={s.recordingUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-primary underline-offset-2 hover:underline"
+              >
+                <ExternalLink className="size-3.5" /> Watch the recording
+              </a>
+            )}
+          </div>
+        )}
+      </article>
+    );
+  };
 
   return (
     <LearnSectionShell
@@ -35,6 +203,11 @@ export default function LearnMeetPage() {
       intro="Live sessions for your courses — join links when a session is scheduled, recordings after."
     >
       <LearnSectionStates unauthorized={unauthorized} pageError={pageError} loading={loading} onRetry={reload} />
+      {actionError && (
+        <p className="mb-4 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-2.5 text-[12.5px] font-medium text-destructive">
+          {actionError}
+        </p>
+      )}
       {!blocked && sessions.length === 0 && (
         <LearnEmptyState icon={Video} title="No live sessions scheduled">
           Your courses don&apos;t have any live sessions coming up. When an
@@ -42,47 +215,19 @@ export default function LearnMeetPage() {
         </LearnEmptyState>
       )}
       {!blocked && sessions.length > 0 && (
-        <div className="space-y-3">
-          {sessions.map((s) => (
-            <article key={s.id} className="rounded-xl border bg-card p-5 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="text-[15.5px] font-semibold leading-snug text-foreground">{s.title}</h2>
-                  <p className="mt-1 text-[12px] text-muted-foreground">
-                    {s.courseTitle ? `${s.courseTitle} · ` : ''}
-                    {prettyDateTime(s.scheduledStart) ?? 'Time to be announced'}
-                    {s.status ? ` · ${s.status.replaceAll('_', ' ')}` : ''}
-                  </p>
-                </div>
-                {s.meetingUrl ? (
-                  <a
-                    href={s.meetingUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-[12px] font-bold uppercase tracking-[0.08em] text-primary-foreground"
-                  >
-                    Join <ExternalLink className="size-3.5" />
-                  </a>
-                ) : s.recordingUrl ? (
-                  <a
-                    href={s.recordingUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-4 py-2 text-[12px] font-bold uppercase tracking-[0.08em] text-primary"
-                  >
-                    Watch recording
-                  </a>
-                ) : (
-                  <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Link pending
-                  </span>
-                )}
-              </div>
-              {s.description && (
-                <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">{s.description}</p>
-              )}
-            </article>
-          ))}
+        <div className="space-y-6">
+          {upcoming.length > 0 && (
+            <section aria-label="Upcoming sessions" className="space-y-3">
+              <h2 className="text-[15px] font-semibold text-foreground">Upcoming</h2>
+              {upcoming.map((s) => sessionCard(s, false))}
+            </section>
+          )}
+          {past.length > 0 && (
+            <section aria-label="Past sessions" className="space-y-3">
+              <h2 className="text-[15px] font-semibold text-foreground">Past sessions</h2>
+              {past.map((s) => sessionCard(s, true))}
+            </section>
+          )}
         </div>
       )}
     </LearnSectionShell>

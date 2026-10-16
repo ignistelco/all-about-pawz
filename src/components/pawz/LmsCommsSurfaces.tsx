@@ -1177,6 +1177,8 @@ export function MessagesPortalPanel({
           { label: 'Last Message', get: (r) => dDateTime(r.lastMessageAt) },
         ]}
       />
+
+      <CommunicationBar />
     </PortalPanelShell>
   );
 }
@@ -1349,5 +1351,264 @@ export function SupportResourcesPortalPanel({
         ]}
       />
     </PortalPanelShell>
+  );
+}
+
+// ============================================================================
+// PORTAL — Communication Bar (§6.16.2.3.4): the compose input on the home
+// messages panel. Sending writes a real lms.conversation_messages row
+// via /api/customer/learn/home-actions (into the learner's most recent
+// thread, or a new support thread when they have none) — the same store
+// the academy reads in its Conversations surface.
+// ============================================================================
+
+export function CommunicationBar() {
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function send() {
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const res = await fetch('/api/customer/learn/home-actions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'message', message: body }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(d?.message || d?.error || 'send failed');
+      setText('');
+      setStatus('Message sent — it is in your conversation thread, where the academy can read and reply to it.');
+    } catch {
+      setError("Your message didn't go through — please try again.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-[#E4E7E2]">
+      <h3 className="text-[15px] font-semibold text-[#1D241F]">Write a message</h3>
+      <p className="mt-0.5 text-[13px] text-[#5C6660]">
+        Send a message into your conversation thread with the academy.
+      </p>
+      <div className="mt-3 flex items-end gap-2">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          rows={2}
+          maxLength={2000}
+          placeholder="Write a message…"
+          aria-label="Write a message"
+          className="min-w-0 flex-1 resize-none rounded-md border border-[#E4E7E2] bg-white px-3 py-2 text-[13px] text-[#1D241F]"
+        />
+        <button
+          type="button"
+          onClick={() => void send()}
+          disabled={sending || !text.trim()}
+          className="shrink-0 rounded-md bg-[#007C7D] px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
+        >
+          {sending ? 'Sending…' : 'Send'}
+        </button>
+      </div>
+      {status && <p className="mt-2 text-[12.5px] text-[#007C7D]">{status}</p>}
+      {error && (
+        <p className="mt-2 text-[12.5px] text-red-700" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// PORTAL — AI Instructor home card (§6.16.2.1.1 Portrait, §6.16.2.1.2
+// Welcome Message, §6.16.2.3.2 Raise Hand, §6.16.2.3.3 Request Human).
+//   Portrait — the active lms.ai_instructor_personas row's real
+//     avatar_url; when the persona carries no image, its initials (from
+//     its real display name) stand in the portrait frame.
+//   Welcome — built only from the learner's real record: their name,
+//     enrolled-course count, next uncompleted lesson, current streak.
+//     Nothing about the learner is asserted that the record doesn't say.
+//   Raise Hand — POSTs home-actions raise_hand: a pending
+//     lms.human_escalation_routing row for an instructor (+ the active
+//     tutor session stamped escalated when one exists).
+//   Request Human — POSTs home-actions request_human: a real
+//     support_tickets ticket on the portal's support chain; the ref
+//     the desk will quote back is shown to the learner.
+// ============================================================================
+
+export interface HomePersonaData {
+  id: string;
+  name: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+  toneDefault: string | null;
+  courseId: string | null;
+}
+
+export function TutorWelcomePortalPanel({
+  persona,
+  learnerName,
+  enrolledCourseCount,
+  nextLessonTitle,
+  currentStreakDays,
+}: {
+  persona?: HomePersonaData | null;
+  learnerName?: string | null;
+  enrolledCourseCount?: number;
+  nextLessonTitle?: string | null;
+  currentStreakDays?: number | null;
+}) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState<'hand' | 'human' | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const displayName = persona?.displayName ?? persona?.name ?? null;
+  const initials = displayName
+    ? displayName
+        .split(/\s+/)
+        .map((w) => w[0])
+        .filter(Boolean)
+        .slice(0, 2)
+        .join('')
+        .toUpperCase()
+    : 'AI';
+
+  async function act(kind: 'hand' | 'human') {
+    if (busy) return;
+    setBusy(kind);
+    setError(null);
+    setStatus(null);
+    try {
+      const res = await fetch('/api/customer/learn/home-actions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: kind === 'hand' ? 'raise_hand' : 'request_human',
+          note: note.trim() || undefined,
+        }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(d?.message || d?.error || 'failed');
+      if (kind === 'hand') {
+        setStatus('Hand raised — an instructor has your request in the escalation queue.');
+      } else {
+        setStatus(
+          d?.ticketRef
+            ? `Request sent to the support desk — your ticket is ${d.ticketRef}${d.reused ? ' (added to your open Learn ticket)' : ''}. A human will reply there.`
+            : 'Request sent to the support desk — a human will reply in your support thread.',
+        );
+      }
+      setNote('');
+    } catch (e) {
+      setError(
+        e instanceof Error && e.message && e.message !== 'failed'
+          ? e.message
+          : "That didn't go through — please try again.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const facts: string[] = [];
+  if (enrolledCourseCount && enrolledCourseCount > 0)
+    facts.push(
+      `You're enrolled in ${enrolledCourseCount} ${enrolledCourseCount === 1 ? 'course' : 'courses'}.`,
+    );
+  if (nextLessonTitle) facts.push(`Your next lesson is “${nextLessonTitle}”.`);
+  if (currentStreakDays && currentStreakDays > 0)
+    facts.push(`Your learning streak is ${currentStreakDays} ${currentStreakDays === 1 ? 'day' : 'days'}.`);
+
+  return (
+    <section aria-label="AI instructor" className="space-y-5">
+      <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-[#E4E7E2]">
+        <div className="flex items-start gap-4">
+          {persona?.avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={persona.avatarUrl}
+              alt={displayName ? `Portrait of ${displayName}, your AI instructor` : 'Your AI instructor'}
+              className="size-14 shrink-0 rounded-full object-cover ring-1 ring-[#E4E7E2]"
+            />
+          ) : (
+            <div
+              aria-label={displayName ? `Portrait of ${displayName}, your AI instructor` : 'Your AI instructor'}
+              role="img"
+              className="flex size-14 shrink-0 items-center justify-center rounded-full bg-[#007C7D] text-[18px] font-bold text-white"
+            >
+              {initials}
+            </div>
+          )}
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-[#1D241F]">
+              {displayName ? `Meet ${displayName}, your AI instructor` : 'Your AI instructor'}
+            </h2>
+            <p className="mt-1 text-[13px] leading-relaxed text-[#5C6660]">
+              {learnerName ? `Welcome back, ${learnerName}. ` : 'Welcome. '}
+              {facts.length
+                ? facts.join(' ')
+                : 'When you enroll in a course, your instructor will pick up right here with your lessons and progress.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 border-t border-[#E4E7E2] pt-4">
+          <label className="block text-[12.5px] font-medium text-[#1D241F]" htmlFor="learn-home-help-note">
+            Need a person? Tell us what you&apos;re stuck on (optional)
+          </label>
+          <textarea
+            id="learn-home-help-note"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            rows={2}
+            maxLength={1000}
+            placeholder="What do you need help with?"
+            className="mt-1.5 w-full resize-none rounded-md border border-[#E4E7E2] bg-white px-3 py-2 text-[13px] text-[#1D241F]"
+          />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void act('hand')}
+              disabled={busy !== null}
+              className="rounded-md bg-[#007C7D] px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
+            >
+              {busy === 'hand' ? 'Raising…' : '✋ Raise hand'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void act('human')}
+              disabled={busy !== null}
+              className="rounded-md border border-[#007C7D] px-4 py-2 text-[13px] font-semibold text-[#007C7D] hover:bg-[#F1F4EE] disabled:opacity-50"
+            >
+              {busy === 'human' ? 'Sending…' : 'Request a human'}
+            </button>
+          </div>
+          {status && <p className="mt-2 text-[12.5px] text-[#007C7D]">{status}</p>}
+          {error && (
+            <p className="mt-2 text-[12.5px] text-red-700" role="alert">
+              {error}
+            </p>
+          )}
+          <p className="mt-2 text-[12px] leading-relaxed text-[#5C6660]">
+            Raise hand puts you in your instructor&apos;s escalation queue. Request a human opens a
+            support ticket a person on the team will answer.
+          </p>
+        </div>
+      </div>
+    </section>
   );
 }
