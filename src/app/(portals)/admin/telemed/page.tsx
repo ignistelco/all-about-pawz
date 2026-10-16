@@ -464,6 +464,34 @@ function VetDetailPanel({
         )}
       </div>
 
+      {(detail.wizardSteps && Object.keys(detail.wizardSteps).length > 0) ||
+      (detail.documents && detail.documents.length > 0) ? (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-foreground">Wizard packet & documents</h3>
+          {Object.entries(detail.wizardSteps ?? {}).map(([n, payload]) => (
+            <p key={n} className="text-sm text-foreground">
+              <span className="font-medium">Step {n}: </span>
+              <span className="text-muted-foreground">
+                {Object.entries(payload as Record<string, unknown>)
+                  .filter(([, v]) => v !== '' && v != null)
+                  .map(([k, v]) => `${k}: ${typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v)}`)
+                  .join(' · ') || 'no data'}
+              </span>
+            </p>
+          ))}
+          {(detail.documents ?? []).map((d: any) => (
+            <p key={d.id} className="text-sm text-foreground">
+              Document · step {d.step} · {d.docType} · {d.filename}{' '}
+              {d.downloadUrl ? (
+                <a className="underline underline-offset-2" href={d.downloadUrl} target="_blank" rel="noreferrer">
+                  Open (link expires in 15 min)
+                </a>
+              ) : null}
+            </p>
+          ))}
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap gap-2">
         {app.status === 'new' && (
           <button className={btnCls} disabled={busy !== null} onClick={() => onAction('begin_review')}>

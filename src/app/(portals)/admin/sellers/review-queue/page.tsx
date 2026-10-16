@@ -162,6 +162,31 @@ export default function SellerReviewQueuePage() {
                       </div>
                       <span className="text-[11px] font-semibold capitalize">{a.status}</span>
                     </div>
+                    {(a.wizard_steps && Object.keys(a.wizard_steps).length > 0) || (a.documents && a.documents.length > 0) ? (
+                      <details className="rounded-lg border border-border px-3 py-2">
+                        <summary className="cursor-pointer text-[12px] font-semibold">
+                          Wizard packet — {a.documents?.length ?? 0} document{(a.documents?.length ?? 0) === 1 ? '' : 's'}
+                        </summary>
+                        <div className="mt-2 space-y-2">
+                          {Object.entries(a.wizard_steps ?? {}).map(([n, payload]) => (
+                            <div key={n} className="text-[12px]">
+                              <span className="font-semibold">Step {n}: </span>
+                              <span className="text-muted-foreground">
+                                {Object.entries(payload as Any)
+                                  .filter(([, v]) => v !== '' && v != null)
+                                  .map(([k, v]) => `${k}: ${typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v)}`)
+                                  .join(' · ') || 'no data'}
+                              </span>
+                            </div>
+                          ))}
+                          {(a.documents ?? []).map((d: Any) => (
+                            <div key={d.id} className="text-[12px] text-muted-foreground">
+                              Document · step {d.step} · {d.doc_type} · {d.filename}
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    ) : null}
                     {rejecting === a.id ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <input value={reason} onChange={(e) => setReason(e.target.value)}

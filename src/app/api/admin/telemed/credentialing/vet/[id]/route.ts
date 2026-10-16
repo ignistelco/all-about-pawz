@@ -57,6 +57,28 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 async function detail(tenant: string, id: string) {
   const application = await loadVetApplication(tenant, id);
   if (!application) return null;
+  // Wizard packet + documents (Crew D): the vet wizard files its steps
+  // into wizard_steps and its uploads into partner_application_documents
+  // (kind 'vet'). Guarded — both arrive with migrations 20261119/20261120;
+  // until applied the desk answers exactly as before.
+  let wizardSteps: Record<string, unknown> = {};
+  try {
+    const wiz = await pgQueryStrict<{ wizard_steps: Record<string, unknown> }>(
+      `SELECT wizard_steps FROM clinical.vet_partner_applications WHERE id = $1::uuid LIMIT 1`,
+      [id],
+    );
+    wizardSteps = wiz[0]?.wizard_steps ?? {};
+  } catch { /* wizard column not applied yet */ }
+  const { listPartnerDocumentsSoft, signedPartnerDocumentUrl } = await import(
+    "@/lib/partner-wizard/groomer-documents"
+  );
+  const rawDocs = await listPartnerDocumentsSoft("vet", id);
+  const documents = await Promise.all(
+    rawDocs.map(async (d) => ({
+      ...d,
+      downloadUrl: await signedPartnerDocumentUrl(d.id).catch(() => null),
+    })),
+  );
   const veterinarian = await loadVeterinarianByApplication(tenant, id);
   const licenses = veterinarian ? await loadLicenses(veterinarian.id) : [];
   const portalUser = await loadPortalUserByEmail(application.email);
@@ -78,6 +100,8 @@ async function detail(tenant: string, id: string) {
   );
   return {
     application,
+    wizardSteps,
+    documents,
     stage: vetTrackStage(application, veterinarian),
     veterinarian,
     licenses,
