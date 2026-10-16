@@ -59,7 +59,7 @@ import {
   type MuxEvent,
   type ProvisionedStream,
 } from "@/lib/streaming/mux"
-import { resolveMuxCredentials } from "@/lib/streaming/mux-settings"
+import { resolveMuxApiCredentials } from "@/lib/streaming/mux-settings"
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -227,10 +227,10 @@ export async function createLive(
   // 'idle' without a real Mux stream behind it. The provisioned
   // stream key travels only into recordProvisioning()'s UPDATE —
   // never into the audit payload, a log, or any read in this module.
-  const creds = await resolveMuxCredentials()
+  const creds = await resolveMuxApiCredentials()
   if (!creds) {
     throw new LiveRefusal(
-      "Streaming isn't connected yet — the platform's Mux account hasn't been plugged in, so a live can't be created.",
+      "Streaming isn't connected yet — the platform's streaming account hasn't been plugged in, so a live can't be created.",
       503,
     )
   }
@@ -239,7 +239,7 @@ export async function createLive(
     provisioned = await createMuxLiveStreamLive(creds)
   } catch {
     throw new LiveRefusal(
-      "Mux couldn't provision this live. Nothing was created — please try again.",
+      "Your live couldn't be set up on the streaming service. Nothing was created — please try again.",
       502,
     )
   }
@@ -248,6 +248,7 @@ export async function createLive(
   // failure propagates — a provisioned Mux stream is never left
   // orphaned, untied to any record a seller could reach.
   let stream: LiveStreamRow
+  let bornId: string | null = null
   try {
     const ins = await c.query(
       `INSERT INTO public.seller_live_streams (tenant_id, seller_id, title)
@@ -256,6 +257,7 @@ export async function createLive(
       [tenant, sellerId, title],
     )
     const born = ins.rows[0] as LiveStreamRow
+    bornId = born.id
     for (let i = 0; i < listingIds.length; i++) {
       await c.query(
         `INSERT INTO public.seller_live_promotions (tenant_id, live_stream_id, listing_id, sort_order)
@@ -268,12 +270,23 @@ export async function createLive(
       // The fresh row didn't take provisioning (its status moved
       // under us) — refuse; the catch below disables the stream.
       throw new LiveRefusal(
-        "Mux provisioned this live but its record couldn't be completed. Nothing is live — please try again.",
+        "Streaming set up this live but its record couldn't be completed. Nothing is live — please try again.",
         502,
       )
     }
     stream = provisionedRow
   } catch (e) {
+    // Remove the half-written record too (promotions cascade): a
+    // failed creation must leave neither an orphaned stream on the
+    // streaming service nor a row stuck in 'provisioning' forever.
+    if (bornId) {
+      await c
+        .query(`DELETE FROM public.seller_live_streams WHERE tenant_id = $1 AND id = $2::uuid`, [
+          tenant,
+          bornId,
+        ])
+        .catch(() => {})
+    }
     await disableMuxLiveStreamLive(creds, provisioned.muxLiveStreamId).catch(() => {})
     throw e
   }
