@@ -737,3 +737,22 @@ input, textarea, select { font-family: var(--font-body); }
     cursor: not-allowed;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Pawzsly drawer push — Pawzsly is a drawer, not a tab/modal: when a
+   Pawzsly shell is open (pawzsly-chat.tsx toggles this class on <body>),
+   the page makes room for it — body margin-right equals the drawer width
+   (400px), so content reflows/shifts left instead of being covered. The
+   margin transition lives on body so the shift animates in step with the
+   drawer's own slide. Below md there is nothing to shift: the class has
+   no effect and the drawer overlays full-width.
+   --------------------------------------------------------------------------- */
+body {
+  transition: margin-right 320ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@media (min-width: 768px) {
+  body.pawzsly-drawer-push {
+    margin-right: 400px;
+    overflow-x: clip;
+  }
+}
