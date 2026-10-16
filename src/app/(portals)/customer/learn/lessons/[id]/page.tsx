@@ -114,6 +114,69 @@ function blockUrl(block: LessonBlock): string | null {
   return null;
 }
 
+/** A video block's Mux asset reference (content convention:
+ *  { muxAssetRowId } — the lms.mux_video_assets row, resolved to
+ *  signed playback URLs by /api/customer/learn/video). */
+function muxAssetRowId(block: LessonBlock): string | null {
+  if (block.blockType !== 'video') return null;
+  const v = block.content?.muxAssetRowId;
+  return typeof v === 'string' && v ? v : null;
+}
+
+function MuxVideoBlock({ assetRowId }: { assetRowId: string }) {
+  const [state, setState] = useState<
+    | { kind: 'loading' }
+    | { kind: 'ready'; mp4Url: string }
+    | { kind: 'unavailable'; message: string }
+  >({ kind: 'loading' });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/customer/learn/video?asset=${encodeURIComponent(assetRowId)}`)
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (cancelled) return;
+        if (r.ok && typeof d?.mp4Url === 'string') {
+          setState({ kind: 'ready', mp4Url: d.mp4Url });
+        } else {
+          setState({
+            kind: 'unavailable',
+            message:
+              (typeof d?.message === 'string' && d.message) ||
+              'This video is unavailable right now.',
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setState({ kind: 'unavailable', message: 'This video could not be loaded.' });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [assetRowId]);
+
+  if (state.kind === 'loading') {
+    return <p className="text-[13px] text-muted-foreground">Loading video…</p>;
+  }
+  if (state.kind === 'unavailable') {
+    return (
+      <p className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+        <FileText className="size-3.5" /> {state.message}
+      </p>
+    );
+  }
+  return (
+    <video
+      controls
+      preload="metadata"
+      src={state.mp4Url}
+      className="aspect-video w-full rounded-lg bg-black"
+    />
+  );
+}
+
 export default function LearnLessonViewerPage() {
   const params = useParams<{ id: string }>();
   const lessonId = String(params?.id || '');
@@ -297,6 +360,7 @@ export default function LearnLessonViewerPage() {
               {lesson.blocks.map((block) => {
                 const text = blockText(block);
                 const url = blockUrl(block);
+                const muxId = muxAssetRowId(block);
                 return (
                   <section key={block.id} className="space-y-2">
                     {block.title && (
@@ -305,6 +369,7 @@ export default function LearnLessonViewerPage() {
                       </h2>
                     )}
                     {text && <Paragraphs text={text} />}
+                    {muxId && <MuxVideoBlock assetRowId={muxId} />}
                     {url && (
                       <a
                         href={url}
@@ -316,7 +381,7 @@ export default function LearnLessonViewerPage() {
                         {block.title || 'Open resource'}
                       </a>
                     )}
-                    {!text && !url && (
+                    {!text && !url && !muxId && (
                       <p className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
                         <FileText className="size-3.5" />
                         {block.blockType

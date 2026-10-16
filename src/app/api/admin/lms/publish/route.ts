@@ -15,11 +15,17 @@ import { pgQuery } from "@/lib/pg";
 // version, one enrollment ever. This action performs the whole bridge
 // atomically in intent:
 //
-//   1. snapshot the course + its modules into a new course_versions row
-//      (status 'published', is_current — content_snapshot is required by
-//      the schema, it IS the curriculum the enrollment pins);
-//   2. publish the course's modules;
+//   1. snapshot the course + its modules + their lessons and content
+//      blocks into a new course_versions row (status 'published',
+//      is_current — content_snapshot is required by the schema, it IS
+//      the curriculum the enrollment pins);
+//   2. publish the course's modules AND their lessons (the learner
+//      reads require both flags — a cascade that stopped at modules
+//      published courses whose lessons never reached a learner);
 //   3. publish the course and point current_version_id at the snapshot.
+// Quizzes keep their own publish state on purpose: a quiz carries
+// availability windows and attempt limits, and opening assessments is
+// the author's separate act (PATCH /api/admin/lms/quizzes/[id]).
 //
 // Republishing an already-published course mints the next version and
 // makes it current — the same one action serves both. It publishes
@@ -48,6 +54,19 @@ export async function POST(req: NextRequest) {
     [courseId],
   ).catch(() => [] as Record<string, unknown>[]);
 
+  const lessons = await pgQuery<Record<string, unknown>>(
+    `SELECT * FROM lms.lessons WHERE course_id = $1 ORDER BY sort_order`,
+    [courseId],
+  ).catch(() => [] as Record<string, unknown>[]);
+
+  const lessonIds = lessons.map((l) => String(l.id));
+  const blocks = lessonIds.length
+    ? await pgQuery<Record<string, unknown>>(
+        `SELECT * FROM lms.content_blocks WHERE lesson_id = ANY($1::uuid[]) ORDER BY sort_order`,
+        [lessonIds],
+      ).catch(() => [] as Record<string, unknown>[])
+    : [];
+
   const maxRows = await pgQuery<{ max: number }>(
     `SELECT COALESCE(MAX(version_number), 0) AS max FROM lms.course_versions WHERE course_id = $1`,
     [courseId],
@@ -72,7 +91,7 @@ export async function POST(req: NextRequest) {
       versionNumber,
       `v${versionNumber}`,
       "Published to the portal from the curriculum bench",
-      JSON.stringify({ course, modules, publishedAt: new Date().toISOString() }),
+      JSON.stringify({ course, modules, lessons, blocks, publishedAt: new Date().toISOString() }),
     ],
   ).catch(() => [] as { id: string }[]);
   const version = created[0];
@@ -82,6 +101,10 @@ export async function POST(req: NextRequest) {
 
   await pgQuery(
     `UPDATE lms.modules SET is_published = true, updated_at = now() WHERE course_id = $1`,
+    [courseId],
+  ).catch(() => []);
+  await pgQuery(
+    `UPDATE lms.lessons SET is_published = true, updated_at = now() WHERE course_id = $1`,
     [courseId],
   ).catch(() => []);
   await pgQuery(
@@ -101,5 +124,6 @@ export async function POST(req: NextRequest) {
     versionId: version.id,
     versionNumber,
     modulesPublished: modules.length,
+    lessonsPublished: lessons.length,
   });
 }
