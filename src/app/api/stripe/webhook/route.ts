@@ -978,7 +978,10 @@ async function postStripePaymentToGl(
 // Stripe Connect (Express) account changed — onboarding progress, charges /
 // payouts enablement. Sync the flags into tenant_stripe_accounts for
 // whichever tenant owns the account so the admin Stripe page stays truthful
-// between visits.
+// between visits. Telemedicine VET Express accounts (owner ruling
+// 2026-10-16: the same Connect rail as sellers) sync the same way into
+// their own seats — best-effort: an account that belongs to no vet is a
+// no-op, and a telemed sync failure never fails the tenant sync.
 async function handleAccountUpdated(supabase: any, event: Stripe.Event) {
   const account = event.data?.object as Stripe.Account
   if (!account?.id) return
@@ -986,6 +989,16 @@ async function handleAccountUpdated(supabase: any, event: Stripe.Event) {
     `[stripe/webhook] account.updated: id=${account.id} charges=${account.charges_enabled} payouts=${account.payouts_enabled} details_submitted=${account.details_submitted}`,
   )
   await syncTenantStripeAccountByStripeId(supabase, account)
+  try {
+    const { syncTelemedVetConnectByStripeId } = await import(
+      "@/lib/telemedicine/connect"
+    )
+    await withPg((client) =>
+      syncTelemedVetConnectByStripeId(client, account),
+    )
+  } catch (e) {
+    console.error("[stripe/webhook] telemed vet connect sync failed:", e)
+  }
 }
 
 async function handleShippingClubSubscription(event: Stripe.Event) {
