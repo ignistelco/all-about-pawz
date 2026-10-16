@@ -4,6 +4,7 @@ import { repo } from "@/lib/repo"
 import { callbackBase } from "@/lib/site-url"
 import { pgQuery } from "@/lib/pg"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
+import { attributeCommerceOrder } from "@/lib/sellers/attribution"
 
 // POST /api/shop/express-checkout
 // Body: { productId, quantity?, plan?: "once" | "reship" }
@@ -158,6 +159,27 @@ export async function POST(req: NextRequest) {
         } catch (e: any) {
           console.error("[shop/express-checkout] commerce_order_items insert failed:", e?.message)
         }
+      }
+    }
+
+    // ---- 3b. Seller attribution (tree §5) — same writer as the shop
+    // checkout: stamp the order (metadata.seller_id + seller_orders
+    // bridge row) when the product belongs to exactly one seller.
+    // Failure-isolated: attribution never breaks express checkout. ----
+    if (commerceOrder?.id) {
+      try {
+        await attributeCommerceOrder(
+          (sql, params) => pgQuery<Record<string, unknown>>(sql, params),
+          {
+            tenantId: TENANT_ID,
+            orderId: String(commerceOrder.id),
+            productIds: [productId],
+            customerName:
+              [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim() || null,
+          },
+        )
+      } catch (e: any) {
+        console.error("[shop/express-checkout] seller attribution failed:", e?.message)
       }
     }
 

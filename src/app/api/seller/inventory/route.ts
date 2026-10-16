@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
 
     const out = await withPg(async (c) => {
       const cur = await c.query(
-        `SELECT id, listing_id, available
+        `SELECT id, listing_id, sku, available
            FROM public.seller_inventory
           WHERE id = $1::uuid AND tenant_id = $2 AND seller_id = $3::uuid
           LIMIT 1`,
@@ -82,12 +82,15 @@ export async function POST(req: NextRequest) {
       if (delta !== 0) {
         await c.query(
           `INSERT INTO public.seller_inventory_movements
-             (tenant_id, seller_id, listing_id, movement_type, quantity, notes)
-           VALUES ($1, $2::uuid, $3::uuid, 'adjustment', $4, $5)`,
+             (tenant_id, seller_id, listing_id, sku, movement_type, quantity, notes)
+           VALUES ($1, $2::uuid, $3::uuid, $4, 'adjustment', $5, $6)`,
           [
             tenant,
             sellerId,
             (row.listing_id as string) || null,
+            // seller_inventory_movements.sku is NOT NULL in the live
+            // schema — the movement carries the inventory row's own SKU.
+            String(row.sku ?? ""),
             delta,
             `Stock adjusted in seller portal: ${before} → ${Math.trunc(available)}`,
           ],

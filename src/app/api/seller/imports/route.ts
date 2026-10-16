@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
 import { brandGate } from "@/lib/sellers/brand-gate";
+import {
+  ensureSellerListingRow,
+  ensureSellerInventoryRow,
+} from "@/lib/sellers/inventory-entrance";
+import type { SellerQueryFn } from "@/lib/sellers/attribution";
 
 export const dynamic = "force-dynamic";
 
@@ -181,10 +186,11 @@ export async function POST(req: NextRequest) {
           if (match) {
             // Attach, never duplicate: the seller's offer lands on the
             // existing product as their governed listing.
-            await c.query(
+            const listingIns = await c.query(
               `INSERT INTO public.seller_listings
                  (tenant_id, seller_id, product_id, sku, title, description, brand, gtin, price, stock, status)
-               VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, 'pending_review')`,
+               VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, 'pending_review')
+               RETURNING id`,
               [
                 tenant,
                 sellerId,
@@ -198,6 +204,26 @@ export async function POST(req: NextRequest) {
                 stock,
               ],
             );
+            // Inventory entrance (tree §3): the attached listing gets
+            // its seller_inventory row at the imported stock, so the
+            // stock editor / low-stock / movements loop has its row
+            // from the moment the listing exists.
+            try {
+              const q: SellerQueryFn = async (sql, params) =>
+                (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[];
+              await ensureSellerInventoryRow(q, {
+                tenantId: tenant,
+                sellerId,
+                listingId: String((listingIns.rows[0] as { id: string }).id),
+                sku,
+                initialAvailable: stock,
+              });
+            } catch (e) {
+              console.error(
+                "[seller/imports] inventory entrance failed (matched row):",
+                e instanceof Error ? e.message : e,
+              );
+            }
             matched.push({ row: i + 1, product_id: match.id, product_name: match.name, matched_by: match.matched_by });
             continue;
           }
@@ -212,11 +238,12 @@ export async function POST(req: NextRequest) {
               .replace(/-+/g, "-")
               .substring(0, 120) || `item-${i + 1}`;
           const ins = await c.query(
-            `INSERT INTO public.commerce_catalog_items (tenant_id, name, metadata)
-             VALUES ($1, $2, $3)
+            `INSERT INTO public.commerce_catalog_items (tenant_id, sku, name, metadata)
+             VALUES ($1, $2, $3, $4)
              RETURNING id`,
             [
               tenant,
+              sku,
               name,
               JSON.stringify({
                 slug,
@@ -235,6 +262,37 @@ export async function POST(req: NextRequest) {
               `INSERT INTO public.commerce_prices (tenant_id, catalog_item_id, price, valid_from)
                VALUES ($1, $2, $3, now())`,
               [tenant, itemId, priceCents],
+            );
+          }
+          // Inventory entrance (tree §3): the new listing gets its
+          // governed listing record and its seller_inventory row at the
+          // imported stock — same entrance as a single listing creation.
+          try {
+            const q: SellerQueryFn = async (sql, params) =>
+              (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[];
+            const listing = await ensureSellerListingRow(q, {
+              tenantId: tenant,
+              sellerId,
+              productId: itemId,
+              sku,
+              title: name,
+              description: typeof r.description === "string" ? r.description : null,
+              brand: brand || null,
+              priceDollars: priceCents > 0 ? priceCents / 100 : null,
+              stock,
+              status: "pending_review",
+            });
+            await ensureSellerInventoryRow(q, {
+              tenantId: tenant,
+              sellerId,
+              listingId: listing.listingId,
+              sku,
+              initialAvailable: stock,
+            });
+          } catch (e) {
+            console.error(
+              "[seller/imports] inventory entrance failed (created row):",
+              e instanceof Error ? e.message : e,
             );
           }
           created++;
