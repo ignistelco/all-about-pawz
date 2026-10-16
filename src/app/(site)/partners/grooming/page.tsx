@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { BadgeCheck, CalendarCheck, Handshake, MapPin, Store, Users } from "lucide-react"
 import { PartnerLanding } from "@/components/site/partner-landing"
-import { PartnerApplyForm } from "@/components/site/partner-apply-form"
+import { GroomerWizard } from "@/components/partners/groomer-wizard"
 import { SITE_URL } from "@/lib/site-url"
 
 export const metadata: Metadata = {
@@ -11,96 +11,17 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/partners/grooming` },
 }
 
-const leadFields = [
-  { name: "businessName", label: "Business name", required: true, placeholder: "Pawfect Cuts Salon" },
-  { name: "contactName", label: "Contact name", required: true, placeholder: "Jordan Smith" },
-  { name: "email", label: "Email", type: "email" as const, required: true, placeholder: "you@salon.com" },
-  { name: "phone", label: "Phone", type: "tel" as const, required: true, placeholder: "(901) 555-0123" },
-  { name: "address", label: "Address", placeholder: "123 Main St" },
-  { name: "city", label: "City", placeholder: "Memphis" },
-  { name: "state", label: "State", placeholder: "TN" },
-  { name: "zip", label: "ZIP", placeholder: "38103" },
-  {
-    name: "zipCodesServed",
-    label: "Zip codes served",
-    required: true,
-    placeholder: "38103, 38104, 38111",
-  },
-  {
-    name: "servicesOffered",
-    label: "Services offered",
-    multiline: true,
-    placeholder: "Baths, full grooms, de-shedding, nail trims…",
-  },
-]
-
-const franchiseFields = [
-  { name: "businessName", label: "Business name", required: true, placeholder: "Pawfect Cuts Salon" },
-  { name: "contactName", label: "Contact name", required: true, placeholder: "Jordan Smith" },
-  { name: "email", label: "Email", type: "email" as const, required: true, placeholder: "you@salon.com" },
-  { name: "phone", label: "Phone", type: "tel" as const, required: true, placeholder: "(901) 555-0123" },
-  { name: "address", label: "Salon address", placeholder: "123 Main St" },
-  { name: "city", label: "City", placeholder: "Memphis" },
-  { name: "state", label: "State", placeholder: "TN" },
-  { name: "zip", label: "ZIP", placeholder: "38103" },
-]
-
 function ApplySection() {
   return (
     <section id="apply" className="mx-auto w-full max-w-[1100px] scroll-mt-24 px-5 pb-12">
       <h2 className="text-3xl font-black text-stone-950 sm:text-4xl">Apply as a grooming partner</h2>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-700">
-        Pick the model that fits your business. Lead-only applications go straight to our
-        partnerships team; franchise inquiries are answered personally.
+        One application, ten short steps. Choose lead-only or franchise at step 1 — franchise
+        applicants add financials and territory documents along the way. Every application is
+        reviewed by our partnerships team.
       </p>
-      <div className="mt-6 grid gap-5 md:grid-cols-2">
-        <article className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
-          <h3 className="text-lg font-extrabold text-stone-950">Lead-only partner</h3>
-          <p className="mt-1 text-sm leading-relaxed text-stone-700">
-            Independent groomers get grooming leads for the zip codes they serve. Stay fully
-            independent — no franchise commitment.
-          </p>
-          <div className="mt-5">
-            <PartnerApplyForm
-              endpoint="/api/partner-applications/grooming"
-              fields={leadFields}
-              hidden={{ partner_type: "lead_only" }}
-              submitLabel="Apply for leads"
-              successTitle="Application received"
-              successBody="Thanks — our partnerships team reviews lead-only applications and will reach out by email."
-            />
-          </div>
-        </article>
-
-        <article className="rounded-xl border border-stone-200 bg-[#f4f2ea] p-6 shadow-sm sm:p-7">
-          <h3 className="text-lg font-extrabold text-stone-950">Franchise partner</h3>
-          <p className="mt-1 text-sm leading-relaxed text-stone-700">
-            Own a full All About Pawz franchise — your own admin portal, CRM, booking, and
-            accounting, with the brand and demand behind you.
-          </p>
-          <ul className="mt-4 space-y-2">
-            {[
-              "Own admin portal with bookings, CRM, and accounting",
-              "All About Pawz branding and marketing",
-              "Demand routed to your salon from day one",
-            ].map((p) => (
-              <li key={p} className="flex gap-2 text-sm leading-snug text-stone-700">
-                <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-green-700" aria-hidden="true" />
-                {p}
-              </li>
-            ))}
-          </ul>
-          <div className="mt-5">
-            <PartnerApplyForm
-              endpoint="/api/partner-applications/grooming"
-              fields={franchiseFields}
-              hidden={{ partner_type: "franchise" }}
-              submitLabel="Apply for a franchise"
-              successTitle="Application received"
-              successBody="Thanks — our partnerships team reviews franchise applications personally and will reach out by email."
-            />
-          </div>
-        </article>
+      <div className="mt-6">
+        <GroomerWizard />
       </div>
     </section>
   )
