@@ -60,6 +60,7 @@ export function CategoryTreePanel({
   selectedCourseId,
   onSelectCourse,
   onCreateCategory,
+  onDropPendingCategory,
   onChanged,
 }: {
   courses: Row[];
@@ -71,6 +72,7 @@ export function CategoryTreePanel({
   selectedCourseId: string | null;
   onSelectCourse: (id: string) => void;
   onCreateCategory: (name: string) => void;
+  onDropPendingCategory: (name: string) => void;
   onChanged: () => void;
 }) {
   const [newName, setNewName] = useState('');
@@ -152,7 +154,11 @@ export function CategoryTreePanel({
       for (const c of carriers) {
         await patchRow(COURSES_API, String(c.id), { category: next });
       }
-      if (carriers.length === 0) onCreateCategory(next); // pending-only rename
+      if (carriers.length === 0) {
+        // Pending-only rename: swap the prepared name, nothing in the DB.
+        onDropPendingCategory(oldName);
+        onCreateCategory(next);
+      }
       setState({
         kind: 'done',
         message: `Category renamed to “${next}”${carriers.length ? ` on ${carriers.length} course${carriers.length === 1 ? '' : 's'}` : ''}.`,
@@ -660,6 +666,11 @@ export function LmsAuthoringToolSurface() {
           onCreateCategory={(name) =>
             setPendingCategories((prev) =>
               prev.some((p) => p.toLowerCase() === name.toLowerCase()) ? prev : [...prev, name],
+            )
+          }
+          onDropPendingCategory={(name) =>
+            setPendingCategories((prev) =>
+              prev.filter((p) => p.toLowerCase() !== name.toLowerCase()),
             )
           }
           onChanged={reload}

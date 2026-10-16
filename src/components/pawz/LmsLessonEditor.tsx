@@ -776,7 +776,10 @@ function QuestionForm({
       answer_options: answerOptions,
       explanation: explanation.trim() || null,
       points_possible: points.trim() && Number.isFinite(Number(points)) ? Number(points) : 1,
-      ...(correctAnswer !== undefined ? { correct_answer: correctAnswer } : {}),
+      // Always written explicitly: switching a question's type must not
+      // leave a stale correct answer behind ({} = none, the schema
+      // default — text-answer types grade by hand).
+      correct_answer: correctAnswer !== undefined ? correctAnswer : {},
     };
     try {
       if (editing) {
