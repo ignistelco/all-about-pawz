@@ -21,7 +21,10 @@ import Link from 'next/link';
 import { History, Loader2, LogIn, MessageCircle, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PAWZSLY_CONTEXT_META, isPawzslyContext } from '@/lib/pawzsly/context';
-import { resumePawzslyConversation } from '@/components/site/islands/pawzsly-chat';
+import {
+  loadPawzslyConversation,
+  resumePawzslyConversation,
+} from '@/components/site/islands/pawzsly-chat';
 
 interface SavedConversation {
   id: string;
@@ -82,27 +85,29 @@ export default function PawzslyMemoryPage() {
     if (openingId) return;
     setOpeningId(id);
     setNotice(null);
-    try {
-      const res = await fetch(`/api/pawzly/conversations/${id}`);
-      if (res.status === 404) {
-        setConversations((prev) => prev.filter((c) => c.id !== id));
-        setNotice('That conversation is no longer saved.');
-        return;
-      }
-      if (!res.ok) throw new Error('read_failed');
-      const data = await res.json();
-      const conv = data.conversation;
-      resumePawzslyConversation({
-        sessionId: conv.id,
-        context: isPawzslyContext(conv.context) ? conv.context : 'shop',
-        triageSessionId: conv.triage_session_id ?? null,
-        messages: Array.isArray(conv.messages) ? conv.messages : [],
-      });
-    } catch {
-      setNotice("Couldn't open that conversation just now — try again in a moment.");
-    } finally {
+    // Same loader the panel's on-open server sync uses — the page and
+    // the panel resolve a saved conversation through one code path, so
+    // both surfaces always show the same record the same way.
+    const loaded = await loadPawzslyConversation(id);
+    if (loaded.status === 'not_found' || loaded.status === 'unauthorized') {
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      setNotice('That conversation is no longer saved.');
       setOpeningId(null);
+      return;
     }
+    if (loaded.status !== 'ok') {
+      setNotice("Couldn't open that conversation just now — try again in a moment.");
+      setOpeningId(null);
+      return;
+    }
+    const conv = loaded.conversation;
+    resumePawzslyConversation({
+      sessionId: conv.id,
+      context: conv.context,
+      triageSessionId: conv.triage_session_id,
+      messages: conv.messages,
+    });
+    setOpeningId(null);
   };
 
   const deleteConversation = async (id: string) => {
