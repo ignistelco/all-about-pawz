@@ -270,10 +270,10 @@ export default function TelemedJoinPage() {
               as a referral partner. The application takes a few minutes; credentialing follows on this page.
             </p>
             <Link
-              href="/veterinary-partners"
+              href="/telemed/join/apply"
               className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline underline-offset-4"
             >
-              Apply as a veterinarian <ExternalLink className="size-3.5" />
+              Start the 10-step application <ExternalLink className="size-3.5" />
             </Link>
           </section>
           <section className="rounded-lg border bg-card p-5 space-y-3">
