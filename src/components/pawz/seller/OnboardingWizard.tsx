@@ -12,8 +12,10 @@
 // stripped client-side before anything is sent — only their last four
 // digits ever leave the browser (the API likewise stores last-four
 // only). File inputs contribute { fileName, size, type } metadata to
-// the verification submission's documents list — the platform has no
-// seller file-storage pipeline yet, and the step copy says so.
+// the verification submission's documents list; Step 4's document
+// inputs ALSO upload the real file via /api/seller/onboarding/documents
+// (private seller-documents bucket) and merge its storagePath into
+// that list — see the step-4 page.
 
 import { useEffect, useState } from "react"
 import Link from "next/link"

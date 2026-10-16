@@ -56,7 +56,33 @@ export async function sellerPost(path: string, body: Record<string, unknown>) {
     body: JSON.stringify(body),
   })
   const d = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`)
+  if (!r.ok) {
+    const err = new Error(d.error || `Request failed (${r.status})`) as Error & { code?: string }
+    if (typeof d.code === "string") err.code = d.code
+    throw err
+  }
+  return d
+}
+
+/** sellerPost for the other verbs (PATCH/DELETE writers). Throws an
+ *  Error carrying the API's own message — including its `code` when the
+ *  API names one (e.g. preferences_store_missing) via `err.code`. */
+export async function sellerSend(
+  method: "PATCH" | "DELETE" | "PUT",
+  path: string,
+  body: Record<string, unknown>,
+) {
+  const r = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  const d = await r.json().catch(() => ({}))
+  if (!r.ok) {
+    const err = new Error(d.error || `Request failed (${r.status})`) as Error & { code?: string }
+    if (typeof d.code === "string") err.code = d.code
+    throw err
+  }
   return d
 }
 

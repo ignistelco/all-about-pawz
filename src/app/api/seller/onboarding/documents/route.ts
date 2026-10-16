@@ -1,0 +1,257 @@
+import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
+import { withPg } from "@/lib/crm/enterprise";
+import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { supabaseConfig, supabaseReady } from "@/lib/repo";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+// POST /api/seller/onboarding/documents (§1.2) — REAL upload of a
+// business-verification document, replacing name/size/type-only
+// recording.
+//
+// Storage follows the repo's established pattern (the admin CRM
+// documents route): a service-key REST upload to a PRIVATE Supabase
+// Storage bucket, with the object path recorded on the database row.
+// Bucket: `seller-documents` (private — these are KYC documents).
+// Object path: <tenant>/<seller>/<documentId>-<uuid>-<safe name>.
+//
+// The real storage path lands in BOTH places the review reads:
+//   · a verification_tasks row (task_type 'business_verification',
+//     status 'pending', evidence_url = the storage path, notes naming
+//     the document) — the admin verification queue's own store, and
+//   · the step-4 seller_onboarding_state.data.documents entry for
+//     that document id (merged with fileName/size/type/storagePath).
+//
+// Failure honesty: if Supabase storage is not configured this answers
+// 503 before anything is recorded; if the bucket is missing the route
+// tries to create it once via the Storage API (service role), and if
+// the upload still fails it answers 502 and records NOTHING — a
+// document row never points at a file that isn't there.
+
+const BUCKET = "seller-documents";
+const MAX_BYTES = 10 * 1024 * 1024; // 10 MB — same cap as CRM documents
+const DOCUMENT_IDS = [
+  "tax-id-document",
+  "government-id",
+  "resale-certificate",
+  "business-registration",
+] as const;
+const ALLOWED_MIME = new Set([
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "text/plain",
+]);
+const ALLOWED_EXT = new Set(["pdf", "png", "jpg", "jpeg", "doc", "docx", "txt"]);
+
+function fileExt(name: string): string {
+  return (name.split(".").pop() || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function fileAllowed(file: File): boolean {
+  const t = (file.type || "").toLowerCase();
+  if (ALLOWED_MIME.has(t) || /^image\/(png|jpe?g)$/.test(t)) return true;
+  if (!t || t === "application/octet-stream") return ALLOWED_EXT.has(fileExt(file.name));
+  return false;
+}
+
+async function ensureBucket(): Promise<boolean> {
+  try {
+    const res = await fetch(`${supabaseConfig.url}/storage/v1/bucket/${BUCKET}`, {
+      headers: {
+        apikey: supabaseConfig.key as string,
+        Authorization: `Bearer ${supabaseConfig.key}`,
+      },
+    });
+    if (res.ok) return true;
+    const created = await fetch(`${supabaseConfig.url}/storage/v1/bucket`, {
+      method: "POST",
+      headers: {
+        apikey: supabaseConfig.key as string,
+        Authorization: `Bearer ${supabaseConfig.key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ id: BUCKET, name: BUCKET, public: false }),
+    });
+    return created.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const sc = await sellerContext();
+    if (!sc.ok) {
+      const err = sellerContextError(sc.reason);
+      return NextResponse.json({ error: err.error }, { status: err.status });
+    }
+    const { tenant, sellerId } = sc.ctx;
+
+    if (!supabaseReady) {
+      return NextResponse.json(
+        {
+          error:
+            "Document upload requires Supabase storage, which is not configured (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY). Nothing was recorded.",
+          code: "storage_unconfigured",
+        },
+        { status: 503 },
+      );
+    }
+
+    const form = await req.formData().catch(() => null);
+    if (!form) {
+      return NextResponse.json({ error: "Expected multipart/form-data" }, { status: 400 });
+    }
+    const file = form.get("file");
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "No 'file' field provided" }, { status: 400 });
+    }
+    if (file.size === 0) return NextResponse.json({ error: "File is empty" }, { status: 400 });
+    if (file.size > MAX_BYTES) {
+      return NextResponse.json({ error: "File too large (10 MB max)" }, { status: 413 });
+    }
+    if (!fileAllowed(file)) {
+      return NextResponse.json(
+        { error: "Unsupported file type. Use a PDF, PNG/JPG image, Word document, or text file." },
+        { status: 415 },
+      );
+    }
+    const documentId = String(form.get("document_id") || "");
+    if (!(DOCUMENT_IDS as readonly string[]).includes(documentId)) {
+      return NextResponse.json(
+        { error: `document_id must be one of: ${DOCUMENT_IDS.join(", ")}` },
+        { status: 400 },
+      );
+    }
+
+    const safeName =
+      file.name.toLowerCase().replace(/[^a-z0-9.-]+/g, "-").replace(/-+/g, "-").slice(0, 80) ||
+      `document.${fileExt(file.name) || "pdf"}`;
+    const storagePath = `${tenant}/${sellerId}/${documentId}-${randomUUID()}-${safeName}`;
+
+    if (!(await ensureBucket())) {
+      return NextResponse.json(
+        {
+          error: `Storage bucket '${BUCKET}' does not exist and could not be created. Nothing was recorded.`,
+          code: "storage_bucket_missing",
+        },
+        { status: 503 },
+      );
+    }
+
+    const buf = Buffer.from(await file.arrayBuffer());
+    const upRes = await fetch(
+      `${supabaseConfig.url}/storage/v1/object/${BUCKET}/${storagePath}`,
+      {
+        method: "POST",
+        headers: {
+          apikey: supabaseConfig.key as string,
+          Authorization: `Bearer ${supabaseConfig.key}`,
+          "Content-Type": file.type || "application/octet-stream",
+          "x-upsert": "true",
+        },
+        body: buf,
+      },
+    );
+    if (!upRes.ok) {
+      const t = await upRes.text().catch(() => upRes.statusText);
+      return NextResponse.json(
+        { error: `Upload failed (${upRes.status}): ${t}. Nothing was recorded.` },
+        { status: 502 },
+      );
+    }
+
+    // The file is stored — now record the real path where the review
+    // reads it: a verification_tasks row (evidence_url) and the step-4
+    // onboarding-state documents entry.
+    const out = await withPg(async (c) => {
+      const task = await c.query(
+        `INSERT INTO public.verification_tasks
+           (tenant_id, seller_id, task_type, status, evidence_url, notes)
+         VALUES ($1, $2::uuid, 'business_verification', 'pending', $3, $4)
+         RETURNING id`,
+        [
+          tenant,
+          sellerId,
+          storagePath,
+          `Verification document uploaded from seller onboarding Step 4.\nDocument: ${documentId}\nFile: ${file.name} (${file.type || "unknown type"}, ${file.size} bytes)\nStorage: ${BUCKET}/${storagePath}`,
+        ],
+      );
+
+      const stateRes = await c.query(
+        `SELECT id, data FROM public.seller_onboarding_state
+          WHERE tenant_id = $1 AND seller_id = $2::uuid AND step = 'step-4'
+          LIMIT 1`,
+        [tenant, sellerId],
+      );
+      const entry = {
+        id: documentId,
+        fileName: file.name,
+        size: file.size,
+        type: file.type || null,
+        storagePath,
+        bucket: BUCKET,
+      };
+      if (stateRes.rows[0]) {
+        const data =
+          stateRes.rows[0].data && typeof stateRes.rows[0].data === "object"
+            ? (stateRes.rows[0].data as Record<string, unknown>)
+            : {};
+        const docs = Array.isArray(data.documents) ? [...data.documents] : [];
+        const idx = docs.findIndex(
+          (d) => d && typeof d === "object" && (d as Record<string, unknown>).id === documentId,
+        );
+        if (idx >= 0) docs[idx] = { ...(docs[idx] as Record<string, unknown>), ...entry };
+        else docs.push(entry);
+        await c.query(
+          `UPDATE public.seller_onboarding_state SET data = $1::jsonb, updated_at = now()
+            WHERE id = $2::uuid`,
+          [JSON.stringify({ ...data, documents: docs }), String(stateRes.rows[0].id)],
+        );
+      } else {
+        await c.query(
+          `INSERT INTO public.seller_onboarding_state (tenant_id, seller_id, step, status, data)
+           VALUES ($1, $2::uuid, 'step-4', 'in_progress', $3::jsonb)`,
+          [tenant, sellerId, JSON.stringify({ documents: [entry] })],
+        );
+      }
+
+      await writeSellerAudit(c, {
+        tenantId: tenant,
+        sellerId,
+        actorType: "seller",
+        action: "onboarding.document_uploaded",
+        entityType: "verification_tasks",
+        entityId: String(task.rows[0].id),
+        afterState: { document_id: documentId, storage_path: storagePath, bucket: BUCKET },
+        ipAddress: requestIp(req),
+      });
+      return { taskId: String(task.rows[0].id) };
+    });
+
+    if (!out) {
+      return NextResponse.json(
+        {
+          error:
+            "The file was stored but its record could not be written (database unavailable). Retry the upload — it will replace this copy.",
+          code: "record_write_failed",
+          storagePath,
+        },
+        { status: 503 },
+      );
+    }
+    return NextResponse.json(
+      { ok: true, document_id: documentId, storagePath, bucket: BUCKET, taskId: out.taskId },
+      { status: 201 },
+    );
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Failed to upload document" },
+      { status: 500 },
+    );
+  }
+}
