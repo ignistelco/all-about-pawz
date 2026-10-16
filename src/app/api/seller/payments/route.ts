@@ -9,7 +9,10 @@ export const dynamic = "force-dynamic";
 // tax documents issued to the seller (E3), their payout methods, and the
 // tenant's published fee schedules (E2 — seller_fee_schedules are keyed by
 // tenant + category, not by seller; the seller reads the schedule that
-// applies to them). Money columns on seller_* tables are dollars.
+// applies to them), and the seller_wallet_transactions ledger behind the
+// wallet (§8.2 — written by the accrual engine as 'earnings' and by the
+// admin A5 hold/release actions as 'hold' / 'hold_release').
+// Money columns on seller_* tables are dollars.
 export async function GET() {
   try {
     const sc = await sellerContext();
@@ -20,8 +23,11 @@ export async function GET() {
     const { tenant, sellerId } = sc.ctx;
 
     const out = await withPg(async (c) => {
-      const [wallet, payouts, statements, taxDocuments, methods, fees] = await Promise.all([
+      const [wallet, walletTransactions, payouts, statements, taxDocuments, methods, fees] = await Promise.all([
         scopedRows(c, "seller_wallets", sellerId),
+        // sellerScopedRows passes orderBy through verbatim (its default is
+        // already "created_at DESC"), so the ledger reads newest first.
+        scopedRows(c, "seller_wallet_transactions", sellerId, "created_at DESC"),
         scopedRows(c, "seller_payouts", sellerId),
         scopedRows(c, "seller_statements", sellerId),
         scopedRows(c, "seller_tax_documents", sellerId),
@@ -39,6 +45,7 @@ export async function GET() {
       ]);
       return {
         wallet: wallet[0] || null,
+        walletTransactions,
         payouts,
         statements,
         taxDocuments,
