@@ -172,7 +172,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (shipped) return { error: "This order has already shipped — use Update tracking to change its details.", status: 409 }
         await c.query(
           `UPDATE public.commerce_orders
-              SET fulfillment_status = 'shipped', carrier = $3, tracking_number = $4, updated_at = now()
+              SET fulfillment_status = 'shipped', carrier = $3, tracking_number = $4,
+                  metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                    'shipped_at', now()::text,
+                    'shipped_by', 'seller'),
+                  updated_at = now()
             WHERE id::text = $1 AND metadata->>'seller_id' = $2`,
           [id, String(sellerId), carrier, trackingNumber],
         )

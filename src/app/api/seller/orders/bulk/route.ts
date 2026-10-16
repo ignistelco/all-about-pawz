@@ -38,7 +38,13 @@ export async function POST(req: NextRequest) {
 
       const r = await c.query(
         `UPDATE public.commerce_orders
-            SET fulfillment_status = $1
+            SET fulfillment_status = $1,
+                metadata = CASE WHEN $1 = 'shipped'
+                                THEN COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                                       'shipped_at', now()::text,
+                                       'shipped_by', 'seller')
+                                ELSE metadata END,
+                updated_at = now()
           WHERE id::text = ANY($2::text[])
             AND metadata->>'seller_id' = $3`,
         [newStatus, ids, String(sellerId)]

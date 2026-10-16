@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
+import { computeSellerOrderLateness } from "@/lib/sellers/lateness"
+import type { SellerQueryFn } from "@/lib/sellers/attribution"
 
 export const dynamic = "force-dynamic"
 
@@ -27,6 +29,22 @@ export async function GET(req: NextRequest) {
       )
       const seller = sellerRes.rows[0]
       if (!seller) return { orders: [] }
+
+      // §5.3 lateness leg: refresh seller_orders.is_late (and the
+      // fulfillment status mirror) from the real promise/ship records
+      // before the merge below reads them — nothing else ever computed
+      // the flag, so the Late surface read a permanently-false column.
+      // Failure-isolated: a failed refresh must not break the list.
+      try {
+        const q: SellerQueryFn = async (sql, params) =>
+          (await c.query(sql, params as any[])).rows as Record<string, unknown>[]
+        await computeSellerOrderLateness(q, tenant, String(seller.id))
+      } catch (e) {
+        console.error(
+          "[seller/orders] lateness computation failed:",
+          e instanceof Error ? e.message : e,
+        )
+      }
 
       // seller_orders carries the fulfillment record the platform keeps per
       // seller order (fraud score, lateness against the delivery promise);

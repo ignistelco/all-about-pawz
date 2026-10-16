@@ -188,6 +188,8 @@ export async function shipSellerOrder(
         SET tracking_number = $2, carrier = $3, fulfillment_status = 'shipped',
             metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
               'label_purchased_at', now()::text,
+              'shipped_at', now()::text,
+              'shipped_by', 'seller',
               'label_provider', $4,
               'label_test_mode', $5),
             updated_at = now()

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import Stripe from "stripe"
 import { repo } from "@/lib/repo"
 import { callbackBase } from "@/lib/site-url"
-import { pgQuery } from "@/lib/pg"
+import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
 
@@ -193,11 +193,13 @@ export async function POST(req: NextRequest) {
     // ---- 3b. Seller attribution (tree §5) — same writer as the shop
     // checkout: stamp the order (metadata.seller_id + seller_orders
     // bridge row) when the product belongs to exactly one seller.
-    // Failure-isolated: attribution never breaks express checkout. ----
+    // Failure-isolated: attribution never breaks express checkout.
+    // pgQueryStrict (not pgQuery — see the shop checkout note): the
+    // writer must never fail silently into a "no seller" result. ----
     if (commerceOrder?.id) {
       try {
         await attributeCommerceOrder(
-          (sql, params) => pgQuery<Record<string, unknown>>(sql, params),
+          (sql, params) => pgQueryStrict<Record<string, unknown>>(sql, params),
           {
             tenantId: TENANT_ID,
             orderId: String(commerceOrder.id),
