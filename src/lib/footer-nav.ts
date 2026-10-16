@@ -34,7 +34,7 @@ export const FOOTER_NAV: FooterColumn[] = [
   {
     heading: "Services",
     links: [
-      { label: "Subscription Perks", href: "/pricing" },
+      { label: "Subscription Perks", href: "/customer/subscriptions" },
       { label: "Dog Grooming", href: "/services" },
       { label: "Learning Academy", href: "/learn", children: [
         { label: "Animal Behavior Technician", href: "/learn/courses/animal-behavior-technician" },
@@ -70,7 +70,7 @@ export const FOOTER_NAV: FooterColumn[] = [
       { label: "Grooming Partners", href: "/partners/grooming" },
       { label: "Pharmacy Partners", href: "/partners/pharmacy" },
       { label: "Gift Cards", href: "/gift-cards" },
-      { label: "Coupons and Promos", href: "/pricing" },
+      { label: "Coupons and Promos", href: "/offers" },
       { label: "Investors", href: "/docs/help/contact/contact-us" },
       { label: "Sustainability", href: "/policies/sustainability" },
       { label: "Advertise with Us", href: "/docs/help/contact/contact-us" },

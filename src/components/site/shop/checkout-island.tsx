@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Check, ArrowLeft, ArrowRight, ShoppingBag, Plus, Minus, X, Trash, Truck, Storefront, LockKey, PawPrint, CreditCard } from "@phosphor-icons/react"
 import { useCart, parsePriceToCents, formatCents } from "@/lib/wizard/cart-store"
+import { PromoField, useOfferQuote } from "@/components/site/shop/promo-field"
 import { track, priceToDollars, identifyViewer } from "@/lib/analytics"
 
 // ---------------------------------------------------------------------------
@@ -277,6 +278,10 @@ function CheckoutWizard({ onExit }: { onExit: () => void }) {
         body: JSON.stringify({
           items: s.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
           deliveryMethod: s.deliveryMethod,
+          // The attached offer rides along as its code — the server
+          // re-validates it against the resolved bag and refuses the
+          // checkout honestly if it no longer applies.
+          ...(s.appliedOffer ? { couponCode: s.appliedOffer.code } : {}),
           email: s.email, phone: s.phone,
           address: s.address, addressLine2: s.addressLine2,
           city: s.city, state: s.state, postalCode: s.postalCode,
@@ -425,6 +430,8 @@ function StepBag() {
           Subtotal <span className="text-[#0A0A0A]">{formatCents(s.items.reduce((sum, i) => sum + (parsePriceToCents(i.price) || 0) * i.quantity, 0))}</span>
         </p>
       </div>
+
+      <PromoField />
     </div>
   )
 }
@@ -581,7 +588,12 @@ function StepReview({ subtotalCents, submitting, redirecting, onSubmit }: {
   onSubmit: () => void
 }) {
   const s = useCart()
-  const total = subtotalCents
+  // Attached-offer quote (server-validated, display-only — the checkout
+  // POST re-validates the code and the order record carries the real
+  // discount). A refusal here means the offer stopped applying; the
+  // customer can remove it below instead of hitting a dead end at pay.
+  const { discountCents, refusal: offerRefusal } = useOfferQuote()
+  const total = Math.max(0, subtotalCents - discountCents)
   // ----------------------------------------------------------------------
   // TAX BREAKDOWN (owner directive — "wire the tax to the checkout page"):
   // prices are TAX-INCLUSIVE (Stripe Tax account default, TN head office),
@@ -648,6 +660,25 @@ function StepReview({ subtotalCents, submitting, redirecting, onSubmit }: {
           </ul>
           <div className="space-y-1.5 border-b border-neutral-200/20 pb-3 text-[12px]">
             <div className="flex justify-between text-ink-soft"><span>Subtotal</span><span className="text-ink">{formatCents(subtotalCents)}</span></div>
+            {discountCents > 0 && (
+              <div className="flex justify-between text-ink-soft">
+                <span>Offer savings{s.appliedOffer ? ` (${s.appliedOffer.code})` : ""}</span>
+                <span className="font-bold text-ink">−{formatCents(discountCents)}</span>
+              </div>
+            )}
+            {s.appliedOffer && offerRefusal && (
+              <div className="border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700">
+                {offerRefusal}{" "}
+                <button
+                  type="button"
+                  onClick={() => s.setOffer(null)}
+                  className="font-bold underline underline-offset-2"
+                >
+                  Remove the offer
+                </button>{" "}
+                to continue without it.
+              </div>
+            )}
             <div className="flex justify-between text-ink-soft">
               <span>{s.deliveryMethod === "ship" ? "Standard shipping" : "Pickup in salon"}</span>
               <span className="text-[#0A0A0A]">{s.deliveryMethod === "ship" ? "FREE" : "—"}</span>

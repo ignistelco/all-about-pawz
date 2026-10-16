@@ -7,6 +7,7 @@ import {
   ShoppingBag, Trash, Minus, Plus, PawPrint, ArrowRight, Check,
 } from "@phosphor-icons/react"
 import { useCart, parsePriceToCents, formatCents } from "@/lib/wizard/cart-store"
+import { PromoField, useOfferQuote } from "@/components/site/shop/promo-field"
 import { track, priceToDollars } from "@/lib/analytics"
 
 // ---------------------------------------------------------------------------
@@ -131,6 +132,10 @@ export function BagClient({
     () => s.items.reduce((sum, i) => sum + (parsePriceToCents(i.price) || 0) * i.quantity, 0),
     [s.items],
   )
+  // Attached-offer quote (server-validated; display-only — checkout
+  // re-validates the code against the real bag before charging).
+  const { discountCents } = useOfferQuote()
+  const totalCents = Math.max(0, subtotalCents - discountCents)
 
   // GA4 view_cart — fires once when the hydrated, non-empty bag renders.
   const cartViewed = useRef(false)
@@ -269,6 +274,11 @@ export function BagClient({
           ))}
         </ul>
 
+        {/* Offers — attach a deal from /offers or type a code */}
+        <div className="mt-6 border-t border-gold/20 pt-4">
+          <PromoField />
+        </div>
+
         {/* Subtotal */}
         <div className="mt-6 space-y-1.5 border-t border-gold/20 pt-4 text-[12px]">
           {session && (
@@ -281,13 +291,19 @@ export function BagClient({
             <span>Subtotal</span>
             <span className="font-bold text-ink">{formatCents(subtotalCents)}</span>
           </div>
+          {discountCents > 0 && (
+            <div className="flex justify-between text-ink-soft">
+              <span>Offer savings{s.appliedOffer ? ` (${s.appliedOffer.code})` : ""}</span>
+              <span className="font-bold text-gold-deep">−{formatCents(discountCents)}</span>
+            </div>
+          )}
           <div className="flex justify-between text-ink-soft">
             <span>Standard shipping</span>
             <span className="font-bold text-gold-deep">COMPLIMENTARY</span>
           </div>
           <div className="flex justify-between border-t border-gold/20 pt-2 text-[14px] font-bold text-ink">
             <span>Total</span>
-            <span className="text-gold-deep">{formatCents(subtotalCents)}</span>
+            <span className="text-gold-deep">{formatCents(totalCents)}</span>
           </div>
           <p className="pt-1 text-[10.5px] text-ink-soft">
             Taxes calculated at checkout. Pickup in salon is also available at checkout.

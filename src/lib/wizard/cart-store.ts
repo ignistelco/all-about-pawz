@@ -14,6 +14,16 @@ import { track, priceToDollars, type AnalyticsItem } from "@/lib/analytics"
 
 export type DeliveryMethod = "ship" | "pickup"
 
+// An offer the shopper attached to this bag — from the Offers page APPLY
+// button or a code typed into the bag. One at a time (the coupon
+// machinery validates a single code; an automatic deal only applies when
+// no offer is attached). The code is re-validated server-side at
+// checkout; the label is display-only.
+export type AppliedOffer = {
+  code: string
+  label: string
+}
+
 export type CartItem = {
   productId: string
   name: string
@@ -29,6 +39,9 @@ export type ShopState = {
   // ---- bag ----
   items: CartItem[]
   deliveryMethod: DeliveryMethod
+
+  // ---- attached offer (persisted with the bag) ----
+  appliedOffer: AppliedOffer | null
 
   // ---- checkout navigation (0 = browsing the catalog) ----
   step: number
@@ -56,8 +69,9 @@ export type ShopState = {
   add: (p: Omit<CartItem, "quantity">) => void
   remove: (productId: string) => void
   setQty: (productId: string, qty: number) => void
+  setOffer: (o: AppliedOffer | null) => void
   setStep: (n: number) => void
-  patch: (p: Partial<Omit<ShopState, "add" | "remove" | "setQty" | "setStep" | "patch" | "clearCart" | "reset">>) => void
+  patch: (p: Partial<Omit<ShopState, "add" | "remove" | "setQty" | "setOffer" | "setStep" | "patch" | "clearCart" | "reset">>) => void
   clearCart: () => void
   reset: () => void
 }
@@ -78,6 +92,7 @@ export const useCart = create<ShopState>()(
     (set) => ({
       items: [],
       deliveryMethod: "ship",
+      appliedOffer: null,
       step: 0,
       customerId: null,
       firstName: "",
@@ -144,6 +159,8 @@ export const useCart = create<ShopState>()(
           }
         }),
 
+      setOffer: (o) => set({ appliedOffer: o }),
+
       setStep: (n) => set({ step: n }),
 
       patch: (p) => set(p as any),
@@ -154,6 +171,7 @@ export const useCart = create<ShopState>()(
         set({
           items: [],
           deliveryMethod: "ship",
+          appliedOffer: null,
           step: 0,
           customerId: null,
           firstName: "",

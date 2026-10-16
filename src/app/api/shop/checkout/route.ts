@@ -3,7 +3,9 @@ import Stripe from "stripe"
 import { repo } from "@/lib/repo"
 import { callbackBase } from "@/lib/site-url"
 import { pgQuery } from "@/lib/pg"
-import { getCatalogProductById, type CatalogProduct } from "@/lib/enterprise/catalog"
+import { resolveShopLines } from "@/lib/shop/checkout-lines"
+import { resolveShopDiscount, recordShopRedemption, type ShopDiscount } from "@/lib/shop/promo"
+import type { PromoLine } from "@/lib/enterprise/promotions"
 import { sendOrderPlacedAlert } from "@/lib/email"
 import { attributeCommerceOrder } from "@/lib/sellers/attribution"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
@@ -12,31 +14,31 @@ import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
 
 // POST /api/shop/checkout
 // Body: { items: [{productId, quantity}], deliveryMethod: "ship"|"pickup",
-//         email, phone, address, addressLine2, city, state, postalCode, notes }
+//         email, phone, address, addressLine2, city, state, postalCode, notes,
+//         couponCode? }
 //
 // (A client-sent customerId is accepted by the body shape for older callers
 // but NEVER trusted — the order is attributed to the SESSION-resolved customer
-// record below.)
+// record below. A client-sent couponCode is likewise never trusted — it is
+// re-validated against the coupon machinery in section 2c.)
 //
 // Booking-style shop checkout:
 //   1. Re-verifies every product + price SERVER-SIDE (client prices are never
-//      trusted). Reads from the NORMALIZED enterprise schema
-//      (erp_products + erp_product_skus + commerce_catalog_items +
-//      commerce_prices + commerce_product_media) via listCatalogProducts().
-//      The active unit price is CatalogProduct.priceCents (sale price when
-//      on sale, otherwise the base price from commerce_prices).
-//   2. Writes the order to BOTH tables (defense in depth):
-//        • commerce_orders + commerce_order_items  (snake_case, the new
-//          fulfillment surface — status='pending', payment_status='unpaid',
-//          fulfillment_status='pending')
-//        • orders + order_items  (camelCase, the legacy admin OrdersView)
-//      So even if the webhook fails, the order exists in commerce_orders
-//      and the admin orders page can already see it.
+//      trusted) via resolveShopLines (lib/shop/checkout-lines): the LIVE
+//      feed catalog first, the normalized enterprise catalog as fallback.
+//   2. Writes the order to commerce_orders + commerce_order_items
+//      (status='pending', payment_status='unpaid',
+//      fulfillment_status='pending'). The webhook flips these to
+//      confirmed/paid on checkout.session.completed. An applied offer's
+//      discount is recorded on the order (total_amount net, coupon_id,
+//      metadata breakdown) and counted as a redemption.
 //   3. Creates a Stripe Checkout Session. metadata.flow_type='shop' so the
 //      webhook recognizes it; metadata.commerce_order_id lets the webhook
 //      find the commerce_orders row to UPDATE (no duplicate INSERT).
 //      metadata.cart_items = JSON.stringify(orderItems) so the webhook can
-//      decrement inventory without re-resolving the cart.
+//      decrement inventory without re-resolving the cart. When an offer
+//      discounted the order, the session carries a mirrored one-off
+//      Stripe coupon so the amount charged equals the order total.
 //   4. Returns { url, sessionId, orderId, commerceOrderId }.
 let _stripe: Stripe | null = null
 function getStripe(): Stripe {
@@ -47,13 +49,6 @@ function getStripe(): Stripe {
 const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd"
 
 const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`
-
-// The enterprise CatalogProduct already carries the active price (priceCents),
-// the compare-at reference, stock-on-hand, and the Stripe price id. No
-// client-side price parsing is trusted.
-function activePriceCents(p: CatalogProduct): number | null {
-  return p.priceCents > 0 ? p.priceCents : null
-}
 
 export async function POST(req: NextRequest) {
   const body = await req.json()
@@ -74,6 +69,13 @@ export async function POST(req: NextRequest) {
     items, deliveryMethod = "ship",
     email, phone, notes,
   } = body
+  // An offer code attached to the bag (Offers page APPLY or typed into
+  // the bag) rides along here and is honored in section 2c — validated
+  // against the coupon machinery, never trusted from the client.
+  const couponCode: string | null =
+    typeof body?.couponCode === "string" && body.couponCode.trim()
+      ? body.couponCode.trim()
+      : null
 
   if (!Array.isArray(items) || items.length === 0) {
     return NextResponse.json({ error: "Your bag is empty." }, { status: 400 })
@@ -95,125 +97,30 @@ export async function POST(req: NextRequest) {
   try {
     // ------------------------------------------------------------------
     // 1. Server-side product + price verification (client prices are NEVER
-    //    trusted). The storefront sells the LIVE feed catalog (products +
-    //    product_variants — the same uuid ids every card and PDP links to),
-    //    so every bag item is resolved there FIRST in one batched query.
-    //    Legacy enterprise ids fall back to getCatalogProductById (per-item,
-    //    indexed — never listCatalogProducts(), whose full-catalog memory
-    //    load exhausted the session pooler once already).
-    //
-    //    THE BUG THIS FIXES: checkout used to verify against the normalized
-    //    enterprise catalog ONLY (commerce_catalog_items), whose ids have
-    //    ZERO overlap with the feed catalog — every feed product in the bag
-    //    404'd at checkout ("no longer available") and the entire
-    //    signup → bag → checkout → Stripe flow was dead.
+    //    trusted) — resolveShopLines (lib/shop/checkout-lines) is the
+    //    shared resolver the coupon validation endpoint also uses, so a
+    //    quoted discount and the charged discount can never drift apart.
+    //    It resolves the LIVE feed catalog first, with the legacy
+    //    enterprise catalog as fallback (the two id universes are
+    //    disjoint; checking only one of them is what once killed every
+    //    feed checkout with a 404).
     // ------------------------------------------------------------------
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-    const itemIds = items.map((it: { productId?: unknown; id?: unknown }) =>
-      String(it.productId || it.id || ""),
-    )
-    const feedIds = [...new Set(itemIds.filter((id: string) => isUuid.test(id)))]
-
-    // ENTERPRISE price verification — the normalized catalog is the source of
-    // truth. Bag ids hit BOTH bridges:
-    //   - ep.id = the original feed products.id (migration preserved ids), so
-    //     erp_products.id = ANY(ids) resolves every feed item.
-    //   - ci.id = the storefront PK for hand-curated items.
-    // Price = commerce_prices on the active RETAIL list, falling back to
-    // erp_product_skus.unit_price; image = primary commerce_product_media.
-    const entRows = feedIds.length
-      ? await pgQuery<Record<string, unknown>>(
-          `SELECT ep.id::text AS id, ci.name AS name,
-                  (SELECT mm.url FROM commerce_product_media mm
-                    WHERE mm.catalog_item_id = ci.id
-                    ORDER BY mm.is_primary DESC, mm.sort_order ASC NULLS LAST
-                    LIMIT 1) AS image,
-                  COALESCE(cp.price, es.unit_price) AS price,
-                  COALESCE(cp.shipping_cost, 0) AS ship,
-                  COALESCE((ep.metadata->>'autoship_eligible')::bool, false) AS consumable
-             FROM erp_products ep
-             JOIN erp_product_skus es ON es.product_id = ep.id AND es.is_active = true
-             JOIN commerce_catalog_items ci ON ci.sku_id = es.id
-               AND ci.active = true AND ci.ecommerce_enabled = true AND ci.sellable = true
-             LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
-               AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
-               AND (cp.valid_to IS NULL OR cp.valid_to >= now())
-            WHERE ep.id = ANY($1::uuid[]) AND ep.is_active = true
-            ORDER BY ep.id, COALESCE(cp.price, es.unit_price) ASC`,
-          [feedIds],
-        )
-      : []
-    const entRows2 = feedIds.length
-      ? await pgQuery<Record<string, unknown>>(
-          `SELECT ci.id::text AS id, ci.name AS name,
-                  (SELECT mm.url FROM commerce_product_media mm
-                    WHERE mm.catalog_item_id = ci.id
-                    ORDER BY mm.is_primary DESC, mm.sort_order ASC NULLS LAST
-                    LIMIT 1) AS image,
-                  COALESCE(cp.price, es.unit_price) AS price,
-                  COALESCE(cp.shipping_cost, 0) AS ship,
-                  COALESCE((SELECT (epx.metadata->>'autoship_eligible')::bool FROM erp_products epx WHERE epx.id = es.product_id), false) AS consumable
-             FROM commerce_catalog_items ci
-             JOIN erp_product_skus es ON es.id = ci.sku_id AND es.is_active = true
-             LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
-               AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
-               AND (cp.valid_to IS NULL OR cp.valid_to >= now())
-            WHERE ci.id = ANY($1::uuid[]) AND ci.active = true AND ci.ecommerce_enabled = true AND ci.sellable = true`,
-          [feedIds],
-        )
-      : []
-    const feedById = new Map<string, Record<string, unknown>>()
-    // Rows arrive cheapest-first per product — keep the FIRST (canonical) row.
-    for (const r of entRows) if (!feedById.has(String(r.id))) feedById.set(String(r.id), r)
-    for (const r of entRows2) if (!feedById.has(String(r.id))) feedById.set(String(r.id), r)
+    // Free Shipping Club / Bath Club members get the baked-in shipping credited back per unit.
+    const freeShipping = await hasFreeShipping(user.email).catch(() => false)
+    const resolved = await resolveShopLines(items, { freeShipping })
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status })
+    }
+    const subtotalCents = resolved.subtotalCents
 
     const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = []
     const orderItems: { productId: string; name: string; quantity: number; unitPrice: string }[] = []
-    let subtotalCents = 0
-    // Free Shipping Club / Bath Club members get the baked-in shipping credited back per unit.
-    const freeShipping = await hasFreeShipping(user.email).catch(() => false)
-
-    for (const it of items) {
-      const pid = String(it.productId || it.id || "")
-      const qty = Math.max(1, Math.min(20, Number(it.quantity ?? it.qty) || 1))
-
-      // Feed catalog first — the universe the storefront actually sells.
-      let name: string
-      let cents: number | null
-      let stripePriceId: string | null
-      let image: string | null
-      const feed = feedById.get(pid)
-      if (feed) {
-        name = String(feed.name ?? "")
-        const fp = Number(feed.price)
-        cents = Number.isFinite(fp) && fp > 0 ? Math.round(fp * 100) : null
-        const shipCents = Math.round(Number(feed.ship || 0) * 100)
-        if (freeShipping && feed.consumable === true && cents != null && shipCents > 0) cents = Math.max(50, cents - shipCents)
-        stripePriceId = null
-        image = (feed.image as string) || null
-      } else {
-        // Legacy enterprise fallback (hand-curated items).
-        const legacy: CatalogProduct | null = await getCatalogProductById(pid)
-        if (!legacy || !legacy.visible) {
-          return NextResponse.json({ error: "One of the products in your bag is no longer available." }, { status: 404 })
-        }
-        name = legacy.name
-        cents = activePriceCents(legacy)
-        stripePriceId = legacy.stripePriceId
-        image = typeof legacy.image === "string" ? legacy.image : null
-      }
-
-      if (stripePriceId) {
+    for (const line of resolved.lines) {
+      if (line.stripePriceId) {
         // Managed Stripe price — use it. Prices are tax-INCLUSIVE (Stripe Tax
         // account default), so declare it on the line for automatic_tax.
-        lineItems.push({ price: stripePriceId, quantity: qty, tax_behavior: "inclusive" } as (typeof lineItems)[number])
+        lineItems.push({ price: line.stripePriceId, quantity: line.quantity, tax_behavior: "inclusive" } as (typeof lineItems)[number])
       } else {
-        if (cents == null) {
-          return NextResponse.json(
-            { error: `"${name}" is not available for online purchase yet.` },
-            { status: 400 },
-          )
-        }
         // Ad-hoc price (server-verified) so any catalog product is purchasable.
         // TAX (owner directive — "go to Stripe and find the tax and wire it"):
         // Stripe Tax is ACTIVE on this account (live, head office Bartlett TN
@@ -222,23 +129,26 @@ export async function POST(req: NextRequest) {
         // declares tax_behavior=inclusive and the session enables
         // automatic_tax, letting Stripe compute + report the included tax.
         lineItems.push({
-          quantity: qty,
+          quantity: line.quantity,
           price_data: {
             currency: "usd",
-            unit_amount: cents,
+            unit_amount: line.unitCents!,
             tax_behavior: "inclusive",
             product_data: {
-              name,
-              ...(typeof image === "string" && image.startsWith("/")
-                ? { images: [`${origin}${image}`] }
+              name: line.name,
+              ...(typeof line.image === "string" && line.image.startsWith("/")
+                ? { images: [`${origin}${line.image}`] }
                 : {}),
             },
           },
         })
       }
-
-      subtotalCents += (cents || 0) * qty
-      orderItems.push({ productId: pid, name, quantity: qty, unitPrice: cents != null ? fmt(cents) : "$0.00" })
+      orderItems.push({
+        productId: line.productId,
+        name: line.name,
+        quantity: line.quantity,
+        unitPrice: line.unitCents != null ? fmt(line.unitCents) : "$0.00",
+      })
     }
 
     // ------------------------------------------------------------------
@@ -276,6 +186,34 @@ export async function POST(req: NextRequest) {
       : null
 
     // ------------------------------------------------------------------
+    // 2c. OFFER / COUPON — honored through the coupon machinery
+    //     (lib/shop/promo over enterprise/promotions — the same
+    //     validation, scope, and discount math the POS register runs).
+    //     An attached code that no longer applies REFUSES the checkout
+    //     with the plain-language reason (never a silent full-price
+    //     charge); with no code, the best automatic promotion applies.
+    //     The discount lands in the order record below (total_amount
+    //     net, coupon_id set, breakdown in metadata) and in the Stripe
+    //     session in section 4 — the customer is charged exactly what
+    //     the order says.
+    // ------------------------------------------------------------------
+    const promoLines: PromoLine[] = resolved.lines.map((l) => ({
+      catalogItemId: l.catalogItemId,
+      quantity: l.quantity,
+      unitPrice: (l.unitCents ?? 0) / 100,
+    }))
+    const discount: ShopDiscount = await resolveShopDiscount(
+      couponCode,
+      promoLines,
+      subtotalCents / 100,
+    )
+    if (!discount.applied && discount.refusal) {
+      return NextResponse.json({ error: discount.refusal }, { status: 400 })
+    }
+    const discountCents = discount.applied ? discount.discountCents : 0
+    const totalCents = Math.max(0, subtotalCents - discountCents)
+
+    // ------------------------------------------------------------------
     // 3a. commerce_orders + commerce_order_items (snake_case — the new
     //     fulfillment surface). status='pending', payment_status='unpaid',
     //     fulfillment_status='pending'. The webhook flips these to
@@ -289,14 +227,29 @@ export async function POST(req: NextRequest) {
       customer_email: String(email).toLowerCase(),
       email: String(email).toLowerCase(),
       subtotal: fmt(subtotalCents),
-      total_amount: fmt(subtotalCents),
+      total_amount: fmt(totalCents),
+      ...(discount.applied && discount.couponId ? { coupon_id: discount.couponId } : {}),
       status: "pending",
       payment_status: "unpaid",
       fulfillment_status: "pending",
       fulfillment_method: isPickup ? "pickup" : "ship",
       ...(shippingAddress ? { shipping_address: shippingAddress } : {}),
       ...(notes ? { notes: String(notes).slice(0, 500) } : {}),
-      metadata: { flow_type: "shop", source: "shop_checkout", cart_items: orderItems },
+      metadata: {
+        flow_type: "shop",
+        source: "shop_checkout",
+        cart_items: orderItems,
+        ...(discount.applied
+          ? {
+              discount: fmt(discountCents),
+              discount_cents: discountCents,
+              offer_kind: discount.kind,
+              coupon_code: discount.couponCode,
+              promotion_id: discount.promotionId,
+              promotion_name: discount.promotionName,
+            }
+          : {}),
+      },
     } as any)) as any
 
     if (commerceOrder?.id) {
@@ -350,11 +303,54 @@ export async function POST(req: NextRequest) {
     }
 
     // ------------------------------------------------------------------
+    // 3a-3. Count the redemption (usage_count on the coupon + promotion)
+    //     — the register counts it inside its sale; the shop counts it
+    //     when the order carrying the discount is created.
+    //     Failure-isolated: a counter must never break checkout.
+    // ------------------------------------------------------------------
+    if (discount.applied && commerceOrder?.id) {
+      try {
+        await recordShopRedemption(discount)
+      } catch (e: any) {
+        console.error("[shop/checkout] redemption count failed:", e?.message)
+      }
+    }
+
+    // ------------------------------------------------------------------
     // 3b. Legacy orders table was removed in the enterprise migration
     // (the live schema has commerce_orders only). commerce_orders from 3a
     // is the single source of truth. Skip the legacy write entirely.
     // ------------------------------------------------------------------
     const order = { id: commerceOrder?.id || commerceOrderId } as any
+
+    // ------------------------------------------------------------------
+    // 3c. When an offer discounted this order, the Stripe session must
+    //     charge the SAME total the order record carries. Stripe promotion
+    //     codes (allow_promotion_codes) can't be combined with an applied
+    //     discount, so the commerce discount is mirrored as a one-off
+    //     Stripe coupon for exactly the computed amount — the order stays
+    //     the source of truth, Stripe just collects it. If the mirror
+    //     can't be created, refuse honestly rather than charge full
+    //     price against a discounted order record.
+    // ------------------------------------------------------------------
+    let stripeCouponId: string | null = null
+    if (discount.applied && discountCents > 0) {
+      try {
+        const sc = await getStripe().coupons.create({
+          amount_off: discountCents,
+          currency: "usd",
+          duration: "once",
+          name: (discount.promotionName || discount.couponCode || "Offer").slice(0, 40),
+        })
+        stripeCouponId = sc.id
+      } catch (e: any) {
+        console.error("[shop/checkout] Stripe discount mirror failed:", e?.message)
+        return NextResponse.json(
+          { error: "We couldn't apply your offer at payment — please remove it and try again, or contact us for help." },
+          { status: 502 },
+        )
+      }
+    }
 
     // ------------------------------------------------------------------
     // 4. Stripe Checkout Session — metadata.flow_type='shop' so the webhook
@@ -394,7 +390,13 @@ export async function POST(req: NextRequest) {
             ],
           }),
       billing_address_collection: "auto",
-      allow_promotion_codes: true,
+      // An applied commerce discount and Stripe's own promotion-code
+      // field are mutually exclusive on a session — when our offer is
+      // applied, the mirrored coupon carries the discount; otherwise
+      // Stripe promo codes stay available exactly as before.
+      ...(stripeCouponId
+        ? { discounts: [{ coupon: stripeCouponId }] }
+        : { allow_promotion_codes: true }),
       metadata: {
         orderId: order?.id || "",
         commerceOrderId: commerceOrder?.id || commerceOrderId,
@@ -438,7 +440,7 @@ export async function POST(req: NextRequest) {
         entity: "order",
         entityId: commerceOrder?.id || commerceOrderId,
         action: "order_placed",
-        summary: `Order placed — ${orderItems.length} item(s), ${fmt(subtotalCents)} (${isPickup ? "pickup" : "shipping"})`,
+        summary: `Order placed — ${orderItems.length} item(s), ${fmt(totalCents)}${discountCents > 0 ? ` (after ${fmt(discountCents)} offer savings)` : ""} (${isPickup ? "pickup" : "shipping"})`,
       })
     } catch { /* ignore */ }
 
@@ -466,7 +468,7 @@ export async function POST(req: NextRequest) {
       subtotal: fmt(subtotalCents),
       shipping: isPickup ? "Pickup at the salon" : "Complimentary standard shipping",
       tax: "Calculated at checkout",
-      total: fmt(subtotalCents),
+      total: fmt(totalCents),
       ...(shippingAddress ? { shipTo: shippingAddress } : {}),
       orderId: commerceOrder?.id || commerceOrderId,
     }).catch((e: any) => console.error("[shop/checkout] order alert failed:", e?.message))
@@ -476,6 +478,9 @@ export async function POST(req: NextRequest) {
       sessionId: session.id,
       orderId: commerceOrder?.id || commerceOrderId,
       commerceOrderId: commerceOrder?.id || commerceOrderId,
+      ...(discount.applied
+        ? { discount: fmt(discountCents), couponCode: discount.couponCode }
+        : {}),
     })
   } catch (e: any) {
     console.error("[shop/checkout]", e)
