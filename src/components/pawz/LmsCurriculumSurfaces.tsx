@@ -324,6 +324,361 @@ export function PathwaysSurface() {
 }
 
 // ============================================================================
+// CREATE FORMS — the authoring write leg (2026-10-16). The bench read
+// live for a long time with no way to create the content it lists; the
+// pg-native /api/admin/lms/* routes (lib/lms/admin-tables.ts) now take
+// creates, and these forms are their callers. Every create posts real
+// rows only — no local-only state, no sample content. A video block's
+// file goes straight to Mux via /api/admin/lms/mux-upload and the
+// block stores the asset-row reference the learner player resolves.
+// ============================================================================
+
+const authorInputCls =
+  'w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring';
+
+function CreateFormShell({
+  title,
+  children,
+  onSubmit,
+  submitLabel,
+  state,
+}: {
+  title: string;
+  children: React.ReactNode;
+  onSubmit: () => Promise<void>;
+  submitLabel: string;
+  state: { kind: 'idle' | 'saving' | 'done' | 'error'; message?: string };
+}) {
+  return (
+    <form
+      className="space-y-3 rounded-lg border p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void onSubmit();
+      }}
+    >
+      <h4 className="text-[13.5px] font-semibold text-foreground">{title}</h4>
+      {children}
+      {state.kind === 'done' && (
+        <p className="text-[13px] text-emerald-600">
+          {state.message || 'Created.'}{' '}
+          <button
+            type="button"
+            className="underline underline-offset-2"
+            onClick={() => window.location.reload()}
+          >
+            Refresh the lists
+          </button>
+        </p>
+      )}
+      {state.kind === 'error' && (
+        <p className="text-[13px] text-destructive">
+          {state.message || 'Create failed — try again.'}
+        </p>
+      )}
+      <button
+        type="submit"
+        disabled={state.kind === 'saving'}
+        className="rounded-md bg-primary px-4 py-2 text-[13px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+      >
+        {state.kind === 'saving' ? 'Saving…' : submitLabel}
+      </button>
+    </form>
+  );
+}
+
+async function postJson(path: string, body: Record<string, unknown>): Promise<Row> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.data) {
+    throw new Error(data?.error || `Create failed (${res.status})`);
+  }
+  return data.data as Row;
+}
+
+type FormState = { kind: 'idle' | 'saving' | 'done' | 'error'; message?: string };
+const IDLE: FormState = { kind: 'idle' };
+
+export function NewCourseForm() {
+  const [title, setTitle] = useState('');
+  const [code, setCode] = useState('');
+  const [state, setState] = useState<FormState>(IDLE);
+  const submit = async () => {
+    if (!title.trim()) {
+      setState({ kind: 'error', message: 'A course needs a title.' });
+      return;
+    }
+    setState({ kind: 'saving' });
+    try {
+      const row = await postJson('/api/admin/lms/courses', {
+        title: title.trim(),
+        ...(code.trim() ? { code: code.trim() } : {}),
+      });
+      setState({ kind: 'done', message: `Course “${s(row.title)}” created as a draft.` });
+      setTitle('');
+      setCode('');
+    } catch (e) {
+      setState({ kind: 'error', message: (e as Error).message });
+    }
+  };
+  return (
+    <CreateFormShell title="New course" onSubmit={submit} submitLabel="Create course" state={state}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Title *</span>
+          <input className={authorInputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Leashed Foundations" />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Code</span>
+          <input className={authorInputCls} value={code} onChange={(e) => setCode(e.target.value)} placeholder="LEASH-101" />
+        </label>
+      </div>
+      <p className="text-[12px] text-muted-foreground">
+        Created unpublished. Add modules and lessons, then use Publish on the course to send it to learners.
+      </p>
+    </CreateFormShell>
+  );
+}
+
+export function NewModuleForm({ courses }: { courses: Row[] }) {
+  const [courseId, setCourseId] = useState('');
+  const [title, setTitle] = useState('');
+  const [state, setState] = useState<FormState>(IDLE);
+  const submit = async () => {
+    if (!courseId || !title.trim()) {
+      setState({ kind: 'error', message: 'Pick the course and give the module a title.' });
+      return;
+    }
+    setState({ kind: 'saving' });
+    try {
+      const row = await postJson('/api/admin/lms/modules', {
+        course_id: courseId,
+        title: title.trim(),
+      });
+      setState({ kind: 'done', message: `Module “${s(row.title)}” created as a draft.` });
+      setTitle('');
+    } catch (e) {
+      setState({ kind: 'error', message: (e as Error).message });
+    }
+  };
+  return (
+    <CreateFormShell title="New module" onSubmit={submit} submitLabel="Create module" state={state}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Course *</span>
+          <select className={authorInputCls} value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+            <option value="">Choose a course…</option>
+            {courses.map((c) => (
+              <option key={String(c.id)} value={String(c.id)}>
+                {s(c.title)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Module title *</span>
+          <input className={authorInputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Week 1 — Reading your dog" />
+        </label>
+      </div>
+    </CreateFormShell>
+  );
+}
+
+export function NewLessonForm({ modules, courses }: { modules: Row[]; courses: Row[] }) {
+  const [moduleId, setModuleId] = useState('');
+  const [title, setTitle] = useState('');
+  const [lessonType, setLessonType] = useState('reading');
+  const [minutes, setMinutes] = useState('');
+  const [body, setBody] = useState('');
+  const [state, setState] = useState<FormState>(IDLE);
+  const courseTitle = (cid: any) => s(courses.find((c) => String(c.id) === String(cid))?.title);
+  const submit = async () => {
+    const mod = modules.find((m) => String(m.id) === moduleId);
+    if (!mod || !title.trim()) {
+      setState({ kind: 'error', message: 'Pick the module and give the lesson a title.' });
+      return;
+    }
+    setState({ kind: 'saving' });
+    try {
+      const row = await postJson('/api/admin/lms/lessons', {
+        module_id: moduleId,
+        course_id: mod.course_id,
+        title: title.trim(),
+        lesson_type: lessonType,
+        ...(minutes.trim() && Number.isFinite(Number(minutes))
+          ? { estimated_minutes: Number(minutes) }
+          : {}),
+        ...(body.trim() ? { content_body: body } : {}),
+      });
+      setState({ kind: 'done', message: `Lesson “${s(row.title)}” created as a draft.` });
+      setTitle('');
+      setBody('');
+      setMinutes('');
+    } catch (e) {
+      setState({ kind: 'error', message: (e as Error).message });
+    }
+  };
+  return (
+    <CreateFormShell title="New lesson" onSubmit={submit} submitLabel="Create lesson" state={state}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Module *</span>
+          <select className={authorInputCls} value={moduleId} onChange={(e) => setModuleId(e.target.value)}>
+            <option value="">Choose a module…</option>
+            {modules.map((m) => (
+              <option key={String(m.id)} value={String(m.id)}>
+                {courseTitle(m.course_id)} › {s(m.title)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Lesson title *</span>
+          <input className={authorInputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Loose-leash basics" />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Type</span>
+          <select className={authorInputCls} value={lessonType} onChange={(e) => setLessonType(e.target.value)}>
+            <option value="reading">Reading</option>
+            <option value="video">Video</option>
+            <option value="interactive">Interactive</option>
+            <option value="assignment">Assignment</option>
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Estimated minutes</span>
+          <input className={authorInputCls} value={minutes} onChange={(e) => setMinutes(e.target.value)} inputMode="numeric" placeholder="10" />
+        </label>
+      </div>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-muted-foreground">Lesson body (the reading material — content blocks can be added below)</span>
+        <textarea className={authorInputCls} rows={5} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write the lesson material here. Real content only — drafts stay unpublished until the course is published." />
+      </label>
+    </CreateFormShell>
+  );
+}
+
+export function NewBlockForm({ lessons }: { lessons: Row[] }) {
+  const [lessonId, setLessonId] = useState('');
+  const [blockType, setBlockType] = useState('text');
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [state, setState] = useState<FormState>(IDLE);
+  const submit = async () => {
+    if (!lessonId) {
+      setState({ kind: 'error', message: 'Pick the lesson this block belongs to.' });
+      return;
+    }
+    setState({ kind: 'saving' });
+    try {
+      let content: Record<string, unknown> | undefined;
+      if (blockType === 'video') {
+        if (!file) {
+          setState({ kind: 'error', message: 'Choose the video file to upload.' });
+          return;
+        }
+        // 1) start the Mux upload (creates the asset row), 2) send the
+        // file straight to Mux, 3) the block stores the row reference.
+        const startRes = await fetch('/api/admin/lms/mux-upload', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ lessonId }),
+        });
+        const start = await startRes.json().catch(() => null);
+        if (!startRes.ok || !start?.uploadUrl || !start?.assetRowId) {
+          throw new Error(start?.error || 'The video upload could not be started.');
+        }
+        const put = await fetch(start.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type || 'application/octet-stream' },
+          body: file,
+        });
+        if (!put.ok) throw new Error('The video file upload failed — try again.');
+        content = { muxAssetRowId: start.assetRowId };
+      }
+      const row = await postJson('/api/admin/lms/content_blocks', {
+        lesson_id: lessonId,
+        block_type: blockType,
+        ...(title.trim() ? { title: title.trim() } : {}),
+        ...(body.trim() ? { body } : {}),
+        ...(content ? { content } : {}),
+      });
+      setState({
+        kind: 'done',
+        message:
+          blockType === 'video'
+            ? 'Video block created. Mux processes the file in the background — the learner player shows it once processing finishes.'
+            : `Block “${s(row.title) || s(row.block_type)}” created.`,
+      });
+      setTitle('');
+      setBody('');
+      setFile(null);
+    } catch (e) {
+      setState({ kind: 'error', message: (e as Error).message });
+    }
+  };
+  return (
+    <CreateFormShell title="New content block" onSubmit={submit} submitLabel="Create block" state={state}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Lesson *</span>
+          <select className={authorInputCls} value={lessonId} onChange={(e) => setLessonId(e.target.value)}>
+            <option value="">Choose a lesson…</option>
+            {lessons.map((l) => (
+              <option key={String(l.id)} value={String(l.id)}>
+                {s(l.title)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Block type</span>
+          <select className={authorInputCls} value={blockType} onChange={(e) => setBlockType(e.target.value)}>
+            <option value="text">Text</option>
+            <option value="video">Video (Mux)</option>
+            <option value="resource">Resource link</option>
+            <option value="callout">Callout</option>
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Title</span>
+          <input className={authorInputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Watch: the first session" />
+        </label>
+        {blockType === 'video' ? (
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-muted-foreground">Video file *</span>
+            <input
+              type="file"
+              accept="video/*"
+              className={authorInputCls}
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+            <span className="mt-1 block text-[11px] text-muted-foreground">
+              Uploads directly to Mux in one request — best for files under ~1 GB.
+            </span>
+          </label>
+        ) : (
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-muted-foreground">
+              {blockType === 'resource' ? 'Resource URL (in body)' : 'Body'}
+            </span>
+            <input className={authorInputCls} value={body} onChange={(e) => setBody(e.target.value)} placeholder={blockType === 'resource' ? 'https://…' : 'Block text'} />
+          </label>
+        )}
+      </div>
+      {blockType !== 'video' && blockType !== 'resource' && body.trim().length > 120 && (
+        <p className="text-[12px] text-muted-foreground">Long text is fine — it renders as paragraphs in the lesson.</p>
+      )}
+    </CreateFormShell>
+  );
+}
+
+// ============================================================================
 // COURSE AUTHORING — courses, modules + their panels, authoring support
 // ============================================================================
 
@@ -351,7 +706,7 @@ export function CourseAuthoringSurface() {
       if (res.ok && data?.ok) {
         setPublishedNow((prev) => ({
           ...prev,
-          [courseId]: `v${data.versionNumber} · ${data.modulesPublished} modules`,
+          [courseId]: `v${data.versionNumber} · ${data.modulesPublished} modules · ${data.lessonsPublished ?? 0} lessons`,
         }));
       } else {
         setPublishedNow((prev) => ({ ...prev, [courseId]: 'publish failed — try again' }));
@@ -393,6 +748,13 @@ export function CourseAuthoringSurface() {
         read live; the panels stand ready for their read APIs.
       </SurfaceIntro>
       <StatGrid stats={stats} />
+
+      {courses.live && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <NewCourseForm />
+          <NewModuleForm courses={cRows} />
+        </div>
+      )}
 
       {/* Curriculum tree — course → module → lesson, built from live rows only */}
       <div className="space-y-3">
@@ -710,6 +1072,8 @@ export function CourseAuthoringSurface() {
 export function LessonsContentSurface() {
   const lessons = useLmsList('/api/admin/lms/lessons?limit=500');
   const blocks = useLmsList('/api/admin/lms/content_blocks?limit=500');
+  const modulesList = useLmsList('/api/admin/lms/modules?limit=500');
+  const coursesList = useLmsList('/api/admin/lms/courses?limit=200');
   const courseTitles = useCourseTitles();
 
   const lRows = lessons.live ? lessons.rows ?? [] : [];
@@ -737,6 +1101,16 @@ export function LessonsContentSurface() {
         Lessons and blocks read live; their panels (objectives, resources, block assets and versions) stand ready.
       </SurfaceIntro>
       <StatGrid stats={stats} />
+
+      {lessons.live && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <NewLessonForm
+            modules={modulesList.live ? modulesList.rows ?? [] : []}
+            courses={coursesList.live ? coursesList.rows ?? [] : []}
+          />
+          <NewBlockForm lessons={lRows} />
+        </div>
+      )}
 
       <LmsTableSection
         title="Lessons"
