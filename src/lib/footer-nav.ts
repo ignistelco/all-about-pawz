@@ -34,7 +34,7 @@ export const FOOTER_NAV: FooterColumn[] = [
   {
     heading: "Services",
     links: [
-      { label: "Subscription Perks", href: "/customer/subscriptions" },
+      { label: "Subscription Perks", href: "/subscriptions" },
       { label: "Dog Grooming", href: "/services" },
       { label: "Learning Academy", href: "/learn", children: [
         { label: "Animal Behavior Technician", href: "/learn/courses/animal-behavior-technician" },

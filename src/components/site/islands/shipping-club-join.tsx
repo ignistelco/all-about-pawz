@@ -27,7 +27,7 @@ export function ShippingClubJoin({ monthly, annual }: { monthly: string; annual:
   }
 
   if (member) {
-    return <p className="mt-8 border border-ink/15 bg-cream px-5 py-4 text-sm font-semibold text-ink">You&apos;re a member — shipping is credited back on every shop order.</p>
+    return <p className="mt-8 border border-ink/15 bg-orange-50 px-5 py-4 text-sm font-semibold text-ink">You&apos;re a member — shipping is credited back on every shop order.</p>
   }
   const btn = "border border-ink px-6 py-3.5 text-[12px] font-bold uppercase tracking-[0.12em] disabled:opacity-50"
   return (

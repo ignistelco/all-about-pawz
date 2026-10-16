@@ -115,7 +115,7 @@ export function SiteFooter() {
           <div className="px-6 border-r border-gold/10">
             <h3 className="text-sm font-bold tracking-[0.18em] text-gold-deep">SERVICES</h3>
             <div className="mt-4 space-y-3">
-              <Link href="/customer/subscriptions" className="block text-base text-on-dark-muted hover:text-gold-deep">Subscription Perks</Link>
+              <Link href="/subscriptions" className="block text-base text-on-dark-muted hover:text-gold-deep">Subscription Perks</Link>
               <Link href="/services" className="block text-base text-on-dark-muted hover:text-gold-deep">Dog Grooming</Link>
               <Expandable label="Learning Academy" href="/learn" subItems={[
                 { label: "Animal Behavior Technician", href: "/learn/courses/animal-behavior-technician" },
