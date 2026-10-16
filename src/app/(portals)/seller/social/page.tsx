@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { Loader2, Pin, Share2, ExternalLink } from "lucide-react"
 import { SellerPageHeader, SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 import { SellerSocialShare } from "@/components/pawz/seller/SellerSocialShare"
+import { SellerSocialAccounts } from "@/components/pawz/seller/SellerSocialAccounts"
 
 // ---------------------------------------------------------------------------
 // /seller/social — Social Push: "post once, push out".
@@ -168,6 +169,7 @@ export default function SellerSocialPage() {
           </section>
         </>
       )}
+          <SellerSocialAccounts />
     </div>
   )
 }

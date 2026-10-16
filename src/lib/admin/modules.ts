@@ -35,6 +35,10 @@ export type ModuleCode =
   // Subscriptions, Sunny 2026-10-14) — added by migration
   // 20261070_platform_subscriptions.sql.
   | "subscriptions"
+  // "social" gates the seller social publishing module (accounts, composer,
+  // calendar, admin platform keys + oversight) — added by migration
+  // 20261128_social_module_code.sql; tables in 20261127_social_module.sql.
+  | "social"
 
 /** Runtime list of every grantable module code — must stay in lockstep with
  * the ModuleCode union above AND the platform_module_permissions
@@ -45,7 +49,7 @@ export const MODULE_CODES: ModuleCode[] = [
   "communications", "customers", "deposits", "docs", "gift_cards_credits",
   "inventory", "invoices", "lms", "marketing", "orders", "payments",
   "policies", "products_services", "purchasing", "refunds_disputes",
-  "reports", "sellers", "shipping", "staff_groomer_management", "subscriptions", "support",
+  "reports", "sellers", "shipping", "social", "staff_groomer_management", "subscriptions", "support",
   "telemed", "trust_safety",
 ]
 export type AccessLevel = "read" | "write" | "full"

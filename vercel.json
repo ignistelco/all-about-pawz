@@ -51,6 +51,10 @@
     {
       "path": "/api/cron/med-reminders",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/social-publish",
+      "schedule": "* * * * *"
     }
   ]
 }
