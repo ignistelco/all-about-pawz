@@ -85,6 +85,43 @@ export async function POST(req: NextRequest) {
     if (!crm) return noStore({ error: "no customer record" }, 404)
 
     const body = await req.json().catch(() => ({}))
+
+    // F5 · Flag a message in this thread for Trust & Safety review. The
+    // message must belong to the signed-in customer's own thread (the
+    // same customer_id scope as the GET) — a customer can only flag
+    // messages in their own conversation. One open flag per message:
+    // re-flagging returns the flag already in the queue.
+    if (String(body.action || "") === "flag") {
+      const messageId = String(body.message_id || "")
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(messageId)) {
+        return noStore({ error: "message_id must be a uuid" }, 400)
+      }
+      const reason = String(body.reason || "").trim().slice(0, 500) || null
+      const out = await withPg(async (client) => {
+        const tenant = resolveTenantId(req)
+        const msg = await client.query(
+          `SELECT id::text AS id FROM public.crm_messages
+            WHERE tenant_id = $1 AND id = $2::uuid AND customer_id = $3::uuid
+              AND NOT (metadata @> '{"internal_note":true}'::jsonb)`,
+          [tenant, messageId, crm.id],
+        )
+        if (!msg.rows[0]) return noStore({ error: "Message not found in your thread" }, 404)
+        const existing = await client.query(
+          `SELECT id::text AS id FROM public.message_flags
+            WHERE tenant_id = $1 AND message_id = $2::uuid AND status = 'open' LIMIT 1`,
+          [tenant, messageId],
+        ).catch(() => ({ rows: [] as any[] }))
+        if (existing.rows[0]) return noStore({ flagged: true, alreadyOpen: true, flagId: existing.rows[0].id })
+        const ins = await client.query(
+          `INSERT INTO public.message_flags (tenant_id, message_id, reporter_type, reporter_id, reason)
+           VALUES ($1, $2::uuid, 'customer', $3::uuid, $4) RETURNING id::text AS id`,
+          [tenant, messageId, crm.id, reason],
+        )
+        return noStore({ flagged: true, flagId: ins.rows[0].id }, 201)
+      })
+      return out ?? noStore({ error: "Database unavailable" }, 500)
+    }
+
     const text = String(body.message || "").trim()
     if (!text) return noStore({ error: "Message is empty" }, 400)
     if (text.length > 4000) return noStore({ error: "Message is too long (4000 characters max)" }, 400)
