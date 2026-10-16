@@ -317,7 +317,7 @@ function VariantRow({ v, post, onError, onSaved }: {
     } catch (e: any) { onError(e.message); } finally { setBusy(false); }
   };
 
-  const setPrice = async () => {
+  const savePrice = async () => {
     setBusy(true); onError(null);
     try {
       await post('/api/admin/catalog/variants', 'POST', {
@@ -353,7 +353,7 @@ function VariantRow({ v, post, onError, onSaved }: {
           <input className="w-20 rounded-md border px-2 py-1 text-[13px] uppercase" value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="EUR" /></label>
         <label className="text-[12px] text-muted-foreground">Price
           <input className="w-24 rounded-md border px-2 py-1 text-[13px]" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" /></label>
-        <button className={btn} disabled={busy || !currency || !price} onClick={setPrice}>Set price</button>
+        <button className={btn} disabled={busy || !currency || !price} onClick={savePrice}>Set price</button>
       </div>
     </div>
   );
