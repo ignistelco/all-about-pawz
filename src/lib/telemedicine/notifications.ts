@@ -1,4 +1,9 @@
+import "server-only"
 import type pg from "pg"
+import { MASTER_TENANT } from "@/lib/telemedicine/customer"
+import { sendEmail, salonAlertDestination } from "@/lib/email"
+import { detailsCard, esc, eyebrow, frame, h1, p } from "@/lib/email/design"
+import { getTwilioConfig, sendSms } from "@/lib/support/twilio"
 
 // ============================================================================
 // Telemedicine §20.1 NOTIFICATIONS CENTER — the telemed parties' read
@@ -56,6 +61,17 @@ import type pg from "pg"
 // telemed writer exists yet. The day a writer lands (seams below),
 // its rows surface here and in the customer's bell alike.
 //
+// UPDATE (2026-10-16, routing build): the first writers HAVE landed —
+// see "THE WRITER LEGS" at the bottom of this module. Consult
+// assigned/routed, consult unassigned, and consult claimed now write
+// the owner's in-app rows ("relatedId" = session id, so the read
+// above surfaces them) and send the real email/SMS legs. The vet
+// read face also exists now (listVetTelemedNotifications, over
+// email_messages — the send record, keyed by the vet's recorded
+// contact email). The census above stands for the remaining seams
+// (Rx, referrals, claims, credentialing, payouts), which still have
+// no writers.
+//
 // THE WRITER SEAMS (named, deliberately NOT retrofitted into the
 // producing modules by this census build — each lands as its own
 // module's follow-on, writing through the store's own writer idiom
@@ -80,6 +96,9 @@ export interface TelemedNotification {
   relatedId: string | null
   readAt: string | null
   createdAt: string | null
+  /** Delivery state of a send-leg read from email_messages — present on
+   *  vet notifications (the vet's sends are recorded there by sendEmail). */
+  deliveryStatus?: string | null
 }
 
 /**
@@ -119,4 +138,477 @@ export async function listOwnerTelemedNotifications(
     readAt: r.readAt ? new Date(r.readAt).toISOString() : null,
     createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
   }))
+}
+
+// ============================================================================
+// THE WRITER LEGS — real sends for the §2.3 routing lifecycle (built
+// 2026-10-16; the "writer seams" above are now live for these three
+// events). Every sender is FAIL-SOFT: it catches everything, never
+// throws, and returns what it did or why it skipped — a failed send
+// never un-books a consult or blocks a claim.
+//
+// Channels:
+//   · email — sendEmail (Resend, per-tenant keys; every leg recorded in
+//     email_messages as QUEUED → SENT/FAILED — the send's own audit).
+//   · SMS   — the support desk's Twilio leg (src/lib/support/twilio.ts),
+//     only when the recipient has a phone AND tenant Twilio creds
+//     exist; missing creds or a missing phone logs and skips.
+//   · in-app (pet owners only) — a customer_notifications row with
+//     "relatedId" = the session id, so listOwnerTelemedNotifications
+//     above (and the customer's bell) picks it up. A shop customers.id
+//     is required to key the store; without one the in-app copy is
+//     skipped — honestly, not faked.
+//
+// Vet contact resolution: the veterinarians roster record carries NO
+// email/phone columns (firsthand); the contact lives on the vet's
+// partner application (vet_partner_applications via
+// veterinarians.source_application_id). No linked application → no
+// direct notify address; the send is skipped and reported, and the
+// consult is still visible in the vet's /vet workbench.
+// ============================================================================
+
+const TELEM_NOTIFICATIONS_LINK = "/customer/health/telemedicine"
+const VET_PORTAL_LINK = "/vet/queue"
+
+export interface TelemedSendOutcome {
+  channel: "email" | "sms"
+  sent: boolean
+  /** Why it didn't send: no_recipient, send_error, twilio_not_configured, no_phone, etc. */
+  reason?: string
+  messageId?: string
+}
+
+export interface TelemedEventOutcome {
+  email: TelemedSendOutcome | null
+  sms: TelemedSendOutcome | null
+  /** Whether the in-app owner copy landed (pet owners only). */
+  inApp: { sent: boolean; reason?: string }
+}
+
+const SKIP_EMAIL: TelemedSendOutcome = { channel: "email", sent: false, reason: "no_recipient" }
+
+interface ConsultFacts {
+  id: string
+  patientState: string
+  chiefComplaint: string | null
+  urgencyLevel: string
+  scheduledAt: string | null
+  clientId: string | null
+  petName: string | null
+  customerEmail: string | null
+  customerPhone: string | null
+  customerFirstName: string | null
+  shopCustomerId: string | null
+  vetId: string | null
+  vetName: string | null
+}
+
+/** Everything the notification legs need about one consult — one query. */
+export async function loadConsultFacts(
+  client: pg.Client,
+  sessionId: string,
+): Promise<ConsultFacts | null> {
+  const res = await client.query(
+    `SELECT s.id, s.patient_state, s.chief_complaint, s.urgency_level,
+            s.scheduled_at, s.client_id, s.vet_id,
+            p.name AS pet_name,
+            cc.email AS customer_email, cc.phone AS customer_phone,
+            cc.first_name AS customer_first_name,
+            sh.id AS shop_customer_id,
+            COALESCE(v.display_name, TRIM(COALESCE(v.first_name,'') || ' ' || COALESCE(v.last_name,''))) AS vet_name
+       FROM clinical.consultation_sessions s
+       LEFT JOIN public.crm_pets p ON p.id = s.pet_id
+       LEFT JOIN public.crm_customers cc ON cc.id = s.client_id
+       LEFT JOIN public.customers sh
+              ON sh.tenant_id = s.tenant_id AND lower(sh.email) = lower(cc.email)
+       LEFT JOIN clinical.veterinarians v ON v.id = s.vet_id
+      WHERE s.tenant_id = $1 AND s.id = $2 LIMIT 1`,
+    [MASTER_TENANT(), sessionId],
+  )
+  const r = res.rows[0]
+  if (!r) return null
+  return {
+    id: String(r.id),
+    patientState: String(r.patient_state || ""),
+    chiefComplaint: r.chief_complaint ? String(r.chief_complaint) : null,
+    urgencyLevel: String(r.urgency_level || "ROUTINE"),
+    scheduledAt: r.scheduled_at ? new Date(r.scheduled_at).toISOString() : null,
+    clientId: r.client_id ? String(r.client_id) : null,
+    petName: r.pet_name ? String(r.pet_name) : null,
+    customerEmail: r.customer_email ? String(r.customer_email) : null,
+    customerPhone: r.customer_phone ? String(r.customer_phone) : null,
+    customerFirstName: r.customer_first_name ? String(r.customer_first_name) : null,
+    shopCustomerId: r.shop_customer_id ? String(r.shop_customer_id) : null,
+    vetId: r.vet_id ? String(r.vet_id) : null,
+    vetName: r.vet_name ? String(r.vet_name) : null,
+  }
+}
+
+export interface VetContact {
+  displayName: string
+  email: string | null
+  phone: string | null
+}
+
+/** The vet's recorded contact (roster → linked partner application). */
+export async function loadVetContact(
+  client: pg.Client,
+  vetId: string,
+): Promise<VetContact | null> {
+  const res = await client.query(
+    `SELECT v.id, v.display_name, v.first_name, v.last_name,
+            app.email AS contact_email, app.phone AS contact_phone
+       FROM clinical.veterinarians v
+       LEFT JOIN clinical.vet_partner_applications app
+              ON app.id = v.source_application_id AND app.tenant_id = $1
+      WHERE v.tenant_id = $1 AND v.id = $2 LIMIT 1`,
+    [MASTER_TENANT(), vetId],
+  )
+  const r = res.rows[0]
+  if (!r) return null
+  return {
+    displayName:
+      r.display_name ||
+      `${r.first_name || ""} ${r.last_name || ""}`.trim() ||
+      "Veterinarian",
+    email: r.contact_email ?? null,
+    phone: r.contact_phone ?? null,
+  }
+}
+
+/** SMS leg — skipped (reported, never thrown) without phone or creds. */
+async function trySms(
+  client: pg.Client,
+  phone: string | null,
+  body: string,
+): Promise<TelemedSendOutcome> {
+  const to = phone && /^\+?[\d\s().-]{7,}$/.test(phone) ? phone : null
+  if (!to) return { channel: "sms", sent: false, reason: "no_phone" }
+  try {
+    const cfg = await getTwilioConfig(client, MASTER_TENANT())
+    if (!cfg.configured) {
+      return { channel: "sms", sent: false, reason: "twilio_not_configured" }
+    }
+    const r = await sendSms(cfg, to, body.slice(0, 1500))
+    return r.ok
+      ? { channel: "sms", sent: true, messageId: r.sid }
+      : { channel: "sms", sent: false, reason: r.error || "sms_failed" }
+  } catch (e: any) {
+    return { channel: "sms", sent: false, reason: e?.message || "sms_failed" }
+  }
+}
+
+async function tryEmail(opts: {
+  to: string | null
+  template: string
+  subject: string
+  html: string
+  customerId?: string | null
+}): Promise<TelemedSendOutcome> {
+  if (!opts.to) return SKIP_EMAIL
+  try {
+    const r = await sendEmail({
+      to: opts.to,
+      template: opts.template,
+      subject: opts.subject,
+      html: opts.html,
+      customerId: opts.customerId ?? undefined,
+      tenantId: MASTER_TENANT(),
+    })
+    return r.ok
+      ? { channel: "email", sent: true, messageId: r.messageId }
+      : { channel: "email", sent: false, reason: r.error || "send_failed" }
+  } catch (e: any) {
+    return { channel: "email", sent: false, reason: e?.message || "send_failed" }
+  }
+}
+
+/**
+ * The owner's in-app copy — writes the telemed-scoped row that
+ * listOwnerTelemedNotifications reads (relatedId = session id), using
+ * the store's own writer idiom. Templates here are NOT in
+ * customer-notifications TEMPLATE_META (that map is salon+shop), so
+ * sendEmail does not write a second copy — this is the single one.
+ */
+async function tryInApp(
+  client: pg.Client,
+  facts: ConsultFacts,
+  title: string,
+  body: string,
+): Promise<{ sent: boolean; reason?: string }> {
+  if (!facts.shopCustomerId) {
+    return { sent: false, reason: "no_shop_customer_record" }
+  }
+  try {
+    await client.query(
+      `INSERT INTO public.customer_notifications
+         (id, tenant_id, "customerId", type, title, body, link,
+          "relatedId", "createdAt")
+       VALUES (gen_random_uuid()::text, $1, $2, 'appointment', $3, $4,
+               $5, $6::text, now())`,
+      [
+        MASTER_TENANT(),
+        facts.shopCustomerId,
+        title.slice(0, 300),
+        body,
+        TELEM_NOTIFICATIONS_LINK,
+        facts.id,
+      ],
+    )
+    return { sent: true }
+  } catch (e: any) {
+    return { sent: false, reason: e?.message || "write_failed" }
+  }
+}
+
+function consultCard(facts: ConsultFacts): { label: string; value: string }[] {
+  return [
+    { label: "Pet", value: facts.petName || "—" },
+    { label: "State", value: facts.patientState },
+    { label: "Urgency", value: facts.urgencyLevel },
+    {
+      label: "Scheduled",
+      value: facts.scheduledAt
+        ? new Date(facts.scheduledAt).toLocaleString("en-US", { timeZone: "America/Chicago" }) + " CT"
+        : "To be scheduled",
+    },
+    { label: "Ref", value: facts.id.slice(0, 8).toUpperCase() },
+  ]
+}
+
+function consultFrame(opts: {
+  preheader: string
+  headline: string
+  intro: string
+  facts: ConsultFacts
+  reason: string
+}): string {
+  return frame({
+    preheader: opts.preheader,
+    nav: false,
+    body: [
+      eyebrow("All About Pawz · Telemedicine"),
+      h1(opts.headline),
+      p(opts.intro),
+      detailsCard("Your consult", consultCard(opts.facts)),
+      ...(opts.facts.chiefComplaint
+        ? [p(`What you told us: “${esc(opts.facts.chiefComplaint.slice(0, 500))}”`, { muted: true, small: true })]
+        : []),
+    ].join(""),
+    reason: opts.reason,
+  })
+}
+
+/**
+ * (a) Consult ROUTED / ASSIGNED → notify the vet (email + SMS when a
+ * phone exists), and tell the owner it found a doctor (in-app copy —
+ * the email leg's customerId path stays the vet's, so the owner's
+ * copy is the in-app row the bell already reads).
+ */
+export async function notifyConsultAssigned(
+  client: pg.Client,
+  sessionId: string,
+): Promise<TelemedEventOutcome> {
+  try {
+    const facts = await loadConsultFacts(client, sessionId)
+    if (!facts || !facts.vetId) {
+      return {
+        email: { channel: "email", sent: false, reason: "no_assigned_vet" },
+        sms: null,
+        inApp: { sent: false, reason: "no_assigned_vet" },
+      }
+    }
+    const contact = await loadVetContact(client, facts.vetId)
+    const to = contact?.email ?? null
+    const vetFirst = contact ? contact.displayName : facts.vetName || "Veterinarian"
+    const html = frame({
+      preheader: "A telemedicine consult was routed to you.",
+      nav: false,
+      body: [
+        eyebrow("All About Pawz · Telemedicine"),
+        h1("A consult was routed to you"),
+        p(
+          `Dr. ${esc(vetFirst)}, a telemedicine consult was assigned to you by the platform routing. Please review it in the ${esc(VET_PORTAL_LINK)} workbench — the queue shows the client's complaint, urgency, and any linked triage intake.`,
+        ),
+        detailsCard("The consult", consultCard(facts)),
+      ].join(""),
+      reason:
+        "You're receiving this because you're an onboarded veterinarian on the All About Pawz telemedicine platform.",
+    })
+    const email = await tryEmail({
+      to,
+      template: "telemed_consult_assigned_vet",
+      subject: `New telemedicine consult routed to you — ${facts.patientState} · ${facts.urgencyLevel}`,
+      html,
+    })
+    const sms = await trySms(
+      client,
+      contact?.phone ?? null,
+      `All About Pawz: a telemedicine consult (${facts.patientState} · ${facts.urgencyLevel}) was routed to you. Review it in the vet workbench queue.`,
+    )
+    const inApp = await tryInApp(
+      client,
+      facts,
+      `A veterinarian was assigned to your consult${facts.petName ? ` for ${facts.petName}` : ""}`,
+      `Dr. ${vetFirst} has your consult and will reach out through the telemedicine portal. No action is needed from you right now.`,
+    )
+    return { email, sms, inApp }
+  } catch (e: any) {
+    return {
+      email: { channel: "email", sent: false, reason: e?.message || "notify_failed" },
+      sms: null,
+      inApp: { sent: false, reason: "notify_failed" },
+    }
+  }
+}
+
+/**
+ * (b) Consult lands UNASSIGNED → notify platform ops via the
+ * salonAlertDestination pattern (the same inbox every salon alert
+ * uses). Alerts toggle off in settings ⇒ the leg is skipped, not sent.
+ * There is no ops phone number on file, so this event has no SMS leg.
+ */
+export async function notifyConsultUnassigned(
+  client: pg.Client,
+  sessionId: string,
+): Promise<TelemedEventOutcome> {
+  try {
+    const facts = await loadConsultFacts(client, sessionId)
+    if (!facts) {
+      return {
+        email: { channel: "email", sent: false, reason: "consult_not_found" },
+        sms: null,
+        inApp: { sent: false, reason: "consult_not_found" },
+      }
+    }
+    const to = await salonAlertDestination()
+    const email = to
+      ? await tryEmail({
+          to,
+          template: "telemed_consult_unassigned_ops",
+          subject: `Unassigned telemedicine consult — ${facts.patientState} · ${facts.urgencyLevel} — needs a vet`,
+          html: frame({
+            preheader: "A consult booked but no vet was eligible.",
+            nav: false,
+            body: [
+              eyebrow("All About Pawz · Telemedicine"),
+              h1("A consult needs a vet"),
+              p(
+                `A telemedicine consult was just booked and no eligible onboarded vet could be routed (0 active + verified + licensed for the state). It is sitting in the /vet claim queue. Either onboard a vet licensed for ${esc(facts.patientState)} or assign it manually.`,
+              ),
+              detailsCard("The consult", consultCard(facts)),
+              ...(facts.chiefComplaint
+                ? [p(`Chief complaint: “${esc(facts.chiefComplaint.slice(0, 500))}”`, { muted: true, small: true })]
+                : []),
+            ].join(""),
+            reason:
+              "You're receiving this because you're the platform's alert inbox for telemedicine operations.",
+          }),
+        })
+      : { channel: "email" as const, sent: false, reason: "alerts_disabled" }
+    const inApp = await tryInApp(
+      client,
+      facts,
+      `Your consult${facts.petName ? ` for ${facts.petName}` : ""} was received`,
+      "No vet was available to auto-assign, so your consult is in the veterinarian queue. You'll be notified the moment a veterinarian picks it up.",
+    )
+    return { email, sms: null, inApp }
+  } catch (e: any) {
+    return {
+      email: { channel: "email", sent: false, reason: e?.message || "notify_failed" },
+      sms: null,
+      inApp: { sent: false, reason: "notify_failed" },
+    }
+  }
+}
+
+/**
+ * (c) Consult CLAIMED → notify the customer (email to their crm
+ * record, SMS when they have a phone, in-app row for the bell).
+ */
+export async function notifyConsultClaimed(
+  client: pg.Client,
+  sessionId: string,
+): Promise<TelemedEventOutcome> {
+  try {
+    const facts = await loadConsultFacts(client, sessionId)
+    if (!facts || !facts.vetId) {
+      return {
+        email: { channel: "email", sent: false, reason: "no_assigned_vet" },
+        sms: null,
+        inApp: { sent: false, reason: "no_assigned_vet" },
+      }
+    }
+    const vetName = facts.vetName || "A veterinarian"
+    const html = consultFrame({
+      preheader: `${vetName} picked up your consult.`,
+      headline: `${vetName} picked up your consult`,
+      intro: `${facts.petName ? `${esc(facts.petName)}'s` : "Your"} telemedicine consult has been claimed by ${esc(vetName)}. They'll conduct the visit through the telemedicine portal — keep an eye on your email for the video link when your time is near.`,
+      facts,
+      reason:
+        "You're receiving this because you booked a telemedicine consult with All About Pawz.",
+    })
+    const email = await tryEmail({
+      to: facts.customerEmail,
+      template: "telemed_consult_claimed_customer",
+      subject: `${vetName} picked up your consult${facts.petName ? ` for ${facts.petName}` : ""}`,
+      html,
+      customerId: facts.shopCustomerId,
+    })
+    const sms = await trySms(
+      client,
+      facts.customerPhone,
+      `All About Pawz: ${vetName} picked up your telemedicine consult${facts.petName ? ` for ${facts.petName}` : ""}. Watch your email for the video link.`,
+    )
+    const inApp = await tryInApp(
+      client,
+      facts,
+      `${vetName} picked up your consult${facts.petName ? ` for ${facts.petName}` : ""}`,
+      "Your telemedicine consult was claimed by a veterinarian. You'll get the video link by email as your time approaches.",
+    )
+    return { email, sms, inApp }
+  } catch (e: any) {
+    return {
+      email: { channel: "email", sent: false, reason: e?.message || "notify_failed" },
+      sms: null,
+      inApp: { sent: false, reason: "notify_failed" },
+    }
+  }
+}
+
+/**
+ * The VET's telemed notification face: their sends, as recorded by
+ * sendEmail in email_messages (template telemed_%, addressed to their
+ * recorded contact email) — newest first. Real rows or []: 0 vets
+ * onboarded and 0 consults today means [] is the honest state.
+ */
+export async function listVetTelemedNotifications(
+  client: pg.Client,
+  vetId: string,
+): Promise<{ email: string | null; notifications: TelemedNotification[] }> {
+  const contact = await loadVetContact(client, vetId)
+  const email = contact?.email ?? null
+  if (!email) return { email: null, notifications: [] }
+  const res = await client.query(
+    `SELECT id, template, subject, status, "createdAt", "sentAt"
+       FROM public.email_messages
+      WHERE tenant_id = $1 AND "toEmail" = $2 AND template LIKE 'telemed_%'
+      ORDER BY "createdAt" DESC
+      LIMIT 50`,
+    [MASTER_TENANT(), email],
+  )
+  return {
+    email,
+    notifications: res.rows.map((r: any) => ({
+      id: String(r.id),
+      type: String(r.template || ""),
+      title: String(r.subject || ""),
+      body: null,
+      link: VET_PORTAL_LINK,
+      relatedId: null,
+      readAt: null,
+      createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
+      deliveryStatus: r.status ? String(r.status) : null,
+    })),
+  }
 }
