@@ -1,24 +1,25 @@
 'use client'
 
-// Onboarding wizard shell — WIRED. Saving a step serializes the step's
-// form and POSTs it to /api/seller/onboarding, which records the step in
-// seller_onboarding_state — and, for the verification step (Step 4),
-// files the verification_tasks packet + application record the admin
-// review works from. Step completion shown here comes from that same
-// API — never local state. The wizard is Tree A's ten steps
-// (step-1…step-10); the old slug addresses redirect onto them.
+// Onboarding wizard — ONE sequential 10-step wizard (Sunny, 2026-10-16;
+// portals.md §1). This module is the wizard's step shell: it renders the
+// shared WizardShell (src/components/partners/wizard-shell.tsx, Crew A
+// contract), enforces SEQUENTIAL GATING from the seller's saved state
+// (GET /api/seller/onboarding — a step unlocks only when every earlier
+// step is completed; resume lands on the first incomplete step), and on
+// save POSTs the step to /api/seller/onboarding (seller_onboarding_state
+// + its side effects) and advances to the next step in the wizard.
 //
 // Sensitive values: full tax ids and bank account/routing numbers are
 // stripped client-side before anything is sent — only their last four
 // digits ever leave the browser (the API likewise stores last-four
-// only). File inputs contribute { fileName, size, type } metadata to
-// the verification submission's documents list; Step 4's document
-// inputs ALSO upload the real file via /api/seller/onboarding/documents
-// (private seller-documents bucket) and merge its storagePath into
-// that list — see the step-4 page.
+// only). Step 4's document inputs upload the real file via
+// /api/seller/onboarding/documents (private seller-documents bucket,
+// partner_application_documents + verification_tasks evidence) and
+// merge the storage path into the saved documents list.
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   ArrowLeft,
   ArrowRight,
@@ -27,18 +28,25 @@ import {
   FileCheck2,
   Globe2,
   IdCard,
-  Info,
   Landmark,
   LayoutList,
+  Lock,
   PackagePlus,
+  ScrollText,
   Star,
   type LucideIcon,
 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Progress } from "@/components/ui/progress"
-import { cn } from "@/lib/utils"
+import { WizardShell } from "@/components/partners/wizard-shell"
+import {
+  SELLER_ONBOARDING_STEPS,
+  SELLER_ONBOARDING_TOTAL,
+  completedStepSlugs,
+  firstIncompleteStep,
+  isStepUnlocked,
+  wizardHref,
+} from "@/lib/sellers/onboarding-steps"
 
 export type OnboardingStep = {
   slug: string
@@ -47,89 +55,59 @@ export type OnboardingStep = {
   icon: LucideIcon
 }
 
-export const ONBOARDING_STEPS: OnboardingStep[] = [
-  { slug: "step-1", label: "New-Seller Savings", description: "What selling here saves you — fees, programs, and the road to your first sale", icon: LayoutList },
-  { slug: "step-2", label: "Before You Start", description: "Everything to have ready before the application", icon: FileCheck2 },
-  { slug: "step-3", label: "Complete Onboarding", description: "Business profile and payout account — the core application", icon: Building2 },
-  { slug: "step-4", label: "Business Verification", description: "Bank-grade verification: identity, tax documents, and your business record", icon: IdCard },
-  { slug: "step-5", label: "Customer Favorites", description: "Featured placement preferences", icon: Star },
-  { slug: "step-6", label: "Upload Item Spreadsheet", description: "Bring your catalog in bulk", icon: PackagePlus },
-  { slug: "step-7", label: "Global Onboarding", description: "Choose the regions you sell in", icon: Globe2 },
-  { slug: "step-8", label: "Referral Fee Schedule", description: "The fees that apply to your sales, in writing", icon: Landmark },
-  { slug: "step-9", label: "Tax Classifications", description: "Tax identity and how your products are classified", icon: IdCard },
-  { slug: "step-10", label: "Business Entity Type", description: "Your legal entity and the final review", icon: Building2 },
+const STEP_ICONS: LucideIcon[] = [
+  LayoutList, // 1 Overview
+  Building2, // 2 Business details
+  Landmark, // 3 Bank info
+  IdCard, // 4 Business verification
+  Star, // 5 Customer favorites
+  PackagePlus, // 6 First listing
+  Globe2, // 7 Global markets
+  ScrollText, // 8 Policy acceptance
+  FileCheck2, // 9 Tax identity
+  FileCheck2, // 10 Review & complete
 ]
 
-const stepHref = (slug: string) => `/seller/onboarding/${slug}`
+export const ONBOARDING_STEPS: OnboardingStep[] = SELLER_ONBOARDING_STEPS.map((def, i) => ({
+  slug: def.slug,
+  label: def.label,
+  description: def.description,
+  icon: STEP_ICONS[i] || LayoutList,
+}))
 
 interface OnboardingStateData {
   state: { step: string; status: string }[]
 }
 
-function useCompletedSteps() {
+function useOnboardingState() {
   const [completed, setCompleted] = useState<Set<string>>(new Set())
   const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   useEffect(() => {
     let cancelled = false
     fetch("/api/seller/onboarding", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: OnboardingStateData | null) => {
-        if (cancelled || !d) return
-        setCompleted(
-          new Set((d.state || []).filter((s) => s.status === "completed").map((s) => s.step)),
-        )
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`)
+        return d as OnboardingStateData
+      })
+      .then((d) => {
+        if (cancelled) return
+        setCompleted(completedStepSlugs(d.state || []))
         setLoaded(true)
       })
-      .catch(() => {
-        if (!cancelled) setLoaded(true)
+      .catch((e) => {
+        if (cancelled) return
+        // Honest failure state: gating cannot be proven, so the wizard
+        // shows the error instead of guessing the applicant's progress.
+        setLoadError(e instanceof Error ? e.message : "Failed to load onboarding state")
+        setLoaded(true)
       })
     return () => {
       cancelled = true
     }
   }, [])
-  return { completed, loaded }
-}
-
-function StepNavigator({ current, completed }: { current: number; completed: Set<string> }) {
-  return (
-    <nav aria-label="Onboarding steps" className="rounded-xl border bg-card p-4">
-      <ol className="space-y-1">
-        {ONBOARDING_STEPS.map((step, i) => {
-          const n = i + 1
-          const isCurrent = n === current
-          const isDone = completed.has(step.slug)
-          return (
-            <li key={step.slug}>
-              <Link
-                href={stepHref(step.slug)}
-                className={cn(
-                  "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
-                  isCurrent
-                    ? "bg-primary font-semibold text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
-              >
-                <span
-                  className={cn(
-                    "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs",
-                    isCurrent
-                      ? "border-primary-foreground/40"
-                      : isDone
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background"
-                  )}
-                >
-                  {isDone && !isCurrent ? <Check className="h-3.5 w-3.5" /> : n}
-                </span>
-                <step.icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{step.label}</span>
-              </Link>
-            </li>
-          )
-        })}
-      </ol>
-    </nav>
-  )
+  return { completed, loaded, loadError }
 }
 
 /** Serialize a step form. Sensitive identifiers are reduced to last-four
@@ -176,7 +154,7 @@ export function serializeStepForm(form: HTMLFormElement): Record<string, unknown
   return data
 }
 
-export function OnboardingShell({
+export function WizardStepShell({
   step,
   title,
   description,
@@ -193,19 +171,26 @@ export function OnboardingShell({
   /** Extra state a step keeps outside form fields (checkbox groups) —
    *  merged into the saved step data. */
   collectData?: () => Record<string, unknown>
-  /** Full save override (policy acceptance, first listing): receives the
+  /** Full save override (profile/bank/policy steps): receives the
    *  serialized step data; the shell's own step-state POST is skipped. */
   onSave?: (data: Record<string, unknown>) => Promise<void>
 }) {
-  const { completed } = useCompletedSteps()
+  const router = useRouter()
+  const { completed, loaded, loadError } = useOnboardingState()
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const total = ONBOARDING_STEPS.length
-  const slug = ONBOARDING_STEPS[step - 1].slug
+  const def = SELLER_ONBOARDING_STEPS[step - 1]
+  const slug = def.slug
   const isDone = completed.has(slug)
-  const backHref = step > 1 ? stepHref(ONBOARDING_STEPS[step - 2].slug) : null
-  const nextHref = step < total ? stepHref(ONBOARDING_STEPS[step].slug) : null
+  const unlocked = !loaded || loadError ? true : isStepUnlocked(step, completed)
+  const resumeStep = Math.min(firstIncompleteStep(completed), SELLER_ONBOARDING_TOTAL)
+
+  const shellSteps = SELLER_ONBOARDING_STEPS.map((s) => ({ key: s.slug, label: s.label }))
+  const lockedKeys =
+    loaded && !loadError
+      ? SELLER_ONBOARDING_STEPS.filter((s) => !isStepUnlocked(s.n, completed)).map((s) => s.slug)
+      : []
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -226,6 +211,10 @@ export function OnboardingShell({
         if (!r.ok) throw new Error(d.error || `Save failed (${r.status})`)
       }
       setSaved(true)
+      // Advance inside the wizard — the next step is now unlocked.
+      if (step < SELLER_ONBOARDING_TOTAL) {
+        router.push(wizardHref(step + 1))
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save this step")
     } finally {
@@ -234,98 +223,109 @@ export function OnboardingShell({
   }
 
   return (
-    <div className="min-h-full bg-background p-6 lg:p-8">
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-6 flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold">Seller Onboarding</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Step {step} of {total} — {ONBOARDING_STEPS[step - 1].label}
-            </p>
-          </div>
-          <Badge variant={isDone ? "default" : "secondary"}>
-            {isDone ? "Completed" : "In progress"}
-          </Badge>
+    <WizardShell
+      steps={shellSteps}
+      current={slug}
+      onStep={(key) => {
+        const target = SELLER_ONBOARDING_STEPS.find((s) => s.slug === key)
+        if (target) router.push(wizardHref(target.n))
+      }}
+      saving={saving}
+      error={error}
+      completed={completed}
+      locked={lockedKeys}
+    >
+      <div className="mb-5 flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold">{title}</h2>
+          {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
         </div>
-
-        <Progress value={(step / total) * 100} className="mb-6" />
-
-        <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
-          <StepNavigator current={step} completed={completed} />
-
-          <Card>
-            <CardHeader>
-              <CardTitle>{title}</CardTitle>
-              {description && <CardDescription>{description}</CardDescription>}
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleSubmit} className="space-y-6">
-                {children}
-
-                <Alert>
-                  <Info className="h-4 w-4" />
-                  <AlertDescription>
-                    Saving records this step to your seller application. Our team reviews
-                    submissions from the onboarding queue — you&apos;ll be notified when your
-                    account is activated.
-                  </AlertDescription>
-                </Alert>
-
-                {error && (
-                  <div className="flex items-center gap-2 rounded-md bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950 dark:text-red-200">
-                    Couldn&apos;t save: {error}
-                  </div>
-                )}
-                {saved && (
-                  <div className="flex items-center gap-2 rounded-md bg-green-50 px-3 py-2 text-sm font-medium text-green-700 dark:bg-green-950 dark:text-green-200">
-                    <Check className="h-4 w-4" /> Saved to your application. Continue when
-                    you&apos;re ready.
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between border-t pt-4">
-                  <div>
-                    {backHref ? (
-                      <Link
-                        href={backHref}
-                        className="inline-flex items-center gap-1 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted"
-                      >
-                        <ArrowLeft className="h-4 w-4" /> Back
-                      </Link>
-                    ) : (
-                      <span />
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="submit"
-                      disabled={saving}
-                      className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-                    >
-                      {saving ? "Saving…" : submitLabel}
-                    </button>
-                    {nextHref ? (
-                      <Link
-                        href={nextHref}
-                        className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-                      >
-                        Continue <ArrowRight className="h-4 w-4" />
-                      </Link>
-                    ) : (
-                      <Link
-                        href="/seller/dashboard"
-                        className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-                      >
-                        Go to seller dashboard <ArrowRight className="h-4 w-4" />
-                      </Link>
-                    )}
-                  </div>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        </div>
+        <Badge variant={isDone ? "default" : "secondary"}>{isDone ? "Completed" : "In progress"}</Badge>
       </div>
-    </div>
+
+      {!loaded ? (
+        <p className="text-sm text-muted-foreground">Loading your application progress…</p>
+      ) : loadError ? (
+        <div className="rounded-md bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950 dark:text-red-200">
+          Couldn&apos;t load your onboarding progress ({loadError}). Saving is unavailable until
+          your saved state can be read — reload to try again.
+        </div>
+      ) : !unlocked ? (
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-md border p-4">
+            <Lock className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+            <div>
+              <p className="text-sm font-semibold">This step unlocks in order</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                The seller application is one sequential wizard — complete the earlier steps
+                first and this step opens. Your progress so far is saved on your application.
+              </p>
+            </div>
+          </div>
+          <Link
+            href={wizardHref(resumeStep)}
+            className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Resume at Step {resumeStep}: {SELLER_ONBOARDING_STEPS[resumeStep - 1].label}
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-6">
+          {children}
+
+          <Alert>
+            <AlertDescription>
+              Saving records this step to your seller application. Our team reviews submissions
+              from the onboarding queue — you&apos;ll be notified when your account is activated.
+              Submitting never activates your store on its own.
+            </AlertDescription>
+          </Alert>
+
+          {saved && (
+            <div className="flex items-center gap-2 rounded-md bg-green-50 px-3 py-2 text-sm font-medium text-green-700 dark:bg-green-950 dark:text-green-200">
+              <Check className="h-4 w-4" /> Saved to your application.
+              {step < SELLER_ONBOARDING_TOTAL ? " Taking you to the next step…" : ""}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between border-t pt-4">
+            <div>
+              {step > 1 ? (
+                <Link
+                  href={wizardHref(step - 1)}
+                  className="inline-flex items-center gap-1 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted"
+                >
+                  <ArrowLeft className="h-4 w-4" /> Back
+                </Link>
+              ) : (
+                <span />
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                {saving ? "Saving…" : submitLabel}
+                {step < SELLER_ONBOARDING_TOTAL && <ArrowRight className="h-4 w-4" />}
+              </button>
+              {step === SELLER_ONBOARDING_TOTAL && saved && (
+                <Link
+                  href="/seller/dashboard"
+                  className="inline-flex items-center gap-1 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+                >
+                  Go to seller dashboard <ArrowRight className="h-4 w-4" />
+                </Link>
+              )}
+            </div>
+          </div>
+        </form>
+      )}
+    </WizardShell>
   )
 }
+
+/** Back-compat alias: the wizard step shell is the only onboarding shell. */
+export const OnboardingShell = WizardStepShell

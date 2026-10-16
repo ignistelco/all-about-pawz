@@ -58,7 +58,7 @@ export function SellerQuickActionsBar({ section }: { section: string }) {
 }
 
 const FAMILY_INDEX: { family: string; label: string; href: string }[] = [
-  { family: "A", label: "Onboarding", href: "/seller/onboarding/overview" },
+  { family: "A", label: "Onboarding", href: "/seller/onboarding/wizard" },
   { family: "B", label: "Catalog", href: "/seller/catalog/listings" },
   { family: "C", label: "Inventory", href: "/seller/inventory/overview" },
   { family: "D", label: "Pricing", href: "/seller/pricing/overview" },

@@ -7,6 +7,7 @@ import {
   parseBrandNames,
   resolveRegistryBrand,
 } from "@/lib/sellers/brand-gate";
+import { listPartnerDocuments } from "@/lib/partner-wizard/documents-server";
 
 export const dynamic = "force-dynamic";
 
@@ -86,11 +87,16 @@ export async function GET() {
           [tenant, seller.email],
         ),
       ]);
+      // The seller's real uploaded documents (partner_application_documents,
+      // Crew A pipeline contract). Fail-soft: until migration 20261120 is
+      // applied this reads as an empty list, never an error.
+      const partnerDocuments = await listPartnerDocuments(c, tenant, sellerId);
       return {
         flow: flowsRes.rows[0] || null,
         state: stateRes.rows,
         verificationTasks: tasksRes.rows,
         application: appRes.rows[0] || null,
+        partnerDocuments,
       };
     });
 

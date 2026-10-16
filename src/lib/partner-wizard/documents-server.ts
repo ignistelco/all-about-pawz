@@ -11,7 +11,10 @@
 // caller proceeds; any other outcome returns the new row id.
 // ---------------------------------------------------------------------------
 
-import type { PoolClient } from "pg";
+/** Minimal pg client surface (withPg hands a pg.Client). */
+export interface PgQueryClient {
+  query: (text: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
+}
 
 export interface RecordPartnerDocumentInput {
   tenantId: string;
@@ -29,7 +32,7 @@ export interface RecordPartnerDocumentInput {
 }
 
 export async function recordPartnerDocument(
-  c: PoolClient,
+  c: PgQueryClient,
   input: RecordPartnerDocumentInput,
 ): Promise<string | null> {
   try {
@@ -53,7 +56,7 @@ export async function recordPartnerDocument(
         input.verificationTaskId,
       ],
     );
-    return res.rows[0] ? String((res.rows[0] as { id: string }).id) : null;
+    return res.rows[0] ? String(res.rows[0].id) : null;
   } catch {
     // Store not applied yet (or DB degraded): the verification_tasks
     // row remains the desk-visible record. Never fail the upload.
@@ -64,7 +67,7 @@ export async function recordPartnerDocument(
 /** The seller's recorded partner documents, newest first. Fail-soft:
  *  an unapplied table reads as an honest empty list, never an error. */
 export async function listPartnerDocuments(
-  c: PoolClient,
+  c: PgQueryClient,
   tenantId: string,
   sellerId: string,
 ): Promise<Record<string, unknown>[]> {
@@ -78,7 +81,7 @@ export async function listPartnerDocuments(
         LIMIT 100`,
       [tenantId, sellerId],
     );
-    return res.rows as Record<string, unknown>[];
+    return res.rows;
   } catch {
     return [];
   }
