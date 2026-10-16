@@ -43,13 +43,13 @@ function fileAllowed(file: File): boolean {
 async function ensureBucket(): Promise<boolean> {
   try {
     const res = await fetch(`${supabaseConfig.url}/storage/v1/bucket/${BUCKET}`, {
-      headers: { apikey: supabaseConfig.key, Authorization: `Bearer ${supabaseConfig.key}` },
+      headers: { apikey: supabaseConfig.key as string, Authorization: `Bearer ${supabaseConfig.key}` },
     });
     if (res.ok) return true;
     const created = await fetch(`${supabaseConfig.url}/storage/v1/bucket`, {
       method: "POST",
       headers: {
-        apikey: supabaseConfig.key,
+        apikey: supabaseConfig.key as string,
         Authorization: `Bearer ${supabaseConfig.key}`,
         "Content-Type": "application/json",
       },
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
     const upRes = await fetch(`${supabaseConfig.url}/storage/v1/object/${BUCKET}/${storagePath}`, {
       method: "POST",
       headers: {
-        apikey: supabaseConfig.key,
+        apikey: supabaseConfig.key as string,
         Authorization: `Bearer ${supabaseConfig.key}`,
         "Content-Type": file.type || "application/octet-stream",
         "x-upsert": "true",
