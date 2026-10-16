@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { repo, supabaseReady } from "@/lib/repo"
-import { listCatalogProducts } from "@/lib/enterprise/catalog"
+import { listCatalogProductsByIds } from "@/lib/enterprise/catalog"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -13,7 +13,9 @@ export const dynamic = "force-dynamic"
 // For each line item:
 //   • looks up the product in the NORMALIZED catalog (commerce_catalog_items
 //     + erp_products + erp_product_skus + commerce_prices) via
-//     listCatalogProducts()
+//     listCatalogProductsByIds() — the by-id batch pull; this route used to
+//     load the ENTIRE catalog (11.5k media-joined rows, ~1.1 s) to resolve
+//     a handful of cart lines
 //   • skips (with a `missing` flag) when not found or not visible
 //   • activePrice = CatalogProduct.priceCents (sale price when on sale,
 //     otherwise the base price from commerce_prices)
@@ -60,7 +62,8 @@ export async function POST(req: NextRequest) {
     }
 
     // ---- Resolve products (NORMALIZED catalog) ---------------------------
-    const products = await listCatalogProducts()
+    const wantedIds = items.map((it) => String(it?.id || "")).filter(Boolean)
+    const products = await listCatalogProductsByIds(wantedIds)
     const lineItems: any[] = []
     let subtotal = 0
 

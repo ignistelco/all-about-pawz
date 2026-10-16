@@ -192,6 +192,27 @@ export async function listCatalogProductsPage(opts: {
   })) ?? { products: [], total: 0 }
 }
 
+/** Batch by-id variant of listCatalogProducts — identical row shape and
+ *  visibility rules (LIST_SQL already enforces tenant + ecommerce + active),
+ *  restricted to the requested ids. Callers resolving a handful of items
+ *  (cart verification) must not pay the full-catalog media-joined pull:
+ *  measured 2026-10-16, EXPLAIN ANALYZE — full pull 1,077 ms / 11,477 rows
+ *  vs 17 ms for a 3-id batch. Non-uuid ids are dropped up front (the cart
+ *  body is user input; a bad cast would poison the whole ANY array, and a
+ *  non-uuid id can never match a row anyway). */
+export async function listCatalogProductsByIds(ids: string[]): Promise<CatalogProduct[]> {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const clean = [...new Set(ids.filter((id) => uuid.test(id)))]
+  if (clean.length === 0) return []
+  return (await withPg(async (client) => {
+    const { rows } = await client.query(
+      `${LIST_SQL} AND ci.id = ANY($2::uuid[]) ${LIST_ORDER}`,
+      [DEFAULT_TENANT(), clean],
+    )
+    return rows.map(rowToCatalogProduct)
+  })) ?? []
+}
+
 /** Header counts for the admin products tabs. */
 export async function countCatalogProductsBySource(): Promise<{ all: number; dropship: number; instore: number }> {
   return (await withPg(async (client) => {
@@ -336,7 +357,8 @@ function extractVariantLabel(name: string): string {
 // Replaces the flat products/product_nodes join: the live-taxonomy mapping
 // lives on commerce_catalog_items.metadata.taxonomy_node_ids (uuid array),
 // probed with the jsonb ?| operator (GIN-indexed). Scope = the passed node
-// ids UNION all their descendants (recursive CTE). One card per slug
+// ids UNION all their descendants (expanded in-process from the cached
+// tree map; recursive CTE kept as the cold path — see gridCoreSql). One card per slug
 // (variant-group dedup — the canonical card is the cheapest active listing).
 // ============================================================================
 
@@ -377,20 +399,85 @@ export type EntGridResult = {
   pages: number
 }
 
-const GRID_ITEM_SQL = `
-  WITH RECURSIVE scope AS (
-    SELECT id FROM taxonomy_nodes WHERE id = ANY($1::uuid[])
-    UNION
-    SELECT tn.id FROM taxonomy_nodes tn JOIN scope s ON tn.parent_id = s.id
-  ),
-  -- Review aggregates pre-grouped ONCE (a per-row LATERAL re-scans
-  -- product_reviews for every catalog row and times out on big aisles).
-  review_agg AS (
-    SELECT rr."productId" AS pid, count(*)::int AS n, avg(rr.rating) AS avg
-      FROM product_reviews rr
-     WHERE rr.visible = true
-     GROUP BY rr."productId"
-  ),
+// ---------------------------------------------------------------------------
+// Taxonomy scope expansion — IN-PROCESS (DB Reports fix, 2026-10-16).
+//
+// The grid used to re-walk the taxonomy tree with a WITH RECURSIVE CTE
+// inside BOTH statements of every uncached render (rows + count). The tree
+// is 436 nodes and changes rarely, so the parent→children map is loaded
+// once per process (5-min TTL — the same idiom as taxonomy-db's node
+// index) and subtrees expand by JS BFS; the hot statements then take the
+// finished scope as a plain text[] parameter into the GIN ?| filter. The
+// map load mirrors the CTE exactly (no status filter — the recursion never
+// had one). If the map cannot be loaded, expandScopeIds returns null and
+// the statements keep the recursive CTE as the cold path.
+// ---------------------------------------------------------------------------
+const SCOPE_MAP_TTL_MS = 5 * 60 * 1000
+let scopeChildrenCache: { children: Map<string, string[]>; at: number } | null = null
+let scopeChildrenInflight: Promise<Map<string, string[]> | null> | null = null
+
+type QueryClient = {
+  query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>
+}
+
+async function loadScopeChildren(client: QueryClient): Promise<Map<string, string[]> | null> {
+  if (scopeChildrenCache && Date.now() - scopeChildrenCache.at < SCOPE_MAP_TTL_MS) {
+    return scopeChildrenCache.children
+  }
+  if (!scopeChildrenInflight) {
+    scopeChildrenInflight = (async () => {
+      try {
+        const { rows } = await client.query(
+          `SELECT id::text AS id, parent_id::text AS parent_id FROM public.taxonomy_nodes`,
+        )
+        const children = new Map<string, string[]>()
+        for (const r of rows) {
+          if (!r.parent_id) continue
+          const arr = children.get(r.parent_id)
+          if (arr) arr.push(r.id)
+          else children.set(r.parent_id, [r.id])
+        }
+        scopeChildrenCache = { children, at: Date.now() }
+        return children
+      } catch {
+        return null
+      } finally {
+        scopeChildrenInflight = null
+      }
+    })()
+  }
+  return scopeChildrenInflight
+}
+
+/** Root ids + all descendants, expanded in-process. Null = cold path. */
+async function expandScopeIds(client: QueryClient, rootIds: string[]): Promise<string[] | null> {
+  const children = await loadScopeChildren(client)
+  if (!children) return null
+  const out = new Set<string>(rootIds)
+  const stack = [...rootIds]
+  while (stack.length) {
+    const cur = stack.pop()!
+    for (const c of children.get(cur) ?? []) {
+      if (!out.has(c)) {
+        out.add(c)
+        stack.push(c)
+      }
+    }
+  }
+  return [...out]
+}
+
+// The grid CORE: scope filter + item scan + variant-group dedup, ending at
+// the `ranked` CTE. It deliberately computes NEITHER the per-row media
+// lookup NOR the review aggregates — those run only for the page actually
+// served (rows tail) and never for the count or facet tails. (Measured
+// 2026-10-16, dog scope, EXPLAIN ANALYZE: media subquery loops
+// 8,014 -> 48; rows 357 -> 302 ms; count 230 -> 220 ms with its dedup
+// sort narrowed from 13.3 MB to 0.9 MB.) $1 = scope ids (hot:
+// pre-expanded subtree as text[]; cold: root uuid[] the recursive CTE
+// expands), $2 = tenant.
+function gridCoreSql(expandedScope: boolean): string {
+  const itemsCte = (scopePredicate: string) => `
   items AS (
     SELECT
       ci.id,
@@ -405,12 +492,6 @@ const GRID_ITEM_SQL = `
       COALESCE((ep.metadata->>'is_new')::bool, (ci.metadata->>'is_new')::bool, false) AS is_new,
       COALESCE((ep.metadata->>'is_best_seller')::bool, (ci.metadata->>'is_best_seller')::bool, false) AS is_best_seller,
       COALESCE((ep.metadata->>'is_salon_favorite')::bool, (ci.metadata->>'is_salon_favorite')::bool, false) AS is_salon_favorite,
-      (SELECT m.url FROM commerce_product_media m
-        WHERE m.catalog_item_id = ci.id
-        ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST
-        LIMIT 1) AS image,
-      review.n AS review_n,
-      review.avg AS review_avg,
       ROW_NUMBER() OVER (
         PARTITION BY ci.metadata->>'slug'
         ORDER BY COALESCE(cp.price, es.unit_price) ASC NULLS LAST, ci.created_at DESC
@@ -422,19 +503,57 @@ const GRID_ITEM_SQL = `
     LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
       AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
       AND (cp.valid_to IS NULL OR cp.valid_to >= now())
-    LEFT JOIN review_agg review ON review.pid = ci.id::text
     WHERE ci.tenant_id = $2::uuid
       AND ci.active = true
       AND ci.sellable = true
       AND ci.ecommerce_enabled = true
       AND COALESCE(ci.metadata->>'slug', '') <> ''
       AND COALESCE(cp.price, es.unit_price) > 0
-      AND ci.metadata->'taxonomy_node_ids' ?| (SELECT ARRAY(SELECT id::text FROM scope))
+      AND ${scopePredicate}
   ),
   ranked AS (
     SELECT * FROM items WHERE slug_rn = 1
+  )`
+  if (expandedScope) {
+    return `WITH ${itemsCte(`ci.metadata->'taxonomy_node_ids' ?| $1::text[]`)}`
+  }
+  return `
+  WITH RECURSIVE scope AS (
+    SELECT id FROM taxonomy_nodes WHERE id = ANY($1::uuid[])
+    UNION
+    SELECT tn.id FROM taxonomy_nodes tn JOIN scope s ON tn.parent_id = s.id
+  ),${itemsCte(`ci.metadata->'taxonomy_node_ids' ?| (SELECT ARRAY(SELECT id::text FROM scope))`)}`
+}
+
+// Rows tail: paginate the deduped set FIRST, then pay the media lookup and
+// the review aggregates for the <=48 served rows only. The review aggregate
+// is pre-grouped once over the visible-review set and joined AFTER paging,
+// so it feeds one page of rows, not the whole aisle.
+function gridRowsTail(where: string, orderBy: string, perPage: number, offset: number): string {
+  return `,
+  page AS (
+    SELECT * FROM ranked
+     WHERE price IS NOT NULL${where}
+     ORDER BY ${orderBy}
+     LIMIT ${perPage} OFFSET ${offset}
   )
-`
+  SELECT page.id, page.slug, page.name, page.brand, page.short_description, page.created_at,
+         page.price, page.compare_at,
+         (SELECT m.url FROM commerce_product_media m
+           WHERE m.catalog_item_id = page.id
+           ORDER BY m.is_primary DESC, m.sort_order ASC NULLS LAST
+           LIMIT 1) AS image,
+         page.in_stock, page.is_new, page.is_best_seller, page.is_salon_favorite,
+         review.n AS review_n, review.avg AS review_avg
+    FROM page
+    LEFT JOIN (
+      SELECT rr."productId" AS pid, count(*)::int AS n, avg(rr.rating) AS avg
+        FROM product_reviews rr
+       WHERE rr.visible = true
+       GROUP BY rr."productId"
+    ) review ON review.pid = page.id::text
+   ORDER BY ${orderBy}`
+}
 
 const GRID_SORT: Record<string, string> = {
   "best-selling": `is_best_seller DESC, created_at DESC NULLS LAST, price ASC`,
@@ -552,19 +671,19 @@ async function buildGridResult(
   const result = await withPg(async (client) => {
     const paramsRows: unknown[] = []
     const where = gridFilterWhere(filters, paramsRows, 2)
-    const rowsParams = [nodeIds, tenant, ...paramsRows]
+    // Scope resolves in-process when the cached children map is available;
+    // $1 then carries the whole pre-expanded subtree. Null → cold path:
+    // $1 carries the root ids and gridCoreSql keeps the recursive CTE.
+    const scopeIds = await expandScopeIds(client, nodeIds)
+    const coreSql = gridCoreSql(scopeIds != null)
+    const rowsParams = [scopeIds ?? nodeIds, tenant, ...paramsRows]
     const { rows } = await client.query(
-      GRID_ITEM_SQL +
-      ` SELECT id, slug, name, brand, short_description, created_at, price, compare_at, image, in_stock, is_new, is_best_seller, is_salon_favorite, review_n, review_avg
-        FROM ranked
-        WHERE price IS NOT NULL${where}
-        ORDER BY ${orderBy}
-        LIMIT ${perPage} OFFSET ${offset}`,
+      coreSql + gridRowsTail(where, orderBy, perPage, offset),
       rowsParams,
     )
 
     const { rows: countRows } = await client.query(
-      GRID_ITEM_SQL +
+      coreSql +
       ` SELECT COUNT(*)::int AS n FROM ranked WHERE price IS NOT NULL${where}`,
       rowsParams,
     )
@@ -734,13 +853,14 @@ export async function queryEnterpriseFacetRows(nodeIds: string[]): Promise<
 > {
   const tenant = DEFAULT_TENANT()
   return (await withPg(async (client) => {
+    const scopeIds = await expandScopeIds(client, nodeIds)
     const { rows } = await client.query(
-      GRID_ITEM_SQL +
+      gridCoreSql(scopeIds != null) +
       ` SELECT brand, price, in_stock
         FROM ranked
         WHERE price IS NOT NULL
         LIMIT 20000`,
-      [nodeIds, tenant],
+      [scopeIds ?? nodeIds, tenant],
     )
     return rows.map((r: any) => ({
       brand: r.brand || null,

@@ -116,6 +116,12 @@ export async function GET(req: NextRequest) {
           ORDER BY depth ASC, sort_order ASC, name ASC`,
         [tenant]
       );
+      // Count-source note (2026-10-16, DB Reports follow-up): this unnest
+      // census was measured against the product_taxonomy_nodes join and a
+      // GIN `?` join — both were SLOWER (217 / 145 ms vs 45 ms here), and
+      // the link table is a different grain that this face deliberately
+      // reports as its own column (product_links, next query). The items
+      // count stays a metadata census; do not merge the two sources.
       const { rows: itemCounts } = await c.query(
         `SELECT node_id, count(*)::int AS n
            FROM (

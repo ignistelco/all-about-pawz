@@ -107,6 +107,15 @@ let treeCache: TaxAnimal[] | null = null
 // The bare `products` table no longer exists in Supabase (catalog lives in
 // commerce_catalog_items); counts MUST fan out from metadata.taxonomy_node_ids
 // or every nav/category count silently reads as zero.
+//
+// The fan-out was re-measured 2026-10-16 (DB Reports follow-up, EXPLAIN
+// ANALYZE on the live DB) against both indexed alternatives and WON:
+// unnest 68 ms vs GIN `?` join 145 ms (436 bitmap probes re-fetch heap
+// rows per node) vs product_taxonomy_nodes join 217 ms. The link table
+// also DIVERGES from the metadata sets on the sellable catalog (11,398 vs
+// 15,238 item-node pairs; 160 vs 196 nodes with counts), so swapping the
+// source would silently change every nav count. Do not "fix" this into
+// the link table without re-proving both speed AND pair equality.
 // ---------------------------------------------------------------------------
 async function enterpriseNodeCounts(): Promise<Map<string, number>> {
   return cached("ent:node-counts", FACET_TTL_MS, async () => {
