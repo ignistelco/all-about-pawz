@@ -16,6 +16,10 @@ type Done = {
   portal_user_id: string | null;
   slug: string;
   email_sent: boolean;
+  provisioning?: {
+    template: { assigned: boolean; key: string | null; note?: string };
+    domain: string | null;
+  };
 };
 
 export default function FranchiseSignupPage() {
@@ -33,6 +37,7 @@ export default function FranchiseSignupPage() {
     phone: '',
     email: '',
     wordpress_url: '',
+    domain: '',
     royalty_rate: '',
     sendInvite: true,
   });
@@ -69,7 +74,7 @@ export default function FranchiseSignupPage() {
     setForm({
       businessName: '', slug: '', ownerName: '', ownerEmail: '', ownerPhone: '',
       address_line1: '', address_line2: '', city: '', state: '', postal_code: '',
-      phone: '', email: '', wordpress_url: '', royalty_rate: '', sendInvite: true,
+      phone: '', email: '', wordpress_url: '', domain: '', royalty_rate: '', sendInvite: true,
     });
   }
 
@@ -91,6 +96,8 @@ export default function FranchiseSignupPage() {
             <div className="flex justify-between"><dt className="text-muted-foreground">Primary location</dt><dd>{done.location_id ? 'Created' : '—'}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Agreement</dt><dd>{done.agreement_id ? 'Pending signature' : '—'}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Invite email</dt><dd>{done.email_sent ? 'Sent' : 'Not sent'}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Website domain</dt><dd className="font-mono text-xs">{done.provisioning?.domain || '—'}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Site template</dt><dd>{done.provisioning?.template.assigned ? `Assigned (${done.provisioning.template.key})` : 'Default applies (assignment skipped)'}</dd></div>
           </dl>
           <div className="flex gap-2 mt-6">
             <a href="/admin/settings/locations" className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium">View Locations</a>
@@ -133,6 +140,11 @@ export default function FranchiseSignupPage() {
             <div className="col-span-2">
               <label className={label}>WordPress / storefront URL</label>
               <input value={form.wordpress_url} onChange={(e) => set('wordpress_url', e.target.value)} placeholder="https://pawzaustin.com" className={input} />
+            </div>
+            <div className="col-span-2">
+              <label className={label}>Website domain (optional)</label>
+              <input value={form.domain} onChange={(e) => set('domain', e.target.value)} placeholder="pawzaustin.com" className={input} />
+              <p className="mt-1 text-xs text-muted-foreground">The custom domain this shop's website answers on — the public site resolves it to this tenant (brand, settings, template).</p>
             </div>
           </div>
         </div>

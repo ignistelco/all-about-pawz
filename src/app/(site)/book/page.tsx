@@ -3,6 +3,8 @@ import { PageHeader } from "@/components/site/site-chrome"
 import { HeroCtas } from "@/components/site/hero-ctas"
 import { BookingEntryCard } from "@/components/site/islands/booking-entry-cards"
 import { SITE_URL } from "@/lib/site-url"
+import { resolveSiteTenant } from "@/lib/site-tenant"
+import { getSiteTemplate } from "@/lib/site-templates"
 // The five appointment-flow steps — what happens on the flow page.
 const BOOKING_STEPS = [
   { n: "01", title: "SIGN IN", body: "Google or your email — one click and you're in." },
@@ -26,7 +28,122 @@ export const metadata = {
   alternates: { canonical: `${SITE_URL}/book` },
 }
 
-export default function BookPage() {
+export default async function BookPage() {
+  // S6 template switch: "house" is the current design below, unchanged.
+  // "salon" rearranges the SAME sections over the SAME step data: a
+  // centered brand-tinted hero, both entry cards together, then the two
+  // step bands stacked full-width. Nothing here reads CMS rows — the
+  // step lists are code constants and BookingEntryCard / HeroCtas are
+  // static — so both compositions stand with zero CMS rows.
+  const tenant = await resolveSiteTenant()
+  const template = getSiteTemplate(tenant.templateKey)
+
+  if (template.key === "salon") {
+    const primary = tenant.primaryColor || "oklch(0.6 0.093 62)"
+    const headingFont = tenant.brandFont ? { fontFamily: tenant.brandFont } : undefined
+    return (
+      <>
+        <PageHeader n="09" label="BOOK" />
+
+        {/* SALON HERO — centered copy, brand rule on top, photo as a
+            full-width strip below (house splits copy/photo side by side). */}
+        <section className="marble bg-cream px-8 py-16 text-center lg:px-12" style={{ borderTop: `4px solid ${primary}` }}>
+          <p className="eyebrow" style={{ color: primary }}>{tenant.name.toUpperCase()}</p>
+          <h1 className="mx-auto mt-4 font-display text-[42px] leading-[1.08] text-ink lg:text-[52px]" style={headingFont}>Your Pup Deserves This.</h1>
+          <p className="mx-auto mt-6 max-w-[430px] text-[12.5px] leading-[1.85] text-ink-soft">
+            Book an appointment or request a free consultation — all in one simple flow. Five quick steps and we&apos;ll take care of the rest.
+          </p>
+          <div className="flex justify-center">
+            <HeroCtas bookLabel="BOOK AN APPOINTMENT" consultLabel="SCHEDULE A CONSULTATION" />
+          </div>
+        </section>
+        <div className="relative h-[280px] lg:h-[360px]">
+          <img
+            src="/Book/bookhero-v2.jpeg"
+            alt="Gray poodle wearing a pumpkin bandana sitting in the All About Pawz grooming salon beneath the shop sign"
+            width={1376}
+            height={768}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        </div>
+
+        {/* ENTRY CARDS TOGETHER — house interleaves each card with its
+            step band and a dog photo; salon presents both doors at once,
+            over the two salon photos. */}
+        <section className="grid grid-cols-1 lg:grid-cols-2">
+          <div className="relative min-h-[300px]">
+            <img
+              src="/Book/bookdog-black.jpeg"
+              alt="Black poodle resting on its plush cushion in the All About Pawz salon"
+              width={1365}
+              height={1024}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+          </div>
+          <div className="marble flex flex-col justify-center bg-cream px-8 py-14 lg:px-12">
+            <BookingEntryCard type="appointment" />
+          </div>
+          <div className="marble flex flex-col justify-center bg-cream px-8 py-14 lg:px-12">
+            <BookingEntryCard type="consultation" />
+          </div>
+          <div className="relative min-h-[300px]">
+            <img
+              src="/Book/bookdog-brown.jpeg"
+              alt="Golden doodle in a bow tie sitting beneath the All About Pawz sign"
+              width={606}
+              height={455}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+          </div>
+        </section>
+
+        {/* BOOKING STEPS — same dark band, stacked: headline on top,
+            the five cards full-width below (house uses a side rail). */}
+        <section className="bg-ink px-8 py-12 lg:px-12">
+          <div className="text-center">
+            <p className="eyebrow-dark">HOW BOOKING WORKS</p>
+            <h2 className="mt-3 font-display text-[30px] leading-[1.18] text-on-dark">Five Steps. One Minute. Every Pup.</h2>
+            <p className="mx-auto mt-4 max-w-[430px] text-[12px] leading-[1.75] text-on-dark-muted">
+              Five simple steps, about a minute. Your progress saves as you go, so you can step away and pick up right where you left off.
+            </p>
+            <Link href="/book/appointment" className="btn-gold mt-6 inline-flex">START BOOKING</Link>
+          </div>
+          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            {BOOKING_STEPS.map((s) => (
+              <div key={s.n} className="border border-gold/25 px-5 py-5">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full border border-gold/40 text-[10.5px] font-bold tracking-[0.08em] text-black">{s.n}</span>
+                <h3 className="mt-3 text-[11px] font-bold tracking-[0.15em] text-black">{s.title}</h3>
+                <p className="mt-2 text-[11.5px] leading-[1.65] text-on-dark-muted">{s.body}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* CONSULT STEPS — same stacked treatment, set off from the
+            booking band above by the tenant's brand-color rule. */}
+        <section className="bg-ink px-8 py-12 lg:px-12" style={{ borderTop: `4px solid ${primary}` }}>
+          <div className="text-center">
+            <p className="eyebrow-dark">FREE CONSULTATIONS</p>
+            <h2 className="mt-3 font-display text-[30px] leading-[1.18] text-on-dark">Every Pup. Every Question. Every Answer.</h2>
+            <p className="mx-auto mt-4 max-w-[430px] text-[12px] leading-[1.75] text-on-dark-muted">
+              New to grooming, a tricky coat, or just want to talk it through first? Request a free consultation with the card above — no deposit, no pressure.
+            </p>
+            <Link href="/book/consultation" className="btn-gold mt-6 inline-flex">REQUEST A CONSULTATION</Link>
+          </div>
+          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {CONSULT_STEPS.map((s) => (
+              <div key={s.n} className="border border-gold/25 px-5 py-5">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full border border-gold/40 text-[10.5px] font-bold tracking-[0.08em] text-black">{s.n}</span>
+                <h3 className="mt-3 text-[11px] font-bold tracking-[0.15em] text-black">{s.title}</h3>
+                <p className="mt-2 text-[11.5px] leading-[1.65] text-on-dark-muted">{s.body}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      </>
+    )
+  }
+
   return (
     <>
       <PageHeader n="09" label="BOOK" />

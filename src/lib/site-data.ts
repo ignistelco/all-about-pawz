@@ -1,5 +1,6 @@
 import "server-only"
 import { repo, type CmsResource } from "./repo"
+import { resolveSiteTenant } from "./site-tenant"
 
 // Server-side data access for the public site (server components).
 // Reads from the same database the admin writes to (Supabase when configured +
@@ -27,13 +28,18 @@ async function list<T = any>(r: CmsResource): Promise<T[]> {
 }
 
 export async function getSiteContent(): Promise<SiteContent> {
+  // S5: site settings bind to the tenant resolved from the request host
+  // (master fallback — resolveSiteTenant never throws). Without this the
+  // server render path served the master tenant's settings on every
+  // domain while only the client chrome saw the host tenant's brand.
+  const siteTenant = await resolveSiteTenant()
   const [
     services, serviceItems, products, gallery, packages, addons,
     faqs, policies, testimonials, settings,
   ] = await Promise.all([
     list("services"), list("serviceItems"), list("products"), list("gallery"), list("packages"),
     list("addons"), list("faqs"), list("policies"), list("testimonials"),
-    repo.getSettings(),
+    repo.getSettings(siteTenant.id),
   ])
   return {
     services: services.filter((s: any) => s.visible),
@@ -51,5 +57,7 @@ export async function getResource<T = any>(r: CmsResource): Promise<T[]> {
 }
 
 export async function getSettings(): Promise<Record<string, string>> {
-  return repo.getSettings()
+  // S5 host binding, same as getSiteContent above.
+  const siteTenant = await resolveSiteTenant()
+  return repo.getSettings(siteTenant.id)
 }

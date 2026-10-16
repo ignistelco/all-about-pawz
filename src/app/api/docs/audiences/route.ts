@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { resolveTenantId } from "@/lib/admin-api";
-import { listAudiences, docsServiceConfigured } from "@/lib/docs-center";
+import { listAudiencesForSite, docsServiceConfigured } from "@/lib/docs-center";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/docs/audiences — the 12 role audiences for the role switcher.
-export async function GET(req: Request) {
-  const audiences = await listAudiences(resolveTenantId(req));
+// Bound to the host-resolved tenant with master fallback (S5).
+export async function GET() {
+  const audiences = await listAudiencesForSite();
   return NextResponse.json({
     data: audiences,
     total: audiences.length,

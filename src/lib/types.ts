@@ -65,6 +65,8 @@ export type DawgNavSection =
   | "docs"
   | "ai-ops"
   | "audit"
+  | "my-website"
+  | "website-templates"
   | "profile"
   // Seller Center sections (B.16 shell) — ids are the /seller route segments.
   | "onboarding"

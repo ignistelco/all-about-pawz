@@ -14,6 +14,7 @@
 // ============================================================================
 
 import type { DawgNavSection } from '@/lib/types';
+import { MASTER_ONLY_MODULES } from '@/lib/franchise-access';
 
 /** Admin OS pillars (the header pills + ModuleNav groups). */
 export type AdminPillar = 'CRM' | 'ORDERS' | 'ACCOUNTING' | 'MARKETPLACE' | 'POS' | 'LEARN';
@@ -70,6 +71,19 @@ export const SECTION_MODULE: Record<string, string> = {
   docs: 'docs',
 };
 
+/** Nav sections a child tenant never sees, at any role — the sections
+ * whose module is master-only (franchise-access.ts), plus two surface
+ * entries with no module mapping of their own: 'ai-ops' (module ai_ops,
+ * unmapped above) and 'website-templates' (the master template
+ * assignment surface — franchise tenants get My Website instead). */
+export const MASTER_ONLY_SECTION_IDS: string[] = [
+  ...Object.keys(SECTION_MODULE).filter((s) =>
+    (MASTER_ONLY_MODULES as string[]).includes(SECTION_MODULE[s]),
+  ),
+  'ai-ops',
+  'website-templates',
+];
+
 /** Module keys that gate each pillar (mirrors the permission editor's groups). */
 export const PILLAR_MODULES: Record<AdminPillar, string[]> = {
   CRM: ['crm', 'customers', 'leads', 'appointments', 'communications', 'staff_groomer_management'],
@@ -86,7 +100,11 @@ export function sectionAllowed(
   section: string,
   allowedModules: string[] | null,
   isOwner: boolean,
+  isMasterTenant: boolean = true,
 ): boolean {
+  // Franchise deny: master-only sections are hidden from child tenants
+  // at EVERY role — the owner bypass below must not resurrect them.
+  if (!isMasterTenant && MASTER_ONLY_SECTION_IDS.includes(section)) return false;
   if (isOwner || allowedModules === null) return true; // fail open
   const moduleKey = SECTION_MODULE[section];
   if (!moduleKey) return true; // unmapped sections fail open, never hide
@@ -97,23 +115,39 @@ export function pillarAllowed(
   pillar: AdminPillar,
   allowedModules: string[] | null,
   isOwner: boolean,
+  isMasterTenant: boolean = true,
 ): boolean {
-  if (isOwner || allowedModules === null) return true; // fail open
   if (pillar === 'LEARN') return true;
-  return (PILLAR_MODULES[pillar] || []).some((k) => allowedModules.includes(k));
+  // Franchise deny: strip master-only module keys for child tenants; a
+  // pillar gated only by master-only modules (MARKETPLACE) disappears.
+  const mods = isMasterTenant
+    ? PILLAR_MODULES[pillar] || []
+    : (PILLAR_MODULES[pillar] || []).filter(
+        (k) => !(MASTER_ONLY_MODULES as string[]).includes(k),
+      );
+  if (!isMasterTenant && mods.length === 0) return false;
+  if (isOwner || allowedModules === null) return true; // fail open
+  return mods.some((k) => allowedModules.includes(k));
 }
 
 /** The section ids the current user may see, or null when everything may
  *  show (owner, or permissions unfetched — fail open). Passed to ModuleNav
- *  as `allowedSections`. */
+ *  as `allowedSections`. For a child tenant the result is never null:
+ *  master-only sections are always removed, owner or not. */
 export function allowedSectionIds(
   allowedModules: string[] | null,
   isOwner: boolean,
+  isMasterTenant: boolean = true,
 ): string[] | null {
-  if (isOwner || allowedModules === null) return null;
-  return Object.keys(SECTION_MODULE).filter((s) =>
-    allowedModules.includes(SECTION_MODULE[s]),
-  );
+  const base =
+    isOwner || allowedModules === null
+      ? null
+      : Object.keys(SECTION_MODULE).filter((s) =>
+          allowedModules.includes(SECTION_MODULE[s]),
+        );
+  if (isMasterTenant) return base;
+  const all = base ?? [...Object.keys(SECTION_MODULE), 'ai-ops'];
+  return all.filter((s) => !MASTER_ONLY_SECTION_IDS.includes(s));
 }
 
 export type { DawgNavSection };
