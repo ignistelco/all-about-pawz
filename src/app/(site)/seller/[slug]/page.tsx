@@ -12,6 +12,8 @@ import { muxPlaybackUrl, muxThumbnailUrl } from "@/lib/streaming/mux"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { ProductCard } from "@/components/site/shop/product-card"
 import { SITE_URL } from "@/lib/site-url"
+import { ListingShareIntents } from "@/components/pawz/seller/SellerSocialShare"
+import { listingPublicUrl } from "@/lib/sellers/social-share"
 
 // ---------------------------------------------------------------------------
 // /seller/[slug] — the PUBLIC per-seller page (Sunny, 2026-10-14: "seller
@@ -59,8 +61,8 @@ function ProductGrid({ products }: { products: StorefrontProduct[] }) {
   return (
     <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {products.map((p) => (
+        <div key={p.id} className="flex flex-col gap-2">
         <ProductCard
-          key={p.id}
           product={{
             id: p.id,
             name: p.name,
@@ -80,6 +82,16 @@ function ProductGrid({ products }: { products: StorefrontProduct[] }) {
             ratingCount: p.ratingCount,
           }}
         />
+        <ListingShareIntents
+          compact
+          target={{
+            url: listingPublicUrl(p.slug),
+            title: p.name,
+            imageUrl: p.image,
+            description: p.shortDescription,
+          }}
+        />
+        </div>
       ))}
     </div>
   )

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { Package, Search, Plus, Loader2, X } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
+import { SellerSocialShare } from "@/components/pawz/seller/SellerSocialShare"
 
 type Listing = {
   id: string
@@ -157,6 +158,7 @@ export default function CatalogListingsPage() {
                 <th className="px-4 py-3 font-medium text-muted-foreground">Price</th>
                 <th className="px-4 py-3 font-medium text-muted-foreground">Stock</th>
                 <th className="px-4 py-3 font-medium text-muted-foreground">Health</th>
+                <th className="px-4 py-3 font-medium text-muted-foreground">Promote</th>
               </tr>
             </thead>
             <tbody>
@@ -194,6 +196,14 @@ export default function CatalogListingsPage() {
                     {l.stock != null ? l.stock : "—"}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">—</td>
+                  <td className="min-w-56 px-4 py-3 align-top">
+                    <SellerSocialShare
+                      listingId={l.id}
+                      title={l.name}
+                      slug={l.slug}
+                      imageUrl={l.image}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
