@@ -280,10 +280,8 @@ export async function accrueSellerEarnings(
     }
     const feeSource = resolved.referral.source;
 
-    // Per-order types charge on every order in the run. Storage is
-    // per-period and joins in the next step of this module's build;
-    // until it does, its resolved schedule is recorded but the
-    // per-order loop below charges the four per-order types only.
+    // Per-order types charge on every order in the run; storage is
+    // per-period and is charged once below, after gross is known.
     const PER_ORDER_TYPES: FeeType[] = [
       "referral",
       "fulfillment",
@@ -308,6 +306,29 @@ export async function accrueSellerEarnings(
       perOrder.push({ id: o.id, fee, byType });
       gross = money(gross + o.total);
       fees = money(fees + fee);
+    }
+
+    // Storage — PER PERIOD: a single charge for this accrual run
+    // (rate % of the run's gross, else the flat amount once, capped
+    // at the run's gross), never multiplied per order. It is then
+    // allocated across the run's orders pro-rata by order total —
+    // the final order absorbs rounding — so each order's stamped
+    // earnings_fee / earnings_fees and the period statements built
+    // from those stamps sum exactly to the run's total fees.
+    const storageFee = feeOnBasis(resolved.storage, gross);
+    if (storageFee > 0 && gross > 0) {
+      feeBreakdown.storage = storageFee;
+      fees = money(fees + storageFee);
+      let allocated = 0;
+      perOrder.forEach((o, i) => {
+        const share =
+          i === perOrder.length - 1
+            ? money(storageFee - allocated)
+            : money(storageFee * (sellerOrders[i].total / gross));
+        allocated = money(allocated + share);
+        o.byType.storage = share;
+        o.fee = money(o.fee + share);
+      });
     }
     const net = money(gross - fees);
 
