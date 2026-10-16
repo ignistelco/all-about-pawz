@@ -1,4 +1,4 @@
--- 20261080 — Website template assignment + host-resolution indexes
+-- 20261099 — Website template assignment + host-resolution indexes
 -- (franchise authoring spec S5/S6).
 --
 -- WHAT THIS MIGRATION DOES

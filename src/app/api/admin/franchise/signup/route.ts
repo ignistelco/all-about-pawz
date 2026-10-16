@@ -16,7 +16,7 @@ import { esc, simpleEmail } from "@/lib/email/design";
  *   1. tenants row (tenant_type='franchise', parent = all-about-pawz master;
  *      custom_domain set when `domain` is provided)
  *   1b. Starter website assignment: tenants.template_key = 'house' (the
- *       default site template) — guarded on migration 20261080's column
+ *       default site template) — guarded on migration 20261099's column
  *       existing; the response's provisioning summary reports the skip
  *       honestly when it does not
  *   2. franchise_locations row (business record, slug, WP url)
@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
       // the default site template — "house", DEFAULT_TEMPLATE_KEY in
       // @/lib/site-templates — so its My Website surface and public site
       // have a template from day one. Guarded on the column existing:
-      // migration 20261080 may not be applied yet, and a missing column
+      // migration 20261099 may not be applied yet, and a missing column
       // must not fail the signup; the provisioning summary reports the
       // skip (read-time default still applies the same template).
       let templateAssigned = false;
@@ -147,7 +147,7 @@ export async function POST(req: NextRequest) {
         templateAssigned = true;
       } else {
         templateNote =
-          "tenants.template_key missing (migration 20261080 not applied) — assignment skipped; the default template still applies at read time";
+          "tenants.template_key missing (migration 20261099 not applied) — assignment skipped; the default template still applies at read time";
       }
 
       // 2. Franchise business record.

@@ -50,7 +50,7 @@ export type SiteTenant = {
   primaryDomain: string | null
   socialLinks: Record<string, string> | null
   /** Website template assignment (tenants.template_key, migration
-   * 20261080). Null = the default template. */
+   * 20261099). Null = the default template. */
   templateKey: string | null
 }
 

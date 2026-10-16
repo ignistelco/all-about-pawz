@@ -37,7 +37,7 @@ type TenantAssignmentRow = {
   primary_domain: string | null;
 };
 
-/** True when the tenants.template_key column exists (migration 20261080
+/** True when the tenants.template_key column exists (migration 20261099
  * may not be applied yet — reads must tolerate its absence). */
 async function templateKeyColumnExists(client: any): Promise<boolean> {
   const r = await client.query(
@@ -133,7 +133,7 @@ export async function PATCH(req: NextRequest) {
     if (!(await templateKeyColumnExists(client))) {
       return {
         status: 503 as const,
-        payload: { error: "tenants.template_key does not exist yet — migration 20261080 has not been applied." },
+        payload: { error: "tenants.template_key does not exist yet — migration 20261099 has not been applied." },
       };
     }
 

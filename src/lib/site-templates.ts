@@ -11,7 +11,7 @@
 // no settings rows and no content still gets a complete, honest page.
 //
 // Assignment lives on the tenant (tenants.template_key, migration
-// 20261080; null = the default template). This module is the registry
+// 20261099; null = the default template). This module is the registry
 // only — it holds no tenant state and reads no database. Other crews
 // import SITE_TEMPLATES and getSiteTemplate from "@/lib/site-templates".
 // ---------------------------------------------------------------------------
