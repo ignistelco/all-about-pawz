@@ -6,6 +6,7 @@
 // callers render honest empty states, never fake content.
 
 import { ADMIN_TENANT_ID } from "@/lib/admin-api";
+import { MASTER_TENANT_ID, resolveSiteTenant } from "@/lib/site-tenant";
 
 const SB_URL = (
   process.env.SUPABASE_URL || "https://qdgfkxbkqcnuhckhvhzd.supabase.co"
