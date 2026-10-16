@@ -10,8 +10,23 @@
 // attribution and every seller order surface was permanently empty.
 //
 // The contract, followed exactly as the readers resolve it:
-//   - A product's seller is commerce_catalog_items.metadata->>'seller_id'
-//     (the stamp the seller listing writers put on their own items).
+//   - A product's seller is resolved the way the platform's own item
+//     attribution resolves it (the PDP "Sold by" door in
+//     lib/sellers/storefront.ts, the admin orders seller search):
+//       (a) commerce_catalog_items.metadata->>'seller_id' — the stamp
+//           the seller listing writers put on their own items; OR
+//       (b) an APPROVED, non-suppressed seller_listings offer on the
+//           catalog item — the governed listing the imports
+//           canonical-match path creates when a seller attaches to an
+//           existing platform product. That path deliberately does NOT
+//           stamp the shared catalog item (it is not the seller's own
+//           item), so a writer that reads only the stamp can never
+//           attribute a matched-attach sale — the resolution gap this
+//           leg closes.
+//     Either leg attributes only to a seller who exists in
+//     public.sellers for the item's tenant with status 'approved'
+//     (the PDP door's public-attribution rule, and the join the
+//     accrual engine itself requires before it will accrue an order).
 //   - A buyer's cart line names products by the ids the storefront sells:
 //     the feed product id (erp_products.id, bridged to the catalog item
 //     through erp_product_skus) or the catalog item id itself. Resolution
@@ -70,13 +85,40 @@ export async function resolveOrderSellerIds(
   const ids = [...new Set(productIds.map((p) => String(p || "")).filter(Boolean))]
   if (ids.length === 0) return []
   const rows = await q(
-    `SELECT DISTINCT ci.metadata->>'seller_id' AS seller_id
-       FROM public.commerce_catalog_items ci
-      WHERE ci.tenant_id = $1
-        AND COALESCE(ci.metadata->>'seller_id', '') <> ''
-        AND ( ci.id::text = ANY($2::text[])
-           OR ci.sku_id IN (SELECT es.id FROM public.erp_product_skus es
-                             WHERE es.product_id::text = ANY($2::text[])) )`,
+    `SELECT DISTINCT seller_id FROM (
+       -- (a) The catalog item's own seller stamp (seller-created items).
+       SELECT ci.metadata->>'seller_id' AS seller_id
+         FROM public.commerce_catalog_items ci
+         JOIN public.sellers s
+           ON s.id::text = ci.metadata->>'seller_id'
+          AND s.tenant_id = ci.tenant_id
+          AND s.status = 'approved'
+        WHERE ci.tenant_id = $1
+          AND COALESCE(ci.metadata->>'seller_id', '') <> ''
+          AND ( ci.id::text = ANY($2::text[])
+             OR ci.sku_id IN (SELECT es.id FROM public.erp_product_skus es
+                               WHERE es.product_id::text = ANY($2::text[])) )
+       UNION
+       -- (b) The governed listing: an approved, non-suppressed
+       -- seller_listings offer on the resolved catalog item (the
+       -- imports canonical-match attach — the shared platform item
+       -- itself carries no seller stamp by design).
+       SELECT sl.seller_id::text AS seller_id
+         FROM public.seller_listings sl
+         JOIN public.sellers s
+           ON s.id = sl.seller_id
+          AND s.tenant_id = sl.tenant_id
+          AND s.status = 'approved'
+         JOIN public.commerce_catalog_items ci ON ci.id = sl.product_id
+        WHERE sl.tenant_id = $1
+          AND ci.tenant_id = $1
+          AND sl.status = 'approved'
+          AND COALESCE(sl.suppression_reason, '') = ''
+          AND ( ci.id::text = ANY($2::text[])
+             OR ci.sku_id IN (SELECT es.id FROM public.erp_product_skus es
+                               WHERE es.product_id::text = ANY($2::text[])) )
+     ) attributed
+     WHERE COALESCE(seller_id, '') <> ''`,
     [tenantId, ids],
   )
   return rows.map((r) => String(r.seller_id || "")).filter(Boolean)
