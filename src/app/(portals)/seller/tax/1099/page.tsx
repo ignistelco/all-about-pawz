@@ -40,8 +40,22 @@ export default function TaxDocumentsPage() {
             {
               key: "document_url",
               label: "",
-              render: (r) =>
-                field(r, "document_url") ? (
+              render: (r) => {
+                // A 1099-K's stored document_url points at the ADMIN
+                // form view — a portal a seller session cannot open.
+                // The seller's copy is the in-portal document page,
+                // served from the same generation record.
+                if ((field(r, "doc_type") || "").toUpperCase() === "1099-K") {
+                  return (
+                    <a
+                      href={`/seller/tax/1099/${String(r.id)}`}
+                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                    >
+                      <Download className="h-3 w-3" /> View form
+                    </a>
+                  )
+                }
+                return field(r, "document_url") ? (
                   <a
                     href={field(r, "document_url")}
                     target="_blank"
@@ -52,7 +66,8 @@ export default function TaxDocumentsPage() {
                   </a>
                 ) : (
                   "—"
-                ),
+                )
+              },
             },
           ]}
           rows={data.documents}

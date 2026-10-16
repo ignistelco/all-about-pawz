@@ -7,12 +7,16 @@
 // never a hardcoded "Good standing" label. The original page printed
 // fake "—" metrics beside a hardcoded standing banner; both are gone.
 
+import { useState } from "react"
 import Link from "next/link"
-import { AlertTriangle, ArrowRight, CheckCircle2, Gauge } from "lucide-react"
+import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardList, Gauge, Loader2 } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import {
   SellerLoading,
   SellerLoadError,
+  StatusPill,
+  fmtDate,
+  sellerPost,
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
 import { fmtKpiValue, latestByKey, type PerformanceData } from "../_components/KpiView"
@@ -20,6 +24,10 @@ import { RefreshMeasurements } from "../../analytics/_components/FactsView"
 
 interface GovernanceData {
   violations: Record<string, unknown>[]
+}
+
+interface OverviewData extends PerformanceData {
+  remediationPlans: Record<string, unknown>[]
 }
 
 const LINKS = [
@@ -31,8 +39,181 @@ const LINKS = [
   { href: "/seller/performance/regional", label: "Regional performance" },
 ]
 
+// Remediation plans (K.5) — the seller's plans on record
+// (seller_remediation_plans, the same store the admin A4 desk works)
+// and the submission form. A submission is born 'active' in that
+// store with the seller's corrective actions and committed deadline;
+// the platform team reviews and closes plans out from their desk.
+function RemediationPlans({
+  plans,
+  definitions,
+  violations,
+  onSubmitted,
+}: {
+  plans: Record<string, unknown>[]
+  definitions: Record<string, unknown>[]
+  violations: Record<string, unknown>[]
+  onSubmitted: () => void
+}) {
+  const [showForm, setShowForm] = useState(false)
+  const [title, setTitle] = useState("")
+  const [trigger, setTrigger] = useState("")
+  const [requirements, setRequirements] = useState("")
+  const [deadline, setDeadline] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
+
+  const hasActive = plans.some((p) => String(p.status) === "active")
+  const openViolations = violations.filter(
+    (v) => !["resolved", "closed", "dismissed"].includes(String(v.status || "").toLowerCase()),
+  )
+
+  const submit = async () => {
+    setBusy(true)
+    setNotice(null)
+    setFormError(null)
+    try {
+      const payload: Record<string, unknown> = {
+        action: "submit_plan",
+        title: title.trim() || undefined,
+        requirements: requirements.trim(),
+        deadline,
+      }
+      if (trigger.startsWith("kpi:")) payload.kpi_key = trigger.slice(4)
+      if (trigger.startsWith("violation:")) payload.violation_id = trigger.slice(10)
+      await sellerPost("/api/seller/performance", payload)
+      setNotice("Remediation plan submitted — the platform team can see it on their desk now.")
+      setShowForm(false)
+      setTitle("")
+      setTrigger("")
+      setRequirements("")
+      setDeadline("")
+      onSubmitted()
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "The plan didn't go through.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const inputCls = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+
+  return (
+    <div className="rounded-xl border bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 font-semibold">
+          <ClipboardList className="h-5 w-5 text-muted-foreground" /> Remediation plans
+        </h2>
+        {!hasActive && !showForm && (
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Submit a remediation plan
+          </button>
+        )}
+      </div>
+      {notice && <p className="mt-3 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+      {plans.length === 0 && !showForm ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          No remediation plans on your record. If a KPI slips or a violation lands, you can submit
+          your corrective plan here — what you will fix and by when — and the platform team works
+          from it.
+        </p>
+      ) : null}
+      {plans.length > 0 && (
+        <div className="mt-3 space-y-3">
+          {plans.map((p) => (
+            <div key={String(p.id)} className="rounded-lg border p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{String(p.title || "Remediation plan")}</span>
+                <StatusPill value={p.status} />
+                <span className="text-xs text-muted-foreground capitalize">
+                  Trigger: {String(p.trigger_type || "manual").replace(/_/g, " ")}
+                  {p.kpi_key ? ` · ${String(p.kpi_key).replace(/_/g, " ")}` : ""}
+                </span>
+                {p.deadline ? (
+                  <span className="text-xs text-muted-foreground">Deadline {fmtDate(p.deadline)}</span>
+                ) : null}
+              </div>
+              {p.requirements ? (
+                <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{String(p.requirements)}</p>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
+      {hasActive && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          One plan is active at a time — it must be completed or closed by the platform team before
+          a new one can be submitted.
+        </p>
+      )}
+      {showForm && (
+        <div className="mt-4 space-y-3 border-t pt-4">
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-muted-foreground">Plan title (optional)</span>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} placeholder="e.g. Fix late dispatch on warehouse orders" />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-muted-foreground">This plan answers</span>
+            <select value={trigger} onChange={(e) => setTrigger(e.target.value)} className={inputCls}>
+              <option value="">A general performance concern</option>
+              {definitions.map((d) => (
+                <option key={String(d.key)} value={`kpi:${String(d.key)}`}>
+                  KPI — {String(d.name || d.key)}
+                </option>
+              ))}
+              {openViolations.map((v) => (
+                <option key={String(v.id)} value={`violation:${String(v.id)}`}>
+                  Violation — {String(v.violation_type || "violation").replace(/_/g, " ")} ({fmtDate(v.created_at)})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-muted-foreground">Corrective actions you will take</span>
+            <textarea
+              value={requirements}
+              onChange={(e) => setRequirements(e.target.value)}
+              rows={4}
+              className={inputCls}
+              placeholder="The concrete steps you will take, and how you'll keep the problem from recurring."
+            />
+          </label>
+          <label className="block max-w-xs">
+            <span className="mb-1 block text-xs font-medium text-muted-foreground">Completion deadline</span>
+            <input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} className={inputCls} />
+          </label>
+          {formError && <p className="text-sm text-destructive">{formError}</p>}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={submit}
+              disabled={busy || !requirements.trim() || !deadline}
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              Submit plan
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function PerformanceOverviewPage() {
-  const perf = useSellerApi<PerformanceData>("/api/seller/performance")
+  const perf = useSellerApi<OverviewData>("/api/seller/performance")
   const gov = useSellerApi<GovernanceData>("/api/seller/governance")
 
   if (perf.loading || gov.loading) return <SellerLoading label="Loading your performance…" />
@@ -107,6 +288,13 @@ export default function PerformanceOverviewPage() {
           })}
         </div>
       )}
+
+      <RemediationPlans
+        plans={perf.data.remediationPlans || []}
+        definitions={perf.data.definitions}
+        violations={gov.data?.violations || []}
+        onSubmitted={() => perf.reload()}
+      />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {LINKS.map((l) => (

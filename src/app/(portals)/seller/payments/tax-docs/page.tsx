@@ -67,7 +67,17 @@ export default function TaxDocsPage() {
           {
             header: "File",
             cell: (d) =>
-              d.document_url ? (
+              // A 1099-K's stored document_url points at the ADMIN form
+              // view, which a seller session cannot open — the seller's
+              // copy is the in-portal document page (same record).
+              String(d.doc_type || "").toUpperCase() === "1099-K" ? (
+                <a
+                  href={`/seller/tax/1099/${String(d.id)}`}
+                  className="font-medium text-primary hover:underline"
+                >
+                  View form
+                </a>
+              ) : d.document_url ? (
                 <a
                   href={String(d.document_url)}
                   target="_blank"
