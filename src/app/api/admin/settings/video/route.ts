@@ -17,6 +17,13 @@ import {
   type VideoProvider,
   type VideoSettingsState,
 } from "@/lib/telemedicine/video"
+import {
+  DEFAULT_CONSULT_FEE_CENTS,
+  getConsultFeeState,
+  isValidConsultFeeCents,
+  setConsultFeeCents,
+  type ConsultFeeState,
+} from "@/lib/telemedicine/pricing"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -32,6 +39,13 @@ export const dynamic = "force-dynamic"
 // PUT saves the provider choice, the enabled switch, and any non-blank
 // credential fields. Blank credential fields keep the stored values.
 // DELETE removes the tenant's whole video settings row.
+//
+// Consult pricing rides this surface too (owner ruling 2026-10-16):
+// GET returns the tenant's consult-fee state under `pricing`, and a PUT
+// body may carry consultFeeCents (whole cents) to set the admin's price
+// for new bookings, or null to clear it back to the default. The fee
+// itself lives in telemedicine/pricing.ts (app_settings pattern,
+// per-tenant); booking stamps it onto each new session record.
 //
 // Both mutations write telemed_audit_log through the telemedicine
 // trail's own writer. Their details carry provider + enabled + field
@@ -152,16 +166,32 @@ export async function GET(req: NextRequest) {
   if (gate) return gate
 
   const tenantId = resolveTenantId(req)
-  const settings = await withPg((client) =>
-    getVideoSettingsState(client, tenantId),
-  )
-  if (!settings) {
+  const result = await withPg(async (client) => {
+    const settings = await getVideoSettingsState(client, tenantId)
+    if (!settings) return null
+    // Consult pricing rides this surface (owner ruling 2026-10-16: the
+    // fee is the admin's setting): the fee in force for new bookings,
+    // whether an admin has set it, and the built-in default it falls
+    // back to until set.
+    const pricing = await getConsultFeeState(client, tenantId)
+    return { settings, pricing }
+  })
+  if (!result) {
     return NextResponse.json(
       { ok: false, error: "Database unavailable." },
       { status: 503 },
     )
   }
-  return NextResponse.json({ ok: true, settings })
+  return NextResponse.json({
+    ok: true,
+    settings: result.settings,
+    pricing: {
+      consultFeeCents: result.pricing.feeCents,
+      consultFeeIsSet: result.pricing.isSet,
+      consultFeeSource: result.pricing.source,
+      defaultConsultFeeCents: DEFAULT_CONSULT_FEE_CENTS,
+    },
+  })
 }
 
 export async function PUT(req: NextRequest) {
@@ -177,6 +207,20 @@ export async function PUT(req: NextRequest) {
   const tenantId = resolveTenantId(req)
   const parsed = parseSaveInput(body, tenantId)
   if ("error" in parsed) return badRequest(parsed.error)
+
+  // Consult pricing (optional in this body; absent = unchanged):
+  //   number → set the tenant's consult fee (validated whole cents)
+  //   null   → clear it, so the default price applies again
+  const feeField = isRecord(body) ? body.consultFeeCents : undefined
+  if (
+    feeField !== undefined &&
+    feeField !== null &&
+    !isValidConsultFeeCents(feeField)
+  ) {
+    return badRequest(
+      "consultFeeCents must be a whole number of cents between 100 and 1000000, or null to clear it.",
+    )
+  }
 
   const actorId = await getActorIdFromRequest(req).catch(() => null)
   const result = await withPg(async (client) => {
@@ -195,7 +239,36 @@ export async function PUT(req: NextRequest) {
       ipAddress: requestIp(req),
       userAgent: requestUserAgent(req),
     })
-    return saved.state
+    let pricing: ConsultFeeState
+    if (feeField !== undefined) {
+      const before = await getConsultFeeState(client, tenantId)
+      pricing = await setConsultFeeCents(
+        client,
+        tenantId,
+        feeField === null ? null : Number(feeField),
+      )
+      await writeTelemedAudit(client, {
+        tenantId,
+        actorId,
+        actorType: "admin",
+        action: "consult_pricing.updated",
+        reason:
+          feeField === null
+            ? "Consult fee cleared — the default price applies to new bookings"
+            : "Consult fee updated — applies to new bookings only",
+        details: {
+          previousFeeCents: before.feeCents,
+          previousSource: before.source,
+          feeCents: pricing.feeCents,
+          source: pricing.source,
+        },
+        ipAddress: requestIp(req),
+        userAgent: requestUserAgent(req),
+      })
+    } else {
+      pricing = await getConsultFeeState(client, tenantId)
+    }
+    return { settings: saved.state, pricing }
   })
   if (!result) {
     return NextResponse.json(
@@ -203,7 +276,16 @@ export async function PUT(req: NextRequest) {
       { status: 503 },
     )
   }
-  return NextResponse.json({ ok: true, settings: result })
+  return NextResponse.json({
+    ok: true,
+    settings: result.settings,
+    pricing: {
+      consultFeeCents: result.pricing.feeCents,
+      consultFeeIsSet: result.pricing.isSet,
+      consultFeeSource: result.pricing.source,
+      defaultConsultFeeCents: DEFAULT_CONSULT_FEE_CENTS,
+    },
+  })
 }
 
 export async function DELETE(req: NextRequest) {

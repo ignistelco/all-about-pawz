@@ -67,6 +67,7 @@ function BookForm() {
   const [shopOnlyPets, setShopOnlyPets] = useState<ShopOnlyPet[]>([]);
   const [hasCustomerRecord, setHasCustomerRecord] = useState(true);
   const [vets, setVets] = useState<Vet[]>([]);
+  const [consultFeeCents, setConsultFeeCents] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [petValue, setPetValue] = useState('');
@@ -99,6 +100,7 @@ function BookForm() {
           setPatientState(p.customerState.toUpperCase().slice(0, 2));
         }
         setVets(Array.isArray(v.vets) ? v.vets : []);
+        if (typeof v.consultFeeCents === 'number') setConsultFeeCents(v.consultFeeCents);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -411,9 +413,16 @@ function BookForm() {
           </div>
         </div>
         <p className="text-[12px] text-muted-foreground">
-          The consult fee is set on your booking record — no payment is taken today. If anything
-          about timing changes, the time above is your preference, confirmed when the consult is
-          set.
+          {consultFeeCents != null ? (
+            <>
+              Consult fee: {feeLabel(consultFeeCents, 'USD')} — set on your booking record; no
+              payment is taken today.{' '}
+            </>
+          ) : (
+            <>The consult fee is set on your booking record — no payment is taken today. </>
+          )}
+          If anything about timing changes, the time above is your preference, confirmed when
+          the consult is set.
         </p>
 
         {/* Consent */}

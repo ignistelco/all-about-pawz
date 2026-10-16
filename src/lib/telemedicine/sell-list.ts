@@ -64,10 +64,11 @@ export type { TelemedVetActor }
 //   14.4 — MONEY-GATED BY ITS TAG (⚡ M3). Pricing, packages &
 //   follow-up plans wait on the money-model ruling (vets keep the fee
 //   + platform commission vs platform sets the fee — the addendum's
-//   early-decision flag, gates §17.1/§1.8). Today the consult fee is
-//   schema-set (consultation_sessions.gross_consult_fee_cents DEFAULT
-//   7500, read back by §19; never set by code); packages and follow-up
-//   plans have no store at all. Named, NOT built.
+//   early-decision flag, gates §17.1/§1.8). The consult fee itself was
+//   settled by the owner's 2026-10-16 ruling: it is an ADMIN-SET
+//   setting (telemedicine/pricing.ts), stamped onto the session at
+//   booking and read back by §19. Packages and follow-up plans have
+//   no store at all and remain the owner's call. Named, NOT built.
 //
 //   14.5 — GATED (NO STORE). Ratings & reviews is M14-only (not a
 //   money leaf), but the platform's only reviews store is the shop's
