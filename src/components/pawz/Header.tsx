@@ -20,6 +20,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   UserCog,
   Users,
 } from 'lucide-react';
@@ -344,14 +345,32 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </button>
 
-          {/* Active pillar label — admin OS identity only (CRM / ORDERS /
-              ACCOUNTING). Customer and other non-admin portals show nothing
-              here: a pet parent never sees "CRM" in their top bar. */}
-          {showPillars && (
-            <span className="hidden sm:inline text-[13px] font-medium text-topbar-foreground/80 ml-2">
-              {activePillar}
+          {/* Pawzsly AI — the top bar's persistent AI entry, in every
+              portal shell (owner ruling 2026-10-15: the AI lives in the
+              top bar everywhere). It replaces the static pillar label that
+              sat in this slot, which only repeated the breadcrumb below.
+              Opens the ONE Pawzsly drawer mounted in the root layout via
+              its "pawzsly:open" event — no second chat. The admin OS also
+              hands the drawer the Manage context (the operations context
+              the island already accepts) so Pawzsly opens scoped to this
+              surface; other shells open in the conversation's context. */}
+          <button
+            type="button"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent('pawzsly:open', {
+                  detail: { context: showPillars ? 'manage' : undefined },
+                })
+              )
+            }
+            aria-label="Open Pawzsly AI"
+            className={cn(iconButtonClass, 'gap-2 px-2.5 ml-1')}
+          >
+            <Sparkles className="size-4" />
+            <span className="hidden text-[13px] font-medium sm:inline">
+              Pawzsly AI
             </span>
-          )}
+          </button>
         </div>
 
         {/* Right: search, date, user */}
