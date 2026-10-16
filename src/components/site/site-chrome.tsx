@@ -22,7 +22,7 @@ import { useWishlist } from "@/lib/wishlist-store"
 import { ShopByPetButton, ShopByPetPrompt, PetProfileLoader } from "./shop-by-pet"
 import { BUSINESS } from "@/lib/business"
 import { SiteFooter } from "@/components/site/footer"
-import type { PublicSiteTenant } from "@/lib/site-tenant"
+import type { PublicSiteTenant } from "@/lib/site-tenant-shared"
 import { PromoBannerBar } from "@/components/site/islands/promo-banner"
 import { ShopFlyout } from "@/components/site/shop-flyout"
 import {

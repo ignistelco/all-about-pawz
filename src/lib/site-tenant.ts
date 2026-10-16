@@ -24,35 +24,25 @@
 import { headers } from "next/headers"
 import { cached } from "@/lib/cache"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
+import {
+  MASTER_TENANT_ID,
+  MASTER_TENANT_SLUG,
+  normalizeHost,
+  type SiteTenant,
+} from "@/lib/site-tenant-shared"
 
-export const MASTER_TENANT_ID = "b2a3b20c-9816-5518-92db-f9395c063acd"
-export const MASTER_TENANT_SLUG = "all-about-pawz"
-
-export type SiteTenant = {
-  id: string
-  name: string
-  slug: string
-  tenantType: string | null
-  isMaster: boolean
-  // Brand columns (tenants.*) — null when the tenant has not set them; the
-  // site shell falls back to its built-in master brand presentation.
-  logoUrl: string | null
-  logoDarkUrl: string | null
-  faviconUrl: string | null
-  primaryColor: string | null
-  secondaryColor: string | null
-  accentColor: string | null
-  brandFont: string | null
-  supportEmail: string | null
-  supportPhone: string | null
-  websiteUrl: string | null
-  customDomain: string | null
-  primaryDomain: string | null
-  socialLinks: Record<string, string> | null
-  /** Website template assignment (tenants.template_key, migration
-   * 20261099). Null = the default template. */
-  templateKey: string | null
-}
+// Constants, types and pure helpers live in site-tenant-shared.ts (no
+// server imports) so client component graphs can use them without
+// dragging next/headers into the client bundle. Re-exported here so
+// existing server-side imports of "@/lib/site-tenant" keep working.
+export {
+  MASTER_TENANT_ID,
+  MASTER_TENANT_SLUG,
+  normalizeHost,
+  publicTenantView,
+  type PublicSiteTenant,
+  type SiteTenant,
+} from "@/lib/site-tenant-shared"
 
 const TENANT_COLUMNS =
   "id,name,slug,tenant_type,status,logo_url,logo_dark_url,favicon_url," +
@@ -138,12 +128,6 @@ async function readTenant(filter: string): Promise<SiteTenant | null> {
   return null
 }
 
-/** Lowercase, strip port / trailing dot / scheme residue. */
-export function normalizeHost(raw: string | null | undefined): string {
-  if (!raw) return ""
-  return raw.trim().toLowerCase().split(":")[0].replace(/\.$/, "")
-}
-
 /** The host spellings a stored domain should match: the host itself plus
  * its www- twin in whichever direction applies. */
 function hostCandidates(host: string): string[] {
@@ -189,30 +173,3 @@ export async function resolveSiteTenant(host?: string | null): Promise<SiteTenan
 export async function getSiteTenantId(): Promise<string> {
   return (await resolveSiteTenant()).id
 }
-
-/**
- * The tenant descriptor safe to hand to the client chrome: brand +
- * identity + template only — never internal columns.
- */
-export function publicTenantView(t: SiteTenant) {
-  return {
-    id: t.id,
-    name: t.name,
-    slug: t.slug,
-    isMaster: t.isMaster,
-    logoUrl: t.logoUrl,
-    logoDarkUrl: t.logoDarkUrl,
-    faviconUrl: t.faviconUrl,
-    primaryColor: t.primaryColor,
-    secondaryColor: t.secondaryColor,
-    accentColor: t.accentColor,
-    brandFont: t.brandFont,
-    supportEmail: t.supportEmail,
-    supportPhone: t.supportPhone,
-    websiteUrl: t.websiteUrl,
-    socialLinks: t.socialLinks,
-    templateKey: t.templateKey,
-  }
-}
-
-export type PublicSiteTenant = ReturnType<typeof publicTenantView>

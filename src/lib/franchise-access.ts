@@ -12,7 +12,7 @@
 // master-only modules.
 // ---------------------------------------------------------------------------
 
-import { MASTER_TENANT_ID } from "@/lib/site-tenant"
+import { MASTER_TENANT_ID } from "@/lib/site-tenant-shared"
 import type { ModuleCode } from "@/lib/admin/modules"
 
 /** Module codes a child (franchise / seller / vet / pharmacy) tenant can
