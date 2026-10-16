@@ -169,6 +169,7 @@ export function SiteFooter() {
               <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Investors</Link>
               <Link href="/policies/sustainability" className="block text-base text-on-dark-muted hover:text-gold-deep">Sustainability</Link>
               <Link href="/docs" className="block text-base text-on-dark-muted hover:text-gold-deep">Help Center</Link>
+              <Link href="/feedback" className="block text-base text-on-dark-muted hover:text-gold-deep">Feedback</Link>
               <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Advertise with Us</Link>
             </div>
           </div>
