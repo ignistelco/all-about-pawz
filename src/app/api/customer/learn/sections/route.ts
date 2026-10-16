@@ -121,13 +121,14 @@ export async function GET(req: NextRequest) {
                   a.submission_type, a.due_date, a.late_submission_allowed,
                   c.id AS course_id, c.title AS course_title,
                   s.id AS submission_id, s.status AS submission_status,
-                  s.submitted_at AS submitted_at
+                  s.submitted_at AS submitted_at, s.is_late AS submission_is_late,
+                  s.text_content AS submission_text
              FROM lms.assignments a
              JOIN lms.courses c ON c.id = a.course_id
              LEFT JOIN lms.artifact_submissions s
                ON s.assignment_id = a.id AND s.learner_user_id = $1
             WHERE a.is_published AND a.course_id = ANY($2::uuid[])
-            ORDER BY c.title, a.title
+            ORDER BY a.due_date ASC NULLS LAST, c.title, a.title
             LIMIT 200`,
           [userId, courseIds],
         );
@@ -148,6 +149,8 @@ export async function GET(req: NextRequest) {
                   id: String(r.submission_id),
                   status: str(r.submission_status),
                   submittedAt: iso(r.submitted_at),
+                  isLate: Boolean(r.submission_is_late),
+                  hasText: Boolean(str(r.submission_text)),
                 }
               : null,
           })),
@@ -194,17 +197,57 @@ export async function GET(req: NextRequest) {
       case "grades": {
         // grade_book carries score/max_score per item for the learner;
         // a percentage exists only as the ratio of the two, and only
-        // released grades belong in front of the learner.
-        const rows = await pgQuery<Record<string, any>>(
-          `SELECT g.id, g.category, g.item_name, g.score, g.max_score,
-                  g.weight, g.created_at, c.title AS course_title
-             FROM lms.grade_book g
-             LEFT JOIN lms.courses c ON c.id = g.course_id
-            WHERE g.learner_user_id = $1 AND g.is_released
-            ORDER BY g.created_at DESC
-            LIMIT 200`,
-          [userId],
-        );
+        // released grades belong in front of the learner. Instructor
+        // feedback has no column of its own — it lives in the row's
+        // metadata jsonb under "feedback" when a grader records it, and
+        // is returned as-is (null when nobody wrote any).
+        //
+        // The completion counts come from the assignment side of the
+        // LMS, not from grade_book: completed = the learner's own
+        // turned-in submissions, late = submissions flagged is_late or
+        // turned in after the assignment's due date, missing =
+        // published assignments in the learner's courses whose due
+        // date has passed with no turned-in submission.
+        const [rows, submissionStats, missingRows] = await Promise.all([
+          pgQuery<Record<string, any>>(
+            `SELECT g.id, g.category, g.item_name, g.score, g.max_score,
+                    g.weight, g.created_at, g.course_id,
+                    g.metadata->>'feedback' AS feedback,
+                    c.title AS course_title
+               FROM lms.grade_book g
+               LEFT JOIN lms.courses c ON c.id = g.course_id
+              WHERE g.learner_user_id = $1 AND g.is_released
+              ORDER BY g.created_at DESC
+              LIMIT 200`,
+            [userId],
+          ),
+          pgQuery<Record<string, any>>(
+            `SELECT count(*)::int AS completed_count,
+                    count(*) FILTER (
+                      WHERE s.is_late
+                         OR (a.due_date IS NOT NULL AND s.submitted_at > a.due_date)
+                    )::int AS late_count
+               FROM lms.artifact_submissions s
+               LEFT JOIN lms.assignments a ON a.id = s.assignment_id
+              WHERE s.learner_user_id = $1 AND s.status <> 'draft'`,
+            [userId],
+          ),
+          courseIds.length
+            ? pgQuery<Record<string, any>>(
+                `SELECT count(*)::int AS missing_count
+                   FROM lms.assignments a
+                  WHERE a.is_published AND a.course_id = ANY($1::uuid[])
+                    AND a.due_date IS NOT NULL AND a.due_date < now()
+                    AND NOT EXISTS (
+                      SELECT 1 FROM lms.artifact_submissions s
+                       WHERE s.assignment_id = a.id
+                         AND s.learner_user_id = $2
+                         AND s.status <> 'draft'
+                    )`,
+                [courseIds, userId],
+              )
+            : Promise.resolve([{ missing_count: 0 }] as Record<string, any>[]),
+        ]);
         const pct = (r: Record<string, any>): number | null =>
           r.score != null && r.max_score != null && num(r.max_score) > 0
             ? Math.round((num(r.score) / num(r.max_score)) * 1000) / 10
@@ -214,29 +257,68 @@ export async function GET(req: NextRequest) {
           graded.length > 0
             ? graded.reduce((acc, r) => acc + (pct(r) ?? 0), 0) / graded.length
             : null;
+        // Per-course ("subject") performance from the same released rows.
+        const byCourse = new Map<string, { pcts: number[]; count: number }>();
+        for (const r of rows) {
+          const key = str(r.course_title) ?? "Course";
+          const entry = byCourse.get(key) ?? { pcts: [], count: 0 };
+          entry.count += 1;
+          const p = pct(r);
+          if (p != null) entry.pcts.push(p);
+          byCourse.set(key, entry);
+        }
+        const subjectPerformance = [...byCourse.entries()]
+          .map(([courseTitle, entry]) => ({
+            courseTitle,
+            gradedCount: entry.count,
+            averagePercentage:
+              entry.pcts.length > 0
+                ? Math.round((entry.pcts.reduce((a, b) => a + b, 0) / entry.pcts.length) * 10) / 10
+                : null,
+          }))
+          .sort((a, b) => a.courseTitle.localeCompare(b.courseTitle));
+        const subjects = subjectPerformance.map((s) => s.courseTitle);
+        const gradeRows = rows.map((r) => ({
+          id: String(r.id),
+          itemType: str(r.category),
+          title: str(r.item_name) ?? "",
+          courseId: r.course_id ? String(r.course_id) : null,
+          courseTitle: str(r.course_title),
+          score: r.score == null ? null : num(r.score),
+          maxScore: r.max_score == null ? null : num(r.max_score),
+          percentage: pct(r),
+          letterGrade: null,
+          // Every row here passed the is_released filter, so "released"
+          // is the row's real state, not a placeholder.
+          status: "released",
+          feedback: str(r.feedback),
+          dueAt: null,
+          submittedAt: null,
+          gradedAt: iso(r.created_at),
+        }));
         return noStore({
           section,
           summary: {
             gradedCount: graded.length,
+            completedCount: num(submissionStats[0]?.completed_count),
             averagePercentage: average == null ? null : Math.round(average * 10) / 10,
             highestPercentage: graded.length > 0 ? Math.max(...graded.map((r) => pct(r) ?? 0)) : null,
-            lateCount: 0,
+            lateCount: num(submissionStats[0]?.late_count),
+            missingCount: num(missingRows[0]?.missing_count),
           },
-          grades: rows.map((r) => ({
-            id: String(r.id),
-            itemType: str(r.category),
-            title: str(r.item_name) ?? "",
-            courseTitle: str(r.course_title),
-            score: r.score == null ? null : num(r.score),
-            maxScore: r.max_score == null ? null : num(r.max_score),
-            percentage: pct(r),
-            letterGrade: null,
-            status: "released",
-            feedback: null,
-            dueAt: null,
-            submittedAt: null,
-            gradedAt: iso(r.created_at),
-          })),
+          subjects,
+          subjectPerformance,
+          recentFeedback: gradeRows
+            .filter((g) => g.feedback)
+            .slice(0, 3)
+            .map((g) => ({
+              id: g.id,
+              title: g.title,
+              courseTitle: g.courseTitle,
+              feedback: g.feedback,
+              gradedAt: g.gradedAt,
+            })),
+          grades: gradeRows,
         });
       }
 
