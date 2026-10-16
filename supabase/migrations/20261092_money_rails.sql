@@ -59,7 +59,7 @@ REVOKE ALL ON public.seller_stripe_accounts FROM anon, authenticated;
 CREATE TABLE IF NOT EXISTS public.telemed_vet_stripe_accounts (
   id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id           uuid NOT NULL,
-  vet_id              uuid NOT NULL REFERENCES public.veterinarians(id),
+  vet_id              uuid NOT NULL REFERENCES clinical.veterinarians(id),
   stripe_account_id   text NOT NULL UNIQUE,
   charges_enabled     boolean NOT NULL DEFAULT false,
   payouts_enabled     boolean NOT NULL DEFAULT false,
