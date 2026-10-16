@@ -6,6 +6,7 @@ import {
   requestIp,
   requestUserAgent,
 } from "@/lib/telemedicine/audit"
+import { createMuxAssetFromUrl, muxConfig } from "@/lib/mux"
 
 // ============================================================================
 // telemedicine/video-events.ts — §2.4.2 THE VIDEO EVENTS LEG: Zoom
@@ -223,6 +224,18 @@ export async function applyZoomEvent(
     const files = obj.recording_files
     if (Array.isArray(files)) auditDetails.recordingFileCount = files.length
     action = "video.recording_completed"
+
+    // MUX INGEST (2026-10-16): the recording's playback home is Mux.
+    // The download URL transits memory into the Mux create call at
+    // event time and is NEVER stored or audited — only the resulting
+    // Mux asset id lands (clinical.consult_recordings, migration
+    // 20261084). Fail-soft in full: any failure is a word in the audit
+    // details, never a failed webhook.
+    auditDetails.muxIngest = await ingestRecordingToMux(client, {
+      tenantId: input.tenantId,
+      sessionId: session.id,
+      files: Array.isArray(files) ? files : [],
+    })
   }
 
   await writeTelemedAudit(client, {
@@ -238,4 +251,56 @@ export async function applyZoomEvent(
     userAgent: input.req ? requestUserAgent(input.req) : null,
   })
   return { matched: true, action, sessionId: session.id }
+}
+
+/**
+ * Ingest one consult recording into Mux (see the recording.completed
+ * branch above). Returns a single audit-safe word — created /
+ * already_recorded / not_configured / no_download_url / table_missing
+ * / error — never a URL, never an error detail. The download URL is
+ * read from the event payload, handed to Mux, and dropped.
+ */
+async function ingestRecordingToMux(
+  client: pg.Client,
+  input: {
+    tenantId: string
+    sessionId: string
+    files: unknown[]
+  },
+): Promise<string> {
+  try {
+    if (!muxConfig().apiConfigured) return "not_configured"
+    let downloadUrl: string | null = null
+    for (const f of input.files) {
+      if (!f || typeof f !== "object") continue
+      const rec = f as Record<string, unknown>
+      const url = rec.download_url
+      if (typeof url === "string" && url) {
+        downloadUrl = url
+        // Prefer a video file over audio/transcript companions.
+        if (String(rec.file_type || "").toUpperCase() === "MP4") break
+      }
+    }
+    if (!downloadUrl) return "no_download_url"
+    const asset = await createMuxAssetFromUrl({
+      url: downloadUrl,
+      passthrough: `consult:${input.sessionId}`,
+    })
+    const existing = await client.query(
+      `SELECT id FROM clinical.consult_recordings WHERE mux_asset_id = $1 LIMIT 1`,
+      [asset.id],
+    )
+    if (existing.rows[0]) return "already_recorded"
+    await client.query(
+      `INSERT INTO clinical.consult_recordings
+         (tenant_id, session_id, mux_asset_id, status)
+       VALUES ($1, $2::uuid, $3, 'preparing')`,
+      [input.tenantId, input.sessionId, asset.id],
+    )
+    return "created"
+  } catch (e) {
+    // Migration 20261084 unapplied on this database: named, not hidden.
+    if ((e as { code?: string })?.code === "42P01") return "table_missing"
+    return "error"
+  }
 }
