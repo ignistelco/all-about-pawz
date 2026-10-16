@@ -32,7 +32,7 @@ export default function VetWizard() {
   useEffect(() => { try { const raw = localStorage.getItem(LS_KEY); if (!raw) return; const { id, token } = JSON.parse(raw);
     fetch(`/api/partner-applications/vet/draft?id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null)).then((j) => { if (!j) return;
-        setDraft({ id: j.id, token }); setD((p) => ({ ...p, ...hydrate(j.steps), partnerType: j.partnerType }));
+        setDraft({ id: j.id, token }); setD((p) => ({ ...p, ...hydrate(j.steps), partnerType: (j.partnerType === 'telemedicine' ? 'telemedicine' : 'lead_only') as VetWizardData['partnerType'] }));
         setCurrent(Math.min(Math.max(Number(j.currentStep ?? 1), 1), 10)); }).catch(() => {}); } catch { /* fresh start */ } }, []);
 
   const persist = useCallback(async (step: number, data: VetWizardData): Promise<boolean> => {
