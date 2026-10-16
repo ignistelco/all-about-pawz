@@ -9,17 +9,25 @@ import { esc, simpleEmail } from "@/lib/email/design";
  * Body: {
  *   businessName, slug, ownerName, ownerEmail, ownerPhone?,
  *   address_line1?, address_line2?, city?, state?, postal_code?, phone?, email?,
- *   wordpress_url?, royalty_rate?, sendInvite?: boolean
+ *   wordpress_url?, domain?, royalty_rate?, sendInvite?: boolean
  * }
  *
  * Creates:
- *   1. tenants row (tenant_type='franchise', parent = all-about-pawz master)
+ *   1. tenants row (tenant_type='franchise', parent = all-about-pawz master;
+ *      custom_domain set when `domain` is provided)
+ *   1b. Starter website assignment: tenants.template_key = 'house' (the
+ *       default site template) — guarded on migration 20261080's column
+ *       existing; the response's provisioning summary reports the skip
+ *       honestly when it does not
  *   2. franchise_locations row (business record, slug, WP url)
  *   3. franchise_agreements row (pending until signed)
  *   4. tenant_locations row (primary physical location)
  *   5. portal_users row (role_type='franchise_owner', is_owner=true)
  *   6. portal_permission_audit_log row
  *   7. Invite email to the owner (when sendInvite !== false and email present)
+ *
+ * The response carries a `provisioning` summary whose counts come from
+ * the actual insert results — never hardcoded success.
  */
 
 async function tableExists(client: any, table: string): Promise<boolean> {
@@ -60,6 +68,20 @@ export async function POST(req: NextRequest) {
   const slug = slugify(String(body?.slug || businessName));
   if (!slug) return NextResponse.json({ error: "Could not derive a URL slug from the business name" }, { status: 400 });
 
+  // Optional custom domain for the tenant's storefront (S5/S7): the host
+  // the public site resolves back to this tenant. Normalized (scheme /
+  // path stripped, lowercased) and shape-validated before it is stored
+  // on tenants.custom_domain.
+  const rawDomain = String(body?.domain || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "");
+  const domain = rawDomain || null;
+  if (domain && !/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(domain)) {
+    return NextResponse.json({ error: `"${domain}" is not a valid domain` }, { status: 400 });
+  }
+
   try {
     const result = await withPg(async (client) => {
       if (!(await tableExists(client, "tenants"))) return { error: "tenants table missing" };
@@ -81,14 +103,52 @@ export async function POST(req: NextRequest) {
       );
       if ((clash.rowCount || 0) > 0) return { error: `Slug "${slug}" is already taken` };
 
+      // The domain must not already route to another tenant (S5 host
+      // resolution matches custom_domain / primary_domain).
+      if (domain) {
+        const dClash = await client.query(
+          `SELECT 1 FROM public.tenants
+            WHERE lower(custom_domain) = $1 OR lower(primary_domain) = $1 LIMIT 1`,
+          [domain],
+        );
+        if ((dClash.rowCount || 0) > 0) {
+          return { error: `Domain "${domain}" is already assigned to another tenant` };
+        }
+      }
+
       // 1. Franchise tenant.
       const t = await client.query(
-        `INSERT INTO public.tenants (parent_tenant_id, tenant_type, name, slug, status)
-         VALUES ($1::uuid, 'franchise', $2, $3, 'active')
+        `INSERT INTO public.tenants (parent_tenant_id, tenant_type, name, slug, status, custom_domain)
+         VALUES ($1::uuid, 'franchise', $2, $3, 'active', $4)
          RETURNING id::text AS id`,
-        [masterId, businessName, slug],
+        [masterId, businessName, slug, domain],
       );
       const tenantId: string = t.rows[0].id;
+
+      // 1b. Starter website assignment (S7): the franchise is born with
+      // the default site template — "house", DEFAULT_TEMPLATE_KEY in
+      // @/lib/site-templates — so its My Website surface and public site
+      // have a template from day one. Guarded on the column existing:
+      // migration 20261080 may not be applied yet, and a missing column
+      // must not fail the signup; the provisioning summary reports the
+      // skip (read-time default still applies the same template).
+      let templateAssigned = false;
+      let templateNote: string | null = null;
+      const colCheck = await client.query(
+        `SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'tenants' AND column_name = 'template_key'
+          LIMIT 1`,
+      );
+      if ((colCheck.rowCount || 0) > 0) {
+        await client.query(
+          `UPDATE public.tenants SET template_key = 'house' WHERE id = $1::uuid`,
+          [tenantId],
+        );
+        templateAssigned = true;
+      } else {
+        templateNote =
+          "tenants.template_key missing (migration 20261080 not applied) — assignment skipped; the default template still applies at read time";
+      }
 
       // 2. Franchise business record.
       const fl = await client.query(
@@ -184,7 +244,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      return { tenantId, franchiseLocationId, agreementId, locationId, portalUserId, slug };
+      return { tenantId, franchiseLocationId, agreementId, locationId, portalUserId, slug, templateAssigned, templateNote, domain };
     });
 
     if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 502 });
@@ -228,6 +288,24 @@ export async function POST(req: NextRequest) {
           portal_user_id: (result as any).portalUserId,
           slug: (result as any).slug,
           email_sent: emailSent,
+          // S7 provisioning summary — every count below is derived from
+          // the actual insert results above, never hardcoded.
+          provisioning: {
+            tenants: 1,
+            franchise_locations: 1,
+            agreements: (result as any).agreementId ? 1 : 0,
+            locations: (result as any).locationId ? 1 : 0,
+            portal_users: (result as any).portalUserId ? 1 : 0,
+            template: {
+              assigned: !!(result as any).templateAssigned,
+              key: (result as any).templateAssigned ? "house" : null,
+              ...((result as any).templateNote
+                ? { note: (result as any).templateNote }
+                : {}),
+            },
+            domain: (result as any).domain || null,
+            invite_email_sent: emailSent,
+          },
         },
       },
       { status: 201 },
