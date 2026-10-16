@@ -323,8 +323,26 @@ export async function GET(req: NextRequest) {
       }
 
       case "notes": {
+        // lms.learner_notes core columns are note_body / ai_summary /
+        // course_id. Title / pin / tags / type arrive with migration
+        // 20261080 — probe for them (the shell route's quick_actions
+        // pattern) so this case serves real values the moment the
+        // columns exist and honest defaults until then, never a 500.
+        const noteCols = await pgQuery<{ column_name: string }>(
+          `SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'lms' AND table_name = 'learner_notes'`,
+          [],
+        ).catch(() => [] as { column_name: string }[]);
+        const noteColSet = new Set(noteCols.map((c) => String(c.column_name)));
+        const extraCols = [
+          ...(noteColSet.has("title") ? ["n.title"] : []),
+          ...(noteColSet.has("is_pinned") ? ["n.is_pinned"] : []),
+          ...(noteColSet.has("tags") ? ["n.tags"] : []),
+          ...(noteColSet.has("note_type") ? ["n.note_type"] : []),
+        ];
         const rows = await pgQuery<Record<string, any>>(
           `SELECT n.id, n.note_body, n.ai_summary, n.created_at, n.updated_at,
+                  n.course_id${extraCols.length ? `, ${extraCols.join(", ")}` : ""},
                   c.title AS course_title
              FROM lms.learner_notes n
              LEFT JOIN lms.courses c ON c.id = n.course_id
@@ -337,12 +355,16 @@ export async function GET(req: NextRequest) {
           section,
           notes: rows.map((r) => ({
             id: String(r.id),
-            title: null,
+            title: str(r.title),
             content: str(r.note_body) ?? "",
-            noteType: null,
-            isPinned: false,
-            tags: [],
+            aiSummary: str(r.ai_summary),
+            noteType: str(r.note_type),
+            isPinned: Boolean(r.is_pinned),
+            pinSupported: noteColSet.has("is_pinned"),
+            tags: Array.isArray(r.tags) ? r.tags.map((t: unknown) => String(t)) : [],
+            courseId: r.course_id ? String(r.course_id) : null,
             courseTitle: str(r.course_title),
+            createdAt: iso(r.created_at),
             updatedAt: iso(r.updated_at),
           })),
         });
@@ -994,10 +1016,89 @@ export async function POST(req: NextRequest) {
     const body = (await req.json().catch(() => null)) as
       | Record<string, unknown>
       | null;
-    if (!body || String(body.section || "") !== "messages") {
+    if (!body) return noStore({ error: "unknown_section" }, 400);
+    const action = String(body.action || "");
+    const reqSection = String(body.section || "");
+
+    // ---- Notes actions (§6.16.6): create / edit / pin / delete on the
+    // learner's own lms.learner_notes rows. Pin writes only when the
+    // is_pinned column exists (migration 20261080); until then the API
+    // says so honestly instead of pretending the pin saved.
+    if (reqSection === "notes") {
+      const noteId = String(body.noteId || "");
+      if (action === "create" || action === "update") {
+        const text = String(body.body || "").trim();
+        if (!text) return noStore({ error: "empty_note" }, 400);
+        if (text.length > 20000) return noStore({ error: "note_too_long" }, 400);
+        if (action === "create") {
+          const courseId =
+            typeof body.courseId === "string" && MSG_UUID_RE.test(body.courseId)
+              ? body.courseId
+              : null;
+          if (courseId) {
+            const enrolled = await pgQuery<{ ok: number }>(
+              `SELECT 1 AS ok FROM lms.enrollments
+                WHERE learner_user_id = $1 AND course_id = $2::uuid
+                  AND status NOT IN ('dropped', 'withdrawn', 'cancelled') LIMIT 1`,
+              [userId, courseId],
+            );
+            if (!enrolled.length) return noStore({ error: "not_enrolled" }, 403);
+          }
+          const inserted = await pgQuery<Record<string, any>>(
+            `INSERT INTO lms.learner_notes (learner_user_id, course_id, note_body)
+             VALUES ($1, $2::uuid, $3)
+             RETURNING id`,
+            [userId, courseId, text],
+          );
+          const id = inserted[0]?.id ? String(inserted[0].id) : null;
+          if (!id) return noStore({ error: "Failed to save your note" }, 500);
+          return noStore({ ok: true, noteId: id });
+        }
+        if (!MSG_UUID_RE.test(noteId)) return noStore({ error: "note_not_found" }, 404);
+        const updated = await pgQuery<Record<string, any>>(
+          `UPDATE lms.learner_notes SET note_body = $3, updated_at = now()
+            WHERE id = $1::uuid AND learner_user_id = $2
+            RETURNING id`,
+          [noteId, userId, text],
+        );
+        if (!updated.length) return noStore({ error: "note_not_found" }, 404);
+        return noStore({ ok: true, noteId });
+      }
+      if (action === "pin") {
+        if (!MSG_UUID_RE.test(noteId)) return noStore({ error: "note_not_found" }, 404);
+        const cols = await pgQuery<{ column_name: string }>(
+          `SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'lms' AND table_name = 'learner_notes'
+              AND column_name = 'is_pinned'`,
+          [],
+        ).catch(() => [] as { column_name: string }[]);
+        if (!cols.length) return noStore({ error: "pin_unavailable" }, 501);
+        const updated = await pgQuery<Record<string, any>>(
+          `UPDATE lms.learner_notes SET is_pinned = $3, updated_at = now()
+            WHERE id = $1::uuid AND learner_user_id = $2
+            RETURNING id`,
+          [noteId, userId, Boolean(body.pinned)],
+        );
+        if (!updated.length) return noStore({ error: "note_not_found" }, 404);
+        return noStore({ ok: true, noteId, pinned: Boolean(body.pinned) });
+      }
+      if (action === "delete") {
+        if (!MSG_UUID_RE.test(noteId)) return noStore({ error: "note_not_found" }, 404);
+        const deleted = await pgQuery<Record<string, any>>(
+          `DELETE FROM lms.learner_notes
+            WHERE id = $1::uuid AND learner_user_id = $2
+            RETURNING id`,
+          [noteId, userId],
+        );
+        if (!deleted.length) return noStore({ error: "note_not_found" }, 404);
+        return noStore({ ok: true, noteId });
+      }
+      return noStore({ error: "unknown_action" }, 400);
+    }
+
+    if (reqSection !== "messages") {
       return noStore({ error: "unknown_section" }, 400);
     }
-    const action = String(body.action || "");
 
     const isParticipant = async (conversationId: string): Promise<boolean> => {
       const rows = await pgQuery<{ ok: number }>(
