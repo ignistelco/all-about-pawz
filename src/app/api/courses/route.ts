@@ -22,7 +22,7 @@ export async function GET() {
       return NextResponse.json({ error: "not_signed_in" }, { status: 401 });
     }
     const courses = await visibleCourses(learner.userId);
-    const out = [];
+    const out: Record<string, unknown>[] = [];
     for (const c of courses) {
       const work = await loadCourseWork(c.uuid);
       out.push({

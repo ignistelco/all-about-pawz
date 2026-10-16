@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
 async function classroomsFor(userId: string, learnerName: string) {
   if (!(await classroomStoreReady())) return [];
   const courses = await visibleCourses(userId);
-  const out = [];
+  const out: Record<string, unknown>[] = [];
   for (const course of courses) {
     const snapshot = await getDaySnapshot(userId, course);
     if (!snapshot?.day) continue;
