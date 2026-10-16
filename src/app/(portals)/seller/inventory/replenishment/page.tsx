@@ -2,9 +2,10 @@
 
 // Replenishment — the platform's reorder recommendations for this
 // seller (seller_replenishment_recommendations), produced by
-// lib/sellers/replenishment.ts from live stock under the platform's
-// low-stock rule (available ≤ 5). No demand series is recorded for a
-// seller's SKUs, so forecast demand honestly renders "—".
+// lib/sellers/replenishment.ts from live stock under the seller's
+// low-stock threshold (seller_inventory_settings; platform default 5,
+// served here as lowStockThreshold). No demand series is recorded for
+// a seller's SKUs, so forecast demand honestly renders "—".
 
 import { useState } from "react"
 import { BrainCircuit } from "lucide-react"
@@ -21,6 +22,7 @@ import {
 
 interface InventoryData {
   recommendations: Record<string, unknown>[]
+  lowStockThreshold?: number
 }
 
 export default function InventoryReplenishmentPage() {
@@ -58,8 +60,10 @@ export default function InventoryReplenishmentPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          Recommendations come from your live stock: any SKU at 5 or fewer available units gets a
-          restock suggestion to bring it back above the low-stock threshold.
+          Recommendations come from your live stock: any SKU at{" "}
+          {typeof data.lowStockThreshold === "number" ? data.lowStockThreshold : 5} or fewer
+          available units gets a restock suggestion to bring it back above your low-stock
+          threshold (settable under Check low stock).
         </p>
         <button
           type="button"

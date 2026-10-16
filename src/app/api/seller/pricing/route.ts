@@ -54,6 +54,59 @@ export async function POST(req: NextRequest) {
     const action = typeof body.action === "string" ? body.action : "";
 
     const out = await withPg(async (c) => {
+      // Repricer strategies (§D.4/D.5): seller_pricing_strategies had
+      // NO writer anywhere — the rules surface could only ever read
+      // an empty set. These are the writes: create a named strategy,
+      // rename/retype/activate/deactivate it, delete it. Strategies
+      // are the framing record AutoPrice rules optionally link to
+      // (seller_autoprice_rules.strategy_id).
+      if (action === "create_strategy") {
+        const sName = typeof body.name === "string" ? body.name.trim() : "";
+        if (!sName) return { badRequest: "A strategy name is required" as const };
+        const sType =
+          typeof body.strategy_type === "string" && body.strategy_type.trim()
+            ? body.strategy_type.trim().slice(0, 60)
+            : "manual";
+        const ins = await c.query(
+          `INSERT INTO public.seller_pricing_strategies (tenant_id, seller_id, name, strategy_type, rules, is_active)
+           VALUES ($1, $2::uuid, $3, $4, '{}'::jsonb, true)
+           RETURNING id, name, strategy_type, is_active, created_at`,
+          [tenant, sellerId, sName, sType],
+        );
+        return { strategy: ins.rows[0] as Record<string, unknown> };
+      }
+      if (action === "update_strategy") {
+        const id = typeof body.id === "string" ? body.id : "";
+        if (!id) return { badRequest: "id is required" as const };
+        const sets: string[] = [];
+        const params: unknown[] = [id, tenant, sellerId];
+        const add = (col: string, v: unknown) => { params.push(v); sets.push(`${col} = $${params.length}`); };
+        if (typeof body.name === "string" && body.name.trim()) add("name", body.name.trim());
+        if (typeof body.strategy_type === "string" && body.strategy_type.trim()) {
+          add("strategy_type", body.strategy_type.trim().slice(0, 60));
+        }
+        if (body.is_active !== undefined) add("is_active", body.is_active === true);
+        if (sets.length === 0) return { badRequest: "Nothing to update" as const };
+        const upd = await c.query(
+          `UPDATE public.seller_pricing_strategies
+              SET ${sets.join(", ")}, updated_at = now()
+            WHERE id = $1::uuid AND tenant_id = $2 AND seller_id = $3::uuid
+            RETURNING id`,
+          params,
+        );
+        if (!upd.rows.length) return { badRequest: "Strategy not found" as const };
+        return { updated: true as const };
+      }
+      if (action === "delete_strategy") {
+        const id = typeof body.id === "string" ? body.id : "";
+        if (!id) return { badRequest: "id is required" as const };
+        await c.query(
+          `DELETE FROM public.seller_pricing_strategies
+            WHERE id = $1::uuid AND tenant_id = $2 AND seller_id = $3::uuid`,
+          [id, tenant, sellerId],
+        );
+        return { deleted: true as const };
+      }
       if (action === "delete_rule") {
         const id = typeof body.id === "string" ? body.id : "";
         if (!id) return { badRequest: "id is required" as const };

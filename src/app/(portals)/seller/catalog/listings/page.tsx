@@ -14,6 +14,7 @@ type Listing = {
   image: string | null
   sku?: string
   status?: string
+  active?: boolean
   stock?: number | null
   health_score?: number | null
 }
@@ -243,7 +244,14 @@ export default function CatalogListingsPage() {
                       <span className="line-clamp-2">{l.name}</span>
                     </Link>
                   </td>
-                  <td className="px-4 py-3">{statusBadge(l.status)}</td>
+                  <td className="px-4 py-3">
+                    {statusBadge(l.status)}
+                    {l.active === false && (
+                      <span className="ml-1.5 inline-block rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                        Retired
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-3 font-semibold">
                     ${(l.price_cents / 100).toFixed(2)}
                   </td>

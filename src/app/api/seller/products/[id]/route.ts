@@ -38,7 +38,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       const sellerId = await getSellerId(c, tenant, email)
       if (!sellerId) return { error: "Seller not found", status: 404 }
       const { rows } = await c.query(
-        `SELECT ci.id, ci.name, ci.metadata,
+        `SELECT ci.id, ci.name, ci.metadata, ci.active, ci.ecommerce_enabled,
                 COALESCE((SELECT price FROM public.commerce_prices
                           WHERE catalog_item_id = ci.id ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents
            FROM public.commerce_catalog_items ci
@@ -90,6 +90,70 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (!own.rows[0]) return { error: "Product not found", status: 404 }
 
       const meta = { ...(own.rows[0].metadata || {}) }
+
+      // Retire / reactivate (B.10/B.11): the seller-facing on/off
+      // switch for their own listing. Retire takes the item off every
+      // public face — the catalog item's `active` flag is a gate on
+      // the seller storefront (lib/sellers/storefront.ts leg B), the
+      // PDP door, and the main shop catalog (lib/enterprise/catalog)
+      // alike — and parks the governed listing as 'inactive'. The
+      // listing's pre-retire governed status is recorded on the item
+      // metadata so reactivate restores exactly it (an approved
+      // listing comes back approved, a pending one back to review) —
+      // retire/reactivate never invents or destroys a review state.
+      // The review state on the item itself (metadata.status) is the
+      // platform review's record and is NOT touched here.
+      if (body.status !== undefined) {
+        if (body.status !== "inactive" && body.status !== "active") {
+          return {
+            error: "status must be \"inactive\" (retire) or \"active\" (reactivate)",
+            status: 400,
+          }
+        }
+        const gov = await c.query(
+          `SELECT id, status FROM public.seller_listings
+            WHERE tenant_id = $1 AND seller_id = $2::uuid AND product_id = $3::uuid
+            LIMIT 1`,
+          [tenant, sellerId, id]
+        )
+        const govRow = gov.rows[0] as { id: string; status: string | null } | undefined
+        if (body.status === "inactive") {
+          if (govRow && govRow.status !== "inactive") {
+            meta.retired_from_status = govRow.status || "pending_review"
+          }
+          await c.query(
+            `UPDATE public.commerce_catalog_items SET active = false, updated_at = now()
+              WHERE id = $1::uuid AND tenant_id = $2`,
+            [id, tenant]
+          )
+          if (govRow) {
+            await c.query(
+              `UPDATE public.seller_listings SET status = 'inactive', updated_at = now()
+                WHERE id = $1::uuid`,
+              [govRow.id]
+            )
+          }
+        } else {
+          const restore =
+            typeof meta.retired_from_status === "string" && meta.retired_from_status
+              ? meta.retired_from_status
+              : "pending_review"
+          delete meta.retired_from_status
+          await c.query(
+            `UPDATE public.commerce_catalog_items SET active = true, updated_at = now()
+              WHERE id = $1::uuid AND tenant_id = $2`,
+            [id, tenant]
+          )
+          if (govRow && govRow.status === "inactive") {
+            await c.query(
+              `UPDATE public.seller_listings SET status = $2, updated_at = now()
+                WHERE id = $1::uuid`,
+              [govRow.id, restore]
+            )
+          }
+        }
+      }
+
       if (body.description !== undefined) meta.description = body.description
       if (body.brand !== undefined) {
         // Brand gate (same rule as listing creation): moving a listing

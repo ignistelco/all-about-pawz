@@ -36,6 +36,9 @@ export default function ListingDetailPage() {
   const [aiNotice, setAiNotice] = useState<string | null>(null)
   const [suggestion, setSuggestion] = useState<{ title: string; description: string } | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [isActive, setIsActive] = useState(true)
+  const [statusBusy, setStatusBusy] = useState(false)
+  const [statusNotice, setStatusNotice] = useState<string | null>(null)
 
   useEffect(() => {
     fetch(`/api/seller/products/${id}`, { cache: "no-store" })
@@ -50,6 +53,7 @@ export default function ListingDetailPage() {
           brand: p.metadata?.brand || "",
         })
         setMedia(Array.isArray(d.media) ? d.media : [])
+        setIsActive(p.active !== false)
         setShareMeta({
           slug: p.metadata?.slug || null,
           imageUrl: p.metadata?.image_url || p.metadata?.image || null,
@@ -133,6 +137,35 @@ export default function ListingDetailPage() {
     setForm((f) => ({ ...f, name: suggestion.title, description: suggestion.description }))
     setSuggestion(null)
     setAiNotice("Suggestion applied to the form — review it, then Save Changes to publish it.")
+  }
+
+  // Retire / reactivate (B.10/B.11): PATCH { status } flips the
+  // listing's public active flag and parks/restores the governed
+  // listing record — the review state itself is untouched, and
+  // reactivating restores the exact state the listing was retired
+  // from (the API records it at retire time).
+  const setListingStatus = async (status: "inactive" | "active") => {
+    setStatusBusy(true)
+    setStatusNotice(null)
+    try {
+      const res = await fetch(`/api/seller/products/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok || d.error) throw new Error(d.error || "Status change failed")
+      setIsActive(status === "active")
+      setStatusNotice(
+        status === "inactive"
+          ? "Listing retired — it is hidden from the storefront and your seller page. Its review state is preserved for when you reactivate it."
+          : "Listing reactivated — it is back on the storefront in the state it was retired from."
+      )
+    } catch (e) {
+      setStatusNotice(e instanceof Error ? e.message : "Status change failed")
+    } finally {
+      setStatusBusy(false)
+    }
   }
 
   const deleteListing = async () => {
@@ -374,6 +407,26 @@ export default function ListingDetailPage() {
             imageUrl={shareMeta.imageUrl}
             description={form.description || null}
           />
+        </section>
+      )}
+
+      {!error && (
+        <section className="mt-6 rounded-xl border bg-card p-6">
+          <h2 className="text-sm font-semibold">Listing status</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {isActive
+              ? "This listing is active. Retiring it hides it from the storefront and your seller page without deleting anything — its review state, prices, media, and stock record are all preserved."
+              : "This listing is retired — hidden from the storefront and your seller page, with its review state, prices, media, and stock record preserved. Reactivating restores it exactly as it was."}
+          </p>
+          <button
+            type="button"
+            onClick={() => setListingStatus(isActive ? "inactive" : "active")}
+            disabled={statusBusy}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          >
+            {statusBusy ? "Working…" : isActive ? "Retire listing" : "Reactivate listing"}
+          </button>
+          {statusNotice && <p className="mt-3 rounded-md bg-muted px-4 py-2 text-sm">{statusNotice}</p>}
         </section>
       )}
 

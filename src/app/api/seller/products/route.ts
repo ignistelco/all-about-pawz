@@ -62,6 +62,7 @@ export async function GET(req: NextRequest) {
       const { rows } = await c.query(
         `SELECT ci.id, ci.name, ci.metadata->>'slug' AS slug,
                 ci.metadata->>'status' AS status,
+                ci.active AS active,
                 COALESCE(NULLIF(ci.sku, ''), ci.metadata->>'sku', '') AS sku,
                 COALESCE((SELECT url FROM public.commerce_product_media
                           WHERE catalog_item_id = ci.id AND is_primary
@@ -139,8 +140,10 @@ export async function POST(req: NextRequest) {
     const tenant = TENANT_ID()
     const body = await req.json().catch(() => ({}))
     const { name, description, price_cents, brand, sku } = body
+    const matchProductId =
+      typeof body.match_product_id === "string" ? body.match_product_id : ""
 
-    if (!name?.trim()) {
+    if (!matchProductId && !name?.trim()) {
       return NextResponse.json({ error: "Product name is required" }, { status: 400 })
     }
 
@@ -151,6 +154,74 @@ export async function POST(req: NextRequest) {
       )
       const seller = sellerRes.rows[0]
       if (!seller) return { error: "Seller not found", status: 404 }
+
+      // Match Catalog attach (B.4): the catalog is canonical — when
+      // the seller matches a product the platform already carries,
+      // their offer ATTACHES to that product as a governed listing
+      // (seller_listings.product_id) at their price, pending review;
+      // no competing duplicate item is created. This is the imports
+      // route's matched leg, exposed to the interactive Match Catalog
+      // surface. The seller's own item (metadata->>'seller_id' = them)
+      // is not a match — it is already theirs.
+      if (matchProductId) {
+        const mRes = await c.query(
+          `SELECT ci.id, ci.name, ci.sku, ci.brand, ci.metadata,
+                  COALESCE((SELECT price FROM public.commerce_prices
+                            WHERE catalog_item_id = ci.id
+                            ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents
+             FROM public.commerce_catalog_items ci
+            WHERE ci.id = $1::uuid AND ci.tenant_id = $2 LIMIT 1`,
+          [matchProductId, tenant]
+        )
+        const item = mRes.rows[0] as Record<string, unknown> | undefined
+        if (!item) return { error: "That product is no longer in the catalog", status: 404 }
+        const itemMeta = (item.metadata || {}) as Record<string, unknown>
+        if (String(itemMeta.seller_id || "") === String(seller.id)) {
+          return { error: "That product is already your own listing", status: 409 }
+        }
+        const itemBrand = String(item.brand || itemMeta.brand || "")
+        const gate = await brandGate(c, tenant, String(seller.id), itemBrand)
+        if (gate.optOut && !gate.allowed) {
+          return {
+            error: gate.optOut.strength === "ever"
+              ? `Brand opt-out: "${gate.brand?.name}" has opted out of being sold on this platform. A brand's opt-out overrides seller authorizations, so listings under this brand are not permitted.`
+              : `Brand opt-out: "${gate.brand?.name}" may only be sold with the brand's own approval. Your authorization is ${gate.authorizationStatus || "not on file"} — once an approved authorization is on file, you can list under this brand.`,
+            status: 403,
+          }
+        }
+        if (gate.governed && !gate.allowed) {
+          return {
+            error: `Brand authorization required: "${gate.brand?.name}" is a registered brand, and your authorization is ${gate.authorizationStatus || "not on file"}. Request authorization under Brands → Authorizations — once the platform approves it, you can list under this brand.`,
+            status: 403,
+          }
+        }
+        const offerPriceCents =
+          typeof price_cents === "number" && price_cents > 0
+            ? Math.round(price_cents)
+            : Number(item.price_cents ?? 0)
+        const q: SellerQueryFn = async (sql, params) =>
+          (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[]
+        const listing = await ensureSellerListingRow(q, {
+          tenantId: tenant,
+          sellerId: String(seller.id),
+          productId: String(item.id),
+          sku: String(item.sku || itemMeta.sku || ""),
+          title: String(item.name || ""),
+          description: typeof itemMeta.description === "string" ? itemMeta.description : null,
+          brand: itemBrand || null,
+          priceDollars: offerPriceCents > 0 ? offerPriceCents / 100 : null,
+          stock: 0,
+          status: "pending_review",
+        })
+        await ensureSellerInventoryRow(q, {
+          tenantId: tenant,
+          sellerId: String(seller.id),
+          listingId: listing.listingId,
+          sku: String(item.sku || itemMeta.sku || ""),
+          initialAvailable: 0,
+        })
+        return { id: String(item.id), matched: true, listing_id: listing.listingId }
+      }
 
       // Brand gate: a brand in the platform registry may only be
       // listed under with an approved authorization (the platform

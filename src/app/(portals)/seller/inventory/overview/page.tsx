@@ -1,8 +1,10 @@
 'use client'
 
 // Inventory overview — real counts computed from the seller's
-// seller_inventory rows: total SKUs, in-stock, low (5 or fewer
-// available), and out-of-stock. No hardcoded zeros.
+// seller_inventory rows: total SKUs, in-stock, low (at or below the
+// seller's low-stock threshold — seller_inventory_settings, served as
+// lowStockThreshold; platform default 5), and out-of-stock. No
+// hardcoded zeros.
 
 import Link from "next/link"
 import { Boxes, CheckCircle2, AlertTriangle, XCircle } from "lucide-react"
@@ -10,6 +12,7 @@ import { SellerLoading, SellerLoadError, useSellerApi } from "@/components/pawz/
 
 interface InventoryData {
   inventory: Record<string, unknown>[]
+  lowStockThreshold?: number
 }
 
 const LINKS = [
@@ -19,13 +22,16 @@ const LINKS = [
   { label: "Check low stock", href: "/seller/inventory/low-stock", description: "Items that need restocking soon." },
 ]
 
-const LOW_THRESHOLD = 5
+const DEFAULT_THRESHOLD = 5
 
 export default function InventoryOverviewPage() {
   const { data, loading, error } = useSellerApi<InventoryData>("/api/seller/inventory")
 
   if (loading) return <SellerLoading label="Loading your inventory…" />
   if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
+
+  const LOW_THRESHOLD =
+    typeof data.lowStockThreshold === "number" ? data.lowStockThreshold : DEFAULT_THRESHOLD
 
   const rows = data.inventory
   const inStock = rows.filter((r) => Number(r.available ?? 0) > LOW_THRESHOLD).length
@@ -55,8 +61,8 @@ export default function InventoryOverviewPage() {
         ))}
       </div>
       <p className="text-sm text-muted-foreground">
-        Low stock is {LOW_THRESHOLD} or fewer available units. Counts come from your live
-        inventory records.
+        Low stock is {LOW_THRESHOLD} or fewer available units — your low-stock threshold, settable
+        under Check low stock. Counts come from your live inventory records.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         {LINKS.map((l) => (

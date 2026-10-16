@@ -2,7 +2,9 @@
 
 // Pricing rules — the seller's strategies (seller_pricing_strategies)
 // and AutoPrice rules (seller_autoprice_rules) in one manager.
-// Creating and deleting rules writes through /api/seller/pricing, and
+// Creating, activating/deactivating, and deleting strategies AND
+// rules writes through /api/seller/pricing (actions: create_strategy /
+// update_strategy / delete_strategy / create_rule / delete_rule), and
 // "Run repricer now" executes the active rules' strategies against
 // the live catalog through the same API (action: run_repricer): each
 // rule carries a machine-executable strategy — match the lowest
@@ -38,6 +40,57 @@ export default function PricingRulesPage() {
   const [running, setRunning] = useState(false)
   const [runResult, setRunResult] = useState<RepricerResult | null>(null)
   const [runError, setRunError] = useState<string | null>(null)
+  const [strategyName, setStrategyName] = useState("")
+  const [strategyType, setStrategyType] = useState("manual")
+  const [strategyBusy, setStrategyBusy] = useState(false)
+  const [strategyError, setStrategyError] = useState<string | null>(null)
+
+  // Strategies (§D.4/D.5) — create, activate/deactivate, delete, all
+  // through /api/seller/pricing against seller_pricing_strategies.
+  const createStrategy = async () => {
+    if (!strategyName.trim()) {
+      setStrategyError("Give the strategy a name.")
+      return
+    }
+    setStrategyBusy(true)
+    setStrategyError(null)
+    try {
+      await sellerPost("/api/seller/pricing", {
+        action: "create_strategy",
+        name: strategyName.trim(),
+        strategy_type: strategyType,
+      })
+      setStrategyName("")
+      setStrategyType("manual")
+      reload()
+    } catch (err) {
+      setStrategyError(err instanceof Error ? err.message : "Couldn't create the strategy")
+    } finally {
+      setStrategyBusy(false)
+    }
+  }
+
+  const toggleStrategy = async (r: Record<string, unknown>) => {
+    try {
+      await sellerPost("/api/seller/pricing", {
+        action: "update_strategy",
+        id: String(r.id),
+        is_active: r.is_active === false,
+      })
+      reload()
+    } catch {
+      reload()
+    }
+  }
+
+  const removeStrategy = async (r: Record<string, unknown>) => {
+    try {
+      await sellerPost("/api/seller/pricing", { action: "delete_strategy", id: String(r.id) })
+      reload()
+    } catch {
+      reload()
+    }
+  }
 
   const create = async () => {
     if (!name.trim()) {
@@ -131,11 +184,51 @@ export default function PricingRulesPage() {
                   { key: "name", label: "Strategy", render: (r) => field(r, "name", "strategy_type") || "Strategy" },
                   { key: "strategy_type", label: "Type", render: (r) => (field(r, "strategy_type") || "—").replace(/_/g, " ") },
                   { key: "is_active", label: "Status", render: (r) => <StatusPill status={r.is_active === false ? "inactive" : "active"} /> },
+                  {
+                    key: "act",
+                    label: "",
+                    render: (r) => (
+                      <span className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleStrategy(r)}
+                          className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
+                        >
+                          {r.is_active === false ? "Activate" : "Deactivate"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeStrategy(r)}
+                          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete
+                        </button>
+                      </span>
+                    ),
+                  },
                 ]}
                 rows={data.strategies}
-                empty="No pricing strategies yet. Strategies are created with your first AutoPrice rule set or by the platform during onboarding."
+                empty="No pricing strategies yet. Create your first one below — a strategy frames how a set of AutoPrice rules price your listings."
               />
             </div>
+            <div className="mt-5 grid gap-3 border-t pt-4 sm:grid-cols-3">
+              <input value={strategyName} onChange={(e) => setStrategyName(e.target.value)} placeholder="Strategy name" className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
+              <select value={strategyType} onChange={(e) => setStrategyType(e.target.value)} className="rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" aria-label="Strategy type">
+                <option value="manual">Manual</option>
+                <option value="match_lowest">Match lowest</option>
+                <option value="undercut_lowest">Undercut lowest</option>
+                <option value="margin_based">Margin based</option>
+              </select>
+              <button
+                type="button"
+                onClick={createStrategy}
+                disabled={strategyBusy}
+                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" /> Add strategy
+              </button>
+            </div>
+            {strategyError && <p className="mt-2 text-sm text-destructive">{strategyError}</p>}
           </div>
 
           <div className="rounded-xl border bg-card p-5">

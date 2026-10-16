@@ -185,6 +185,14 @@ export default function InventoryStockPage() {
 
   return (
     <div className="space-y-4">
+      <div className="flex justify-end">
+        <a
+          href="/api/seller/inventory/export"
+          className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+        >
+          Export inventory CSV
+        </a>
+      </div>
       {unstocked.length > 0 && (
         <div className="rounded-xl border bg-card p-4">
           <h2 className="font-semibold">Listings without a stock record</h2>

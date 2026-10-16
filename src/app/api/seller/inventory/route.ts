@@ -6,6 +6,26 @@ import type { SellerQueryFn } from "@/lib/sellers/attribution";
 
 export const dynamic = "force-dynamic";
 
+// Low-stock threshold (§C.7): the seller's own setting from
+// seller_inventory_settings (migration 20261131), falling back to the
+// platform default of 5 when no row exists (or the table read fails).
+export const DEFAULT_LOW_STOCK_THRESHOLD = 5;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function sellerLowStockThreshold(c: any, tenant: string, sellerId: string): Promise<number> {
+  try {
+    const r = await c.query(
+      `SELECT low_stock_threshold FROM public.seller_inventory_settings
+        WHERE tenant_id = $1 AND seller_id = $2::uuid LIMIT 1`,
+      [tenant, sellerId],
+    );
+    const v = Number(r.rows[0]?.low_stock_threshold);
+    return Number.isFinite(v) && v >= 0 ? Math.trunc(v) : DEFAULT_LOW_STOCK_THRESHOLD;
+  } catch {
+    return DEFAULT_LOW_STOCK_THRESHOLD;
+  }
+}
+
 // GET /api/seller/inventory — the seller's own warehouse stock record:
 // per-listing available/reserved quantities (seller_inventory), the
 // movement ledger behind them, replenishment recommendations, and WFS
@@ -24,6 +44,7 @@ export async function GET() {
     const { tenant, sellerId } = sc.ctx;
 
     const out = await withPg(async (c) => {
+      const lowStockThreshold = await sellerLowStockThreshold(c, tenant, sellerId);
       // Replenishment producer (tree §3.4): recommendations are
       // computed from the seller's real stock on read and persisted,
       // so the surface never depends on a job that doesn't exist.
@@ -32,7 +53,7 @@ export async function GET() {
       try {
         const q: SellerQueryFn = async (sql, params) =>
           (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[];
-        await computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId });
+        await computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId, threshold: lowStockThreshold });
       } catch (e) {
         console.error(
           "[seller/inventory] replenishment computation failed:",
@@ -45,7 +66,7 @@ export async function GET() {
         scopedRows(c, "seller_replenishment_recommendations", sellerId),
         scopedRows(c, "seller_wfs_inbound_shipments", sellerId),
       ]);
-      return { inventory, movements, recommendations, inbound };
+      return { inventory, movements, recommendations, inbound, lowStockThreshold };
     });
 
     if (!out) {
@@ -73,13 +94,46 @@ export async function POST(req: NextRequest) {
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
-    // Replenishment (§3.4): explicit recompute trigger — the same
-    // computation GET performs on read, on demand.
-    if (body.action === "recompute_recommendations") {
+    // Low-stock threshold (§C.7): persist the seller's own threshold
+    // (seller_inventory_settings) and recompute recommendations under
+    // it, so the low-stock surfaces and the producer agree at once.
+    if (body.action === "set_low_stock_threshold") {
+      const raw = Number(body.low_stock_threshold);
+      if (!Number.isFinite(raw) || raw < 0 || raw > 100000) {
+        return NextResponse.json(
+          { error: "Low-stock threshold must be a whole number between 0 and 100000" },
+          { status: 400 },
+        );
+      }
+      const threshold = Math.trunc(raw);
       const out = await withPg(async (c) => {
+        await c.query(
+          `INSERT INTO public.seller_inventory_settings (tenant_id, seller_id, low_stock_threshold)
+           VALUES ($1, $2::uuid, $3)
+           ON CONFLICT (tenant_id, seller_id)
+           DO UPDATE SET low_stock_threshold = EXCLUDED.low_stock_threshold, updated_at = now()`,
+          [tenant, sellerId, threshold],
+        );
         const q: SellerQueryFn = async (sql, params) =>
           (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[];
-        return computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId });
+        const rec = await computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId, threshold });
+        return { lowStockThreshold: threshold, ...rec };
+      });
+      if (!out) {
+        return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+      }
+      return NextResponse.json({ ok: true, ...out });
+    }
+
+    // Replenishment (§3.4): explicit recompute trigger — the same
+    // computation GET performs on read, on demand, under the seller's
+    // own low-stock threshold.
+    if (body.action === "recompute_recommendations") {
+      const out = await withPg(async (c) => {
+        const threshold = await sellerLowStockThreshold(c, tenant, sellerId);
+        const q: SellerQueryFn = async (sql, params) =>
+          (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[];
+        return computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId, threshold });
       });
       if (!out) {
         return NextResponse.json({ error: "Database unavailable" }, { status: 503 });

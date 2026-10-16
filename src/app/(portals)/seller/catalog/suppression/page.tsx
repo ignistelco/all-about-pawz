@@ -7,10 +7,14 @@
 // with the listing's status and when the record last changed. This page
 // previously filtered a general listing page client-side and, before
 // that, asserted the seller had no suppressed listings without reading
-// anything. Read-only by design: suppressions are the platform's act —
-// the seller's recourse is the governance appeal against a violation,
-// which lives on the governance surface, not here.
+// anything. Suppressions are the platform's act — the seller cannot
+// lift one here — but every row carries the appeal path: the
+// governance appeal (Governance → Appeals, POST
+// /api/seller/governance/appeals, which files into seller_appeals for
+// the admin Trust & Safety queue) against the violation recorded for
+// the suppression.
 
+import Link from "next/link"
 import { EyeOff } from "lucide-react"
 import { SellerLeafEmpty } from "@/components/pawz/seller/SellerSectionShell"
 import {
@@ -60,6 +64,14 @@ export default function CatalogSuppressionPage() {
           cell: (l) => <span className="text-muted-foreground">{field(l, "suppression_reason")}</span>,
         },
         { header: "Recorded", cell: (l) => fmtDate(l.updated_at) },
+        {
+          header: "Appeal",
+          cell: () => (
+            <Link href="/seller/governance/appeals" className="font-medium text-primary hover:underline">
+              Appeal this suppression
+            </Link>
+          ),
+        },
       ]}
     />
   )

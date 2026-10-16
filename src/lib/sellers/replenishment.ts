@@ -38,9 +38,16 @@ export interface ReplenishmentResult {
 
 export async function computeReplenishmentRecommendations(
   q: SellerQueryFn,
-  args: { tenantId: string; sellerId: string },
+  // threshold: the seller's own low-stock threshold
+  // (seller_inventory_settings, migration 20261131) when the caller
+  // resolved one; absent/invalid → the platform default. §C.7.
+  args: { tenantId: string; sellerId: string; threshold?: number },
 ): Promise<ReplenishmentResult> {
   const { tenantId, sellerId } = args
+  const threshold =
+    typeof args.threshold === "number" && Number.isFinite(args.threshold) && args.threshold >= 0
+      ? Math.trunc(args.threshold)
+      : LOW_STOCK_THRESHOLD
 
   const stock = await q(
     `SELECT inv.listing_id, inv.sku, inv.available
@@ -48,7 +55,7 @@ export async function computeReplenishmentRecommendations(
       WHERE inv.tenant_id = $1 AND inv.seller_id = $2::uuid
         AND inv.available <= $3
       ORDER BY inv.available ASC`,
-    [tenantId, sellerId, LOW_STOCK_THRESHOLD],
+    [tenantId, sellerId, threshold],
   )
 
   const open = await q(
@@ -69,10 +76,10 @@ export async function computeReplenishmentRecommendations(
 
   for (const row of stock) {
     const available = Math.max(0, Math.trunc(Number(row.available ?? 0)))
-    const recommendedQty = LOW_STOCK_THRESHOLD + 1 - available
+    const recommendedQty = threshold + 1 - available
     const reason =
       `Available stock is ${available}, at or below the low-stock threshold of ` +
-      `${LOW_STOCK_THRESHOLD}. Restock ${recommendedQty} unit${recommendedQty === 1 ? "" : "s"} ` +
+      `${threshold}. Restock ${recommendedQty} unit${recommendedQty === 1 ? "" : "s"} ` +
       `to bring this SKU back above the threshold.`
     const key = keyOf(row.listing_id, row.sku)
     stillLow.add(key)

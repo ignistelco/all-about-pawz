@@ -1,10 +1,13 @@
 'use client'
 
 // Match Catalog — search the PLATFORM catalog (every seller's items in
-// this tenant, via /api/seller/products?scope=platform&q=) and base a
-// new listing on an existing product: the match prefills the standard
-// single-listing form, and submission goes through the same review
-// queue as any other listing.
+// this tenant, via /api/seller/products?scope=platform&q=) and match to
+// an existing product. The catalog is canonical: matching ATTACHES the
+// seller's offer to that product as a governed listing pending review
+// (POST /api/seller/products { match_product_id } — the imports route's
+// matched leg), never a competing duplicate. "Create as new instead"
+// remains for a genuinely different product: it prefills the standard
+// single-listing form.
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
@@ -24,6 +27,34 @@ export default function MatchCatalogPage() {
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<MatchRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attachingId, setAttachingId] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  // Attach my offer to the matched product: the governed listing is
+  // created on the EXISTING catalog item at its current price (my
+  // price can be edited afterwards in the listing surfaces), pending
+  // review — exactly the imports matched leg.
+  const attach = async (p: MatchRow) => {
+    setAttachingId(p.id)
+    setNotice(null)
+    try {
+      const res = await fetch("/api/seller/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ match_product_id: p.id }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok || d.error) throw new Error(d.error || "Match failed")
+      setResults((rs) => (rs ? rs.map((r) => (r.id === p.id ? { ...r, mine: true } : r)) : rs))
+      setNotice(
+        `Matched “${p.name}” — your offer was attached to the existing product and submitted for review. No duplicate listing was created. Set your stock under Inventory, and your price in the listing editor.`
+      )
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Match failed")
+    } finally {
+      setAttachingId(null)
+    }
+  }
 
   useEffect(() => {
     if (query.trim().length < 2) {
@@ -73,11 +104,13 @@ export default function MatchCatalogPage() {
 
       {error && <p className="text-sm text-destructive">Couldn't search the catalog: {error}</p>}
 
+      {notice && <p className="mb-6 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+
       {results === null ? (
         <SellerLeafEmpty
           icon={ScanSearch}
           title="Search the platform catalog"
-          description="Type at least two characters to search products already on the platform. Matching a product prefills the listing form — your listing still goes through review as your own submission."
+          description="Type at least two characters to search products already on the platform. Matching attaches your offer to the existing product — it still goes through review as your own submission, and no duplicate product is created."
         />
       ) : results.length === 0 ? (
         <SellerLeafEmpty
@@ -97,12 +130,22 @@ export default function MatchCatalogPage() {
                 </p>
               </div>
               {!p.mine && (
-                <Link
-                  href={`/seller/catalog/listings/new/single?name=${encodeURIComponent(p.name)}&brand=${encodeURIComponent(p.brand || "")}`}
-                  className="shrink-0 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-                >
-                  Use this product
-                </Link>
+                <span className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => attach(p)}
+                    disabled={attachingId === p.id}
+                    className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  >
+                    {attachingId === p.id ? "Matching…" : "Sell this product"}
+                  </button>
+                  <Link
+                    href={`/seller/catalog/listings/new/single?name=${encodeURIComponent(p.name)}&brand=${encodeURIComponent(p.brand || "")}`}
+                    className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+                  >
+                    Create as new instead
+                  </Link>
+                </span>
               )}
             </li>
           ))}
