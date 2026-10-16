@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { BookOpen, CheckCircle2, Clock } from 'lucide-react';
 import {
   LearnEmptyState,
@@ -42,10 +43,11 @@ export default function LearnLessonsPage() {
       {!blocked && lessons.length > 0 && (
         <ol className="space-y-2.5">
           {lessons.map((l) => (
-            <li
-              key={l.id}
-              className="flex items-baseline justify-between gap-3 rounded-xl border bg-card px-4 py-3.5 shadow-sm"
-            >
+            <li key={l.id}>
+              <Link
+                href={`/customer/learn/lessons/${l.id}`}
+                className="flex items-baseline justify-between gap-3 rounded-xl border bg-card px-4 py-3.5 shadow-sm transition-colors hover:border-primary/50"
+              >
               <span className="min-w-0">
                 <span className="block truncate text-[14px] font-semibold text-foreground">
                   {l.title}
@@ -69,6 +71,7 @@ export default function LearnLessonsPage() {
                   Not started
                 </span>
               )}
+              </Link>
             </li>
           ))}
         </ol>
