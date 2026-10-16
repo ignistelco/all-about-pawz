@@ -324,24 +324,29 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
   {
     slug: "availability",
     label: "Availability",
-    blurb: "Your telemedicine shifts by state — licensure-scoped bookable windows.",
+    blurb:
+      "Your telemedicine shifts by state — licensure-scoped bookable windows. Declare and withdraw windows on the Availability page (backed by /api/telemed/availability over clinical.vet_shifts); the page also presents your next-7-days coverage, computed from the same declared windows (§10.2).",
     roles: ["vet"],
     module: "vet",
-    surfaces: [
-      {
-        table: "vet_shifts",
-        title: "My shifts",
-        description:
-          "Bookable windows per state. A shift is only offerable for a state on your verified license list; booked shifts link to the consultation they hold.",
-        columns: [
-          { label: "State", key: "state_code" },
-          { label: "Starts", key: "start_time" },
-          { label: "Ends", key: "end_time" },
-          { label: "Booked", key: "is_booked" },
-          { label: "Consultation", key: "consultation_id" },
-        ],
-      },
-    ],
+    surfaces: [],
+  },
+  {
+    slug: "support",
+    label: "Support",
+    blurb:
+      "The telemedicine door into the one platform support desk (§13): file under the troubleshooting topics — connection issues, video quality, prescription errors, client disputes, credentialing, order & delivery, payouts — and follow the thread on the same ticket. Tickets land in the shared support_tickets store the admin desk works; the partner pharmacy files through the same page.",
+    roles: ["vet", "pharmacy"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
+    slug: "earnings",
+    label: "Earnings",
+    blurb:
+      "Your earnings (§14.6), computed on read from the real stores: consults and their recorded fee splits, charges by status, payouts by status with the next release, and the monthly roll-up. No consults yet means honest zeros.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
   },
   {
     slug: "credentials",
