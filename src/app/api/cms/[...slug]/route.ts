@@ -4,7 +4,7 @@ import { sendBookingConfirmation, sendConsultationRequest } from "@/lib/email"
 import { captureServerEvent, logAnalyticsEvent } from "@/lib/analytics-server"
 import { requireAdminApi } from "@/lib/admin/gate"
 import { pgQuery } from "@/lib/pg"
-import { TENANT_ID } from "@/lib/crm/enterprise"
+import { resolveSiteTenant } from "@/lib/site-tenant"
 
 const RESOURCES = new Set<CmsResource>([
   "services", "products", "gallery", "packages", "addons", "faqs",
@@ -102,7 +102,13 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
     if (gate) return gate
     return NextResponse.json(await repo.stats())
   }
-  if (resource === "settings") return NextResponse.json(await repo.getSettings())
+  // S5 host→tenant binding: the public reads below (settings, banners,
+  // navigation) serve the tenant resolved from the request host. Unknown
+  // hosts, the master domain, and any DB failure all resolve to the master
+  // tenant — never an error, never another tenant's rows. Admin-gated
+  // branches above (status, stats, writes) are untouched.
+  const siteTenantId = (await resolveSiteTenant()).id
+  if (resource === "settings") return NextResponse.json(await repo.getSettings(siteTenantId))
   if (resource === "newsletter") {
     const gate = await requireAdminApi()
     if (gate) return gate
@@ -122,7 +128,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
             AND (starts_at IS NULL OR starts_at <= now())
             AND (ends_at IS NULL OR ends_at >= now())
           ORDER BY sort_order ASC, created_at ASC`,
-        [TENANT_ID()],
+        [siteTenantId],
       )
       return NextResponse.json(rows)
     } catch {
@@ -137,7 +143,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
            FROM public.cms_navigation
           WHERE tenant_id = $1 AND menu_key = $2 AND is_active = true
           ORDER BY sort_order ASC, created_at ASC`,
-        [TENANT_ID(), menu],
+        [siteTenantId, menu],
       )
       return NextResponse.json(rows)
     } catch {
