@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { clubPrices, getStripe, hasShippingClub } from "@/lib/shipping-club"
 import { pgQuery } from "@/lib/pg"
+import { ensureStripeCustomerForEmail } from "@/lib/stripe-customer"
 
 // POST /api/shipping-club/checkout { interval: "monthly" | "annual" } — Stripe subscription checkout.
 export const dynamic = "force-dynamic"
@@ -28,9 +29,17 @@ export async function POST(req: NextRequest) {
   const { monthlyCents, annualCents } = await clubPrices()
   const base = origin(req)
 
+  // Attach-or-create the member's Stripe customer — the same one their
+  // shop and booking payments resolve to — so the club's card is saved
+  // on file (subscription-mode Checkout saves the payment method to the
+  // attached customer). Before this, the session carried only
+  // customer_email and Stripe minted an unlinked duplicate per signup.
+  // Best-effort: any failure keeps the customer_email behavior.
+  const stripeCustomerId = await ensureStripeCustomerForEmail(email, { name: user.name || null }).catch(() => null)
+
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",
-    customer_email: email,
+    ...(stripeCustomerId ? { customer: stripeCustomerId } : { customer_email: email }),
     line_items: [
       {
         quantity: 1,

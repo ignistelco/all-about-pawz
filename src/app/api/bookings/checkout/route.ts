@@ -12,6 +12,7 @@ import { validatePromo, recordRedemption, rejectionText } from "@/lib/promos"
 import { perksBalance, redeemPoints } from "@/lib/perks"
 import { bookingDepositCents } from "@/lib/crm/booking-fees"
 import { TENANT_ID } from "@/lib/crm/enterprise"
+import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
 
 // ============================================================================
 // POST /api/bookings/checkout — the last step of the 5-step booking flow.
@@ -398,6 +399,22 @@ export async function POST(req: NextRequest) {
       })
     }
     const origin = requestOrigin(req)
+    // Attach-or-create the Stripe customer for the booking's customer
+    // record, so the card used here is saved on file for next time
+    // (setup_future_usage on the session below) and every booking
+    // resolves to ONE Stripe customer. Before this, the session carried
+    // only customer_email and Stripe minted an unlinked duplicate
+    // customer per booking. Best-effort: any failure keeps the
+    // customer_email behavior.
+    const stripeCustomerId = customer?.id
+      ? await ensureStripeCustomerForRecord({
+          id: customer.id,
+          email: customer.email || email,
+          firstName: customer.firstName,
+          lastName: customer.lastName,
+          stripeCustomerId: customer.stripeCustomerId || null,
+        }).catch(() => null)
+      : null
     try {
       const session = await stripe.checkout.sessions.create({
         mode: "payment",
@@ -414,7 +431,12 @@ export async function POST(req: NextRequest) {
           },
           quantity: 1,
         }],
-        customer_email: email,
+        ...(stripeCustomerId
+          ? {
+              customer: stripeCustomerId,
+              payment_intent_data: { setup_future_usage: "off_session" },
+            }
+          : { customer_email: email }),
         success_url: booking?.id
           ? `${origin}/book/appointment?success=booking&booking_id=${booking.id}`
           : `${origin}/book/appointment?success=booking`,

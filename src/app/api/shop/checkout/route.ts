@@ -7,6 +7,7 @@ import { getCatalogProductById, type CatalogProduct } from "@/lib/enterprise/cat
 import { sendOrderPlacedAlert } from "@/lib/email"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { hasFreeShipping } from "@/lib/shipping-club"
+import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
 
 // POST /api/shop/checkout
 // Body: { items: [{productId, quantity}], deliveryMethod: "ship"|"pickup",
@@ -256,6 +257,23 @@ export async function POST(req: NextRequest) {
           c.userId === user.authUserId,
       ) || null
 
+    // 2b. Attach-or-create the Stripe customer for this record, so the
+    //     checkout's card is saved on file (payment_intent_data
+    //     .setup_future_usage in the session below) and every checkout
+    //     resolves to ONE Stripe customer — before this, a customer with
+    //     no saved Stripe id checked out under customer_email and Stripe
+    //     minted an unlinked duplicate each time. Best-effort: any
+    //     failure falls back to the customer_email behavior below.
+    const stripeCustomerId = customer?.id
+      ? await ensureStripeCustomerForRecord({
+          id: customer.id,
+          email: customer.email || sessionEmail,
+          firstName: customer.firstName,
+          lastName: customer.lastName,
+          stripeCustomerId: customer.stripeCustomerId || null,
+        }).catch(() => null)
+      : null
+
     // ------------------------------------------------------------------
     // 3a. commerce_orders + commerce_order_items (snake_case — the new
     //     fulfillment surface). status='pending', payment_status='unpaid',
@@ -321,8 +339,11 @@ export async function POST(req: NextRequest) {
     const sessionBase = {
       mode: "payment",
       line_items: lineItems,
-      ...(customer?.stripeCustomerId
-        ? { customer: customer.stripeCustomerId }
+      ...(stripeCustomerId
+        ? {
+            customer: stripeCustomerId,
+            payment_intent_data: { setup_future_usage: "off_session" },
+          }
         : { customer_email: email }),
       ...(isPickup
         ? {}
@@ -360,7 +381,7 @@ export async function POST(req: NextRequest) {
       session = await getStripe().checkout.sessions.create({
         ...sessionBase,
         automatic_tax: { enabled: true },
-        customer_update: customer?.stripeCustomerId
+        customer_update: stripeCustomerId
           ? { address: "auto", shipping: "auto" }
           : { shipping: "auto" },
       } as Stripe.Checkout.SessionCreateParams)

@@ -20,8 +20,10 @@ export const dynamic = "force-dynamic"
 //   POST   { id, action: "set_default" } → make a card the default
 //
 // Honest states: Stripe unconfigured → 503 stripe_not_configured; no
-// Stripe customer yet → { cards: [], state: "no_stripe_customer" } (cards
-// appear here after the first saved-card payment); none saved → [].
+// Stripe customer yet → { cards: [], state: "no_stripe_customer" }; none
+// saved → []. Cards arrive via POST ./setup-intent (add-a-card on this
+// page) or saved at checkout (checkouts attach-or-create the Stripe
+// customer via src/lib/stripe-customer.ts and set setup_future_usage).
 // ============================================================================
 
 async function sessionUser() {

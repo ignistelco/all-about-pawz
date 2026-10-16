@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import Stripe from "stripe"
 import { withPg } from "@/lib/crm/enterprise"
 import { callbackBase } from "@/lib/site-url"
+import { ensureStripeCustomerForEmail } from "@/lib/stripe-customer"
 
 // ============================================================================
 // POST /api/bookings/resume  { bookingId?: string, email?: string }
@@ -66,9 +67,25 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. Fresh Stripe session, same metadata contract as the original checkout.
+    //    Attach-or-create the Stripe customer from the BOOKING's own email
+    //    (server-side record — never the request body) so the resumed
+    //    payment's card is saved on file like the original checkout's.
+    //    Best-effort: any failure falls back to customer_email.
+    const bookingEmail = String(booking.email || "").trim().toLowerCase()
+    const stripeCustomerId = bookingEmail
+      ? await ensureStripeCustomerForEmail(bookingEmail, { name: booking.ownerName || null }).catch(() => null)
+      : null
     const origin = callbackBase(req)
     const session = await getStripe().checkout.sessions.create({
       mode: "payment",
+      ...(stripeCustomerId
+        ? {
+            customer: stripeCustomerId,
+            payment_intent_data: { setup_future_usage: "off_session" as const },
+          }
+        : bookingEmail
+          ? { customer_email: bookingEmail }
+          : {}),
       line_items: [{
         price_data: {
           currency: "usd",

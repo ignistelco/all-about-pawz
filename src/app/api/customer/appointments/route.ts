@@ -17,6 +17,7 @@ import {
 import { centsToDollars } from "@/lib/booking/pricing"
 import { checkSlotAvailable } from "@/lib/booking/availability"
 import { getBookingDepositRule, depositCentsForRule, type BookingDepositRule } from "@/lib/crm/booking-fees"
+import { ensureStripeCustomerForEmail } from "@/lib/stripe-customer"
 import { reconcilePastDueBookingDeposits } from "@/lib/booking/deposit-reconcile"
 import { TENANT_ID } from "@/lib/crm/enterprise"
 
@@ -377,6 +378,15 @@ export async function POST(req: NextRequest) {
         : booking.payMode === "FULL"
           ? "Grooming Appointment — Paid in Full"
           : "Grooming Appointment — Deposit"
+      // Attach-or-create the customer's Stripe customer (the booking was
+      // already verified to belong to this session's email) so the card
+      // is saved on file via setup_future_usage — before this, the
+      // session carried only customer_email and Stripe minted an
+      // unlinked duplicate customer per payment. Best-effort: any
+      // failure keeps the customer_email behavior.
+      const stripeCustomerId = await ensureStripeCustomerForEmail(email, {
+        name: booking.ownerName || user.name || null,
+      }).catch(() => null)
       try {
         const session = await stripe.checkout.sessions.create({
           mode: "payment",
@@ -391,7 +401,12 @@ export async function POST(req: NextRequest) {
             },
             quantity: 1,
           }],
-          customer_email: email,
+          ...(stripeCustomerId
+            ? {
+                customer: stripeCustomerId,
+                payment_intent_data: { setup_future_usage: "off_session" as const },
+              }
+            : { customer_email: email }),
           success_url: `${origin}/customer/appointments?paid=1&booking_id=${booking.id}`,
           cancel_url: `${origin}/customer/appointments`,
           metadata: {
