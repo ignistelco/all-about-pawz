@@ -902,9 +902,20 @@ export async function GET(req: NextRequest) {
       }
 
       case "files": {
+        // storage_path (migration 20261081) is probed: files backed by
+        // stored bytes get a download route; metadata-only rows stay
+        // honest rows with no action.
+        const fileCols = await pgQuery<{ column_name: string }>(
+          `SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'lms' AND table_name = 'file_uploads'`,
+          [],
+        ).catch(() => [] as { column_name: string }[]);
+        const fileColSet = new Set(fileCols.map((c) => String(c.column_name)));
+        const hasPath = fileColSet.has("storage_path");
         const [fileRows, usageRows] = await Promise.all([
           pgQuery<Record<string, any>>(
             `SELECT id, file_name, file_type, mime_type, file_size_bytes, created_at
+                    ${hasPath ? ", storage_path" : ""}
                FROM lms.file_uploads
               WHERE user_id = $1
               ORDER BY created_at DESC LIMIT 200`,
@@ -923,13 +934,18 @@ export async function GET(req: NextRequest) {
           files: fileRows.map((r) => ({
             id: String(r.id),
             fileName: str(r.file_name) ?? "",
-            fileUrl: null,
+            fileUrl:
+              typeof r.storage_path === "string" && /^https?:\/\//i.test(r.storage_path)
+                ? r.storage_path
+                : null,
+            downloadable: hasPath && !!r.storage_path,
             mimeType: str(r.mime_type),
             sizeBytes: r.file_size_bytes == null ? null : num(r.file_size_bytes),
             fileType: str(r.file_type),
             accessLevel: null,
             createdAt: iso(r.created_at),
           })),
+          uploadsEnabled: hasPath,
           storage: usage
             ? {
                 totalFiles: num(usage.total_files),
