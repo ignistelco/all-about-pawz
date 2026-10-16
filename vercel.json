@@ -29,6 +29,10 @@
       "schedule": "0 8 * * *"
     },
     {
+      "path": "/api/cron/analytics-exports",
+      "schedule": "30 12 * * *"
+    },
+    {
       "path": "/api/automations/abandoned-carts",
       "schedule": "30 13 * * *"
     },
