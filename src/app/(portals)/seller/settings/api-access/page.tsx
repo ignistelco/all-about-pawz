@@ -27,9 +27,34 @@ const TYPE_LABELS: Record<string, string> = {
   drop_shipper: "Drop shipper",
 }
 
+type IntegrationSummary = { providers: number | null; webhooks: number | null; dpa: string | null }
+
 export default function ApiAccessPage() {
   const [data, setData] = useState<ApiAccessData | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
+  const [summary, setSummary] = useState<IntegrationSummary>({ providers: null, webhooks: null, dpa: null })
+
+  // §16.1 summary: real integration state from the §16 GET routes.
+  // A route that is not available yet (e.g. its migration is unapplied)
+  // leaves its count null and renders as "not available yet" — never 0.
+  useEffect(() => {
+    if (!data?.allowed) return
+    let cancelled = false
+    const get = (p: string) => fetch(p, { cache: "no-store" }).then(async (r) => (r.ok ? r.json().catch(() => ({})) : null)).catch(() => null)
+    Promise.all([
+      get("/api/seller/integrations/providers"),
+      get("/api/seller/integrations/webhooks"),
+      get("/api/seller/integrations/data-processing"),
+    ]).then(([p, w, d]) => {
+      if (cancelled) return
+      setSummary({
+        providers: Array.isArray(p?.providers) ? p.providers.filter((x: { status?: string }) => x.status === "connected").length : null,
+        webhooks: Array.isArray(w?.webhooks) ? w.webhooks.length : null,
+        dpa: d ? (Array.isArray(d.acceptances) && d.acceptances.length > 0 ? "Signed" : d.publishedAddendum ? "Addendum published — not signed yet" : d.declaration ? "Declaration on file — no addendum published yet" : "No declaration yet") : null,
+      })
+    })
+    return () => { cancelled = true }
+  }, [data])
 
   useEffect(() => {
     let cancelled = false
@@ -110,6 +135,28 @@ export default function ApiAccessPage() {
           </Link>
         </div>
       ) : null}
+      {data?.allowed && (
+        <div className="space-y-4">
+          <div className="grid gap-3 rounded-xl border bg-card p-6 text-sm sm:grid-cols-3">
+            <div><p className="text-muted-foreground">Providers connected</p><p className="mt-1 text-base font-semibold">{summary.providers === null ? "Not available yet" : summary.providers}</p></div>
+            <div><p className="text-muted-foreground">Webhooks</p><p className="mt-1 text-base font-semibold">{summary.webhooks === null ? "Not available yet" : summary.webhooks}</p></div>
+            <div><p className="text-muted-foreground">Data processing</p><p className="mt-1 text-base font-semibold">{summary.dpa === null ? "Not available yet" : summary.dpa}</p></div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[
+              { href: "/seller/settings/api-access/methods", title: "Integration methods", desc: "API, CSV import, and webhooks — how each works for your account." },
+              { href: "/seller/settings/api-access/providers", title: "Solution providers", desc: "Connect shipping, accounting, ERP, and marketing providers." },
+              { href: "/seller/settings/api-access/webhooks", title: "Webhooks", desc: "Endpoints, signing secrets, test deliveries, and delivery history." },
+              { href: "/seller/settings/api-access/data-processing", title: "Data processing", desc: "Your declaration and the data processing addendum." },
+            ].map((c) => (
+              <Link key={c.href} href={c.href} className="rounded-xl border bg-card p-5 hover:border-primary/50">
+                <p className="font-semibold">{c.title}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{c.desc}</p>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
