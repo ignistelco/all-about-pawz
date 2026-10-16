@@ -13,9 +13,14 @@
 // Saving files a verification task (verification_tasks) with the
 // document record, stamps sellers.seller_type, and upserts the
 // application record (seller_partner_applications) — the packet the
-// admin verification review works from. Document files are recorded
-// by name/size/type; the file exchange itself completes with the
-// review team on the verification task.
+// admin verification review works from. Document files UPLOAD for
+// real (§1.2): choosing a file POSTs it to
+// /api/seller/onboarding/documents, which stores it in the private
+// seller-documents bucket and records the real storage path on a
+// verification_tasks row (evidence_url) and in this step's state;
+// the save below carries that storagePath in the documents list.
+// If an upload fails, the document is still recorded by
+// name/size/type and the failure is shown — never silently.
 
 import { useState } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -47,11 +52,54 @@ interface PoRow {
   amount: string
 }
 
+interface ChosenDoc {
+  name: string
+  size: number
+  type: string
+  storagePath?: string
+  uploading?: boolean
+  error?: string
+}
+
 export default function Step4Page() {
   const [platforms, setPlatforms] = useState<Record<string, boolean>>({})
   const [social, setSocial] = useState<Record<string, string>>({})
   const [pos, setPos] = useState<PoRow[]>([{ number: "", supplier: "", amount: "" }])
-  const [chosen, setChosen] = useState<Record<string, string>>({})
+  const [chosen, setChosen] = useState<Record<string, ChosenDoc>>({})
+
+  async function uploadDocument(docId: string, file: File) {
+    setChosen((c) => ({
+      ...c,
+      [docId]: { name: file.name, size: file.size, type: file.type, uploading: true },
+    }))
+    try {
+      const form = new FormData()
+      form.set("file", file)
+      form.set("document_id", docId)
+      const r = await fetch("/api/seller/onboarding/documents", { method: "POST", body: form })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || `Upload failed (${r.status})`)
+      setChosen((c) => ({
+        ...c,
+        [docId]: {
+          name: file.name,
+          size: file.size,
+          type: file.type,
+          storagePath: String(d.storagePath || ""),
+        },
+      }))
+    } catch (err) {
+      setChosen((c) => ({
+        ...c,
+        [docId]: {
+          name: file.name,
+          size: file.size,
+          type: file.type,
+          error: err instanceof Error ? err.message : "Upload failed",
+        },
+      }))
+    }
+  }
 
   const socialField = (id: string, label: string, placeholder: string) => (
     <div className="space-y-2">
@@ -72,6 +120,15 @@ export default function Step4Page() {
       description="This application is reviewed like a bank reviews an account: legal identity, tax records, and documents, verified before your store can sell. Provide everything in this one step."
       submitLabel="File for verification"
       collectData={() => ({
+        documents: Object.entries(chosen)
+          .filter(([, v]) => v.name)
+          .map(([id, v]) => ({
+            id,
+            fileName: v.name,
+            size: v.size,
+            type: v.type,
+            ...(v.storagePath ? { storagePath: v.storagePath } : {}),
+          })),
         platforms: Object.entries(platforms).filter(([, v]) => v).map(([k]) => k),
         social: Object.fromEntries(Object.entries(social).filter(([, v]) => v.trim())),
         purchase_orders: pos
@@ -135,8 +192,9 @@ export default function Step4Page() {
         <section className="space-y-3 border-t pt-6">
           <h3 className="text-sm font-semibold">Documents</h3>
           <p className="text-xs text-muted-foreground">
-            Each document is recorded to your verification file by name and type; the review team
-            works from this record and may request the file itself on the verification task.
+            Each document uploads to private storage when you choose it, and its real storage
+            path is recorded on your verification file — the review team works from the file
+            itself. PDF, PNG/JPG, Word, or text, up to 10 MB.
           </p>
           <div className="space-y-3">
             {DOCUMENTS.map((doc) => (
@@ -146,7 +204,23 @@ export default function Step4Page() {
                     {doc.label} {doc.required && <span className="text-destructive">*</span>}
                   </p>
                   <p className="text-xs text-muted-foreground">{doc.detail}</p>
-                  {chosen[doc.id] && <p className="mt-1 text-xs font-medium text-primary">{chosen[doc.id]}</p>}
+                  {chosen[doc.id]?.uploading && (
+                    <p className="mt-1 text-xs font-medium text-muted-foreground">
+                      Uploading {chosen[doc.id].name}…
+                    </p>
+                  )}
+                  {chosen[doc.id]?.storagePath && (
+                    <p className="mt-1 text-xs font-medium text-primary">
+                      {chosen[doc.id].name} — uploaded, on your verification file
+                    </p>
+                  )}
+                  {chosen[doc.id]?.error && (
+                    <p className="mt-1 text-xs font-medium text-destructive">
+                      {chosen[doc.id].name} — upload failed: {chosen[doc.id].error} Saving this
+                      step still records the document by name; choose the file again to retry
+                      the upload.
+                    </p>
+                  )}
                 </div>
                 <label className="cursor-pointer rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted">
                   Choose file
@@ -154,7 +228,10 @@ export default function Step4Page() {
                     type="file"
                     name={`doc-${doc.id}`}
                     className="sr-only"
-                    onChange={(e) => setChosen((c) => ({ ...c, [doc.id]: e.target.files?.[0]?.name || "" }))}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0]
+                      if (f) void uploadDocument(doc.id, f)
+                    }}
                   />
                 </label>
               </div>
