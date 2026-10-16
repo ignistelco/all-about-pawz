@@ -73,6 +73,34 @@ const nextConfig: NextConfig = {
       // on the real hub instead.
       { source: "/shop/dog/training", destination: "/shop/dog/training-behavior", permanent: true },
       { source: "/shop/cat/training", destination: "/shop/cat/training-behavior", permanent: true },
+      // Empty collection child shells (link/404 census 2026-10-15 §D):
+      // these child paths have no collection of their own — each lands on
+      // its parent collection's real landing. The paths are also excluded
+      // from the sitemap (KNOWN_REDIRECT_PATHS in sitemap-source.ts).
+      { source: "/shop/collections/new-pet-essentials", destination: "/shop/collections/new/new-pet-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/cat-food", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/cat-supplies-under-20", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/dog-cat-food-bags-under-19-99", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/dog-cat-food-toppers-under-10", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/dog-cat-toys-under-5", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/flea-tick-solutions", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/pride-for-pets/dog-pride", destination: "/shop/collections/pride-for-pets", permanent: true },
+      { source: "/shop/collections/spring/spring-cleaning", destination: "/shop/collections/spring", permanent: true },
+      { source: "/shop/collections/spring/spring-fashion", destination: "/shop/collections/spring", permanent: true },
+      { source: "/shop/collections/spring/spring-travel", destination: "/shop/collections/spring", permanent: true },
+      { source: "/shop/collections/fourth-of-july/calming-supplements", destination: "/shop/collections/fourth-of-july", permanent: true },
+      { source: "/shop/collections/fourth-of-july/clothes-accessories", destination: "/shop/collections/fourth-of-july", permanent: true },
+      { source: "/shop/collections/fourth-of-july/collars-leashes-harnesses", destination: "/shop/collections/fourth-of-july", permanent: true },
+      { source: "/shop/collections/fourth-of-july/food-treats", destination: "/shop/collections/fourth-of-july", permanent: true },
+      { source: "/shop/collections/fourth-of-july/toys", destination: "/shop/collections/fourth-of-july", permanent: true },
+      { source: "/shop/collections/st-patricks-day/st-patricks-day-cat", destination: "/shop/collections/st-patricks-day", permanent: true },
+      { source: "/shop/collections/st-patricks-day/st-patricks-day-my-human", destination: "/shop/collections/st-patricks-day", permanent: true },
+      { source: "/shop/collections/summer-adventures/hydrating-food-treats", destination: "/shop/collections/summer-adventures", permanent: true },
+      { source: "/shop/collections/summer-adventures/summer-clothing-accessories", destination: "/shop/collections/summer-adventures", permanent: true },
+      { source: "/shop/collections/summer-adventures/summer-toys", destination: "/shop/collections/summer-adventures", permanent: true },
+      { source: "/shop/collections/valentines-day/my-human-valentines-day", destination: "/shop/collections/valentines-day", permanent: true },
+      { source: "/shop/collections/winter/winter-toys-treats", destination: "/shop/collections/winter", permanent: true },
+      { source: "/shop/collections/winter/winter-weather-essentials", destination: "/shop/collections/winter", permanent: true },
       // (No "/policies" redirect: policies live on their OWN index at
       // /policies — they are not cataloged in the Help Center.)
       // Pawzsly U unification — the article library lives in ONE place:
@@ -91,6 +119,47 @@ const nextConfig: NextConfig = {
       { source: "/guides/buying-guides/:slug", destination: "/pawzsly-u/:slug", permanent: true },
       { source: "/guides/local/:slug", destination: "/pawzsly-u/:slug", permanent: true },
       { source: "/guides/:path*", destination: "/pawzsly-u/:path*", permanent: true },
+      // Pre-rename shop taxonomy branches (link/404 census 2026-10-15 §C):
+      // these slugs have no taxonomy node and rendered the soft-404 page;
+      // each lands on its verified live equivalent under the current slug.
+      { source: "/shop/cat/flea-tick-solutions-for-cats", destination: "/shop/cat/flea-tick-solutions", permanent: true },
+      { source: "/shop/dog/collars-harnesses-leashes", destination: "/shop/dog/collars-leashes-harnesses", permanent: true },
+      { source: "/shop/dog/crates-containment", destination: "/shop/dog/crates-gates-housing-accessories", permanent: true },
+      { source: "/shop/dog/flea-tick-solutions-for-dogs", destination: "/shop/dog/flea-tick-solutions", permanent: true },
+      { source: "/shop/dog/flea-tick-solutions-for-dogs/dog-flea-tick-combs", destination: "/shop/dog/flea-tick-solutions/dog-flea-tick-combs", permanent: true },
+      { source: "/shop/dog/flea-tick-solutions-for-dogs/flea-tick-prevention-collars-for-dogs", destination: "/shop/dog/flea-tick-solutions/flea-tick-prevention-collars-for-dogs", permanent: true },
+      { source: "/shop/dog/flea-tick-solutions-for-dogs/flea-tick-shampoos-for-dogs", destination: "/shop/dog/flea-tick-solutions", permanent: true },
+      { source: "/shop/dog/flea-tick-solutions-for-dogs/topical-flea-tick-treatment-for-dogs", destination: "/shop/dog/flea-tick-solutions/topical-flea-tick-treatment-for-dogs", permanent: true },
+      { source: "/shop/dog/travel", destination: "/shop/dog/outdoor-travel-gear", permanent: true },
+      { source: "/shop/dog/travel/backpack-carriers", destination: "/shop/dog/outdoor-travel-gear/travel-gear-carriers", permanent: true },
+      { source: "/shop/dog/travel/bicycle-carriers", destination: "/shop/dog/outdoor-travel-gear/travel-gear-carriers", permanent: true },
+      { source: "/shop/dog/travel/bicycle-trailers", destination: "/shop/dog/outdoor-travel-gear", permanent: true },
+      { source: "/shop/dog/travel/car-travel-accessories", destination: "/shop/dog/outdoor-travel-gear/car-accessories", permanent: true },
+      { source: "/shop/dog/travel/carriers", destination: "/shop/dog/outdoor-travel-gear/travel-gear-carriers", permanent: true },
+      { source: "/shop/dog/travel/purses", destination: "/shop/dog/outdoor-travel-gear", permanent: true },
+      { source: "/shop/dog/travel/slings", destination: "/shop/dog/outdoor-travel-gear", permanent: true },
+      { source: "/shop/dog/travel/strollers", destination: "/shop/dog/outdoor-travel-gear", permanent: true },
+      { source: "/shop/dog/treats", destination: "/shop/dog/treats-chews", permanent: true },
+      { source: "/shop/dog/treats/biscuits", destination: "/shop/dog/treats-chews/dog-biscuits-cookies-snacks", permanent: true },
+      { source: "/shop/dog/treats/cookies", destination: "/shop/dog/treats-chews/dog-biscuits-cookies-snacks", permanent: true },
+      { source: "/shop/dog/treats/snacks", destination: "/shop/dog/treats-chews", permanent: true },
+      { source: "/shop/dog/wellness", destination: "/shop/dog/health-wellness", permanent: true },
+      { source: "/shop/dog/wellness/dental-care", destination: "/shop/dog/health-wellness/dog-dental-care", permanent: true },
+      { source: "/shop/dog/wellness/digestive-remedies", destination: "/shop/dog/health-wellness", permanent: true },
+      { source: "/shop/dog/wellness/dna-tests", destination: "/shop/dog/health-wellness", permanent: true },
+      { source: "/shop/dog/wellness/hip-joint-care", destination: "/shop/dog/health-wellness", permanent: true },
+      { source: "/shop/dog/wellness/itch-remedies", destination: "/shop/dog/health-wellness/dog-allergy-medicine-itch-relief", permanent: true },
+      { source: "/shop/dog/wellness/supplements-vitamins", destination: "/shop/dog/health-wellness/dog-calming-aids-and-supplements", permanent: true },
+      // Terms of Use is a placeholder stub; the canonical terms document is
+      // Terms of Service (the terms page's own copy states terms-of-use
+      // redirects there — census §E1). The footer links now land on content.
+      { source: "/policies/terms-of-use", destination: "/policies/terms-of-service", permanent: true },
+      // Pet Education Center moved into Pawzsly U (census §A1–A3): the
+      // footer links were already retargeted; typed/bookmarked URLs for
+      // the retired trio land on the living surfaces too.
+      { source: "/pet-education", destination: "/pawzsly-u", permanent: true },
+      { source: "/pet-education/articles", destination: "/pawzsly-u", permanent: true },
+      { source: "/pet-education/care-sheets", destination: "/learn", permanent: true },
     ];
   },
   images: {

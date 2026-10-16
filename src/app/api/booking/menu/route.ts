@@ -5,6 +5,7 @@ import {
   getTaxRatePercent, priceStringToCents, listBookableServiceItems,
   weightRangeLabel, unitCentsFor, memberUnitCentsFor, type SizeTier,
 } from "@/lib/booking/pricing"
+import { isIncludedInEveryVisit } from "@/lib/booking/included-services"
 import { isBathClubMember, listBathClubPlans } from "@/lib/subscriptions"
 import { redemptionRate } from "@/lib/perks"
 import { getBookingDepositRule } from "@/lib/crm/booking-fees"
@@ -107,8 +108,12 @@ export async function GET() {
         note: i.treatmentNote || null,
       }))
 
+    // Add-ons exclude anything the visit already includes (owner schedule —
+    // see included-services.ts): "Nail Trim" is a priced catalog row because
+    // it is a standalone walk-in service, but it is included in every booked
+    // visit and is never sold again here.
     const addons = unique
-      .filter((i) => !i.isPackage && !i.isTreatment && priceStringToCents(i.price) != null)
+      .filter((i) => !i.isPackage && !i.isTreatment && priceStringToCents(i.price) != null && !isIncludedInEveryVisit(i.name))
       .map((i) => ({
         id: i.id,
         name: i.name,

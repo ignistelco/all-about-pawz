@@ -30,7 +30,7 @@ export const FOOTER_NAV: FooterColumn[] = [
       { label: "Returns", href: "/policies/refunds-returns" },
       { label: "Shipping Info", href: "/policies/shipping-delivery" },
       { label: "Order Lookup", href: "/account" },
-      { label: "Recalls", href: "/faq#recalls" },
+      { label: "Recalls", href: "/faq" },
       { label: "Store Locator", href: "/docs/help/contact/contact-us" },
       { label: "Help", href: "/docs", children: [
         { label: "Contact Us", href: "/docs/help/contact/contact-us" },

@@ -751,7 +751,7 @@ export function ProductBuyBox({
           <Info size={14} className="shrink-0 text-neutral-400" aria-hidden />
         </p>
         <Link
-          href="/pawz-club"
+          href="/subscriptions"
           className="shrink-0 rounded-full bg-[#E53935] px-4 py-2 text-[12.5px] font-bold text-white transition-colors hover:bg-[#d32f2f]"
         >
           Join Pawz Club
