@@ -23,25 +23,9 @@ CREATE INDEX IF NOT EXISTS vet_partner_applications_resume_token_idx
   ON clinical.vet_partner_applications (resume_token)
   WHERE resume_token IS NOT NULL;
 
--- Partner application documents (Crew A contract shape): one pipeline for
--- every partner kind; application_kind discriminates ('vet' here).
-CREATE TABLE IF NOT EXISTS public.partner_application_documents (
-  id uuid PRIMARY KEY,
-  tenant_id uuid NOT NULL,
-  application_kind text NOT NULL,
-  application_id uuid NOT NULL,
-  document_type text NOT NULL,
-  wizard_step int,
-  storage_key text NOT NULL,
-  filename text,
-  mime_declared text,
-  mime_detected text,
-  size_bytes bigint,
-  sha256 text,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS partner_application_documents_app_idx
-  ON public.partner_application_documents (application_kind, application_id);
+-- Partner application documents: created canonically by 20261119
+-- (union shape covering this crew's document_type/wizard_step/
+-- storage_key/filename/mime_declared/mime_detected/sha256 dialect).
 
 -- Private storage bucket for partner application documents (same pattern
 -- as support-attachments / staff documents buckets).

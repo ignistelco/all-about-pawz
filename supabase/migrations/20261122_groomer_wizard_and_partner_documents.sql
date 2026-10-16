@@ -45,22 +45,8 @@ comment on column public.grooming_partner_applications.status is
   'draft → submitted → in_review → approved (activated) / rejected; lead_only activation lands on active.';
 
 -- ── 2. Shared partner document store ─────────────────────────────────
-create table if not exists public.partner_application_documents (
-  id             uuid        primary key default gen_random_uuid(),
-  tenant_id      uuid        not null,
-  application_kind text      not null check (application_kind in ('groomer', 'seller', 'vet', 'pharmacy')),
-  application_id uuid        not null,
-  step           integer     not null,
-  doc_type       text        not null,
-  filename       text        not null,
-  mime_type      text,
-  size_bytes     integer,
-  storage_bucket text        not null default 'partner-documents',
-  storage_key    text        not null,
-  sha256         text,
-  status         text        not null default 'uploaded',
-  created_at     timestamptz not null default now()
-);
+-- (table created canonically by 20261119 — union shape covering this
+-- crew's step/filename/storage_bucket/storage_key/status dialect.)
 
 create index if not exists idx_partner_app_docs_application
   on public.partner_application_documents (application_kind, application_id, step);

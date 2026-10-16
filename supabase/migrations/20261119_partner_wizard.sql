@@ -38,16 +38,39 @@
 
 -- ── (a) partner_application_documents ───────────────────────────────
 
+-- CANONICAL SHAPE (integration, 2026-10-16): the four onboarding crews
+-- each built a document helper against this one table with a different
+-- column dialect (doc_type/document_kind/document_type for the kind of
+-- document; storage_path/storage_key for the object path; file_name/
+-- filename). The table is therefore the UNION of every column any
+-- crew's verified code writes or reads; each audience's rows populate
+-- its own dialect and its own list helper reads it back. Everything is
+-- nullable except application_kind so no crew's insert can fail on a
+-- sibling dialect's column.
 CREATE TABLE IF NOT EXISTS public.partner_application_documents (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id       uuid,
   application_kind text NOT NULL,
-  application_id  uuid NOT NULL,
-  doc_type        text NOT NULL,
-  file_name       text NOT NULL,
-  storage_path    text NOT NULL,
+  application_id  uuid,
+  seller_id       uuid,
+  doc_type        text,
+  document_kind   text,
+  document_type   text,
+  wizard_step     int,
+  step            int,
+  file_name       text,
+  filename        text,
+  storage_path    text,
+  storage_key     text,
+  bucket          text,
+  storage_bucket  text DEFAULT 'partner-documents',
   mime_type       text,
-  size_bytes      int,
+  mime_declared   text,
+  mime_detected   text,
+  size_bytes      bigint,
+  sha256          text,
+  status          text DEFAULT 'uploaded',
+  verification_task_id uuid,
   created_at      timestamptz NOT NULL DEFAULT now()
 );
 
@@ -56,6 +79,12 @@ CREATE INDEX IF NOT EXISTS partner_application_documents_app_idx
 
 CREATE INDEX IF NOT EXISTS partner_application_documents_tenant_idx
   ON public.partner_application_documents (tenant_id, application_kind, created_at);
+
+CREATE INDEX IF NOT EXISTS partner_application_documents_seller_idx
+  ON public.partner_application_documents (tenant_id, seller_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_partner_app_docs_application
+  ON public.partner_application_documents (application_kind, application_id, step);
 
 ALTER TABLE public.partner_application_documents ENABLE ROW LEVEL SECURITY;
 -- No GRANTs to anon/authenticated: platform posture (see header).
