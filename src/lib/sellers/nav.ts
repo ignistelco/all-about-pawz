@@ -67,7 +67,7 @@ export const SELLER_SECTION_HREFS: Partial<Record<DawgNavSection, string>> = {
   promotions: "/seller/promotions/pricing",
   live: "/seller/live",
   social: "/seller/social",
-  advertising: "/seller/advertising/business",
+  advertising: "/seller/advertising",
   analytics: "/seller/analytics/sales",
   performance: "/seller/performance/overview",
   reports: "/seller/reports",
