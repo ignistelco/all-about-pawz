@@ -11,12 +11,22 @@ type Disclosure = {
 type Acceptance = {
   id: string; feature: string; acknowledged_at: string; seller_id: string; seller_name: string | null;
 };
+type CustomerAcceptance = {
+  id: string; feature: string; acknowledged_at: string; customer_id: string | null;
+  customer_name: string | null; customer_email: string | null;
+};
+type TelemedAcceptance = {
+  id: string; feature: string; acknowledged_at: string; actor_type: string;
+  user_id: string; actor_name: string | null;
+};
 
 const inputCls = 'w-full border border-border rounded-lg px-3 py-2 text-[13px] bg-background';
 
 export default function AiDisclosuresPage() {
   const [disclosures, setDisclosures] = useState<Disclosure[]>([]);
   const [acceptanceLog, setAcceptanceLog] = useState<Acceptance[]>([]);
+  const [customerLog, setCustomerLog] = useState<CustomerAcceptance[]>([]);
+  const [telemedLog, setTelemedLog] = useState<TelemedAcceptance[]>([]);
   const [acceptanceNote, setAcceptanceNote] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +39,7 @@ export default function AiDisclosuresPage() {
   const load = () =>
     fetch('/api/admin/ai-ops/disclosures')
       .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || `HTTP ${r.status}`); return r.json(); })
-      .then((d) => { setDisclosures(d.disclosures || []); setAcceptanceLog(d.acceptanceLog || []); setAcceptanceNote(d.acceptanceNote || ''); })
+      .then((d) => { setDisclosures(d.disclosures || []); setAcceptanceLog(d.acceptanceLog || []); setCustomerLog(d.customerLog || []); setTelemedLog(d.telemedLog || []); setAcceptanceNote(d.acceptanceNote || ''); })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
 
@@ -197,6 +207,60 @@ export default function AiDisclosuresPage() {
                     {acceptanceLog.map((a) => (
                       <tr key={a.id} className="border-t border-border hover:bg-muted/50">
                         <td className="p-3 font-medium">{a.seller_name ?? a.seller_id}</td>
+                        <td className="p-3 text-muted-foreground font-mono text-[12px]">{a.feature}</td>
+                        <td className="p-3 text-muted-foreground">{new Date(a.acknowledged_at).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <h3 className="text-[13px] font-semibold text-foreground pt-2">Customer acknowledgments</h3>
+            {customerLog.length === 0 ? (
+              <p className="text-[13px] text-muted-foreground">No customer acknowledgments recorded yet. Customers acknowledge AI disclosures from their own surfaces (recorded via <span className="font-mono text-[12px]">/api/customer/ai-disclosures</span>) into <span className="font-mono text-[12px]">customer_ai_disclosure_acks</span>.</p>
+            ) : (
+              <div className="border border-border rounded-lg overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted">
+                    <tr>
+                      <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Customer</th>
+                      <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Feature</th>
+                      <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Acknowledged</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {customerLog.map((a) => (
+                      <tr key={a.id} className="border-t border-border hover:bg-muted/50">
+                        <td className="p-3 font-medium">{a.customer_name ?? a.customer_email ?? a.customer_id ?? '—'}</td>
+                        <td className="p-3 text-muted-foreground font-mono text-[12px]">{a.feature}</td>
+                        <td className="p-3 text-muted-foreground">{new Date(a.acknowledged_at).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <h3 className="text-[13px] font-semibold text-foreground pt-2">Telemedicine acknowledgments</h3>
+            {telemedLog.length === 0 ? (
+              <p className="text-[13px] text-muted-foreground">No telemedicine acknowledgments recorded yet. Vets and pharmacies acknowledge AI disclosures from the telemedicine surfaces (recorded via <span className="font-mono text-[12px]">/api/telemed/ai-disclosures</span>) into <span className="font-mono text-[12px]">telemed_ai_disclosure_acks</span>.</p>
+            ) : (
+              <div className="border border-border rounded-lg overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted">
+                    <tr>
+                      <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Actor</th>
+                      <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Type</th>
+                      <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Feature</th>
+                      <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Acknowledged</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {telemedLog.map((a) => (
+                      <tr key={a.id} className="border-t border-border hover:bg-muted/50">
+                        <td className="p-3 font-medium">{a.actor_name ?? a.user_id}</td>
+                        <td className="p-3 text-muted-foreground capitalize">{a.actor_type}</td>
                         <td className="p-3 text-muted-foreground font-mono text-[12px]">{a.feature}</td>
                         <td className="p-3 text-muted-foreground">{new Date(a.acknowledged_at).toLocaleString()}</td>
                       </tr>

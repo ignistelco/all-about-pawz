@@ -16,11 +16,11 @@ export const dynamic = "force-dynamic";
 // active/archived.
 //
 // ACCEPTANCE LOG: seller acknowledgments are recorded in
-// public.seller_ai_disclosures (feature-keyed, wired on the seller track)
-// and read back here. There is NO customer or telemedicine acknowledgment
-// store — the Pawzsly disclosure ships as interface copy with no recorded
-// acceptance act — and this route says so on its face rather than serving
-// an empty table as if it were the whole log.
+// public.seller_ai_disclosures (feature-keyed, wired on the seller track);
+// customer acknowledgments in public.customer_ai_disclosure_acks (POST
+// /api/customer/ai-disclosures) and telemedicine acknowledgments in
+// public.telemed_ai_disclosure_acks (POST /api/telemed/ai-disclosures) —
+// both stores from migration 20261093, read fail-soft until it lands.
 
 const AUDIENCES = ["seller", "customer", "telemedicine"];
 const COLS = `id, tenant_id, tag, audience, title, body, version, status, created_at, updated_at`;
@@ -45,11 +45,40 @@ export async function GET(req: NextRequest) {
           ORDER BY d.acknowledged_at DESC LIMIT 300`,
         [tenant],
       );
+      let customerLog: any[] = [];
+      try {
+        const { rows } = await c.query(
+          `SELECT a.id, a.feature, a.acknowledged_at, a.customer_id,
+                  NULLIF(TRIM(COALESCE(cu."firstName", '') || ' ' || COALESCE(cu."lastName", '')), '') AS customer_name,
+                  cu.email AS customer_email
+             FROM public.customer_ai_disclosure_acks a
+             LEFT JOIN public.customers cu ON cu.id = a.customer_id
+            WHERE a.tenant_id = $1
+            ORDER BY a.acknowledged_at DESC LIMIT 300`,
+          [tenant],
+        );
+        customerLog = rows;
+      } catch { /* store not applied yet */ }
+      let telemedLog: any[] = [];
+      try {
+        const { rows } = await c.query(
+          `SELECT a.id, a.feature, a.acknowledged_at, a.actor_type, a.user_id,
+                  v.display_name AS actor_name
+             FROM public.telemed_ai_disclosure_acks a
+             LEFT JOIN clinical.veterinarians v ON v.tenant_id = a.tenant_id AND v.user_id = a.user_id
+            WHERE a.tenant_id = $1
+            ORDER BY a.acknowledged_at DESC LIMIT 300`,
+          [tenant],
+        );
+        telemedLog = rows;
+      } catch { /* store not applied yet */ }
       return {
         disclosures,
         acceptanceLog,
+        customerLog,
+        telemedLog,
         acceptanceNote:
-          "Seller acknowledgments are recorded in seller_ai_disclosures (feature-keyed). No customer or telemedicine acknowledgment store exists — the Pawzsly disclosure renders as interface copy (tag pawzsly-ai-tele-triage) with no recorded acceptance act.",
+          "Acknowledgments are recorded per audience: sellers in seller_ai_disclosures, customers in customer_ai_disclosure_acks, telemedicine actors (vet/pharmacy) in telemed_ai_disclosure_acks — each written by that audience's own surface at the moment of acceptance.",
       };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
