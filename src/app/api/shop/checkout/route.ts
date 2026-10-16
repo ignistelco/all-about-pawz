@@ -5,6 +5,7 @@ import { callbackBase } from "@/lib/site-url"
 import { pgQuery } from "@/lib/pg"
 import { getCatalogProductById, type CatalogProduct } from "@/lib/enterprise/catalog"
 import { sendOrderPlacedAlert } from "@/lib/email"
+import { attributeCommerceOrder } from "@/lib/sellers/attribution"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { hasFreeShipping } from "@/lib/shipping-club"
 
@@ -295,6 +296,38 @@ export async function POST(req: NextRequest) {
         } catch (e: any) {
           console.error("[shop/checkout] commerce_order_items insert failed:", e?.message)
         }
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // 3a-2. Seller attribution (tree §5) — the writer every seller order
+    //     surface and the earnings accrual engine have always read for:
+    //     stamp the order in the readers' exact shape (metadata.seller_id
+    //     + the seller_orders bridge row) when its lines resolve to
+    //     exactly one seller. Mixed-seller orders cannot be represented
+    //     by that contract and are left unattributed, logged here.
+    //     Failure-isolated: attribution never breaks checkout.
+    // ------------------------------------------------------------------
+    if (commerceOrder?.id) {
+      try {
+        const attr = await attributeCommerceOrder(
+          (sql, params) => pgQuery<Record<string, unknown>>(sql, params),
+          {
+            tenantId: TENANT_ID,
+            orderId: String(commerceOrder.id),
+            productIds: orderItems.map((i) => i.productId),
+            customerName:
+              [customer?.firstName, customer?.lastName].filter(Boolean).join(" ").trim() || null,
+          },
+        )
+        if (!attr.attributed && attr.reason === "mixed") {
+          console.error(
+            "[shop/checkout] order spans multiple sellers — the readers' contract carries one seller per order; left unattributed:",
+            commerceOrder.id,
+          )
+        }
+      } catch (e: any) {
+        console.error("[shop/checkout] seller attribution failed:", e?.message)
       }
     }
 

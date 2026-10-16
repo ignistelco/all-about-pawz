@@ -3,6 +3,11 @@ import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { brandGate } from "@/lib/sellers/brand-gate"
+import {
+  ensureSellerListingRow,
+  ensureSellerInventoryRow,
+} from "@/lib/sellers/inventory-entrance"
+import type { SellerQueryFn } from "@/lib/sellers/attribution"
 
 export const dynamic = "force-dynamic"
 
@@ -138,11 +143,12 @@ export async function POST(req: NextRequest) {
 
       const { rows } = await c.query(
         `INSERT INTO public.commerce_catalog_items
-           (tenant_id, name, metadata)
-         VALUES ($1, $2, $3)
+           (tenant_id, sku, name, metadata)
+         VALUES ($1, $2, $3, $4)
          RETURNING id`,
         [
           tenant,
+          String(sku || ""),
           name.trim(),
           JSON.stringify({
             slug,
@@ -163,6 +169,42 @@ export async function POST(req: NextRequest) {
              (tenant_id, catalog_item_id, price, valid_from)
            VALUES ($1, $2, $3, now())`,
           [tenant, itemId, price_cents]
+        )
+      }
+
+      // Inventory entrance (tree §3): the listing gets its governed
+      // listing record (seller_listings — the row every inventory reader
+      // joins on, and the review/quality readers besides) and its
+      // seller_inventory row at zero stock, so the stock editor has a
+      // row to adjust from the moment the listing exists. Failure-
+      // isolated: the listing was created; a failed entrance is logged,
+      // never a failed listing.
+      try {
+        const q: SellerQueryFn = async (sql, params) =>
+          (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[]
+        const listing = await ensureSellerListingRow(q, {
+          tenantId: tenant,
+          sellerId: String(seller.id),
+          productId: String(itemId),
+          sku: String(sku || ""),
+          title: name.trim(),
+          description: description || null,
+          brand: brand || null,
+          priceDollars: price_cents > 0 ? price_cents / 100 : null,
+          stock: 0,
+          status: "pending_review",
+        })
+        await ensureSellerInventoryRow(q, {
+          tenantId: tenant,
+          sellerId: String(seller.id),
+          listingId: listing.listingId,
+          sku: String(sku || ""),
+          initialAvailable: 0,
+        })
+      } catch (e) {
+        console.error(
+          "[seller/products] inventory entrance failed:",
+          e instanceof Error ? e.message : e,
         )
       }
 

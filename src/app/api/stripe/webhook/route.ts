@@ -479,6 +479,42 @@ async function handleCheckoutCompleted(supabase: any, event: Stripe.Event) {
         updated_at: new Date().toISOString(),
       }).eq("id", commerceOrderId)
 
+      // 2b. Seller attribution backfill (tree §5): converge any shop
+      // order that reached payment without its seller stamp — created
+      // before the writer existed, or by a path that missed it — in the
+      // readers' exact shape (metadata.seller_id + seller_orders row).
+      // Idempotent and failure-isolated: never blocks the webhook.
+      try {
+        const { attributeCommerceOrder } = await import("@/lib/sellers/attribution")
+        const cartRawAttr = session?.metadata?.cart_items
+        const cartItemsAttr =
+          typeof cartRawAttr === "string"
+            ? JSON.parse(cartRawAttr)
+            : Array.isArray(cartRawAttr)
+              ? cartRawAttr
+              : []
+        const attrOut = await withPg(async (c) =>
+          attributeCommerceOrder(
+            async (sql, params) =>
+              (await c.query(sql, params as any[])).rows as Record<string, unknown>[],
+            {
+              tenantId: TENANT_ID(),
+              orderId: String(commerceOrderId),
+              productIds: (cartItemsAttr as any[]).map((ci) => String(ci?.productId || "")),
+              customerName: (session?.metadata?.customer_name as string) || null,
+            },
+          ),
+        )
+        if (attrOut && !attrOut.attributed && attrOut.reason === "mixed") {
+          console.error(
+            "[stripe/webhook] order spans multiple sellers — the readers' contract carries one seller per order; left unattributed:",
+            commerceOrderId,
+          )
+        }
+      } catch (e: any) {
+        console.error("[stripe/webhook] seller attribution failed:", e?.message)
+      }
+
       // 3. Decrement inventory + log fulfillment event
       const cartRaw = session?.metadata?.cart_items
       const cartItems = typeof cartRaw === "string" ? JSON.parse(cartRaw) : (Array.isArray(cartRaw) ? cartRaw : [])
