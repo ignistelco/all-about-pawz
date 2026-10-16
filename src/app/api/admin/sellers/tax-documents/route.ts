@@ -115,7 +115,35 @@ export async function GET(req: NextRequest) {
           ORDER BY s.display_name`,
         [tenant]
       );
-      return { documents, standing };
+      // E3 exemptions (migration 20261081): active exemption state rides
+      // the standing read so it shows wherever the seller tax profile is
+      // shown. Fail-soft until the migration lands — absence is "unknown",
+      // rendered as no exemption on file, never a fabricated state.
+      let exemptionBySeller = new Map<string, { count: number; types: string[] }>();
+      try {
+        const { rows: exRows } = await c.query(
+          `SELECT seller_id::text AS seller_id, exemption_type
+             FROM public.seller_tax_exemptions
+            WHERE tenant_id = $1 AND status = 'active'
+              AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)`,
+          [tenant]
+        );
+        for (const r of exRows) {
+          const cur = exemptionBySeller.get(r.seller_id) || { count: 0, types: [] };
+          cur.count += 1;
+          if (!cur.types.includes(r.exemption_type)) cur.types.push(r.exemption_type);
+          exemptionBySeller.set(r.seller_id, cur);
+        }
+      } catch { /* store not applied yet */ }
+      const standingOut = standing.map((s: Record<string, unknown>) => {
+        const ex = exemptionBySeller.get(String(s.seller_id));
+        return {
+          ...s,
+          active_exemptions: ex ? ex.count : 0,
+          exemption_types: ex ? ex.types : [],
+        };
+      });
+      return { documents, standing: standingOut };
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     return NextResponse.json(out);
