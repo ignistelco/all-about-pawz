@@ -5,6 +5,8 @@ import {
   resolveTelemedVet,
   getVetPayoutSetup,
 } from "@/lib/telemedicine/billing"
+import { MASTER_TENANT } from "@/lib/telemedicine/customer"
+import { resolveVetConnectState } from "@/lib/telemedicine/connect"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -13,19 +15,21 @@ export const dynamic = "force-dynamic"
 // GET /api/telemed/payout-setup — Telemedicine §1.8 "Payout account
 // setup" (tree: "1.8 Payout account setup ★ ⚡ M3 P1").
 //
-// The vet's payout state EXACTLY as recorded on their roster record
-// (veterinarians): the Express connected account id once onboarding
-// has recorded one, the onboarding-complete flag, and their recorded
-// payout rate. Setup RECORDS only — the connected account is created
-// in production (the payload contract is connect-payloads.ts's
-// buildVetAccountCreatePayload); bank details never touch this app.
-//
-// The payout DELAY is reported as recorded = false: no vet delay is
-// recorded anywhere (the 3/5/7 policy is seller-tier-shaped and is
-// not borrowed for vets — billing.ts's header). NO live Stripe call
-// is made or attempted here. Vet-session only; there is no write
-// face: the Stripe fields and the rate are credentialing / execution
-// facts, not vet-editable (§14's line).
+// The vet's payout state in two recorded views:
+//   payoutSetup — §1.8's recorded state on the roster record
+//     (veterinarians): the connected account id once onboarding has
+//     recorded one, the onboarding-complete flag, the recorded payout
+//     rate, and the payout delay reported as recorded = false (no vet
+//     delay is recorded until onboarding sets the account's schedule —
+//     the 3/5/7 policy is seller-tier-shaped and is not borrowed).
+//   connect — the Connect account state (telemedicine/connect.ts):
+//     Stripe's own flags (charges / payouts enabled, onboarding
+//     complete, disabled reason) as last synced onto the recorded
+//     seats. This GET makes NO live Stripe call; POST
+//     /api/telemed/payout-setup/sync refreshes from Stripe, and
+//     POST /api/telemed/payout-setup/connect starts or resumes
+//     hosted onboarding (owner ruling 2026-10-16: Connect Express,
+//     the same rail as sellers). Bank details never touch this app.
 // ============================================================================
 
 export async function GET() {
@@ -38,7 +42,12 @@ export async function GET() {
       const vet = await resolveTelemedVet(client, user.authUserId)
       if (!vet) return { notVet: true as const }
       const setup = await getVetPayoutSetup(client, vet)
-      return { setup }
+      const connect = await resolveVetConnectState(
+        client,
+        MASTER_TENANT(),
+        vet.id,
+      )
+      return { setup, connect }
     }).catch(() => null)
     if (!out) {
       return NextResponse.json(
@@ -58,7 +67,11 @@ export async function GET() {
         { status: 404 },
       )
     }
-    return NextResponse.json({ ok: true, payoutSetup: out.setup })
+    return NextResponse.json({
+      ok: true,
+      payoutSetup: out.setup,
+      connect: out.connect,
+    })
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: "db_unavailable", message: err instanceof Error ? err.message : "db" },
