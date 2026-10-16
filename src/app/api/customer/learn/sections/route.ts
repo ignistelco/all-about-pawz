@@ -494,6 +494,51 @@ export async function GET(req: NextRequest) {
                WHERE lp.user_id = ${uid} ORDER BY lp.created_at ASC LIMIT 1),
              (SELECT ip.display_name FROM lms.instructor_profiles ip
                WHERE ip.user_id = ${uid} ORDER BY ip.created_at ASC LIMIT 1))`;
+        // §6.16.9.1.1 — full thread view: ?thread=<conversationId>
+        // returns the whole conversation (participant-gated) so the
+        // messages page can open a thread in place instead of
+        // dead-ending. Read state is written by the POST mark_read
+        // action below, not by this read.
+        const threadId = String(req.nextUrl.searchParams.get("thread") || "");
+        if (threadId) {
+          const partRows = await pgQuery<Record<string, any>>(
+            `SELECT cv.id, cv.title, cv.conversation_type, cv.course_id,
+                    c.title AS course_title
+               FROM lms.conversations cv
+               JOIN lms.conversation_participants p
+                 ON p.conversation_id = cv.id AND p.user_id = $1 AND p.left_at IS NULL
+               LEFT JOIN lms.courses c ON c.id = cv.course_id
+              WHERE cv.id = $2::uuid`,
+            [userId, threadId],
+          );
+          if (!partRows.length) return noStore({ error: "thread_not_found" }, 404);
+          const msgRows = await pgQuery<Record<string, any>>(
+            `SELECT cm.id, cm.sender_id, cm.body, cm.created_at,
+                    ${nameFor("cm.sender_id")} AS sender_name
+               FROM lms.conversation_messages cm
+              WHERE cm.conversation_id = $1::uuid AND cm.deleted_at IS NULL
+              ORDER BY cm.created_at ASC LIMIT 500`,
+            [threadId],
+          );
+          const cv = partRows[0];
+          return noStore({
+            section,
+            thread: {
+              id: String(cv.id),
+              subject: str(cv.title),
+              conversationType: str(cv.conversation_type),
+              courseTitle: str(cv.course_title),
+              messages: msgRows.map((r) => ({
+                id: String(r.id),
+                senderId: String(r.sender_id),
+                senderName: str(r.sender_name),
+                isSelf: String(r.sender_id) === userId,
+                body: str(r.body) ?? "",
+                createdAt: iso(r.created_at),
+              })),
+            },
+          });
+        }
         const convoSelect = `
             SELECT cv.id, cv.title, cv.conversation_type, cv.course_id,
                    cv.cohort_id, cv.last_message_at, cv.created_at,
@@ -840,5 +885,171 @@ export async function GET(req: NextRequest) {
       { error: err?.message || "Failed to load this section" },
       { status: 500 },
     );
+  }
+}
+
+// ============================================================================
+// POST /api/customer/learn/sections — the messages write path
+// (§6.16.9.1.1 thread replies, §6.16.9.1.3 compose, read receipts).
+// Every action is gated the same way the reads are: replies and read
+// receipts require the learner to be an active participant of the
+// conversation; compose requires the recipient to be one of the
+// learner's real contacts (an instructor of an enrolled course, a
+// cohort peer, or an existing conversation partner). Writes land in
+// lms.conversation_messages / lms.conversations /
+// lms.conversation_participants — the same stores the desk reads.
+// ============================================================================
+
+const MSG_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function POST(req: NextRequest) {
+  try {
+    const { user } = await sessionForPortal("customer");
+    if (!user) return noStore({ error: "not_signed_in", code: "NO_SESSION" }, 401);
+    const userId = user.authUserId;
+
+    const body = (await req.json().catch(() => null)) as
+      | Record<string, unknown>
+      | null;
+    if (!body || String(body.section || "") !== "messages") {
+      return noStore({ error: "unknown_section" }, 400);
+    }
+    const action = String(body.action || "");
+
+    const isParticipant = async (conversationId: string): Promise<boolean> => {
+      const rows = await pgQuery<{ ok: number }>(
+        `SELECT 1 AS ok FROM lms.conversation_participants
+          WHERE conversation_id = $1::uuid AND user_id = $2 AND left_at IS NULL
+          LIMIT 1`,
+        [conversationId, userId],
+      );
+      return rows.length > 0;
+    };
+
+    if (action === "mark_read") {
+      const conversationId = String(body.conversationId || "");
+      if (!MSG_UUID_RE.test(conversationId)) {
+        return noStore({ error: "conversation_not_found" }, 404);
+      }
+      if (!(await isParticipant(conversationId))) {
+        return noStore({ error: "not_a_participant" }, 403);
+      }
+      await pgQuery(
+        `UPDATE lms.conversation_participants
+            SET last_read_at = now()
+          WHERE conversation_id = $1::uuid AND user_id = $2`,
+        [conversationId, userId],
+      );
+      return noStore({ ok: true });
+    }
+
+    if (action === "reply") {
+      const conversationId = String(body.conversationId || "");
+      const text = String(body.body || "").trim();
+      if (!MSG_UUID_RE.test(conversationId)) {
+        return noStore({ error: "conversation_not_found" }, 404);
+      }
+      if (!text) return noStore({ error: "empty_message" }, 400);
+      if (text.length > 4000) return noStore({ error: "message_too_long" }, 400);
+      if (!(await isParticipant(conversationId))) {
+        return noStore({ error: "not_a_participant" }, 403);
+      }
+      const inserted = await pgQuery<Record<string, any>>(
+        `INSERT INTO lms.conversation_messages (conversation_id, sender_id, body)
+         VALUES ($1::uuid, $2, $3)
+         RETURNING id, created_at`,
+        [conversationId, userId, text],
+      );
+      await pgQuery(
+        `UPDATE lms.conversations SET last_message_at = now() WHERE id = $1::uuid`,
+        [conversationId],
+      );
+      await pgQuery(
+        `UPDATE lms.conversation_participants
+            SET last_read_at = now()
+          WHERE conversation_id = $1::uuid AND user_id = $2`,
+        [conversationId, userId],
+      );
+      const row = inserted[0] ?? {};
+      return noStore({
+        ok: true,
+        message: {
+          id: row.id ? String(row.id) : null,
+          body: text,
+          isSelf: true,
+          createdAt: iso(row.created_at),
+        },
+      });
+    }
+
+    if (action === "compose") {
+      const recipientUserId = String(body.recipientUserId || "");
+      const subject = String(body.subject || "").trim().slice(0, 200);
+      const text = String(body.body || "").trim();
+      if (!MSG_UUID_RE.test(recipientUserId) || recipientUserId === userId) {
+        return noStore({ error: "unknown_recipient" }, 400);
+      }
+      if (!text) return noStore({ error: "empty_message" }, 400);
+      if (text.length > 4000) return noStore({ error: "message_too_long" }, 400);
+      // Contact gate: the recipient must be reachable through the same
+      // real relationships the contacts list is built from.
+      const enrollmentRows = await pgQuery<{ course_id: string }>(
+        `SELECT DISTINCT course_id FROM lms.enrollments
+          WHERE learner_user_id = $1 AND status NOT IN ('dropped', 'withdrawn', 'cancelled')`,
+        [userId],
+      );
+      const courseIds = enrollmentRows.map((r) => String(r.course_id));
+      const contactRows = await pgQuery<{ ok: number }>(
+        `SELECT 1 AS ok WHERE
+           EXISTS (SELECT 1 FROM lms.course_instructors ci
+                    WHERE ci.instructor_user_id = $1 AND ci.is_active
+                      AND ci.course_id = ANY($2::uuid[]))
+           OR EXISTS (SELECT 1 FROM lms.cohort_members mine
+                        JOIN lms.cohort_members peer ON peer.cohort_id = mine.cohort_id
+                       WHERE mine.learner_user_id = $3 AND peer.learner_user_id = $1
+                         AND peer.status NOT IN ('dropped', 'withdrawn', 'removed'))
+           OR EXISTS (SELECT 1 FROM lms.conversation_participants p
+                        JOIN lms.conversation_participants mine
+                          ON mine.conversation_id = p.conversation_id
+                       WHERE p.user_id = $1 AND mine.user_id = $3
+                         AND p.left_at IS NULL AND mine.left_at IS NULL)
+         LIMIT 1`,
+        [recipientUserId, courseIds, userId],
+      );
+      if (!contactRows.length) {
+        return noStore({ error: "not_a_contact" }, 403);
+      }
+      const convo = await pgQuery<Record<string, any>>(
+        `INSERT INTO lms.conversations (title, conversation_type)
+         VALUES ($1, 'direct')
+         RETURNING id`,
+        [subject || "Conversation"],
+      );
+      const conversationId = convo[0]?.id ? String(convo[0].id) : null;
+      if (!conversationId) {
+        return noStore({ error: "Failed to start the conversation" }, 500);
+      }
+      await pgQuery(
+        `INSERT INTO lms.conversation_participants (conversation_id, user_id, role)
+         VALUES ($1::uuid, $2, 'member'), ($1::uuid, $3, 'member')`,
+        [conversationId, userId, recipientUserId],
+      );
+      await pgQuery(
+        `INSERT INTO lms.conversation_messages (conversation_id, sender_id, body)
+         VALUES ($1::uuid, $2, $3)`,
+        [conversationId, userId, text],
+      );
+      await pgQuery(
+        `UPDATE lms.conversations SET last_message_at = now() WHERE id = $1::uuid`,
+        [conversationId],
+      );
+      return noStore({ ok: true, conversationId });
+    }
+
+    return noStore({ error: "unknown_action" }, 400);
+  } catch (err) {
+    console.error("[POST /api/customer/learn/sections]", err);
+    return noStore({ error: "Failed to save your message" }, 500);
   }
 }
