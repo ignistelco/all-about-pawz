@@ -18,6 +18,15 @@
 // with the same messages, the same active hamburger context, and the same
 // tele-triage session — no restart, no parallel threads, no lossy copies.
 //
+// For signed-in customers sessionStorage is only a first-paint CACHE: the
+// record is the server conversation (pawzly_chat_sessions /
+// pawzly_chat_messages, read through /api/pawzly/conversations). On open,
+// syncPawzslyFromServer() loads the server's active conversation and it
+// overrides the cache; a guest transcript found in the cache at sign-in
+// is merged into the server record instead of being lost (see the server
+// sync section below). Guests keep the session-scoped cache behavior —
+// their chats are never persisted server-side.
+//
 // The PDP shell keeps its placement/styling slot and passes the current
 // product in as a conversation input (a prop, not a fork): the first
 // outgoing message carries the product context, and sends can carry the
@@ -285,16 +294,18 @@ export interface PawzslyResumeMessage {
   actions?: ChatAction[];
 }
 
-// Resume a saved conversation (the Memory page, /customer/pawzsly) in the
-// ONE store: the thread, the active context and the server session id all
-// replace the current conversation, so continuing the chat appends to the
-// same saved record. A resumed conversation is never "fresh" — open picks
-// must not be injected over it.
-export function resumePawzslyConversation(input: {
+// Put a server conversation into the ONE store: the thread, the active
+// context and the server session id all replace the current conversation,
+// so continuing the chat appends to the same saved record (the chat route
+// keys its persist step on this sessionId and returns it as session_id).
+// A server conversation is never "fresh" — open picks must not be
+// injected over it.
+function applyServerConversation(input: {
   sessionId: string;
   context: PawzslyContext;
   triageSessionId?: string | null;
   messages: PawzslyResumeMessage[];
+  openDrawer?: boolean;
 }) {
   const messages: Message[] = input.messages.length
     ? input.messages.map((m) => ({ ...m }))
@@ -310,8 +321,297 @@ export function resumePawzslyConversation(input: {
     context: input.context,
     triageSessionId: input.triageSessionId ?? null,
     loading: false,
-    drawerOpen: true,
+    ...(input.openDrawer ? { drawerOpen: true } : {}),
   });
+}
+
+// Resume a saved conversation (the Memory page, /customer/pawzsly) in the
+// ONE store and open the drawer on it.
+export function resumePawzslyConversation(input: {
+  sessionId: string;
+  context: PawzslyContext;
+  triageSessionId?: string | null;
+  messages: PawzslyResumeMessage[];
+}) {
+  applyServerConversation({ ...input, openDrawer: true });
+}
+
+// ---------------------------------------------------------------------------
+// Server sync — the cross-surface unification.
+//
+// Contracts this is built on (read from the route sources):
+//   GET  /api/pawzly/conversations      → 401 for guests; signed-in:
+//        { signed_in: true, conversations: [...] } ordered by updated_at
+//        DESC, so [0] is the user's most recent active conversation.
+//   GET  /api/pawzly/conversations/[id] → owner-only (404 otherwise):
+//        { conversation: { id, context, triage_session_id, messages } }
+//        with messages in thread order, role "user" | "pawzsly", and the
+//        product picks / links / actions a message carried — resuming
+//        the messages restores the open-picks cards with them.
+//   POST /api/pawzly/chat               → persists each signed-in
+//        exchange into body.sessionId when it names an owned session
+//        (otherwise a new one) and returns the id as session_id — the
+//        panel already passes state.sessionId and adopts session_id.
+//   POST /api/pawzly/conversations      → creates a server conversation
+//        from a client transcript (the guest→sign-in merge, create leg).
+//   POST /api/pawzly/conversations/[id] → appends a transcript to an
+//        owned conversation (the merge's append leg).
+//
+// Failure honesty: any failure above (unreachable API, 5xx, timeout)
+// leaves the sessionStorage cache exactly as it was and says nothing to
+// the user — the chat degrades to cache-only, it never breaks.
+// ---------------------------------------------------------------------------
+
+export interface PawzslySavedConversation {
+  id: string;
+  title: string | null;
+  context: PawzslyContext;
+  triage_session_id: string | null;
+  messages: PawzslyResumeMessage[];
+}
+
+export type PawzslyConversationLoad =
+  | { status: "ok"; conversation: PawzslySavedConversation }
+  | { status: "not_found" | "unauthorized" | "error" };
+
+function fetchWithTimeout(url: string, init: RequestInit = {}, ms = 8000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  return fetch(url, { ...init, signal: ctrl.signal }).finally(() => clearTimeout(timer));
+}
+
+/** The one loader for a saved conversation — the panel's server sync and
+ *  the Memory page both go through it, so every surface renders the same
+ *  record the same way. Never throws. */
+export async function loadPawzslyConversation(id: string): Promise<PawzslyConversationLoad> {
+  try {
+    const res = await fetchWithTimeout(`/api/pawzly/conversations/${id}`);
+    if (res.status === 401) return { status: "unauthorized" };
+    if (res.status === 404) return { status: "not_found" };
+    if (!res.ok) return { status: "error" };
+    const data = await res.json();
+    const conv = data?.conversation;
+    if (!conv || typeof conv.id !== "string") return { status: "error" };
+    return {
+      status: "ok",
+      conversation: {
+        id: conv.id,
+        title: typeof conv.title === "string" ? conv.title : null,
+        context: isPawzslyContext(conv.context) ? conv.context : "shop",
+        triage_session_id: typeof conv.triage_session_id === "string" ? conv.triage_session_id : null,
+        messages: (Array.isArray(conv.messages) ? conv.messages : []).map((m: any) => ({
+          role: m?.role === "user" ? ("user" as const) : ("pawzsly" as const),
+          content: String(m?.content || ""),
+          urgency: typeof m?.urgency === "string" ? m.urgency : undefined,
+          products: Array.isArray(m?.products) ? m.products : undefined,
+          escalate_to_vet: m?.escalate_to_vet === true ? true : undefined,
+          links: Array.isArray(m?.links) ? m.links : undefined,
+          actions: Array.isArray(m?.actions) ? m.actions : undefined,
+        })),
+      },
+    };
+  } catch {
+    return { status: "error" };
+  }
+}
+
+/** The local thread minus the static client greeting (never persisted
+ *  server-side — server threads start at the first real message). */
+function threadWithoutGreeting(messages: Message[]): Message[] {
+  return messages.length && messages[0].role === "pawzsly" && messages[0].content === GREETING.content && !messages[0].products?.length
+    ? messages.slice(1)
+    : messages;
+}
+
+/** True when the local thread and the server thread agree on every
+ *  message they share (role + content) — one is a prefix of the other. */
+function threadMatchesServer(local: Message[], server: PawzslyResumeMessage[]): boolean {
+  const a = threadWithoutGreeting(local);
+  const n = Math.min(a.length, server.length);
+  for (let i = 0; i < n; i++) {
+    if (a[i].role !== server[i].role || a[i].content !== server[i].content) return false;
+  }
+  return true;
+}
+
+function transcriptPayload(messages: Message[]) {
+  return messages.map((m) => ({
+    role: m.role === "user" ? "user" : "assistant",
+    content: m.content,
+    urgency: m.urgency,
+    products: m.products,
+    links: m.links,
+    actions: m.actions,
+    escalate_to_vet: m.escalate_to_vet,
+  }));
+}
+
+let serverSyncInFlight: Promise<void> | null = null;
+
+/** Reconcile the store with the server record. Runs on drawer open in
+ *  both shells; concurrent opens share one flight. Resolves in every
+ *  case — guests and failures simply keep the cache. */
+export function syncPawzslyFromServer(): Promise<void> {
+  if (serverSyncInFlight) return serverSyncInFlight;
+  if (state.loading) return Promise.resolve();
+  serverSyncInFlight = (async () => {
+    try {
+      await syncPawzslyFromServerOnce();
+    } catch {
+      // Cache fallback is the behavior — nothing surfaces to the user.
+    } finally {
+      serverSyncInFlight = null;
+    }
+  })();
+  return serverSyncInFlight;
+}
+
+async function syncPawzslyFromServerOnce() {
+  // Captured up front: if the thread changes while the fetches are in
+  // flight (the user typed, sent, or switched context), this pass is
+  // stale — abandon it rather than clobber the newer local state. The
+  // next open reconciles again.
+  const startMessages = state.messages;
+  const startSessionId = state.sessionId;
+  const startContext = state.context;
+  const startTriageSessionId = state.triageSessionId;
+  const stale = () => state.messages !== startMessages;
+
+  // An unsynced local transcript: real user messages but no server
+  // session id. Signed-in sends adopt a session_id from the chat route
+  // immediately, so this shape is a guest conversation (or one whose
+  // sends never reached the server) — the merge candidate.
+  const guestMessages =
+    !startSessionId && startMessages.some((m) => m.role === "user")
+      ? threadWithoutGreeting(startMessages)
+      : null;
+
+  // Which server conversation is active for this panel? The one the
+  // store already tracks (an explicit Memory-page resume or a live
+  // signed-in thread) wins; otherwise the most recent one.
+  let targetId = startSessionId;
+  if (!targetId) {
+    let listRes: Response;
+    try {
+      listRes = await fetchWithTimeout("/api/pawzly/conversations");
+    } catch {
+      return; // unreachable — cache stands
+    }
+    if (!listRes.ok) return; // 401 = guest (cache is the behavior); 5xx = cache stands
+    const data = await listRes.json().catch(() => null);
+    const conversations = Array.isArray(data?.conversations) ? data.conversations : [];
+    targetId = typeof conversations[0]?.id === "string" ? conversations[0].id : null;
+
+    if (!targetId) {
+      // Signed in with no saved conversation yet: a guest transcript in
+      // the cache becomes their first server conversation, verbatim.
+      if (!guestMessages?.length || stale()) return;
+      try {
+        const res = await fetchWithTimeout("/api/pawzly/conversations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: transcriptPayload(guestMessages),
+            context: startContext,
+          }),
+        });
+        if (!res.ok || stale()) return;
+        const created = await res.json().catch(() => null);
+        if (typeof created?.id !== "string" || stale()) return;
+        // The cache thread IS this conversation now — same messages,
+        // same context; it just gained its server identity, so future
+        // sends continue the record instead of forking a new one.
+        openPicksRequested = true;
+        setState({ sessionId: created.id });
+      } catch {
+        // Merge failed — the cache thread stands, unsaved, as it was.
+      }
+      return;
+    }
+  }
+
+  const loaded = await loadPawzslyConversation(targetId);
+  if (loaded.status !== "ok" || stale()) return; // 404/401/5xx — cache stands
+  const conv = loaded.conversation;
+  const serverMessages = conv.messages;
+
+  if (guestMessages?.length) {
+    // Guest→sign-in merge, append leg: the guest transcript joins the
+    // user's active server conversation — unless it is already there
+    // (the local thread is the server thread, or a prefix of it).
+    if (threadMatchesServer(startMessages, serverMessages)) {
+      if (threadWithoutGreeting(startMessages).length <= serverMessages.length && serverMessages.length) {
+        applyServerConversation({
+          sessionId: conv.id,
+          context: conv.context,
+          triageSessionId: conv.triage_session_id,
+          messages: serverMessages,
+        });
+      } else {
+        openPicksRequested = true;
+        setState({ sessionId: conv.id });
+      }
+      return;
+    }
+    let appended = false;
+    try {
+      const res = await fetchWithTimeout(`/api/pawzly/conversations/${conv.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: transcriptPayload(guestMessages),
+          context: startContext,
+        }),
+      });
+      appended = res.ok;
+    } catch {
+      appended = false;
+    }
+    if (!appended || stale()) return; // merge failed — cache thread stands untouched
+    // The record now holds server thread + guest thread, in that order;
+    // the store shows exactly that, in the guest's active context.
+    const combined: PawzslyResumeMessage[] = [
+      ...serverMessages,
+      ...guestMessages.map((m) => ({ ...m })),
+    ];
+    applyServerConversation({
+      sessionId: conv.id,
+      context: startContext,
+      triageSessionId: startTriageSessionId ?? conv.triage_session_id,
+      messages: combined,
+    });
+    return;
+  }
+
+  // Plain resume: the server record overrides the first-paint cache —
+  // unless the cache already covers it (same thread, possibly plus
+  // client-only lines like a context-switch ack or an unsent-feeling
+  // failed send, which a resume would silently erase) or the store is
+  // tracking a different conversation than the target (an explicit
+  // resume the server copy can't speak for).
+  if (!serverMessages.length) return;
+  if (threadMatchesServer(startMessages, serverMessages)) {
+    if (threadWithoutGreeting(startMessages).length < serverMessages.length) {
+      applyServerConversation({
+        sessionId: conv.id,
+        context: conv.context,
+        triageSessionId: conv.triage_session_id,
+        messages: serverMessages,
+      });
+    }
+    return;
+  }
+  if (!startSessionId) {
+    // Cache holds only the greeting / open picks (no user messages, no
+    // session) — the server conversation takes over, picks included in
+    // its saved messages.
+    applyServerConversation({
+      sessionId: conv.id,
+      context: conv.context,
+      triageSessionId: conv.triage_session_id,
+      messages: serverMessages,
+    });
+  }
 }
 
 // Header affordance to the Memory page (saved conversations). A sibling
@@ -965,7 +1265,9 @@ export default function PawzslyChat() {
 
   useEffect(() => {
     if (!open || !hydrated) return;
-    ensureOpenPicks(activePet);
+    // Server record first (signed-in resume / guest merge), then open
+    // picks — which stand down on their own if a conversation resumed.
+    void syncPawzslyFromServer().then(() => ensureOpenPicks(activePet));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, hydrated]);
 
@@ -1089,7 +1391,8 @@ export function PawzslyPanel({
 
   useEffect(() => {
     if (!open || !hydrated) return;
-    ensureOpenPicks(activePet, { mode });
+    // Same server sync as the site-wide shell — one store, one record.
+    void syncPawzslyFromServer().then(() => ensureOpenPicks(activePet, { mode }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, hydrated]);
 
