@@ -116,14 +116,14 @@ export async function PATCH(req: NextRequest) {
     });
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     if (!out.updated) return NextResponse.json({ error: "Flag not found" }, { status: 404 });
-    await writeSellerAudit({
+    await writeSellerAudit(null, {
       tenantId: tenant,
       actorId,
       entityType: "message_flag",
       entityId: id,
       action: action.audit,
-      before: { status: (out as any).beforeStatus },
-      after: { status: action.status },
+      beforeState: { status: (out as any).beforeStatus },
+      afterState: { status: action.status },
       ipAddress,
     }).catch(() => {});
     return NextResponse.json({ flag: out.flag });

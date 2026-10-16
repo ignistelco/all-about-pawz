@@ -95,6 +95,7 @@ export async function POST(req: NextRequest) {
         if (rows[0]) await writeSellerAudit(c, { tenantId: tenant, sellerId: null, actorId, ipAddress, action: "gtin.removed", entityType: "catalog_item", entityId: String(rows[0].catalog_item_id), beforeState: { gtin: rows[0].gtin } });
         return { removed: rows.length > 0 };
       });
+      if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
       if (!out.removed) return NextResponse.json({ error: "GTIN assignment not found" }, { status: 404 });
       return NextResponse.json(out);
     }
