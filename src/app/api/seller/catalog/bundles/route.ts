@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
@@ -85,6 +85,8 @@ function bundleAttributes(members: BundleMember[], price: number | null) {
 // product/listing records (a member whose record is gone renders as its
 // id, never a fabricated name).
 export async function GET() {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -158,6 +160,8 @@ export async function GET() {
 
 // POST — create a bundle. Body: { name, members: [{kind, id, quantity}], price? }
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -221,6 +225,8 @@ export async function POST(req: NextRequest) {
 // PATCH — edit one of the seller's own bundles.
 // Body: { id, name?, members?, price? } (price: null clears it)
 export async function PATCH(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -302,6 +308,8 @@ export async function PATCH(req: NextRequest) {
 
 // DELETE — remove one of the seller's own bundles. Body: { id }
 export async function DELETE(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

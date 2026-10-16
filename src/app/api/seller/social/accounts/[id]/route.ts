@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sellerActor, createServiceClient, audit } from "@/lib/social/host";
 import { deleteTokens, readTokens } from "@/lib/social/platforms/tokens";
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,8 @@ async function ownAccount(id: string) {
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const { id } = await params;
   const got = await ownAccount(id);
   if ("error" in got) return got.error;
@@ -35,6 +38,8 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
 
 const ALLOWED_KEYS = ["defaultSubreddit", "defaultBoardId", "locationName", "defaultChannel", "defaultTemplate", "blogId"];
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const { id } = await params;
   const got = await ownAccount(id);
   if ("error" in got) return got.error;

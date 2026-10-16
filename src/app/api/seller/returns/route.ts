@@ -3,6 +3,7 @@ import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
 
@@ -77,6 +78,8 @@ export async function sellerScopedRows(
 // row tagged with its `source` so actions write back to the right
 // store.
 export async function GET(req: NextRequest) {
+  const denied = await sellerSectionGuard("returns");
+  if (denied) return denied;
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
@@ -375,6 +378,8 @@ async function issueRefund(req: NextRequest, body: any, tenant: string, email: s
 // conditions, is_active — no name/config/metadata columns).
 // Body kind:"refund" issues a refund instead (see issueRefund above).
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("returns");
+  if (denied) return denied;
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
@@ -461,6 +466,8 @@ const REQUEST_TRANSITIONS: Record<string, { from: string[]; to: string }> = {
 }
 
 export async function PATCH(req: NextRequest) {
+  const denied = await sellerSectionGuard("returns");
+  if (denied) return denied;
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })

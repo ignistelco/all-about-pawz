@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,8 @@ export const dynamic = "force-dynamic";
 // real violation record (see /api/seller/governance), never from a
 // hardcoded label.
 export async function GET() {
+  const denied = await sellerSectionGuard("performance");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

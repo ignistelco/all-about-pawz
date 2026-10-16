@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context"
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context"
 import { getLiveIngest } from "@/lib/sellers/live"
 
 export const dynamic = "force-dynamic"
@@ -17,6 +17,8 @@ export const dynamic = "force-dynamic"
 type Params = { params: Promise<{ id: string }> }
 
 export async function GET(_req: NextRequest, { params }: Params) {
+  const denied = await sellerSectionGuard("live");
+  if (denied) return denied;
   const sc = await sellerContext()
   if (!sc.ok) {
     const e = sellerContextError(sc.reason)

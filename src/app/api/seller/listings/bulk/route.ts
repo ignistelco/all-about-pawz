@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { brandGate } from "@/lib/sellers/brand-gate";
 import {
   composeBulkCsv,
@@ -19,6 +19,8 @@ export const dynamic = "force-dynamic";
 // client-side fabrication. An account with no listings exports the
 // header row alone, which is also the import template.
 export async function GET() {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -84,6 +86,8 @@ interface RowError {
 //  3. A brand change runs the same brand gate as the listing editor.
 // The run is recorded in seller_catalog_imports with real counts.
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

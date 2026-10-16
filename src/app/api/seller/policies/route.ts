@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +11,8 @@ export const dynamic = "force-dynamic";
 // current version, writing the real seller_policy_acceptances row the admin
 // side reads — acceptance is a write, not local state.
 export async function GET() {
+  const denied = await sellerSectionGuard("governance");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -52,6 +54,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("governance");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

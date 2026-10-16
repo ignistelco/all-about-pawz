@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sellerActor, createServiceClient } from "@/lib/social/host";
 import { saveConnectedAccount } from "@/lib/social/platforms/connect";
 import { getOperatorKeys } from "@/lib/social/platforms/operator-keys";
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,8 @@ export const dynamic = "force-dynamic";
 // configuration, and handoff accounts (Snapchat/Messages). Secrets go
 // straight into the encrypted vault via saveConnectedAccount.
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const actor = await sellerActor();
   if (!actor) return NextResponse.json({ error: "Not authenticated as a seller" }, { status: 401 });
   const body = await req.json().catch(() => null) as Record<string, string> | null;

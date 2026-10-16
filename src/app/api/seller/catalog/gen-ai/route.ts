@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { gatewayChat } from "@/lib/ai/gateway";
 import { prohibitedCopyHits } from "@/lib/sellers/listing-quality";
 
@@ -48,6 +48,8 @@ function parseSuggestion(raw: string): { title: string; description: string } | 
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

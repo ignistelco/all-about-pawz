@@ -3,6 +3,7 @@ import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { brandGate } from "@/lib/sellers/brand-gate"
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
 
@@ -25,6 +26,8 @@ function authed(req: NextRequest) {
 
 // GET /api/seller/products/[id]
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const email = await authed(req)
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
@@ -65,6 +68,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
 // PATCH /api/seller/products/[id]
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const email = await authed(req)
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
@@ -164,6 +169,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 // is the same metadata->>'seller_id' check every other verb here uses;
 // another seller's id is a 404, never a delete.
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const email = await authed(req)
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })

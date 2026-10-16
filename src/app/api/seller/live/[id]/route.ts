@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context"
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context"
 import { endLive, getLive } from "@/lib/sellers/live"
 import { disableMuxLiveStreamLive } from "@/lib/streaming/mux"
 import { resolveMuxApiCredentials } from "@/lib/streaming/mux-settings"
@@ -18,6 +18,8 @@ export const dynamic = "force-dynamic"
 type Params = { params: Promise<{ id: string }> }
 
 export async function GET(_req: NextRequest, { params }: Params) {
+  const denied = await sellerSectionGuard("live");
+  if (denied) return denied;
   const sc = await sellerContext()
   if (!sc.ok) {
     const e = sellerContextError(sc.reason)
@@ -43,6 +45,8 @@ export async function GET(_req: NextRequest, { params }: Params) {
 // never un-ends it, and the disable error is never surfaced with
 // credential detail — it carries only a stable code).
 export async function POST(req: NextRequest, { params }: Params) {
+  const denied = await sellerSectionGuard("live");
+  if (denied) return denied;
   const sc = await sellerContext()
   if (!sc.ok) {
     const e = sellerContextError(sc.reason)

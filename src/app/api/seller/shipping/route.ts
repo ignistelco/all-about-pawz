@@ -4,6 +4,7 @@ import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { authedEmail, authedSeller, sellerScopedRows } from "@/app/api/seller/returns/route"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
 
@@ -15,6 +16,8 @@ export const dynamic = "force-dynamic"
 // tree's diagram used do not exist in the live schema — this route
 // read them and so read nothing.
 export async function GET(req: NextRequest) {
+  const denied = await sellerSectionGuard("shipping");
+  if (denied) return denied;
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
@@ -78,6 +81,8 @@ export async function GET(req: NextRequest) {
 // promised_days) — the surface's handling + transit days are the two
 // components of the promised delivery window, stored as their sum.
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("shipping");
+  if (denied) return denied;
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
@@ -193,6 +198,8 @@ export async function POST(req: NextRequest) {
 // Every write is scoped to the signed-in seller's own rows and audited.
 // ---------------------------------------------------------------------------
 export async function PATCH(req: NextRequest) {
+  const denied = await sellerSectionGuard("shipping");
+  if (denied) return denied;
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
@@ -347,6 +354,8 @@ const DELETE_TABLES: Record<string, { table: string; entity: string }> = {
 }
 
 export async function DELETE(req: NextRequest) {
+  const denied = await sellerSectionGuard("shipping");
+  if (denied) return denied;
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })

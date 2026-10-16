@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
 import { computeReplenishmentRecommendations } from "@/lib/sellers/replenishment";
 import type { SellerQueryFn } from "@/lib/sellers/attribution";
 
@@ -13,6 +13,8 @@ export const dynamic = "force-dynamic";
 // seller_inventory row AND appends the movement — the ledger stays the
 // source of truth, exactly like the platform stock model.
 export async function GET() {
+  const denied = await sellerSectionGuard("inventory");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -59,6 +61,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("inventory");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

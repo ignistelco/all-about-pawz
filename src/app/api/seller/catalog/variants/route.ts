@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
@@ -139,6 +139,8 @@ function variantAttributes(axes: VariantAxis[], members: VariantMember[]) {
 // resolved from the real product/listing records (a member whose record
 // is gone renders as its id, never a fabricated name).
 export async function GET() {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -240,6 +242,8 @@ export async function GET() {
 // POST — create a variant group.
 // Body: { name, axes: [{name, values}], members: [{kind, id, values}] }
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -293,6 +297,8 @@ export async function POST(req: NextRequest) {
 // Body: { id, name?, axes?, members? } (axes/members validated together:
 // a supplied member set is checked against the effective axes).
 export async function PATCH(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -364,6 +370,8 @@ export async function PATCH(req: NextRequest) {
 // DELETE — remove one of the seller's own non-bundle variant groups.
 // Body: { id }
 export async function DELETE(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

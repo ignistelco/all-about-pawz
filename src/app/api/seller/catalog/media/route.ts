@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +40,8 @@ function validUrl(v: unknown): string | null {
 
 // GET — the seller's media across both stores.
 export async function GET() {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -88,6 +90,8 @@ export async function GET() {
 // POST — add media to one of the seller's own listings.
 // Body: { product_id, url, alt_text?, media_type?, is_primary? }
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -189,6 +193,8 @@ export async function POST(req: NextRequest) {
 // PATCH — edit one media row the seller owns (alt text, primary flag,
 // sort order). Body: { id, store, alt_text?, is_primary?, sort_order? }
 export async function PATCH(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -277,6 +283,8 @@ export async function PATCH(req: NextRequest) {
 
 // DELETE — remove one media row the seller owns. Body: { id, store }
 export async function DELETE(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

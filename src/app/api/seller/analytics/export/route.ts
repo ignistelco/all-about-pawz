@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +35,8 @@ function toCsv(headers: string[], rows: Record<string, unknown>[]): string {
 const ORDER_TOTAL = `NULLIF(regexp_replace(coalesce(o.total_amount, ''), '[^0-9.]', '', 'g'), '')::numeric`;
 
 export async function GET(req: NextRequest) {
+  const denied = await sellerSectionGuard("analytics");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

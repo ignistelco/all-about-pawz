@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { authedEmail, authedSeller } from "@/app/api/seller/returns/route"
 import { getDefaultShipFrom, upsertDefaultShipFrom } from "@/lib/shipping/ship-from"
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
 
@@ -21,6 +22,8 @@ async function resolveSeller(): Promise<{ tenant: string; sellerId: string } | {
 }
 
 export async function GET(_req: NextRequest) {
+  const denied = await sellerSectionGuard("shipping");
+  if (denied) return denied;
   try {
     const who = await resolveSeller()
     if ("error" in who) return NextResponse.json({ error: who.error }, { status: who.status })
@@ -35,6 +38,8 @@ export async function GET(_req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const denied = await sellerSectionGuard("shipping");
+  if (denied) return denied;
   try {
     const who = await resolveSeller()
     if ("error" in who) return NextResponse.json({ error: who.error }, { status: who.status })

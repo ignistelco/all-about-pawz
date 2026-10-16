@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sellerActor, createServiceClient } from "@/lib/social/host";
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
 // Posting slots — the seller's recurring weekly times. "Next slot" is a
 // first-class composer action: slots are how regular posting stays regular.
 export async function GET() {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const actor = await sellerActor();
   if (!actor) return NextResponse.json({ error: "Not authenticated as a seller" }, { status: 401 });
   const admin = createServiceClient();
@@ -15,6 +18,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const actor = await sellerActor();
   if (!actor) return NextResponse.json({ error: "Not authenticated as a seller" }, { status: 401 });
   const body = await req.json().catch(() => null) as { weekday?: number; timeLocal?: string; label?: string; timezone?: string } | null;
@@ -29,6 +34,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const actor = await sellerActor();
   if (!actor) return NextResponse.json({ error: "Not authenticated as a seller" }, { status: 401 });
   const id = req.nextUrl.searchParams.get("id");

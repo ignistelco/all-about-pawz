@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context"
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context"
 import {
   LiveRefusal,
   createLive,
@@ -25,6 +25,8 @@ export const dynamic = "force-dynamic"
 // ---------------------------------------------------------------------------
 
 export async function GET(_req: NextRequest) {
+  const denied = await sellerSectionGuard("live");
+  if (denied) return denied;
   const sc = await sellerContext()
   if (!sc.ok) {
     const e = sellerContextError(sc.reason)
@@ -56,6 +58,8 @@ export async function GET(_req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("live");
+  if (denied) return denied;
   const sc = await sellerContext()
   if (!sc.ok) {
     const e = sellerContextError(sc.reason)

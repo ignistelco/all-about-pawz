@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +13,8 @@ export const dynamic = "force-dynamic";
 // feature + acknowledged_at; the acknowledgment record the AI
 // disclosures surface renders).
 export async function GET() {
+  const denied = await sellerSectionGuard("ai-ops");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -70,6 +72,8 @@ export async function GET() {
 // has run on the seller's store. Writes seller_ai_disclosures (one row
 // per seller per feature — re-acknowledging returns the existing row).
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("ai-ops");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

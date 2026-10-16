@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
 import { computeSellerMetrics, ensureAnalyticsDefinitions } from "@/lib/analytics/platform";
 import { searchStats } from "@/lib/analytics/search-stats";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
@@ -15,6 +15,8 @@ export const dynamic = "force-dynamic";
 // stores. It runs admin-side (POST /api/admin/analytics/sellers) and
 // seller-side via POST here with { action: "compute" } (below).
 export async function GET() {
+  const denied = await sellerSectionGuard("analytics");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -63,6 +65,8 @@ const REPORT_TYPES = [
 // has no connected seller data source, so its run closes as failed with
 // the reason recorded on the row — the run history tells the truth.
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("analytics");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

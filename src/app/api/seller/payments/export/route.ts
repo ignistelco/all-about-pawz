@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +41,8 @@ function csvResponse(body: string, filename: string) {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(req: NextRequest) {
+  const denied = await sellerSectionGuard("payments");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

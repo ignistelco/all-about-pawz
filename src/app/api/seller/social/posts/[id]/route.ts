@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sellerActor, createServiceClient, audit } from "@/lib/social/host";
 import { processPost, rollupPost } from "@/lib/social/publish/engine";
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,8 @@ async function ownPost(id: string) {
 }
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const { id } = await params;
   const got = await ownPost(id);
   if ("error" in got) return got.error;
@@ -32,6 +35,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const { id } = await params;
   const got = await ownPost(id);
   if ("error" in got) return got.error;
@@ -48,6 +53,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const { id } = await params;
   const got = await ownPost(id);
   if ("error" in got) return got.error;
@@ -60,6 +67,8 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const { id } = await params;
   const got = await ownPost(id);
   if ("error" in got) return got.error;

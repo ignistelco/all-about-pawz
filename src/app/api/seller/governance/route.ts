@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 // land back on these rows), open investigations, and the seller_audit_log
 // entries that concern their account. Tenant + seller scoped throughout.
 export async function GET() {
+  const denied = await sellerSectionGuard("governance");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

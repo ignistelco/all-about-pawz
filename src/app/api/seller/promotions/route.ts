@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
@@ -74,6 +74,8 @@ const SELECT_COLS = `id, name, code, promotion_type, value, minimum_subtotal,
 // the signed-in seller's own promotions once the seller_id column is
 // applied (see header: pre-migration, mine is honestly false for all).
 export async function GET() {
+  const denied = await sellerSectionGuard("promotions");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -127,6 +129,8 @@ export async function GET() {
 // minimum_subtotal?, maximum_discount?, start_at?, end_at?,
 // usage_limit?, is_automatic?, active? }
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("promotions");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -246,6 +250,8 @@ export async function POST(req: NextRequest) {
 // 404). Body: { id, name?, value?, start_at?, end_at?, active?,
 // minimum_subtotal?, maximum_discount?, usage_limit? }
 export async function PATCH(req: NextRequest) {
+  const denied = await sellerSectionGuard("promotions");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

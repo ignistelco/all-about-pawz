@@ -3,12 +3,15 @@ import { sellerActor, createServiceClient } from "@/lib/social/host";
 import { PLATFORM_CONFIG, type PlatformId } from "@/lib/social/platforms/config";
 import { getOperatorKeys, platformConfigured } from "@/lib/social/platforms/operator-keys";
 import { buildAuthorizeUrl, newPkceVerifier, newState, isValidShopDomain } from "@/lib/social/platforms/oauth";
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/seller/social/connect/[platform] — begin OAuth for the signed-in
 // seller. Refuses when the operator hasn't configured the platform's keys.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ platform: string }> }) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const { platform } = await params;
   const back = (qs: string) => NextResponse.redirect(new URL(`/seller/social?${qs}`, req.url));
   const cfg = PLATFORM_CONFIG[platform as PlatformId];

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +9,8 @@ export const dynamic = "force-dynamic";
 // POST creates or deletes the seller's OWN AutoPrice rules — the write the
 // AutoPrice surface's rule editor performs.
 export async function GET() {
+  const denied = await sellerSectionGuard("pricing");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -38,6 +40,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("pricing");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

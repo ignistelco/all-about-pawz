@@ -8,11 +8,14 @@ import {
   ensureSellerInventoryRow,
 } from "@/lib/sellers/inventory-entrance"
 import type { SellerQueryFn } from "@/lib/sellers/attribution"
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
 
 // GET /api/seller/products — seller's product catalog
 export async function GET(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const cookieStore = await cookies()
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value
@@ -122,6 +125,8 @@ export async function GET(req: NextRequest) {
 
 // POST /api/seller/products — create a product listing (goes to review queue)
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("catalog");
+  if (denied) return denied;
   try {
     const cookieStore = await cookies()
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value

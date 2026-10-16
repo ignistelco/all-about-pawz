@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import {
   createPinterestPin,
   listPinterestBoards,
@@ -110,6 +110,8 @@ async function recordPush(c: any, row: Record<string, unknown>): Promise<"record
 }
 
 export async function GET() {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -171,6 +173,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

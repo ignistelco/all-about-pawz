@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 import {
   AUTHORIZATION_TYPES,
@@ -15,6 +15,8 @@ export const dynamic = "force-dynamic";
 // authorizations (seller_brand_authorizations joined to brand names),
 // and the brand names carried on their own listings.
 export async function GET() {
+  const denied = await sellerSectionGuard("brands");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {
@@ -81,6 +83,8 @@ export async function GET() {
 // in-window authorization opens listing under that brand (the gate
 // the listing writers enforce).
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("brands");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

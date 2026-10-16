@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { sellerActor, createServiceClient, audit } from "@/lib/social/host";
 import { listingPublicUrl } from "@/lib/sellers/social-share";
 import { processPost } from "@/lib/social/publish/engine";
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,8 @@ export const dynamic = "force-dynamic";
 // choice (listingId) becomes the post's link with the seller's UTM
 // attribution attached, exactly like the listing-push panel.
 export async function GET(req: NextRequest) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const actor = await sellerActor();
   if (!actor) return NextResponse.json({ error: "Not authenticated as a seller" }, { status: 401 });
   const admin = createServiceClient();
@@ -36,6 +39,8 @@ interface CreateBody {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("social");
+  if (denied) return denied;
   const actor = await sellerActor();
   if (!actor) return NextResponse.json({ error: "Not authenticated as a seller" }, { status: 401 });
   const body = await req.json().catch(() => null) as CreateBody | null;

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
-import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
+import { sellerSectionGuard, sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 import { SELLER_APPEAL_TYPES } from "@/lib/trust-safety";
 
@@ -14,6 +14,8 @@ export const dynamic = "force-dynamic";
 // reads on their governance surface. The violation must belong to the
 // signed-in seller — verified server-side, never trusted from the client.
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("governance");
+  if (denied) return denied;
   try {
     const sc = await sellerContext();
     if (!sc.ok) {

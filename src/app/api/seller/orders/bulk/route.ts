@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
 
@@ -15,6 +16,8 @@ async function authedEmail(): Promise<string | null> {
 // Body: { ids: string[], action: "acknowledge" | "ship" }
 // Sets fulfillment_status on the seller's own orders only.
 export async function POST(req: NextRequest) {
+  const denied = await sellerSectionGuard("orders");
+  if (denied) return denied;
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })

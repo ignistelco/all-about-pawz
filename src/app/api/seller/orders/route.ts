@@ -4,11 +4,14 @@ import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
 import { computeSellerOrderLateness } from "@/lib/sellers/lateness"
 import type { SellerQueryFn } from "@/lib/sellers/attribution"
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
 
 // GET /api/seller/orders — seller's orders
 export async function GET(req: NextRequest) {
+  const denied = await sellerSectionGuard("orders");
+  if (denied) return denied;
   try {
     const cookieStore = await cookies()
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value

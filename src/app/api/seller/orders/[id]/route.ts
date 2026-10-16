@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/pawz-auth"
+import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
 export const dynamic = "force-dynamic"
 
@@ -22,6 +23,8 @@ async function getSellerId(c: any, tenant: string, email: string) {
 // GET /api/seller/orders/[id] — order detail for the signed-in seller:
 // the order row, its line items, and a timeline built only from real fields.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await sellerSectionGuard("orders");
+  if (denied) return denied;
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
@@ -113,6 +116,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 const SHIPPED_LIKE = ["shipped", "delivered", "fulfilled", "complete", "completed"]
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await sellerSectionGuard("orders");
+  if (denied) return denied;
   try {
     const email = await authedEmail()
     if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
