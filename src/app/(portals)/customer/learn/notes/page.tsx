@@ -9,7 +9,7 @@
 // writes through POST /api/customer/learn/sections (owner-scoped).
 // A note's heading is its stored title when the column carries one,
 // otherwise the note's own first line. Pinning persists when the
-// is_pinned column is present (migration 20261080); the control says
+// is_pinned column is present (migration 20261097); the control says
 // so honestly when it isn't yet.
 // ============================================================================
 

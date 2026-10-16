@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 //
 //   1. an order_cases row on the order (subject names the escalation;
 //      the investigation id rides the case's investigation_id column —
-//      migration 20261080 — and its note text, so the link is readable
+//      migration 20261084 — and its note text, so the link is readable
 //      from the order and the customer profile either way);
 //   2. a seller_investigations row born 'open' in the T&S queue,
 //      typed with the F3 vocabulary (lib/trust-safety), carrying the

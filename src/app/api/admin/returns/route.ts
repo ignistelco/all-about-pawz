@@ -98,7 +98,7 @@ export const dynamic = "force-dynamic";
 //   fraud_flags      = reason_code = 'fraud' (either leg; the refunds
 //                      CHECK vocabulary's word, recorded as filed)
 //
-// D3 RETURN WINDOWS (built with migration 20261080 + the rules desk at
+// D3 RETURN WINDOWS (built with migration 20261084 + the rules desk at
 // /api/admin/returns/rules): public.return_policy_rules carries the
 // platform window (scope 'global'), per-category windows (scope
 // 'category'), and legal-minimum rows (is_legal_minimum). Return rows

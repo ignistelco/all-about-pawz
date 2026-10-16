@@ -89,7 +89,7 @@ export async function GET(req: NextRequest) {
   } catch (e: any) {
     if (String(e?.message || "").includes("catalog_bundles")) {
       return NextResponse.json(
-        { error: "Bundle store not set up yet — apply migration 20261081.", bundles: [] },
+        { error: "Bundle store not set up yet — apply migration 20261085.", bundles: [] },
         { status: 503 }
       );
     }

@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     if ((e as { code?: string })?.code === "42P01") {
       return NextResponse.json(
-        { error: "The Mux video store is not provisioned yet (migration 20261084 unapplied)." },
+        { error: "The Mux video store is not provisioned yet (migration 20261117 unapplied)." },
         { status: 503 },
       )
     }
