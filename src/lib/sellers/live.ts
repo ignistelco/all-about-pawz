@@ -243,31 +243,44 @@ export async function createLive(
       502,
     )
   }
-  const ins = await c.query(
-    `INSERT INTO public.seller_live_streams (tenant_id, seller_id, title)
-     VALUES ($1, $2::uuid, $3)
-     RETURNING ${STREAM_COLS}`,
-    [tenant, sellerId, title],
-  )
-  const born = ins.rows[0] as LiveStreamRow
-  for (let i = 0; i < listingIds.length; i++) {
-    await c.query(
-      `INSERT INTO public.seller_live_promotions (tenant_id, live_stream_id, listing_id, sort_order)
-       VALUES ($1, $2::uuid, $3::uuid, $4)`,
-      [tenant, born.id, listingIds[i], i],
+  // The Mux stream now EXISTS. Every write below either completes
+  // the record or the stream is disabled best-effort before the
+  // failure propagates — a provisioned Mux stream is never left
+  // orphaned, untied to any record a seller could reach.
+  let stream: LiveStreamRow
+  try {
+    const ins = await c.query(
+      `INSERT INTO public.seller_live_streams (tenant_id, seller_id, title)
+       VALUES ($1, $2::uuid, $3)
+       RETURNING ${STREAM_COLS}`,
+      [tenant, sellerId, title],
     )
-  }
-  const stream = await recordProvisioning(c, tenant, born.id, provisioned)
-  if (!stream) {
-    // The fresh row didn't take provisioning (its status moved under
-    // us): disable the orphaned Mux stream best-effort and refuse —
-    // the seller must not be handed a live Mux can't be tied to.
+    const born = ins.rows[0] as LiveStreamRow
+    for (let i = 0; i < listingIds.length; i++) {
+      await c.query(
+        `INSERT INTO public.seller_live_promotions (tenant_id, live_stream_id, listing_id, sort_order)
+         VALUES ($1, $2::uuid, $3::uuid, $4)`,
+        [tenant, born.id, listingIds[i], i],
+      )
+    }
+    const provisionedRow = await recordProvisioning(c, tenant, born.id, provisioned)
+    if (!provisionedRow) {
+      // The fresh row didn't take provisioning (its status moved
+      // under us) — refuse; the catch below disables the stream.
+      throw new LiveRefusal(
+        "Mux provisioned this live but its record couldn't be completed. Nothing is live — please try again.",
+        502,
+      )
+    }
+    stream = provisionedRow
+  } catch (e) {
     await disableMuxLiveStreamLive(creds, provisioned.muxLiveStreamId).catch(() => {})
-    throw new LiveRefusal(
-      "Mux provisioned this live but its record couldn't be completed. Nothing is live — please try again.",
-      502,
-    )
+    throw e
   }
+  // Past the catch the record is complete and truthful ('idle', tied
+  // to the live Mux stream); the audit write is bookkeeping over it —
+  // its failure propagates but never disables a stream the record
+  // legitimately owns.
   await writeSellerAudit(c, {
     tenantId: tenant,
     sellerId,
