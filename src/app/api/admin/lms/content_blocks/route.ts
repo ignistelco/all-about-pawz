@@ -1,24 +1,12 @@
 import { NextRequest } from "next/server";
-import { adminList, adminCreate, adminQuery, resolveTenantId} from "@/lib/admin-api";
+import { lmsTableList, lmsTableCreate } from "@/lib/lms/admin-tables";
 
-const TABLE = "content_blocks";
-const SCHEMA = "lms";
-const SEARCH_COLS = ["title"];
-
+// pg-native (lib/lms/admin-tables): the PostgREST-backed generic family
+// cannot reach the lms schema — see admin-tables.ts for the record.
 export async function GET(req: NextRequest) {
-  const q = adminQuery(req);
-  return adminList(TABLE, { tenantId: resolveTenantId(req), 
-    schema: SCHEMA,
-    search: q.search,
-    searchCols: SEARCH_COLS,
-    limit: q.limit,
-    offset: q.offset,
-    filters: q.filters,
-    ...(q.order ? { order: q.order } : {}),
-  });
+  return lmsTableList(req, "content_blocks");
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => null);
-  return adminCreate(TABLE, body, { tenantId: resolveTenantId(req),  schema: SCHEMA });
+  return lmsTableCreate(req, "content_blocks");
 }
