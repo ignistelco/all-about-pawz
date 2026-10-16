@@ -446,7 +446,7 @@ export async function readSignupGateDesk(
       client.query(
         `${APPLICATION_SELECT}
           WHERE tenant_id = $1::uuid AND partner_type = 'telemedicine'
-            AND converted_at IS NULL
+            AND converted_at IS NULL AND status <> 'draft'
           ORDER BY created_at DESC
           LIMIT 200`,
         [tenantId],

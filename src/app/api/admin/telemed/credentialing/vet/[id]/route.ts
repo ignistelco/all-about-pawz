@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { pgQueryStrict } from "@/lib/pg";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
 import {
@@ -12,6 +11,8 @@ import {
   writeTelemedAudit,
 } from "@/lib/telemed/server";
 import { vetTrackStage, type VeterinarianRow } from "@/lib/telemed/shared";
+import { pgQueryStrict } from "@/lib/pg";
+import { listPartnerDocuments, type PartnerDocument } from "@/lib/partner-wizard/vet-documents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,6 +60,18 @@ async function detail(tenant: string, id: string) {
   const veterinarian = await loadVeterinarianByApplication(tenant, id);
   const licenses = veterinarian ? await loadLicenses(veterinarian.id) : [];
   const portalUser = await loadPortalUserByEmail(application.email);
+  // Wizard packet (Crew C): steps + documents + attestation. The
+  // attestation already rides loadVetApplication (vcpr_* columns).
+  // wizard_steps/documents are read tolerantly — while migration
+  // 20261119/20261120 is unapplied this returns nulls, never a 500.
+  let wizardSteps: Record<string, unknown> | null = null;
+  let wizardDocuments: PartnerDocument[] = [];
+  try {
+    const w = await pgQueryStrict<{ wizard_steps: Record<string, unknown> }>(
+      `SELECT wizard_steps FROM clinical.vet_partner_applications WHERE id = $1::uuid AND tenant_id = $2`, [id, tenant]);
+    wizardSteps = w[0]?.wizard_steps ?? null;
+    wizardDocuments = await listPartnerDocuments("vet", id);
+  } catch { wizardSteps = null; wizardDocuments = []; }
   const audit = await loadAuditTrail(
     tenant,
     [application.id, ...(veterinarian ? [veterinarian.id] : [])],
@@ -68,6 +81,7 @@ async function detail(tenant: string, id: string) {
     stage: vetTrackStage(application, veterinarian),
     veterinarian,
     licenses,
+    wizardPacket: { steps: wizardSteps, documents: wizardDocuments, attestation: application.vcpr_attestations ?? null, attestationVersion: application.vcpr_attestation_version ?? null, attestedByName: application.vcpr_attested_by_name ?? null },
     portalUser: portalUser
       ? {
           id: portalUser.id,
