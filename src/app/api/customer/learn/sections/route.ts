@@ -404,6 +404,30 @@ export async function GET(req: NextRequest) {
             isStarred: Boolean(r.is_starred),
             updatedAt: iso(r.updated_at),
           })),
+          notebookTemplates: await (async () => {
+            const cols = await pgQuery<{ column_name: string }>(
+              `SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'lms' AND table_name = 'notebook_templates'`,
+              [],
+            ).catch(() => [] as { column_name: string }[]);
+            if (!cols.length) return [];
+            const colSet = new Set(cols.map((c) => String(c.column_name)));
+            if (!colSet.has("id") || !colSet.has("name")) return [];
+            const tRows = await pgQuery<Record<string, any>>(
+              `SELECT id, name${colSet.has("description") ? ", description" : ""}${
+                colSet.has("template_type") ? ", template_type" : ""
+              }
+                 FROM lms.notebook_templates
+                ORDER BY name LIMIT 50`,
+              [],
+            ).catch(() => [] as Record<string, any>[]);
+            return tRows.map((r) => ({
+              id: String(r.id),
+              name: str(r.name) ?? "",
+              description: str(r.description),
+              templateType: str(r.template_type),
+            }));
+          })(),
         });
       }
 
@@ -1465,6 +1489,67 @@ export async function POST(req: NextRequest) {
           [groupId, inviteeUserId],
         );
         return noStore({ ok: true, already: false });
+      }
+      return noStore({ error: "unknown_action" }, 400);
+    }
+
+    // ---- Notebook actions (§6.16.11.2): create a notebook
+    // (section), add a page to one of the learner's sections, and
+    // star/unstar a page — all on the learner's own
+    // lms.notebook_sections / lms.notebook_pages rows.
+    if (reqSection === "notebook") {
+      if (action === "create_section") {
+        const name = String(body.name || "").trim().slice(0, 120);
+        if (!name) return noStore({ error: "name_required" }, 400);
+        const orderRows = await pgQuery<{ next_order: number }>(
+          `SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order
+             FROM lms.notebook_sections WHERE user_id = $1`,
+          [userId],
+        );
+        const inserted = await pgQuery<Record<string, any>>(
+          `INSERT INTO lms.notebook_sections (user_id, name, section_type, sort_order)
+           VALUES ($1, $2, 'custom', $3)
+           RETURNING id`,
+          [userId, name, num(orderRows[0]?.next_order) || 1],
+        );
+        const sectionId = inserted[0]?.id ? String(inserted[0].id) : null;
+        if (!sectionId) return noStore({ error: "Failed to create the notebook" }, 500);
+        return noStore({ ok: true, sectionId });
+      }
+      if (action === "create_page") {
+        const sectionId = String(body.sectionId || "");
+        const title = String(body.title || "").trim().slice(0, 200);
+        if (!MSG_UUID_RE.test(sectionId)) {
+          return noStore({ error: "section_not_found" }, 404);
+        }
+        if (!title) return noStore({ error: "title_required" }, 400);
+        const owned = await pgQuery<{ ok: number }>(
+          `SELECT 1 AS ok FROM lms.notebook_sections
+            WHERE id = $1::uuid AND user_id = $2 AND NOT is_archived LIMIT 1`,
+          [sectionId, userId],
+        );
+        if (!owned.length) return noStore({ error: "section_not_found" }, 404);
+        const inserted = await pgQuery<Record<string, any>>(
+          `INSERT INTO lms.notebook_pages (user_id, section_id, title, page_type)
+           VALUES ($1, $2::uuid, $3, 'note')
+           RETURNING id`,
+          [userId, sectionId, title],
+        );
+        const pageId = inserted[0]?.id ? String(inserted[0].id) : null;
+        if (!pageId) return noStore({ error: "Failed to create the page" }, 500);
+        return noStore({ ok: true, pageId });
+      }
+      if (action === "star_page") {
+        const pageId = String(body.pageId || "");
+        if (!MSG_UUID_RE.test(pageId)) return noStore({ error: "page_not_found" }, 404);
+        const updated = await pgQuery<Record<string, any>>(
+          `UPDATE lms.notebook_pages SET is_starred = $3, updated_at = now()
+            WHERE id = $1::uuid AND user_id = $2
+            RETURNING id`,
+          [pageId, userId, Boolean(body.starred)],
+        );
+        if (!updated.length) return noStore({ error: "page_not_found" }, 404);
+        return noStore({ ok: true, pageId, starred: Boolean(body.starred) });
       }
       return noStore({ error: "unknown_action" }, 400);
     }
