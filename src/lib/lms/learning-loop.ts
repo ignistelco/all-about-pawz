@@ -1,0 +1,874 @@
+// ============================================================================
+// learning-loop — the learn → assess → grade machinery behind the customer
+// portal's lesson viewer and Quick Check (Customer Portal Tree §6.16.3 /
+// §6.16.5). Until now the portal could only LIST lessons and quizzes from
+// lms metadata; nothing served lesson content, nothing accepted an answer,
+// and lms.grade_book had no writer at all. This module is those three
+// missing legs, written against the real lms stores:
+//
+//   LEARN   getLessonDetail     — lesson content_body + ordered
+//                                 content_blocks, enrollment-gated, with the
+//                                 learner's own progress and prev/next
+//                                 navigation inside the module.
+//           setLessonProgress   — upserts lms.lesson_progress
+//                                 (start / complete) for the enrolled learner.
+//   ASSESS  getQuizDetail       — quiz + its questions (question_bank via
+//                                 quiz_questions) with correct answers
+//                                 stripped; the client never sees them
+//                                 before submitting.
+//           submitQuizAttempt   — grades objective questions server-side,
+//                                 records lms.quiz_attempts +
+//                                 lms.quiz_attempt_answers in one
+//                                 transaction, and — when every question is
+//                                 auto-gradable — lands the grade in
+//                                 lms.grade_book so the existing grades
+//                                 surface reads a real row.
+//   GRADE   (read side already exists: /api/customer/learn/sections
+//           "grades" reads lms.grade_book; this module is its writer.)
+//
+// ACCESS RULE (the entitlement boundary the sections API already uses):
+// the learner must hold an active enrollment in the content's course.
+// Publication governs discovery (the section lists stay publish-gated and
+// are untouched); an enrolled learner opening a lesson or quiz by its
+// direct link is served it, with draft state flagged in the payload —
+// nothing here publishes anything, and no surface lists drafts.
+//
+// QUESTION JSONB CONVENTIONS (no prior code read or wrote these columns;
+// this module defines the contract):
+//   question_bank.answer_options — array of {"id","text"} (bare strings
+//     are tolerated: the string is both id and text).
+//   question_bank.correct_answer — multiple_choice / true_false: the
+//     correct option id (string, or {"id"}); multiple_select: an array
+//     of option ids; fill_blank: the accepted text (string, {"text"},
+//     or an array of accepted strings).
+//   learner answers — {"selected": "<option id>"} for single-answer,
+//     {"selected": ["<id>", ...]} for multiple_select, {"text": "..."}
+//     for short_answer / essay / fill_blank and every other type.
+// Text answers are never auto-graded: they are stored with is_correct
+// NULL and flagged for review, and the attempt stays "submitted" (no
+// grade_book row) until a human grades them. (Schema note:
+// quiz_attempt_answers.points_earned is NOT NULL, so a pending answer
+// stores 0 = "nothing earned yet"; the API result still reports its
+// points as null until a human grades it.)
+//
+// Content is rendered as TEXT by the pages, never as raw HTML: lesson
+// bodies and blocks are authored/AI-drafted text, and injecting them as
+// markup would be an XSS door the moment drafted content lands.
+// ============================================================================
+
+import { getPg, pgQuery } from "@/lib/pg";
+
+const num = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+const iso = (v: unknown): string | null =>
+  v == null ? null : v instanceof Date ? v.toISOString() : String(v);
+
+const str = (v: unknown): string | null => (v == null ? null : String(v));
+
+const ACTIVE_ENROLLMENT = `status NOT IN ('dropped', 'withdrawn', 'cancelled')`;
+
+// ---------------------------------------------------------------------------
+// Shared lookups
+// ---------------------------------------------------------------------------
+
+interface EnrollmentRow {
+  id: string;
+}
+
+async function activeEnrollment(
+  learnerUserId: string,
+  courseId: string,
+): Promise<EnrollmentRow | null> {
+  const rows = await pgQuery<{ id: string }>(
+    `SELECT id FROM lms.enrollments
+      WHERE learner_user_id = $1 AND course_id = $2 AND ${ACTIVE_ENROLLMENT}
+      ORDER BY enrolled_at ASC
+      LIMIT 1`,
+    [learnerUserId, courseId],
+  );
+  return rows[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// LEARN — lesson detail + progress
+// ---------------------------------------------------------------------------
+
+export interface LessonBlock {
+  id: string;
+  blockType: string | null;
+  title: string | null;
+  body: string | null;
+  content: Record<string, unknown> | null;
+  sortOrder: number;
+  isRequired: boolean;
+}
+
+export interface LessonNavItem {
+  id: string;
+  title: string;
+  isPublished: boolean;
+}
+
+export interface LessonQuickCheck {
+  id: string;
+  title: string;
+  quizType: string | null;
+  isPublished: boolean;
+  passingScore: number | null;
+}
+
+export interface LessonDetail {
+  id: string;
+  title: string;
+  description: string | null;
+  lessonType: string | null;
+  contentBody: string | null;
+  estimatedMinutes: number | null;
+  isRequired: boolean;
+  isPublished: boolean;
+  moduleId: string;
+  moduleTitle: string;
+  moduleIsPublished: boolean;
+  courseId: string;
+  courseTitle: string;
+  blocks: LessonBlock[];
+  myStatus: string | null;
+  myProgress: number | null;
+  myCompletedAt: string | null;
+  previous: LessonNavItem | null;
+  next: LessonNavItem | null;
+  quickChecks: LessonQuickCheck[];
+}
+
+export type LessonDetailResult =
+  | { ok: true; lesson: LessonDetail }
+  | { ok: false; reason: "not_found" | "not_enrolled" };
+
+export async function getLessonDetail(
+  learnerUserId: string,
+  lessonId: string,
+): Promise<LessonDetailResult> {
+  const rows = await pgQuery<Record<string, any>>(
+    `SELECT l.id, l.title, l.description, l.lesson_type, l.content_body,
+            l.estimated_minutes, l.is_required, l.is_published,
+            m.id AS module_id, m.title AS module_title,
+            m.is_published AS module_published,
+            c.id AS course_id, c.title AS course_title
+       FROM lms.lessons l
+       JOIN lms.modules m ON m.id = l.module_id
+       JOIN lms.courses c ON c.id = m.course_id
+      WHERE l.id = $1`,
+    [lessonId],
+  );
+  const lesson = rows[0];
+  if (!lesson) return { ok: false, reason: "not_found" };
+
+  const enrollment = await activeEnrollment(learnerUserId, String(lesson.course_id));
+  if (!enrollment) return { ok: false, reason: "not_enrolled" };
+
+  const [blockRows, progressRows, siblingRows, quizRows] = await Promise.all([
+    pgQuery<Record<string, any>>(
+      `SELECT id, block_type, title, body, content, sort_order, is_required
+         FROM lms.content_blocks
+        WHERE lesson_id = $1
+        ORDER BY sort_order, created_at`,
+      [lessonId],
+    ),
+    pgQuery<Record<string, any>>(
+      `SELECT status, progress_percentage, completed_at
+         FROM lms.lesson_progress
+        WHERE lesson_id = $1 AND learner_user_id = $2
+        LIMIT 1`,
+      [lessonId, learnerUserId],
+    ),
+    pgQuery<Record<string, any>>(
+      `SELECT id, title, is_published
+         FROM lms.lessons
+        WHERE module_id = $1
+        ORDER BY sort_order, title`,
+      [String(lesson.module_id)],
+    ),
+    pgQuery<Record<string, any>>(
+      `SELECT id, title, quiz_type, is_published, passing_score
+         FROM lms.quizzes
+        WHERE lesson_id = $1
+        ORDER BY created_at`,
+      [lessonId],
+    ),
+  ]);
+
+  const siblings: LessonNavItem[] = siblingRows.map((r) => ({
+    id: String(r.id),
+    title: str(r.title) ?? "",
+    isPublished: Boolean(r.is_published),
+  }));
+  const idx = siblings.findIndex((s) => s.id === lessonId);
+  const progress = progressRows[0];
+
+  return {
+    ok: true,
+    lesson: {
+      id: String(lesson.id),
+      title: str(lesson.title) ?? "",
+      description: str(lesson.description),
+      lessonType: str(lesson.lesson_type),
+      contentBody: str(lesson.content_body),
+      estimatedMinutes:
+        lesson.estimated_minutes == null ? null : num(lesson.estimated_minutes),
+      isRequired: Boolean(lesson.is_required),
+      isPublished: Boolean(lesson.is_published),
+      moduleId: String(lesson.module_id),
+      moduleTitle: str(lesson.module_title) ?? "",
+      moduleIsPublished: Boolean(lesson.module_published),
+      courseId: String(lesson.course_id),
+      courseTitle: str(lesson.course_title) ?? "",
+      blocks: blockRows.map((r) => ({
+        id: String(r.id),
+        blockType: str(r.block_type),
+        title: str(r.title),
+        body: str(r.body),
+        content:
+          r.content && typeof r.content === "object"
+            ? (r.content as Record<string, unknown>)
+            : null,
+        sortOrder: num(r.sort_order),
+        isRequired: Boolean(r.is_required),
+      })),
+      myStatus: progress ? str(progress.status) : null,
+      myProgress:
+        progress?.progress_percentage == null
+          ? null
+          : num(progress.progress_percentage),
+      myCompletedAt: progress ? iso(progress.completed_at) : null,
+      previous: idx > 0 ? siblings[idx - 1] : null,
+      next: idx >= 0 && idx < siblings.length - 1 ? siblings[idx + 1] : null,
+      quickChecks: quizRows.map((r) => ({
+        id: String(r.id),
+        title: str(r.title) ?? "",
+        quizType: str(r.quiz_type),
+        isPublished: Boolean(r.is_published),
+        passingScore: r.passing_score == null ? null : num(r.passing_score),
+      })),
+    },
+  };
+}
+
+export type LessonProgressResult =
+  | { ok: true; status: string; progressPercentage: number }
+  | { ok: false; reason: "not_found" | "not_enrolled" | "write_failed" };
+
+export async function setLessonProgress(
+  learnerUserId: string,
+  lessonId: string,
+  action: "start" | "complete",
+): Promise<LessonProgressResult> {
+  const rows = await pgQuery<Record<string, any>>(
+    `SELECT l.id, c.id AS course_id, c.tenant_id AS tenant_id
+       FROM lms.lessons l
+       JOIN lms.modules m ON m.id = l.module_id
+       JOIN lms.courses c ON c.id = m.course_id
+      WHERE l.id = $1`,
+    [lessonId],
+  );
+  const lesson = rows[0];
+  if (!lesson) return { ok: false, reason: "not_found" };
+
+  const enrollment = await activeEnrollment(learnerUserId, String(lesson.course_id));
+  if (!enrollment) return { ok: false, reason: "not_enrolled" };
+
+  const client = await getPg();
+  try {
+    await client.query("BEGIN");
+    const existing = await client.query(
+      `SELECT id, status FROM lms.lesson_progress
+        WHERE lesson_id = $1 AND learner_user_id = $2
+        FOR UPDATE`,
+      [lessonId, learnerUserId],
+    );
+    const current = existing.rows[0] as { id: string; status: string } | undefined;
+
+    if (action === "complete") {
+      if (current) {
+        await client.query(
+          `UPDATE lms.lesson_progress
+              SET status = 'completed', progress_percentage = 100,
+                  completed_at = COALESCE(completed_at, now()),
+                  started_at = COALESCE(started_at, now()),
+                  last_accessed_at = now(), updated_at = now()
+            WHERE id = $1`,
+          [current.id],
+        );
+      } else {
+        await client.query(
+          `INSERT INTO lms.lesson_progress
+             (tenant_id, enrollment_id, lesson_id, learner_user_id, status,
+              progress_percentage, started_at, completed_at, last_accessed_at)
+           VALUES ($1, $2, $3, $4, 'completed', 100, now(), now(), now())`,
+          [String(lesson.tenant_id), enrollment.id, lessonId, learnerUserId],
+        );
+      }
+      await client.query("COMMIT");
+      return { ok: true, status: "completed", progressPercentage: 100 };
+    }
+
+    // action === "start": never demote a completed lesson.
+    if (current?.status === "completed") {
+      await client.query("COMMIT");
+      return { ok: true, status: "completed", progressPercentage: 100 };
+    }
+    if (current) {
+      await client.query(
+        `UPDATE lms.lesson_progress
+            SET status = 'in_progress',
+                started_at = COALESCE(started_at, now()),
+                last_accessed_at = now(), updated_at = now()
+          WHERE id = $1`,
+        [current.id],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO lms.lesson_progress
+           (tenant_id, enrollment_id, lesson_id, learner_user_id, status,
+            progress_percentage, started_at, last_accessed_at)
+         VALUES ($1, $2, $3, $4, 'in_progress', 0, now(), now())`,
+        [String(lesson.tenant_id), enrollment.id, lessonId, learnerUserId],
+      );
+    }
+    await client.query("COMMIT");
+    return { ok: true, status: "in_progress", progressPercentage: 0 };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    console.error("[learning-loop] setLessonProgress failed", err);
+    return { ok: false, reason: "write_failed" };
+  } finally {
+    client.release();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// ASSESS — quiz detail + attempt submission
+// ---------------------------------------------------------------------------
+
+export interface QuizOption {
+  id: string;
+  text: string;
+}
+
+export interface QuizQuestion {
+  questionId: string;
+  questionType: string;
+  questionText: string;
+  options: QuizOption[];
+  pointsPossible: number;
+  isRequired: boolean;
+  sortOrder: number;
+}
+
+export interface QuizDetail {
+  id: string;
+  title: string;
+  description: string | null;
+  instructions: string | null;
+  quizType: string | null;
+  isPublished: boolean;
+  lessonId: string | null;
+  passingScore: number | null;
+  timeLimitMinutes: number | null;
+  maxAttempts: number | null;
+  showResultsToLearner: boolean;
+  showCorrectAnswers: boolean;
+  courseId: string;
+  courseTitle: string;
+  questions: QuizQuestion[];
+  myAttempts: number;
+  attemptsRemaining: number | null;
+  available: boolean;
+  unavailableReason: "not_yet_open" | "closed" | "attempt_limit" | null;
+}
+
+export type QuizDetailResult =
+  | { ok: true; quiz: QuizDetail }
+  | { ok: false; reason: "not_found" | "not_enrolled" };
+
+function normalizeOptions(raw: unknown): QuizOption[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((o): QuizOption | null => {
+      if (typeof o === "string") return { id: o, text: o };
+      if (o && typeof o === "object") {
+        const rec = o as Record<string, unknown>;
+        const id = str(rec.id) ?? str(rec.value) ?? str(rec.text);
+        const text = str(rec.text) ?? str(rec.label) ?? id;
+        if (id != null && text != null) return { id, text };
+      }
+      return null;
+    })
+    .filter((o): o is QuizOption => o !== null);
+}
+
+const OBJECTIVE_TYPES = new Set(["multiple_choice", "multiple_select", "true_false"]);
+
+function correctOptionIds(raw: unknown): string[] {
+  if (typeof raw === "string") return [raw];
+  if (Array.isArray(raw)) {
+    return raw.flatMap((v) =>
+      typeof v === "string"
+        ? [v]
+        : v && typeof v === "object" && str((v as Record<string, unknown>).id)
+          ? [String((v as Record<string, unknown>).id)]
+          : [],
+    );
+  }
+  if (raw && typeof raw === "object") {
+    const id = str((raw as Record<string, unknown>).id);
+    if (id) return [id];
+  }
+  return [];
+}
+
+function acceptedTexts(raw: unknown): string[] {
+  if (typeof raw === "string") return [raw];
+  if (Array.isArray(raw)) {
+    return raw.flatMap((v) =>
+      typeof v === "string"
+        ? [v]
+        : v && typeof v === "object" && str((v as Record<string, unknown>).text)
+          ? [String((v as Record<string, unknown>).text)]
+          : [],
+    );
+  }
+  if (raw && typeof raw === "object") {
+    const t = str((raw as Record<string, unknown>).text);
+    if (t) return [t];
+  }
+  return [];
+}
+
+interface QuestionRow {
+  qqId: string;
+  questionId: string;
+  questionType: string;
+  questionText: string;
+  options: QuizOption[];
+  correctAnswer: unknown;
+  explanation: string | null;
+  pointsPossible: number;
+  isRequired: boolean;
+  sortOrder: number;
+}
+
+async function loadQuizRow(quizId: string): Promise<Record<string, any> | null> {
+  const rows = await pgQuery<Record<string, any>>(
+    `SELECT q.id, q.title, q.description, q.instructions, q.quiz_type,
+            q.is_published, q.lesson_id, q.passing_score,
+            q.time_limit_minutes, q.max_attempts, q.shuffle_questions,
+            q.shuffle_answers, q.show_results_to_learner,
+            q.show_correct_answers, q.available_from, q.available_until,
+            c.id AS course_id, c.title AS course_title,
+            c.tenant_id AS tenant_id
+       FROM lms.quizzes q
+       JOIN lms.courses c ON c.id = q.course_id
+      WHERE q.id = $1`,
+    [quizId],
+  );
+  return rows[0] ?? null;
+}
+
+async function loadQuestions(quizId: string): Promise<QuestionRow[]> {
+  const rows = await pgQuery<Record<string, any>>(
+    `SELECT qq.id AS qq_id, qq.sort_order, qq.is_required,
+            qq.points_possible AS qq_points,
+            qb.id AS question_id, qb.question_type, qb.question_text,
+            qb.answer_options, qb.correct_answer, qb.explanation,
+            qb.points_possible AS qb_points
+       FROM lms.quiz_questions qq
+       JOIN lms.question_bank qb ON qb.id = qq.question_id
+      WHERE qq.quiz_id = $1 AND qb.is_active
+      ORDER BY qq.sort_order, qq.created_at`,
+    [quizId],
+  );
+  return rows.map((r) => ({
+    qqId: String(r.qq_id),
+    questionId: String(r.question_id),
+    questionType: str(r.question_type) ?? "multiple_choice",
+    questionText: str(r.question_text) ?? "",
+    options: normalizeOptions(r.answer_options),
+    correctAnswer: r.correct_answer,
+    explanation: str(r.explanation),
+    pointsPossible: num(r.qq_points ?? r.qb_points ?? 1) || 1,
+    isRequired: Boolean(r.is_required),
+    sortOrder: num(r.sort_order),
+  }));
+}
+
+async function attemptCount(learnerUserId: string, quizId: string): Promise<number> {
+  const rows = await pgQuery<{ n: number }>(
+    `SELECT count(*)::int AS n FROM lms.quiz_attempts
+      WHERE quiz_id = $1 AND learner_user_id = $2`,
+    [quizId, learnerUserId],
+  );
+  return num(rows[0]?.n);
+}
+
+function availability(
+  quiz: Record<string, any>,
+  attempts: number,
+): { available: boolean; reason: QuizDetail["unavailableReason"] } {
+  const now = Date.now();
+  if (quiz.available_from && new Date(quiz.available_from).getTime() > now) {
+    return { available: false, reason: "not_yet_open" };
+  }
+  if (quiz.available_until && new Date(quiz.available_until).getTime() < now) {
+    return { available: false, reason: "closed" };
+  }
+  if (quiz.max_attempts != null && attempts >= num(quiz.max_attempts)) {
+    return { available: false, reason: "attempt_limit" };
+  }
+  return { available: true, reason: null };
+}
+
+function shuffled<T>(items: T[], enabled: boolean): T[] {
+  if (!enabled) return items;
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export async function getQuizDetail(
+  learnerUserId: string,
+  quizId: string,
+): Promise<QuizDetailResult> {
+  const quiz = await loadQuizRow(quizId);
+  if (!quiz) return { ok: false, reason: "not_found" };
+
+  const enrollment = await activeEnrollment(learnerUserId, String(quiz.course_id));
+  if (!enrollment) return { ok: false, reason: "not_enrolled" };
+
+  const [questions, attempts] = await Promise.all([
+    loadQuestions(quizId),
+    attemptCount(learnerUserId, quizId),
+  ]);
+  const avail = availability(quiz, attempts);
+  const maxAttempts = quiz.max_attempts == null ? null : num(quiz.max_attempts);
+
+  const ordered = shuffled(questions, Boolean(quiz.shuffle_questions));
+  return {
+    ok: true,
+    quiz: {
+      id: String(quiz.id),
+      title: str(quiz.title) ?? "",
+      description: str(quiz.description),
+      instructions: str(quiz.instructions),
+      quizType: str(quiz.quiz_type),
+      isPublished: Boolean(quiz.is_published),
+      lessonId: quiz.lesson_id ? String(quiz.lesson_id) : null,
+      passingScore: quiz.passing_score == null ? null : num(quiz.passing_score),
+      timeLimitMinutes:
+        quiz.time_limit_minutes == null ? null : num(quiz.time_limit_minutes),
+      maxAttempts,
+      showResultsToLearner: quiz.show_results_to_learner !== false,
+      showCorrectAnswers: Boolean(quiz.show_correct_answers),
+      courseId: String(quiz.course_id),
+      courseTitle: str(quiz.course_title) ?? "",
+      questions: ordered.map((q) => ({
+        questionId: q.questionId,
+        questionType: q.questionType,
+        questionText: q.questionText,
+        options: shuffled(q.options, Boolean(quiz.shuffle_answers)),
+        pointsPossible: q.pointsPossible,
+        isRequired: q.isRequired,
+        sortOrder: q.sortOrder,
+      })),
+      myAttempts: attempts,
+      attemptsRemaining:
+        maxAttempts == null ? null : Math.max(0, maxAttempts - attempts),
+      available: avail.available,
+      unavailableReason: avail.reason,
+    },
+  };
+}
+
+export interface SubmittedAnswer {
+  questionId: string;
+  selected?: string | string[];
+  text?: string;
+}
+
+export interface AnswerResult {
+  questionId: string;
+  isCorrect: boolean | null; // null = awaiting human review
+  pointsEarned: number | null;
+  pointsPossible: number;
+  explanation: string | null;
+  correctAnswerText: string | null; // only when the quiz shows correct answers
+  yourAnswerText: string | null;
+}
+
+export interface QuizSubmitResult {
+  attemptId: string;
+  attemptNumber: number;
+  status: string; // 'graded' | 'submitted'
+  score: number;
+  maxScore: number;
+  percentage: number | null;
+  isPassed: boolean | null;
+  hasPendingReview: boolean;
+  gradeLanded: boolean;
+  results: AnswerResult[];
+}
+
+export type QuizSubmitOutcome =
+  | { ok: true; result: QuizSubmitResult }
+  | {
+      ok: false;
+      reason:
+        | "not_found"
+        | "not_enrolled"
+        | "not_available"
+        | "attempt_limit"
+        | "no_questions"
+        | "write_failed";
+    };
+
+function gradeQuestion(
+  q: QuestionRow,
+  answer: SubmittedAnswer | undefined,
+): {
+  learnerAnswer: Record<string, unknown>;
+  isCorrect: boolean | null;
+  pointsEarned: number | null;
+  flaggedForReview: boolean;
+  yourAnswerText: string | null;
+} {
+  if (OBJECTIVE_TYPES.has(q.questionType)) {
+    const selectedRaw = answer?.selected;
+    const selected: string[] =
+      selectedRaw == null
+        ? []
+        : Array.isArray(selectedRaw)
+          ? selectedRaw.map(String)
+          : [String(selectedRaw)];
+    const correct = correctOptionIds(q.correctAnswer);
+    const isCorrect =
+      correct.length > 0 &&
+      selected.length === correct.length &&
+      selected.every((s) => correct.includes(s));
+    const label = (id: string) =>
+      q.options.find((o) => o.id === id)?.text ?? id;
+    return {
+      learnerAnswer: { selected: q.questionType === "multiple_select" ? selected : (selected[0] ?? null) },
+      isCorrect,
+      pointsEarned: isCorrect ? q.pointsPossible : 0,
+      flaggedForReview: false,
+      yourAnswerText: selected.length ? selected.map(label).join(", ") : null,
+    };
+  }
+
+  if (q.questionType === "fill_blank") {
+    const text = (answer?.text ?? "").trim();
+    const accepted = acceptedTexts(q.correctAnswer);
+    if (accepted.length > 0) {
+      const isCorrect = accepted.some(
+        (a) => a.trim().toLowerCase() === text.toLowerCase(),
+      );
+      return {
+        learnerAnswer: { text },
+        isCorrect,
+        pointsEarned: isCorrect ? q.pointsPossible : 0,
+        flaggedForReview: false,
+        yourAnswerText: text || null,
+      };
+    }
+    // No machine-readable key — falls through to human review.
+  }
+
+  // Text answers (short_answer, essay, and every non-objective type):
+  // recorded verbatim, never auto-graded.
+  const text = (answer?.text ?? answer?.selected ?? "").toString();
+  return {
+    learnerAnswer: { text },
+    isCorrect: null,
+    pointsEarned: null,
+    flaggedForReview: true,
+    yourAnswerText: text || null,
+  };
+}
+
+export async function submitQuizAttempt(
+  learnerUserId: string,
+  quizId: string,
+  answers: SubmittedAnswer[],
+  timeSpentSeconds?: number,
+): Promise<QuizSubmitOutcome> {
+  const quiz = await loadQuizRow(quizId);
+  if (!quiz) return { ok: false, reason: "not_found" };
+
+  const enrollment = await activeEnrollment(learnerUserId, String(quiz.course_id));
+  if (!enrollment) return { ok: false, reason: "not_enrolled" };
+
+  const priorAttempts = await attemptCount(learnerUserId, quizId);
+  const avail = availability(quiz, priorAttempts);
+  if (!avail.available) {
+    return {
+      ok: false,
+      reason: avail.reason === "attempt_limit" ? "attempt_limit" : "not_available",
+    };
+  }
+
+  const questions = await loadQuestions(quizId);
+  if (!questions.length) return { ok: false, reason: "no_questions" };
+
+  const byId = new Map(answers.map((a) => [a.questionId, a]));
+  const graded = questions.map((q) => ({ q, g: gradeQuestion(q, byId.get(q.questionId)) }));
+
+  const pending = graded.filter((x) => x.g.isCorrect === null);
+  const hasPendingReview = pending.length > 0;
+  const gradedQuestions = graded.filter((x) => x.g.isCorrect !== null);
+  const score = gradedQuestions.reduce((acc, x) => acc + (x.g.pointsEarned ?? 0), 0);
+  const maxScore = gradedQuestions.reduce((acc, x) => acc + x.q.pointsPossible, 0);
+  const totalMax = questions.reduce((acc, q) => acc + q.pointsPossible, 0);
+  const percentage =
+    !hasPendingReview && totalMax > 0
+      ? Math.round((score / totalMax) * 1000) / 10
+      : maxScore > 0
+        ? Math.round((score / maxScore) * 1000) / 10
+        : null;
+  const passingScore = quiz.passing_score == null ? null : num(quiz.passing_score);
+  const isPassed =
+    !hasPendingReview && percentage != null && passingScore != null
+      ? percentage >= passingScore
+      : null;
+  const status = hasPendingReview ? "submitted" : "graded";
+  const attemptNumber = priorAttempts + 1;
+  const showCorrect = Boolean(quiz.show_correct_answers);
+  const showResults = quiz.show_results_to_learner !== false;
+
+  const answersJson: Record<string, unknown> = {};
+  for (const { q, g } of graded) answersJson[q.questionId] = g.learnerAnswer;
+
+  const client = await getPg();
+  try {
+    await client.query("BEGIN");
+    const attemptInsert = await client.query(
+      `INSERT INTO lms.quiz_attempts
+         (tenant_id, quiz_id, learner_user_id, enrollment_id, attempt_number,
+          submitted_at, time_spent_seconds, score, max_score, percentage,
+          is_passed, status, answers, metadata)
+       VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8, $9, $10, $11, $12, $13)
+       RETURNING id`,
+      [
+        String(quiz.tenant_id),
+        quizId,
+        learnerUserId,
+        enrollment.id,
+        attemptNumber,
+        timeSpentSeconds ?? null,
+        score,
+        hasPendingReview ? maxScore : totalMax,
+        percentage,
+        isPassed,
+        status,
+        JSON.stringify(answersJson),
+        JSON.stringify({
+          pendingReviewCount: pending.length,
+          totalMaxScore: totalMax,
+          gradedBy: "learning-loop",
+        }),
+      ],
+    );
+    const attemptId = String(attemptInsert.rows[0].id);
+
+    for (const { q, g } of graded) {
+      await client.query(
+        `INSERT INTO lms.quiz_attempt_answers
+           (tenant_id, attempt_id, question_id, learner_answer, is_correct,
+            points_earned, max_points, is_flagged_for_review)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          String(quiz.tenant_id),
+          attemptId,
+          q.questionId,
+          JSON.stringify(g.learnerAnswer),
+          g.isCorrect,
+          g.pointsEarned ?? 0, // column is NOT NULL; pending review earns 0 until graded
+          q.pointsPossible,
+          g.flaggedForReview,
+        ],
+      );
+    }
+
+    // GRADE — the grade_book write happens only for a fully auto-graded
+    // attempt; an attempt with text answers lands its grade when a human
+    // grades them (no grader surface exists yet — stated, not faked).
+    let gradeLanded = false;
+    if (!hasPendingReview) {
+      await client.query(
+        `INSERT INTO lms.grade_book
+           (tenant_id, course_id, learner_user_id, enrollment_id, category,
+            item_name, score, max_score, is_ai_graded, is_released, metadata)
+         VALUES ($1, $2, $3, $4, 'quiz', $5, $6, $7, false, $8, $9)`,
+        [
+          String(quiz.tenant_id),
+          String(quiz.course_id),
+          learnerUserId,
+          enrollment.id,
+          String(quiz.title ?? "Quiz"),
+          score,
+          totalMax,
+          showResults,
+          JSON.stringify({ quizId, attemptId, attemptNumber }),
+        ],
+      );
+      gradeLanded = true;
+    }
+
+    await client.query("COMMIT");
+
+    return {
+      ok: true,
+      result: {
+        attemptId,
+        attemptNumber,
+        status,
+        score,
+        maxScore: hasPendingReview ? maxScore : totalMax,
+        percentage,
+        isPassed,
+        hasPendingReview,
+        gradeLanded,
+        results: graded.map(({ q, g }) => ({
+          questionId: q.questionId,
+          isCorrect: g.isCorrect,
+          pointsEarned: g.pointsEarned,
+          pointsPossible: q.pointsPossible,
+          explanation: showResults ? q.explanation : null,
+          correctAnswerText: showCorrect
+            ? (() => {
+                const ids = correctOptionIds(q.correctAnswer);
+                if (ids.length) {
+                  return ids
+                    .map((id) => q.options.find((o) => o.id === id)?.text ?? id)
+                    .join(", ");
+                }
+                const texts = acceptedTexts(q.correctAnswer);
+                return texts.length ? texts.join(" / ") : null;
+              })()
+            : null,
+          yourAnswerText: g.yourAnswerText,
+        })),
+      },
+    };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    console.error("[learning-loop] submitQuizAttempt failed", err);
+    return { ok: false, reason: "write_failed" };
+  } finally {
+    client.release();
+  }
+}

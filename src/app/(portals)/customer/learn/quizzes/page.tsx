@@ -1,6 +1,7 @@
 'use client';
 
-import { HelpCircle } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowRight, HelpCircle } from 'lucide-react';
 import {
   LearnEmptyState,
   LearnSectionShell,
@@ -64,11 +65,20 @@ export default function LearnQuizzesPage() {
                   </span>
                 )}
               </div>
-              <p className="mt-3 text-[12px] text-muted-foreground">
-                {q.myAttempts > 0
-                  ? `${q.myAttempts} ${q.myAttempts === 1 ? 'attempt' : 'attempts'} recorded — take or retake it inside your classroom.`
-                  : 'Take it inside your classroom when you reach it in the course.'}
-              </p>
+              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-[12px] text-muted-foreground">
+                  {q.myAttempts > 0
+                    ? `${q.myAttempts} ${q.myAttempts === 1 ? 'attempt' : 'attempts'} recorded.`
+                    : 'Not attempted yet.'}
+                </p>
+                <Link
+                  href={`/customer/learn/quizzes/${q.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-[11px] font-bold uppercase tracking-[0.1em] text-primary-foreground transition-opacity hover:opacity-90"
+                >
+                  {q.myAttempts > 0 ? 'Retake quiz' : 'Take quiz'}
+                  <ArrowRight className="size-3.5" />
+                </Link>
+              </div>
             </article>
           ))}
         </div>
