@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveTenantId } from "@/lib/admin-api";
 import { requireModuleApi } from "@/lib/admin/modules";
+import { resolveActiveTenantId } from "@/lib/admin/tenant-resolution";
 import { withPg } from "@/lib/crm/enterprise";
 
 export const runtime = "nodejs";
@@ -38,7 +38,12 @@ export async function GET(req: NextRequest) {
   if (gate) return gate;
 
   return withPg(async (client) => {
-    const tenant = resolveTenantId(req);
+    // Scope = the caller's resolved active tenant (lib/admin/
+    // tenant-resolution): their identity-bound switcher selection when
+    // entitled, otherwise their membership home — master for the
+    // platform owner. A stale demo-tenant cookie can no longer scope
+    // the owner's dashboard to an empty tenant.
+    const tenant = await resolveActiveTenantId(client, req);
     const safeCount = (rows: any[]) => (rows[0]?.count ? Number(rows[0].count) : 0);
     const safeNum = (rows: any[], key: string) => (rows[0]?.[key] ? Number(rows[0][key]) : 0);
 

@@ -1,13 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/admin/gate";
 import { ACTIVE_TENANT_COOKIE, ADMIN_TENANT_ID } from "@/lib/admin-api";
+import { withPg } from "@/lib/crm/enterprise";
+import {
+  encodeTenantSelection,
+  identityKeysForRequest,
+  resolveActiveTenantId,
+} from "@/lib/admin/tenant-resolution";
 
 /* /api/admin/tenants/active
  *
- * GET  -> { tenant_id } — the currently active tenant for this admin session.
+ * GET  -> { tenant_id } — the active tenant for this admin session,
+ *   resolved from the caller's membership/role: their identity-bound
+ *   switcher selection when it names a tenant in their entitled set,
+ *   otherwise their home tenant (master for the platform owner; a
+ *   franchise session's own tenant). A stale or foreign stored
+ *   selection never wins over the signed-in identity.
  * POST -> { tenant_id } — set the active tenant. Body: { tenant_id }.
- *   The requested tenant is validated against the caller's switchable set
- *   (same rules as GET /api/admin/tenants/switchable) before the cookie is set.
+ *   The requested tenant is validated against the caller's switchable
+ *   set (same rules as GET /api/admin/tenants/switchable), and the
+ *   selection is stored BOUND to the caller's identity, so it applies
+ *   to this caller's sessions — not to whoever uses the browser next,
+ *   and not past a change of identity.
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -15,9 +29,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function GET(req: NextRequest) {
   const gate = await requireAdminApi();
   if (gate) return gate;
-  const c = req.cookies.get(ACTIVE_TENANT_COOKIE)?.value;
-  const tenant_id = c && UUID_RE.test(c) ? c : ADMIN_TENANT_ID();
-  return NextResponse.json({ tenant_id });
+  const tenant_id = await withPg(async (client) => resolveActiveTenantId(client, req));
+  return NextResponse.json({ tenant_id: tenant_id || ADMIN_TENANT_ID() });
 }
 
 export async function POST(req: NextRequest) {
@@ -49,8 +62,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Tenant not available to this user" }, { status: 403 });
   }
 
+  const identityKeys = await identityKeysForRequest(req);
   const res = NextResponse.json({ tenant_id });
-  res.cookies.set(ACTIVE_TENANT_COOKIE, tenant_id, {
+  res.cookies.set(ACTIVE_TENANT_COOKIE, encodeTenantSelection(tenant_id, identityKeys), {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
