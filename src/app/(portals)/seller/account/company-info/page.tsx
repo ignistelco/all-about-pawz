@@ -1,17 +1,17 @@
 "use client"
 
-// Company Info — the seller's legal entity record. Legal name saves to
-// the sellers row (PATCH /api/seller/account). The business address and
-// tax ID live with the verification record: saving them files an updated
-// verification submission (POST /api/seller/onboarding, tax-identity /
-// business-verification steps) because changing either one is exactly
-// what the platform re-verifies — and only the tax ID's last four are
-// ever stored.
+// Company Info — the seller's legal entity record (§12.2). Reads and
+// writes through GET/PATCH /api/seller/account/company: legal name and
+// tax ID last-four live on the sellers row; the business address is
+// merged into the canonical step-4 onboarding record (sellers has no
+// address column) WITHOUT filing a verification packet or touching
+// onboarding step status. A tax ID change — and only that — files one
+// tax re-verification task for the review desk. Only the tax ID's
+// last four are ever stored.
 
 import { useEffect, useState } from "react"
 import { CheckCircle2, Info } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
-import { sellerPost } from "@/components/pawz/seller/SellerData"
 
 function Field({
   id,
@@ -45,12 +45,14 @@ function Field({
   )
 }
 
-interface AccountData {
-  seller: { legal_name?: string | null; tax_id_last4?: string | null }
-}
-
-interface OnboardingData {
-  state: { step: string; status: string; data: Record<string, unknown> }[]
+interface CompanyData {
+  legal_name?: string | null
+  tax_id_last4?: string | null
+  address?: string
+  city?: string
+  state?: string
+  zip?: string
+  business_address?: string
 }
 
 export default function CompanyInfoPage() {
@@ -66,26 +68,18 @@ export default function CompanyInfoPage() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([
-      fetch("/api/seller/account", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-      fetch("/api/seller/onboarding", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-    ])
-      .then(([acct, onb]: [AccountData | null, OnboardingData | null]) => {
-        if (cancelled) return
-        if (acct?.seller) {
-          setLegalName(acct.seller.legal_name ?? "")
-          setTaxOnFile(acct.seller.tax_id_last4 ?? null)
-        }
-        const biz = (onb?.state || []).find((s) => s.step === "business-verification")
-        if (biz?.data) {
-          setAddress(String(biz.data.address ?? ""))
-          setCity(String(biz.data.city ?? ""))
-          setState(String(biz.data.state ?? ""))
-          setZip(String(biz.data.zip ?? ""))
-          if (!acct?.seller?.legal_name && biz.data.legalName) {
-            setLegalName(String(biz.data.legalName))
-          }
-        }
+    fetch("/api/seller/account/company", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: CompanyData | null) => {
+        if (cancelled || !d) return
+        setLegalName(d.legal_name ?? "")
+        setTaxOnFile(d.tax_id_last4 ?? null)
+        // Parts win; a lone composed business_address (written by the
+        // wizard's single-line field) shows in the street line.
+        setAddress(d.address || d.business_address || "")
+        setCity(d.city ?? "")
+        setState(d.state ?? "")
+        setZip(d.zip ?? "")
       })
       .catch(() => {})
     return () => {
@@ -98,33 +92,29 @@ export default function CompanyInfoPage() {
     setSaving(true)
     setNotice(null)
     try {
-      const r = await fetch("/api/seller/account", {
+      const r = await fetch("/api/seller/account/company", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ legal_name: legalName }),
+        body: JSON.stringify({
+          legal_name: legalName,
+          address,
+          city,
+          state,
+          zip,
+          ...(taxId.trim() ? { tax_id: taxId } : {}),
+        }),
       })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(d.error || "Save failed")
-
-      // Address changes re-file the business verification record.
-      await sellerPost("/api/seller/onboarding", {
-        step: "business-verification",
-        status: "completed",
-        data: { legalName, address, city, state, zip, documents: [] },
-      })
-      // A newly entered tax ID re-files the tax verification (last4 only).
       if (taxId.trim()) {
-        await sellerPost("/api/seller/onboarding", {
-          step: "tax-identity",
-          status: "completed",
-          data: { legalName, tax_id_last4: taxId.replace(/\D/g, "").slice(-4) },
-        })
         setTaxOnFile(taxId.replace(/\D/g, "").slice(-4))
         setTaxId("")
       }
       setNotice({
         kind: "ok",
-        text: "Company info saved. Address and tax changes were filed as updated verification submissions for the review team.",
+        text: d.tax_reverification_filed
+          ? "Company info saved. Your tax ID changed, so a re-verification was filed for the review team."
+          : "Company info saved to your seller record and onboarding file.",
       })
     } catch (err) {
       setNotice({ kind: "err", text: err instanceof Error ? err.message : "Save failed" })
@@ -161,7 +151,7 @@ export default function CompanyInfoPage() {
           <Field id="tax-id" label="Tax ID (EIN)" value={taxId} onChange={setTaxId} placeholder="XX-XXXXXXX" />
           <p className="mt-1 text-xs text-muted-foreground">
             {taxOnFile
-              ? `On file: ••••${taxOnFile}. Enter a new ID only to replace it — only the last four digits are stored.`
+              ? `On file: ••••${taxOnFile}. Enter a new ID only to replace it — only the last four digits are stored, and a change is filed for re-verification.`
               : "Only the last four digits are stored on your seller record."}
           </p>
         </div>

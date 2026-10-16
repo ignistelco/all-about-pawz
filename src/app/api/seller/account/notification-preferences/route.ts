@@ -7,7 +7,9 @@ export const dynamic = "force-dynamic";
 
 // GET/POST /api/seller/account/notification-preferences (§12.5) — the
 // seller's own notification preferences, stored one row per seller in
-// public.seller_notification_preferences (migration 20261080).
+// public.seller_notification_preferences (migration
+// 20261093_seller_notification_preferences, applied live — verified
+// against the catalog 2026-10-16).
 //
 // The store is created by that migration; until the parent applies it,
 // both verbs answer 503 { code: "preferences_store_missing" } so the
@@ -50,7 +52,7 @@ function missingStore() {
   return NextResponse.json(
     {
       error:
-        "Notification preferences are not available yet — the preferences store (migration 20261080) has not been applied to the database.",
+        "Notification preferences are not available yet — the preferences store (migration 20261093) has not been applied to the database.",
       code: "preferences_store_missing",
     },
     { status: 503 },

@@ -22,7 +22,7 @@
 // If an upload fails, the document is still recorded by
 // name/size/type and the failure is shown — never silently.
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -62,11 +62,98 @@ interface ChosenDoc {
   error?: string
 }
 
+interface Step4Seed {
+  sellerType: string
+  legalName: string
+  dba: string
+  contactName: string
+  businessAddress: string
+  primaryProducts: string
+  brandNames: string
+  productionCapacity: string
+}
+
 export default function Step4Page() {
   const [platforms, setPlatforms] = useState<Record<string, boolean>>({})
   const [social, setSocial] = useState<Record<string, string>>({})
   const [pos, setPos] = useState<PoRow[]>([{ number: "", supplier: "", amount: "" }])
   const [chosen, setChosen] = useState<Record<string, ChosenDoc>>({})
+  const [seed, setSeed] = useState<Step4Seed | null>(null)
+  const [taxId, setTaxId] = useState("")
+  const [savedTaxLast4, setSavedTaxLast4] = useState("")
+
+  // Resume/edit: hydrate the whole packet from the saved step-4 state.
+  // Without this, reopening the step showed a blank packet and saving
+  // it REPLACED the filed record — documents, platforms, social, and
+  // purchase orders already on file were wiped by the re-save.
+  useEffect(() => {
+    let cancelled = false
+    fetch("/api/seller/onboarding", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { state?: { step: string; data?: Record<string, unknown> }[] } | null) => {
+        if (cancelled) return
+        const row = (d?.state || []).find((s) => s.step === "step-4" || s.step === "business-verification")
+        const data = row?.data ?? {}
+        const s = (v: unknown) => (typeof v === "string" ? v : "")
+        setSeed({
+          sellerType: s(data.seller_type),
+          legalName: s(data.legalName) || s(data.legal_name),
+          dba: s(data.dba),
+          contactName: s(data.contact_name),
+          businessAddress: s(data.business_address) || s(data.businessAddress),
+          primaryProducts: s(data.primary_products),
+          brandNames: s(data.brand_names),
+          productionCapacity: s(data.production_capacity),
+        })
+        if (Array.isArray(data.platforms)) {
+          setPlatforms(Object.fromEntries(data.platforms.map((p) => [String(p), true])) as Record<string, boolean>)
+        }
+        if (data.social && typeof data.social === "object" && !Array.isArray(data.social)) {
+          setSocial(data.social as Record<string, string>)
+        }
+        if (Array.isArray(data.purchase_orders) && data.purchase_orders.length > 0) {
+          setPos(
+            data.purchase_orders.map((p) => {
+              const po = p as Record<string, unknown>
+              return { number: s(po.number), supplier: s(po.supplier), amount: s(po.amount) }
+            }),
+          )
+        }
+        if (Array.isArray(data.documents)) {
+          const docs: Record<string, ChosenDoc> = {}
+          for (const d0 of data.documents) {
+            const doc = d0 as Record<string, unknown>
+            if (typeof doc.id === "string" && doc.id) {
+              docs[doc.id] = {
+                name: s(doc.fileName) || s(doc.file_name),
+                size: Number(doc.size || 0),
+                type: s(doc.type),
+                ...(typeof doc.storagePath === "string" ? { storagePath: doc.storagePath } : {}),
+              }
+            }
+          }
+          setChosen(docs)
+        }
+        if (typeof data.tax_id_last4 === "string") setSavedTaxLast4(data.tax_id_last4)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSeed({
+            sellerType: "",
+            legalName: "",
+            dba: "",
+            contactName: "",
+            businessAddress: "",
+            primaryProducts: "",
+            brandNames: "",
+            productionCapacity: "",
+          })
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   async function uploadDocument(docId: string, file: File) {
     setChosen((c) => ({
@@ -133,9 +220,16 @@ export default function Step4Page() {
         purchase_orders: pos
           .filter((p) => p.number.trim() || p.supplier.trim())
           .map((p) => ({ number: p.number.trim(), supplier: p.supplier.trim(), amount: p.amount.trim() })),
+        // A revisit that leaves the tax ID blank keeps the one on
+        // file — serializeStepForm would otherwise land an empty
+        // tax_id_last4 over the filed value.
+        ...(!taxId.trim() && savedTaxLast4 ? { tax_id_last4: savedTaxLast4 } : {}),
       })}
     >
-      <div className="space-y-8">
+      {!seed ? (
+        <p className="text-sm text-muted-foreground">Loading your filed verification packet…</p>
+      ) : (
+      <div className="space-y-8" key="seeded">
         {/* Seller type */}
         <section className="space-y-3">
           <h3 className="text-sm font-semibold">Seller type <span className="text-destructive">*</span></h3>
@@ -149,7 +243,7 @@ export default function Step4Page() {
                 key={t.id}
                 className="flex cursor-pointer items-start gap-3 rounded-md border p-4 transition-colors has-[:checked]:border-primary/60 has-[:checked]:bg-primary/5 hover:bg-muted/40"
               >
-                <input type="radio" name="seller_type" value={t.id} required className="mt-1 accent-primary" />
+                <input type="radio" name="seller_type" value={t.id} required defaultChecked={seed.sellerType === t.id} className="mt-1 accent-primary" />
                 <span>
                   <span className="block text-sm font-semibold">{t.label}</span>
                   <span className="block text-xs text-muted-foreground">{t.detail}</span>
@@ -165,24 +259,35 @@ export default function Step4Page() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="legalName">Legal business name <span className="text-destructive">*</span></Label>
-              <Input id="legalName" name="legalName" required placeholder="Exactly as registered" />
+              <Input id="legalName" name="legalName" required defaultValue={seed.legalName} placeholder="Exactly as registered" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="dba">DBA / trade name</Label>
-              <Input id="dba" name="dba" placeholder="If different from legal name" />
+              <Input id="dba" name="dba" defaultValue={seed.dba} placeholder="If different from legal name" />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="taxId">Tax ID (EIN or SSN) <span className="text-destructive">*</span></Label>
-              <Input id="taxId" name="taxId" required inputMode="numeric" autoComplete="off" placeholder="Tax identification number" />
+              <Label htmlFor="taxId">
+                Tax ID (EIN or SSN) {!savedTaxLast4 && <span className="text-destructive">*</span>}
+              </Label>
+              <Input
+                id="taxId"
+                name="taxId"
+                required={!savedTaxLast4}
+                value={taxId}
+                onChange={(e) => setTaxId(e.target.value)}
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder={savedTaxLast4 ? `••••${savedTaxLast4} on file — leave blank to keep` : "Tax identification number"}
+              />
               <p className="text-xs text-muted-foreground">Only the last four digits are stored.</p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="contactName">Authorized representative</Label>
-              <Input id="contactName" name="contact_name" placeholder="The person filing this application" />
+              <Input id="contactName" name="contact_name" defaultValue={seed.contactName} placeholder="The person filing this application" />
             </div>
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="businessAddress">Business address</Label>
-              <Input id="businessAddress" name="business_address" placeholder="Street, city, state, ZIP" />
+              <Input id="businessAddress" name="business_address" defaultValue={seed.businessAddress} placeholder="Street, city, state, ZIP" />
             </div>
           </div>
         </section>
@@ -248,17 +353,18 @@ export default function Step4Page() {
               name="primary_products"
               required
               rows={3}
+              defaultValue={seed.primaryProducts}
               placeholder="The products your business is known for — categories, lines, and best sellers."
             />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="brandNames">Brand names</Label>
-              <Input id="brandNames" name="brand_names" placeholder="Brands you own or are authorized to sell" />
+              <Input id="brandNames" name="brand_names" defaultValue={seed.brandNames} placeholder="Brands you own or are authorized to sell" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="productionCapacity">Production / supply capacity</Label>
-              <Input id="productionCapacity" name="production_capacity" placeholder="e.g. 5,000 units / month" />
+              <Input id="productionCapacity" name="production_capacity" defaultValue={seed.productionCapacity} placeholder="e.g. 5,000 units / month" />
             </div>
           </div>
         </section>
@@ -327,6 +433,7 @@ export default function Step4Page() {
           </div>
         </section>
       </div>
+      )}
     </OnboardingShell>
   )
 }

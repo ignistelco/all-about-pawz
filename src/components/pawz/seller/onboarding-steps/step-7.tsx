@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { OnboardingShell } from "@/components/pawz/seller/OnboardingWizard"
 import { useSellerApi } from "@/components/pawz/seller/SellerData"
@@ -21,6 +21,28 @@ const REGIONS = [
 export default function GlobalMarketsPage() {
   const [selected, setSelected] = useState<Record<string, boolean>>({ us: true })
   const catalog = useSellerApi<CatalogData>("/api/seller/catalog")
+
+  // Resume/edit: when regions were already saved for this step, they
+  // replace the first-visit default — otherwise reopening the step and
+  // continuing would silently reset the seller's markets to US-only.
+  useEffect(() => {
+    let cancelled = false
+    fetch("/api/seller/onboarding", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { state?: { step: string; data?: Record<string, unknown> }[] } | null) => {
+        if (cancelled) return
+        const row = (d?.state || []).find((s) => s.step === "step-7" || s.step === "global-markets")
+        if (row?.data && Array.isArray(row.data.regions)) {
+          setSelected(
+            Object.fromEntries(row.data.regions.map((x) => [String(x), true])) as Record<string, boolean>,
+          )
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const shipping = useSellerApi<{ promises: Record<string, unknown>[] }>("/api/seller/shipping")
 
   const regionsOnFile = new Set(

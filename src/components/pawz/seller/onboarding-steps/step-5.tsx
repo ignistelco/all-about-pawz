@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -19,6 +19,37 @@ const CATEGORIES = ["Dog food", "Dog toys", "Cat food", "Cat toys", "Grooming", 
 export default function CustomerFavoritesPage() {
   const [placements, setPlacements] = useState<Record<string, boolean>>({})
   const [categories, setCategories] = useState<Record<string, boolean>>({})
+  const [savedTagline, setSavedTagline] = useState("")
+  const [hydrated, setHydrated] = useState(false)
+
+  // Resume/edit: hydrate from the step's saved state (GET
+  // /api/seller/onboarding) so reopening this step shows the choices
+  // already on the application — and re-saving can't wipe them with
+  // the empty initial state.
+  useEffect(() => {
+    let cancelled = false
+    fetch("/api/seller/onboarding", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { state?: { step: string; data?: Record<string, unknown> }[] } | null) => {
+        if (cancelled) return
+        const row = (d?.state || []).find((s) => s.step === "step-5" || s.step === "customer-favorites")
+        const data = row?.data
+        if (data) {
+          const toMap = (v: unknown) =>
+            Object.fromEntries((Array.isArray(v) ? v : []).map((x) => [String(x), true])) as Record<string, boolean>
+          setPlacements(toMap(data.placements))
+          setCategories(toMap(data.primary_categories))
+          if (typeof data.tagline === "string") setSavedTagline(data.tagline)
+        }
+        setHydrated(true)
+      })
+      .catch(() => {
+        if (!cancelled) setHydrated(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const toggle = (
     setter: React.Dispatch<React.SetStateAction<Record<string, boolean>>>,
@@ -83,8 +114,10 @@ export default function CustomerFavoritesPage() {
       <div className="space-y-2">
         <Label htmlFor="tagline">Brand tagline</Label>
         <Input
+          key={hydrated ? "saved" : "pending"}
           id="tagline"
           name="tagline"
+          defaultValue={savedTagline}
           placeholder="e.g. Small-batch treats for happy pups"
           maxLength={80}
         />

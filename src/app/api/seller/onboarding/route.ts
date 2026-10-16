@@ -8,6 +8,10 @@ import {
   resolveRegistryBrand,
 } from "@/lib/sellers/brand-gate";
 import { listPartnerDocuments } from "@/lib/partner-wizard/seller-documents-server";
+import {
+  LEGACY_STEP_ALIASES,
+  SELLER_ONBOARDING_STEPS,
+} from "@/lib/sellers/onboarding-steps";
 
 export const dynamic = "force-dynamic";
 
@@ -148,6 +152,24 @@ export async function POST(req: NextRequest) {
     if (!step) {
       return NextResponse.json({ error: "step is required" }, { status: 400 });
     }
+    // Only the wizard's own vocabulary may write onboarding state: the
+    // canonical step-1…step-10 slugs plus the legacy named slugs older
+    // saves used. Anything else would create a state row no surface
+    // reads — and a "completed" row under an unknown key must never be
+    // able to masquerade as progress.
+    const KNOWN_STEPS = new Set([
+      ...SELLER_ONBOARDING_STEPS.map((s) => s.slug),
+      ...Object.keys(LEGACY_STEP_ALIASES),
+    ]);
+    if (!KNOWN_STEPS.has(step)) {
+      return NextResponse.json({ error: `Unknown onboarding step: ${step}` }, { status: 400 });
+    }
+    if (status !== "completed" && status !== "in_progress") {
+      return NextResponse.json(
+        { error: 'status must be "completed" or "in_progress"' },
+        { status: 400 },
+      );
+    }
 
     const out = await withPg(async (c) => {
       const existing = await c.query(
@@ -287,7 +309,13 @@ export async function POST(req: NextRequest) {
             [last4, sellerId, tenant],
           );
         }
-        if (documents.length > 0) {
+        // A task is filed when the filing actually changes: documents
+        // (re)filed, or a tax ID different from the one on record. A
+        // wizard re-save that merely carries previously filed
+        // documents forward sends documents_refiling: false and must
+        // not spawn a duplicate review task for an unchanged packet.
+        const taxChanged = !!last4 && last4 !== String(seller.tax_id_last4 ?? "");
+        if ((documents.length > 0 && data.documents_refiling !== false) || taxChanged) {
           const taxDocSummary = documents
             .map((d) => {
               const doc = d as Record<string, unknown>;
@@ -301,7 +329,13 @@ export async function POST(req: NextRequest) {
             [
               tenant,
               sellerId,
-              `Tax verification filed from seller onboarding Step 9.\nDocuments: ${taxDocSummary}`,
+              [
+                `Tax verification filed from seller onboarding Step 9.`,
+                taxChanged ? `Tax ID changed — new last four on file: ${last4}.` : null,
+                documents.length > 0 ? `Documents: ${taxDocSummary}` : "Documents: none attached",
+              ]
+                .filter(Boolean)
+                .join("\n"),
             ],
           );
         }
@@ -311,22 +345,31 @@ export async function POST(req: NextRequest) {
         const last4 =
           typeof data.account_last4 === "string" ? data.account_last4.replace(/\D/g, "").slice(-4) : "";
         if (last4) {
-          await c.query(
-            `UPDATE public.seller_payment_methods SET is_default = false
-              WHERE tenant_id = $1 AND seller_id = $2::uuid AND is_default = true`,
-            [tenant, sellerId],
+          const label =
+            typeof data.bank_label === "string" && data.bank_label ? data.bank_label : "Bank account";
+          // Re-saving the account already on file (a wizard revisit
+          // carries its last four forward) must not stack duplicate
+          // payment-method rows: the identical default is kept as-is.
+          const existingDefault = await c.query(
+            `SELECT id FROM public.seller_payment_methods
+              WHERE tenant_id = $1 AND seller_id = $2::uuid AND is_default = true
+                AND type = 'bank' AND last4 = $3 AND label = $4
+              LIMIT 1`,
+            [tenant, sellerId, last4, label],
           );
-          await c.query(
-            `INSERT INTO public.seller_payment_methods
-               (tenant_id, seller_id, type, label, last4, is_default)
-             VALUES ($1, $2::uuid, 'bank', $3, $4, true)`,
-            [
-              tenant,
-              sellerId,
-              typeof data.bank_label === "string" && data.bank_label ? data.bank_label : "Bank account",
-              last4,
-            ],
-          );
+          if (!existingDefault.rows[0]) {
+            await c.query(
+              `UPDATE public.seller_payment_methods SET is_default = false
+                WHERE tenant_id = $1 AND seller_id = $2::uuid AND is_default = true`,
+              [tenant, sellerId],
+            );
+            await c.query(
+              `INSERT INTO public.seller_payment_methods
+                 (tenant_id, seller_id, type, label, last4, is_default)
+               VALUES ($1, $2::uuid, 'bank', $3, $4, true)`,
+              [tenant, sellerId, label, last4],
+            );
+          }
         }
       }
 

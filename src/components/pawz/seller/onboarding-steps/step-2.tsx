@@ -7,7 +7,7 @@
 // column), and the readiness checklist for the bank-grade packet at
 // Step 4, so nothing stalls mid-application.
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -56,8 +56,53 @@ const NEEDS = [
   },
 ]
 
+interface Step2Seed {
+  legalName: string
+  displayName: string
+  phone: string
+  website: string
+  businessAddress: string
+  entityType: string
+  formationState: string
+}
+
 export default function Step2Page() {
   const [ready, setReady] = useState<Record<string, boolean>>({})
+  const [seed, setSeed] = useState<Step2Seed | null>(null)
+
+  // Resume/edit: prefill from the seller record (the profile fields)
+  // and this step's saved state (entity, formation, address, readiness)
+  // so reopening the step shows what is already on the application.
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([
+      fetch("/api/seller/account", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch("/api/seller/onboarding", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([acct, onb]) => {
+      if (cancelled) return
+      const seller = (acct?.seller ?? {}) as Record<string, unknown>
+      const row = ((onb?.state ?? []) as { step: string; data?: Record<string, unknown> }[]).find(
+        (s) => s.step === "step-2",
+      )
+      const data = row?.data ?? {}
+      const s = (v: unknown) => (typeof v === "string" ? v : "")
+      setSeed({
+        legalName: s(seller.legal_name) || s(data.legalName) || s(data.legal_name),
+        displayName: s(seller.display_name) || s(data.displayName),
+        phone: s(seller.phone) || s(data.phone),
+        website: s(seller.website) || s(data.website),
+        businessAddress: s(data.business_address) || s(data.businessAddress),
+        entityType: s(data.entity_type),
+        formationState: s(data.formation_state),
+      })
+      if (Array.isArray(data.ready)) {
+        setReady(Object.fromEntries(data.ready.map((k) => [String(k), true])) as Record<string, boolean>)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   return (
     <OnboardingShell
@@ -87,29 +132,32 @@ export default function Step2Page() {
         await sellerPost("/api/seller/onboarding", { step: "step-2", status: "completed", data })
       }}
     >
-      <div className="space-y-8">
+      {!seed ? (
+        <p className="text-sm text-muted-foreground">Loading your saved business details…</p>
+      ) : (
+      <div className="space-y-8" key="seeded">
         <section className="space-y-4">
           <h3 className="text-sm font-semibold">Business profile</h3>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="legalName">Legal business name <span className="text-destructive">*</span></Label>
-              <Input id="legalName" name="legalName" required placeholder="As registered with the state" />
+              <Input id="legalName" name="legalName" required defaultValue={seed.legalName} placeholder="As registered with the state" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="displayName">Store display name</Label>
-              <Input id="displayName" name="displayName" placeholder="What customers see" />
+              <Input id="displayName" name="displayName" defaultValue={seed.displayName} placeholder="What customers see" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="phone">Business phone</Label>
-              <Input id="phone" name="phone" type="tel" placeholder="(555) 123-4567" />
+              <Input id="phone" name="phone" type="tel" defaultValue={seed.phone} placeholder="(555) 123-4567" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="website">Website</Label>
-              <Input id="website" name="website" type="url" placeholder="https://…" />
+              <Input id="website" name="website" type="url" defaultValue={seed.website} placeholder="https://…" />
             </div>
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="businessAddress">Business address</Label>
-              <Input id="businessAddress" name="business_address" placeholder="Street, city, state, ZIP" />
+              <Input id="businessAddress" name="business_address" defaultValue={seed.businessAddress} placeholder="Street, city, state, ZIP" />
             </div>
           </div>
         </section>
@@ -122,14 +170,14 @@ export default function Step2Page() {
                 key={t.id}
                 className="flex cursor-pointer items-center gap-3 rounded-md border p-4 transition-colors hover:bg-muted/40 has-[:checked]:border-primary/60 has-[:checked]:bg-primary/5"
               >
-                <input type="radio" name="entity_type" value={t.id} required className="accent-primary" />
+                <input type="radio" name="entity_type" value={t.id} required defaultChecked={seed.entityType === t.id} className="accent-primary" />
                 <span className="text-sm font-medium">{t.label}</span>
               </label>
             ))}
           </div>
           <div className="max-w-sm space-y-2">
             <Label htmlFor="formationState">State of formation</Label>
-            <Input id="formationState" name="formation_state" placeholder="e.g. Tennessee" />
+            <Input id="formationState" name="formation_state" defaultValue={seed.formationState} placeholder="e.g. Tennessee" />
           </div>
         </section>
 
@@ -161,6 +209,7 @@ export default function Step2Page() {
           ))}
         </section>
       </div>
+      )}
     </OnboardingShell>
   )
 }

@@ -39,6 +39,9 @@ const DOCUMENT_IDS = [
   "government-id",
   "resale-certificate",
   "business-registration",
+  // Step 9's Form W-9 (§1.3) — files under tax_verification and the
+  // step-9 state row instead of the Step 4 business packet.
+  "w9",
 ] as const;
 const ALLOWED_MIME = new Set([
   "application/pdf",
@@ -167,27 +170,33 @@ export async function POST(req: NextRequest) {
     }
 
     // The file is stored — now record the real path where the review
-    // reads it: a verification_tasks row (evidence_url) and the step-4
-    // onboarding-state documents entry.
+    // reads it: a verification_tasks row (evidence_url) and the
+    // onboarding-state documents entry for the step the document
+    // belongs to (Step 4's business packet, or Step 9's W-9).
+    const isW9 = documentId === "w9";
+    const stateStep = isW9 ? "step-9" : "step-4";
+    const taskType = isW9 ? "tax_verification" : "business_verification";
+    const stepNumber = isW9 ? 9 : 4;
     const out = await withPg(async (c) => {
       const task = await c.query(
         `INSERT INTO public.verification_tasks
            (tenant_id, seller_id, task_type, status, evidence_url, notes)
-         VALUES ($1, $2::uuid, 'business_verification', 'pending', $3, $4)
+         VALUES ($1, $2::uuid, $3, 'pending', $4, $5)
          RETURNING id`,
         [
           tenant,
           sellerId,
+          taskType,
           storagePath,
-          `Verification document uploaded from seller onboarding Step 4.\nDocument: ${documentId}\nFile: ${file.name} (${file.type || "unknown type"}, ${file.size} bytes)\nStorage: ${BUCKET}/${storagePath}`,
+          `Verification document uploaded from seller onboarding Step ${stepNumber}.\nDocument: ${documentId}\nFile: ${file.name} (${file.type || "unknown type"}, ${file.size} bytes)\nStorage: ${BUCKET}/${storagePath}`,
         ],
       );
 
       const stateRes = await c.query(
         `SELECT id, data FROM public.seller_onboarding_state
-          WHERE tenant_id = $1 AND seller_id = $2::uuid AND step = 'step-4'
+          WHERE tenant_id = $1 AND seller_id = $2::uuid AND step = $3
           LIMIT 1`,
-        [tenant, sellerId],
+        [tenant, sellerId, stateStep],
       );
       const entry = {
         id: documentId,
@@ -216,8 +225,8 @@ export async function POST(req: NextRequest) {
       } else {
         await c.query(
           `INSERT INTO public.seller_onboarding_state (tenant_id, seller_id, step, status, data)
-           VALUES ($1, $2::uuid, 'step-4', 'in_progress', $3::jsonb)`,
-          [tenant, sellerId, JSON.stringify({ documents: [entry] })],
+           VALUES ($1, $2::uuid, $3, 'in_progress', $4::jsonb)`,
+          [tenant, sellerId, stateStep, JSON.stringify({ documents: [entry] })],
         );
       }
 
@@ -227,7 +236,8 @@ export async function POST(req: NextRequest) {
       // the seller's email of record. Fail-soft (see documents-server):
       // until migration 20261123 is applied this returns null and the
       // verification_tasks row above remains the desk-visible record.
-      // Filed at step 4 (this route serves only the §1.2 packet) in the
+      // Filed at the document's own step (Step 4 for the §1.2 packet,
+      // Step 9 for the W-9) in the
       // admin desk's doc_type vocabulary — government-id lands as
       // doc_type 'government_id', alongside the rest of the packet.
       const appRes = await c.query(
@@ -248,7 +258,7 @@ export async function POST(req: NextRequest) {
         bucket: BUCKET,
         storagePath,
         verificationTaskId: String(task.rows[0].id),
-        step: 4,
+        step: stepNumber,
       });
 
       await writeSellerAudit(c, {
