@@ -3,6 +3,7 @@ import { repo, ilikeLiteral } from "@/lib/repo"
 import { resolveTenantId } from "@/lib/admin-api"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { sizeTierFromWeight } from "@/lib/booking/pricing"
+import { getBreedRecordById } from "@/lib/pets/breeds"
 
 // ============================================================================
 // /api/customer/pets — the customer's own pet registry (the CRM's dogs table).
@@ -95,6 +96,23 @@ function dogsQuery(customerId: string, tenant: string): string {
   return `customerId=eq.${encodeURIComponent(String(customerId))}&or=(tenant_id.eq.${tenant},tenant_id.is.null)`
 }
 
+// Breed references resolve against the catalogue (lib/pets/breeds):
+// a breedId that names a real catalogue breed (public.breeds, or the
+// legacy dog_breeds it superseded) is stored with the catalogue's own
+// name — the record's truth, not client-typed text — so the pet's breed
+// record follows it into every care context. An id that resolves
+// nowhere is not persisted as a dangling reference: the pet keeps the
+// typed breed name with no id (the free-text path, e.g. a rescue mix).
+async function resolveBreedForWrite(
+  breedId: string | null,
+  breedName: string,
+): Promise<{ breedId: string | null; breedName: string }> {
+  if (!breedId) return { breedId: null, breedName }
+  const rec = await getBreedRecordById(breedId).catch(() => null)
+  if (!rec) return { breedId: null, breedName }
+  return { breedId: rec.id, breedName: rec.name }
+}
+
 function petShape(d: any) {
   const rawVax = d.vaccinationPhotoUrls
   const vaxArr = Array.isArray(rawVax)
@@ -145,16 +163,19 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
 
     const name = String(body.name || "").trim()
-    const breedName = String(body.breedName || "").trim()
-    const breedId = body.breedId ? String(body.breedId) : null
+    const typedBreedName = String(body.breedName || "").trim()
     const birthDate = body.birthDate ? String(body.birthDate) : null
     const weight = parseFloat(String(body.weightLbs || ""))
 
     if (!name) return NextResponse.json({ error: "Pet name is required." }, { status: 400 })
-    if (!breedName) return NextResponse.json({ error: "Breed is required." }, { status: 400 })
+    if (!typedBreedName) return NextResponse.json({ error: "Breed is required." }, { status: 400 })
     if (!Number.isFinite(weight) || weight <= 0 || weight > 300) {
       return NextResponse.json({ error: "Enter a weight in pounds." }, { status: 400 })
     }
+    const { breedId, breedName } = await resolveBreedForWrite(
+      body.breedId ? String(body.breedId) : null,
+      typedBreedName,
+    )
 
     // Find-or-create the customer row: the Pet step may save a pet BEFORE the
     // first checkout creates the record — the registry must never dead-end.
@@ -222,12 +243,24 @@ export async function PATCH(req: NextRequest) {
       if (!name) return NextResponse.json({ error: "Pet name is required." }, { status: 400 })
       updates.name = name
     }
-    if (body.breedName !== undefined) {
-      const breedName = String(body.breedName || "").trim()
-      if (!breedName) return NextResponse.json({ error: "Breed is required." }, { status: 400 })
-      updates.breedName = breedName
+    if (body.breedName !== undefined || body.breedId !== undefined) {
+      // Name and reference move together: resolve the pair against the
+      // catalogue so a picked breed stores the catalogue's name + id,
+      // and a retyped name drops a stale reference.
+      const nextName = body.breedName !== undefined ? String(body.breedName || "").trim() : String(dog.breedName || dog.breed || "")
+      if (!nextName) return NextResponse.json({ error: "Breed is required." }, { status: 400 })
+      // When the caller sends a NEW name without an id, the stored
+      // reference is stale: keeping it would make resolveBreedForWrite
+      // overwrite the new name with the old catalogue name. The stored
+      // id only survives a name-only PATCH when the name is unchanged.
+      const storedName = String(dog.breedName || dog.breed || "")
+      const nextId = body.breedId !== undefined
+        ? (body.breedId ? String(body.breedId) : null)
+        : (nextName === storedName && dog.breedId ? String(dog.breedId) : null)
+      const resolved = await resolveBreedForWrite(nextId, nextName)
+      updates.breedName = resolved.breedName
+      updates.breedId = resolved.breedId as any
     }
-    if (body.breedId !== undefined) updates.breedId = body.breedId ? String(body.breedId) : null as any
     if (body.birthDate !== undefined) updates.birthDate = body.birthDate ? String(body.birthDate) : null as any
     if (body.weightLbs !== undefined) {
       const weight = parseFloat(String(body.weightLbs || ""))

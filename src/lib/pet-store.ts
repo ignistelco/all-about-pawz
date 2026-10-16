@@ -27,6 +27,11 @@ export type ActivePet = {
   name: string
   species: PetSpecies
   breed?: string | null
+  /** Catalogue reference for the breed (public.breeds id) when the breed
+   *  was picked from the catalogue — the chat resolves the full breed
+   *  record from it, so care context reasons from the breed's actual
+   *  weight range / temperament / life span, not the name alone. */
+  breedId?: string | null
   /** XS / S / M / L / XL (dogs) */
   size?: string | null
   weightLbs?: string | number | null
