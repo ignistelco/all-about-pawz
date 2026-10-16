@@ -3,6 +3,7 @@ import pg from "pg"
 import { revalidatePath } from "next/cache"
 import { cached } from "@/lib/cache"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
+import { enqueueCatalogItemSync } from "@/lib/sync/handlers"
 
 // ============================================================================
 // enterprise/catalog.ts — the read/write layer for the NORMALIZED catalog.
@@ -949,6 +950,11 @@ export async function createCatalogProduct(input: CatalogProductInput): Promise<
         `, [tenant, skuId, warehouseId, input.openingStock, catalogItemId])
       }
 
+      // Sync delivery (migration 20261080): the write enqueues its own
+      // Algolia reindex in-transaction — a published change is delivered,
+      // and the job row is the proof. Savepoint-safe pre-migration.
+      await enqueueCatalogItemSync(client as any, tenant, catalogItemId, "admin_catalog_create")
+
       await client.query("COMMIT")
       revalidateShopPaths()
       return await getCatalogProductById(catalogItemId)
@@ -1060,6 +1066,11 @@ export async function updateCatalogProduct(
           `, [tenant, catalogItemId, m.url, m.altText || patch.name || "", i, m.isPrimary ?? (i === 0)])
         }
       }
+
+      // Sync delivery (migration 20261080): the write enqueues its own
+      // Algolia reindex in-transaction — a published change is delivered,
+      // and the job row is the proof. Savepoint-safe pre-migration.
+      await enqueueCatalogItemSync(client as any, tenant, catalogItemId, "admin_catalog_update")
 
       await client.query("COMMIT")
       revalidateShopPaths()
