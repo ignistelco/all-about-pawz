@@ -91,6 +91,8 @@ type BrandDetail = {
   decisionsSeat: string;
 };
 
+type Any = Record<string, any>;
+
 const STATUS_META: Record<string, { label: string; cls: string }> = {
   draft: { label: 'Draft', cls: 'bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-300' },
   published: { label: 'Published', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300' },
@@ -100,6 +102,8 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   rejected: { label: 'Rejected', cls: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' },
   expired: { label: 'Expired', cls: 'bg-stone-200 text-stone-600 dark:bg-stone-800 dark:text-stone-400' },
   filed: { label: 'Filed', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
+  pending_review: { label: 'Pending review', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
+  not_submitted: { label: 'Not submitted', cls: 'bg-stone-200 text-stone-600 dark:bg-stone-800 dark:text-stone-400' },
   verified: { label: 'Verified', cls: 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-300' },
   applied: { label: 'Applied', cls: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' },
   withdrawn: { label: 'Withdrawn', cls: 'bg-stone-200 text-stone-600 dark:bg-stone-800 dark:text-stone-400' },
@@ -138,6 +142,14 @@ export default function BrandRegistryPage() {
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
   const [claimBusy, setClaimBusy] = useState<string | null>(null);
   const [claimError, setClaimError] = useState<string | null>(null);
+  // B4 · Trademark verification (recorded review — no USPTO/external call)
+  const [tmData, setTmData] = useState<{ brands: Any[]; claims: Any[]; counts: Record<string, number>; method: string; note: string | null } | null>(null);
+  const [tmNotes, setTmNotes] = useState<Record<string, string>>({});
+  const [tmRegistrations, setTmRegistrations] = useState<Record<string, string>>({});
+  const [tmBusy, setTmBusy] = useState<string | null>(null);
+  const [tmError, setTmError] = useState<string | null>(null);
+  const [tmBrandPick, setTmBrandPick] = useState('');
+  const [tmBrandRegistration, setTmBrandRegistration] = useState('');
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search), 250);
@@ -179,6 +191,74 @@ export default function BrandRegistryPage() {
   }, []);
 
   useEffect(() => { loadClaims(); }, [loadClaims]);
+
+  const loadTrademark = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/brand-registry/trademark');
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to load trademark verifications');
+      setTmData(json);
+    } catch (e) {
+      setTmError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  useEffect(() => { loadTrademark(); }, [loadTrademark]);
+
+  const decideTrademark = async (kind: 'brand' | 'claim', id: string, decision: 'verify' | 'reject') => {
+    const notes = (tmNotes[id] || '').trim();
+    if (decision === 'reject' && !notes) {
+      setTmError('Rejecting a trademark verification requires reviewer notes recording why.');
+      return;
+    }
+    const body: Record<string, string> = {
+      action: decision === 'verify' ? (kind === 'brand' ? 'verify_brand' : 'verify_claim') : (kind === 'brand' ? 'reject_brand' : 'reject_claim'),
+      id,
+    };
+    if (notes) body.notes = notes;
+    const reg = (tmRegistrations[id] || '').trim();
+    if (kind === 'brand' && reg) body.registration = reg;
+    setTmBusy(id);
+    setTmError(null);
+    try {
+      const res = await fetch('/api/admin/brand-registry/trademark', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Decision failed');
+      await loadTrademark();
+      await load();
+    } catch (e) {
+      setTmError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setTmBusy(null);
+    }
+  };
+
+  const recordBrandTrademark = async () => {
+    if (!tmBrandPick) { setTmError('Choose the brand to record the registration on.'); return; }
+    if (!tmBrandRegistration.trim()) { setTmError('A trademark registration number is required before recording.'); return; }
+    setTmBusy('brand-record');
+    setTmError(null);
+    try {
+      const res = await fetch('/api/admin/brand-registry/trademark', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify_brand', id: tmBrandPick, registration: tmBrandRegistration.trim() }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Decision failed');
+      setTmBrandPick('');
+      setTmBrandRegistration('');
+      await loadTrademark();
+    } catch (e) {
+      setTmError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setTmBusy(null);
+    }
+  };
 
   const decideClaim = async (claim: OptOutClaim, action: 'verify' | 'apply' | 'reject' | 'withdraw') => {
     const reason = (rejectReasons[claim.id] || '').trim();
@@ -329,6 +409,93 @@ export default function BrandRegistryPage() {
               </div>
             ))}
           </div>
+        )}
+      </div>
+
+      <div className="mb-6 rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-950">
+        <h2 className="mb-1 text-sm font-semibold text-stone-800 dark:text-stone-200">
+          Trademark verification — recorded review
+          {tmData && (
+            <span className="ml-2 font-normal text-stone-500">
+              {tmData.counts.pendingReview} awaiting review · {tmData.counts.verified} verified · {tmData.counts.rejected} rejected
+            </span>
+          )}
+        </h2>
+        <p className="mb-3 text-sm text-stone-500">
+          A reviewer checks the recorded registration number against the evidence on file and records the decision
+          (registration number + reviewer + date) on the brand or claim. <strong>This is a recorded review — no
+          USPTO or external registry call is made or implied.</strong>
+        </p>
+        {tmError && <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{tmError}</div>}
+        {!tmData ? (
+          <p className="text-sm text-stone-500">Loading trademark verifications… (if this section stays empty, the trademark columns from migration 20261083 may not be applied yet.)</p>
+        ) : (
+          <>
+            {tmData.note && <p className="mb-3 text-sm text-stone-500">{tmData.note}</p>}
+            <div className="space-y-3">
+              {tmData.claims.map((cl: Any) => (
+                <div key={cl.id} className="rounded-lg border border-stone-200 px-4 py-3 dark:border-stone-800">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-stone-900 dark:text-stone-100">{cl.brand_name}</span>
+                    <span className="text-xs text-stone-400">opt-out claim · TM {cl.trademark_registration}</span>
+                    {chip(cl.trademark_verification_status)}
+                    {cl.trademark_verified_at && (
+                      <span className="text-xs text-stone-400">by {cl.trademark_verified_by || 'reviewer'} · {String(cl.trademark_verified_at).slice(0, 10)}</span>
+                    )}
+                  </div>
+                  {cl.trademark_verification_notes && <p className="mt-1 text-xs text-stone-500">Reviewer notes: {cl.trademark_verification_notes}</p>}
+                  {(cl.trademark_verification_status === 'pending_review' || cl.trademark_verification_status === 'not_submitted') && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <input value={tmNotes[cl.id] || ''} onChange={(e) => setTmNotes((n) => ({ ...n, [cl.id]: e.target.value }))}
+                        placeholder="Reviewer notes (required to reject)"
+                        className="w-64 rounded-md border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900" />
+                      <button onClick={() => decideTrademark('claim', cl.id, 'verify')} disabled={tmBusy === cl.id}
+                        className="rounded-md bg-stone-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-stone-100 dark:text-stone-900">Mark verified</button>
+                      <button onClick={() => decideTrademark('claim', cl.id, 'reject')} disabled={tmBusy === cl.id}
+                        className="rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-700 disabled:opacity-50">Reject</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {tmData.brands.map((br: Any) => (
+                <div key={br.id} className="rounded-lg border border-stone-200 px-4 py-3 dark:border-stone-800">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-stone-900 dark:text-stone-100">{br.name}</span>
+                    <span className="text-xs text-stone-400">brand record · TM {br.trademark_registration}</span>
+                    {chip(br.trademark_verification_status)}
+                    {br.trademark_verified_at && (
+                      <span className="text-xs text-stone-400">by {br.trademark_verified_by || 'reviewer'} · {String(br.trademark_verified_at).slice(0, 10)}</span>
+                    )}
+                  </div>
+                  {br.trademark_verification_notes && <p className="mt-1 text-xs text-stone-500">Reviewer notes: {br.trademark_verification_notes}</p>}
+                  {(br.trademark_verification_status === 'pending_review' || br.trademark_verification_status === 'not_submitted') && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <input value={tmNotes[br.id] || ''} onChange={(e) => setTmNotes((n) => ({ ...n, [br.id]: e.target.value }))}
+                        placeholder="Reviewer notes (required to reject)"
+                        className="w-64 rounded-md border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900" />
+                      <button onClick={() => decideTrademark('brand', br.id, 'verify')} disabled={tmBusy === br.id}
+                        className="rounded-md bg-stone-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-stone-100 dark:text-stone-900">Mark verified</button>
+                      <button onClick={() => decideTrademark('brand', br.id, 'reject')} disabled={tmBusy === br.id}
+                        className="rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-700 disabled:opacity-50">Reject</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3 dark:border-stone-900">
+              <span className="text-sm font-medium text-stone-700 dark:text-stone-300">Record &amp; verify a registration on a brand:</span>
+              <select value={tmBrandPick} onChange={(e) => setTmBrandPick(e.target.value)}
+                className="rounded-md border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900">
+                <option value="">Choose a brand…</option>
+                {rows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+              <input value={tmBrandRegistration} onChange={(e) => setTmBrandRegistration(e.target.value)}
+                placeholder="Trademark registration no."
+                className="w-52 rounded-md border border-stone-300 px-2 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900" />
+              <button onClick={recordBrandTrademark} disabled={tmBusy === 'brand-record'}
+                className="rounded-md bg-stone-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-stone-100 dark:text-stone-900">Record &amp; mark verified</button>
+            </div>
+          </>
         )}
       </div>
 

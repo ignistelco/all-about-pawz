@@ -70,6 +70,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
   type Dispute = {
     id: string; dispute_number: string | null; reason: string | null;
     status: string; amount: number; opened_at: string | null; due_at: string | null;
+    processor_dispute_id: string | null;
   };
   const [disputesList, setDisputesList] = useState<Dispute[]>([]);
   const [disputesLoading, setDisputesLoading] = useState(true);
@@ -93,12 +94,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
     return () => { alive = false; };
   }, []);
 
-  // Evidence submission: the LOCAL record executes — respond_dispute
+  // Evidence recording: the LOCAL record executes — respond_dispute
   // appends the evidence to the dispute's notes and sets it under_review,
-  // audited. The Stripe transmission leg is an honest gate: the processor
-  // platform is currently disabled, so nothing is transmitted and the UI
-  // says so. (The previous version mutated local React state only and
-  // claimed the evidence was transmitted to Stripe — fiction.)
+  // audited. Transmission to Stripe is the separate C3 leg below
+  // (handleDisputeStripeSubmit → /api/admin/disputes/evidence).
   // NOTE on statuses: commerce_disputes.status CHECK allows only
   // open | under_review | won | lost | accepted — the form therefore keys
   // off 'open'/'under_review', never the Stripe-only 'needs_response'.
@@ -115,9 +114,38 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
       if (!res.ok || !d.ok) throw new Error(d.error || 'Could not record evidence');
       setDisputesList(prev => prev.map(x => x.id === selectedDispute ? { ...x, status: 'under_review' } : x));
       setResponseEvidence('');
-      setDisputeNotice('Evidence recorded on the dispute (status: under review, audit-logged). It has NOT been transmitted to Stripe — the processor platform is currently disabled, so the Stripe submission leg is gated until a processor is active again.');
+      setDisputeNotice('Evidence recorded on the dispute (status: under review, audit-logged). It has NOT been transmitted to Stripe — use “Submit evidence to Stripe” to send the assembled pack to the processor.');
     } catch (err) {
       setDisputeNotice(err instanceof Error ? err.message : 'Could not record evidence');
+    } finally { setDisputeBusy(false); }
+  };
+
+  // C3 · Stripe submission leg (POST /api/admin/disputes/evidence): the
+  // evidence pack is assembled server-side from the real payment/customer
+  // records, the textarea text rides as uncategorized_text, and Stripe's
+  // disputes.update evidence + submit calls carry it. The route records
+  // the submission on commerce_disputes (evidence_submitted_at/by/payload).
+  // Honest failures surface verbatim: Stripe not configured (503), a
+  // local-only dispute with no Stripe id (400), or a Stripe error (502).
+  const handleDisputeStripeSubmit = async () => {
+    if (!selectedDispute) return;
+    setDisputeBusy(true); setDisputeNotice(null);
+    try {
+      const res = await fetch('/api/admin/disputes/evidence', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dispute_id: selectedDispute,
+          evidence: responseEvidence.trim() ? { uncategorized_text: responseEvidence.trim() } : {},
+          submit: true,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.ok) throw new Error(d.error || 'Stripe evidence submission failed');
+      setDisputesList(prev => prev.map(x => x.id === selectedDispute ? { ...x, status: 'under_review' } : x));
+      setResponseEvidence('');
+      setDisputeNotice(`Evidence submitted to Stripe (dispute ${d.stripe?.dispute_id}, Stripe status: ${d.stripe?.status}) and recorded on the local dispute record.`);
+    } catch (err) {
+      setDisputeNotice(err instanceof Error ? err.message : 'Stripe evidence submission failed');
     } finally { setDisputeBusy(false); }
   };
 
@@ -713,7 +741,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
                       </div>
                       <p className="text-[11px] text-muted-foreground">
                         Recording evidence saves it on the dispute in this app (status → under review) and writes an audit row.
-                        Transmission to Stripe is gated: the processor platform is currently disabled, so nothing leaves this app from here yet.
+                        Submitting to Stripe assembles the pack from the real payment and customer records (the text above
+                        rides as the evidence narrative) and sends it via Stripe&apos;s disputes evidence flow, recording the
+                        submission on the dispute. A dispute with no Stripe dispute id{disp.processor_dispute_id ? '' : ' — like this one'} cannot
+                        be submitted{disp.processor_dispute_id ? '' : ' — it is a local record only'}.
                       </p>
                       <button
                         type="submit"
@@ -721,6 +752,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onNavigateSection }) =
                         className="bg-primary text-primary-foreground hover:bg-primary/90 border border-border px-4 py-2 text-[12px] uppercase tracking-wider font-semibold transition-colors cursor-pointer rounded-md w-full disabled:opacity-50"
                       >
                         {disputeBusy ? 'RECORDING…' : 'RECORD EVIDENCE & MARK UNDER REVIEW'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDisputeStripeSubmit}
+                        disabled={disputeBusy || !disp.processor_dispute_id}
+                        title={disp.processor_dispute_id ? 'Assemble the evidence pack and submit it to Stripe' : 'This dispute has no Stripe dispute id — local record only'}
+                        className="bg-card hover:bg-muted/40 border border-border px-4 py-2 text-[12px] uppercase tracking-wider font-semibold transition-colors cursor-pointer rounded-md w-full disabled:opacity-50"
+                      >
+                        {disputeBusy ? 'WORKING…' : 'SUBMIT EVIDENCE TO STRIPE'}
                       </button>
                     </form>
                   ) : (
