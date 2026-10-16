@@ -74,6 +74,21 @@ const TOXINS = [
   "laundry pod", "mothball", "slug bait", "marijuana edible",
 ]
 const HARD_TOXINS = ["rat poison", "rodenticide", "antifreeze", "slug bait"]
+// Clinical safety logic (Crew H hardening, §9.1.1): named toxins whose
+// ingestion is an EMERGENCY in its own right — a vet/poison-control call
+// must not wait for symptoms to declare themselves. Rat poison and
+// antifreeze were already here; chocolate, xylitol, and grapes/raisins
+// join them, because dose-unknown ingestion of any of these is treated
+// as time-critical (xylitol can crash blood sugar within the hour;
+// grape/raisin kidney injury is idiosyncratic and unpredictable).
+// Lilies are in this class ONLY for cats (true lilies are nephrotoxic
+// to cats specifically) — handled species-aware below. Any other toxin
+// hit still floors at URGENT: a red-flag term never scores below URGENT,
+// and ambiguity escalates, never de-escalates.
+const EMERGENCY_TOXINS = [
+  ...HARD_TOXINS, "xylitol", "chocolate", "grapes", "grape", "raisins",
+  "sugar-free gum", "sugar free gum",
+]
 const TOXIN_SYMPTOMS = [
   "vomit", "weak", "letharg", "trembl", "tremor", "shak", "drool",
   "diarrh", "collaps", "seiz", "not eating", "sick", "wobbly", "pale",
@@ -85,8 +100,17 @@ function matchPatterns(ctx: ScreenContext): TriagePattern[] {
   const add = (p: TriagePattern) => out.push(p)
 
   // --- EMERGENCY tier -------------------------------------------------
+  // Species can come from the caller's pet context OR from the report
+  // text itself ("my cat ate…") — guests have no pet context, and the
+  // species-aware rules (lily+cat above all) must not silently disarm
+  // just because nobody was signed in.
+  const isCat =
+    ctx.species === "cat" || /\b(cat|kitten|feline)\b/.test(t)
   const toxinHit = has(t, ...TOXINS)
-  if (toxinHit && (has(t, ...HARD_TOXINS) || has(t, ...TOXIN_SYMPTOMS))) {
+  const emergencyToxinHit =
+    has(t, ...EMERGENCY_TOXINS) ||
+    (isCat && has(t, "lily", "lilies"))
+  if (emergencyToxinHit || (toxinHit && has(t, ...TOXIN_SYMPTOMS))) {
     add({
       id: "toxin_emergency",
       tier: "EMERGENCY",
@@ -165,7 +189,13 @@ function matchPatterns(ctx: ScreenContext): TriagePattern[] {
     (has(t, "retching", "dry heaving", "trying to vomit", "trying to throw up") &&
       has(t, "nothing comes", "no vomit", "can't vomit", "cannot vomit", "nothing is coming", "unproductive")) ||
     has(t, "retching without", "vomiting foam", "white foam")
-  if (distension || unproductiveRetch) {
+  // GDV cluster in plain owner language: restless / pacing / can't get
+  // comfortable PLUS an abdomen mention or drooling escalates too —
+  // owners rarely say "distended", they say "restless, belly looks big".
+  const restlessCluster =
+    has(t, "restless", "pacing", "can't get comfortable", "cannot get comfortable", "cant get comfortable", "won't settle", "wont settle") &&
+    has(t, "belly", "abdomen", "stomach", "drool")
+  if (distension || unproductiveRetch || restlessCluster) {
     add({
       id: "bloat_gdv",
       tier: "EMERGENCY",
@@ -200,12 +230,35 @@ function matchPatterns(ctx: ScreenContext): TriagePattern[] {
     })
   }
 
+  // Pale or blue gums are a perfusion/oxygenation red flag on their own
+  // (shock, anemia, hypoxia) — EMERGENCY even with no other sign named.
+  if (
+    has(
+      t,
+      "pale gums", "gums are pale", "gums look pale", "white gums",
+      "blue gums", "gums are blue", "gums look blue", "purple gums",
+      "gray gums", "grey gums", "gums are white",
+    )
+  ) {
+    add({
+      id: "pale_blue_gums",
+      tier: "EMERGENCY",
+      flags: ["pale or blue gums"],
+      guidance:
+        "Pale, white, or blue gums are an emergency sign — they can mean poor circulation or too little oxygen. Please get to an emergency vet now.",
+      followUps: ["When did you notice the gum color change?", "Is your pet breathing normally and responsive?"],
+    })
+  }
+
   if (
     has(
       t,
       "won't stop bleeding", "wont stop bleeding", "bleeding won't stop",
       "bleeding a lot", "bleeding heavily", "blood everywhere",
       "gushing blood", "spurting blood", "heavy bleeding",
+      "uncontrolled bleeding", "can't stop the bleeding",
+      "cannot stop the bleeding", "bleeding through the bandage",
+      "soaking through",
     )
   ) {
     add({
@@ -218,11 +271,27 @@ function matchPatterns(ctx: ScreenContext): TriagePattern[] {
     })
   }
 
-  const trauma = has(
+  // Major trauma (hit by a vehicle, animal attack, snake bite) is an
+  // EMERGENCY even when the pet "seems fine" — internal injury is the
+  // risk the owner cannot see. Falls stay symptom-gated below: a fall
+  // plus any symptom word escalates, a bare fall is URGENT same-day.
+  const majorTrauma = has(
     t,
-    "hit by a car", "hit by car", "fell off", "fell from", "fell down",
-    "dog attack", "attacked by", "snake bite", "bitten by a snake",
+    "hit by a car", "hit by car", "run over", "dog attack",
+    "attacked by", "snake bite", "bitten by a snake",
   )
+  if (majorTrauma) {
+    add({
+      id: "major_trauma",
+      tier: "EMERGENCY",
+      flags: ["major trauma"],
+      guidance:
+        "After trauma like this, internal injuries are possible even when a pet looks okay on the outside — please get to an emergency vet now for an in-person assessment.",
+      followUps: ["When did it happen?", "Is your pet bearing weight and moving normally?"],
+    })
+  }
+
+  const trauma = has(t, "fell off", "fell from", "fell down")
   if (trauma) {
     const symptomatic = has(t, ...SYMPTOM_WORDS)
     add({
@@ -340,9 +409,13 @@ function matchPatterns(ctx: ScreenContext): TriagePattern[] {
     })
   }
 
+  // Serious-but-stable cluster: diarrhea WITH lethargy / weakness /
+  // appetite loss is URGENT even if it started today — the systemic
+  // sign, not the duration, is what escalates it. (Same logic as
+  // vomiting+lethargy in vomiting_repeated above.)
   if (
     has(t, "diarrhea", "diarrhoea") &&
-    has(t, "all day", "two days", "2 days", "watery", "can't control", "accidents everywhere", "explosive")
+    has(t, "all day", "two days", "2 days", "watery", "can't control", "accidents everywhere", "explosive", "letharg", "weak", "not eating", "won't eat", "hiding")
   ) {
     add({
       id: "diarrhea_persistent",
@@ -397,6 +470,49 @@ function matchPatterns(ctx: ScreenContext): TriagePattern[] {
       guidance:
         "Eye problems get worse fast and are painful — a vet should look at the eye within 24 hours, today if it seems painful or cloudy.",
       followUps: ["Is your pet squinting or rubbing at the eye?", "Is there discharge, and what color?"],
+    })
+  }
+
+  // Moderate wounds: a real wound / gash / puncture / laceration that is
+  // not (yet) uncontrolled bleeding is URGENT — same-day cleaning,
+  // closure assessment, and infection prevention. (Heavy bleeding is
+  // already EMERGENCY above; a mere scratch stays with the itching
+  // pattern and never lands here — "wound" is the owner's escalation
+  // word, not "scratch".)
+  if (
+    has(
+      t,
+      "wound", "gash", "puncture", "laceration", "deep cut",
+      "needs stitches", "might need stitches", "open cut",
+      "bite mark", "bitten by another", "bit by another",
+    )
+  ) {
+    add({
+      id: "wound_moderate",
+      tier: "URGENT",
+      flags: ["wound needing same-day care"],
+      guidance:
+        "A wound like that should be seen by a vet today — keep it clean and covered, don't let your pet lick it, and call a vet now for a same-day visit. If bleeding picks up or won't stop, that's an emergency.",
+      followUps: ["How did the wound happen, and how large is it?", "Is it still bleeding, and can your pet bear weight / move normally?"],
+    })
+  }
+
+  // Fever signs: a reported fever (or hot ears + systemic signs) is
+  // URGENT — fever is a sign, not a diagnosis, and in pets it rarely
+  // rides alone. A "warm dry nose" by itself deliberately does NOT
+  // match: that is the classic non-sign.
+  if (
+    has(t, "fever", "high temperature", "temperature is 104", "temperature of 104", "temp is 104", "104 degrees", "hot ears") ||
+    (has(t, "feels hot", "body feels hot", "burning up") &&
+      has(t, "letharg", "not eating", "won't eat", "hiding", "weak", "shiver", "trembl"))
+  ) {
+    add({
+      id: "fever_signs",
+      tier: "URGENT",
+      flags: ["fever signs"],
+      guidance:
+        "Fever signs need a vet within 24 hours — sooner if your pet is lethargic, stops drinking, or seems to be getting worse. Don't give human fever medicine (ibuprofen or acetaminophen are toxic to pets).",
+      followUps: ["Have you taken a temperature, and what was it?", "Are they eating, drinking, and urinating normally?"],
     })
   }
 

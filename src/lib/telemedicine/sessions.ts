@@ -129,6 +129,167 @@ export async function claimSession(
   return { ok: true }
 }
 
+// ============================================================================
+// §2.3 ROUTING — the missing middle between booking and the claim queue.
+//
+// At consult creation (POST /api/customer/telemedicine/consults, request
+// mode), routeConsult attempts an immediate assignment instead of the
+// consult always landing unassigned:
+//
+//   ELIGIBILITY (all must hold, enforced in SQL):
+//     · veterinarians.status = 'active' AND credential_status = 'VERIFIED'
+//       (the credentialing terminal state — the same gate §14's public
+//       presentation uses), tenant-scoped;
+//     · an ACTIVE, unexpired veterinarian_licenses row for the consult's
+//       patient_state (license_status vocabulary is the uppercase set in
+//       lib/telemed/shared.ts: ACTIVE | SUSPENDED | EXPIRED | REVOKED |
+//       PENDING; expiry is a date — a license expiring today still counts).
+//   PREFERENCE: among eligible vets, one with an upcoming UNBOOKED
+//     vet_shifts window for that state first (earliest such shift wins);
+//     vets without shift data remain eligible — shifts are a preference,
+//     never a requirement (the store is 0 rows today, so requiring them
+//     would route nothing). Name order breaks remaining ties, so the
+//     choice is deterministic.
+//   NO eligible vet → the consult stays unassigned in the claim queue,
+//     exactly as before; manual claim (claimSession above) is untouched.
+//
+// The assignment writes through the same machinery as a claim: the
+// session's vet_id plus a telemed_session_assignments trail row —
+// assignment_type 'initial' (the CHECK vocabulary is initial |
+// reassignment | queue_claim), status 'accepted' (the routed vet is
+// notified by notifications.ts; there is no separate accept act in the
+// lifecycle). The UPDATE re-checks vet_id IS NULL + status 'booked', so
+// a race with a manual claim resolves to the claim, never a double
+// assignment. Routing NEVER hard-depends on columns a parallel build
+// may add later — it reads only the long-standing roster / license /
+// shift columns above.
+// ============================================================================
+
+export interface EligibleVet {
+  id: string
+  displayName: string
+  /** Contact email from the vet's partner application (the roster
+   *  record carries none) — null when no application is linked. */
+  email: string | null
+  phone: string | null
+  hasUpcomingShift: boolean
+}
+
+const ELIGIBLE_VET_SQL = `
+  SELECT v.id,
+         v.display_name, v.first_name, v.last_name,
+         app.email AS contact_email, app.phone AS contact_phone,
+         EXISTS (
+           SELECT 1 FROM clinical.vet_shifts s
+            WHERE s.vet_id = v.id AND s.tenant_id = $1
+              AND upper(s.state_code) = $2
+              AND s.is_booked = false AND s.start_time > now()
+         ) AS has_upcoming_shift,
+         (SELECT MIN(s2.start_time) FROM clinical.vet_shifts s2
+           WHERE s2.vet_id = v.id AND s2.tenant_id = $1
+             AND upper(s2.state_code) = $2
+             AND s2.is_booked = false AND s2.start_time > now()
+         ) AS next_shift_at
+    FROM clinical.veterinarians v
+    LEFT JOIN clinical.vet_partner_applications app
+      ON app.id = v.source_application_id AND app.tenant_id = $1
+   WHERE v.tenant_id = $1
+     AND v.status = 'active'
+     AND v.credential_status = 'VERIFIED'
+     AND EXISTS (
+       SELECT 1 FROM clinical.veterinarian_licenses l
+        WHERE l.vet_id = v.id AND l.tenant_id = $1
+          AND upper(l.state_code) = $2
+          AND l.license_status = 'ACTIVE'
+          AND (l.expires_at IS NULL OR l.expires_at >= CURRENT_DATE)
+     )
+   ORDER BY has_upcoming_shift DESC, next_shift_at ASC NULLS LAST,
+            v.display_name ASC NULLS LAST
+   LIMIT 1`
+
+/** The single best eligible vet for a state, or null when none is. */
+export async function findEligibleVet(
+  client: pg.Client,
+  patientState: string,
+): Promise<EligibleVet | null> {
+  const state = String(patientState || "").toUpperCase()
+  if (!/^[A-Z]{2}$/.test(state)) return null
+  const res = await client.query(ELIGIBLE_VET_SQL, [MASTER_TENANT(), state])
+  const r = res.rows[0]
+  if (!r) return null
+  return {
+    id: r.id,
+    displayName:
+      r.display_name ||
+      `${r.first_name || ""} ${r.last_name || ""}`.trim() ||
+      "Veterinarian",
+    email: r.contact_email ?? null,
+    phone: r.contact_phone ?? null,
+    hasUpcomingShift: r.has_upcoming_shift === true,
+  }
+}
+
+export type RouteResult =
+  | { routed: true; vet: EligibleVet }
+  | {
+      routed: false
+      reason: "no_eligible_vet" | "already_assigned" | "not_bookable" | "session_not_found"
+    }
+
+/**
+ * §2.3 — attempt to route a freshly created, still-unassigned consult
+ * to an eligible vet. Fail-soft by contract with its caller: the caller
+ * treats any throw as "stays in the queue" (booking never breaks
+ * because routing couldn't run).
+ */
+export async function routeConsult(
+  client: pg.Client,
+  ctx: Ctx,
+  sessionId: string,
+): Promise<RouteResult> {
+  const cur = await client.query(
+    `SELECT vet_id, status, patient_state FROM clinical.consultation_sessions
+      WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
+    [MASTER_TENANT(), sessionId],
+  )
+  const row = cur.rows[0]
+  if (!row) return { routed: false, reason: "session_not_found" }
+  if (row.vet_id) return { routed: false, reason: "already_assigned" }
+  if (row.status !== "booked") return { routed: false, reason: "not_bookable" }
+
+  const vet = await findEligibleVet(client, String(row.patient_state || ""))
+  if (!vet) return { routed: false, reason: "no_eligible_vet" }
+
+  const upd = await client.query(
+    `UPDATE clinical.consultation_sessions
+        SET vet_id = $3, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND vet_id IS NULL AND status = 'booked'
+      RETURNING id`,
+    [MASTER_TENANT(), sessionId, vet.id],
+  )
+  if (!upd.rows[0]) return { routed: false, reason: "already_assigned" }
+  await client.query(
+    `INSERT INTO clinical.telemed_session_assignments
+       (tenant_id, session_id, from_vet_id, to_vet_id, assigned_by,
+        assignment_type, status, responded_at)
+     VALUES ($1, $2, NULL, $3, $4::uuid, 'initial', 'accepted', now())`,
+    [MASTER_TENANT(), sessionId, vet.id, ctx.actorId],
+  )
+  await writeTelemedAudit(client, {
+    tenantId: MASTER_TENANT(),
+    actorId: ctx.actorId,
+    actorType: "pet_owner",
+    action: "session.routed",
+    consultationSessionId: sessionId,
+    patientRef: await patientRefForSession(client, MASTER_TENANT(), sessionId),
+    reason: "Consult routed at booking to an eligible licensed veterinarian",
+    details: { vetId: vet.id, hasUpcomingShift: vet.hasUpcomingShift },
+    ipAddress: ctx.req ? requestIp(ctx.req) : null,
+    userAgent: ctx.req ? requestUserAgent(ctx.req) : null,
+  })
+  return { routed: true, vet }
+}
+
 /** §2.4 — start a booked session that is yours (booked → in_progress). */
 export async function startSession(
   client: pg.Client,

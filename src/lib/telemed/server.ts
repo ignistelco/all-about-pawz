@@ -67,7 +67,8 @@ export interface TelemedContext {
 
 const VET_APP_COLS = `id, tenant_id, practice_name, contact_name, email, phone, address,
   city, state, zip, zip_codes_served, license_number, license_state,
-  partner_type, status, notes, created_at`;
+  partner_type, status, notes, created_at,
+  vcpr_attestations, vcpr_attestation_version, vcpr_attested_at, vcpr_attested_by_name`;
 
 // The application carries NO packet columns — under the single-partner
 // ruling the §1.7 packet lives on pharmacy_profiles (migration 20261053).
@@ -78,7 +79,8 @@ const PHARM_APP_COLS = `id, tenant_id, pharmacy_name, pharmacist_name, email, ph
 const VET_COLS = `id, tenant_id, user_id, first_name, last_name, display_name,
   specialties, credential_status, credential_verified_at,
   malpractice_policy_number, malpractice_expires_at, status,
-  source_application_id, created_at, updated_at`;
+  source_application_id, created_at, updated_at,
+  vcpr_attestations, vcpr_attestation_version, vcpr_attested_at, vcpr_attested_by_name`;
 
 const LICENSE_COLS = `id, vet_id, tenant_id, state_code, license_number, license_status,
   issued_at, expires_at, verified_at, created_at`;

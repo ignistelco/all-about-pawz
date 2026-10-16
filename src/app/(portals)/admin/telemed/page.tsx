@@ -429,6 +429,41 @@ function VetDetailPanel({
         </p>
       )}
 
+      <div className="space-y-1">
+        <h3 className="text-sm font-semibold text-foreground">
+          Virtual-care attestation (vet's own statement, 2026-10-16 model)
+        </h3>
+        {app.vcpr_attestations?.length ? (
+          <>
+            <ul className="space-y-0.5 text-sm text-foreground">
+              {app.vcpr_attestations.map((a) => (
+                <li key={a.state}>
+                  {a.state} —{' '}
+                  {a.virtual_care_permitted
+                    ? 'VCPR by virtual care attested PERMITTED'
+                    : 'in-person exam required first (NOT permitted)'}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              Attested by {app.vcpr_attested_by_name || '—'} on{' '}
+              {app.vcpr_attested_at ? fmtDate(app.vcpr_attested_at) : '—'}
+              {app.vcpr_attestation_version
+                ? ` · statement version ${app.vcpr_attestation_version}`
+                : ''}
+              . Copied onto the roster record at creation; consult routing reads the
+              roster copy. state_vcpr_rules is reference only.
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No attestation on file — this application predates attestation at onboarding
+            (or was recorded during a migration window). Collect the attestation before
+            activating the vet for telemedicine routing.
+          </p>
+        )}
+      </div>
+
       <div className="flex flex-wrap gap-2">
         {app.status === 'new' && (
           <button className={btnCls} disabled={busy !== null} onClick={() => onAction('begin_review')}>
