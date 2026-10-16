@@ -338,7 +338,12 @@ export default function VetPatientDetailPage() {
           <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
             {patient.history.consults.map((c) => (
               <li key={c.id} className="px-4 py-3">
-                <span className="font-medium text-gray-900">{fmtDate(c.scheduledAt ?? c.createdAt)}</span>
+                <Link
+                  href={`/vet/sessions/${c.id}`}
+                  className="font-medium text-orange-600 hover:underline"
+                >
+                  {fmtDate(c.scheduledAt ?? c.createdAt)}
+                </Link>
                 <span className="text-gray-500">
                   {' '}· {c.status}
                   {c.vetName ? ` · ${c.vetName}` : ''}
