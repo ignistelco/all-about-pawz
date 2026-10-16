@@ -67,6 +67,12 @@ const nextConfig: NextConfig = {
       { source: "/checkout", destination: "/shop/checkout", permanent: true },
       { source: "/booking", destination: "/book", permanent: true },
       { source: "/grooming", destination: "/services", permanent: true },
+      // The training department's live hub slug is training-behavior
+      // (taxonomy_nodes, both animals); the short /training slug has no
+      // node and rendered the not-found page. Typed/bookmarked URLs land
+      // on the real hub instead.
+      { source: "/shop/dog/training", destination: "/shop/dog/training-behavior", permanent: true },
+      { source: "/shop/cat/training", destination: "/shop/cat/training-behavior", permanent: true },
       // (No "/policies" redirect: policies live on their OWN index at
       // /policies — they are not cataloged in the Help Center.)
       // Pawzsly U unification — the article library lives in ONE place:

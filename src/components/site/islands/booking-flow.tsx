@@ -27,6 +27,27 @@ import { AlertCircle as AlertIcon, Calendar as CalendarIcon, Check as CheckIcon,
 
 const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
+/**
+ * The ONLY error text a customer ever sees from an API body. Several
+ * routes answer failures with a machine code in `error` (e.g.
+ * "not_signed_in" alongside code "NO_SESSION") — those codes are for
+ * status handling, never for the screen. Known codes map to a sentence
+ * the customer can act on; anything that still looks like a machine
+ * token (a bare snake_case word, a SQL state, a store fragment) falls
+ * back to the caller's plain-language sentence. Genuine sentences from
+ * the API pass through untouched.
+ */
+function customerError(data: any, fallback: string): string {
+  const code = String(data?.code || "")
+  const raw = String(data?.error || "")
+  if (code === "NO_SESSION" || raw === "not_signed_in") {
+    return "You've been signed out — sign in again to continue. Your booking details are still here."
+  }
+  if (!raw) return fallback
+  if (/^[a-z0-9_]+$/.test(raw) || /23505|23503|constraint|postgrest|supabase/i.test(raw)) return fallback
+  return raw
+}
+
 const STEP_LABELS = ["Sign in", "Pet", "Service", "Time", "Review"]
 const GOOGLE_HREF = "/api/auth/google?portal=customer&next=%2Fbook%2Fappointment"
 
@@ -1069,7 +1090,7 @@ function StepSignin({
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data?.error || "Something went wrong — please try again.")
+        setError(customerError(data, "Something went wrong — please try again."))
         return
       }
       setSent(true)
@@ -1401,7 +1422,7 @@ function PetModal({
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data?.pet) {
-        setError(data?.error || "Could not save — please try again.")
+        setError(customerError(data, "Could not save — please try again."))
         return
       }
       onSaved(data.pet as PetOption, mode)
@@ -2325,18 +2346,18 @@ function StepReview({
         return
       }
       if (res.status === 409 || data?.code === "SLOT_TAKEN") {
-        setError(data?.error || "That time was just taken — pick another.")
+        setError(customerError(data, "That time was just taken — pick another."))
         flow.setStep(3)
         return
       }
       if (res.status === 422 && (data?.code === "PROMO_REJECTED" || data?.code === "POINTS")) {
-        setError(data?.error || "That promo no longer applies — remove it and try again.")
+        setError(customerError(data, "That promo no longer applies — remove it and try again."))
         if (data?.code === "PROMO_REJECTED") setAppliedPromo(null)
         if (data?.code === "POINTS") setPointsToRedeem("")
         return
       }
       if (!res.ok || !data?.url) {
-        setError(data?.error || "Booking failed — please try again.")
+        setError(customerError(data, "Booking failed — please try again."))
         return
       }
       if (data.bookingId) flow.patch({ bookingId: data.bookingId, payMode: effectivePayMode })
@@ -2933,7 +2954,7 @@ function PreCheckInWizard({
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data?.error || "Could not save — please try again.")
+        setError(customerError(data, "Could not save — please try again."))
         return
       }
       onSaved()

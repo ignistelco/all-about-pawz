@@ -22,7 +22,7 @@ import {
 } from "lucide-react"
 import type { BuyBoxProduct } from "./product-detail"
 import type { ProductSeller } from "@/lib/sellers/storefront"
-import { ExpressCheckoutButtons } from "./product-detail"
+import { ExpressCheckoutButtons, ReviewForm } from "./product-detail"
 import { useCart } from "@/lib/wizard/cart-store"
 import type { PdpOption } from "@/lib/shop/taxonomy-db"
 import { cleanText } from "@/lib/shop/clean-text"
@@ -97,6 +97,9 @@ export function PdpOwnerDesign({
   const [activeImg, setActiveImg] = useState(0)
   const [activeTab, setActiveTab] = useState("Details")
   const [added, setAdded] = useState(false)
+  /** "Write a Review" reveals the real review form (POST /api/shop/reviews,
+   *  pending moderation) inline — there is no /reviews/new route. */
+  const [showReviewForm, setShowReviewForm] = useState(false)
   const cart = useCart()
 
   // Active price follows the selected variant (item 3b).
@@ -561,13 +564,20 @@ export function PdpOwnerDesign({
       <section className="mx-auto mt-4 max-w-[1600px] border-t border-[#eee] px-[24px] pt-3">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-[16px] font-black">Customer Reviews</h2>
-          <a
-            href={`/products/${product.slug}/reviews/new`}
+          <button
+            type="button"
+            onClick={() => setShowReviewForm((v) => !v)}
+            aria-expanded={showReviewForm}
             className="rounded-[8px] bg-black px-4 py-2 text-[13px] font-bold text-white"
           >
             Write a Review
-          </a>
+          </button>
         </div>
+        {showReviewForm && (
+          <div className="mb-4">
+            <ReviewForm productId={product.id} />
+          </div>
+        )}
         {product.reviews && product.reviews.length > 0 ? (
           <div className="grid grid-cols-[1fr_1.2fr_3fr] gap-[18px]">
             <div>
