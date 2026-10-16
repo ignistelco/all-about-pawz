@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireAdminApi } from "@/lib/admin/gate";
 import { withPg } from "@/lib/crm/enterprise";
+import {
+  platformGrantsForStaff,
+  syncPortalGrantsToStaff,
+} from "@/lib/admin/module-grant-sync";
 
 /* Admin → Settings → Users: franchise-model permissions.
  *
@@ -179,6 +183,16 @@ export async function GET(req: NextRequest) {
             modulePermissions: Object.fromEntries(mods.rows.map((m: any) => [m.module_key, m.permission_level])),
             actionPermissions: Object.fromEntries(acts.rows.map((a: any) => [a.action_key, a.is_allowed])),
           };
+
+          // The employee-shell truth for this person: their crm_staff
+          // record's platform_module_permissions, in portal vocabulary.
+          // Saving module permissions above mirrors into this store
+          // (module-grant-sync), so this is what the employee portal
+          // will actually render/enforce — shown to the admin as-is.
+          const staffView = await platformGrantsForStaff(client, pu.tenant_id, pu.user_id).catch(() => null);
+          detail.staffLinked = !!staffView;
+          detail.staffId = staffView?.staffId ?? null;
+          detail.employeeModules = staffView?.grants ?? {};
 
           // Seller extras: link portal user -> sellers row by email, then categories + capabilities
           if (pu.role_type === "seller") {
@@ -366,6 +380,7 @@ export async function PUT(req: NextRequest) {
       };
 
       // Module permissions: replace the set.
+      let staffGrantSync: Awaited<ReturnType<typeof syncPortalGrantsToStaff>> | null = null;
       if (modulePermissions && typeof modulePermissions === "object") {
         const scope = roleScope(roleType);
         await client.query(`DELETE FROM public.portal_module_permissions WHERE portal_user_id=$1::uuid`, [puId]);
@@ -381,6 +396,39 @@ export async function PUT(req: NextRequest) {
           );
         }
         await audit("module", "bulk", null, `${Object.keys(modulePermissions).length} modules set`);
+
+        // Mirror onto platform_module_permissions — the store the
+        // employee module gate (and requireModuleApi) actually enforces.
+        // Without this, Settings → Users assignments never reached the
+        // employee shell (census finding: the platform store stood at
+        // 0 rows). Sync is keyed on the target's crm_staff record in
+        // this tenant; franchise guardrails apply inside the sync.
+        const puRow = await client.query(
+          `SELECT user_id::text AS user_id FROM public.portal_users WHERE id=$1::uuid LIMIT 1`,
+          [puId],
+        );
+        const tt = await client.query(
+          `SELECT tenant_type FROM public.tenants WHERE id=$1::uuid LIMIT 1`,
+          [tenant],
+        ).catch(() => ({ rows: [] as any[] }));
+        staffGrantSync = await syncPortalGrantsToStaff(client, {
+          tenantId: tenant,
+          tenantType: tt.rows[0]?.tenant_type ?? null,
+          userId: puRow.rows[0]?.user_id ?? userId ?? null,
+          modulePermissions: modulePermissions as Record<string, string>,
+          scopedCodes: MODULES.filter((m) => m.scopes.includes(scope)).map((m) => m.code),
+        });
+        if (staffGrantSync.staffLinked) {
+          await audit(
+            "module_staff_sync",
+            staffGrantSync.staffId || "",
+            null,
+            `${staffGrantSync.granted} granted, ${staffGrantSync.revoked} revoked` +
+              (staffGrantSync.guardrailSkipped.length
+                ? `, guardrail skipped: ${staffGrantSync.guardrailSkipped.join(",")}`
+                : ""),
+          );
+        }
       }
 
       // Action permissions: replace the set.
@@ -447,7 +495,7 @@ export async function PUT(req: NextRequest) {
       }
 
       await audit("role", roleType, null, `${roleType}@${role.portal}`);
-      return { portalUserId: puId, tenantId: tenant, franchiseLocationId };
+      return { portalUserId: puId, tenantId: tenant, franchiseLocationId, staffGrantSync };
     });
 
     if (!saved) return NextResponse.json({ error: "DB unavailable" }, { status: 500 });
