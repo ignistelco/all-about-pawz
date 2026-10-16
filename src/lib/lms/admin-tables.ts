@@ -36,6 +36,13 @@ export const LMS_CHAIN_TABLES = {
   lessons: { searchCols: ["title"] },
   content_blocks: { searchCols: ["title"] },
   quizzes: { searchCols: ["title"] },
+  // Quick-check questions: the learner reads (lib/lms/learning-loop
+  // loadQuestions) join quiz_questions -> question_bank, but this
+  // allowlist never carried either table, so no admin route could
+  // write a question. Added for the authoring tool (Crew A) — same
+  // generic pg-native CRUD, no new machinery.
+  question_bank: { searchCols: ["question_text"] },
+  quiz_questions: { searchCols: [] as string[] },
   course_versions: { searchCols: [] as string[] },
   pathways: { searchCols: ["title", "name"] },
   media_assets: { searchCols: ["title"] },
