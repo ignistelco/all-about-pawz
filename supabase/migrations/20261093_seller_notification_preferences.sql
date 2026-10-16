@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS public.seller_notification_preferences (
   event_listings boolean NOT NULL DEFAULT true,
   event_account boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS seller_notification_preferences_seller_key
