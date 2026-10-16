@@ -9,9 +9,18 @@
 // Content renders as text, never raw HTML. A lesson whose content rows
 // don't exist yet renders its real honest empty state — the material
 // simply hasn't been added by the school.
+//
+// Viewer surfaces (§6.16.2.6 / §6.16.3.2 / §6.16.3.4): a lesson toolbar
+// (mode switcher, read aloud, expand/collapse), Lesson / Resources /
+// Quick Checks modes, a real <video> player for video blocks (native
+// playback controls, caption track when the block carries one,
+// fullscreen), image/diagram blocks with annotation markers when the
+// block data carries annotations, a Key Takeaways box and a Transcript
+// section — every one of them rendered only from data the lesson
+// actually carries; absent data renders nothing, never a placeholder.
 // ============================================================================
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
@@ -19,10 +28,15 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   Clock,
   ExternalLink,
   FileText,
   HelpCircle,
+  ListChecks,
+  Pause,
+  Play,
+  Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -78,6 +92,8 @@ interface LessonDetail {
   quickChecks: QuickCheck[];
 }
 
+type ViewerMode = 'lesson' | 'resources' | 'checks';
+
 function Paragraphs({ text }: { text: string }) {
   const paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   const blocks = paras.length > 0 ? paras : [text];
@@ -92,16 +108,19 @@ function Paragraphs({ text }: { text: string }) {
   );
 }
 
-function blockText(block: LessonBlock): string | null {
-  if (block.body && block.body.trim()) return block.body;
+function contentString(block: LessonBlock, keys: string[]): string | null {
   const c = block.content;
-  if (c) {
-    for (const key of ['text', 'body', 'caption', 'description']) {
-      const v = c[key];
-      if (typeof v === 'string' && v.trim()) return v;
-    }
+  if (!c) return null;
+  for (const key of keys) {
+    const v = c[key];
+    if (typeof v === 'string' && v.trim()) return v;
   }
   return null;
+}
+
+function blockText(block: LessonBlock): string | null {
+  if (block.body && block.body.trim()) return block.body;
+  return contentString(block, ['text', 'body', 'caption', 'description']);
 }
 
 function blockUrl(block: LessonBlock): string | null {
@@ -114,6 +133,90 @@ function blockUrl(block: LessonBlock): string | null {
   return null;
 }
 
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v)(\?.*)?$/i;
+
+function blockVideoUrl(block: LessonBlock): string | null {
+  const direct = contentString(block, ['video_url', 'videoUrl']);
+  if (direct) return direct;
+  const url = blockUrl(block);
+  if (!url) return null;
+  if ((block.blockType || '').toLowerCase().includes('video')) return url;
+  return VIDEO_EXT.test(url) ? url : null;
+}
+
+function blockCaptionsUrl(block: LessonBlock): string | null {
+  return contentString(block, ['captions_url', 'caption_url', 'subtitles_url', 'captionsUrl']);
+}
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg)(\?.*)?$/i;
+
+function blockImageUrl(block: LessonBlock): string | null {
+  const direct = contentString(block, ['image_url', 'imageUrl']);
+  if (direct) return direct;
+  const url = blockUrl(block);
+  if (!url) return null;
+  const t = (block.blockType || '').toLowerCase();
+  if (t.includes('image') || t.includes('diagram') || t.includes('figure')) return url;
+  return IMAGE_EXT.test(url) ? url : null;
+}
+
+interface BlockAnnotation {
+  label: string;
+  x: number | null;
+  y: number | null;
+}
+
+function blockAnnotations(block: LessonBlock): BlockAnnotation[] {
+  const raw = block.content?.annotations;
+  if (!Array.isArray(raw)) return [];
+  const out: BlockAnnotation[] = [];
+  for (const a of raw) {
+    if (!a || typeof a !== 'object') continue;
+    const rec = a as Record<string, unknown>;
+    const label = typeof rec.label === 'string' ? rec.label : typeof rec.text === 'string' ? rec.text : '';
+    if (!label) continue;
+    out.push({
+      label,
+      x: typeof rec.x === 'number' ? rec.x : null,
+      y: typeof rec.y === 'number' ? rec.y : null,
+    });
+  }
+  return out;
+}
+
+function isTakeawaysBlock(block: LessonBlock): boolean {
+  const t = (block.blockType || '').toLowerCase();
+  return t.includes('takeaway');
+}
+
+function blockTakeaways(block: LessonBlock): string[] {
+  const items = block.content?.items ?? block.content?.takeaways;
+  if (Array.isArray(items)) {
+    return items.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+  }
+  const text = blockText(block);
+  if (!text) return [];
+  return text.split(/\n+/).map((s) => s.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
+}
+
+function isTranscriptBlock(block: LessonBlock): boolean {
+  const t = (block.blockType || '').toLowerCase();
+  if (t.includes('transcript')) return true;
+  return !!contentString(block, ['transcript']);
+}
+
+function blockTranscript(block: LessonBlock): string | null {
+  return contentString(block, ['transcript']) ?? blockText(block);
+}
+
+function blockKind(block: LessonBlock): 'video' | 'image' | 'takeaways' | 'transcript' | 'text' {
+  if (blockVideoUrl(block)) return 'video';
+  if (isTakeawaysBlock(block)) return 'takeaways';
+  if (isTranscriptBlock(block)) return 'transcript';
+  if (blockImageUrl(block)) return 'image';
+  return 'text';
+}
+
 export default function LearnLessonViewerPage() {
   const params = useParams<{ id: string }>();
   const lessonId = String(params?.id || '');
@@ -122,6 +225,9 @@ export default function LearnLessonViewerPage() {
   const [pageError, setPageError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [savingProgress, setSavingProgress] = useState(false);
+  const [mode, setMode] = useState<ViewerMode>('lesson');
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [speaking, setSpeaking] = useState(false);
   const startedRef = useRef(false);
 
   const load = useCallback(() => {
@@ -176,6 +282,15 @@ export default function LearnLessonViewerPage() {
       .catch(() => undefined);
   }, [lesson]);
 
+  // Stop any read-aloud when leaving the lesson.
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
   const markComplete = useCallback(() => {
     if (!lesson || savingProgress) return;
     setSavingProgress(true);
@@ -203,12 +318,62 @@ export default function LearnLessonViewerPage() {
       .finally(() => setSavingProgress(false));
   }, [lesson, savingProgress]);
 
+  const readableText = useMemo(() => {
+    if (!lesson) return '';
+    const parts: string[] = [lesson.title];
+    if (lesson.description) parts.push(lesson.description);
+    if (lesson.contentBody) parts.push(lesson.contentBody);
+    for (const b of lesson.blocks) {
+      const t = blockText(b);
+      if (t) parts.push(t);
+    }
+    return parts.join('\n\n');
+  }, [lesson]);
+
+  const toggleReadAloud = useCallback(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    if (!readableText) return;
+    const utter = new SpeechSynthesisUtterance(readableText);
+    utter.onend = () => setSpeaking(false);
+    utter.onerror = () => setSpeaking(false);
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utter);
+    setSpeaking(true);
+  }, [speaking, readableText]);
+
   const loading = lesson === null && !unauthorized && !pageError && !notFound;
   const blocked = unauthorized || !!pageError || loading;
   const completed = lesson?.myStatus === 'completed' || !!lesson?.myCompletedAt;
   const hasContent =
     !!lesson &&
     ((lesson.contentBody && lesson.contentBody.trim().length > 0) || lesson.blocks.length > 0);
+  const resourceBlocks = useMemo(
+    () => (lesson ? lesson.blocks.filter((b) => blockUrl(b) && !blockVideoUrl(b)) : []),
+    [lesson],
+  );
+  const practiceChecks = useMemo(
+    () => (lesson ? lesson.quickChecks.filter((q) => (q.quizType || '').toLowerCase().includes('practice')) : []),
+    [lesson],
+  );
+  const quizChecks = useMemo(
+    () => (lesson ? lesson.quickChecks.filter((q) => !(q.quizType || '').toLowerCase().includes('practice')) : []),
+    [lesson],
+  );
+  const allCollapsed = lesson ? lesson.blocks.length > 0 && lesson.blocks.every((b) => collapsed[b.id]) : false;
+
+  const toggleBlock = (id: string) =>
+    setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }));
+  const setAllBlocks = (collapse: boolean) => {
+    if (!lesson) return;
+    const next: Record<string, boolean> = {};
+    for (const b of lesson.blocks) next[b.id] = collapse;
+    setCollapsed(next);
+  };
 
   return (
     <LearnSectionShell
@@ -288,100 +453,178 @@ export default function LearnLessonViewerPage() {
             )}
           </header>
 
-          {/* Lesson content (§6.16.3.1.1) */}
-          {hasContent ? (
-            <article className="space-y-5 rounded-xl border bg-card p-6 shadow-sm">
-              {lesson.contentBody && lesson.contentBody.trim() && (
-                <Paragraphs text={lesson.contentBody} />
-              )}
-              {lesson.blocks.map((block) => {
-                const text = blockText(block);
-                const url = blockUrl(block);
-                return (
-                  <section key={block.id} className="space-y-2">
-                    {block.title && (
-                      <h2 className="text-[15.5px] font-semibold text-foreground">
-                        {block.title}
-                      </h2>
-                    )}
-                    {text && <Paragraphs text={text} />}
-                    {url && (
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary underline-offset-2 hover:underline"
-                      >
-                        <ExternalLink className="size-3.5" />
-                        {block.title || 'Open resource'}
-                      </a>
-                    )}
-                    {!text && !url && (
-                      <p className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
-                        <FileText className="size-3.5" />
-                        {block.blockType
-                          ? `${block.blockType.replace(/_/g, ' ')} material`
-                          : 'Lesson material'}
-                      </p>
-                    )}
-                  </section>
-                );
-              })}
-            </article>
-          ) : (
-            <LearnEmptyState icon={BookOpen} title="No lesson content yet">
-              The school hasn&apos;t added the material for this lesson yet.
-              When it&apos;s added, it will appear here.
-            </LearnEmptyState>
-          )}
-
-          {/* Progress action */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-5 py-4 shadow-sm">
-            <p className="text-[13px] text-muted-foreground">
-              {completed
-                ? 'You have completed this lesson.'
-                : 'Finished reading? Mark the lesson complete to record your progress.'}
-            </p>
-            {!completed && (
+          {/* Lesson toolbar (§6.16.2.6.5): mode switcher (§6.16.2.6.1 /
+              §6.16.3.2), read aloud (§6.16.2.2.5 / §6.16.3.1.3),
+              expand/collapse (§6.16.3.1.5) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm">
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Lesson mode">
+              {(
+                [
+                  { key: 'lesson', label: 'Lesson' },
+                  { key: 'resources', label: 'Resources' },
+                  { key: 'checks', label: 'Quick Checks' },
+                ] as { key: ViewerMode; label: string }[]
+              ).map((t) => (
+                <button
+                  key={t.key}
+                  role="tab"
+                  aria-selected={mode === t.key}
+                  onClick={() => setMode(t.key)}
+                  className={cn(
+                    'rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-colors',
+                    mode === t.key
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-muted text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {t.label}
+                  {t.key === 'checks' && lesson.quickChecks.length > 0
+                    ? ` (${lesson.quickChecks.length})`
+                    : ''}
+                  {t.key === 'resources' && resourceBlocks.length > 0
+                    ? ` (${resourceBlocks.length})`
+                    : ''}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
               <Button
-                onClick={markComplete}
-                disabled={savingProgress}
-                className="h-10 rounded-lg px-5 text-[12px] font-bold uppercase tracking-[0.12em]"
+                variant="ghost"
+                onClick={toggleReadAloud}
+                disabled={!readableText}
+                className="h-8 rounded-lg px-3 text-[12px] font-semibold"
+                aria-pressed={speaking}
               >
-                <CheckCircle2 className="mr-1.5 size-4" />
-                {savingProgress ? 'Saving…' : 'Mark complete'}
+                {speaking ? <Pause className="mr-1.5 size-3.5" /> : <Play className="mr-1.5 size-3.5" />}
+                {speaking ? 'Stop' : 'Read aloud'}
               </Button>
-            )}
+              {lesson.blocks.length > 0 && mode === 'lesson' && (
+                <Button
+                  variant="ghost"
+                  onClick={() => setAllBlocks(!allCollapsed)}
+                  className="h-8 rounded-lg px-3 text-[12px] font-semibold"
+                >
+                  {allCollapsed ? 'Expand all' : 'Collapse all'}
+                </Button>
+              )}
+            </div>
           </div>
 
-          {/* Quick checks attached to this lesson (§6.16.3.3) */}
-          {lesson.quickChecks.length > 0 && (
+          {mode === 'lesson' && (
+            <>
+              {hasContent ? (
+                <article className="space-y-5 rounded-xl border bg-card p-6 shadow-sm">
+                  {lesson.contentBody && lesson.contentBody.trim() && (
+                    <Paragraphs text={lesson.contentBody} />
+                  )}
+                  {lesson.blocks.map((block) => {
+                    const kind = blockKind(block);
+                    const isCollapsed = !!collapsed[block.id];
+                    return (
+                      <section key={block.id} className="space-y-2">
+                        <button
+                          onClick={() => toggleBlock(block.id)}
+                          aria-expanded={!isCollapsed}
+                          className="flex w-full items-center justify-between gap-2 text-left"
+                        >
+                          <span className="text-[15.5px] font-semibold text-foreground">
+                            {block.title ||
+                              (kind === 'takeaways'
+                                ? 'Key takeaways'
+                                : kind === 'transcript'
+                                  ? 'Transcript'
+                                  : kind === 'video'
+                                    ? 'Video'
+                                    : '')}
+                          </span>
+                          <ChevronDown
+                            className={cn(
+                              'size-4 shrink-0 text-muted-foreground transition-transform',
+                              isCollapsed && '-rotate-90',
+                            )}
+                          />
+                        </button>
+                        {!isCollapsed && <BlockBody block={block} kind={kind} />}
+                      </section>
+                    );
+                  })}
+                </article>
+              ) : (
+                <LearnEmptyState icon={BookOpen} title="No lesson content yet">
+                  The school hasn&apos;t added the material for this lesson yet.
+                  When it&apos;s added, it will appear here.
+                </LearnEmptyState>
+              )}
+
+              {/* Progress action */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-5 py-4 shadow-sm">
+                <p className="text-[13px] text-muted-foreground">
+                  {completed
+                    ? 'You have completed this lesson.'
+                    : 'Finished reading? Mark the lesson complete to record your progress.'}
+                </p>
+                {!completed && (
+                  <Button
+                    onClick={markComplete}
+                    disabled={savingProgress}
+                    className="h-10 rounded-lg px-5 text-[12px] font-bold uppercase tracking-[0.12em]"
+                  >
+                    <CheckCircle2 className="mr-1.5 size-4" />
+                    {savingProgress ? 'Saving…' : 'Mark complete'}
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+
+          {mode === 'resources' && (
             <section className="space-y-3">
-              <h2 className="text-[15px] font-semibold text-foreground">Quick check</h2>
-              {lesson.quickChecks.map((q) => (
-                <Link
-                  key={q.id}
-                  href={`/customer/learn/quizzes/${q.id}`}
-                  className="flex items-center justify-between gap-3 rounded-xl border bg-card px-5 py-4 shadow-sm transition-colors hover:border-primary/50"
-                >
-                  <span className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
-                      <HelpCircle className="size-4.5 text-primary" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-[14px] font-semibold text-foreground">
-                        {q.title}
+              <h2 className="text-[15px] font-semibold text-foreground">Resources</h2>
+              {resourceBlocks.length === 0 ? (
+                <LearnEmptyState icon={FileText} title="No resources for this lesson">
+                  This lesson doesn&apos;t link any extra material. When the
+                  school adds resources, they will appear here.
+                </LearnEmptyState>
+              ) : (
+                resourceBlocks.map((block) => (
+                  <a
+                    key={block.id}
+                    href={blockUrl(block) || '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center justify-between gap-3 rounded-xl border bg-card px-5 py-4 shadow-sm transition-colors hover:border-primary/50"
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                        <ExternalLink className="size-4.5 text-primary" />
                       </span>
-                      <span className="block text-[12px] text-muted-foreground">
-                        {q.passingScore != null ? `Passing ${q.passingScore}%` : 'Quick check'}
-                        {!q.isPublished ? ' · Draft' : ''}
+                      <span className="min-w-0">
+                        <span className="block truncate text-[14px] font-semibold text-foreground">
+                          {block.title || 'Lesson resource'}
+                        </span>
+                        <span className="block truncate text-[12px] text-muted-foreground">
+                          {blockText(block) || blockUrl(block)}
+                        </span>
                       </span>
                     </span>
-                  </span>
-                  <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
-                </Link>
-              ))}
+                    <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
+                  </a>
+                ))
+              )}
             </section>
+          )}
+
+          {mode === 'checks' && (
+            <div className="space-y-6">
+              <CheckGroup title="Practice" checks={practiceChecks} />
+              <CheckGroup title="Quick checks" checks={quizChecks} />
+              {lesson.quickChecks.length === 0 && (
+                <LearnEmptyState icon={ListChecks} title="No quick checks for this lesson">
+                  This lesson has no practice or quiz checks attached. When
+                  the school adds one, it will appear here.
+                </LearnEmptyState>
+              )}
+            </div>
           )}
 
           {/* Prev / next navigation (§6.16.3.1.7) */}
@@ -431,5 +674,145 @@ export default function LearnLessonViewerPage() {
         </div>
       )}
     </LearnSectionShell>
+  );
+}
+
+function CheckGroup({ title, checks }: { title: string; checks: QuickCheck[] }) {
+  if (checks.length === 0) return null;
+  return (
+    <section className="space-y-3">
+      <h2 className="text-[15px] font-semibold text-foreground">{title}</h2>
+      {checks.map((q) => (
+        <Link
+          key={q.id}
+          href={`/customer/learn/quizzes/${q.id}`}
+          className="flex items-center justify-between gap-3 rounded-xl border bg-card px-5 py-4 shadow-sm transition-colors hover:border-primary/50"
+        >
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
+              <HelpCircle className="size-4.5 text-primary" />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-[14px] font-semibold text-foreground">
+                {q.title}
+              </span>
+              <span className="block text-[12px] text-muted-foreground">
+                {q.passingScore != null ? `Passing ${q.passingScore}%` : 'Quick check'}
+                {!q.isPublished ? ' · Draft' : ''}
+              </span>
+            </span>
+          </span>
+          <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+function BlockBody({ block, kind }: { block: LessonBlock; kind: ReturnType<typeof blockKind> }) {
+  if (kind === 'video') {
+    const src = blockVideoUrl(block);
+    const captions = blockCaptionsUrl(block);
+    const text = blockText(block);
+    return (
+      <div className="space-y-2">
+        {src && (
+          <video controls preload="metadata" className="w-full rounded-lg bg-black" src={src}>
+            {captions && <track kind="captions" src={captions} label="Captions" />}
+          </video>
+        )}
+        {text && <Paragraphs text={text} />}
+      </div>
+    );
+  }
+  if (kind === 'takeaways') {
+    const items = blockTakeaways(block);
+    if (items.length === 0) return null;
+    return (
+      <div className="rounded-lg border border-primary/25 bg-primary/5 p-4">
+        <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-primary">
+          <Sparkles className="size-3.5" /> Key takeaways
+        </p>
+        <ul className="list-disc space-y-1.5 pl-5 text-[14px] leading-relaxed text-foreground/90">
+          {items.map((item, i) => (
+            <li key={i}>{item}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  if (kind === 'transcript') {
+    const text = blockTranscript(block);
+    if (!text) return null;
+    return (
+      <div className="rounded-lg bg-muted/50 p-4">
+        <Paragraphs text={text} />
+      </div>
+    );
+  }
+  if (kind === 'image') {
+    const src = blockImageUrl(block);
+    const annotations = blockAnnotations(block);
+    const text = blockText(block);
+    return (
+      <figure className="space-y-2">
+        {src && (
+          <span className="relative block overflow-hidden rounded-lg border">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={src} alt={block.title || 'Lesson diagram'} className="w-full" />
+            {annotations
+              .filter((a) => a.x != null && a.y != null)
+              .map((a, i) => (
+                <span
+                  key={i}
+                  title={a.label}
+                  className="absolute flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground shadow"
+                  style={{ left: `${a.x}%`, top: `${a.y}%` }}
+                >
+                  {i + 1}
+                </span>
+              ))}
+          </span>
+        )}
+        {annotations.length > 0 && (
+          <ol className="list-decimal space-y-1 pl-5 text-[13px] text-muted-foreground">
+            {annotations.map((a, i) => (
+              <li key={i}>{a.label}</li>
+            ))}
+          </ol>
+        )}
+        {text && (
+          <figcaption>
+            <Paragraphs text={text} />
+          </figcaption>
+        )}
+      </figure>
+    );
+  }
+  const text = blockText(block);
+  const url = blockUrl(block);
+  return (
+    <>
+      {text && <Paragraphs text={text} />}
+      {url && (
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary underline-offset-2 hover:underline"
+        >
+          <ExternalLink className="size-3.5" />
+          {block.title || 'Open resource'}
+        </a>
+      )}
+      {!text && !url && (
+        <p className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+          <FileText className="size-3.5" />
+          {block.blockType
+            ? `${block.blockType.replace(/_/g, ' ')} material`
+            : 'Lesson material'}
+        </p>
+      )}
+    </>
   );
 }
