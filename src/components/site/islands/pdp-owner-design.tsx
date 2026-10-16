@@ -91,8 +91,13 @@ export function PdpOwnerDesign({
   sellers?: ProductSeller[]
 }) {
   const [qty, setQty] = useState(1)
-  /** Selected variant from the product's own variant rows — null = base product. */
-  const [selectedVariant, setSelectedVariant] = useState<PdpOption | null>(null)
+  /** Selected variant from the product's own variant rows. Opens on the
+   *  record this PDP resolved to (isCurrent) so price, stock, image and
+   *  the bag target all describe the listing the customer landed on;
+   *  null only when the family has no current option to preselect. */
+  const [selectedVariant, setSelectedVariant] = useState<PdpOption | null>(
+    () => product.ownVariants?.find((v) => v.isCurrent) ?? null,
+  )
   const [plan, setPlan] = useState<"once" | "reship">("once")
   const [activeImg, setActiveImg] = useState(0)
   const [activeTab, setActiveTab] = useState("Details")
@@ -108,12 +113,22 @@ export function PdpOwnerDesign({
   const priceStr =
     unitCents != null && unitCents > 0 ? `$${(unitCents / 100).toFixed(2)}` : product.price
 
-  // Stock truth: 0 or fewer = out of stock, never "Almost Out — Only 0 left" (item 3c).
+  // Stock truth follows the EFFECTIVE selection: a selected variant is
+  // governed by its OWN record (explicit inStock=false gates; an explicit
+  // stockQuantity of 0 gates; null quantity = unknown = purchasable —
+  // unknown availability is never zero stock). The base record's quantity
+  // governs only the un-selected state; it must not disable buying a
+  // stocked variant, nor bless an out-of-stock one. 0 or fewer = out of
+  // stock, never "Almost Out — Only 0 left" (item 3c).
   const variantInStock = selectedVariant ? selectedVariant.inStock : true
-  const stockQty = product.stockQuantity
+  const stockQty = selectedVariant ? selectedVariant.stockQuantity ?? null : product.stockQuantity
   const outOfStock = !product.inStock || !variantInStock || (stockQty != null && stockQty <= 0)
   const lowStock = !outOfStock && stockQty != null && stockQty <= 5
-  const canBuy = !outOfStock && unitCents != null && unitCents > 0
+  // A selected variant must carry its OWN price to be purchasable: the
+  // bag charges the variant record's price server-side, so falling back
+  // to the base price here would promise a price checkout cannot honor.
+  const variantPriced = !selectedVariant || selectedVariant.priceCents != null
+  const canBuy = !outOfStock && variantPriced && unitCents != null && unitCents > 0
 
   // Variant group heading from the data itself: size-like labels → "Size",
   // otherwise a neutral "Options" (no hardcoded treat sizes — item 3a/27a).
@@ -129,7 +144,7 @@ export function PdpOwnerDesign({
         ? `${cleanProductName(product.name)} — ${selectedVariant.label}`
         : cleanProductName(product.name),
       price: priceStr,
-      image: product.image,
+      image: selectedVariant?.image ?? product.image,
       alt: product.alt,
       category: product.brand,
     })
@@ -248,6 +263,10 @@ export function PdpOwnerDesign({
                 {variants.map((v) => {
                   const isActive =
                     selectedVariant?.productId === v.productId && selectedVariant?.label === v.label
+                  // Gated = explicitly unavailable: inStock=false, or an
+                  // explicit stockQuantity of 0. Unknown quantity (null)
+                  // never gates — unknown availability is not zero stock.
+                  const gated = !v.inStock || v.stockQuantity === 0
                   return (
                     <button
                       key={`${v.productId}-${v.label}`}
@@ -255,10 +274,10 @@ export function PdpOwnerDesign({
                       role="radio"
                       aria-checked={isActive}
                       onClick={() => setSelectedVariant(isActive ? null : v)}
-                      disabled={!v.inStock}
+                      disabled={gated}
                       className={`min-h-[60px] rounded-[9px] border p-[11px_13px] text-left ${
                         isActive ? "bg-[#fffafa]" : "border-[#e7e8eb]"
-                      } ${!v.inStock ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+                      } ${gated ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
                       style={isActive ? { border: `1.5px solid ${RED}` } : undefined}
                     >
                       <b className="block text-[13px]">{v.label}</b>
@@ -384,10 +403,17 @@ export function PdpOwnerDesign({
           </div>
         </div>
 
-        {/* Gallery */}
+        {/* Gallery — a selected variant with its own image takes the hero
+            slot; deselecting returns to the gallery's active image. */}
         <div className="min-w-0">
           <div className="overflow-hidden rounded-[12px] bg-white">
-            {images[activeImg] ? (
+            {selectedVariant?.image ? (
+              <img
+                src={selectedVariant.image}
+                alt={cleanProductName(product.name)}
+                className="block max-h-[520px] w-full object-contain"
+              />
+            ) : images[activeImg] ? (
               <img
                 src={images[activeImg].url}
                 alt={images[activeImg].alt || cleanProductName(product.name)}

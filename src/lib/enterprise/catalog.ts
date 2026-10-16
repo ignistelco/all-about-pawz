@@ -228,12 +228,16 @@ export async function getCatalogProductById(id: string): Promise<CatalogProduct 
 
 export type ProductVariantOption = {
   id: string
+  slug: string | null
   label: string
   priceCents: number | null
   compareAtPriceCents: number | null
   image: string | null
   inStock: boolean
   isActive: boolean
+  /** Supplier-reported units for THIS variant record (null = unknown —
+   *  unknown availability is not zero stock and never gates buying). */
+  stockQuantity: number | null
   cjVid: string | null
 }
 
@@ -249,6 +253,7 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
       `SELECT ci.id,
               ci.name,
               ci.metadata->>'cj_vid' as cj_vid,
+              ci.metadata->>'slug' as slug,
               ci.active,
               -- Prices are stored in DOLLARS in both commerce_prices and
               -- erp_product_skus (verified identical where both exist);
@@ -257,7 +262,8 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
               ROUND(COALESCE(cp.price, es.unit_price, 0) * 100)::int as price_cents,
               ROUND(COALESCE(cp.compare_at_price, 0) * 100)::int as compare_at_cents,
               (SELECT url FROM commerce_product_media WHERE catalog_item_id = ci.id ORDER BY sort_order ASC LIMIT 1) as image,
-              COALESCE((ev.attributes->>'in_stock')::bool, true) as in_stock
+              COALESCE((ev.attributes->>'in_stock')::bool, true) as in_stock,
+              (ev.attributes->>'stock_quantity')::int as stock_quantity
          FROM commerce_catalog_items ci
          -- price_list_id is a UUID; the old literal 'retail' made this
          -- query throw 22P02 on every call, so the PDP variant selector
@@ -291,12 +297,14 @@ export async function getProductVariantsByCjPid(cjPid: string): Promise<ProductV
     }
     return rows.map((r: Record<string, unknown>) => ({
       id: String(r.id),
+      slug: r.slug ? String(r.slug) : null,
       label: familyLabel(String(r.name)) ?? extractVariantLabel(String(r.name)),
       priceCents: r.price_cents ? Number(r.price_cents) : null,
       compareAtPriceCents: r.compare_at_cents ? Number(r.compare_at_cents) : null,
       image: r.image ? String(r.image) : null,
       inStock: Boolean(r.in_stock),
       isActive: Boolean(r.active),
+      stockQuantity: r.stock_quantity != null && Number.isFinite(Number(r.stock_quantity)) ? Number(r.stock_quantity) : null,
       cjVid: r.cj_vid ? String(r.cj_vid) : null,
     }))
   })) ?? []

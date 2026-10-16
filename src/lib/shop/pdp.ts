@@ -260,17 +260,25 @@ async function mapLegacyToPdp(legacy: NonNullable<Awaited<ReturnType<typeof getC
   const alsoBought = merch.alsoBought
   const alsoViewed = merch.alsoViewed
 
-  // CJ variants are option values of THIS listing (not sibling products):
-  // productId/slug stay on the current PDP, isActive → isCurrent. The
-  // buy box only consumes label/price/image/inStock off a variant.
+  // CJ variants are option values of THIS listing, but each one IS its
+  // own catalog record: it carries its own id (the add-to-bag / checkout
+  // target), its own slug, price, image and stock state. Non-canonical
+  // records are inactive as standalone listings by design, so the plain
+  // checkout bridges (which require an active listing) cannot resolve
+  // them — checkout-lines carries a dedicated family-variant bridge that
+  // resolves a variant record at its OWN price when its family has a
+  // live canonical listing. isCurrent marks the record this PDP resolved
+  // to (the family's one active listing) — NOT the row's standalone
+  // `active` flag.
   const ownVariants: PdpData["ownVariants"] = variantRows.map((v) => ({
-    productId: String(legacy.id),
-    slug: String(legacy.slug ?? slug),
+    productId: v.id,
+    slug: v.slug ?? String(legacy.slug ?? slug),
     label: v.label,
     priceCents: v.priceCents,
     image: v.image,
     inStock: v.inStock,
-    isCurrent: v.isActive,
+    isCurrent: v.id === String(legacy.id),
+    stockQuantity: v.stockQuantity,
   }))
 
   return {
