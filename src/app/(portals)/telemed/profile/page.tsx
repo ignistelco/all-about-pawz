@@ -3,6 +3,7 @@
 import { UserCog } from "lucide-react";
 import { useAppStore } from "@/lib/store";
 import { PortalThemeSetting } from "@/components/pawz/settings/PortalThemeSetting";
+import { PayoutSetupPanel } from "@/components/pawz/telemed/PayoutSetupPanel";
 
 // ============================================================================
 // Personal Settings — the telemedicine console's OWN account settings page.
@@ -63,6 +64,11 @@ export default function TelemedProfilePage() {
           </p>
         )}
       </section>
+
+      {/* §1.8 payout setup — renders only for veterinarian accounts
+          (the panel checks the payout-setup API and stays silent for
+          everyone else). */}
+      <PayoutSetupPanel />
 
       <PortalThemeSetting />
     </div>

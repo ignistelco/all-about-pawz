@@ -7,6 +7,7 @@ import {
   shapeVideoDoor,
   type SessionVideoDoor,
 } from "@/lib/telemedicine/video"
+import { getConsultFeeCents } from "@/lib/telemedicine/pricing"
 
 // ============================================================================
 // telemedicine/customer.ts — Customer Portal §19 · PET OWNER EXPERIENCE
@@ -35,8 +36,11 @@ import {
 //                              20261051 = an open "request a doc" awaiting
 //                              assignment), pet_id, patient_state, vcpr_id
 //                              (FK → virtual_vcprs, set when a VCPR exists),
-//                              gross_consult_fee_cents (schema default 7500 —
-//                              the fee comes from the RECORD, never code),
+//                              gross_consult_fee_cents (stamped at booking
+//                              from the ADMIN-SET consult fee —
+//                              telemedicine/pricing.ts; until the admin
+//                              sets it, the $75 default applies. The fee
+//                              comes from the RECORD, never code),
 //                              Stripe payment/payout split columns, SOAP
 //                              fields, status CHECK (booked/in_progress/
 //                              completed/cancelled/no_show/failed),
@@ -611,20 +615,28 @@ export interface BookConsultInput {
   vcprId: string | null
 }
 
-/** Write the consult record. The fee is the schema default — read back, never set here. */
+/**
+ * Write the consult record. The fee is STAMPED here from the admin-set
+ * consult fee in force for the tenant (telemedicine/pricing.ts — owner
+ * ruling 2026-10-16: pricing is the admin's setting, not a schema
+ * default); until the admin sets it, the $75 default applies. From
+ * this write on, the fee lives on the RECORD and every reader reads
+ * the record — a later price change never reprices a booked consult.
+ */
 export async function bookConsult(
   client: pg.Client,
   identity: TelemedIdentity,
   input: BookConsultInput,
 ): Promise<ConsultRecord | null> {
   if (!identity.crmCustomerId) return null
+  const feeCents = await getConsultFeeCents(client, MASTER_TENANT())
   const ins = await client.query(
     `INSERT INTO clinical.consultation_sessions
        (tenant_id, client_id, vet_id, pet_id, patient_state, assigned_mode,
         vcpr_id, scheduled_at, chief_complaint, urgency_level, status,
-        consent_telemedicine, consent_at)
+        consent_telemedicine, consent_at, gross_consult_fee_cents)
      VALUES ($1, $2, $3, $4, $5, 'TELEMEDICINE', $6, $7, $8, $9, 'booked',
-             true, now())
+             true, now(), $10)
      RETURNING id`,
     [
       MASTER_TENANT(),
@@ -636,6 +648,7 @@ export async function bookConsult(
       input.scheduledAt,
       input.chiefComplaint,
       input.urgencyLevel,
+      feeCents,
     ],
   )
   const id = ins.rows[0]?.id

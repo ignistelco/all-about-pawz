@@ -3,14 +3,16 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 
-// Telemedicine §17 — the payouts & tax REVIEW desk, over
+// Telemedicine §17 — the payouts & tax desk, over
 // GET /api/admin/telemed/payouts and GET /api/admin/telemed/tax-documents.
-// READ + REVIEW ONLY, deliberately: the state machine's acts
-// (schedule / freeze / release / reverse / cancel) exist on the API
-// but executing money movement waits on the owner's money-model
-// decision and live Connect accounts — neither exists. This page
-// therefore wires no action buttons and says so, rather than
-// presenting acts that cannot settle.
+// The owner decided the money model (2026-10-16): telemed money is
+// Stripe Connect Express, the same rail as sellers. The desk therefore
+// wires the acts: EXECUTE RELEASE runs a due payout through the payout
+// executor (real Stripe transfer + journal entry, via
+// POST /api/admin/telemed/payouts/execute) and freeze / unfreeze /
+// cancel run the §17 state machine's recorded acts. A refusal from
+// the executor (frozen by a Case, account not enabled, books not
+// ready) is shown as the server states it — never papered over.
 
 type PayoutOverview = {
   totals: { records: number; byStatus: Array<{ status: string; count: number; amountCents: number }> };
@@ -58,37 +60,101 @@ export default function AdminTelemedPayoutsPage() {
   const [payouts, setPayouts] = useState<PayoutOverview | null>(null);
   const [tax, setTax] = useState<TaxOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actingId, setActingId] = useState<string | null>(null);
+
+  const load = async () => {
+    const [pRes, tRes] = await Promise.all([
+      fetch('/api/admin/telemed/payouts'),
+      fetch('/api/admin/telemed/tax-documents'),
+    ]);
+    const pBody = await pRes.json().catch(() => null);
+    const tBody = await tRes.json().catch(() => null);
+    if (!pRes.ok || pBody?.ok === false) {
+      setError(pBody?.message ?? pBody?.error ?? 'Could not load payouts.');
+      return;
+    }
+    setError(null);
+    setPayouts(pBody?.payouts ?? null);
+    if (tRes.ok && tBody?.ok !== false) setTax(tBody?.tax ?? null);
+  };
 
   useEffect(() => {
-    (async () => {
-      const [pRes, tRes] = await Promise.all([
-        fetch('/api/admin/telemed/payouts'),
-        fetch('/api/admin/telemed/tax-documents'),
-      ]);
-      const pBody = await pRes.json().catch(() => null);
-      const tBody = await tRes.json().catch(() => null);
-      if (!pRes.ok || pBody?.ok === false) {
-        setError(pBody?.message ?? pBody?.error ?? 'Could not load payouts.');
+    load().catch(() => setError('Could not load payouts.'));
+  }, []);
+
+  const act = async (payoutId: string, action: 'execute' | 'freeze' | 'unfreeze' | 'cancel') => {
+    setNotice(null);
+    let reason: string | undefined;
+    if (action === 'freeze' || action === 'cancel') {
+      const entered = window.prompt(
+        action === 'freeze'
+          ? 'Reason for freezing this payout (recorded on the audit trail):'
+          : 'Reason for cancelling this payout (recorded on the audit trail):',
+      );
+      if (entered === null) return;
+      if (!entered.trim()) {
+        setNotice('A reason is required for that act — nothing was changed.');
         return;
       }
-      setPayouts(pBody?.payouts ?? null);
-      if (tRes.ok && tBody?.ok !== false) setTax(tBody?.tax ?? null);
-    })().catch(() => setError('Could not load payouts.'));
-  }, []);
+      reason = entered.trim();
+    }
+    setActingId(payoutId);
+    try {
+      const res = action === 'execute'
+        ? await fetch('/api/admin/telemed/payouts/execute', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ payoutId }),
+          })
+        : await fetch('/api/admin/telemed/payouts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action, payoutId, reason }),
+          });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || body?.ok === false) {
+        setNotice(body?.message ?? body?.error ?? `The ${action} act was refused.`);
+      } else if (action === 'execute') {
+        setNotice(
+          `Released — Stripe transfer ${body.execution?.transferId ?? ''} in ${body.execution?.mode ?? ''} mode; journal entry recorded.`,
+        );
+      } else {
+        setNotice(
+          action === 'freeze'
+            ? 'Payout frozen.'
+            : action === 'unfreeze'
+              ? 'Payout unfrozen.'
+              : 'Payout cancelled.',
+        );
+      }
+      await load();
+    } catch {
+      setNotice('The act could not reach the server — nothing was changed.');
+    }
+    setActingId(null);
+  };
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-8">
       <Link href="/admin/telemed" className="text-sm text-orange-600 hover:underline">
         ← Telemedicine desk
       </Link>
-      <h1 className="mt-3 text-2xl font-semibold text-gray-900">Payouts &amp; tax — review</h1>
+      <h1 className="mt-3 text-2xl font-semibold text-gray-900">Payouts &amp; tax</h1>
       <p className="mt-1 text-sm text-gray-500">
         What the payout state machine has recorded: splits on charges,
-        scheduled payouts, and 1099 documents. Review only — executing a
-        release, freeze, or reversal waits on the platform&rsquo;s money-model
-        decision and connected payout accounts, so no action buttons are
-        offered here.
+        scheduled payouts, and 1099 documents. Vet payouts execute over
+        Stripe Connect Express — the same rail as seller payouts: a due
+        release runs a real transfer to the vet&rsquo;s connected account
+        and posts its journal entry. Freeze holds a payout under an open
+        Case; a frozen payout cannot execute until it is unfrozen.
       </p>
+
+      {notice ? (
+        <div className="mt-6 rounded-lg border border-gray-300 bg-gray-50 px-4 py-3 text-sm text-gray-800">
+          {notice}
+        </div>
+      ) : null}
 
       {error ? (
         <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -135,19 +201,51 @@ export default function AdminTelemedPayoutsPage() {
             <>
               <h2 className="mt-8 text-base font-semibold text-gray-900">Recent payouts</h2>
               <ul className="mt-3 divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
-                {payouts.recent.map(({ payout, vetName }) => (
-                  <li key={payout.id} className="flex justify-between px-4 py-3 text-gray-700">
-                    <span>
-                      {vetName ?? 'Veterinarian'} · {money(payout.amountCents)}{' '}
-                      {payout.currency.toUpperCase()} · {payout.status}
-                      {payout.frozenAt ? ' · frozen' : ''}
-                    </span>
-                    <span className="text-gray-500">
-                      release {new Date(payout.scheduledReleaseAt).toLocaleDateString()}
-                      {payout.releaseDue ? ' · due' : ''}
-                    </span>
-                  </li>
-                ))}
+                {payouts.recent.map(({ payout, vetName }) => {
+                  const frozen = payout.status === 'frozen' || Boolean(payout.frozenAt);
+                  const busy = actingId === payout.id;
+                  const btn =
+                    'rounded border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50';
+                  const primaryBtn =
+                    'rounded bg-gray-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-gray-700 disabled:opacity-50';
+                  return (
+                    <li key={payout.id} className="px-4 py-3 text-gray-700">
+                      <div className="flex justify-between">
+                        <span>
+                          {vetName ?? 'Veterinarian'} · {money(payout.amountCents)}{' '}
+                          {payout.currency.toUpperCase()} · {payout.status}
+                          {payout.frozenAt ? ' · frozen' : ''}
+                        </span>
+                        <span className="text-gray-500">
+                          release {new Date(payout.scheduledReleaseAt).toLocaleDateString()}
+                          {payout.releaseDue ? ' · due' : ''}
+                        </span>
+                      </div>
+                      {(payout.status === 'scheduled' || frozen) && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {payout.status === 'scheduled' && !frozen && payout.releaseDue && (
+                            <button className={primaryBtn} disabled={busy} onClick={() => act(payout.id, 'execute')}>
+                              {busy ? 'Working…' : 'Execute release'}
+                            </button>
+                          )}
+                          {payout.status === 'scheduled' && !frozen && (
+                            <button className={btn} disabled={busy} onClick={() => act(payout.id, 'freeze')}>
+                              Freeze
+                            </button>
+                          )}
+                          {frozen && (
+                            <button className={btn} disabled={busy} onClick={() => act(payout.id, 'unfreeze')}>
+                              Unfreeze
+                            </button>
+                          )}
+                          <button className={btn} disabled={busy} onClick={() => act(payout.id, 'cancel')}>
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </>
           ) : null}

@@ -50,8 +50,9 @@ const URGENCIES = ["ROUTINE", "URGENT", "EMERGENCY", "INFO"] as const
 // with the rule in the response — unless the pet already holds an active
 // VCPR (virtual_vcprs), in which case the consult rides that relationship
 // and vcpr_id is stamped on the record. No availability is promised and no
-// fee is charged here: the fee on the returned record is the schema's own
-// gross_consult_fee_cents, and payment is a later, separate leg.
+// fee is charged here: the fee on the returned record is the admin-set
+// consult fee (telemedicine/pricing.ts) stamped onto
+// gross_consult_fee_cents at booking, and payment is a later, separate leg.
 export async function POST(req: NextRequest) {
   const { user, identity } = await telemedSession()
   if (!identity) {

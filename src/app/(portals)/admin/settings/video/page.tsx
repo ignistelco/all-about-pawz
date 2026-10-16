@@ -12,6 +12,13 @@ type FieldState = {
   masked: string | null;
 };
 
+type PricingState = {
+  consultFeeCents: number;
+  consultFeeIsSet: boolean;
+  consultFeeSource: 'tenant' | 'platform' | 'default';
+  defaultConsultFeeCents: number;
+};
+
 type VideoSettings = {
   hasRow: boolean;
   provider: 'zoom' | 'google_meet' | null;
@@ -60,6 +67,9 @@ function SecretField({
 
 export default function VideoSettingsPage() {
   const [settings, setSettings] = useState<VideoSettings | null>(null);
+  const [pricing, setPricing] = useState<PricingState | null>(null);
+  const [feeInput, setFeeInput] = useState('');
+  const [savingFee, setSavingFee] = useState(false);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
   const [saving, setSaving] = useState(false);
@@ -81,15 +91,50 @@ export default function VideoSettingsPage() {
     setEnabled(next.enabled);
   };
 
+  const applyPricing = (next: PricingState | null | undefined) => {
+    if (!next) return;
+    setPricing(next);
+    setFeeInput((next.consultFeeCents / 100).toFixed(2));
+  };
+
   const load = async () => {
     setLoading(true);
     try {
       const res = await fetch('/api/admin/settings/video');
       const j = await res.json();
-      if (j?.ok) applySettings(j.settings);
+      if (j?.ok) { applySettings(j.settings); applyPricing(j.pricing); }
       else setMsg(j?.error || 'Failed to load video settings.');
     } catch { setMsg('Failed to load video settings.'); }
     setLoading(false);
+  };
+
+  const savePricing = async (clear: boolean) => {
+    setSavingFee(true); setMsg('');
+    let consultFeeCents: number | null = null;
+    if (!clear) {
+      const dollars = Number(feeInput);
+      if (!Number.isFinite(dollars) || dollars < 1 || dollars > 10000) {
+        setMsg('Enter a consult fee between $1.00 and $10,000.00.');
+        setSavingFee(false);
+        return;
+      }
+      consultFeeCents = Math.round(dollars * 100);
+    }
+    try {
+      const res = await fetch('/api/admin/settings/video', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, enabled, consultFeeCents }),
+      });
+      const j = await res.json();
+      if (j?.ok) {
+        applySettings(j.settings);
+        applyPricing(j.pricing);
+        setMsg(clear
+          ? 'Consult fee cleared. New bookings use the default price until a fee is set.'
+          : 'Consult fee saved. It applies to new bookings; consults already booked keep the fee on their record.');
+      } else setMsg(j?.error || 'Could not save the consult fee.');
+    } catch { setMsg('Could not save the consult fee.'); }
+    setSavingFee(false);
   };
 
   useEffect(() => { load(); }, []);
@@ -130,6 +175,7 @@ export default function VideoSettingsPage() {
         setMsg('Saved. Telemedicine sessions will use these settings when video is started.');
         clearCredentialInputs();
         applySettings(j.settings);
+        applyPricing(j.pricing);
       } else setMsg(j?.error || 'Save failed.');
     } catch { setMsg('Save failed.'); }
     setSaving(false);
@@ -280,6 +326,54 @@ export default function VideoSettingsPage() {
             />
           </>
         )}
+      </div>
+
+      <div className="border border-border rounded p-4 mb-6">
+        <h2 className="text-sm font-semibold mb-1">Consult pricing</h2>
+        <p className="text-xs text-muted-foreground mb-4">
+          The fee a pet owner is quoted for a telemedicine consult. You set the price; it is
+          stamped onto each new booking&rsquo;s record, and consults already booked keep the
+          fee they were booked at. Until a fee is set, the default of{' '}
+          {pricing ? `$${(pricing.defaultConsultFeeCents / 100).toFixed(2)}` : '$75.00'} applies.
+        </p>
+        {pricing && (
+          <p className="text-sm mb-4">
+            Fee in force for new bookings:{' '}
+            <span className="font-semibold">${(pricing.consultFeeCents / 100).toFixed(2)}</span>
+            <span className="text-muted-foreground">
+              {pricing.consultFeeIsSet
+                ? pricing.consultFeeSource === 'tenant'
+                  ? ' · set for this practice'
+                  : ' · set platform-wide'
+                : ' · default (not yet set)'}
+            </span>
+          </p>
+        )}
+        <label className="text-xs font-semibold uppercase tracking-wider">Consult fee (USD)</label>
+        <div className="flex flex-wrap items-center gap-2 mt-1">
+          <div className="flex items-center">
+            <span className="text-sm text-muted-foreground mr-1">$</span>
+            <input
+              type="number" min="1" max="10000" step="0.01" inputMode="decimal"
+              value={feeInput} onChange={(e) => setFeeInput(e.target.value)}
+              className="w-36 border border-border rounded p-2 text-sm bg-background"
+            />
+          </div>
+          <button
+            onClick={() => savePricing(false)} disabled={savingFee}
+            className="px-4 py-2 rounded bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50"
+          >
+            {savingFee ? 'Saving…' : 'Save consult fee'}
+          </button>
+          {pricing?.consultFeeIsSet && pricing.consultFeeSource === 'tenant' && (
+            <button
+              onClick={() => savePricing(true)} disabled={savingFee}
+              className="px-4 py-2 rounded border border-border text-sm font-medium disabled:opacity-50"
+            >
+              Use default price
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2">
