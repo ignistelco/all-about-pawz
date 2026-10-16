@@ -25,9 +25,9 @@ export const dynamic = "force-dynamic";
 //         keeping its completed status.
 // PLACEMENTS / REGIONS / CATEGORIES below mirror the wizard's option
 // lists so the settings form validates against the same vocabulary.
-export const PLACEMENTS = ["homepage", "category", "deals", "email"] as const;
-export const REGIONS = ["us", "ca", "uk", "eu", "au"] as const;
-export const CATEGORIES = [
+const PLACEMENTS = ["homepage", "category", "deals", "email"] as const;
+const REGIONS = ["us", "ca", "uk", "eu", "au"] as const;
+const CATEGORIES = [
   "Dog food",
   "Dog toys",
   "Cat food",
