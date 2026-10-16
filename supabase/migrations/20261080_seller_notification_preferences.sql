@@ -10,6 +10,14 @@
 -- preferences either — lib/sellers/storefront.ts records the live
 -- shape: sellers has NO metadata/jsonb column.
 --
+-- FK shape (reviewed 2026-10-16): seller_id carries a plain
+-- REFERENCES sellers(id) — sellers(id) is the primary key. A composite
+-- (tenant_id, seller_id) → sellers(tenant_id, id) FK would require a
+-- UNIQUE(tenant_id, id) on sellers that is not evidenced anywhere in
+-- the repo's migrations, so it is not used; tenant scoping is enforced
+-- by the API (seller resolved from the session under the tenant) and
+-- the (tenant_id, seller_id) unique index below.
+--
 -- So this migration creates the missing store, one row per seller:
 -- channel toggles (in-portal feed / email / SMS) plus per-event toggles
 -- for the event classes the platform actually delivers to sellers
@@ -27,7 +35,7 @@
 CREATE TABLE IF NOT EXISTS public.seller_notification_preferences (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.tenants(id),
-  seller_id uuid NOT NULL,
+  seller_id uuid NOT NULL REFERENCES public.sellers(id),
   channel_in_portal boolean NOT NULL DEFAULT true,
   channel_email boolean NOT NULL DEFAULT true,
   channel_sms boolean NOT NULL DEFAULT false,
@@ -39,8 +47,6 @@ CREATE TABLE IF NOT EXISTS public.seller_notification_preferences (
   event_account boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT seller_notification_preferences_tenant_seller_fk
-    FOREIGN KEY (tenant_id, seller_id) REFERENCES public.sellers(tenant_id, id)
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS seller_notification_preferences_seller_key

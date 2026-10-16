@@ -8,6 +8,7 @@
 // empty library with working search — not a fake category grid.
 
 import { useState } from "react"
+import Link from "next/link"
 import { BookOpen, Search } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { SellerLoadError, SellerLoading, field, useSellerApi } from "@/components/pawz/seller/SellerData"
@@ -19,7 +20,9 @@ export default function DocsPage() {
   const [query, setQuery] = useState("")
 
   const articles = (data?.articles ?? []).filter((a) =>
-    `${field(a, "title")} ${field(a, "domain_name")}`.toLowerCase().includes(query.toLowerCase())
+    `${field(a, "title")} ${field(a, "domain_name")} ${field(a, "body")}`
+      .toLowerCase()
+      .includes(query.toLowerCase())
   )
   const byDomain = new Map<string, Record<string, unknown>[]>()
   for (const a of articles) {
@@ -67,7 +70,16 @@ export default function DocsPage() {
             <div className="divide-y rounded-xl border bg-card">
               {items.map((a) => (
                 <article key={String(a.id)} className="px-5 py-4">
-                  <h4 className="font-medium">{field(a, "title")}</h4>
+                  {field(a, "slug") !== "—" ? (
+                    <Link
+                      href={`/seller/docs/${field(a, "slug")}`}
+                      className="font-medium text-primary hover:underline"
+                    >
+                      {field(a, "title")}
+                    </Link>
+                  ) : (
+                    <h4 className="font-medium">{field(a, "title")}</h4>
+                  )}
                   {field(a, "body") !== "—" && (
                     <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm text-muted-foreground">
                       {field(a, "body")}
