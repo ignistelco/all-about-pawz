@@ -53,8 +53,9 @@ interface TrainingData {
   enrollments: {
     id: string; status: string; progressPercentage: number;
     enrolledAt: string | null; completedAt: string | null; course: TrainingCourse;
+    launchUrl?: string;
   }[];
-  catalog: (TrainingCourse & { enrolled: boolean })[];
+  catalog: (TrainingCourse & { enrolled: boolean; launchUrl?: string })[];
 }
 
 interface IncidentRow {
@@ -594,9 +595,28 @@ export default function EmployeeHrPage() {
                           </div>
                         </div>
                         <span className="text-[12px] tabular-nums text-muted-foreground shrink-0">{Math.round(e.progressPercentage)}%</span>
-                        <a href="/customer/learn" target="_blank" rel="noreferrer" className="text-[12px] font-semibold text-primary hover:text-primary/80 shrink-0">
+                        <button
+                          type="button"
+                          className="text-[12px] font-semibold text-primary hover:text-primary/80 shrink-0"
+                          onClick={async () => {
+                            // Record the launch in the training register, then
+                            // open the canvas at this course. The canvas opens
+                            // either way — a failed record never traps the
+                            // learner — and the register row is what the
+                            // Training & certifications list above reads.
+                            try {
+                              await fetch('/api/employee/training', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ user_id: userId, course_id: e.course.id, action: 'launch' }),
+                              });
+                            } catch { /* canvas still opens */ }
+                            window.open(e.launchUrl || `/customer/learn?course=${encodeURIComponent(e.course.id)}`, '_blank', 'noreferrer');
+                            load();
+                          }}
+                        >
                           Launch
-                        </a>
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -606,13 +626,18 @@ export default function EmployeeHrPage() {
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Resources — course catalog</p>
                     <div className="divide-y divide-border">
                       {training.catalog.filter((c) => !c.enrolled).map((c) => (
-                        <div key={c.id} className="py-2">
-                          <p className="text-[13px] font-medium text-foreground truncate">{c.title}</p>
-                          <p className="text-[11px] text-muted-foreground">
-                            {c.category || c.courseType || 'Course'}
-                            {c.totalEstimatedHours ? ` · ${c.totalEstimatedHours}h` : ''}
-                            {c.difficultyLevel ? ` · ${c.difficultyLevel}` : ''}
-                          </p>
+                        <div key={c.id} className="py-2 flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-medium text-foreground truncate">{c.title}</p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {c.category || c.courseType || 'Course'}
+                              {c.totalEstimatedHours ? ` · ${c.totalEstimatedHours}h` : ''}
+                              {c.difficultyLevel ? ` · ${c.difficultyLevel}` : ''}
+                            </p>
+                          </div>
+                          <a href={c.launchUrl || `/customer/learn?course=${encodeURIComponent(c.id)}`} target="_blank" rel="noreferrer" className="text-[12px] font-semibold text-primary hover:text-primary/80 shrink-0">
+                            View
+                          </a>
                         </div>
                       ))}
                     </div>
