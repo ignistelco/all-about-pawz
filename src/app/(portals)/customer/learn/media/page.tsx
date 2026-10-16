@@ -1,6 +1,19 @@
 'use client';
 
-import { Layers, PlayCircle } from 'lucide-react';
+// ============================================================================
+// Learn Media (Customer Portal Tree §6.16.12) — the published media
+// gallery over lms.media_assets with real in-page players: <video>
+// (poster, caption track when the asset carries one, native controls
+// + fullscreen) for video, <audio> for audio, inline images, and
+// link-out cards only for types a browser can't play. Filter tabs by
+// kind. Transcripts render when the asset carries one. Upload is a
+// school-side action in this data model (assets are published by the
+// school), so no learner upload control is faked here.
+// ============================================================================
+
+import { useMemo, useState } from 'react';
+import { ExternalLink, FileAudio, FileImage, FileVideo, Layers } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import {
   LearnEmptyState,
   LearnSectionShell,
@@ -18,7 +31,21 @@ interface MediaRow {
   thumbnailUrl: string | null;
   durationSeconds: number | null;
   mimeType: string | null;
+  captionsUrl: string | null;
+  transcript: string | null;
   createdAt: string | null;
+}
+
+type MediaKind = 'video' | 'audio' | 'image' | 'other';
+type MediaFilter = 'all' | MediaKind;
+
+function kindOf(m: MediaRow): MediaKind {
+  const t = (m.assetType || '').toLowerCase();
+  const mime = (m.mimeType || '').toLowerCase();
+  if (t.includes('video') || mime.startsWith('video/')) return 'video';
+  if (t.includes('audio') || t.includes('podcast') || mime.startsWith('audio/')) return 'audio';
+  if (t.includes('image') || t.includes('diagram') || mime.startsWith('image/')) return 'image';
+  return 'other';
 }
 
 const formatDuration = (s: number | null): string => {
@@ -28,10 +55,26 @@ const formatDuration = (s: number | null): string => {
   return m > 0 ? `${m}:${String(sec).padStart(2, '0')}` : `0:${String(sec).padStart(2, '0')}`;
 };
 
+const KIND_ICON: Record<MediaKind, typeof FileVideo> = {
+  video: FileVideo,
+  audio: FileAudio,
+  image: FileImage,
+  other: Layers,
+};
+
 export default function LearnMediaPage() {
   const { data, unauthorized, pageError, loading, reload } = useLearnSection<{ media: MediaRow[] }>('media');
-  const media = data?.media ?? [];
+  const media = useMemo(() => data?.media ?? [], [data]);
   const blocked = unauthorized || !!pageError || loading;
+  const [filter, setFilter] = useState<MediaFilter>('all');
+  const [openTranscript, setOpenTranscript] = useState<string | null>(null);
+
+  const counts = useMemo(() => {
+    const c: Record<MediaKind, number> = { video: 0, audio: 0, image: 0, other: 0 };
+    for (const m of media) c[kindOf(m)] += 1;
+    return c;
+  }, [media]);
+  const visible = filter === 'all' ? media : media.filter((m) => kindOf(m) === filter);
 
   return (
     <LearnSectionShell
@@ -42,47 +85,121 @@ export default function LearnMediaPage() {
       <LearnSectionStates unauthorized={unauthorized} pageError={pageError} loading={loading} onRetry={reload} />
       {!blocked && media.length === 0 && (
         <LearnEmptyState icon={Layers} title="No media published">
-          The school hasn&apos;t published any course media yet. Videos,
-          audio, and other media will appear here when they do.
+          Your school hasn&apos;t published any media yet. Videos, audio,
+          and diagrams from your courses will appear here.
         </LearnEmptyState>
       )}
       {!blocked && media.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {media.map((m) => (
-            <article key={m.id} className="overflow-hidden rounded-xl border bg-card shadow-sm">
-              {m.thumbnailUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={m.thumbnailUrl} alt="" className="h-36 w-full object-cover" />
-              ) : (
-                <div className="flex h-36 items-center justify-center bg-muted">
-                  <PlayCircle className="size-10 text-primary" />
-                </div>
-              )}
-              <div className="p-4">
-                <h2 className="text-[14.5px] font-semibold leading-snug text-foreground">{m.title}</h2>
-                <p className="mt-1 text-[12px] text-muted-foreground">
-                  {m.assetType ? `${m.assetType.replaceAll('_', ' ')}` : 'Media'}
-                  {m.durationSeconds != null ? ` · ${formatDuration(m.durationSeconds)}` : ''}
-                  {prettyDate(m.createdAt) ? ` · ${prettyDate(m.createdAt)}` : ''}
-                </p>
-                {m.description && (
-                  <p className="mt-2 line-clamp-2 text-[12.5px] leading-relaxed text-muted-foreground">
-                    {m.description}
-                  </p>
+        <div className="space-y-5">
+          {/* Filter tabs (§6.16.12.5) */}
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Media filters">
+            {(
+              [
+                { key: 'all', label: `All (${media.length})` },
+                { key: 'video', label: `Video (${counts.video})` },
+                { key: 'audio', label: `Audio (${counts.audio})` },
+                { key: 'image', label: `Images (${counts.image})` },
+                { key: 'other', label: `Other (${counts.other})` },
+              ] as { key: MediaFilter; label: string }[]
+            ).map((t) => (
+              <button
+                key={t.key}
+                role="tab"
+                aria-selected={filter === t.key}
+                onClick={() => setFilter(t.key)}
+                className={cn(
+                  'rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-colors',
+                  filter === t.key
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-muted text-muted-foreground hover:text-foreground',
                 )}
-                {m.fileUrl && (
-                  <a
-                    href={m.fileUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-3 inline-flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.08em] text-primary hover:underline"
-                  >
-                    <PlayCircle className="size-4" /> Open media
-                  </a>
-                )}
-              </div>
-            </article>
-          ))}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {visible.length === 0 ? (
+            <LearnEmptyState icon={Layers} title="Nothing in this filter">
+              No media of this kind has been published yet.
+            </LearnEmptyState>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {visible.map((m) => {
+                const kind = kindOf(m);
+                const Icon = KIND_ICON[kind];
+                return (
+                  <article key={m.id} className="overflow-hidden rounded-xl border bg-card shadow-sm">
+                    {kind === 'video' && m.fileUrl ? (
+                      <video
+                        controls
+                        preload="metadata"
+                        poster={m.thumbnailUrl || undefined}
+                        className="aspect-video w-full bg-black"
+                        src={m.fileUrl}
+                      >
+                        {m.captionsUrl && <track kind="captions" src={m.captionsUrl} label="Captions" />}
+                      </video>
+                    ) : kind === 'image' && m.fileUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={m.fileUrl} alt={m.title} className="aspect-video w-full object-cover" />
+                    ) : m.thumbnailUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={m.thumbnailUrl} alt="" className="aspect-video w-full object-cover" />
+                    ) : (
+                      <span className="flex aspect-video w-full items-center justify-center bg-muted/50">
+                        <Icon className="size-10 text-muted-foreground" />
+                      </span>
+                    )}
+                    <div className="space-y-2 p-4">
+                      <h2 className="text-[14px] font-semibold leading-snug text-foreground">{m.title}</h2>
+                      <p className="text-[11.5px] uppercase tracking-wide text-muted-foreground">
+                        {(m.assetType || 'media').replace(/_/g, ' ')}
+                        {m.durationSeconds ? ` · ${formatDuration(m.durationSeconds)}` : ''}
+                        {prettyDate(m.createdAt) ? ` · ${prettyDate(m.createdAt)}` : ''}
+                      </p>
+                      {kind === 'audio' && m.fileUrl && (
+                        <audio controls preload="metadata" className="w-full" src={m.fileUrl} />
+                      )}
+                      {m.description && (
+                        <p className="line-clamp-3 text-[12.5px] leading-relaxed text-muted-foreground">
+                          {m.description}
+                        </p>
+                      )}
+                      <span className="flex flex-wrap items-center gap-3">
+                        {kind === 'other' && m.fileUrl && (
+                          <a
+                            href={m.fileUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary underline-offset-2 hover:underline"
+                          >
+                            <ExternalLink className="size-3.5" /> Open media
+                          </a>
+                        )}
+                        {m.transcript && (
+                          <button
+                            onClick={() => setOpenTranscript(openTranscript === m.id ? null : m.id)}
+                            aria-expanded={openTranscript === m.id}
+                            className="text-[12px] font-semibold text-primary underline-offset-2 hover:underline"
+                          >
+                            {openTranscript === m.id ? 'Hide transcript' : 'View transcript'}
+                          </button>
+                        )}
+                      </span>
+                      {m.transcript && openTranscript === m.id && (
+                        <div className="rounded-lg bg-muted/50 p-3.5">
+                          <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-foreground/85">
+                            {m.transcript}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </LearnSectionShell>

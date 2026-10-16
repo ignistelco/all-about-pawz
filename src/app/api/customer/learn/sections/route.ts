@@ -942,9 +942,23 @@ export async function GET(req: NextRequest) {
       }
 
       case "media": {
+        // Captions / transcript columns are probed (the shell route's
+        // pattern): when media_assets carries them, the player gets a
+        // real caption track + transcript; when it doesn't, the page
+        // simply has none to show — never an invented track.
+        const mediaCols = await pgQuery<{ column_name: string }>(
+          `SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'lms' AND table_name = 'media_assets'`,
+          [],
+        ).catch(() => [] as { column_name: string }[]);
+        const mediaColSet = new Set(mediaCols.map((c) => String(c.column_name)));
+        const captionsCol = ["captions_url", "caption_url", "subtitle_url"].find((c) => mediaColSet.has(c));
+        const transcriptCol = ["transcript", "transcript_text"].find((c) => mediaColSet.has(c));
         const rows = await pgQuery<Record<string, any>>(
           `SELECT id, media_type, title, description, public_url, thumbnail_url,
                   duration_seconds, mime_type, created_at
+                  ${captionsCol ? `, ${captionsCol} AS captions_url` : ""}
+                  ${transcriptCol ? `, ${transcriptCol} AS transcript` : ""}
              FROM lms.media_assets
             WHERE is_published
             ORDER BY created_at DESC LIMIT 100`,
@@ -961,6 +975,8 @@ export async function GET(req: NextRequest) {
             thumbnailUrl: str(r.thumbnail_url),
             durationSeconds: r.duration_seconds == null ? null : num(r.duration_seconds),
             mimeType: str(r.mime_type),
+            captionsUrl: str(r.captions_url),
+            transcript: str(r.transcript),
             createdAt: iso(r.created_at),
           })),
         });
