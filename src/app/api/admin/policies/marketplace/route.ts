@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import { evaluatePolicyEnforcement, validateEnforcementRules, SEVERITIES } from "@/lib/policies/enforcement"
 
 export const dynamic = "force-dynamic"
 
@@ -78,13 +79,15 @@ const UUID_RE =
 const POLICY_COLS = `
   p.id, p.title, p.slug, p.layer, p.category, p.body, p.status,
   p.current_version, p.review_state, p.review_notes, p.reviewed_by,
-  p.reviewed_at, p.signoff_by, p.signoff_at, p.created_at, p.updated_at
+  p.reviewed_at, p.signoff_by, p.signoff_at, p.created_at, p.updated_at,
+  p.enforcement_rules, p.severity
 `
 
 const POLICY_COLS_PLAIN = `
   id, title, slug, layer, category, body, status,
   current_version, review_state, review_notes, reviewed_by,
-  reviewed_at, signoff_by, signoff_at, created_at, updated_at
+  reviewed_at, signoff_by, signoff_at, created_at, updated_at,
+  enforcement_rules, severity
 `
 
 function str(v: unknown, max: number): string {
@@ -165,6 +168,15 @@ export async function GET(req: NextRequest) {
       )
     ).rows
 
+    let enforcement: any[] = []
+    try { enforcement = (await c.query(
+      `SELECT e.*, p.title AS policy_title, s.display_name AS seller_display_name
+         FROM public.seller_policy_enforcement e
+         JOIN public.seller_policies p ON p.id = e.policy_id AND p.tenant_id = e.tenant_id
+         LEFT JOIN public.sellers s ON s.id = e.seller_id
+        WHERE e.tenant_id = $1 ORDER BY e.created_at DESC LIMIT 200`, [tenant])).rows } catch { enforcement = [] }
+    const sellers = (await c.query(
+      `SELECT id, display_name, status FROM public.sellers WHERE tenant_id = $1 ORDER BY display_name LIMIT 200`, [tenant])).rows
     let policy: Record<string, unknown> | null = null
     let versions: unknown[] = []
     if (id) {
@@ -183,7 +195,7 @@ export async function GET(req: NextRequest) {
         )
       ).rows
     }
-    return { policies, precedence, acceptances, policy, versions }
+    return { policies, precedence, acceptances, policy, versions, enforcement, sellers }
   })
   if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   if ("error" in out) {
@@ -245,6 +257,9 @@ export async function POST(req: NextRequest) {
     if (!body) return fail("Body is required — a policy without text governs nothing")
     const slug = slugify(str(b.slug, 120) || title)
     if (!slug) return fail("Slug is required")
+    const sev = (SEVERITIES as readonly string[]).includes(String(b.severity)) ? String(b.severity) : "medium"
+    const rulesV = validateEnforcementRules(b.enforcement_rules)
+    if (!rulesV.ok) return fail(rulesV.error)
 
     const result = await withPg(async (c) => {
       const dupe = await c.query(
@@ -260,10 +275,10 @@ export async function POST(req: NextRequest) {
       }
       const { rows } = await c.query(
         `INSERT INTO public.seller_policies
-           (tenant_id, title, slug, layer, category, body, status, current_version)
-         VALUES ($1, $2, $3, $4, $5, $6, 'draft', 0)
+           (tenant_id, title, slug, layer, category, body, status, current_version, severity, enforcement_rules)
+         VALUES ($1, $2, $3, $4, $5, $6, 'draft', 0, $7, $8::jsonb)
          RETURNING ${POLICY_COLS_PLAIN}`,
-        [tenant, title, slug, layer || null, category || null, body],
+        [tenant, title, slug, layer || null, category || null, body, sev, JSON.stringify(rulesV.ok ? rulesV.rules : [])],
       )
       const policy = rows[0]
       await writeSellerAudit(c, {
@@ -304,6 +319,8 @@ export async function POST(req: NextRequest) {
       if (typeof b.layer === "string") push("layer", str(b.layer, 40) || null)
       if (typeof b.category === "string") push("category", str(b.category, 120) || null)
       if (hasBody) push("body", (b.body as string).trim())
+      if (b.severity !== undefined) { if (!(SEVERITIES as readonly string[]).includes(String(b.severity))) return { error: "severity must be low, medium, high, or critical", status: 400 }; push("severity", String(b.severity)) }
+      if (b.enforcement_rules !== undefined) { const rv = validateEnforcementRules(b.enforcement_rules); if (!rv.ok) return { error: rv.error, status: 400 }; params.push(JSON.stringify(rv.rules)); sets.push(`enforcement_rules = $${params.length}::jsonb`) }
       if (sets.length === 0) return { error: "Nothing to update", status: 400 }
       const editedFields = sets.map((s) => s.split(" ")[0])
       if (hasBody) {
@@ -659,6 +676,94 @@ export async function POST(req: NextRequest) {
     if (!result) return fail("Database unavailable", 503)
     const err = errOf(result)
     if (err) return fail(err.error, err.status)
+    return NextResponse.json(result)
+  }
+
+  // ---- H2: evaluate a seller against every published policy's rules -----
+  if (action === "evaluate_seller") {
+    const sellerId = str(b.seller_id, 40)
+    if (!UUID_RE.test(sellerId)) return fail("Missing seller id")
+    const result = await withPg(async (c) => {
+      const { rows: sellerRows } = await c.query(
+        `SELECT id, display_name, status, seller_type, created_at FROM public.sellers WHERE tenant_id = $1 AND id = $2::uuid`, [tenant, sellerId])
+      const seller = sellerRows[0]
+      if (!seller) return { error: "Seller not found", status: 404 }
+      const cnt = async (sql: string, params: unknown[] = [tenant, sellerId]) =>
+        Number((await c.query(sql, params)).rows[0]?.n ?? 0)
+      const facts: Record<string, unknown> = {
+        status: seller.status, seller_type: seller.seller_type,
+        violations_count: await cnt(`SELECT count(*)::int AS n FROM public.seller_violations WHERE tenant_id=$1 AND seller_id=$2::uuid`),
+        open_violations_count: await cnt(`SELECT count(*)::int AS n FROM public.seller_violations WHERE tenant_id=$1 AND seller_id=$2::uuid AND status='open'`),
+        disputes_open_count: await cnt(`SELECT count(*)::int AS n FROM public.seller_disputes WHERE tenant_id=$1 AND seller_id=$2::uuid AND status NOT IN ('released','refunded','reversed')`),
+        dmca_claims_count: await cnt(`SELECT count(*)::int AS n FROM public.dmca_details WHERE tenant_id=$1 AND target_seller_id=$2::uuid`),
+        listings_count: await cnt(`SELECT count(*)::int AS n FROM public.seller_listings WHERE tenant_id=$1 AND seller_id=$2::uuid`),
+        active_listings_count: await cnt(`SELECT count(*)::int AS n FROM public.seller_listings WHERE tenant_id=$1 AND seller_id=$2::uuid AND status='active'`),
+        acceptances_count: await cnt(`SELECT count(*)::int AS n FROM public.seller_policy_acceptances WHERE tenant_id=$1 AND seller_id=$2::uuid`),
+        accepted_current_version: false,
+      }
+      const { rows: policies } = await c.query(
+        `SELECT id, title, slug, severity, enforcement_rules, current_version FROM public.seller_policies
+          WHERE tenant_id=$1 AND status='published' AND jsonb_array_length(coalesce(enforcement_rules,'[]'::jsonb)) > 0`, [tenant])
+      const created: any[] = []
+      for (const pol of policies) {
+        const acc = await c.query(
+          `SELECT count(*)::int AS n FROM public.seller_policy_acceptances WHERE tenant_id=$1 AND seller_id=$2::uuid AND policy_id=$3::uuid AND policy_version=$4`,
+          [tenant, sellerId, pol.id, String(pol.current_version)])
+        const polFacts = { ...facts, accepted_current_version: Number(acc.rows[0]?.n ?? 0) > 0 }
+        const prior = await cnt(`SELECT count(*)::int AS n FROM public.seller_policy_enforcement WHERE tenant_id=$1 AND seller_id=$2::uuid AND policy_id=$3::uuid`, [tenant, sellerId, pol.id])
+        for (const m of evaluatePolicyEnforcement(pol, polFacts, prior)) {
+          let violationId: string | null = null
+          if (m.createViolation) {
+            const v = await c.query(
+              `INSERT INTO public.seller_violations (tenant_id, seller_id, violation_type, severity, status, description, policy_id)
+               VALUES ($1,$2::uuid,$3,$4,'open',$5,$6::uuid) RETURNING id`,
+              [tenant, sellerId, String(pol.slug || "policy").slice(0,120), m.severity,
+               `Enforcement of policy "${pol.title}": rule ${m.ruleIndex + 1} matched (${m.rule.field} ${m.rule.operator} ${JSON.stringify(m.rule.value ?? null)}). Stage: ${m.stage}.`, pol.id])
+              .catch(async () => c.query(
+                `INSERT INTO public.seller_violations (tenant_id, seller_id, violation_type, severity, status, description)
+                 VALUES ($1,$2::uuid,$3,$4,'open',$5) RETURNING id`,
+                [tenant, sellerId, String(pol.slug || "policy").slice(0,120), m.severity,
+                 `Enforcement of policy "${pol.title}": rule ${m.ruleIndex + 1} matched. Stage: ${m.stage}.`]))
+            violationId = v.rows[0]?.id ?? null
+          }
+          const { rows } = await c.query(
+            `INSERT INTO public.seller_policy_enforcement
+               (tenant_id, seller_id, policy_id, stage, severity, rule_index, rule_matched, action, remediation_steps, remediation_deadline, status, violation_id, evaluated_by)
+             VALUES ($1,$2::uuid,$3::uuid,$4,$5,$6,$7::jsonb,$8,$9::jsonb, now() + ($10 || ' days')::interval, 'open', $11::uuid, $12::uuid)
+             RETURNING *`,
+            [tenant, sellerId, pol.id, m.stage, m.severity, m.ruleIndex, JSON.stringify(m.rule), m.action,
+             JSON.stringify(m.remediationSteps), String(m.remediationDays), violationId,
+             actorId && UUID_RE.test(actorId) ? actorId : null])
+          created.push(rows[0])
+        }
+      }
+      await writeSellerAudit(c, { tenantId: tenant, actorId, ipAddress, action: "policy_enforcement.evaluated",
+        entityType: "seller", entityId: sellerId, afterState: { facts, records_created: created.length } })
+      return { ok: true, facts, created, policies_evaluated: policies.length }
+    })
+    if (!result) return fail("Database unavailable", 503)
+    const err = errOf(result); if (err) return fail(err.error, err.status)
+    return NextResponse.json(result)
+  }
+
+  // ---- H2: remediation completion / close -------------------------------
+  if (action === "complete_remediation" || action === "close_enforcement") {
+    const enfId = str(b.enforcement_id, 40)
+    if (!UUID_RE.test(enfId)) return fail("Missing enforcement id")
+    const result = await withPg(async (c) => {
+      const { rows } = await c.query(
+        action === "complete_remediation"
+          ? `UPDATE public.seller_policy_enforcement SET status='remediated', remediation_completed_at=now(), remediation_completed_by=$3::uuid, updated_at=now() WHERE tenant_id=$1 AND id=$2::uuid AND status='open' RETURNING *`
+          : `UPDATE public.seller_policy_enforcement SET status='closed', updated_at=now() WHERE tenant_id=$1 AND id=$2::uuid RETURNING *`,
+        [tenant, enfId, actorId && UUID_RE.test(actorId) ? actorId : null])
+      if (!rows[0]) return { error: "Enforcement record not found or not open", status: 404 }
+      await writeSellerAudit(c, { tenantId: tenant, actorId, ipAddress,
+        action: action === "complete_remediation" ? "policy_enforcement.remediated" : "policy_enforcement.closed",
+        entityType: "seller_policy_enforcement", entityId: enfId, afterState: { status: rows[0].status } })
+      return { ok: true, enforcement: rows[0] }
+    })
+    if (!result) return fail("Database unavailable", 503)
+    const err = errOf(result); if (err) return fail(err.error, err.status)
     return NextResponse.json(result)
   }
 

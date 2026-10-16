@@ -239,6 +239,7 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
         categoryDefaultSection: 'sellers',
         items: [
           { id: 'sellers', label: 'Sellers', icon: Store },
+          { id: 'sellers/review-queue', label: 'Seller Review Queue', icon: ClipboardCheck },
           { id: 'listings', label: 'Listings Review', icon: Package },
           { id: 'catalog-review', label: 'Catalog Review', icon: ClipboardCheck },
           { id: 'fees', label: 'Fees', icon: Coins },

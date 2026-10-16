@@ -18,6 +18,7 @@ type Investigation = {
   findings: string | null;
   notes: string | null;
   violationId: string | null;
+  orderId: string | null;
   investigatorId: string | null;
   createdAt: string | null;
   updatedAt: string | null;
@@ -112,6 +113,7 @@ export default function InvestigationsPage() {
             findings: r.findings ?? null,
             notes: r.notes ?? null,
             violationId: r.violation_id ?? null,
+            orderId: r.order_id ?? null,
             investigatorId: r.investigator_id ?? null,
             createdAt: r.created_at ?? null,
             updatedAt: r.updated_at ?? null,
@@ -391,7 +393,10 @@ export default function InvestigationsPage() {
                     <td className="p-3 text-muted-foreground">
                       {i.investigationType ? INVESTIGATION_TYPE_LABELS[i.investigationType] : 'Untyped'}
                     </td>
-                    <td className="p-3 text-muted-foreground">{i.sellerName ? `Seller: ${i.sellerName}` : '—'}</td>
+                    <td className="p-3 text-muted-foreground">
+                      {i.sellerName ? `Seller: ${i.sellerName}` : '—'}
+                      {i.orderId && <div>Escalated from order <span className="font-mono">{i.orderId.slice(0, 8)}…</span></div>}
+                    </td>
                     <td className="p-3">
                       <span className={`px-2 py-1 rounded text-xs font-semibold ${STATUS_STYLES[i.status] || 'bg-muted text-muted-foreground'}`}>{STATUS_LABELS[i.status] || i.status}</span>
                     </td>
@@ -447,6 +452,7 @@ export default function InvestigationsPage() {
                               <p>Case: <span className="font-mono">{i.id}</span></p>
                               <p>Type: {i.investigationType ? INVESTIGATION_TYPE_LABELS[i.investigationType] : 'Untyped'}</p>
                               <p>Linked violation: {i.violationId ? <span className="font-mono">{i.violationId}</span> : 'None'}</p>
+                              <p>Linked order: {i.orderId ? <span className="font-mono">{i.orderId}</span> : 'None'}</p>
                               <p>Investigator: {i.investigatorId ? <span className="font-mono">{i.investigatorId}</span> : 'Unassigned'}</p>
                               <p>Opened: {fmtDate(i.createdAt)}</p>
                             </div>

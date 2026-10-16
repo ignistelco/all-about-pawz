@@ -165,6 +165,11 @@ export async function GET(req: NextRequest) {
 
     const q = (sp.get("q") || "").trim()
     const rawStatus = (sp.get("status") || "").trim()
+    // A1 · Reactivations view: suspended/closed sellers WITH prior
+    // approved history (approved_at set when they were approved) — the
+    // population a reinstatement/reactivation decision can act on. It is
+    // a VIEW over the status vocabulary, not a new status.
+    const reactivations = (sp.get("view") || "").trim() === "reactivations"
     // Filters read the real sellers.status vocabulary only — a value
     // outside it ('pending', 'rejected', …) matches nothing.
     const status =
@@ -180,7 +185,8 @@ export async function GET(req: NextRequest) {
                 count(*) FILTER (WHERE status = 'applied')::int AS applied,
                 count(*) FILTER (WHERE status = 'approved')::int AS approved,
                 count(*) FILTER (WHERE status = 'suspended')::int AS suspended,
-                count(*) FILTER (WHERE status = 'closed')::int AS closed
+                count(*) FILTER (WHERE status = 'closed')::int AS closed,
+                count(*) FILTER (WHERE status IN ('suspended', 'closed') AND approved_at IS NOT NULL)::int AS reactivations
            FROM public.sellers WHERE tenant_id = $1`,
         [tenant],
       )
@@ -200,9 +206,10 @@ export async function GET(req: NextRequest) {
           AND ($2 = '' OR status = $2)
           AND ($4 = '' OR seller_type = $4)
           AND ($3 = '%%' OR display_name ILIKE $3 OR legal_name ILIKE $3 OR email ILIKE $3 OR slug ILIKE $3)
+          AND ($5 = false OR (status IN ('suspended', 'closed') AND approved_at IS NOT NULL))
         ORDER BY created_at DESC
         LIMIT ${PAGE} OFFSET ${page * PAGE}`,
-      [tenant, status, like, type],
+      [tenant, status, like, type, reactivations],
     )
     // The A1 queue: applications awaiting a decision (the working queue —
     // a public filing or a Step 4 packet with no decision yet).
@@ -218,7 +225,7 @@ export async function GET(req: NextRequest) {
       )
     ).rows.map((a: any) => ({ ...a, filed_type: filedSellerType(a.notes) }))
     counts.applications = applications.length
-    return { counts, types, rows, applications, page, pageSize: PAGE }
+    return { counts, types, rows, applications, page, pageSize: PAGE, view: reactivations ? "reactivations" : "all" }
   })
   if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
   if ("error" in out) return NextResponse.json({ error: out.error }, { status: out.status || 400 })
