@@ -152,6 +152,10 @@ export default function CatalogCategoriesPage() {
         <h1 className="text-xl font-semibold flex items-center gap-2">
           <FolderTree className="h-5 w-5" /> Catalog — Categories
         </h1>
+        <p className="text-[13px] mt-1">
+          <a href="/admin/media" className="underline underline-offset-2 font-medium">Media library</a>
+          <span className="text-muted-foreground"> — browse, copy, and delete the images every editor uploads.</span>
+        </p>
         <p className="text-sm text-muted-foreground mt-1 max-w-3xl">
           The canonical category tree is <strong>taxonomy_nodes</strong> ({data.totals.nodes} nodes,{' '}
           {data.totals.published} published, {data.totals.gated} gated). Counts are computed live from the

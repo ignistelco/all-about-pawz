@@ -35,6 +35,7 @@ export const SECTION_MODULE: Record<string, string> = {
   products: 'products_services',
   categories: 'products_services',
   catalog: 'products_services',
+  media: 'products_services',
   brands: 'products_services',
   filters: 'products_services',
   inventory: 'inventory',
