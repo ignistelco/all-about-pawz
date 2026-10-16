@@ -22,7 +22,7 @@
 -- (20261071 seller_live_streams): the app reaches it through the
 -- owner-role pool, scoped by tenant_id + seller_id in the route.
 
-CREATE TABLE public.seller_social_posts (
+CREATE TABLE IF NOT EXISTS public.seller_social_posts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
   seller_id uuid NOT NULL REFERENCES public.sellers(id),
@@ -36,9 +36,9 @@ CREATE TABLE public.seller_social_posts (
   payload jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX seller_social_posts_tenant_seller_idx
+CREATE INDEX IF NOT EXISTS seller_social_posts_tenant_seller_idx
   ON public.seller_social_posts (tenant_id, seller_id, created_at DESC);
-CREATE INDEX seller_social_posts_listing_idx
+CREATE INDEX IF NOT EXISTS seller_social_posts_listing_idx
   ON public.seller_social_posts (listing_id, created_at DESC)
   WHERE listing_id IS NOT NULL;
 ALTER TABLE public.seller_social_posts ENABLE ROW LEVEL SECURITY;
