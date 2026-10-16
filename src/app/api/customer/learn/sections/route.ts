@@ -1066,6 +1066,34 @@ export async function GET(req: NextRequest) {
             maxMembers: r.max_members == null ? null : num(r.max_members),
             myRole: str(r.my_role),
           })),
+          shareable: await (async () => {
+            const [noteRows, listRows2, pageRows] = await Promise.all([
+              pgQuery<Record<string, any>>(
+                `SELECT id, note_body FROM lms.learner_notes
+                  WHERE learner_user_id = $1 ORDER BY updated_at DESC LIMIT 50`,
+                [userId],
+              ),
+              pgQuery<Record<string, any>>(
+                `SELECT id, name FROM lms.reading_lists
+                  WHERE created_by = $1 ORDER BY created_at DESC LIMIT 50`,
+                [userId],
+              ),
+              pgQuery<Record<string, any>>(
+                `SELECT id, title FROM lms.notebook_pages
+                  WHERE user_id = $1 AND NOT is_archived
+                  ORDER BY updated_at DESC LIMIT 50`,
+                [userId],
+              ),
+            ]);
+            const firstLine = (body: unknown) =>
+              String(body ?? "").split("\n").map((s) => s.trim()).find(Boolean)?.slice(0, 80) ??
+              "Untitled note";
+            return {
+              notes: noteRows.map((r) => ({ id: String(r.id), label: firstLine(r.note_body) })),
+              readingLists: listRows2.map((r) => ({ id: String(r.id), label: str(r.name) ?? "Reading list" })),
+              notebookPages: pageRows.map((r) => ({ id: String(r.id), label: str(r.title) ?? "Notebook page" })),
+            };
+          })(),
         });
       }
     }
@@ -1302,6 +1330,127 @@ export async function POST(req: NextRequest) {
         [userId, remindAt.toISOString(), ...extraVals],
       );
       return noStore({ ok: true, already: false, remindAt: remindAt.toISOString() });
+    }
+
+    // ---- Share actions (§6.16.14): create a share link for a
+    // resource the learner owns (token returned ONCE, here — it is
+    // never listed back), create a study group, and invite a real
+    // contact into a group the learner belongs to. The public
+    // resolver at /shared/[token] is what makes a link real.
+    if (reqSection === "share") {
+      if (action === "create_link") {
+        const resourceType = String(body.resourceType || "");
+        const resourceId = String(body.resourceId || "");
+        const expiresDaysRaw = Number(body.expiresDays);
+        const expiresDays = [7, 30, 90].includes(expiresDaysRaw) ? expiresDaysRaw : null;
+        if (!MSG_UUID_RE.test(resourceId)) {
+          return noStore({ error: "resource_not_found" }, 404);
+        }
+        const ownership: Record<string, string> = {
+          note: `SELECT 1 AS ok FROM lms.learner_notes WHERE id = $1::uuid AND learner_user_id = $2`,
+          reading_list: `SELECT 1 AS ok FROM lms.reading_lists WHERE id = $1::uuid AND created_by = $2`,
+          notebook_page: `SELECT 1 AS ok FROM lms.notebook_pages WHERE id = $1::uuid AND user_id = $2`,
+        };
+        const ownerSql = ownership[resourceType];
+        if (!ownerSql) return noStore({ error: "unknown_resource" }, 400);
+        const owned = await pgQuery<{ ok: number }>(ownerSql, [resourceId, userId]);
+        if (!owned.length) return noStore({ error: "resource_not_found" }, 404);
+        const token = `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll("-", "");
+        const inserted = await pgQuery<Record<string, any>>(
+          `INSERT INTO lms.shared_links
+             (resource_type, resource_id, access_level, expires_at,
+              share_token, created_by, is_active, current_views)
+           VALUES ($1, $2::uuid, 'view',
+                   CASE WHEN $3::int IS NULL THEN NULL
+                        ELSE now() + ($3::int || ' days')::interval END,
+                   $4, $5, true, 0)
+           RETURNING id, expires_at`,
+          [resourceType, resourceId, expiresDays, token, userId],
+        );
+        const row = inserted[0];
+        if (!row?.id) return noStore({ error: "Failed to create the link" }, 500);
+        return noStore({
+          ok: true,
+          linkId: String(row.id),
+          token,
+          url: `/shared/${token}`,
+          expiresAt: iso(row.expires_at),
+        });
+      }
+      if (action === "create_group") {
+        const name = String(body.name || "").trim().slice(0, 120);
+        const description = String(body.description || "").trim().slice(0, 500);
+        if (!name) return noStore({ error: "group_name_required" }, 400);
+        const cols = await pgQuery<{ column_name: string }>(
+          `SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'lms' AND table_name = 'peer_study_groups'`,
+          [],
+        ).catch(() => [] as { column_name: string }[]);
+        const colSet = new Set(cols.map((c) => String(c.column_name)));
+        const groupCols = ["group_name", "description"];
+        const groupVals: unknown[] = [name, description || null];
+        if (colSet.has("created_by")) { groupCols.push("created_by"); groupVals.push(userId); }
+        if (colSet.has("is_active")) { groupCols.push("is_active"); groupVals.push(true); }
+        const placeholders = groupVals.map((_, i) => `$${i + 1}`).join(", ");
+        const inserted = await pgQuery<Record<string, any>>(
+          `INSERT INTO lms.peer_study_groups (${groupCols.join(", ")})
+           VALUES (${placeholders})
+           RETURNING id`,
+          groupVals,
+        );
+        const groupId = inserted[0]?.id ? String(inserted[0].id) : null;
+        if (!groupId) return noStore({ error: "Failed to create the group" }, 500);
+        await pgQuery(
+          `INSERT INTO lms.peer_study_group_members (group_id, learner_user_id, role, is_active)
+           VALUES ($1::uuid, $2, 'owner', true)`,
+          [groupId, userId],
+        );
+        return noStore({ ok: true, groupId });
+      }
+      if (action === "invite") {
+        const groupId = String(body.groupId || "");
+        const inviteeUserId = String(body.inviteeUserId || "");
+        if (!MSG_UUID_RE.test(groupId) || !MSG_UUID_RE.test(inviteeUserId)) {
+          return noStore({ error: "unknown_invite" }, 400);
+        }
+        if (inviteeUserId === userId) return noStore({ error: "cannot_invite_self" }, 400);
+        const mine = await pgQuery<{ ok: number }>(
+          `SELECT 1 AS ok FROM lms.peer_study_group_members
+            WHERE group_id = $1::uuid AND learner_user_id = $2 AND is_active LIMIT 1`,
+          [groupId, userId],
+        );
+        if (!mine.length) return noStore({ error: "not_a_member" }, 403);
+        // The invitee must be one of the learner's real contacts
+        // (same contact gate as message compose).
+        const contact = await pgQuery<{ ok: number }>(
+          `SELECT 1 AS ok WHERE
+             EXISTS (SELECT 1 FROM lms.cohort_members mine
+                       JOIN lms.cohort_members peer ON peer.cohort_id = mine.cohort_id
+                      WHERE mine.learner_user_id = $2 AND peer.learner_user_id = $1
+                        AND peer.status NOT IN ('dropped', 'withdrawn', 'removed'))
+             OR EXISTS (SELECT 1 FROM lms.conversation_participants p
+                          JOIN lms.conversation_participants m2
+                            ON m2.conversation_id = p.conversation_id
+                         WHERE p.user_id = $1 AND m2.user_id = $2
+                           AND p.left_at IS NULL AND m2.left_at IS NULL)
+           LIMIT 1`,
+          [inviteeUserId, userId],
+        );
+        if (!contact.length) return noStore({ error: "not_a_contact" }, 403);
+        const existing = await pgQuery<{ ok: number }>(
+          `SELECT 1 AS ok FROM lms.peer_study_group_members
+            WHERE group_id = $1::uuid AND learner_user_id = $2 AND is_active LIMIT 1`,
+          [groupId, inviteeUserId],
+        );
+        if (existing.length) return noStore({ ok: true, already: true });
+        await pgQuery(
+          `INSERT INTO lms.peer_study_group_members (group_id, learner_user_id, role, is_active)
+           VALUES ($1::uuid, $2, 'member', true)`,
+          [groupId, inviteeUserId],
+        );
+        return noStore({ ok: true, already: false });
+      }
+      return noStore({ error: "unknown_action" }, 400);
     }
 
     if (reqSection !== "messages") {
