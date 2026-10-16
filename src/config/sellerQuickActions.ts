@@ -140,7 +140,7 @@ export const SELLER_QUICK_ACTIONS: SellerQuickAction[] = [
   { code: "O.4", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Choose integration method", href: "/seller/settings/api-access" },
   { code: "O.5", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Configure webhook", href: "/seller/settings/api-access/webhooks" },
   { code: "O.6", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Test webhook", href: "/seller/settings/api-access/webhooks" },
-  { code: "O.7", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Sign data processing addendum", href: "/seller/settings/api-access" },
+  { code: "O.7", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Sign data processing addendum", href: "/seller/settings/api-access/data-processing" },
 ];
 
 export function sellerActionsForSurface(surface: string): SellerQuickAction[] {
