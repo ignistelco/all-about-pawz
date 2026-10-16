@@ -77,10 +77,12 @@ function Badge({ status }: { status: string }) {
 
 // E3 · Tax Oversight — the seller tax-document register: W-9 collection
 // state per seller and the 1099-K records on file. Recording an issued
-// 1099-K requires the issued form's URL: generation and IRS filing are not
-// built, and this desk registers artifacts rather than pretending to
-// produce them. Sales-tax remittance filings and seller tax exemptions
-// are managed in the sections below, wired to their own APIs/stores.
+// 1099-K manually requires the issued form's URL. 1099-K GENERATION is
+// built (section below): it computes each seller's gross from recorded
+// seller orders and produces the form in-platform; IRS filing is NOT
+// performed by the platform and generated forms carry that state.
+// Sales-tax remittance filings and seller tax exemptions are managed in
+// the sections below, wired to their own APIs/stores.
 export default function SellerTaxPage() {
   const [documents, setDocuments] = useState<TaxDoc[]>([]);
   const [standing, setStanding] = useState<Standing[]>([]);
@@ -235,6 +237,25 @@ export default function SellerTaxPage() {
     } catch (e) { setError(e instanceof Error ? e.message : 'Delete failed'); }
   };
 
+  const [genYear, setGenYear] = useState<string>(String(new Date().getFullYear() - 1));
+  const [genBusy, setGenBusy] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
+  const [genResults, setGenResults] = useState<{ seller_id: string; seller_name: string; outcome: string; gross_amount?: number; transaction_count?: number; form_url?: string }[] | null>(null);
+
+  const runGeneration = async () => {
+    const year = Number(genYear);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) { setGenError('Enter a valid tax year.'); return; }
+    setGenBusy(true); setGenError(null);
+    try {
+      const r = await fetch('/api/admin/sellers/tax-documents/generate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tax_year: year }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Generation failed (${r.status})`);
+      setGenResults(j.results || []);
+    } catch (e) {
+      setGenError(e instanceof Error ? e.message : '1099-K generation failed.');
+    } finally { setGenBusy(false); }
+  };
+
   const btn = 'rounded-md border px-2 py-1 text-[12px] font-medium hover:bg-muted';
 
   return (
@@ -247,9 +268,11 @@ export default function SellerTaxPage() {
           <FileText className="size-6" /> Tax Oversight
         </h1>
         <p className="text-[13px] text-muted-foreground mt-1">
-          E3 — W-9 collection and 1099-K records per seller. An issued 1099-K is recorded only with the
-          issued form&apos;s URL: generation and IRS filing are not part of this desk. Sales-tax remittance
-          filings (platform-level) and seller tax exemptions are managed in the sections below.
+          E3 — W-9 collection and 1099-K records per seller. A manually recorded issued 1099-K needs the
+          issued form&apos;s URL; 1099-K generation (below) computes each seller&apos;s gross from recorded
+          seller orders and produces the form in-platform. The platform does not file with the IRS —
+          generated forms state that on their face. Sales-tax remittance filings (platform-level) and
+          seller tax exemptions are managed in the sections below.
         </p>
       </div>
 
@@ -415,6 +438,37 @@ export default function SellerTaxPage() {
           <div className="border-t border-border px-5 py-4"><h3 className="text-[13px] font-semibold mb-2">Platform tax collected (POS sale tax lines, by month)</h3><table className="w-full text-left text-[13px]"><thead><tr><th className="py-1 font-medium text-muted-foreground">Jurisdiction</th><th className="py-1 font-medium text-muted-foreground">Month</th><th className="py-1 font-medium text-muted-foreground">Taxable</th><th className="py-1 font-medium text-muted-foreground">Collected</th><th className="py-1 font-medium text-muted-foreground">Lines</th></tr></thead><tbody>{collected.map((c, i) => (<tr key={i}><td className="py-1">{c.jurisdiction}</td><td className="py-1">{c.period_month}</td><td className="py-1">{fmtMoney(c.taxable_amount)}</td><td className="py-1">{fmtMoney(c.tax_collected)}</td><td className="py-1">{c.sale_tax_lines}</td></tr>))}</tbody></table></div>
         )}
         {collected === null && !remitError && <p className="px-5 py-3 text-[12px] text-muted-foreground border-t border-border">Collected-tax context is unavailable in this environment (not shown as zero).</p>}
+      </section>
+
+      <section className="bg-card border border-border rounded-xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+          <h2 className="text-[14px] font-semibold">1099-K generation</h2>
+          <div className="flex items-center gap-2">
+            <label className="text-[12px] text-muted-foreground">Tax year
+              <input value={genYear} onChange={(e) => setGenYear(e.target.value)} inputMode="numeric" className="ml-2 w-24 rounded-md border px-2 py-1.5 text-[13px]" />
+            </label>
+            <button className="rounded-md bg-foreground px-4 py-2 text-[13px] font-medium text-background disabled:opacity-50" disabled={genBusy} onClick={runGeneration}>{genBusy ? 'Generating…' : 'Generate 1099-K forms'}</button>
+          </div>
+        </div>
+        <p className="px-5 py-3 text-[12px] text-muted-foreground border-b border-border">
+          Computes each seller&apos;s gross from recorded seller orders (non-cancelled, non-refunded) for the year and
+          produces the form in-platform. Re-running a year recomputes the same records — it never duplicates them.
+          The platform does not file with the IRS; every generated form carries its real filing status.
+        </p>
+        {genError ? <p className="px-5 py-4 text-[13px] text-red-600">{genError}</p> : genResults === null ? (
+          <p className="px-5 py-4 text-[13px] text-muted-foreground">No generation run yet in this session.</p>
+        ) : genResults.length === 0 ? (
+          <p className="px-5 py-4 text-[13px] text-muted-foreground">No sellers in this tenant.</p>
+        ) : (
+          <table className="w-full text-left text-[13px]"><thead className="border-b border-border bg-muted/40"><tr><th className="px-5 py-3 font-medium text-muted-foreground">Seller</th><th className="px-5 py-3 font-medium text-muted-foreground">Outcome</th><th className="px-5 py-3 font-medium text-muted-foreground">Gross</th><th className="px-5 py-3 font-medium text-muted-foreground">Transactions</th><th className="px-5 py-3 font-medium text-muted-foreground">Form</th></tr></thead>
+          <tbody className="divide-y divide-border">{genResults.map((r) => (
+            <tr key={r.seller_id}><td className="px-5 py-3 font-medium">{r.seller_name}</td>
+            <td className="px-5 py-3">{r.outcome === 'generated' ? 'Generated' : 'Skipped — no reportable activity'}</td>
+            <td className="px-5 py-3">{r.outcome === 'generated' ? fmtMoney(r.gross_amount) : '—'}</td>
+            <td className="px-5 py-3">{r.outcome === 'generated' ? r.transaction_count : '—'}</td>
+            <td className="px-5 py-3">{r.form_url ? <Link href={r.form_url} className="text-primary hover:underline">View form</Link> : '—'}</td></tr>
+          ))}</tbody></table>
+        )}
       </section>
 
       <section className="bg-card border border-border rounded-xl overflow-hidden">
