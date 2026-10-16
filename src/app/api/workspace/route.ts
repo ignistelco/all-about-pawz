@@ -89,7 +89,7 @@ async function snapshot(userId: string, learnerName: string) {
       [userId],
     ).catch(() => [] as Record<string, any>[]),
     pgQuery<Record<string, any>>(
-      `SELECT cm.id, cm.sender_id, cm.body, cm.created_at, cv.title AS convo_title
+      `SELECT cm.id, cm.sender_id, cm.message_type, cm.body, cm.created_at, cv.title AS convo_title
          FROM lms.conversation_messages cm
          JOIN lms.conversations cv ON cv.id = cm.conversation_id
          JOIN lms.conversation_participants p
@@ -133,8 +133,14 @@ async function snapshot(userId: string, learnerName: string) {
     })),
     assignments,
     messages: messageRows.map((m) => {
-      const isSelf = m.sender_id != null && String(m.sender_id) === userId;
-      const other = m.sender_id == null ? "Professor" : String(m.convo_title || "Classroom");
+      const isSelf =
+        String(m.message_type || "") !== "system" &&
+        m.sender_id != null &&
+        String(m.sender_id) === userId;
+      const other =
+        String(m.message_type || "") === "system"
+          ? "Professor"
+          : String(m.convo_title || "Classroom");
       return {
         id: String(m.id),
         sender: isSelf ? learnerName : other,

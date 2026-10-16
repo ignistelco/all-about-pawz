@@ -663,7 +663,7 @@ async function professorConversationId(
       `INSERT INTO lms.conversations
          (tenant_id, conversation_type, title, created_by, is_archived,
           last_message_at, metadata)
-       VALUES ($1, 'direct', $2, $3, false, now(), $4::jsonb)
+       VALUES ($1, 'course', $2, $3, false, now(), $4::jsonb)
        RETURNING id`,
       [
         tenantId,
@@ -699,7 +699,7 @@ export async function listProfessorMessages(
   const conversationId = await professorConversationId(userId, course.tenantId, course);
   if (!conversationId) return [];
   const rows = await pgQuery<Record<string, any>>(
-    `SELECT id, sender_id, body, created_at
+    `SELECT id, sender_id, message_type, body, created_at
        FROM lms.conversation_messages
       WHERE conversation_id = $1::uuid
       ORDER BY created_at ASC
@@ -708,7 +708,11 @@ export async function listProfessorMessages(
   ).catch(() => [] as Record<string, any>[]);
   return rows.map((r) => ({
     id: String(r.id),
-    role: r.sender_id == null ? ("professor" as const) : ("learner" as const),
+    // Professor turns are stored as message_type 'system' (the
+    // column's CHECK vocabulary) under the thread owner's id —
+    // sender_id is NOT NULL, so a system turn cannot ride a NULL
+    // sender; the type carries the role.
+    role: String(r.message_type || "") === "system" ? ("professor" as const) : ("learner" as const),
     content: String(r.body || ""),
     createdAt: iso(r.created_at),
   }));
@@ -732,18 +736,19 @@ export async function appendProfessorMessage(
         [tenantId, conversationId, userId, content],
       );
     } else {
-      // Professor turns are system turns: no human sender. sender_id
-      // stays NULL (the read side maps NULL → professor).
+      // Professor turns are 'system' messages (the message_type
+      // CHECK's vocabulary) under the thread owner's id — sender_id
+      // is NOT NULL on lms.conversation_messages.
       await pgQueryStrict(
         `INSERT INTO lms.conversation_messages
            (tenant_id, conversation_id, sender_id, message_type, body)
-         VALUES ($1, $2::uuid, NULL, 'professor', $3)`,
-        [tenantId, conversationId, content],
+         VALUES ($1, $2::uuid, $3, 'system', $4)`,
+        [tenantId, conversationId, userId, content],
       ).catch(async () => {
         await pgQueryStrict(
           `INSERT INTO lms.conversation_messages (conversation_id, sender_id, body)
-           VALUES ($1::uuid, NULL, $2)`,
-          [conversationId, content],
+           VALUES ($1::uuid, $2, $3)`,
+          [conversationId, userId, content],
         );
       });
     }
