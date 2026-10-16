@@ -19,8 +19,12 @@ import { employeeUserId } from "@/lib/employee/staff";
 //            the private `staff-photos` bucket and its storage path is
 //            written to crm_staff.image_url — the grooming-photos storage
 //            pattern (service-key REST upload, signed URLs at read).
+//            With form field kind=document it is the §6.1 document writer:
+//            the file lands in the private `staff-documents` bucket
+//            (migration 20261099) and a crm_staff_documents row is written.
 //   DELETE → §6.4.1 remove the profile photo (clears image_url and
-//            deletes the stored object).
+//            deletes the stored object). With ?document_id= it removes
+//            the caller's own document (§6.1: row + stored object).
 // Every statement is tenant-predicated and resolves the caller's OWN staff
 // row — a staffer can only ever touch their own profile.
 // ============================================================================
@@ -28,6 +32,9 @@ import { employeeUserId } from "@/lib/employee/staff";
 const PHOTO_BUCKET = "staff-photos";
 const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 const PHOTO_ALLOWED = /^image\/(png|jpe?g|gif|webp|heic)$/;
+const DOC_BUCKET = "staff-documents";
+const DOC_MAX_BYTES = 10 * 1024 * 1024;
+const DOC_ALLOWED = /^(application\/pdf|image\/(png|jpe?g|gif|webp)|application\/(msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document)|text\/plain)$/;
 
 function storageHeaders(contentType = "application/json"): Headers {
   const h = new Headers()
@@ -92,13 +99,38 @@ async function resolveStaff(client: any, tenant: string, userId: string | null, 
   return null;
 }
 
-// Staff document files: a storage_path that is already a URL is returned
-// as-is. Bucket-relative paths have no established bucket convention yet,
-// so they surface as null (the document's name/type/status still show) —
-// never a fabricated link.
-function staffDocUrl(path: string): string | null {
+// Staff document files live in the private `staff-documents` bucket
+// (§6.1 writer below; bucket provisioned by migration 20261099). A
+// storage_path that is already a URL is returned as-is; bucket-relative
+// paths are signed at read, exactly like profile photos. Signing failure
+// surfaces as null (name/type/status still show) — never a fabricated link.
+async function staffDocUrl(path: string): Promise<string | null> {
   if (/^https?:\/\//.test(path)) return path;
-  return null;
+  if (!supabaseReady) return null;
+  try {
+    const res = await fetch(`${supabaseConfig.url}/storage/v1/object/sign/${DOC_BUCKET}`, {
+      method: "POST",
+      headers: storageHeaders(),
+      body: JSON.stringify({ expiresIn: 3600, paths: [path] }),
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as any[];
+    const signed = rows?.[0]?.signedURL;
+    return signed ? `${supabaseConfig.url}/storage/v1${signed}` : null;
+  } catch {
+    return null;
+  }
+}
+
+async function deleteDocObject(path: string): Promise<void> {
+  if (!supabaseReady || /^https?:\/\//.test(path)) return;
+  try {
+    await fetch(`${supabaseConfig.url}/storage/v1/object/${DOC_BUCKET}`, {
+      method: "DELETE",
+      headers: storageHeaders(),
+      body: JSON.stringify({ prefixes: [path] }),
+    });
+  } catch { /* best-effort — the record no longer points at it either way */ }
 }
 
 export async function GET(req: NextRequest) {
@@ -124,15 +156,15 @@ export async function GET(req: NextRequest) {
           ORDER BY uploaded_at DESC NULLS LAST, created_at DESC`,
         [tenant, staff.id],
       );
-      const documents = docs.rows.map((d: any) => ({
+      const documents = await Promise.all(docs.rows.map(async (d: any) => ({
         id: d.id,
         type: d.document_type,
         name: d.name,
         status: d.status,
         uploadedAt: d.uploaded_at,
         expiresAt: d.expires_at,
-        url: d.storage_path ? staffDocUrl(String(d.storage_path)) : null,
-      }));
+        url: d.storage_path ? await staffDocUrl(String(d.storage_path)) : null,
+      })));
 
       const training = await client.query(
         `SELECT id::text AS id, training_name, status,
@@ -278,6 +310,73 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
+// §6.1 — upload a document to the caller's OWN staff file. The file lands
+// in the private `staff-documents` bucket and the crm_staff_documents row
+// points at it (upload first, row second, object removed if the row write
+// fails — the same hygiene as the photo flow).
+async function uploadDocument(req: NextRequest, form: FormData) {
+  const file = form.get("file");
+  const userId = await employeeUserId(String(form.get("user_id") || "") || null);
+  const staffParam = String(form.get("staff_id") || "") || null;
+  const docType = String(form.get("document_type") || "other").slice(0, 60) || "other";
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "A document file is required" }, { status: 400 });
+  }
+  if (file.size > DOC_MAX_BYTES) {
+    return NextResponse.json({ error: "Document is too large (10 MB max)" }, { status: 400 });
+  }
+  if (file.type && !DOC_ALLOWED.test(file.type.toLowerCase())) {
+    return NextResponse.json({ error: "Only PDF, image, Word, or plain-text documents can be uploaded" }, { status: 400 });
+  }
+  if (!userId && !staffParam) {
+    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  }
+  try {
+    const out = await withPg(async (client) => {
+      const tenant = resolveTenantId(req);
+      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      if (!staff) return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
+
+      const docId = crypto.randomUUID();
+      const ext = (file.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+      const storagePath = `${tenant}/${staff.id}/${docId}.${ext}`;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const headers = storageHeaders(file.type || "application/octet-stream");
+      headers.set("x-upsert", "true");
+      const upRes = await fetch(`${supabaseConfig.url}/storage/v1/object/${DOC_BUCKET}/${storagePath}`, {
+        method: "POST",
+        headers,
+        body: bytes,
+      });
+      if (!upRes.ok) {
+        const detail = await upRes.text().catch(() => "");
+        return NextResponse.json({ error: `Upload failed (${upRes.status}) ${detail.slice(0, 200)}` }, { status: 502 });
+      }
+      const ins = await client.query(
+        `INSERT INTO public.crm_staff_documents
+           (tenant_id, staff_id, document_type, name, storage_path, status, uploaded_at)
+         VALUES ($1, $2::uuid, $3, $4, $5, 'on_file', now())
+         RETURNING id::text AS id, document_type, name, storage_path, status, uploaded_at::text AS uploaded_at`,
+        [tenant, staff.id, docType, file.name.slice(0, 200), storagePath],
+      );
+      if (!ins.rows[0]) {
+        await deleteDocObject(storagePath);
+        return NextResponse.json({ error: "Could not save the document to your file" }, { status: 500 });
+      }
+      const d = ins.rows[0];
+      const url = await staffDocUrl(storagePath);
+      return NextResponse.json({
+        ok: true,
+        document: { id: d.id, type: d.document_type, name: d.name, status: d.status, uploadedAt: d.uploaded_at, expiresAt: null, url },
+      }, { status: 201 });
+    });
+    return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
+  } catch (e: any) {
+    console.error("[employee/hr POST document]", e.message);
+    return NextResponse.json({ error: e.message || "Document upload failed" }, { status: 500 });
+  }
+}
+
 // §6.4.1 — upload (or replace) the caller's OWN profile photo.
 export async function POST(req: NextRequest) {
   if (!supabaseReady) {
@@ -285,6 +384,7 @@ export async function POST(req: NextRequest) {
   }
   const form = await req.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "Multipart form required" }, { status: 400 });
+  if (String(form.get("kind") || "") === "document") return uploadDocument(req, form);
   const file = form.get("file");
   const userId = await employeeUserId(String(form.get("user_id") || "") || null);
   const staffParam = String(form.get("staff_id") || "") || null;
@@ -347,6 +447,30 @@ export async function POST(req: NextRequest) {
   }
 }
 
+// §6.1 — remove one of the caller's OWN documents (row + stored object).
+async function deleteDocument(req: NextRequest, documentId: string, userId: string | null, staffParam: string | null) {
+  try {
+    const out = await withPg(async (client) => {
+      const tenant = resolveTenantId(req);
+      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      if (!staff) return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
+      const del = await client.query(
+        `DELETE FROM public.crm_staff_documents
+          WHERE tenant_id = $1 AND staff_id = $2::uuid AND id = $3::uuid
+          RETURNING storage_path`,
+        [tenant, staff.id, documentId],
+      );
+      if (!del.rows[0]) return NextResponse.json({ error: "Document not found on your file" }, { status: 404 });
+      if (del.rows[0].storage_path) await deleteDocObject(String(del.rows[0].storage_path));
+      return NextResponse.json({ ok: true, document: { id: documentId } });
+    });
+    return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });
+  } catch (e: any) {
+    console.error("[employee/hr DELETE document]", e.message);
+    return NextResponse.json({ error: e.message || "Failed to remove document" }, { status: 500 });
+  }
+}
+
 // §6.4.1 — remove the caller's OWN profile photo.
 export async function DELETE(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -355,6 +479,8 @@ export async function DELETE(req: NextRequest) {
   if (!userId && !staffParam) {
     return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
   }
+  const documentId = searchParams.get("document_id");
+  if (documentId) return deleteDocument(req, documentId, userId, staffParam);
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
