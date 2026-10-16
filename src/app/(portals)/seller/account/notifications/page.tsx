@@ -3,7 +3,7 @@
 // Notification Channels & Preferences (§12.5) — working preference
 // toggles backed by GET/POST /api/seller/account/notification-
 // preferences (store: seller_notification_preferences, migration
-// 20261080). Until that migration is applied the API answers 503
+// 20261093). Until that migration is applied the API answers 503
 // preferences_store_missing and this page degrades honestly: it shows
 // the channels report from the seller's real record (the previous
 // page's truthful content) and says the toggles are waiting on the
@@ -142,7 +142,7 @@ export default function AccountNotificationsPage() {
             <Info className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               Preference toggles are built and waiting on their database store
-              (migration <code>20261080_seller_notification_preferences</code>), which has not
+              (migration <code>20261093_seller_notification_preferences</code>), which has not
               been applied yet. Until it is, every channel below stays on its default and
               nothing here pretends to save. The channels report underneath is your real
               current setup.
