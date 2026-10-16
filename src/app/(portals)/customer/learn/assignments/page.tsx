@@ -43,6 +43,21 @@ interface AssignmentRow {
 
 type Stage = 'todo' | 'submitted' | 'graded' | 'returned' | 'overdue';
 
+// A date-only due date (midnight) means the END of that day, matching
+// the submissions API's server-side lateness rule.
+const dueDeadlineMs = (dueDate: string): number => {
+  const d = new Date(dueDate);
+  if (
+    d.getUTCHours() === 0 &&
+    d.getUTCMinutes() === 0 &&
+    d.getUTCSeconds() === 0 &&
+    d.getUTCMilliseconds() === 0
+  ) {
+    return d.getTime() + 24 * 60 * 60 * 1000 - 1;
+  }
+  return d.getTime();
+};
+
 const stageOf = (a: AssignmentRow, now: number): Stage => {
   const status = a.submission?.status ?? null;
   if (status === 'graded') return 'graded';
@@ -50,7 +65,7 @@ const stageOf = (a: AssignmentRow, now: number): Stage => {
   if (status === 'submitted' || status === 'under_review' || status === 'resubmitted') {
     return 'submitted';
   }
-  if (a.dueDate && new Date(a.dueDate).getTime() < now) return 'overdue';
+  if (a.dueDate && dueDeadlineMs(a.dueDate) < now) return 'overdue';
   return 'todo';
 };
 

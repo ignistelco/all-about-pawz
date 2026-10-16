@@ -87,8 +87,20 @@ export async function POST(req: NextRequest) {
     if (!enrollment) return noStore({ error: "not_enrolled" }, 403);
 
     const now = new Date();
+    // A date-only due date (midnight) means the END of that day, not
+    // its first instant — an assignment "due Oct 20" accepts work
+    // through Oct 20. A due value carrying a real time keeps it.
     const dueDate = assignment.due_date ? new Date(assignment.due_date as any) : null;
-    const isLate = dueDate != null && now.getTime() > dueDate.getTime();
+    const dueDeadline =
+      dueDate == null
+        ? null
+        : dueDate.getUTCHours() === 0 &&
+            dueDate.getUTCMinutes() === 0 &&
+            dueDate.getUTCSeconds() === 0 &&
+            dueDate.getUTCMilliseconds() === 0
+          ? dueDate.getTime() + 24 * 60 * 60 * 1000 - 1
+          : dueDate.getTime();
+    const isLate = dueDeadline != null && now.getTime() > dueDeadline;
     if (isLate && !assignment.late_submission_allowed) {
       return noStore({ error: "late_submissions_closed" }, 409);
     }
