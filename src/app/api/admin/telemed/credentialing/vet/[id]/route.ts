@@ -181,14 +181,49 @@ export async function POST(
         const portalUser = await loadPortalUserByEmail(application.email);
         // display_name is a GENERATED column (first_name || ' ' ||
         // last_name) — inserting into it is rejected by Postgres, so the
-        // roster record is created from the name parts only.
-        const rows = await pgQueryStrict<{ id: string }>(
-          `INSERT INTO clinical.veterinarians
-             (tenant_id, user_id, first_name, last_name, source_application_id)
-           VALUES ($1, $2, $3, $4, $5::uuid)
-           RETURNING id`,
-          [tenant, portalUser?.user_id ?? null, firstName, lastName, id],
-        );
+        // roster record is created from the name parts only. The
+        // application's VCPR attestation (migration 20261080) is copied
+        // onto the roster record — the attestation the platform routes
+        // on is the one the vet signed at onboarding. If the migration
+        // is unapplied on this database, the copy is skipped with a log
+        // line (the roster creation itself must not fail for it).
+        let rows: { id: string }[];
+        try {
+          rows = await pgQueryStrict<{ id: string }>(
+            `INSERT INTO clinical.veterinarians
+               (tenant_id, user_id, first_name, last_name, source_application_id,
+                vcpr_attestations, vcpr_attestation_version, vcpr_attested_at,
+                vcpr_attested_by_name)
+             VALUES ($1, $2, $3, $4, $5::uuid, $6::jsonb, $7, $8, $9)
+             RETURNING id`,
+            [
+              tenant,
+              portalUser?.user_id ?? null,
+              firstName,
+              lastName,
+              id,
+              application.vcpr_attestations
+                ? JSON.stringify(application.vcpr_attestations)
+                : null,
+              application.vcpr_attestation_version ?? null,
+              application.vcpr_attested_at ?? null,
+              application.vcpr_attested_by_name ?? null,
+            ],
+          );
+        } catch (e) {
+          if ((e as { code?: string })?.code !== "42703") throw e;
+          console.error(
+            "[admin/telemed/credentialing/vet] vcpr attestation columns missing (migration 20261080 unapplied) — creating roster record without the attestation copy",
+            e,
+          );
+          rows = await pgQueryStrict<{ id: string }>(
+            `INSERT INTO clinical.veterinarians
+               (tenant_id, user_id, first_name, last_name, source_application_id)
+             VALUES ($1, $2, $3, $4, $5::uuid)
+             RETURNING id`,
+            [tenant, portalUser?.user_id ?? null, firstName, lastName, id],
+          );
+        }
         await writeTelemedAudit({
           tenant,
           entity: "veterinarian",

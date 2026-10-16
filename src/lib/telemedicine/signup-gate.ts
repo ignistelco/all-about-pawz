@@ -154,6 +154,44 @@ export async function evaluateVcprSignupGate(
 }
 
 /**
+ * THE INTAKE VERDICT SINCE 2026-10-16 (Sunny's ruling): the verdict is
+ * built from the vet's OWN attestation, never from the rules table.
+ * state_vcpr_rules is read here for exactly one purpose — the display
+ * NAME of an attested state (reference data); a state with no rules row
+ * falls back to its code. Any attested state permitting virtual care →
+ * proceed; a non-empty attestation permitting none → convert (the same
+ * humane referral-partner + waitlist conversion, on the vet's own word).
+ */
+export async function verdictFromAttestation(
+  client: pg.Client,
+  attestations: { state: string; virtual_care_permitted: boolean }[],
+): Promise<SignupGateVerdict> {
+  if (!attestations.length) return { disposition: "no_recorded_state", states: [] }
+  const codes = attestations.map((a) => a.state)
+  const placeholders = codes.map((_, i) => `$${i + 1}`).join(", ")
+  const res = await client.query(
+    `SELECT state_code, state_name FROM clinical.state_vcpr_rules
+      WHERE state_code IN (${placeholders})`,
+    codes,
+  )
+  const names = new Map<string, string>(
+    res.rows.map((r: any) => [
+      String(r.state_code).trim().toUpperCase(),
+      String(r.state_name),
+    ]),
+  )
+  const states: VcprStateFact[] = attestations.map((a) => ({
+    code: a.state,
+    name: names.get(a.state) ?? a.state,
+    virtualVcprAllowed: a.virtual_care_permitted,
+  }))
+  if (states.some((s) => s.virtualVcprAllowed)) {
+    return { disposition: "proceed", states }
+  }
+  return { disposition: "convert", states }
+}
+
+/**
  * The conversion act: stamp the application (state-guarded — only a
  * still-'new', never-converted row converts) and write the audit row.
  * Returns true when this call performed the conversion.
@@ -166,6 +204,10 @@ export async function convertVetApplication(
     verdict: Extract<SignupGateVerdict, { disposition: "convert" }>
     ipAddress?: string | null
     userAgent?: string | null
+    /** The recorded basis for the conversion — the attestation-driven
+     *  intake (2026-10-16) passes its own; the default preserves the
+     *  2026-10-14 table-gate wording for any legacy caller. */
+    basis?: string
   },
 ): Promise<boolean> {
   const res = await client.query(
@@ -193,6 +235,7 @@ export async function convertVetApplication(
         virtualVcprAllowed: s.virtualVcprAllowed,
       })),
       basis:
+        input.basis ??
         "Every state recorded on the application bars virtual VCPR in state_vcpr_rules; Sunny's sign-up gate ruling (2026-10-14) converts the application at intake.",
     },
     ipAddress: input.ipAddress ?? null,
@@ -249,13 +292,21 @@ export interface VetApplicationRecord {
   convertedAt: string | null
   telemedicineWaitlistedAt: string | null
   createdAt: string
+  /** The vet's VCPR attestation (2026-10-16 ruling; migration 20261080).
+   *  Null on pre-attestation and lead_only filings. */
+  vcprAttestations: { state: string; virtual_care_permitted: boolean }[] | null
+  vcprAttestationVersion: string | null
+  vcprAttestedAt: string | null
+  vcprAttestedByName: string | null
 }
 
 const APPLICATION_SELECT = `
   SELECT id, practice_name, contact_name, email, phone, address, city,
          state, zip, zip_codes_served, license_number, license_state,
          partner_type, status, notes, converted_at,
-         telemedicine_waitlisted_at, created_at
+         telemedicine_waitlisted_at, created_at,
+         vcpr_attestations, vcpr_attestation_version, vcpr_attested_at,
+         vcpr_attested_by_name
     FROM clinical.vet_partner_applications`
 
 function rowToApplication(r: any): VetApplicationRecord {
@@ -278,6 +329,12 @@ function rowToApplication(r: any): VetApplicationRecord {
     convertedAt: r.converted_at ?? null,
     telemedicineWaitlistedAt: r.telemedicine_waitlisted_at ?? null,
     createdAt: r.created_at,
+    vcprAttestations: Array.isArray(r.vcpr_attestations)
+      ? r.vcpr_attestations
+      : null,
+    vcprAttestationVersion: r.vcpr_attestation_version ?? null,
+    vcprAttestedAt: r.vcpr_attested_at ?? null,
+    vcprAttestedByName: r.vcpr_attested_by_name ?? null,
   }
 }
 

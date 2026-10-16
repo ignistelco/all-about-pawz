@@ -70,6 +70,7 @@ function ApplySection() {
               endpoint="/api/partner-applications/vet"
               fields={vetFields}
               hidden={{ partner_type: "telemedicine" }}
+              vcprAttestation
               submitLabel="Apply for telemedicine"
               successTitle="Application received"
               successBody="Thanks — our telemedicine team reviews credentials and will reach out by email."

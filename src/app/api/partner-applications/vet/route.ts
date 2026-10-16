@@ -7,22 +7,32 @@ import { requestIp, requestUserAgent } from "@/lib/telemedicine/audit"
 import {
   conversionNotice,
   convertVetApplication,
-  evaluateVcprSignupGate,
+  verdictFromAttestation,
 } from "@/lib/telemedicine/signup-gate"
+import {
+  VCPR_ATTESTATION_VERSION,
+  parseVcprAttestations,
+} from "@/lib/telemed/shared"
 
 // POST /api/partner-applications/vet — public veterinary-partner intake.
 // partner_type is "lead_only" (vet leads by zip code) or "telemedicine"
 // (join the vet portal). Writes a vet_partner_applications row (status "new").
 // If the table does not exist yet, answers 503 honestly (no mocked success).
 //
-// THE VCPR GATE AT SIGN-UP (Sunny's ruling, 2026-10-14 — signup-gate.ts):
-// a telemedicine application whose recorded states ALL bar virtual VCPR
-// in state_vcpr_rules is AUTOMATICALLY converted at intake — referral
-// partner + telemedicine waitlist on the one record, audited, never a
-// dead end — and the response carries the plain-language conversion
-// notice the join form shows the applicant. Any recorded state allowing
-// virtual VCPR (or no resolvable state) proceeds exactly as before.
-// lead_only applications are not gated (they never sought telemedicine).
+// THE VCPR ATTESTATION AT SIGN-UP (Sunny's ruling, 2026-10-16 —
+// supersedes the 2026-10-14 table-driven intake verdict): there is NO
+// 50-state gate. The VET attests at onboarding, per state of licensure,
+// whether that state allows a VCPR to be established through virtual
+// care; the attestation is stored verbatim (migration 20261080) and
+// state_vcpr_rules serves as reference data only. A telemedicine
+// application WITHOUT a valid attestation is refused (400) — the join
+// form collects it. An attestation permitting virtual care in at least
+// one state proceeds to credentialing; an attestation permitting it in
+// NO state is converted at intake — referral partner + telemedicine
+// waitlist on the one record, audited, never a dead end — and the
+// response carries the plain-language conversion notice the join form
+// shows the applicant. lead_only applications never attest and are
+// never gated (they never sought telemedicine).
 
 export const dynamic = "force-dynamic"
 
@@ -54,44 +64,89 @@ export async function POST(req: NextRequest) {
   const stateVal = str(b.state, 40) || null
   const licenseStateVal = str(b.licenseState, 40) || null
 
-  try {
-    const r = await pgQueryStrict<{ id: string }>(
-      `insert into clinical.vet_partner_applications
-         (tenant_id, practice_name, contact_name, email, phone, address, city, state, zip,
-          zip_codes_served, license_number, license_state, partner_type)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-       returning id`,
-      [
-        tenantId(),
-        practiceName,
-        contactName,
-        email,
-        phone || null,
-        str(b.address, 200) || null,
-        str(b.city, 80) || null,
-        stateVal,
-        str(b.zip, 10) || null,
-        str(b.zipCodesServed, 500) || null,
-        str(b.licenseNumber, 80) || null,
-        licenseStateVal,
-        partnerType,
-      ],
+  // The VCPR attestation (telemedicine applications only): the vet's
+  // own statement, per state of licensure. Required — there is no
+  // table-driven substitute since the 2026-10-16 ruling.
+  const attestations =
+    partnerType === "telemedicine" ? parseVcprAttestations(b.vcprAttestations) : null
+  if (partnerType === "telemedicine" && !attestations) {
+    return NextResponse.json(
+      {
+        error:
+          "To apply for telemedicine, please complete the virtual-care attestation for each state where you are licensed.",
+      },
+      { status: 400 },
     )
-    const id = r[0]?.id ?? null
+  }
+  const attestedByName =
+    str(b.vcprAttestedByName, 120) || (attestations ? contactName : null)
 
-    // The VCPR gate (telemedicine applications only). Fail-soft by the
-    // platform's audit discipline: the application row is already
-    // recorded; a gate error leaves it unconverted (converted_at NULL
-    // marks it re-runnable) and is logged, never silently swallowed and
-    // never allowed to lose the applicant's submission.
+  const baseParams = [
+    tenantId(),
+    practiceName,
+    contactName,
+    email,
+    phone || null,
+    str(b.address, 200) || null,
+    str(b.city, 80) || null,
+    stateVal,
+    str(b.zip, 10) || null,
+    str(b.zipCodesServed, 500) || null,
+    str(b.licenseNumber, 80) || null,
+    licenseStateVal,
+    partnerType,
+  ]
+
+  try {
+    let id: string | null = null
+    try {
+      const r = await pgQueryStrict<{ id: string }>(
+        `insert into clinical.vet_partner_applications
+           (tenant_id, practice_name, contact_name, email, phone, address, city, state, zip,
+            zip_codes_served, license_number, license_state, partner_type,
+            vcpr_attestations, vcpr_attestation_version, vcpr_attested_at,
+            vcpr_attested_by_name)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,now(),$16)
+         returning id`,
+        [
+          ...baseParams,
+          attestations ? JSON.stringify(attestations) : null,
+          attestations ? VCPR_ATTESTATION_VERSION : null,
+          attestedByName,
+        ],
+      )
+      id = r[0]?.id ?? null
+    } catch (e) {
+      // Migration 20261080 not yet applied to this database: the funnel
+      // must not lose the applicant — fall back to the pre-attestation
+      // insert and log loudly. The attestation is then absent on the
+      // row (visible as such at the credentialing desk), never faked.
+      if ((e as { code?: string })?.code !== "42703") throw e
+      console.error(
+        "[partner-applications/vet] vcpr attestation columns missing (migration 20261080 unapplied) — recording application without attestation",
+        e,
+      )
+      const r = await pgQueryStrict<{ id: string }>(
+        `insert into clinical.vet_partner_applications
+           (tenant_id, practice_name, contact_name, email, phone, address, city, state, zip,
+            zip_codes_served, license_number, license_state, partner_type)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+         returning id`,
+        baseParams,
+      )
+      id = r[0]?.id ?? null
+    }
+
+    // The attestation verdict (telemedicine applications only).
+    // Fail-soft by the platform's audit discipline: the application row
+    // is already recorded; a verdict error leaves it unconverted
+    // (converted_at NULL marks it re-runnable) and is logged, never
+    // silently swallowed and never allowed to lose the submission.
     let conversion: { title: string; body: string } | null = null
-    if (id && partnerType === "telemedicine") {
+    if (id && partnerType === "telemedicine" && attestations) {
       try {
         conversion = await withPg(async (client) => {
-          const verdict = await evaluateVcprSignupGate(client, {
-            state: stateVal,
-            licenseState: licenseStateVal,
-          })
+          const verdict = await verdictFromAttestation(client, attestations)
           if (verdict.disposition !== "convert") return null
           const done = await convertVetApplication(client, {
             tenantId: tenantId(),
@@ -99,11 +154,13 @@ export async function POST(req: NextRequest) {
             verdict,
             ipAddress: requestIp(req),
             userAgent: requestUserAgent(req),
+            basis:
+              "The veterinarian attested at onboarding that no state of licensure permits a VCPR to be established through virtual care (Sunny's attestation ruling, 2026-10-16); the application converts to referral partner + telemedicine waitlist at intake.",
           })
           return done ? conversionNotice(verdict) : null
         })
       } catch (e) {
-        console.error("[partner-applications/vet] vcpr signup gate", id, e)
+        console.error("[partner-applications/vet] vcpr attestation verdict", id, e)
       }
     }
 
@@ -121,6 +178,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       id,
+      ...(attestations
+        ? { attestedStates: attestations, attestationVersion: VCPR_ATTESTATION_VERSION }
+        : {}),
       ...(conversion
         ? {
             converted: true,
