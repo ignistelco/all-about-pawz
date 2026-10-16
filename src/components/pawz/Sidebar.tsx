@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { DawgNavSection, LocationItem } from '@/lib/types';
+import { MASTER_ONLY_SECTION_IDS } from '@/lib/admin/portal-nav';
 import {
   PawPrint,
   LayoutGrid,
@@ -123,6 +124,11 @@ interface SidebarProps {
   onToggleCollapse?: () => void;
   /** Which door's sidebar to render. Defaults to 'admin' for backward compat. */
   variant?: SidebarVariant;
+  /** Admin variant only: whether the active tenant is the master tenant.
+   *  false = child (franchise) tenant — master-only sections (Marketplace,
+   *  Trust & Safety, AI Ops, Policies, Website Templates) are removed from
+   *  the tree at every role. Omitted/true = master, tree unchanged. */
+  tenantIsMaster?: boolean;
   /** Customer variant only: fires the pinned Sign Out button (POST logout,
    * then redirect). Other variants ignore it. */
   onSignOut?: () => void;
@@ -259,6 +265,18 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
           { id: 'ai-ops', label: 'AI Ops', icon: Terminal },
           { id: 'audit', label: 'Audit Log', icon: FileSearch },
           { id: 'docs', label: 'Document Center', icon: BookOpen },
+        ],
+      },
+      {
+        // The tenant's own storefront (S6): every tenant manages its own
+        // site in My Website; assigning templates across tenants is the
+        // master's Website Templates surface (master-only section — child
+        // tenants never see it; see MASTER_ONLY_SECTION_IDS).
+        category: 'WEBSITE',
+        categoryDefaultSection: 'my-website',
+        items: [
+          { id: 'my-website', label: 'My Website', icon: House },
+          { id: 'website-templates', label: 'Website Templates', icon: LayoutGrid },
         ],
       },
     ],
@@ -477,6 +495,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed = false,
   onToggleCollapse,
   variant = 'admin',
+  tenantIsMaster,
   onSignOut,
   visibleSections,
   lockedSections,
@@ -528,7 +547,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
               })),
           }))
           .filter((group) => group.items.length > 0)
-      : (config.groups ?? []);
+      : variant === 'admin' && tenantIsMaster === false
+        ? // Franchise gating: a child tenant's admin tree drops every
+          // master-only section (Marketplace, Trust & Safety, AI Ops,
+          // Policies, Website Templates); emptied groups drop out. The
+          // API guard (requireModuleApi) enforces the same rule server-
+          // side — this only shapes what the tenant sees.
+          (config.groups ?? [])
+            .map((group) => ({
+              ...group,
+              items: group.items.filter(
+                (item) => !MASTER_ONLY_SECTION_IDS.includes(item.id),
+              ),
+            }))
+            .filter((group) => group.items.length > 0)
+        : (config.groups ?? []);
 
   const navButtonClass = (isActive: boolean) =>
     cn(
