@@ -57,7 +57,7 @@ export const EVENT_REGISTRY: RegistryEvent[] = [
   // M3 — Payments
   E("m3.payment.captured", "M3", ["M1", "M2", "M7", "M9", "M10"], "per-transaction", "exactly-once", "7y", true),
   E("m3.refund.issued", "M3", ["M1", "M2", "M7", "M9", "M10"], "per-transaction", "exactly-once"),
-  E("m3.payout.completed", "M3", ["M7", "M10"], "per-payout", "exactly-once"),
+  E("m3.payout.completed", "M3", ["M7", "M10"], "per-payout", "exactly-once", "7y", true),
   E("m3.chargeback.opened", "M3", ["M2", "M7", "M10", "M13"], "per-dispute", "exactly-once"),
   E("m3.chargeback.resolved", "M3", ["M2", "M7", "M10", "M13"], "per-dispute", "exactly-once"),
   // M4 — Org / Identity
