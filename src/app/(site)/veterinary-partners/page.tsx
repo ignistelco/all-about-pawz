@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { BadgeCheck, MessageCircleQuestion, ShieldCheck, Stethoscope, Users } from "lucide-react"
 import { PartnerLanding } from "@/components/site/partner-landing"
-import { PartnerApplyForm } from "@/components/site/partner-apply-form"
+import Link from "next/link"
 import { SITE_URL } from "@/lib/site-url"
 
 export const metadata: Metadata = {
@@ -13,24 +13,6 @@ export const metadata: Metadata = {
 
 const JOIN = "/docs/help/contact/contact-us?subject=Veterinary%20partner"
 
-const vetFields = [
-  { name: "practiceName", label: "Practice name", required: true, placeholder: "Memphis Animal Clinic" },
-  { name: "contactName", label: "Contact name", required: true, placeholder: "Dr. Alex Rivera" },
-  { name: "email", label: "Email", type: "email" as const, required: true, placeholder: "you@clinic.com" },
-  { name: "phone", label: "Phone", type: "tel" as const, required: true, placeholder: "(901) 555-0123" },
-  { name: "address", label: "Address", placeholder: "123 Main St" },
-  { name: "city", label: "City", placeholder: "Memphis" },
-  { name: "state", label: "State", placeholder: "TN" },
-  { name: "zip", label: "ZIP", placeholder: "38103" },
-  {
-    name: "zipCodesServed",
-    label: "Zip codes served",
-    required: true,
-    placeholder: "38103, 38104, 38111",
-  },
-  { name: "licenseNumber", label: "License number", required: true, placeholder: "TN license #" },
-  { name: "licenseState", label: "License state", required: true, placeholder: "TN" },
-]
 
 function ApplySection() {
   return (
@@ -40,44 +22,23 @@ function ApplySection() {
         Two ways to partner as a veterinarian. Apply to one path — or both. Licensed
         veterinarians only; credentials are verified before anything goes live.
       </p>
-      <div className="mt-6 grid gap-5 md:grid-cols-2">
-        <article className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
-          <h3 className="text-lg font-extrabold text-stone-950">Lead-only vets</h3>
-          <p className="mt-1 text-sm leading-relaxed text-stone-700">
-            Get vet leads by zip code — pet parents in your area looking for a veterinarian
-            they can trust.
+      <div className="mt-6 rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
+          <h3 className="text-lg font-extrabold text-stone-950">The 10-step partner application</h3>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-stone-700">
+            One application covers both paths — you choose lead-only or telemedicine in step 1.
+            The wizard walks through your practice and entity, contact and service area, identity
+            and tax packet, license and credentials, professional documents, services, payout
+            setup (Stripe Connect), and policy acceptance. The final step is state placement:
+            you confirm your states of licensure and, for telemedicine, attest per state whether
+            virtual care may establish a VCPR there. Progress saves as a draft you can resume.
+            If no attested state permits virtual care, you are not rejected — you join as a
+            referral partner and go on the telemedicine waitlist for your states.
           </p>
-          <div className="mt-5">
-            <PartnerApplyForm
-              endpoint="/api/partner-applications/vet"
-              fields={vetFields}
-              hidden={{ partner_type: "lead_only" }}
-              submitLabel="Apply for leads"
-              successTitle="Application received"
-              successBody="Thanks — our partnerships team reviews applications and will reach out by email."
-            />
-          </div>
-        </article>
-
-        <article className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
-          <h3 className="text-lg font-extrabold text-stone-950">Telemedicine partners</h3>
-          <p className="mt-1 text-sm leading-relaxed text-stone-700">
-            Join the vet portal — review leads, write case notes, answer pet parents on
-            Pawzsly, and start telemedicine sessions (permission-gated).
-          </p>
-          <div className="mt-5">
-            <PartnerApplyForm
-              endpoint="/api/partner-applications/vet"
-              fields={vetFields}
-              hidden={{ partner_type: "telemedicine" }}
-              vcprAttestation
-              submitLabel="Apply for telemedicine"
-              successTitle="Application received"
-              successBody="Thanks — our telemedicine team reviews credentials and will reach out by email."
-            />
-          </div>
-        </article>
-      </div>
+          <Link href="/telemed/join/apply" className="mt-5 inline-flex rounded-md bg-stone-950 px-5 py-2.5 text-sm font-semibold text-white">
+            Start the application
+          </Link>
+          <p className="mt-3 text-xs text-stone-500">Licensed veterinarians only; credentials are verified before anything goes live.</p>
+        </div>
     </section>
   )
 }

@@ -119,12 +119,12 @@ export default function SellerDashboardPage() {
           </div>
           <Progress value={(progress.completedCount / Math.max(progress.totalSteps, 1)) * 100} />
           <div className="mt-4 flex flex-wrap gap-2">
-            {ONBOARDING_STEPS.map((s) => {
+            {ONBOARDING_STEPS.map((s, i) => {
               const done = progress.completedSteps.has(s.slug)
               return (
                 <Link
                   key={s.slug}
-                  href={`/seller/onboarding/${s.slug}`}
+                  href={`/seller/onboarding/wizard?step=${i + 1}`}
                   className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
                     done ? "border-primary/40 bg-primary/5 text-primary" : "text-muted-foreground hover:bg-muted"
                   }`}

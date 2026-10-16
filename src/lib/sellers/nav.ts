@@ -55,7 +55,7 @@ export interface SellerShellData {
  * reports, advertising as first-class sections). */
 export const SELLER_SECTION_HREFS: Partial<Record<DawgNavSection, string>> = {
   dashboard: "/seller/dashboard",
-  onboarding: "/seller/onboarding/step-1",
+  onboarding: "/seller/onboarding/wizard",
   catalog: "/seller/products",
   inventory: "/seller/inventory/overview",
   orders: "/seller/orders/inbox",

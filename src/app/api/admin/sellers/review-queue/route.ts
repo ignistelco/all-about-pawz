@@ -101,6 +101,41 @@ export async function GET(req: NextRequest) {
       )
     ).rows
 
+    // Wizard visibility (Crew D): attach each application's step packet
+    // and uploaded documents so the desk reviews what the wizard filed,
+    // not just the intake summary. Guarded — wizard columns and the
+    // documents table arrive with migrations 20261119/20261120; until
+    // they are applied the queue answers exactly as before (no steps,
+    // no documents) rather than failing.
+    try {
+      const wiz = (
+        await c.query(
+          `SELECT id::text AS id, wizard_steps FROM public.seller_partner_applications
+            WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+          [tenant, applications.map((a: any) => a.id)],
+        )
+      ).rows as { id: string; wizard_steps: unknown }[]
+      const byId = new Map(wiz.map((w) => [w.id, w.wizard_steps ?? {}]))
+      for (const a of applications as any[]) a.wizard_steps = byId.get(a.id) ?? {}
+    } catch { /* wizard columns not applied yet — queue unchanged */ }
+    try {
+      const docs = (
+        await c.query(
+          `SELECT id::text AS id, application_id::text AS application_id, step, doc_type,
+                  filename, created_at::text AS created_at
+             FROM public.partner_application_documents
+            WHERE application_kind = 'seller' AND application_id = ANY($1::uuid[])
+            ORDER BY step, created_at`,
+          [applications.map((a: any) => a.id)],
+        )
+      ).rows as { application_id: string }[]
+      for (const a of applications as any[]) {
+        a.documents = docs.filter((d) => d.application_id === a.id)
+      }
+    } catch {
+      for (const a of applications as any[]) a.documents = []
+    }
+
     const verificationPending = tasks.length + brandAuthorizations.length
     const listingPending = listings.length + catalogItems.length
     return {

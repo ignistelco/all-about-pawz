@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { recordPartnerDocument } from "@/lib/partner-wizard/seller-documents-server";
 import { supabaseConfig, supabaseReady } from "@/lib/repo";
 
 export const runtime = "nodejs";
@@ -89,7 +90,7 @@ export async function POST(req: NextRequest) {
       const err = sellerContextError(sc.reason);
       return NextResponse.json({ error: err.error }, { status: err.status });
     }
-    const { tenant, sellerId } = sc.ctx;
+    const { tenant, sellerId, seller } = sc.ctx;
 
     if (!supabaseReady) {
       return NextResponse.json(
@@ -220,6 +221,36 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      // The partner-wizard document record (Crew A pipeline contract):
+      // partner_application_documents with application_kind 'seller' and
+      // application_id = the seller_partner_applications id matched by
+      // the seller's email of record. Fail-soft (see documents-server):
+      // until migration 20261119 is applied this returns null and the
+      // verification_tasks row above remains the desk-visible record.
+      // Filed at step 4 (this route serves only the §1.2 packet) in the
+      // admin desk's doc_type vocabulary — government-id lands as
+      // doc_type 'government_id', alongside the rest of the packet.
+      const appRes = await c.query(
+        `SELECT id FROM public.seller_partner_applications
+          WHERE tenant_id = $1 AND email = $2
+          ORDER BY created_at DESC LIMIT 1`,
+        [tenant, seller.email],
+      );
+      const documentRecordId = await recordPartnerDocument(c, {
+        tenantId: tenant,
+        applicationKind: "seller",
+        applicationId: appRes.rows[0] ? String((appRes.rows[0] as { id: string }).id) : null,
+        sellerId,
+        documentKind: documentId,
+        fileName: file.name,
+        mimeType: file.type || null,
+        sizeBytes: file.size,
+        bucket: BUCKET,
+        storagePath,
+        verificationTaskId: String(task.rows[0].id),
+        step: 4,
+      });
+
       await writeSellerAudit(c, {
         tenantId: tenant,
         sellerId,
@@ -230,7 +261,7 @@ export async function POST(req: NextRequest) {
         afterState: { document_id: documentId, storage_path: storagePath, bucket: BUCKET },
         ipAddress: requestIp(req),
       });
-      return { taskId: String(task.rows[0].id) };
+      return { taskId: String(task.rows[0].id), documentRecordId };
     });
 
     if (!out) {
@@ -245,7 +276,14 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json(
-      { ok: true, document_id: documentId, storagePath, bucket: BUCKET, taskId: out.taskId },
+      {
+        ok: true,
+        document_id: documentId,
+        storagePath,
+        bucket: BUCKET,
+        taskId: out.taskId,
+        documentRecordId: out.documentRecordId,
+      },
       { status: 201 },
     );
   } catch (e) {

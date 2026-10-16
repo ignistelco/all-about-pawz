@@ -7,6 +7,14 @@ import { PartnerApplyForm } from "@/components/site/partner-apply-form"
 // One card, one flow (Sunny ruling 2026-10-15): the applicant first picks
 // what they are — marketplace seller, manufacturer, or brand partner —
 // and a single form adapts. Replaces the three static side-by-side forms.
+//
+// WIZARD ENTRY (Sunny, 2026-10-16): this form is the LEAD step of the
+// seller onboarding wizard, not the whole application. It files the
+// seller_partner_applications lead record (POST
+// /api/partner-applications/seller — the record the wizard's Step 4
+// filing matches by email); the applicant then creates their account /
+// signs in and completes the sequential 10-step wizard in the seller
+// portal (/seller/onboarding/wizard).
 
 type PartnerType = "seller" | "manufacturer" | "brand"
 
@@ -39,7 +47,7 @@ const TYPES: {
     title: "Marketplace seller",
     blurb: "List your products on All About Pawz and fulfill orders yourself. Run products, orders, and payouts from one seller portal.",
     submitLabel: "Apply to sell",
-    successBody: "Thanks — our team reviews every seller application and will reach out by email.",
+    successBody: "Lead record filed. Next: create your seller account or sign in, and the 10-step onboarding wizard picks up from this application — business verification, bank info, tax identity, and your first listing, in order. Our team reviews the completed application before activation.",
     extraFields: [],
   },
   {
@@ -48,7 +56,7 @@ const TYPES: {
     title: "Manufacturer",
     blurb: "Make pet products and want them on our shelves? We handle merchandising, you handle production.",
     submitLabel: "Apply as manufacturer",
-    successBody: "Thanks — our merchandising team reviews manufacturer applications and will reach out by email.",
+    successBody: "Lead record filed. Next: create your seller account or sign in, and the 10-step onboarding wizard picks up from this application. Our merchandising team reviews the completed application before activation.",
     extraFields: [
       {
         name: "productionCapacity",
@@ -64,7 +72,7 @@ const TYPES: {
     title: "Brand partner",
     blurb: "Own a pet brand? Claim your brand portal — manage listings, content, and advertising across the marketplace.",
     submitLabel: "Apply as a brand",
-    successBody: "Thanks — our brand team reviews every application and will reach out by email.",
+    successBody: "Lead record filed. Next: create your seller account or sign in, and the 10-step onboarding wizard picks up from this application. Our brand team reviews the completed application before activation.",
     extraFields: [
       {
         name: "brandNames",
@@ -107,6 +115,12 @@ export function SellerApplyFlow() {
 
       <p className="mt-4 text-sm leading-relaxed text-stone-700">{active.blurb}</p>
 
+      <ol className="mt-5 grid gap-2 text-sm text-stone-700 sm:grid-cols-3">
+        <li className="rounded-lg bg-stone-50 p-3"><span className="font-extrabold text-stone-950">1. Apply</span> — this short lead form.</li>
+        <li className="rounded-lg bg-stone-50 p-3"><span className="font-extrabold text-stone-950">2. Account</span> — create your seller account or sign in.</li>
+        <li className="rounded-lg bg-stone-50 p-3"><span className="font-extrabold text-stone-950">3. Wizard</span> — the 10-step onboarding wizard, in order.</li>
+      </ol>
+
       <div className="mt-5">
         <PartnerApplyForm
           key={type}
@@ -117,6 +131,14 @@ export function SellerApplyFlow() {
           successTitle="Application received"
           successBody={active.successBody}
         />
+      </div>
+
+      <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-stone-200 pt-5 text-sm">
+        <span className="text-stone-700">Already applied, or have a seller account?</span>
+        <a href="/access-seller" className="font-bold text-stone-950 underline">Seller sign in</a>
+        <a href="/seller/onboarding/wizard" className="font-bold text-stone-950 underline">
+          Resume the onboarding wizard
+        </a>
       </div>
     </div>
   )

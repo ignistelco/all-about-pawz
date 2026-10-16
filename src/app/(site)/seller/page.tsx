@@ -16,7 +16,8 @@ function ApplySection() {
     <section id="apply" className="mx-auto w-full max-w-[1100px] scroll-mt-24 px-5 pb-12">
       <h2 className="text-3xl font-black text-stone-950 sm:text-4xl">Apply as a partner</h2>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-700">
-        One application — start by telling us what you are. Every application is reviewed
+        One application — start by telling us what you are, then create your account and
+        finish in the 10-step onboarding wizard. Every completed application is reviewed
         by our team; we approve sellers, manufacturers, and brands personally.
       </p>
       <div className="mt-6">
@@ -79,7 +80,7 @@ export default function SellerPage() {
           image: "/images/pets_caregiver.jpg",
           imageAlt: "A pet parent opening a delivery with their dog",
         }}
-        footnote="Seller, manufacturer, and brand accounts are created by our team after approval."
+        footnote="Applying files a lead record; the onboarding wizard completes the application, and accounts are activated by our team after review."
       />
       <ApplySection />
     </>

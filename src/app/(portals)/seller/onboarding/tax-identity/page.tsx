@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 
-// Legacy step address — onboarding is the Tree A ten-step wizard now.
-export default function LegacyStepRedirect() {
-  redirect("/seller/onboarding/step-9")
+// Named section route — deep-link into the seller onboarding wizard at Step 9. No parallel flat flow remains.
+export default function OnboardingDeepLinkRedirect() {
+  redirect("/seller/onboarding/wizard?step=9")
 }

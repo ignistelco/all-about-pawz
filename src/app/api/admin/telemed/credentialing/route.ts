@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
            FROM clinical.vet_partner_applications a
            LEFT JOIN clinical.veterinarians v
              ON v.source_application_id = a.id AND v.tenant_id = a.tenant_id
-          WHERE a.tenant_id = $1
+          WHERE a.tenant_id = $1 AND a.status <> 'draft'
           ORDER BY a.created_at DESC
           LIMIT 200`,
         [tenant],
