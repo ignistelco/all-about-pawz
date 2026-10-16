@@ -995,6 +995,15 @@ export async function GET(req: NextRequest) {
             ORDER BY s.starts_at LIMIT 100`,
           [courseIds],
         );
+        // The learner's own live-session reminders (§6.16.13.4), so
+        // the page can show which sessions already have one. Reminder
+        // time is deterministic: 30 minutes before the session start.
+        const reminderRows = await pgQuery<Record<string, any>>(
+          `SELECT scheduled_for FROM lms.learner_reminders
+            WHERE user_id = $1 AND reminder_type = 'live_session'
+              AND scheduled_for >= now() - interval '7 days'`,
+          [userId],
+        ).catch(() => [] as Record<string, any>[]);
         return noStore({
           section,
           sessions: rows.map((r) => ({
@@ -1010,6 +1019,9 @@ export async function GET(req: NextRequest) {
             recordingUrl: str(r.recording_url),
             courseTitle: str(r.course_title),
           })),
+          reminderTimes: reminderRows
+            .map((r) => iso(r.scheduled_for))
+            .filter((v): v is string => !!v),
         });
       }
 
@@ -1229,6 +1241,67 @@ export async function POST(req: NextRequest) {
         ],
       );
       return noStore({ ok: true, already: false, listId });
+    }
+
+    // ---- Meet action (§6.16.13.4): set a reminder for a live
+    // session in one of the learner's enrolled courses. Lands in
+    // lms.learner_reminders — the same store the notifications
+    // surface reads. Title/message columns are probed and filled
+    // when the table carries them.
+    if (reqSection === "meet") {
+      if (action !== "remind") return noStore({ error: "unknown_action" }, 400);
+      const sessionId = String(body.sessionId || "");
+      if (!MSG_UUID_RE.test(sessionId)) {
+        return noStore({ error: "session_not_found" }, 404);
+      }
+      const sessionRows = await pgQuery<Record<string, any>>(
+        `SELECT s.id, s.title, s.starts_at, s.course_id
+           FROM lms.live_sessions s
+          WHERE s.id = $1::uuid LIMIT 1`,
+        [sessionId],
+      );
+      if (!sessionRows.length) return noStore({ error: "session_not_found" }, 404);
+      const session = sessionRows[0];
+      const enrolled = await pgQuery<{ ok: number }>(
+        `SELECT 1 AS ok FROM lms.enrollments
+          WHERE learner_user_id = $1 AND course_id = $2::uuid
+            AND status NOT IN ('dropped', 'withdrawn', 'cancelled') LIMIT 1`,
+        [userId, String(session.course_id)],
+      );
+      if (!enrolled.length) return noStore({ error: "not_enrolled" }, 403);
+      const startsAt = session.starts_at ? new Date(session.starts_at as any) : null;
+      if (!startsAt || Number.isNaN(startsAt.getTime())) {
+        return noStore({ error: "session_unscheduled" }, 400);
+      }
+      const remindAt = new Date(startsAt.getTime() - 30 * 60 * 1000);
+      const existing = await pgQuery<{ ok: number }>(
+        `SELECT 1 AS ok FROM lms.learner_reminders
+          WHERE user_id = $1 AND reminder_type = 'live_session'
+            AND scheduled_for = $2 LIMIT 1`,
+        [userId, remindAt.toISOString()],
+      );
+      if (existing.length) return noStore({ ok: true, already: true, remindAt: remindAt.toISOString() });
+      const cols = await pgQuery<{ column_name: string }>(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_schema = 'lms' AND table_name = 'learner_reminders'`,
+        [],
+      ).catch(() => [] as { column_name: string }[]);
+      const colSet = new Set(cols.map((c) => String(c.column_name)));
+      const extraCols: string[] = [];
+      const extraVals: unknown[] = [];
+      const titleText = `Live session: ${String(session.title || "Session")}`;
+      if (colSet.has("title")) { extraCols.push("title"); extraVals.push(titleText); }
+      if (colSet.has("message")) { extraCols.push("message"); extraVals.push(titleText); }
+      if (colSet.has("related_id")) { extraCols.push("related_id"); extraVals.push(sessionId); }
+      if (colSet.has("session_id")) { extraCols.push("session_id"); extraVals.push(sessionId); }
+      const colList = ["user_id", "reminder_type", "scheduled_for", ...extraCols].join(", ");
+      const placeholders = extraVals.map((_, i) => `$${i + 3}`).join(", ");
+      await pgQuery(
+        `INSERT INTO lms.learner_reminders (${colList})
+         VALUES ($1, 'live_session', $2${placeholders ? `, ${placeholders}` : ""})`,
+        [userId, remindAt.toISOString(), ...extraVals],
+      );
+      return noStore({ ok: true, already: false, remindAt: remindAt.toISOString() });
     }
 
     if (reqSection !== "messages") {
