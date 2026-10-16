@@ -272,13 +272,24 @@ export async function POST(req: NextRequest) {
       )
       const itemId = rows[0].id
 
-      // Create initial price if provided
+      // Create initial price if provided. commerce_prices
+      // .price_list_id is NOT NULL with no default (live-verified) —
+      // the row must name the tenant's active RETAIL list, the list
+      // every live price row carries and the storefront prefers;
+      // omitting it made every priced create throw.
       if (price_cents > 0) {
+        const compareAt =
+          typeof body.compare_at_cents === "number" && body.compare_at_cents > 0
+            ? Math.round(body.compare_at_cents)
+            : null
         await c.query(
           `INSERT INTO public.commerce_prices
-             (tenant_id, catalog_item_id, price, valid_from)
-           VALUES ($1, $2, $3, now())`,
-          [tenant, itemId, price_cents]
+             (tenant_id, price_list_id, catalog_item_id, price, compare_at_price, valid_from)
+           VALUES ($1,
+                   (SELECT id FROM public.commerce_price_lists
+                     WHERE tenant_id = $1 AND code = 'RETAIL' AND active = true LIMIT 1),
+                   $2, $3, $4, now())`,
+          [tenant, itemId, price_cents, compareAt]
         )
       }
 

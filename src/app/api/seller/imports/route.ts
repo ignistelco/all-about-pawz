@@ -260,9 +260,16 @@ export async function POST(req: NextRequest) {
           );
           const itemId = (ins.rows[0] as { id: string }).id;
           if (priceCents > 0) {
+            // price_list_id is NOT NULL with no default (live-
+            // verified): name the tenant's active RETAIL list, the
+            // list every live price row carries — omitting it made
+            // every priced import row fail.
             await c.query(
-              `INSERT INTO public.commerce_prices (tenant_id, catalog_item_id, price, valid_from)
-               VALUES ($1, $2, $3, now())`,
+              `INSERT INTO public.commerce_prices (tenant_id, price_list_id, catalog_item_id, price, valid_from)
+               VALUES ($1,
+                       (SELECT id FROM public.commerce_price_lists
+                         WHERE tenant_id = $1 AND code = 'RETAIL' AND active = true LIMIT 1),
+                       $2, $3, now())`,
               [tenant, itemId, priceCents],
             );
           }

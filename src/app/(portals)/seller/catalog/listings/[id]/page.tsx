@@ -23,7 +23,7 @@ export default function ListingDetailPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [form, setForm] = useState({ name: "", description: "", price: "", brand: "" })
+  const [form, setForm] = useState({ name: "", description: "", price: "", brand: "", compareAt: "" })
   const [shareMeta, setShareMeta] = useState<{ slug: string | null; imageUrl: string | null }>({
     slug: null,
     imageUrl: null,
@@ -51,6 +51,7 @@ export default function ListingDetailPage() {
           description: p.metadata?.description || "",
           price: p.price_cents ? (p.price_cents / 100).toFixed(2) : "",
           brand: p.metadata?.brand || "",
+          compareAt: p.compare_at_cents ? (p.compare_at_cents / 100).toFixed(2) : "",
         })
         setMedia(Array.isArray(d.media) ? d.media : [])
         setIsActive(p.active !== false)
@@ -192,8 +193,16 @@ export default function ListingDetailPage() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...form,
+          name: form.name,
+          description: form.description,
+          brand: form.brand,
           price_cents: Math.round(parseFloat(form.price || "0") * 100),
+          // Sale price: the compare-at ("was") price. The storefront
+          // shows the listing on sale exactly when this is above the
+          // price; blank clears it.
+          compare_at_cents: form.compareAt.trim()
+            ? Math.round(parseFloat(form.compareAt) * 100)
+            : null,
         }),
       })
       const d = await res.json()
@@ -269,6 +278,23 @@ export default function ListingDetailPage() {
                 className="w-full rounded-md border bg-background px-3 py-2 text-sm"
               />
             </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium">Compare-at price ($) — sale</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={form.compareAt}
+                onChange={(e) => setForm({ ...form, compareAt: e.target.value })}
+                placeholder="Was price, for a markdown"
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Set this above the price to show the listing on sale with the compare-at price
+                struck through. Leave blank for no sale price.
+              </p>
+            </div>
+            <div />
           </div>
           <button
             type="submit"

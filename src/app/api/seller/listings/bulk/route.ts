@@ -306,9 +306,15 @@ export async function POST(req: NextRequest) {
                 ],
               );
               if (upd.fields.price !== undefined) {
+                // price_list_id is NOT NULL with no default (live-
+                // verified): name the tenant's active RETAIL list —
+                // omitting it rolled back every priced bulk row.
                 await c.query(
-                  `INSERT INTO public.commerce_prices (tenant_id, catalog_item_id, price, valid_from)
-                   VALUES ($1, $2::uuid, $3, now())`,
+                  `INSERT INTO public.commerce_prices (tenant_id, price_list_id, catalog_item_id, price, valid_from)
+                   VALUES ($1,
+                           (SELECT id FROM public.commerce_price_lists
+                             WHERE tenant_id = $1 AND code = 'RETAIL' AND active = true LIMIT 1),
+                           $2::uuid, $3, now())`,
                   [tenant, listing.product_id, Math.round(upd.fields.price * 100)],
                 );
               }
