@@ -23,6 +23,11 @@ import { supabaseConfig, supabaseReady } from "@/lib/repo"
 
 const MEDIA_BUCKET = "cms-media"
 
+function sbHeaders(extra?: Record<string, string>): Record<string, string> {
+  const k = supabaseConfig.key as string
+  return { apikey: k, Authorization: "Bearer " + k, ...(extra ?? {}) }
+}
+
 type StorageEntry = {
   name: string
   id: string | null
@@ -34,11 +39,7 @@ type StorageEntry = {
 async function storageList(prefix: string, limit = 200): Promise<StorageEntry[]> {
   const res = await fetch(`${supabaseConfig.url}/storage/v1/object/list/${MEDIA_BUCKET}`, {
     method: "POST",
-    headers: {
-      apikey: <redacted>
-      Authorization: <redacted>
-      "Content-Type": "application/json",
-    },
+    headers: sbHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       prefix,
       limit,
@@ -100,11 +101,7 @@ export async function DELETE(req: NextRequest) {
   }
   const res = await fetch(`${supabaseConfig.url}/storage/v1/object/${MEDIA_BUCKET}`, {
     method: "DELETE",
-    headers: {
-      apikey: <redacted>
-      Authorization: <redacted>
-      "Content-Type": "application/json",
-    },
+    headers: sbHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ prefixes: [path] }),
   })
   if (!res.ok) {
