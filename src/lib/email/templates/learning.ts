@@ -104,3 +104,24 @@ export function completionCongratulationsHtml(d: CompletionData): string {
     reason: `You're receiving this because you completed a Leashed Learning Center program.`,
   })
 }
+
+// ---- Waitlist confirmation ------------------------------------------------
+// The receipt for /api/learn/waitlist ("Enrolling soon" capture) — wired
+// through the alerts pattern (src/lib/notify.ts). The waitlist capture
+// originally sent NO confirmation by design; the pattern supersedes
+// that: every capture owes the user a receipt.
+
+export function learnWaitlistConfirmationHtml(): string {
+  return frame({
+    academy: true,
+    preheader: "You're on the Learning Center waitlist.",
+    body: [
+      eyebrow("Waitlist"),
+      h1("You're on the list"),
+      p("Thanks for joining the Leashed Learning Center waitlist. Enrollment isn't open just yet — the moment it opens, you'll be one of the first to know, at this email address."),
+      p("No spam, no noise — one email when the doors open.", { muted: true, small: true }),
+      button(BRAND.learnUrl, "Peek at the Learning Center"),
+    ].join(""),
+    reason: "You're receiving this because you joined the Leashed Learning Center waitlist.",
+  })
+}

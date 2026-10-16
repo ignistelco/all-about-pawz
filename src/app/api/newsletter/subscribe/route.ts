@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from "next/server"
-import { pgQueryStrict } from "@/lib/pg"
-import { ADMIN_TENANT_ID } from "@/lib/admin-api"
+import { subscribeToNewsletter } from "@/lib/newsletter"
+import { notifyCapture } from "@/lib/notify"
+import { newsletterConfirmationHtml } from "@/lib/email/templates/marketing"
+import { simpleEmail } from "@/lib/email/design"
 
 // POST /api/newsletter/subscribe — global newsletter signup.
-// Writes to newsletter_subscribers and sends a Resend confirmation.
-// If the table does not exist yet, answers 503 honestly.
+//
+// The flow the alerts pattern guarantees: the subscriber row lands
+// FIRST (subscribeToNewsletter — before migration 20261079 the upsert
+// threw 42P10 on every call: no unique index matched ON CONFLICT, so
+// no row ever landed and no email was ever sent), then the
+// confirmation is sent through notifyCapture — AWAITED, so the
+// response reports the send's real outcome, and recorded in
+// email_messages either way. The operator alert fires only for a NEW
+// subscriber, through the same pattern.
 
 export const dynamic = "force-dynamic"
 
@@ -19,23 +28,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Enter a valid email." }, { status: 400 })
   }
 
-  const tenantId = ADMIN_TENANT_ID()
-
+  let sub: { id: string; created: boolean }
   try {
-    // Upsert — don't error if already subscribed
-    const r = await pgQueryStrict<{ id: string }>(
-      `insert into newsletter_subscribers (tenant_id, email, source)
-       values ($1, $2, $3)
-       on conflict (email) do update set source = excluded.source
-       returning id`,
-      [tenantId, email.toLowerCase(), source],
-    )
-    const id = r[0]?.id ?? null
-
-    // Fire-and-forget confirmation email (never blocks the response)
-    sendConfirmation(email).catch(() => {})
-
-    return NextResponse.json({ ok: true, id }, { status: 201 })
+    sub = await subscribeToNewsletter(email, source)
   } catch (e) {
     const code = (e as { code?: string } | null)?.code
     const msg = e instanceof Error ? e.message : String(e)
@@ -51,25 +46,42 @@ export async function POST(req: NextRequest) {
       { status: 500 },
     )
   }
-}
 
-async function sendConfirmation(email: string) {
-  const { sendEmail } = await import("@/lib/email")
-  const { simpleEmail } = await import("@/lib/email/design")
-  await sendEmail({
-    to: email,
-    template: "newsletter_confirmation",
-    subject: "You're on the list — All About Pawz",
-    html: simpleEmail({
-      preheader: "You're subscribed to All About Pawz updates.",
-      eyebrowText: "Welcome to the pack",
-      heading: "You're on the list!",
-      paragraphs: [
-        "You're now subscribed to All About Pawz updates — new products, grooming tips, and exclusive offers for your furry family.",
-        "We'll never spam you. Unsubscribe anytime.",
-      ],
-      cta: { href: "https://www.aapawz.com/shop", label: "Start shopping" },
-      marketing: true,
-    }),
+  const notice = await notifyCapture({
+    user: {
+      to: email.toLowerCase(),
+      template: "newsletter_confirmation",
+      subject: "You're on the list — All About Pawz",
+      html: newsletterConfirmationHtml(),
+    },
+    ...(sub.created
+      ? {
+          operator: {
+            template: "newsletter_signup_admin",
+            subject: `New newsletter subscriber — ${email.toLowerCase()}`,
+            html: simpleEmail({
+              preheader: `New newsletter subscriber from ${source}.`,
+              eyebrowText: "Newsletter",
+              heading: "New subscriber",
+              paragraphs: ["A new subscriber just joined the All About Pawz newsletter."],
+              rows: [
+                { label: "Email", value: email.toLowerCase() },
+                { label: "Source", value: source },
+              ],
+              reason: "You're receiving this because you're an All About Pawz admin.",
+            }),
+          },
+        }
+      : {}),
   })
+
+  return NextResponse.json(
+    {
+      ok: true,
+      id: sub.id,
+      alreadySubscribed: !sub.created,
+      confirmation: notice.user.ok ? "sent" : "failed",
+    },
+    { status: 201 },
+  )
 }

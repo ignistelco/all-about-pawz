@@ -128,6 +128,14 @@ export function clearSalonAlertSettingsCache() {
   salonAlertSettingsCache = null
 }
 
+/** The salon/operator alert destination for the alerts pattern
+ *  (src/lib/notify.ts): the settings-driven inbox every operator alert
+ *  routes to, or "" when the master `alerts_enabled` toggle is off —
+ *  callers treat "" as "operator leg skipped by owner setting". */
+export async function salonAlertDestination(): Promise<string> {
+  return salonAlertTo()
+}
+
 // The live single-tenant id — the same default every app write uses
 // (customers, bookings, memberships). email_messages/communications have
 // tenant_id NOT NULL; without this the audit row silently never lands.

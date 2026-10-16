@@ -101,3 +101,44 @@ export const SAMPLE_SUPPORT_MAIL: SupportMailData & { replyText: string; outcome
   replyText: "Thanks for asking — we've moved your appointment to Saturday at 10am.",
   outcome: "resolved",
 }
+
+// ---- Capture receipts (alerts pattern) -------------------------------------
+// The contact form and the feedback form are support-desk captures, so
+// their confirmations live with the desk suite. Both are sent through
+// the alerts pattern (src/lib/notify.ts) the moment the capture lands.
+
+/** Contact form receipt — /api/cms/messages (Help Center → Contact Us). */
+export function contactReceivedHtml(d: { firstName?: string }): string {
+  return simpleEmail({
+    preheader: "We received your message — the salon will get back to you.",
+    eyebrowText: "Contact us",
+    heading: "We got your message",
+    paragraphs: [
+      d.firstName ? `Hi ${d.firstName},` : "Hi there,",
+      "Thanks for reaching out to All About Pawz. Your message is with our team — we read everything personally and reply to this email address, usually within one business day.",
+      "If it's urgent — a pet in distress, a same-day appointment — please call the salon instead of waiting on email.",
+    ],
+    cta: { href: `${BRAND.url}/faq`, label: "Browse the FAQ" },
+    reason: "You sent a message through the All About Pawz contact form.",
+  })
+}
+
+/** Feedback receipt — /api/feedback. Carries the desk ticket reference:
+ *  feedback files into the Support Desk as its own category, so the
+ *  submitter gets the same reference discipline as a ticket. */
+export function feedbackReceivedHtml(d: { firstName?: string; ticketRef?: string }): string {
+  return simpleEmail({
+    preheader: "Thanks — your feedback is with our team.",
+    eyebrowText: "Feedback",
+    heading: "Thanks for the feedback",
+    paragraphs: [
+      d.firstName ? `Hi ${d.firstName},` : "Hi there,",
+      "Your feedback just landed with our team — a human reads every note. If it needs a reply, we'll write back to this email address.",
+      ...(d.ticketRef
+        ? [`Your reference is <strong>${d.ticketRef}</strong> — quote it if you write in about this.`]
+        : []),
+    ],
+    ...(d.ticketRef ? { rows: [{ label: "Reference", value: d.ticketRef }] } : {}),
+    reason: "You shared feedback with All About Pawz.",
+  })
+}

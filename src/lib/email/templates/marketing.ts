@@ -55,3 +55,27 @@ export const SAMPLE_COUPON: CouponMailerData = {
   validThrough: "Sunday, April 30",
   ctaLabel: "Book my fluff-up",
 }
+
+// ---- Newsletter confirmation ------------------------------------------------
+// The "You're subscribed" receipt for /api/newsletter/subscribe — the
+// reference instance of the alerts pattern (src/lib/notify.ts). Before
+// the pattern, this email existed only as an ad-hoc inline render in
+// the route, under a template label the catalog didn't know, sent
+// fire-and-forget — and the subscribe insert itself threw 42P10, so it
+// never rendered at all. Marketing frame: it carries the unsubscribe
+// footer like every marketing send.
+
+export function newsletterConfirmationHtml(): string {
+  return frame({
+    marketing: true,
+    preheader: "You're subscribed to All About Pawz updates.",
+    body: [
+      eyebrow("Welcome to the pack"),
+      h1("You're on the list!"),
+      p("You're now subscribed to All About Pawz updates — new products, grooming tips, and exclusive offers for your furry family."),
+      p("We'll never spam you. Unsubscribe anytime."),
+      button(`${BRAND.url}/shop`, "Start shopping"),
+    ].join(""),
+    reason: "You're receiving this because you subscribed to All About Pawz updates.",
+  })
+}

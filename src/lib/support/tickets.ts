@@ -38,10 +38,13 @@ export type SupportRequesterType =
 // FK to it). This union previously carried only 6 of the 11 codes, so
 // intakes for the other five could not be typed — extended to the full
 // active set when the brand opt-out intake filed its first 'legal' claim.
-export type SupportCategory = "general" | "billing" | "technical" | "seller_support" | "payments" | "dmca" | "chargeback" | "privacy_request" | "trust_safety" | "legal" | "law_enforcement"
+// 'feedback' joined the table in migration 20261079 (feedback pattern —
+// submissions file here from src/lib/feedback.ts).
+export type SupportCategory = "general" | "billing" | "technical" | "seller_support" | "payments" | "dmca" | "chargeback" | "privacy_request" | "trust_safety" | "legal" | "law_enforcement" | "feedback"
 export const SUPPORT_CATEGORIES: SupportCategory[] = [
   "general", "billing", "technical", "seller_support", "payments", "dmca",
   "chargeback", "privacy_request", "trust_safety", "legal", "law_enforcement",
+  "feedback",
 ]
 
 export type SupportTicketStatus = "open" | "pending" | "resolved" | "closed"
