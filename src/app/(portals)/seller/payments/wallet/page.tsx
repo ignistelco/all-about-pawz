@@ -91,7 +91,14 @@ export default function WalletPage() {
             sent and Statements for period summaries.
           </p>
           <div className="space-y-3">
-            <h2 className="text-lg font-semibold tracking-tight">Wallet activity</h2>
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold tracking-tight">Wallet activity</h2>
+              {walletTransactions.length > 0 && (
+                <a href="/api/seller/payments/export?kind=ledger" className="text-sm font-medium text-primary hover:underline">
+                  Export CSV
+                </a>
+              )}
+            </div>
             <SellerTable
               rows={walletTransactions}
               empty={

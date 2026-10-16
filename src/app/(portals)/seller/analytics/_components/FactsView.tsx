@@ -3,14 +3,71 @@
 // Shared analytics view over the seller's measured facts
 // (seller_metric_facts) and generated insights (seller_insights),
 // served by /api/seller/analytics. Facts are written by the
-// platform's measurement jobs; when no fact matches a page's topic,
-// the page says so plainly instead of charting nothing.
+// platform's measurement engine (computeSellerMetrics, which derives
+// every fact from the seller's real orders / listings / inventory /
+// shipments); the "Refresh measurements" control runs that engine for
+// THIS seller on demand (POST /api/seller/analytics, action "compute")
+// — without it, a seller who never triggered a run would stare at
+// empty states forever even with real sales on record. When no fact
+// matches a page's topic, the page says so plainly instead of
+// charting nothing.
 
-import { BarChart3 } from "lucide-react"
+import { useState } from "react"
+import { BarChart3, Loader2, RefreshCw } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import {
-  SellerLoadError, SellerLoading, SellerTable, StatusPill, field, fmtDate, useSellerApi,
+  SellerLoadError, SellerLoading, SellerTable, StatusPill, field, fmtDate, sellerPost, useSellerApi,
 } from "@/components/pawz/seller/SellerData"
+
+/** Runs the measurement engine for the signed-in seller and reports
+ *  what it wrote. Shared by the analytics FactsView and the
+ *  performance KpiView (same engine writes the KPI snapshots). */
+export function RefreshMeasurements({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+
+  const run = async () => {
+    setBusy(true)
+    setErr(null)
+    setNote(null)
+    try {
+      const out = (await sellerPost("/api/seller/analytics", { action: "compute" })) as {
+        factsWritten: number
+        snapshotsWritten: number
+      }
+      setNote(
+        `Measurements refreshed from your live records — ${out.factsWritten} fact${out.factsWritten === 1 ? "" : "s"} and ${out.snapshotsWritten} KPI snapshot${out.snapshotsWritten === 1 ? "" : "s"} recorded. Rates with no orders behind them are not recorded, by design.`,
+      )
+      onDone()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Refresh failed")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={run}
+          disabled={busy}
+          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+        >
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+          Refresh measurements
+        </button>
+        <p className="text-sm text-muted-foreground">
+          Recomputes these figures from your live orders, listings, inventory, and shipments.
+        </p>
+      </div>
+      {err && <p className="mt-2 text-sm text-destructive">{err}</p>}
+      {note && <p className="mt-2 text-sm text-emerald-600">{note}</p>}
+    </div>
+  )
+}
 
 export type AnalyticsData = {
   facts: Record<string, unknown>[]
@@ -40,7 +97,7 @@ export function FactsView({
   emptyDescription: string
   children?: React.ReactNode
 }) {
-  const { data, loading, error } = useSellerApi<AnalyticsData>("/api/seller/analytics")
+  const { data, loading, error, reload } = useSellerApi<AnalyticsData>("/api/seller/analytics")
 
   if (loading) {
     return (
@@ -78,6 +135,7 @@ export function FactsView({
   return (
     <div className="space-y-6">
       <SellerPageHeader title={title} description={description} />
+      <RefreshMeasurements onDone={reload} />
       {children}
       {facts.length === 0 && insights.length === 0 ? (
         <SellerEmptyState icon={BarChart3} title={emptyTitle} description={emptyDescription} />

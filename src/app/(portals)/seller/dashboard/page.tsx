@@ -28,6 +28,7 @@ import {
   SellerLoadError,
   fmtCents,
   fmtDate,
+  fmtDollars,
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
 import { onboardingProgress, type SellerShellData } from "@/lib/sellers/nav"
@@ -35,7 +36,22 @@ import { ONBOARDING_STEPS } from "@/components/pawz/seller/OnboardingWizard"
 
 interface DashboardData {
   seller: { id: string; display_name?: string | null; status?: string | null }
-  stats: { productCount: number; orderCount: number; revenueCents: number; revenue: string }
+  stats: {
+    productCount: number
+    orderCount: number
+    revenueCents: number
+    revenue: string
+    orders30d: number
+    revenue30dCents: number
+    sellerOrdersTotal: number
+    sellerOrdersLate: number
+    returnsOpen: number
+    lowStockCount: number
+    outOfStockCount: number
+  }
+  wallet: { balance: number; pending_balance: number; currency: string } | null
+  nextPayout: { amount: number; status: string; scheduled_at: string | null } | null
+  lifetimePaidOut: number
 }
 
 interface NotificationsData {
@@ -159,6 +175,53 @@ export default function SellerDashboardPage() {
               <p className="mt-2 text-3xl font-bold tracking-tight">{card.value}</p>
             </Link>
           ))}
+        </div>
+      )}
+
+      {/* Money + operations — the same ledger and order stores the
+          Payments / Orders / Returns / Inventory sections render. */}
+      {status === "approved" && dashApi.data && (
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Link href="/seller/payments/wallet" className="rounded-xl border bg-card p-5 transition-colors hover:bg-muted/40">
+            <p className="text-sm text-muted-foreground">Available balance</p>
+            <p className="mt-2 text-2xl font-bold tracking-tight">
+              {dashApi.data.wallet ? fmtDollars(dashApi.data.wallet.balance) : "No wallet yet"}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {dashApi.data.wallet
+                ? `${fmtDollars(dashApi.data.wallet.pending_balance)} pending settlement`
+                : "Created when your first sale settles"}
+            </p>
+          </Link>
+          <Link href="/seller/payments/payouts" className="rounded-xl border bg-card p-5 transition-colors hover:bg-muted/40">
+            <p className="text-sm text-muted-foreground">Next payout</p>
+            <p className="mt-2 text-2xl font-bold tracking-tight">
+              {dashApi.data.nextPayout ? fmtDollars(dashApi.data.nextPayout.amount) : "—"}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {dashApi.data.nextPayout
+                ? dashApi.data.nextPayout.scheduled_at
+                  ? `Scheduled ${fmtDate(dashApi.data.nextPayout.scheduled_at)} · ${fmtDollars(dashApi.data.lifetimePaidOut)} paid out to date`
+                  : `Schedule date not set · ${fmtDollars(dashApi.data.lifetimePaidOut)} paid out to date`
+                : `${fmtDollars(dashApi.data.lifetimePaidOut)} paid out to date`}
+            </p>
+          </Link>
+          <Link href="/seller/orders/inbox" className="rounded-xl border bg-card p-5 transition-colors hover:bg-muted/40">
+            <p className="text-sm text-muted-foreground">Last 30 days</p>
+            <p className="mt-2 text-2xl font-bold tracking-tight">{fmtCents(dashApi.data.stats.revenue30dCents)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {dashApi.data.stats.orders30d} orders · {dashApi.data.stats.sellerOrdersLate} late shipment
+              {dashApi.data.stats.sellerOrdersLate === 1 ? "" : "s"}
+            </p>
+          </Link>
+          <Link href="/seller/returns/requests" className="rounded-xl border bg-card p-5 transition-colors hover:bg-muted/40">
+            <p className="text-sm text-muted-foreground">Needs attention</p>
+            <p className="mt-2 text-2xl font-bold tracking-tight">{dashApi.data.stats.returnsOpen} open returns</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {dashApi.data.stats.lowStockCount} low-stock listing{dashApi.data.stats.lowStockCount === 1 ? "" : "s"}
+              {dashApi.data.stats.outOfStockCount > 0 ? ` · ${dashApi.data.stats.outOfStockCount} out of stock` : ""}
+            </p>
+          </Link>
         </div>
       )}
 

@@ -3,7 +3,8 @@
 // Tax identity — the EIN/SSN tail on the seller record and the
 // state of tax verification. The number itself is never stored in
 // full and never shown — last four only, bank-style. Updates are
-// filed through onboarding (Step 9), which re-verifies.
+// written by the Account → Company Info surface (the seller record's
+// tax writer, last-four only) — that is where the link below goes.
 
 import Link from "next/link"
 import { Landmark } from "lucide-react"
@@ -36,20 +37,20 @@ export default function TaxIdentityPage() {
               <p className="mt-4 text-2xl font-bold tracking-widest">•••• •{data.taxIdLast4}</p>
               <p className="mt-2 text-sm text-muted-foreground">
                 On file. Only the last four digits are ever stored or shown. If the number changes,
-                re-file it in onboarding — the change goes through verification again before it takes effect.
+                update it in Company Info — the new tail replaces this one on your seller record.
               </p>
             </>
           ) : (
             <p className="mt-3 text-sm text-muted-foreground">
-              No tax ID on file yet. Add it in onboarding (Step 9 — Tax classifications) so the platform
+              No tax ID on file yet. Add it in Company Info so the platform
               can report your income and issue your year-end documents.
             </p>
           )}
           <Link
-            href="/seller/onboarding/wizard?step=9"
+            href="/seller/account/company-info"
             className="mt-4 inline-flex rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
           >
-            {data.taxIdLast4 ? "Update in onboarding" : "Add in onboarding"}
+            {data.taxIdLast4 ? "Update in Company Info" : "Add in Company Info"}
           </Link>
         </div>
       )}

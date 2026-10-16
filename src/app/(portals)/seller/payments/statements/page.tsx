@@ -13,7 +13,6 @@ import {
   StatusPill,
   fmtDate,
   fmtDollars,
-  field,
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
 
@@ -32,6 +31,8 @@ export default function StatementsPage() {
       <SellerPageHeader
         title="Statements"
         description="Periodic statements summarizing your sales, fees, and payouts."
+        actionLabel={data.statements.length > 0 ? "Export all as CSV" : undefined}
+        actionHref={data.statements.length > 0 ? "/api/seller/payments/export?kind=statements" : undefined}
       />
       <SellerTable
         rows={data.statements}
@@ -70,7 +71,15 @@ export default function StatementsPage() {
                   Download
                 </a>
               ) : (
-                <span className="text-muted-foreground">{field(s, "statement_url")}</span>
+                // No generated artifact exists for statements today
+                // (statement_url stays NULL) — the download is generated
+                // on demand from this statement's real accrued orders.
+                <a
+                  href={`/api/seller/payments/export?kind=statement&id=${String(s.id)}`}
+                  className="font-medium text-primary hover:underline"
+                >
+                  Download CSV
+                </a>
               ),
           },
         ]}

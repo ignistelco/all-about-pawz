@@ -23,14 +23,14 @@ interface PaymentsData {
 const SECTIONS = [
   {
     id: "bank",
-    match: ["bank", "ach"],
+    match: ["bank", "ach", "bank_account"],
     icon: Landmark,
     name: "ACH / Bank Account",
     desc: "Direct bank transfers are the standard payout method. Funds typically arrive 1–3 business days after a payout is issued.",
   },
   {
     id: "card",
-    match: ["card", "credit_card", "debit"],
+    match: ["card", "credit_card", "debit", "debit_card", "credit"],
     icon: CreditCard,
     name: "Card",
     desc: "Receive payouts to a debit or credit card on file. Useful for quick access to funds and as a backup payout method.",
@@ -50,17 +50,23 @@ export default function MethodsPage() {
   if (loading) return <SellerLoading label="Loading payout methods…" />
   if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
 
+  // seller_payment_methods stores the kind in method_type (with brand) —
+  // there are no type/label columns, so reading those (the previous
+  // version) filed every real method under "Other" with a generic name.
+  const methodKind = (m: Record<string, unknown>) =>
+    String(m.method_type || m.type || "").toLowerCase()
   const forSection = (match: string[]) =>
-    data.methods.filter((m) => match.includes(String(m.type || "").toLowerCase()))
+    data.methods.filter((m) => match.includes(methodKind(m)))
   const other = data.methods.filter(
-    (m) => !SECTIONS.some((s) => s.match.includes(String(m.type || "").toLowerCase())),
+    (m) => !SECTIONS.some((s) => s.match.includes(methodKind(m))),
   )
 
   const MethodRow = ({ m }: { m: Record<string, unknown> }) => (
     <div className="flex items-center justify-between px-6 py-4">
       <div>
-        <p className="font-medium">
-          {String(m.label || m.type || "Payment method")}
+        <p className="font-medium capitalize">
+          {String(m.label || m.method_type || m.type || "Payment method").replace(/_/g, " ")}
+          {m.brand ? <span className="normal-case"> · {String(m.brand)}</span> : null}
           {m.last4 ? <span className="text-muted-foreground"> ····{String(m.last4)}</span> : null}
         </p>
         <p className="text-sm text-muted-foreground">Added {fmtDate(m.created_at)}</p>

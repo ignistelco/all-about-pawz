@@ -25,7 +25,11 @@ function feeValue(f: Record<string, unknown>) {
   const rate = Number(f.rate)
   const flat = Number(f.flat_amount)
   const parts: string[] = []
-  if (Number.isFinite(rate) && rate > 0) parts.push(`${(rate * 100).toFixed(2).replace(/\.?0+$/, "")}%`)
+  // seller_fee_schedules.rate is a PERCENT (the admin Fees console's form
+  // labels it "Rate (%)" and renders it as-is; the accrual engine charges
+  // rate/100 of the order total). Rendering rate × 100 — the previous
+  // version — overstated every rate a hundredfold.
+  if (Number.isFinite(rate) && rate > 0) parts.push(`${rate.toFixed(2).replace(/\.?0+$/, "")}%`)
   if (Number.isFinite(flat) && flat > 0) parts.push(fmtDollars(flat))
   return parts.length ? parts.join(" + ") : "—"
 }
@@ -41,6 +45,8 @@ export default function FeesPage() {
       <SellerPageHeader
         title="Fee Schedule"
         description="The marketplace fee schedules published for your tenant, by category and fee type."
+        actionLabel="Export CSV"
+        actionHref="/api/seller/payments/export?kind=fees"
       />
       <SellerTable
         rows={data.fees}

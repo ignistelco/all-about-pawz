@@ -11,6 +11,7 @@ import { Wallet, ArrowRight, ReceiptText, Banknote, Percent } from "lucide-react
 import {
   SellerLoading,
   SellerLoadError,
+  fmtDate,
   fmtDollars,
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
@@ -19,6 +20,7 @@ interface PaymentsData {
   wallet: Record<string, unknown> | null
   payouts: Record<string, unknown>[]
   fees: Record<string, unknown>[]
+  methods: Record<string, unknown>[]
 }
 
 const QUICK_LINKS = [
@@ -37,6 +39,20 @@ export default function PaymentsOverviewPage() {
   const lifetimePaid = data.payouts
     .filter((p) => String(p.status) === "paid")
     .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+
+  // Next payout — the earliest still-outstanding payout row in the same
+  // ledger the Payouts page renders (pending/scheduled/approved), with
+  // the method it will go to. No outstanding row → no strip is shown.
+  const nextPayout = data.payouts
+    .filter((p) => ["pending", "scheduled", "approved"].includes(String(p.status || "").toLowerCase()))
+    .sort((a, b) =>
+      String(a.scheduled_at ?? a.created_at ?? "9999").localeCompare(
+        String(b.scheduled_at ?? b.created_at ?? "9999"),
+      ),
+    )[0]
+  const nextMethod = nextPayout
+    ? data.methods.find((m) => String(m.id) === String(nextPayout.payout_method_id))
+    : undefined
 
   const cards = [
     {
@@ -85,6 +101,23 @@ export default function PaymentsOverviewPage() {
           </Link>
         ))}
       </div>
+
+      {nextPayout && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-card p-4 text-sm">
+          <Banknote className="h-5 w-5 shrink-0 text-muted-foreground" />
+          <span>
+            <strong>Next payout:</strong> {fmtDollars(nextPayout.amount)}
+            {nextPayout.scheduled_at ? <> scheduled for {fmtDate(nextPayout.scheduled_at)}</> : <> — schedule date not set yet</>}
+            {nextMethod
+              ? <> to {String(nextMethod.method_type || nextMethod.type || "method").replace(/_/g, " ")}{nextMethod.last4 ? ` ····${String(nextMethod.last4)}` : ""}</>
+              : null}
+            {" · "}
+            <Link href="/seller/payments/payouts" className="font-medium text-primary hover:underline">
+              View payouts
+            </Link>
+          </span>
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         {QUICK_LINKS.map((l) => (

@@ -16,6 +16,7 @@ import {
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
 import { fmtKpiValue, latestByKey, type PerformanceData } from "../_components/KpiView"
+import { RefreshMeasurements } from "../../analytics/_components/FactsView"
 
 interface GovernanceData {
   violations: Record<string, unknown>[]
@@ -51,6 +52,8 @@ export default function PerformanceOverviewPage() {
         title="Performance Overview"
         description="Your account health — KPI snapshots recorded by the platform and your governance standing."
       />
+
+      <RefreshMeasurements onDone={() => perf.reload()} />
 
       {openViolations === 0 ? (
         <div className="flex items-center gap-2 rounded-xl border bg-card p-4 text-sm">

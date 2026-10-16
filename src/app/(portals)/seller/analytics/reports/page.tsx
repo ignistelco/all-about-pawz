@@ -8,7 +8,7 @@
 // connected (traffic, today).
 
 import { useState } from "react"
-import { ClipboardList, Loader2, Play } from "lucide-react"
+import { ClipboardList, Download, Loader2, Play } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import {
   SellerLoadError, SellerLoading, SellerTable, StatusPill, field, fmtDateTime, sellerPost, useSellerApi,
@@ -102,6 +102,19 @@ export default function ReportsPage() {
           {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
           Run report
         </button>
+        {type !== "traffic" ? (
+          <a
+            href={`/api/seller/analytics/export?type=${type}&range=${range}`}
+            className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+          >
+            <Download className="h-4 w-4" />
+            Download CSV
+          </a>
+        ) : (
+          <span className="text-sm text-muted-foreground">
+            No CSV for traffic — no storefront traffic source is connected yet.
+          </span>
+        )}
         {runError && <p className="w-full text-sm text-destructive">{runError}</p>}
         {lastResult && (
           <div className="w-full rounded-md border bg-background p-3 text-sm">

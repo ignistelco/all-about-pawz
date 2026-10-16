@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
 import { computeSellerMetrics, ensureAnalyticsDefinitions } from "@/lib/analytics/platform";
+import { searchStats } from "@/lib/analytics/search-stats";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 
 export const dynamic = "force-dynamic";
@@ -20,16 +21,22 @@ export async function GET() {
       const err = sellerContextError(sc.reason);
       return NextResponse.json({ error: err.error }, { status: err.status });
     }
-    const { sellerId } = sc.ctx;
+    const { tenant, sellerId } = sc.ctx;
 
     const out = await withPg(async (c) => {
-      const [facts, insights, definitions, runs] = await Promise.all([
+      const [facts, insights, definitions, runs, search] = await Promise.all([
         scopedRows(c, "seller_metric_facts", sellerId, "measured_at DESC"),
         scopedRows(c, "seller_insights", sellerId),
         scopedRows(c, "seller_report_definitions", sellerId),
         scopedRows(c, "seller_report_runs", sellerId),
+        // Store-wide search record (public.search_events, written by the
+        // shop header search). Events carry NO seller attribution — the
+        // query, a result count, and the clicked result's href only — so
+        // this block is labeled store-wide wherever it renders; it is
+        // never presented as this seller's own searches.
+        searchStats(c, tenant).catch(() => null),
       ]);
-      return { facts, insights, definitions, runs };
+      return { facts, insights, definitions, runs, search };
     });
 
     if (!out) {
@@ -133,16 +140,25 @@ export async function POST(req: NextRequest) {
       let failure: string | null = null;
 
       if (reportType === "sales" || reportType === "orders") {
+        // commerce_orders totals are TEXT dollars ("$102.00") — there is
+        // no total_cents column on the table (the previous version of
+        // this query summed it, so every sales/orders run failed). The
+        // amount is parsed by stripping non-numerics, the same reading
+        // the accrual engine uses; revenue_cents is derived from it.
         const r = await c.query(
           `SELECT COUNT(*)::int AS orders,
-                  COALESCE(SUM(total_cents), 0)::bigint AS revenue_cents
+                  COALESCE(SUM(NULLIF(regexp_replace(coalesce(total_amount, ''), '[^0-9.]', '', 'g'), '')::numeric), 0)::numeric AS revenue_dollars
              FROM public.commerce_orders
-            WHERE metadata->>'seller_id' = $1
-              AND created_at >= now() - ($2 || ' days')::interval`,
-          [sellerId, String(days)],
+            WHERE tenant_id = $1 AND metadata->>'seller_id' = $2
+              AND LOWER(status) NOT IN ('cancelled', 'canceled')
+              AND created_at >= now() - ($3 || ' days')::interval`,
+          [tenant, sellerId, String(days)],
         );
         const row = r.rows[0] as Record<string, unknown>;
-        summary = { orders: row.orders, revenue_cents: Number(row.revenue_cents ?? 0) };
+        summary = {
+          orders: row.orders,
+          revenue_cents: Math.round(Number(row.revenue_dollars ?? 0) * 100),
+        };
       } else if (reportType === "inventory") {
         const r = await c.query(
           `SELECT COUNT(*)::int AS skus,

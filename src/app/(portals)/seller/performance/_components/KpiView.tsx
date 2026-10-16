@@ -17,6 +17,7 @@ import {
   fmtDate,
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
+import { RefreshMeasurements } from "../../analytics/_components/FactsView"
 
 export interface PerformanceData {
   definitions: Record<string, unknown>[]
@@ -58,7 +59,7 @@ export function KpiView({
   emptyTitle: string
   emptyDescription: string
 }) {
-  const { data, loading, error } = useSellerApi<PerformanceData>("/api/seller/performance")
+  const { data, loading, error, reload } = useSellerApi<PerformanceData>("/api/seller/performance")
 
   if (loading) return <SellerLoading label="Loading performance…" />
   if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
@@ -71,6 +72,7 @@ export function KpiView({
   return (
     <div className="space-y-6">
       <SellerPageHeader title={title} description={description} />
+      <RefreshMeasurements onDone={reload} />
 
       {keys.length === 0 ? (
         <div className="rounded-xl border bg-card p-6">

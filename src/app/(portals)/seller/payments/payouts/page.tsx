@@ -30,7 +30,11 @@ export default function PayoutsPage() {
   const methodLabel = (id: unknown) => {
     const m = data.methods.find((x) => String(x.id) === String(id))
     if (!m) return "—"
-    return `${String(m.label || m.type || "Method")}${m.last4 ? ` ····${String(m.last4)}` : ""}`
+    // seller_payment_methods carries method_type + brand (no label/type
+    // columns) — read the real fields, with the legacy names as fallback.
+    const kind = String(m.label || m.method_type || m.type || "Method").replace(/_/g, " ")
+    const brand = m.brand ? ` ${String(m.brand)}` : ""
+    return `${kind}${brand}${m.last4 ? ` ····${String(m.last4)}` : ""}`
   }
 
   return (
@@ -41,6 +45,13 @@ export default function PayoutsPage() {
         actionLabel="Manage payout methods"
         actionHref="/seller/payments/methods"
       />
+      {data.payouts.length > 0 && (
+        <p className="mb-4 text-sm">
+          <a href="/api/seller/payments/export?kind=payouts" className="font-medium text-primary hover:underline">
+            Export payouts as CSV
+          </a>
+        </p>
+      )}
       <SellerTable
         rows={data.payouts}
         empty={

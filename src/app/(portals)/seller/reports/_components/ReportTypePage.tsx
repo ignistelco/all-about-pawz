@@ -6,9 +6,11 @@
 // records and its summary is shown from the run response; history
 // keeps status + range (summaries aren't stored on the run row —
 // the schema has no summary column, and the page doesn't pretend).
+// "Download CSV" pulls the range's real rows from
+// /api/seller/analytics/export — the rows behind the summary.
 
 import { useState } from "react"
-import { ClipboardList, Loader2, Play } from "lucide-react"
+import { ClipboardList, Download, Loader2, Play } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import {
   SellerLoadError, SellerLoading, SellerTable, StatusPill, field, fmtDateTime, sellerPost, useSellerApi,
@@ -93,6 +95,13 @@ export default function ReportTypePage({
           {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
           Run report
         </button>
+        <a
+          href={`/api/seller/analytics/export?type=${reportType}&range=${range}`}
+          className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+        >
+          <Download className="h-4 w-4" />
+          Download CSV
+        </a>
         {runError && <p className="w-full text-sm text-destructive">{runError}</p>}
         {lastSummary && (
           <p className="w-full rounded-md border bg-background p-3 text-sm">
