@@ -56,6 +56,9 @@ export const PlatformAnalyticsView: React.FC = () => {
   const [platform, setPlatform] = useState<Any | null>(null);
   const [sellers, setSellers] = useState<Any | null>(null);
   const [customers, setCustomers] = useState<Any | null>(null);
+  const [perfAlerts, setPerfAlerts] = useState<Any | null>(null);
+  const [evaluating, setEvaluating] = useState(false);
+  const [evalMsg, setEvalMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [computing, setComputing] = useState(false);
   const [computeMsg, setComputeMsg] = useState<string | null>(null);
@@ -72,6 +75,12 @@ export const PlatformAnalyticsView: React.FC = () => {
       if (s.error) throw new Error(s.error);
       if (c.error) throw new Error(c.error);
       setPlatform(p); setSellers(s); setCustomers(c);
+      // A4 performance alerts are their own store/route — a failure there
+      // must not blank the analytics face, so this leg is best-effort.
+      fetch('/api/admin/sellers/performance-alerts')
+        .then((r) => r.json())
+        .then((d) => { if (!d.error) setPerfAlerts(d); })
+        .catch(() => {});
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load analytics');
     }
@@ -92,6 +101,32 @@ export const PlatformAnalyticsView: React.FC = () => {
     } catch (e) {
       setComputeMsg(e instanceof Error ? e.message : 'Compute failed');
     } finally { setComputing(false); }
+  };
+
+  const evaluateAlerts = async () => {
+    setEvaluating(true); setEvalMsg(null);
+    try {
+      const res = await fetch('/api/admin/sellers/performance-alerts', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'evaluate' }),
+      }).then((r) => r.json());
+      if (res.error) throw new Error(res.error);
+      const notComputable = (res.outcomes || []).filter((o: Any) => o.outcome === 'not_computable').length;
+      setEvalMsg(`Evaluation recorded: ${res.alertsWritten} alert(s) written, ${(res.outcomes || []).length} seller/KPI outcome(s)${notComputable ? `, ${notComputable} not computable (no attributed orders)` : ''}.`);
+      await load();
+    } catch (e) {
+      setEvalMsg(e instanceof Error ? e.message : 'Evaluation failed');
+    } finally { setEvaluating(false); }
+  };
+
+  const acknowledgeAlert = async (id: string) => {
+    try {
+      await fetch('/api/admin/sellers/performance-alerts', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'acknowledge', alert_id: id }),
+      });
+      await load();
+    } catch { /* the list reload shows the true state either way */ }
   };
 
   if (error) return <div className="border border-border rounded-lg p-4 bg-card mb-4 text-sm text-destructive">{error}</div>;
@@ -196,13 +231,63 @@ export const PlatformAnalyticsView: React.FC = () => {
             </table>
           )}
 
-        <h3 className="font-semibold text-[12px] mt-3 mb-1">Defined but not computed</h3>
+        <h3 className="font-semibold text-[12px] mt-3 mb-1">Defined but not computed by the KPI compute</h3>
         <p className="text-[11px] text-muted-foreground">
-          {sellers.notComputableMetrics.join(' · ')} — the designed attribution store (seller_orders) holds 0 rows and has no writer,
-          and the commerce spine carries no seller attribution, so no honest denominator exists; a rate is never written as a fabricated 0.
-          Each definition&apos;s recorded formula states this.
+          {sellers.notComputableMetrics.join(' · ')} — the KPI compute above never writes these rates.
+          They are evaluated separately by the A4 performance-alerts run below, from the seller_orders
+          attribution bridge (and commerce_orders seller metadata where the bridge holds no rows): a seller
+          with no attributed orders gets a recorded &lsquo;not computable — no attributed orders&rsquo; outcome,
+          never a fabricated 0. Each definition&apos;s recorded formula states its source.
         </p>
         <Note><Search className="w-3 h-3 inline" /> Search performance — {sellers.searchPerformance.derivation}</Note>
+      </Section>
+
+      {/* ── A4 · Seller Performance Alerts ────────────────────────────── */}
+      <Section icon={<Store className="w-4 h-4" />} title="A4 · Seller Performance Alerts — late shipment & return rate">
+        <div className="flex items-center justify-between mb-2">
+          <p className="text-[12px] text-muted-foreground">
+            Alerts are written to seller_performance_alerts only when a rate computed from real attributed
+            orders breaches the threshold configured on its seller_kpi_definitions row. No threshold
+            configured → the rate is reported, no alert is written.
+          </p>
+          <button onClick={evaluateAlerts} disabled={evaluating}
+            className="bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-[11px] font-semibold rounded-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0">
+            <RefreshCw className="w-3 h-3" /> {evaluating ? 'EVALUATING…' : 'RUN ALERT EVALUATION'}
+          </button>
+        </div>
+        {evalMsg && <p className="text-[11px] mb-2">{evalMsg}</p>}
+        {!perfAlerts ? (
+          <p className="text-[11px] text-muted-foreground">Performance alerts could not be loaded (the A4 store may need migration 20261083 applied).</p>
+        ) : (
+          <>
+            <p className="text-[12px] mb-2">
+              <strong>{perfAlerts.counts.open}</strong> open alert(s) · {perfAlerts.counts.total} recorded
+              {perfAlerts.lastEvaluation && <> · last evaluation {String(perfAlerts.lastEvaluation.at).slice(0, 10)} wrote {perfAlerts.lastEvaluation.alerts_written ?? 0} alert(s)</>}
+            </p>
+            {perfAlerts.note && <p className="text-[11px] text-muted-foreground mb-2">{perfAlerts.note}</p>}
+            {perfAlerts.lastEvaluation?.outcomes?.length > 0 && (
+              <div className="mb-2 space-y-1">
+                {perfAlerts.lastEvaluation.outcomes.map((o: Any, i: number) => (
+                  <p key={i} className="text-[11px] text-muted-foreground">
+                    {o.kpi}: {o.outcome}{o.value != null ? ` — ${o.value}%` : ''}{o.reason ? ` — ${o.reason}` : ''}
+                  </p>
+                ))}
+              </div>
+            )}
+            {perfAlerts.alerts.map((a: Any) => (
+              <div key={a.id} className="border border-border/60 rounded-md p-3 bg-background mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[12px]">
+                  <strong>{a.seller_name ?? a.seller_id}</strong> · {a.kpi_key} — {a.metric_value}% vs threshold {a.threshold}%
+                  <span className="text-muted-foreground"> · {a.status} · {a.created_at ? String(a.created_at).slice(0, 10) : ''} · source: {a.detail?.attribution_source ?? 'recorded'}</span>
+                </div>
+                {a.status === 'open' && (
+                  <button onClick={() => acknowledgeAlert(a.id)}
+                    className="border border-border px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer hover:bg-muted/40">Acknowledge</button>
+                )}
+              </div>
+            ))}
+          </>
+        )}
       </Section>
 
       {/* ── I3 · Customer Analytics ───────────────────────────────────── */}

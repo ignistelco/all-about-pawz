@@ -30,7 +30,7 @@ type Application = {
   filed_type: string | null;
 };
 
-type Counts = { all: number; applied: number; approved: number; suspended: number; closed: number; applications: number };
+type Counts = { all: number; applied: number; approved: number; suspended: number; closed: number; applications: number; reactivations: number };
 
 // The sellers.status lifecycle — 'applied' is an application awaiting a
 // decision; rejection lives on the application record, never here.
@@ -65,7 +65,7 @@ export default function SellersPage() {
   const router = useRouter();
   const [sellers, setSellers] = useState<Seller[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
-  const [counts, setCounts] = useState<Counts>({ all: 0, applied: 0, approved: 0, suspended: 0, closed: 0, applications: 0 });
+  const [counts, setCounts] = useState<Counts>({ all: 0, applied: 0, approved: 0, suspended: 0, closed: 0, applications: 0, reactivations: 0 });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<string>('all');
@@ -81,7 +81,10 @@ export default function SellersPage() {
     setLoading(true);
     const params = new URLSearchParams();
     if (search.trim()) params.set('q', search.trim());
-    if (status !== 'all') params.set('status', status);
+    // A1 · Reactivations is a VIEW (suspended/closed with prior approved
+    // history), selected by its own button below — not a status value.
+    if (status === 'reactivations') params.set('view', 'reactivations');
+    else if (status !== 'all') params.set('status', status);
     if (stype !== 'all') params.set('type', stype);
     return fetch(`/api/admin/sellers?${params.toString()}`)
       .then(r => r.json())
@@ -143,6 +146,12 @@ export default function SellersPage() {
         </h1>
         <p className="text-[13px] text-muted-foreground mt-1">Review marketplace seller applications and manage seller accounts.</p>
         <div className="flex flex-wrap gap-x-5 gap-y-1 mt-2">
+          <Link href="/admin/sellers/review-queue" className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
+            <Inbox className="size-4" /> Seller Review Queue — applications, verification &amp; listings in one place
+          </Link>
+          <Link href="/admin/sellers/reinstatements" className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
+            <ShieldCheck className="size-4" /> Reinstatements — requests &amp; decisions
+          </Link>
           <Link href="/admin/sellers/verification" className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
             <ShieldCheck className="size-4" /> Verification desk — KYC filings &amp; brand authorizations
           </Link>
@@ -273,6 +282,16 @@ export default function SellersPage() {
               {s}{s !== 'all' && counts[s as keyof Counts] > 0 ? ` (${counts[s as keyof Counts]})` : ''}
             </button>
           ))}
+          {/* A1 · Reactivations — suspended/closed sellers with prior approved history */}
+          <button
+            onClick={() => setStatus('reactivations')}
+            className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer ${
+              status === 'reactivations' ? 'bg-ink text-white' : 'text-muted-foreground hover:text-foreground'
+            }`}
+            title="Suspended or closed sellers who were previously approved — the reactivation population"
+          >
+            Reactivations{counts.reactivations > 0 ? ` (${counts.reactivations})` : ''}
+          </button>
         </div>
         <select
           value={stype}

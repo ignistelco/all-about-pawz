@@ -58,6 +58,7 @@ export const SECTION_MODULE: Record<string, string> = {
   pos: 'payments',
   subscriptions: 'payments',
   sellers: 'sellers',
+  'sellers/review-queue': 'sellers',
   listings: 'sellers',
   'catalog-review': 'sellers',
   'brand-registry': 'sellers',
