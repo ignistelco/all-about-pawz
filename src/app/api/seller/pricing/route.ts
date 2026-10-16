@@ -86,6 +86,135 @@ export async function POST(req: NextRequest) {
         );
         return { rule: ins.rows[0] as Record<string, unknown> };
       }
+      if (action === "run_repricer") {
+        // Repricer (§4.4): execute the seller's ACTIVE AutoPrice rules
+        // against the live catalog. A rule is machine-executable when
+        // its rule json carries a strategy ("match_lowest" or
+        // "undercut_lowest", with undercut_cents for the latter) — the
+        // rule editor writes one on every new rule. Legacy free-text
+        // rules carry no strategy and are reported as skipped, never
+        // silently "applied".
+        //
+        // Per listing (the rule's listing_id when it names one of the
+        // seller's governed listings, else every listing the seller
+        // owns): the competing price is the lowest current price among
+        // OTHER tenant offers carrying the same SKU (the platform's
+        // canonical match key). The target is that price (match) or
+        // that price minus the undercut, clamped into the rule's
+        // min/max guardrails (stored in dollars; catalog prices are
+        // cents). A changed price is written exactly like the bulk
+        // editor writes it — a new commerce_prices row plus the
+        // governed listing's price — and reported with before/after.
+        const rulesRes = await c.query(
+          `SELECT id, listing_id, min_price, max_price, rule
+             FROM public.seller_autoprice_rules
+            WHERE tenant_id = $1 AND seller_id = $2::uuid AND is_active IS DISTINCT FROM false
+            ORDER BY created_at ASC`,
+          [tenant, sellerId],
+        );
+        const rules = rulesRes.rows as Record<string, unknown>[];
+        const applied: Record<string, unknown>[] = [];
+        const skipped: Record<string, unknown>[] = [];
+
+        const itemsRes = await c.query(
+          `SELECT ci.id, ci.name,
+                  COALESCE(NULLIF(ci.sku, ''), ci.metadata->>'sku', '') AS sku,
+                  COALESCE((SELECT price FROM public.commerce_prices
+                             WHERE catalog_item_id = ci.id
+                             ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents
+             FROM public.commerce_catalog_items ci
+            WHERE ci.tenant_id = $1 AND ci.metadata->>'seller_id' = $2`,
+          [tenant, sellerId],
+        );
+        const items = itemsRes.rows as Record<string, unknown>[];
+
+        for (const ruleRow of rules) {
+          const rule = (ruleRow.rule ?? {}) as Record<string, unknown>;
+          const ruleName = typeof rule.name === "string" && rule.name ? rule.name : String(ruleRow.id);
+          const strategy = typeof rule.strategy === "string" ? rule.strategy : "";
+          if (strategy !== "match_lowest" && strategy !== "undercut_lowest") {
+            skipped.push({ rule: ruleName, reason: "Rule has no machine-executable strategy — it is a note-only rule. Recreate it with a strategy to let the repricer run it." });
+            continue;
+          }
+          const undercutCents = strategy === "undercut_lowest"
+            ? Math.max(1, Math.trunc(Number(rule.undercut_cents) || 100))
+            : 0;
+          const minCents = ruleRow.min_price != null ? Math.round(Number(ruleRow.min_price) * 100) : 1;
+          const maxCents = ruleRow.max_price != null ? Math.round(Number(ruleRow.max_price) * 100) : Number.MAX_SAFE_INTEGER;
+
+          // A rule naming a governed listing targets that listing's
+          // product; any other rule targets all of the seller's items.
+          let targets = items;
+          if (ruleRow.listing_id) {
+            const lr = await c.query(
+              `SELECT product_id::text AS product_id FROM public.seller_listings
+                WHERE tenant_id = $1 AND seller_id = $2::uuid AND id = $3::uuid LIMIT 1`,
+              [tenant, sellerId, String(ruleRow.listing_id)],
+            );
+            const pid = (lr.rows[0] as { product_id?: string } | undefined)?.product_id;
+            targets = pid ? items.filter((i) => String(i.id) === pid) : [];
+            if (targets.length === 0) {
+              skipped.push({ rule: ruleName, reason: "The listing this rule names is no longer yours." });
+              continue;
+            }
+          }
+
+          for (const item of targets) {
+            const sku = String(item.sku || "");
+            const current = Number(item.price_cents ?? 0);
+            if (!sku) {
+              skipped.push({ rule: ruleName, listing: String(item.name), reason: "Listing has no SKU, so no competing offers can be matched." });
+              continue;
+            }
+            const comp = await c.query(
+              `SELECT min(p.price)::int AS lowest
+                 FROM public.commerce_catalog_items o
+                 JOIN public.commerce_prices p ON p.catalog_item_id = o.id
+                WHERE o.tenant_id = $1 AND o.id <> $2::uuid
+                  AND COALESCE(NULLIF(o.sku, ''), o.metadata->>'sku', '') = $3`,
+              [tenant, String(item.id), sku],
+            );
+            const lowest = (comp.rows[0] as { lowest?: number } | undefined)?.lowest;
+            if (lowest == null) {
+              skipped.push({ rule: ruleName, listing: String(item.name), reason: "No competing offer for this SKU." });
+              continue;
+            }
+            let target = strategy === "match_lowest" ? lowest : lowest - undercutCents;
+            target = Math.min(Math.max(target, minCents), maxCents);
+            if (target <= 0 || target === current) {
+              skipped.push({
+                rule: ruleName,
+                listing: String(item.name),
+                reason: target === current
+                  ? "Already at the target price."
+                  : "Target price inside the guardrails is not positive.",
+              });
+              continue;
+            }
+            await c.query(
+              `INSERT INTO public.commerce_prices (tenant_id, catalog_item_id, price, valid_from)
+               VALUES ($1, $2::uuid, $3, now())`,
+              [tenant, String(item.id), target],
+            );
+            await c.query(
+              `UPDATE public.seller_listings SET price = $1, updated_at = now()
+                WHERE tenant_id = $2 AND seller_id = $3::uuid AND product_id = $4::uuid`,
+              [target / 100, tenant, sellerId, String(item.id)],
+            );
+            applied.push({
+              rule: ruleName,
+              listing: String(item.name),
+              sku,
+              from_cents: current,
+              to_cents: target,
+              competing_lowest_cents: lowest,
+            });
+            // Later rules in the same run see the new price.
+            item.price_cents = target;
+          }
+        }
+        return { repricer: { rules: rules.length, applied, skipped } };
+      }
       return { badRequest: "Unknown action" as const };
     });
 

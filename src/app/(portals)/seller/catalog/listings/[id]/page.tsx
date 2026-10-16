@@ -3,9 +3,18 @@
 import { useEffect, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
-import { ArrowLeft, Loader2, Package } from "lucide-react"
+import { ArrowLeft, ImagePlus, Loader2, Package, Sparkles, Star, Trash2 } from "lucide-react"
 import { SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { SellerSocialShare } from "@/components/pawz/seller/SellerSocialShare"
+
+type MediaRow = {
+  id: string
+  media_type: string
+  url: string
+  alt_text: string | null
+  sort_order: number
+  is_primary: boolean
+}
 
 export default function ListingDetailPage() {
   const params = useParams()
@@ -19,6 +28,14 @@ export default function ListingDetailPage() {
     slug: null,
     imageUrl: null,
   })
+  const [media, setMedia] = useState<MediaRow[]>([])
+  const [mediaUrl, setMediaUrl] = useState("")
+  const [mediaBusy, setMediaBusy] = useState(false)
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiNotice, setAiNotice] = useState<string | null>(null)
+  const [suggestion, setSuggestion] = useState<{ title: string; description: string } | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     fetch(`/api/seller/products/${id}`, { cache: "no-store" })
@@ -32,6 +49,7 @@ export default function ListingDetailPage() {
           price: p.price_cents ? (p.price_cents / 100).toFixed(2) : "",
           brand: p.metadata?.brand || "",
         })
+        setMedia(Array.isArray(d.media) ? d.media : [])
         setShareMeta({
           slug: p.metadata?.slug || null,
           imageUrl: p.metadata?.image_url || p.metadata?.image || null,
@@ -40,6 +58,97 @@ export default function ListingDetailPage() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
   }, [id])
+
+  const reloadMedia = async () => {
+    const d = await fetch(`/api/seller/products/${id}`, { cache: "no-store" }).then((r) => r.json())
+    if (!d.error) setMedia(Array.isArray(d.media) ? d.media : [])
+  }
+
+  const addMedia = async () => {
+    if (!mediaUrl.trim()) return
+    setMediaBusy(true)
+    setMediaNotice(null)
+    try {
+      const res = await fetch("/api/seller/catalog/media", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ product_id: id, url: mediaUrl.trim(), media_type: "image" }),
+      })
+      const d = await res.json()
+      if (!res.ok || d.error) throw new Error(d.error || "Failed to add media")
+      setMediaUrl("")
+      await reloadMedia()
+    } catch (e) {
+      setMediaNotice(e instanceof Error ? e.message : "Failed to add media")
+    } finally {
+      setMediaBusy(false)
+    }
+  }
+
+  const mediaAction = async (method: "PATCH" | "DELETE", m: MediaRow, extra?: Record<string, unknown>) => {
+    setMediaBusy(true)
+    setMediaNotice(null)
+    try {
+      const res = await fetch("/api/seller/catalog/media", {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: m.id, store: "commerce", ...extra }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok || d.error) throw new Error(d.error || "Media update failed")
+      await reloadMedia()
+    } catch (e) {
+      setMediaNotice(e instanceof Error ? e.message : "Media update failed")
+    } finally {
+      setMediaBusy(false)
+    }
+  }
+
+  // Gen-AI Listing Edit (§2.11): a real call to the app's AI Ops
+  // gateway via /api/seller/catalog/gen-ai. The suggestion is only
+  // ever a draft in this panel — it reaches the listing when the
+  // seller applies it and saves the form above.
+  const runAiEdit = async () => {
+    setAiBusy(true)
+    setAiNotice(null)
+    setSuggestion(null)
+    try {
+      const res = await fetch("/api/seller/catalog/gen-ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ product_id: id }),
+      })
+      const d = await res.json()
+      if (!res.ok || d.error) throw new Error(d.error || "AI edit failed")
+      setSuggestion(d.suggestion)
+    } catch (e) {
+      setAiNotice(e instanceof Error ? e.message : "AI edit failed")
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
+  const applySuggestion = () => {
+    if (!suggestion) return
+    setForm((f) => ({ ...f, name: suggestion.title, description: suggestion.description }))
+    setSuggestion(null)
+    setAiNotice("Suggestion applied to the form — review it, then Save Changes to publish it.")
+  }
+
+  const deleteListing = async () => {
+    if (!window.confirm(`Delete the listing "${form.name}"? This removes the listing, its prices, media, and stock record. This cannot be undone.`)) return
+    setDeleting(true)
+    setError(null)
+    try {
+      const res = await fetch(`/api/seller/products/${id}`, { method: "DELETE" })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok || d.error) throw new Error(d.error || "Failed to delete listing")
+      router.push("/seller/catalog/listings")
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete listing")
+      setDeleting(false)
+    }
+  }
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -140,6 +249,123 @@ export default function ListingDetailPage() {
 
       {!error && (
         <section className="mt-6 rounded-xl border bg-card p-6">
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <Sparkles className="h-4 w-4 text-primary" /> Gen-AI listing edit
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Ask the platform&apos;s AI to improve this listing&apos;s title and description. The
+            suggestion comes from the app&apos;s AI Ops gateway and is only a draft — nothing
+            changes until you apply it and save.
+          </p>
+          <button
+            type="button"
+            onClick={runAiEdit}
+            disabled={aiBusy}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          >
+            {aiBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {aiBusy ? "Generating…" : "Improve with AI"}
+          </button>
+          {aiNotice && <p className="mt-3 rounded-md bg-muted px-4 py-2 text-sm">{aiNotice}</p>}
+          {suggestion && (
+            <div className="mt-4 space-y-3 rounded-lg border bg-muted/30 p-4">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Suggested title</p>
+                <p className="mt-1 text-sm font-medium">{suggestion.title}</p>
+              </div>
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Suggested description</p>
+                <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{suggestion.description}</p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={applySuggestion}
+                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                >
+                  Apply to form
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSuggestion(null)}
+                  className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {!error && (
+        <section className="mt-6 rounded-xl border bg-card p-6">
+          <h2 className="text-sm font-semibold">Listing media</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            The images shoppers see on this listing. The primary image is the storefront cover.
+          </p>
+          {media.length > 0 ? (
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {media.map((m) => (
+                <figure key={m.id} className="overflow-hidden rounded-lg border">
+                  {m.media_type === "video" ? (
+                    <video src={m.url} className="aspect-square w-full object-cover" controls preload="metadata" />
+                  ) : (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img src={m.url} alt={m.alt_text || ""} className="aspect-square w-full object-cover" loading="lazy" />
+                  )}
+                  <figcaption className="flex items-center gap-1.5 p-2">
+                    {m.is_primary ? (
+                      <span className="text-xs font-medium">Primary</span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={mediaBusy}
+                        onClick={() => mediaAction("PATCH", m, { is_primary: true })}
+                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                      >
+                        <Star className="h-3 w-3" /> Set primary
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={mediaBusy}
+                      onClick={() => {
+                        if (window.confirm("Remove this media from the listing?")) mediaAction("DELETE", m)
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" /> Remove
+                    </button>
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">No media on this listing yet.</p>
+          )}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <input
+              value={mediaUrl}
+              onChange={(e) => setMediaUrl(e.target.value)}
+              placeholder="https://… image URL"
+              className="min-w-56 flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+            />
+            <button
+              type="button"
+              onClick={addMedia}
+              disabled={mediaBusy || !mediaUrl.trim()}
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
+              <ImagePlus className="h-4 w-4" /> Add image
+            </button>
+          </div>
+          {mediaNotice && <p className="mt-3 rounded-md bg-destructive/10 px-4 py-2 text-sm text-destructive">{mediaNotice}</p>}
+        </section>
+      )}
+
+      {!error && (
+        <section className="mt-6 rounded-xl border bg-card p-6">
           <h2 className="mb-3 text-sm font-semibold">Promote this listing</h2>
           <SellerSocialShare
             listingId={id}
@@ -148,6 +374,23 @@ export default function ListingDetailPage() {
             imageUrl={shareMeta.imageUrl}
             description={form.description || null}
           />
+        </section>
+      )}
+
+      {!error && (
+        <section className="mt-6 rounded-xl border border-destructive/30 bg-card p-6">
+          <h2 className="text-sm font-semibold text-destructive">Delete this listing</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Removes the listing, its price history, media, and stock record. This cannot be undone.
+          </p>
+          <button
+            type="button"
+            onClick={deleteListing}
+            disabled={deleting}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/5 disabled:opacity-50"
+          >
+            <Trash2 className="h-4 w-4" /> {deleting ? "Deleting…" : "Delete listing"}
+          </button>
         </section>
       )}
     </div>

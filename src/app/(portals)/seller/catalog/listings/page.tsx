@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { Package, Search, Plus, Loader2, X, FileSpreadsheet } from "lucide-react"
+import { Package, Search, Plus, Loader2, X, FileSpreadsheet, Trash2 } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 import { SellerSocialShare } from "@/components/pawz/seller/SellerSocialShare"
 
@@ -15,6 +15,7 @@ type Listing = {
   sku?: string
   status?: string
   stock?: number | null
+  health_score?: number | null
 }
 
 const STATUS_OPTIONS = ["All statuses", "Active", "Pending review", "Suppressed"]
@@ -42,16 +43,51 @@ export default function CatalogListingsPage() {
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState("All statuses")
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null)
 
-  useEffect(() => {
+  const load = () =>
     fetch("/api/seller/products", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         if (!d.error) setListings(Array.isArray(d.products) ? d.products : [])
       })
       .catch(() => {})
-      .finally(() => setLoading(false))
+
+  useEffect(() => {
+    load().finally(() => setLoading(false))
   }, [])
+
+  // Bulk delete — each selected listing is deleted through the same
+  // ownership-checked DELETE as the listing editor; failures are
+  // reported by name, never silently skipped.
+  const deleteSelected = async () => {
+    const chosen = listings.filter((l) => selected.has(l.id))
+    if (chosen.length === 0) return
+    if (!window.confirm(`Delete ${chosen.length} listing${chosen.length === 1 ? "" : "s"}? This removes each listing with its prices, media, and stock record. This cannot be undone.`)) return
+    setBulkBusy(true)
+    setBulkNotice(null)
+    const failures: string[] = []
+    let ok = 0
+    for (const l of chosen) {
+      try {
+        const res = await fetch(`/api/seller/products/${l.id}`, { method: "DELETE" })
+        const d = await res.json().catch(() => ({}))
+        if (!res.ok || d.error) throw new Error(d.error || `HTTP ${res.status}`)
+        ok++
+      } catch (e) {
+        failures.push(`${l.name}: ${e instanceof Error ? e.message : "failed"}`)
+      }
+    }
+    setSelected(new Set())
+    await load()
+    setBulkBusy(false)
+    setBulkNotice(
+      failures.length === 0
+        ? `Deleted ${ok} listing${ok === 1 ? "" : "s"}.`
+        : `Deleted ${ok}. Failed: ${failures.join("; ")}`
+    )
+  }
 
   const filtered = useMemo(() => {
     return listings.filter((l) => {
@@ -125,6 +161,13 @@ export default function CatalogListingsPage() {
           <span className="inline-flex items-center gap-2 rounded-md bg-muted px-3 py-1.5 text-sm">
             {selected.size} selected
             <button
+              onClick={deleteSelected}
+              disabled={bulkBusy}
+              className="inline-flex items-center gap-1 rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/5 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> {bulkBusy ? "Deleting…" : "Delete selected"}
+            </button>
+            <button
               onClick={() => setSelected(new Set())}
               className="text-muted-foreground hover:text-foreground"
               aria-label="Clear selection"
@@ -134,6 +177,10 @@ export default function CatalogListingsPage() {
           </span>
         )}
       </div>
+
+      {bulkNotice && (
+        <div className="rounded-md border bg-muted/40 p-3 text-sm">{bulkNotice}</div>
+      )}
 
       {loading ? (
         <div className="flex justify-center py-16">
@@ -203,7 +250,13 @@ export default function CatalogListingsPage() {
                   <td className="px-4 py-3 text-muted-foreground">
                     {l.stock != null ? l.stock : "—"}
                   </td>
-                  <td className="px-4 py-3 text-muted-foreground">—</td>
+                  <td className="px-4 py-3 text-muted-foreground">
+                    {l.health_score != null ? (
+                      <span className="font-semibold text-foreground">{l.health_score}</span>
+                    ) : (
+                      <span title="Not scored yet — scores are recorded when the platform reviews the listing">Not scored</span>
+                    )}
+                  </td>
                   <td className="min-w-56 px-4 py-3 align-top">
                     <SellerSocialShare
                       listingId={l.id}

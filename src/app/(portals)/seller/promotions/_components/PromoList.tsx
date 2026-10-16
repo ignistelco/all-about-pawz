@@ -69,6 +69,7 @@ export default function PromoList({
   const { data, loading, error, reload } = useSellerApi<PromoData>("/api/seller/promotions")
 
   const [creating, setCreating] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [name, setName] = useState("")
   const [code, setCode] = useState("")
   const [promotionType, setPromotionType] = useState("percent_off")
@@ -95,6 +96,7 @@ export default function PromoList({
 
   const openCreate = () => {
     setCreating(true)
+    setEditingId(null)
     setName("")
     setCode("")
     setPromotionType("percent_off")
@@ -107,25 +109,65 @@ export default function PromoList({
     setFormError(null)
   }
 
+  const toLocalInput = (v: unknown): string => {
+    if (!v) return ""
+    const d = new Date(String(v))
+    return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 16)
+  }
+
+  // Edit one of the seller's OWN promotions: the form reopens
+  // prefilled from the row, and saving PATCHes the same record the
+  // toggle uses (the API refuses anyone else's promotion with a 404).
+  // Code and type are fixed after creation — the API's edit contract
+  // covers name, value, window, limits, and active state.
+  const openEdit = (r: Record<string, unknown>) => {
+    setEditingId(String(r.id))
+    setCreating(true)
+    setName(field(r, "name") === "—" ? "" : field(r, "name"))
+    setCode(field(r, "code") === "—" ? "" : field(r, "code"))
+    setPromotionType(field(r, "promotion_type") === "—" ? "percent_off" : field(r, "promotion_type"))
+    setValue(r.value != null ? String(r.value) : "")
+    setMinimumSubtotal(r.minimum_subtotal != null ? String(r.minimum_subtotal) : "")
+    setMaximumDiscount(r.maximum_discount != null ? String(r.maximum_discount) : "")
+    setStartAt(toLocalInput(r.start_at))
+    setEndAt(toLocalInput(r.end_at))
+    setUsageLimit(r.usage_limit != null ? String(r.usage_limit) : "")
+    setFormError(null)
+  }
+
   const save = async () => {
     setSaving(true)
     setFormError(null)
     try {
-      await sellerPost("/api/seller/promotions", {
-        name: name.trim(),
-        ...(code.trim() ? { code: code.trim() } : {}),
-        promotion_type: promotionType,
-        value: Number(value),
-        ...(minimumSubtotal.trim() ? { minimum_subtotal: Number(minimumSubtotal) } : {}),
-        ...(maximumDiscount.trim() ? { maximum_discount: Number(maximumDiscount) } : {}),
-        ...(startAt ? { start_at: startAt } : {}),
-        ...(endAt ? { end_at: endAt } : {}),
-        ...(usageLimit.trim() ? { usage_limit: Number(usageLimit) } : {}),
-      })
+      if (editingId) {
+        await sellerSend("PATCH", "/api/seller/promotions", {
+          id: editingId,
+          name: name.trim(),
+          value: Number(value),
+          minimum_subtotal: minimumSubtotal.trim() ? Number(minimumSubtotal) : null,
+          maximum_discount: maximumDiscount.trim() ? Number(maximumDiscount) : null,
+          start_at: startAt || null,
+          end_at: endAt || null,
+          usage_limit: usageLimit.trim() ? Number(usageLimit) : null,
+        })
+      } else {
+        await sellerPost("/api/seller/promotions", {
+          name: name.trim(),
+          ...(code.trim() ? { code: code.trim() } : {}),
+          promotion_type: promotionType,
+          value: Number(value),
+          ...(minimumSubtotal.trim() ? { minimum_subtotal: Number(minimumSubtotal) } : {}),
+          ...(maximumDiscount.trim() ? { maximum_discount: Number(maximumDiscount) } : {}),
+          ...(startAt ? { start_at: startAt } : {}),
+          ...(endAt ? { end_at: endAt } : {}),
+          ...(usageLimit.trim() ? { usage_limit: Number(usageLimit) } : {}),
+        })
+      }
       setCreating(false)
+      setEditingId(null)
       reload()
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : "Failed to create promotion")
+      setFormError(e instanceof Error ? e.message : "Failed to save promotion")
     } finally {
       setSaving(false)
     }
@@ -147,12 +189,20 @@ export default function PromoList({
       key: "toggle",
       label: "",
       render: (r: Record<string, unknown>) => (
-        <button
-          onClick={() => toggleActive(r)}
-          className="text-muted-foreground hover:text-foreground"
-        >
-          {r.active === false ? "Activate" : "Deactivate"}
-        </button>
+        <span className="inline-flex items-center gap-3">
+          <button
+            onClick={() => openEdit(r)}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            Edit
+          </button>
+          <button
+            onClick={() => toggleActive(r)}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            {r.active === false ? "Activate" : "Deactivate"}
+          </button>
+        </span>
       ),
     },
   ]
@@ -180,11 +230,16 @@ export default function PromoList({
       {sellerCreate && creating && (
         <div className="rounded-xl border bg-card p-5">
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="font-semibold">New promotion</h3>
-            <button onClick={() => setCreating(false)} className="text-muted-foreground hover:text-foreground" aria-label="Close">
+            <h3 className="font-semibold">{editingId ? "Edit promotion" : "New promotion"}</h3>
+            <button onClick={() => { setCreating(false); setEditingId(null) }} className="text-muted-foreground hover:text-foreground" aria-label="Close">
               <X className="h-4 w-4" />
             </button>
           </div>
+          {editingId && (
+            <p className="mb-4 text-sm text-muted-foreground">
+              Code and type are fixed once a promotion is created; name, value, window, and limits can change.
+            </p>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
               <span className="mb-1 block text-sm font-medium">Name</span>
@@ -192,11 +247,11 @@ export default function PromoList({
             </label>
             <label className="block">
               <span className="mb-1 block text-sm font-medium">Code (optional)</span>
-              <input value={code} onChange={(e) => setCode(e.target.value)} className={inputCls} placeholder="Derived from the name if left blank" />
+              <input value={code} onChange={(e) => setCode(e.target.value)} disabled={!!editingId} className={inputCls} placeholder="Derived from the name if left blank" />
             </label>
             <label className="block">
               <span className="mb-1 block text-sm font-medium">Type</span>
-              <select value={promotionType} onChange={(e) => setPromotionType(e.target.value)} className={inputCls}>
+              <select value={promotionType} onChange={(e) => setPromotionType(e.target.value)} disabled={!!editingId} className={inputCls}>
                 {TYPE_OPTIONS.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
@@ -234,9 +289,9 @@ export default function PromoList({
               disabled={saving || !name.trim() || !value.trim() || !(Number(value) > 0)}
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {saving ? "Saving…" : "Create promotion"}
+              {saving ? "Saving…" : editingId ? "Save changes" : "Create promotion"}
             </button>
-            <button onClick={() => setCreating(false)} className="rounded-md border px-4 py-2 text-sm hover:bg-muted">
+            <button onClick={() => { setCreating(false); setEditingId(null) }} className="rounded-md border px-4 py-2 text-sm hover:bg-muted">
               Cancel
             </button>
           </div>

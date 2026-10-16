@@ -11,6 +11,7 @@ import { useRef, useState } from "react"
 import Link from "next/link"
 import { ArrowLeft, CheckCircle2, FileSpreadsheet, UploadCloud, Info } from "lucide-react"
 import { sellerPost } from "@/components/pawz/seller/SellerData"
+import { parseCsv } from "@/lib/sellers/bulk-csv"
 
 type Preview = {
   fileName: string
@@ -26,11 +27,12 @@ type ImportResult = {
   errors: { row: number; error: string }[]
 }
 
-function parseCsv(text: string): string[][] | null {
-  // Minimal CSV parsing (no quoted-field escapes).
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0)
-  if (lines.length === 0) return null
-  return lines.map((l) => l.split(",").map((c) => c.trim()))
+function parseSpreadsheet(text: string): string[][] | null {
+  // The shared RFC 4180 parser (lib/sellers/bulk-csv) — quoted fields,
+  // embedded commas/quotes/newlines — so a description containing a
+  // comma imports as one field, not three broken ones.
+  const grid = parseCsv(text)
+  return grid.length === 0 ? null : grid
 }
 
 export default function SpreadsheetUploadPage() {
@@ -51,7 +53,7 @@ export default function SpreadsheetUploadPage() {
     }
     try {
       const text = await file.text()
-      const parsed = parseCsv(text)
+      const parsed = parseSpreadsheet(text)
       if (!parsed || parsed.length < 2) {
         setError("The file needs a header row and at least one data row.")
         return
@@ -81,6 +83,8 @@ export default function SpreadsheetUploadPage() {
         price: Number(r.price) || 0,
         brand: r.brand || "",
         sku: r.sku || "",
+        gtin: r.gtin || r.upc || "",
+        stock: Number(r.stock) || 0,
       }))
       const res = (await sellerPost("/api/seller/imports", {
         filename: preview.fileName,
@@ -105,7 +109,7 @@ export default function SpreadsheetUploadPage() {
       <div>
         <h2 className="text-lg font-semibold">Add Listing — Spreadsheet Upload</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Upload a CSV file to create many listings at once. Expected columns: name, description, price, brand, sku.
+          Upload a CSV file to create many listings at once. Expected columns: name, description, price, brand, sku (gtin and stock are also read when present).
           Imported listings enter the catalog pending review, exactly like single submissions.
         </p>
       </div>

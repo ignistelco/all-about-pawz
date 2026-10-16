@@ -43,7 +43,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         [id, sellerId]
       )
       if (!rows[0]) return { error: "Product not found", status: 404 }
-      return { product: rows[0] }
+      // The listing's storefront media (commerce_product_media) rides
+      // with the product so the editor's media manager edits the same
+      // rows the storefront renders.
+      const media = await c.query(
+        `SELECT id, media_type, url, alt_text, sort_order, is_primary
+           FROM public.commerce_product_media
+          WHERE tenant_id = $1 AND catalog_item_id = $2::uuid
+          ORDER BY sort_order ASC`,
+        [tenant, id]
+      ).catch(() => ({ rows: [] as unknown[] }))
+      return { product: rows[0], media: media.rows }
     })
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
     if ((out as any).error) return NextResponse.json(out, { status: (out as any).status || 500 })
@@ -112,6 +122,31 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           [tenant, id, body.price_cents]
         )
       }
+
+      // Keep the governed listing record (seller_listings — the row
+      // the review queue, quality, and inventory surfaces read) in step
+      // with the storefront item, so an edit here is the same edit
+      // everywhere. Only fields the caller actually sent move.
+      const govSets: string[] = []
+      const govParams: unknown[] = [tenant, sellerId, id]
+      const govAdd = (col: string, value: unknown) => {
+        govParams.push(value)
+        govSets.push(`${col} = $${govParams.length}`)
+      }
+      if (typeof body.name === "string" && body.name.trim()) govAdd("title", body.name.trim())
+      if (body.description !== undefined) govAdd("description", body.description || null)
+      if (body.brand !== undefined) govAdd("brand", body.brand || null)
+      if (body.price_cents !== undefined && body.price_cents >= 0) {
+        govAdd("price", body.price_cents / 100)
+      }
+      if (govSets.length > 0) {
+        await c.query(
+          `UPDATE public.seller_listings
+              SET ${govSets.join(", ")}, updated_at = now()
+            WHERE tenant_id = $1 AND seller_id = $2::uuid AND product_id = $3::uuid`,
+          govParams
+        )
+      }
       return { ok: true }
     })
     if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
@@ -119,5 +154,61 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json(out)
   } catch (e) {
     return NextResponse.json({ error: "Failed to update product" }, { status: 500 })
+  }
+}
+
+// DELETE /api/seller/products/[id] — remove one of the seller's OWN
+// listings end to end: the catalog item, its price history, its
+// storefront media, and its governed record (seller_listings plus the
+// inventory row, movements, and governed media keyed to it). Ownership
+// is the same metadata->>'seller_id' check every other verb here uses;
+// another seller's id is a 404, never a delete.
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const email = await authed(req)
+    if (!email) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
+    const { id } = await params
+    const tenant = TENANT_ID()
+
+    const out = await withPg(async (c) => {
+      const sellerId = await getSellerId(c, tenant, email)
+      if (!sellerId) return { error: "Seller not found", status: 404 }
+
+      const own = await c.query(
+        `SELECT id FROM public.commerce_catalog_items
+          WHERE id = $1 AND metadata->>'seller_id' = $2 LIMIT 1`,
+        [id, sellerId]
+      )
+      if (!own.rows[0]) return { error: "Product not found", status: 404 }
+
+      // Governed record first (its children key off seller_listings.id).
+      const gov = await c.query(
+        `SELECT id FROM public.seller_listings
+          WHERE tenant_id = $1 AND seller_id = $2::uuid AND product_id = $3::uuid`,
+        [tenant, sellerId, id]
+      )
+      for (const g of gov.rows as { id: string }[]) {
+        await c.query(`DELETE FROM public.seller_listing_media WHERE tenant_id = $1 AND listing_id = $2::uuid`, [tenant, g.id])
+        await c.query(`DELETE FROM public.seller_inventory_movements WHERE tenant_id = $1 AND seller_id = $2::uuid AND listing_id = $3::uuid`, [tenant, sellerId, g.id])
+        await c.query(`DELETE FROM public.seller_inventory WHERE tenant_id = $1 AND seller_id = $2::uuid AND listing_id = $3::uuid`, [tenant, sellerId, g.id])
+        await c.query(`DELETE FROM public.seller_replenishment_recommendations WHERE tenant_id = $1 AND seller_id = $2::uuid AND listing_id = $3::uuid`, [tenant, sellerId, g.id])
+      }
+      await c.query(
+        `DELETE FROM public.seller_listings WHERE tenant_id = $1 AND seller_id = $2::uuid AND product_id = $3::uuid`,
+        [tenant, sellerId, id]
+      )
+      await c.query(`DELETE FROM public.commerce_product_media WHERE tenant_id = $1 AND catalog_item_id = $2::uuid`, [tenant, id])
+      await c.query(`DELETE FROM public.commerce_prices WHERE tenant_id = $1 AND catalog_item_id = $2::uuid`, [tenant, id])
+      await c.query(
+        `DELETE FROM public.commerce_catalog_items WHERE id = $1::uuid AND tenant_id = $2 AND metadata->>'seller_id' = $3`,
+        [id, tenant, sellerId]
+      )
+      return { ok: true }
+    })
+    if (!out) return NextResponse.json({ error: "Database unavailable" }, { status: 503 })
+    if ((out as any).error) return NextResponse.json(out, { status: (out as any).status || 500 })
+    return NextResponse.json(out)
+  } catch (e) {
+    return NextResponse.json({ error: "Failed to delete product" }, { status: 500 })
   }
 }

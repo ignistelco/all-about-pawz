@@ -59,12 +59,46 @@ export async function GET(req: NextRequest) {
       const { rows } = await c.query(
         `SELECT ci.id, ci.name, ci.metadata->>'slug' AS slug,
                 ci.metadata->>'status' AS status,
+                COALESCE(NULLIF(ci.sku, ''), ci.metadata->>'sku', '') AS sku,
                 COALESCE((SELECT url FROM public.commerce_product_media
                           WHERE catalog_item_id = ci.id AND is_primary
                           ORDER BY sort_order LIMIT 1), '') AS image,
                 COALESCE((SELECT price FROM public.commerce_prices
                           WHERE catalog_item_id = ci.id
-                          ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents
+                          ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents,
+                -- Stock + health come from the governed record
+                -- (seller_listings → seller_inventory): the same rows
+                -- the inventory and quality surfaces read, so the
+                -- listings table never disagrees with them. NULL when
+                -- the listing has no governed record yet.
+                (SELECT inv.available
+                   FROM public.seller_listings sl
+                   JOIN public.seller_inventory inv
+                     ON inv.listing_id = sl.id
+                    AND inv.tenant_id = sl.tenant_id
+                    AND inv.seller_id = sl.seller_id
+                  WHERE sl.product_id = ci.id AND sl.seller_id = $1::uuid
+                  LIMIT 1) AS stock,
+                (SELECT sl.health_score
+                   FROM public.seller_listings sl
+                  WHERE sl.product_id = ci.id AND sl.seller_id = $1::uuid
+                  LIMIT 1) AS health_score,
+                -- Buy-box posture for this SKU: how many offers in the
+                -- tenant carry the same SKU (the platform's canonical
+                -- match key) and the lowest live price among them.
+                (SELECT count(*)::int
+                   FROM public.commerce_catalog_items o
+                  WHERE o.tenant_id = ci.tenant_id
+                    AND COALESCE(NULLIF(o.sku, ''), o.metadata->>'sku', '') <> ''
+                    AND COALESCE(NULLIF(o.sku, ''), o.metadata->>'sku', '')
+                        = COALESCE(NULLIF(ci.sku, ''), ci.metadata->>'sku', '')) AS offers_count,
+                (SELECT min(p.price)::int
+                   FROM public.commerce_catalog_items o
+                   JOIN public.commerce_prices p ON p.catalog_item_id = o.id
+                  WHERE o.tenant_id = ci.tenant_id
+                    AND COALESCE(NULLIF(o.sku, ''), o.metadata->>'sku', '') <> ''
+                    AND COALESCE(NULLIF(o.sku, ''), o.metadata->>'sku', '')
+                        = COALESCE(NULLIF(ci.sku, ''), ci.metadata->>'sku', '')) AS lowest_price_cents
            FROM public.commerce_catalog_items ci
           WHERE ci.metadata->>'seller_id' = $1
           ORDER BY ci.name
