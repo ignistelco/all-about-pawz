@@ -70,6 +70,27 @@ function humanError(err: any, fallback: string): string {
   return msg || fallback
 }
 
+/**
+ * An honest HTTP status for a store failure — not a blanket 500. A
+ * duplicate is a conflict (409); a value the store rejects outright is
+ * a bad request (400); only a genuine store failure is a 500. The
+ * message is always a plain sentence (humanError discipline).
+ */
+function storeError(err: any, fallback: string): { status: number; error: string } {
+  const code = String(err?.code || "")
+  const msg = String(err?.message || "")
+  if (code === "23505" || /duplicate key|unique constraint/i.test(msg)) {
+    return { status: 409, error: "That's already saved — no need to add it twice." }
+  }
+  if (
+    ["23503", "23502", "23514", "22P02"].includes(code) ||
+    /violates .* constraint|invalid input syntax/i.test(msg)
+  ) {
+    return { status: 400, error: "Some of those details couldn't be accepted — check them and try again." }
+  }
+  return { status: 500, error: humanError(err, fallback) }
+}
+
 function dogsQuery(customerId: string, tenant: string): string {
   return `customerId=eq.${encodeURIComponent(String(customerId))}&or=(tenant_id.eq.${tenant},tenant_id.is.null)`
 }
@@ -111,7 +132,8 @@ export async function GET(req: NextRequest) {
     return noStore({ pets })
   } catch (err: any) {
     console.error("[GET /api/customer/pets]", err)
-    return NextResponse.json({ error: humanError(err, "Failed to load pets") }, { status: 500 })
+    const s = storeError(err, "Failed to load pets")
+    return NextResponse.json({ error: s.error }, { status: s.status })
   }
 }
 
@@ -169,7 +191,8 @@ export async function POST(req: NextRequest) {
     return noStore({ ok: true, pet: petShape(dog) }, 201)
   } catch (err: any) {
     console.error("[POST /api/customer/pets]", err)
-    return NextResponse.json({ error: humanError(err, "We couldn't add your pet just now — please try again.") }, { status: 500 })
+    const s = storeError(err, "We couldn't add your pet just now — please try again.")
+    return NextResponse.json({ error: s.error }, { status: s.status })
   }
 }
 
@@ -222,7 +245,8 @@ export async function PATCH(req: NextRequest) {
     return noStore({ ok: true, pet: petShape(updated || { ...dog, ...updates }) })
   } catch (err: any) {
     console.error("[PATCH /api/customer/pets]", err)
-    return NextResponse.json({ error: humanError(err, "We couldn't update your pet just now — please try again.") }, { status: 500 })
+    const s = storeError(err, "We couldn't update your pet just now — please try again.")
+    return NextResponse.json({ error: s.error }, { status: s.status })
   }
 }
 
@@ -246,6 +270,7 @@ export async function DELETE(req: NextRequest) {
     return noStore({ ok: true })
   } catch (err: any) {
     console.error("[DELETE /api/customer/pets]", err)
-    return NextResponse.json({ error: humanError(err, "We couldn't remove your pet just now — please try again.") }, { status: 500 })
+    const s = storeError(err, "We couldn't remove your pet just now — please try again.")
+    return NextResponse.json({ error: s.error }, { status: s.status })
   }
 }

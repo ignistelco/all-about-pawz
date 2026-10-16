@@ -27,7 +27,9 @@ function slugify(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120) || "product";
 }
 function norm(s: string): string {
-  return s.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, " ").trim();
+  // Identical to normKey in the app feed pipeline (kole-feed.ts): the
+  // supplier_category_mapping.lookup_key values are keyed by this shape.
+  return s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 }
 function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
 async function fetchWithRetry(url: string, tries = 5): Promise<Response> {
@@ -236,12 +238,17 @@ serve(async (req: Request) => {
           if (!products.length) { hasMore = false; break; }
 
           for (const p of products) {
-            // Map category via supplier_category_mapping
+            // Map category via supplier_category_mapping — the table's live
+            // shape is (supplier, lookup_key) -> primary_category/categories,
+            // and those values are taxonomy_nodes NAMES the sync resolves
+            // to node ids for this tenant (the same two-step the app-side
+            // supplier syncs use, cf. kole-sync.ts). There are no
+            // taxonomy_node_id / normalized_type columns on the table.
             const { data: mapping } = await sb.from("supplier_category_mapping")
-              .select("taxonomy_node_id")
+              .select("primary_category, categories")
               .eq("supplier", src.name)
-              .eq("normalized_type", norm(p.product_type || ""))
-              .single();
+              .eq("lookup_key", norm(p.product_type || ""))
+              .maybeSingle();
 
             if (!mapping) {
               // Quarantine unmapped
@@ -256,7 +263,32 @@ serve(async (req: Request) => {
               continue;
             }
 
-            const nodeIds = [(mapping as any).taxonomy_node_id];
+            const categoryNames = [
+              String((mapping as any).primary_category || ""),
+              ...(((mapping as any).categories as string[] | null) ?? []),
+            ].map((n) => String(n || "").trim()).filter(Boolean);
+            const { data: nodeRows } = categoryNames.length
+              ? await sb.from("taxonomy_nodes")
+                  .select("id")
+                  .eq("tenant_id", TENANT_ID)
+                  .in("name", [...new Set(categoryNames)])
+              : { data: [] as { id: string }[] };
+            const nodeIds = (nodeRows ?? []).map((n: any) => n.id);
+
+            if (!nodeIds.length) {
+              // Mapping exists but names no live taxonomy node — the
+              // product cannot land in the catalog tree, so quarantine
+              // it under its own reason instead of importing it bare.
+              await sb.from("quarantine").insert({
+                tenant_id: TENANT_ID,
+                supplier: src.name,
+                source_product_id: String(p.id),
+                title: p.title,
+                reason: "no_taxonomy_node",
+                raw_data: p,
+              });
+              continue;
+            }
             await upsertEnterpriseProduct(sb, {
               supplier: src.name,
               source_product_id: String(p.id),

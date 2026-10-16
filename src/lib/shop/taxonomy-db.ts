@@ -1720,7 +1720,8 @@ const RAIL_SELECT = `
          p2.short_description,
          p2.brand, p2.is_best_seller, p2.is_sale, p2.is_new,
          (SELECT url FROM product_media mm WHERE mm.product_id = p2.id AND mm.media_type = 'image' ORDER BY mm.sort_order ASC LIMIT 1) AS image,
-         (SELECT MIN(v.price) FROM product_variants v WHERE v.product_id = p2.id AND v.status = 'active' AND v.price IS NOT NULL) AS price
+         (SELECT MIN(v.price) FROM product_variants v WHERE v.product_id = p2.id AND v.status = 'active' AND v.price IS NOT NULL) AS price,
+         (SELECT bool_or(v.in_stock) FROM product_variants v WHERE v.product_id = p2.id AND v.status = 'active' AND v.price IS NOT NULL) AS in_stock
     FROM products p2`
 
 function toMini(r: Record<string, unknown>): MiniRec {
@@ -1969,7 +1970,10 @@ async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
       label: rec.name,
       priceCents: rec.priceCents,
       image: rec.image,
-      inStock: true,
+      // The listing pages' availability, carried on the row by
+      // RAIL_SELECT: an explicit all-variants-out is false; no stock
+      // signal (NULL) stays sellable — unknown is not zero stock.
+      inStock: rec.inStock,
       isCurrent: false,
     }
   })
