@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { withPg } from "@/lib/crm/enterprise"
 import { sellerContext, sellerContextError } from "@/lib/sellers/api-context"
 import { endLive, getLive } from "@/lib/sellers/live"
+import { disableMuxLiveStreamLive } from "@/lib/streaming/mux"
+import { resolveMuxCredentials } from "@/lib/streaming/mux-settings"
 
 export const dynamic = "force-dynamic"
 
@@ -34,7 +36,12 @@ export async function GET(_req: NextRequest, { params }: Params) {
   }
 }
 
-// POST { action: "end" } — the seller's own end act (recorded).
+// POST { action: "end" } — the seller's own end act (recorded, then
+// the Mux stream is disabled server-side so it can no longer be
+// streamed to; its recording still completes via webhook. The
+// record is the platform's truth: a failed or unconfigured disable
+// never un-ends it, and the disable error is never surfaced with
+// credential detail — it carries only a stable code).
 export async function POST(req: NextRequest, { params }: Params) {
   const sc = await sellerContext()
   if (!sc.ok) {
@@ -49,6 +56,14 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
     const live = await withPg((c) => endLive(c, sc.ctx.tenant, sc.ctx.sellerId, id))
     if (!live) return NextResponse.json({ error: "Live not found" }, { status: 404 })
+    if (live.mux_live_stream_id) {
+      const creds = await resolveMuxCredentials().catch(() => null)
+      if (creds) {
+        await disableMuxLiveStreamLive(creds, live.mux_live_stream_id).catch(
+          () => {},
+        )
+      }
+    }
     return NextResponse.json({ ok: true, live })
   } catch (e: any) {
     return NextResponse.json(

@@ -6,11 +6,16 @@
 // DESCRIPTOR DISCIPLINE (the platform's rule, the Zoom/Connect
 // pattern): the builders below are PURE — they construct the exact
 // requests production will send to Mux and parse the exact responses
-// production will receive. NO live Mux call is made by any code in
-// this build. The live executor is ONE named seam —
-// createMuxLiveStreamLive() — which throws here; production wiring
-// performs: resolveMuxCredentials → the create request →
-// recordProvisioning(response) in lib/sellers/live.ts.
+// production will receive. The live executors —
+// createMuxLiveStreamLive() / disableMuxLiveStreamLive() — send
+// exactly those descriptors with fetch and parse exactly those
+// responses; they are called server-side only, with credentials from
+// resolveMuxCredentials (lib/streaming/mux-settings.ts: app_settings
+// mux.* keys first, MUX_TOKEN_ID / MUX_TOKEN_SECRET /
+// MUX_WEBHOOK_SECRET env as fallback). The create executor's parsed
+// response is persisted by recordProvisioning() in
+// lib/sellers/live.ts. No executor ever logs a request or response:
+// the create response carries the stream key, a credential.
 //
 // MUX'S DOCUMENTED MODEL, as built against:
 //   · Create: POST https://api.mux.com/video/v1/live-streams, HTTP
@@ -142,16 +147,16 @@ export function verifyMuxSignature(
 ): boolean {
   if (!header) return false
   let t: string | null = null
-  let v1: string | null = null
+  const v1s: string[] = []
   for (const part of header.split(",")) {
     const eq = part.indexOf("=")
     if (eq < 0) continue
     const k = part.slice(0, eq).trim()
     const v = part.slice(eq + 1).trim()
     if (k === "t") t = v
-    if (k === "v1" && !v1) v1 = v
+    if (k === "v1") v1s.push(v)
   }
-  if (!t || !v1) return false
+  if (!t || v1s.length === 0) return false
   const ts = Number(t)
   if (!Number.isFinite(ts)) return false
   if (Math.abs(nowSec - ts) > toleranceSec) return false
@@ -159,9 +164,12 @@ export function verifyMuxSignature(
     .update(`${t}.${rawBody}`)
     .digest("hex")
   const a = Buffer.from(expected, "utf8")
-  const b = Buffer.from(v1, "utf8")
-  if (a.length !== b.length) return false
-  return timingSafeEqual(a, b)
+  // The header can carry more than one v1 (e.g. during a signing-
+  // secret rotation); any one matching signature verifies.
+  return v1s.some((v1) => {
+    const b = Buffer.from(v1, "utf8")
+    return a.length === b.length && timingSafeEqual(a, b)
+  })
 }
 
 // ----------------------------------------------------------------------------
@@ -212,16 +220,58 @@ export function parseMuxEvent(json: any): MuxEvent {
 }
 
 /**
- * ⚠️ THE LIVE EXECUTOR SEAM — production-side, deliberately not
- * implemented in this build. Production wiring performs, server-side
- * only: resolveMuxCredentials → buildMuxCreateLiveStreamRequest →
- * the Mux call → recordProvisioning(parsed response) in
- * lib/sellers/live.ts. NO live Mux call is made by any code path in
- * this build; the seam throws so no caller can mistake a descriptor
- * for a provisioned stream.
+ * THE LIVE EXECUTOR — create a real Mux live stream, server-side
+ * only. Sends buildMuxCreateLiveStreamRequest() verbatim (POST
+ * https://api.mux.com/video/v1/live-streams, HTTP Basic token
+ * id/secret, playback_policy ["public"] for the live AND its
+ * recording asset) and parses the response into a ProvisionedStream
+ * for recordProvisioning() in lib/sellers/live.ts.
+ *
+ * Failure is a throw with a stable, secret-free code: network error,
+ * non-2xx status, or an unparseable/missing id+stream_key response.
+ * Callers fail the creation on it — no record is left pretending to
+ * be provisioned. The response body is NEVER logged or embedded in
+ * the error: it carries the stream key, a credential.
  */
-export async function createMuxLiveStreamLive(): Promise<never> {
-  throw new Error(
-    "mux_create_production_side: live stream creation executes server-side in production with the platform's plugged Mux credentials",
-  )
+export async function createMuxLiveStreamLive(
+  creds: MuxCredentials,
+): Promise<ProvisionedStream> {
+  const req = buildMuxCreateLiveStreamRequest(creds)
+  let res: Response
+  try {
+    res = await fetch(req.url, {
+      method: req.method,
+      headers: req.headers,
+      body: req.body === undefined ? undefined : JSON.stringify(req.body),
+    })
+  } catch {
+    throw new Error("mux_create_network_error")
+  }
+  if (!res.ok) throw new Error(`mux_create_failed:${res.status}`)
+  const json: unknown = await res.json().catch(() => null)
+  if (json == null || typeof json !== "object") {
+    throw new Error("mux_create_invalid_response")
+  }
+  return parseMuxCreateLiveStreamResponse(json)
+}
+
+/**
+ * THE LIVE EXECUTOR — disable a Mux live stream (the end-live call:
+ * PUT /video/v1/live-streams/{id}/disable; the stream can no longer
+ * be streamed to, its recording still completes and the asset.ready
+ * webhook still attaches the replay). Same failure discipline as the
+ * create executor: a throw carries only a stable code + status.
+ */
+export async function disableMuxLiveStreamLive(
+  creds: MuxCredentials,
+  muxLiveStreamId: string,
+): Promise<void> {
+  const req = buildMuxDisableLiveStreamRequest(creds, muxLiveStreamId)
+  let res: Response
+  try {
+    res = await fetch(req.url, { method: req.method, headers: req.headers })
+  } catch {
+    throw new Error("mux_disable_network_error")
+  }
+  if (!res.ok) throw new Error(`mux_disable_failed:${res.status}`)
 }

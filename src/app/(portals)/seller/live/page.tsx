@@ -5,10 +5,12 @@
 // A seller creates a live (title + the products it promotes), points
 // their encoder at the ingest door, and the live runs ON their public
 // storefront page — viewers buy the promoted products through the
-// normal product pages and checkout. States are the record's own:
-// provisioning (Mux setup completes on the platform side), idle
-// (ready), active (Mux reports the stream live), ended — the console
-// never invents a state the record doesn't carry.
+// normal product pages and checkout. Creating a live provisions its
+// Mux stream immediately; if Mux can't provision, nothing is
+// created. States are the record's own: provisioning (the brief
+// setup step), idle (ready), active (Mux reports the stream live),
+// ended — the console never invents a state the record doesn't
+// carry.
 // ---------------------------------------------------------------------------
 
 import { useCallback, useEffect, useState } from "react"
@@ -64,7 +66,7 @@ type ConsoleData = {
 
 const STATUS_COPY: Record<Live["status"], string> = {
   provisioning:
-    "Recorded — stream setup completes on the platform side before this live can take an encoder.",
+    "Setting up with Mux — this clears to Ready as soon as provisioning lands.",
   idle: "Ready. Reveal the ingest details, point your encoder at them, and start streaming.",
   active: "Live now on your storefront page.",
   ended: "Ended.",
@@ -210,9 +212,10 @@ export default function SellerLivePage() {
         <>
           {!data.muxConfigured && (
             <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              The platform's streaming account isn't connected yet. You can
-              create lives and choose the products they'll promote; streaming
-              itself starts once the platform plug is in.
+              The platform's streaming account isn't connected yet, so a
+              live can't be created until it's plugged in — creating a
+              live provisions its stream with Mux right away, and a live
+              is never recorded without a real stream behind it.
             </p>
           )}
 

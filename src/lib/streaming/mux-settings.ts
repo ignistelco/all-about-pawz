@@ -4,8 +4,10 @@
 // Mux is the PLATFORM's streaming account for live selling; the admin
 // enters the Token ID + Token Secret + webhook signing secret on the
 // settings face and the platform reads them server-side. No credential
-// exists in code or env by design — until the admin plugs them in, the
-// live layer reads "not configured" honestly.
+// exists in code — a value comes from the admin plug, or from the
+// MUX_TOKEN_ID / MUX_TOKEN_SECRET / MUX_WEBHOOK_SECRET environment
+// as fallback (see readRaw). With neither in place, the live layer
+// reads "not configured" honestly.
 //
 // Source of truth: the app_settings key/value table (mux.* keys — the
 // shipping.* precedent in lib/shipping/settings.ts), environment as
