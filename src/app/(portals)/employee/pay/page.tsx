@@ -26,6 +26,12 @@ interface PayData {
     appointmentStartsAt: string | null; serviceName: string | null;
     basisAmount: number; ratePercent: number | null; commissionAmount: number; status: string;
   }[];
+  payStubs: {
+    id: string; runNumber: string; runStatus: string;
+    periodStart: string; periodEnd: string; payDate: string;
+    hoursRegular: number; hoursOvertime: number; grossWages: number;
+    taxWithheld: number; commissionAmount: number; netPaid: number;
+  }[];
 }
 
 const TZ = 'America/Chicago';
@@ -87,7 +93,7 @@ export default function EmployeePayPage() {
     );
   }
 
-  const { staff, clockToday, period, lines } = data;
+  const { staff, clockToday, period, lines, payStubs } = data;
   const isCommission = staff.payType.includes('commission');
   const openClock = clockToday.find((c) => c.open);
 
@@ -159,6 +165,52 @@ export default function EmployeePayPage() {
             <ClockWidget userId={userId} compact />
           </div>
         </div>
+      </div>
+
+      {/* Pay stubs — this employee's lines in real payroll runs
+          (payroll_run_items ⋈ payroll_runs, written by the payroll
+          engine). Figures are the run's recorded figures. */}
+      <div className="border border-border bg-card">
+        <div className="px-4 py-2.5 border-b border-border bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Pay Stubs — Payroll Runs
+        </div>
+        {(!payStubs || payStubs.length === 0) ? (
+          <div className="p-4 text-sm text-muted-foreground">
+            No payroll run has included you yet. When payroll runs for a period you worked, your stub —
+            hours, gross, tax withheld, and net — appears here exactly as the run recorded it.
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-[10px] uppercase text-muted-foreground border-b border-border">
+                <th className="px-4 py-2 font-medium">Run</th>
+                <th className="px-4 py-2 font-medium">Period</th>
+                <th className="px-4 py-2 font-medium">Pay Date</th>
+                <th className="px-4 py-2 font-medium text-right">Hours (reg / OT)</th>
+                <th className="px-4 py-2 font-medium text-right">Gross</th>
+                <th className="px-4 py-2 font-medium text-right">Tax Withheld</th>
+                <th className="px-4 py-2 font-medium text-right">Commission</th>
+                <th className="px-4 py-2 font-medium text-right">Net</th>
+                <th className="px-4 py-2 font-medium">Run Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {payStubs.map((s) => (
+                <tr key={s.id}>
+                  <td className="px-4 py-2 font-mono text-[12px]">{s.runNumber}</td>
+                  <td className="px-4 py-2">{fmtDay(s.periodStart)} – {fmtDay(s.periodEnd)}</td>
+                  <td className="px-4 py-2">{fmtDay(s.payDate)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{s.hoursRegular} / {s.hoursOvertime}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{money(s.grossWages)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{money(s.taxWithheld)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{money(s.commissionAmount)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums font-semibold">{money(s.netPaid)}</td>
+                  <td className="px-4 py-2 capitalize">{s.runStatus}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
       {/* This month's commissions */}
