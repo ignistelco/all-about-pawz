@@ -644,6 +644,7 @@ async function professorConversationId(
   userId: string,
   tenantId: string,
   course: VisibleCourse,
+  create = false,
 ): Promise<string | null> {
   const found = await pgQuery<{ id: string }>(
     `SELECT c.id FROM lms.conversations c
@@ -656,6 +657,7 @@ async function professorConversationId(
     [userId, course.uuid],
   ).catch(() => [] as { id: string }[]);
   if (found[0]) return String(found[0].id);
+  if (!create) return null;
   try {
     const created = await pgQueryStrict<{ id: string }>(
       `INSERT INTO lms.conversations
@@ -719,7 +721,7 @@ export async function appendProfessorMessage(
   role: "learner" | "professor",
   content: string,
 ): Promise<boolean> {
-  const conversationId = await professorConversationId(userId, tenantId, course);
+  const conversationId = await professorConversationId(userId, tenantId, course, true);
   if (!conversationId) return false;
   try {
     if (role === "learner") {
