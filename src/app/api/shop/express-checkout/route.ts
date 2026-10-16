@@ -87,7 +87,35 @@ export async function POST(req: NextRequest) {
         LIMIT 1`,
       [productId],
     )
-    const row = rows[0]
+    // Ci-space fallback: the legacy PDP's buy box identifies products by
+    // commerce_catalog_items id, not erp_products id — the canonical
+    // listing record itself, or one of its CJ variant records (inactive
+    // as standalone listings by design; resolvable at its own price only
+    // while the family has a live canonical listing — the same rule as
+    // the family-variant bridge in lib/shop/checkout-lines).
+    const ciRows = rows.length
+      ? []
+      : await pgQuery<Record<string, unknown>>(
+          `SELECT ci.id::text AS id, ci.name AS name,
+                  COALESCE(cp.price, es.unit_price) AS price,
+                  COALESCE((epx.metadata->>'autoship_eligible')::bool, false) AS reship_eligible
+             FROM commerce_catalog_items ci
+             JOIN erp_product_skus es ON es.id = ci.sku_id AND es.is_active = true
+             LEFT JOIN erp_products epx ON epx.id = es.product_id
+             LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
+               AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
+               AND (cp.valid_to IS NULL OR cp.valid_to >= now())
+            WHERE ci.id = $1::uuid
+              AND ( (ci.active = true AND ci.ecommerce_enabled = true AND ci.sellable = true)
+                    OR ( ci.metadata->>'cj_pid' IS NOT NULL
+                         AND EXISTS (SELECT 1 FROM commerce_catalog_items sib
+                                      WHERE sib.tenant_id = ci.tenant_id
+                                        AND sib.metadata->>'cj_pid' = ci.metadata->>'cj_pid'
+                                        AND sib.active = true AND sib.ecommerce_enabled = true AND sib.sellable = true) ) )
+            LIMIT 1`,
+          [productId],
+        )
+    const row = rows[0] ?? ciRows[0]
     if (!row) {
       return NextResponse.json({ error: "This product is no longer available." }, { status: 404 })
     }

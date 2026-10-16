@@ -13,6 +13,15 @@ import { getCatalogProductById, type CatalogProduct } from "@/lib/enterprise/cat
 // product_variants — the same uuid ids every card and PDP links to), so
 // every bag item is resolved there FIRST in one batched query. Legacy
 // enterprise ids fall back to getCatalogProductById.
+//
+// A third bridge covers CJ variant records: each variant of a CJ family
+// is its own commerce_catalog_items record — the PDP buy box sells the
+// SELECTED variant by that record's id — but non-canonical records are
+// inactive as standalone listings by design, so neither listing bridge
+// above can see them. The family-variant bridge resolves such a record
+// at its OWN price/name/image, only while its family has a live
+// canonical listing (active + ecommerce-enabled + sellable sibling with
+// the same cj_pid); a variant of a delisted family stays unresolvable.
 // ============================================================================
 
 export type ResolvedShopLine = {
@@ -100,10 +109,40 @@ export async function resolveShopLines(
         [feedIds],
       )
     : []
+  // Family-variant bridge (see header): CJ variant records are inactive
+  // standalone listings, so the two bridges above miss them. Resolve a
+  // variant record at its own price only while its family is live.
+  const variantRows = feedIds.length
+    ? await pgQuery<Record<string, unknown>>(
+        `SELECT ci.id::text AS id, ci.id::text AS catalog_item_id, ci.name AS name,
+                (SELECT mm.url FROM commerce_product_media mm
+                  WHERE mm.catalog_item_id = ci.id
+                  ORDER BY mm.is_primary DESC, mm.sort_order ASC NULLS LAST
+                  LIMIT 1) AS image,
+                COALESCE(cp.price, es.unit_price) AS price,
+                COALESCE(cp.shipping_cost, 0) AS ship,
+                COALESCE((SELECT (epx.metadata->>'autoship_eligible')::bool FROM erp_products epx WHERE epx.id = es.product_id), false) AS consumable
+           FROM commerce_catalog_items ci
+           JOIN erp_product_skus es ON es.id = ci.sku_id AND es.is_active = true
+           LEFT JOIN commerce_prices cp ON cp.catalog_item_id = ci.id
+             AND cp.price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active LIMIT 1)
+             AND (cp.valid_to IS NULL OR cp.valid_to >= now())
+          WHERE ci.id = ANY($1::uuid[])
+            AND ci.metadata->>'cj_pid' IS NOT NULL
+            AND EXISTS (SELECT 1 FROM commerce_catalog_items sib
+                         WHERE sib.tenant_id = ci.tenant_id
+                           AND sib.metadata->>'cj_pid' = ci.metadata->>'cj_pid'
+                           AND sib.active = true AND sib.ecommerce_enabled = true AND sib.sellable = true)`,
+        [feedIds],
+      )
+    : []
   const feedById = new Map<string, Record<string, unknown>>()
   // Rows arrive cheapest-first per product — keep the FIRST (canonical) row.
   for (const r of entRows) if (!feedById.has(String(r.id))) feedById.set(String(r.id), r)
   for (const r of entRows2) if (!feedById.has(String(r.id))) feedById.set(String(r.id), r)
+  // Variant rows share the feed rows' column shape; they are consulted
+  // only for ids neither listing bridge resolved.
+  for (const r of variantRows) if (!feedById.has(String(r.id))) feedById.set(String(r.id), r)
 
   const lines: ResolvedShopLine[] = []
   let subtotalCents = 0

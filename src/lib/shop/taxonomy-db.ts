@@ -1581,6 +1581,9 @@ export type PdpOption = {
   image: string | null
   inStock: boolean
   isCurrent: boolean
+  /** Supplier-reported units for this option's own record (null = unknown;
+   *  only an explicit 0 — like an explicit inStock=false — gates buying). */
+  stockQuantity?: number | null
 }
 
 export type PdpReview = {
