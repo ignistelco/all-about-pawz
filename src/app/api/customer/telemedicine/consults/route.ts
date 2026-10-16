@@ -18,6 +18,11 @@ import {
   writeTelemedAudit,
 } from "@/lib/telemedicine/audit"
 import { telemedSession } from "@/lib/telemedicine/session"
+import { routeConsult } from "@/lib/telemedicine/sessions"
+import {
+  notifyConsultAssigned,
+  notifyConsultUnassigned,
+} from "@/lib/telemedicine/notifications"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -120,6 +125,12 @@ export async function POST(req: NextRequest) {
     scheduledAt = d.toISOString()
   }
 
+  // §2.3 routing outcome, threaded out of the write transaction so the
+  // notification legs fire AFTER the consult has landed (never inside
+  // the booking write, never able to break it).
+  let assignedVetId: string | null = null
+  let createdConsultId: string | null = null
+
   const result = await withPg(async (client) => {
     // --- Pet: must be the customer's own (crm_pets direct, or a shop dog
     // whose crm_pets twin is created on the spot — the designed link).
@@ -174,7 +185,7 @@ export async function POST(req: NextRequest) {
       if (!vetId) vetId = existing.vetId
     }
 
-    const consult = await bookConsult(client, identity, {
+    let consult = await bookConsult(client, identity, {
       vetId,
       petId,
       patientState,
@@ -184,6 +195,29 @@ export async function POST(req: NextRequest) {
       vcprId,
     })
     if (!consult) return { error: "The consult couldn’t be saved.", status: 500 }
+    createdConsultId = consult.id
+    assignedVetId = consult.vetId
+    // §2.3 ROUTING — a request-mode consult (no chosen vet, no VCPR vet)
+    // attempts immediate assignment to an eligible onboarded vet
+    // instead of always landing unassigned. Fail-soft: any routing
+    // failure leaves the consult in the claim queue exactly as before.
+    if (!consult.vetId) {
+      try {
+        const routing = await routeConsult(
+          client,
+          { actorId: user?.authUserId ?? null, req },
+          consult.id,
+        )
+        if (routing.routed) {
+          assignedVetId = routing.vet.id
+          // Re-read so the response carries the assignment, not the
+          // pre-routing snapshot.
+          consult = (await getMyConsult(client, identity, consult.id)) ?? consult
+        }
+      } catch {
+        /* routing is an enhancement — the queue is the fallback */
+      }
+    }
     // HIPAA-standard audit trail: the creation is tagged with the new
     // consult's own id (fail-soft — telemedicine/audit.ts).
     await writeTelemedAudit(client, {
@@ -229,6 +263,22 @@ export async function POST(req: NextRequest) {
       },
       { status: result.status },
     )
+  }
+  // §20.1 notifications — fired after the write, fail-soft by design
+  // (every sender catches everything): (a) assigned/routed → the vet;
+  // (b) still unassigned → platform ops via the salon alert inbox.
+  // A failed send never changes the booking outcome above.
+  if (createdConsultId) {
+    const consultId = createdConsultId
+    const vetId = assignedVetId
+    try {
+      await withPg(async (client) => {
+        if (vetId) await notifyConsultAssigned(client, consultId)
+        else await notifyConsultUnassigned(client, consultId)
+      })
+    } catch {
+      /* notifications are a leg, never the booking itself */
+    }
   }
   return NextResponse.json(
     { consult: result.consult, triageLinked: result.triageLinked },

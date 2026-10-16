@@ -1,4 +1,27 @@
 "use client";
+// ============================================================================
+// DO NOT MOUNT — ISLAND COMPONENT (verdict recorded 2026-10-16, §6.16).
+//
+// This canvas and its API family (/api/identity, /api/courses,
+// /api/school, /api/day, /api/workspace, /api/classroom) implement a
+// SEPARATE demo classroom product, not the platform's Learning Center:
+//   · Its data layer (src/lib/db.ts) reads a singular `course` table
+//     (camelCase ownerId / companionJson columns, NUMERIC ids) through
+//     the Supabase JS client — not lms.courses / lms.modules /
+//     lms.lessons (uuid ids) that every platform surface uses.
+//   · Identity is a visitor cookie (lib/visitor getVisitor), not the
+//     portal learner session; enrollments, progress and grades here
+//     never touch lms.enrollments / lms.lesson_progress / lms.grade_book.
+//   · It hardcodes demonstration content (a named demo learner,
+//     "Sample gradebook", "Sample support plan") — shipping it would
+//     put fabricated data in front of real learners.
+// The platform's classroom is the customer Learn section
+// ((portals)/customer/learn/*, fed by /api/customer/learn/* over the
+// lms.* stores). The former /learn/classroom and
+// /learn/learner-classroom-canvas routes now redirect there. This
+// file is retained unmounted for the owner's disposition — deleting
+// designed code is the owner's call, not a build crew's.
+// ============================================================================
 import {useEffect,useRef,useState, type ReactNode} from "react";
 import {BookOpen,GraduationCap,CalendarDays,MessageSquare,FolderOpen,StickyNote,ClipboardList,House,Video,Library,ChevronRight,ChevronLeft,ArrowUpRight,ArrowRight,ArrowLeft,Volume2,VolumeX,Hand,Search,Send,Check,CheckCheck,Clock3,Pause,Play,X,FileText,Target,HelpCircle,Headphones,ExternalLink,Upload,Plus,Mic,Square,RefreshCw,Layers,NotebookPen,Link2,ShieldCheck,ChevronDown,Bell,LogOut} from "lucide-react";
 

@@ -77,6 +77,14 @@ export interface VetApplicationRow {
   status: string;
   notes: string | null;
   created_at: string;
+  /** VCPR attestation (migration 20261080) — the vet's own statement,
+   *  per state of licensure, of whether virtual care may establish a
+   *  VCPR there. Null on applications filed before the attestation
+   *  existed (and on lead_only filings, which never attest). */
+  vcpr_attestations?: VcprAttestation[] | null;
+  vcpr_attestation_version?: string | null;
+  vcpr_attested_at?: string | null;
+  vcpr_attested_by_name?: string | null;
 }
 
 export interface PharmacyApplicationRow {
@@ -118,6 +126,12 @@ export interface VeterinarianRow {
   source_application_id: string | null;
   created_at: string;
   updated_at: string;
+  /** The application's VCPR attestation, copied at roster creation
+   *  (migration 20261080). Null until copied / for pre-attestation vets. */
+  vcpr_attestations?: VcprAttestation[] | null;
+  vcpr_attestation_version?: string | null;
+  vcpr_attested_at?: string | null;
+  vcpr_attested_by_name?: string | null;
 }
 
 export interface LicenseRow {
@@ -305,4 +319,74 @@ export function telemedSections(role: TelemedRole): TelemedSection[] {
     base.push({ key: "desk", label: "Credentialing Desk", href: "/admin/telemed" });
   }
   return base;
+}
+
+// ============================================================================
+// VCPR ATTESTATION (Sunny's ruling, 2026-10-16 — supersedes the 2026-10-14
+// table-driven intake verdict as the intake basis).
+//
+// There is NO 50-state API gate at onboarding. The VET attests, per state
+// of licensure, whether that state allows a veterinarian-client-patient
+// relationship (VCPR) to be established through virtual care.
+// clinical.state_vcpr_rules remains REFERENCE data only (it supplies
+// state names for display and the admin desk's reference view — it never
+// decides an application). The attestation is stored verbatim on
+// clinical.vet_partner_applications (migration 20261080) and copied onto
+// clinical.veterinarians when credentialing creates the roster record.
+// ============================================================================
+
+/** The version of the attestation statement the vet agreed to. Bump when
+ *  VCPR_ATTESTATION_TEXT changes; the agreed version is stored per row. */
+export const VCPR_ATTESTATION_VERSION = "2026-10-16.1";
+
+/** The statement shown on the join form, agreed per state of licensure. */
+export const VCPR_ATTESTATION_TEXT =
+  "I attest, under my own professional responsibility, whether the state(s) " +
+  "in which I am licensed permit a veterinarian-client-patient relationship " +
+  "(VCPR) to be established through virtual care (telehealth) without a " +
+  "prior in-person examination. I understand All About Pawz relies on this " +
+  "attestation to route telemedicine consults, and that I must update it if " +
+  "my licensure or my state's rules change.";
+
+export interface VcprAttestation {
+  /** 2-letter state code of a state of licensure. */
+  state: string;
+  /** The vet's attestation: virtual care may establish a VCPR there. */
+  virtual_care_permitted: boolean;
+}
+
+const VCPR_STATE_RE = /^[A-Z]{2}$/;
+
+/**
+ * Validate an untrusted attestation payload (join-form / API body).
+ * Returns the normalized array (uppercased codes, deduped by state,
+ * first entry wins) or null when anything is malformed or the array is
+ * empty — callers treat null as "no attestation was given".
+ */
+export function parseVcprAttestations(input: unknown): VcprAttestation[] | null {
+  if (!Array.isArray(input) || input.length === 0) return null;
+  const out: VcprAttestation[] = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== "object") return null;
+    const state = String((raw as { state?: unknown }).state ?? "")
+      .trim()
+      .toUpperCase();
+    const permitted = (raw as { virtual_care_permitted?: unknown })
+      .virtual_care_permitted;
+    if (!VCPR_STATE_RE.test(state)) return null;
+    if (typeof permitted !== "boolean") return null;
+    if (!out.some((a) => a.state === state)) {
+      out.push({ state, virtual_care_permitted: permitted });
+    }
+  }
+  return out.length ? out : null;
+}
+
+/** The states the vet attested DO allow virtual-care VCPR. */
+export function attestedVirtualCareStates(
+  attestations: VcprAttestation[] | null | undefined,
+): string[] {
+  return (attestations ?? [])
+    .filter((a) => a.virtual_care_permitted)
+    .map((a) => a.state);
 }

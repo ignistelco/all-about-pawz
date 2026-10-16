@@ -1,6 +1,11 @@
 "use client"
 
 import { useState, type FormEvent } from "react"
+import {
+  VCPR_ATTESTATION_TEXT,
+  VCPR_ATTESTATION_VERSION,
+  type VcprAttestation,
+} from "@/lib/telemed/shared"
 
 export type PartnerApplyField = {
   name: string
@@ -20,6 +25,15 @@ type Props = {
   submitLabel?: string
   successTitle: string
   successBody: string
+  /**
+   * VCPR attestation (Sunny's ruling, 2026-10-16): when true, the form
+   * collects the vet's own attestation — per recorded state (license
+   * state, plus the practice state when different) whether that state
+   * permits a VCPR to be established through virtual care — and posts
+   * it as `vcprAttestations`. The API requires it for telemedicine
+   * applications; there is no default answer.
+   */
+  vcprAttestation?: boolean
 }
 
 /**
@@ -35,6 +49,7 @@ export function PartnerApplyForm({
   submitLabel = "Submit application",
   successTitle,
   successBody,
+  vcprAttestation = false,
 }: Props) {
   const [values, setValues] = useState<Record<string, string>>({})
   const [status, setStatus] = useState<"idle" | "sending" | "ok" | "error">("idle")
@@ -43,19 +58,65 @@ export function PartnerApplyForm({
   // conversion message) replaces the static success copy when the
   // endpoint returns one; otherwise the props render exactly as before.
   const [serverNotice, setServerNotice] = useState<{ title: string; body: string } | null>(null)
+  // VCPR attestation state: per-state choice (true = the state permits
+  // virtual-care VCPR, false = it does not) + the agreement checkbox.
+  const [attestChoices, setAttestChoices] = useState<Record<string, boolean>>({})
+  const [attestAgreed, setAttestAgreed] = useState(false)
 
   const set = (name: string, v: string) => setValues((p) => ({ ...p, [name]: v }))
 
+  // The states the attestation covers: the license state first, then
+  // the practice state when it differs. Only clean 2-letter codes.
+  const attestStates: string[] = []
+  for (const raw of [values.licenseState, values.state]) {
+    const code = (raw ?? "").trim().toUpperCase()
+    if (/^[A-Z]{2}$/.test(code) && !attestStates.includes(code)) attestStates.push(code)
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    setStatus("sending")
     setError("")
     setServerNotice(null)
+
+    let vcprAttestations: VcprAttestation[] | undefined
+    if (vcprAttestation) {
+      if (!attestStates.length) {
+        setError("Enter your license state (2-letter code) so the virtual-care attestation can name it.")
+        setStatus("error")
+        return
+      }
+      if (attestStates.some((s) => typeof attestChoices[s] !== "boolean")) {
+        setError("Please answer the virtual-care attestation for each state listed.")
+        setStatus("error")
+        return
+      }
+      if (!attestAgreed) {
+        setError("Please check the attestation box to submit your telemedicine application.")
+        setStatus("error")
+        return
+      }
+      vcprAttestations = attestStates.map((s) => ({
+        state: s,
+        virtual_care_permitted: attestChoices[s],
+      }))
+    }
+
+    setStatus("sending")
     try {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...values, ...hidden }),
+        body: JSON.stringify({
+          ...values,
+          ...hidden,
+          ...(vcprAttestations
+            ? {
+                vcprAttestations,
+                vcprAttestedByName: values.contactName ?? "",
+                vcprAttestationVersion: VCPR_ATTESTATION_VERSION,
+              }
+            : {}),
+        }),
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.error || "Submission failed. Please try again.")
@@ -112,6 +173,65 @@ export function PartnerApplyForm({
           )}
         </label>
       ))}
+      {vcprAttestation && (
+        <fieldset className="space-y-3 rounded-md border border-stone-300 bg-stone-50 p-4">
+          <legend className="px-1 text-xs font-bold text-stone-800">
+            Virtual-care attestation *
+          </legend>
+          <p className="text-sm leading-relaxed text-stone-700">{VCPR_ATTESTATION_TEXT}</p>
+          {attestStates.length === 0 && (
+            <p className="text-sm text-stone-600">
+              Enter your license state above and this section will ask about it by name.
+            </p>
+          )}
+          {attestStates.map((s) => (
+            <div key={s} className="space-y-1.5">
+              <p className="text-sm font-bold text-stone-900">
+                In {s}, may a VCPR be established through virtual care?
+              </p>
+              <label className="flex items-start gap-2 text-sm text-stone-800">
+                <input
+                  type="radio"
+                  name={`vcpr-${id ?? "form"}-${s}`}
+                  checked={attestChoices[s] === true}
+                  onChange={() => setAttestChoices((p) => ({ ...p, [s]: true }))}
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong>Yes</strong> — {s} permits a VCPR to be established through
+                  virtual care.
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-stone-800">
+                <input
+                  type="radio"
+                  name={`vcpr-${id ?? "form"}-${s}`}
+                  checked={attestChoices[s] === false}
+                  onChange={() => setAttestChoices((p) => ({ ...p, [s]: false }))}
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong>No</strong> — {s} requires an in-person examination first. (You
+                  can still join as a referral partner and join the telemedicine
+                  waitlist.)
+                </span>
+              </label>
+            </div>
+          ))}
+          <label className="flex items-start gap-2 text-sm text-stone-800">
+            <input
+              type="checkbox"
+              checked={attestAgreed}
+              onChange={(e) => setAttestAgreed(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              I attest to the answers above, given as the veterinarian named on this
+              application.
+            </span>
+          </label>
+        </fieldset>
+      )}
       {status === "error" && (
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
           {error}

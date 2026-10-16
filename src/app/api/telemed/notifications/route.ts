@@ -4,7 +4,10 @@ import {
   MASTER_TENANT,
   resolveTelemedIdentity,
 } from "@/lib/telemedicine/customer"
-import { listOwnerTelemedNotifications } from "@/lib/telemedicine/notifications"
+import {
+  listOwnerTelemedNotifications,
+  listVetTelemedNotifications,
+} from "@/lib/telemedicine/notifications"
 import {
   resolvePharmacyActor,
   resolveTelemedVet,
@@ -22,10 +25,14 @@ export const dynamic = "force-dynamic"
 //     (the designed owner inbox; storeExists: true). Empty today —
 //     no telemed event writes there yet; the writer seams are named
 //     in the lib's header.
-//   Vet / partner pharmacy → storeExists: false. NO notification
-//     store exists for them anywhere in the platform; that is
-//     Sunny's schema call, stated on the response rather than faked
-//     with an empty inbox that pretends to be wired.
+//   Vet → their telemedicine SENDS, read from email_messages (every
+//     sendEmail leg is recorded there) addressed to the contact email
+//     on their linked partner application (storeExists: true). A vet
+//     with NO recorded contact email gets storeExists: false — there
+//     is no address their notifications could have been sent to, and
+//     that is stated rather than faked with an empty inbox.
+//   Partner pharmacy → storeExists: false. No notification sends are
+//     wired for the pharmacy party yet; stated, not faked.
 //   Anyone else → 403 (telemed parties only; staff and sellers have
 //     their own notification faces elsewhere).
 // ============================================================================
@@ -39,9 +46,17 @@ export async function GET() {
   const result = await withPg(async (client) => {
     const vet = await resolveTelemedVet(client, user.authUserId)
     if (vet) {
+      const vetFace = await listVetTelemedNotifications(client, vet.id)
+      if (!vetFace.email) {
+        return {
+          kind: "no_store" as const,
+          party: { type: "vet" as const, name: vet.displayName },
+        }
+      }
       return {
-        kind: "no_store" as const,
+        kind: "ok" as const,
         party: { type: "vet" as const, name: vet.displayName },
+        notifications: vetFace.notifications,
       }
     }
     const pharmacy = await resolvePharmacyActor(client, user.authUserId)
@@ -58,7 +73,11 @@ export async function GET() {
         identity.shopCustomerId,
         identity.crmCustomerId,
       )
-      return { kind: "ok" as const, notifications }
+      return {
+        kind: "ok" as const,
+        party: { type: "pet_owner" as const },
+        notifications,
+      }
     }
     return { kind: "not_party" as const }
   })
@@ -83,7 +102,7 @@ export async function GET() {
     })
   }
   return NextResponse.json({
-    party: { type: "pet_owner" },
+    party: result.party ?? { type: "pet_owner" },
     storeExists: true,
     notifications: result.notifications,
     unreadCount: result.notifications.filter((n) => !n.readAt).length,

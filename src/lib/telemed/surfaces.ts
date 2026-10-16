@@ -67,6 +67,24 @@ const SESSION_COLS: TelemedColumn[] = [
 
 export const TELEMED_SECTIONS: TelemedSectionDef[] = [
   {
+    slug: "patients",
+    label: "Patients",
+    blurb:
+      "Your patients — pets tied to you by a real clinical link: your consults, handoffs you sent or received, VCPRs you hold, or referrals you authored. Each patient's record (profile, vaccinations, prescriptions, history, VCPRs, insurance claims) is served by /api/telemed/patients, gated by that link in SQL; unrelated pets are never exposed, and every record view is audited. Two honest absences: there is no standalone medication list (the prescription record is the medication record) and no allergy store exists in the platform.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
+    slug: "labs",
+    label: "Lab Results",
+    blurb:
+      "Lab orders and results (clinical.lab_results): order a test against a patient, enter results as they come back (pending → resulted → reviewed). Owners see the same rows in their Lab Results page. Before migration 20261083 is applied the queue states that plainly instead of erroring.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
     slug: "queue",
     label: "Consultation Queue",
     blurb: "Sessions waiting for a veterinarian, and the assignment trail behind every routing decision.",
@@ -197,7 +215,7 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
         table: "prescriptions",
         title: "Fulfillment queue",
         description:
-          "Prescriptions routed to this pharmacy. Every view and dispense action is HIPAA-logged to pharmacy_audit_log; patient history is minimum-necessary and separately gated.",
+          "Prescriptions routed to this pharmacy, with the queue actions the fulfillment state machine offers at each step — verify, accept, ship (tracking number required), delivered — gated by the pharmacy.dispense action permission and written to pharmacy_audit_log on every act. Patient history is minimum-necessary and separately gated.",
         columns: [
           { label: "Received", key: "created_at" },
           { label: "Medication", key: "medication_name" },
@@ -324,24 +342,29 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
   {
     slug: "availability",
     label: "Availability",
-    blurb: "Your telemedicine shifts by state — licensure-scoped bookable windows.",
+    blurb:
+      "Your telemedicine shifts by state — licensure-scoped bookable windows. Declare and withdraw windows on the Availability page (backed by /api/telemed/availability over clinical.vet_shifts); the page also presents your next-7-days coverage, computed from the same declared windows (§10.2).",
     roles: ["vet"],
     module: "vet",
-    surfaces: [
-      {
-        table: "vet_shifts",
-        title: "My shifts",
-        description:
-          "Bookable windows per state. A shift is only offerable for a state on your verified license list; booked shifts link to the consultation they hold.",
-        columns: [
-          { label: "State", key: "state_code" },
-          { label: "Starts", key: "start_time" },
-          { label: "Ends", key: "end_time" },
-          { label: "Booked", key: "is_booked" },
-          { label: "Consultation", key: "consultation_id" },
-        ],
-      },
-    ],
+    surfaces: [],
+  },
+  {
+    slug: "support",
+    label: "Support",
+    blurb:
+      "The telemedicine door into the one platform support desk (§13): file under the troubleshooting topics — connection issues, video quality, prescription errors, client disputes, credentialing, order & delivery, payouts — and follow the thread on the same ticket. Tickets land in the shared support_tickets store the admin desk works; the partner pharmacy files through the same page.",
+    roles: ["vet", "pharmacy"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
+    slug: "earnings",
+    label: "Earnings",
+    blurb:
+      "Your earnings (§14.6), computed on read from the real stores: consults and their recorded fee splits, charges by status, payouts by status with the next release, and the monthly roll-up. No consults yet means honest zeros.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
   },
   {
     slug: "credentials",
@@ -465,6 +488,21 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
           { label: "Status", key: "status" },
         ],
       },
+      {
+        table: "insurance_partners",
+        title: "Insurance partners (§7.2)",
+        description:
+          "The insurers the platform works with on claims — contacts and claims portals, maintained by the admin desk in the partner register. Empty until a real partner is recorded; no partner is ever invented here.",
+        columns: [
+          { label: "Partner", key: "name" },
+          { label: "Status", key: "status" },
+          { label: "Contact", key: "contact_name" },
+          { label: "Email", key: "contact_email" },
+          { label: "Phone", key: "contact_phone" },
+          { label: "Website", key: "website" },
+          { label: "Claims portal", key: "claims_portal_url" },
+        ],
+      },
     ],
   },
   {
@@ -491,6 +529,20 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
     ],
   },
   {
+    // §20.1 — the vet's own notification face. It is NOT a workbench
+    // surface (its rows are the vet's recorded sends in email_messages,
+    // not a clinical table), so surfaces is empty by design: the page
+    // at src/app/(portals)/vet/notifications reads
+    // GET /api/telemed/notifications directly. This entry exists so
+    // the portal navigation carries the section.
+    slug: "notifications",
+    label: "Notifications",
+    blurb: "Telemedicine notifications sent to you — consults routed or assigned to you, by email and text.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
     slug: "billing",
     label: "Billing & Payouts",
     blurb: "Consultation payments: the client charge, your payout, and the platform fee — per session.",
@@ -512,6 +564,33 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
         ],
       },
     ],
+  },
+  {
+    slug: "commercial",
+    label: "Agreements & Terms",
+    blurb:
+      "The §12 commercial instruments published to your audience — data processing addendum, professional liability, termination, dispute resolution, the single partner agreement, non-circumvention, and the liability allocation matrix — read from the same published store the admin desk oversees (GET /api/telemed/commercial), with your §12.2 liability standing. Authoring lives in the admin Document Center; unpublished instruments are an honest absence here.",
+    roles: ["vet", "pharmacy"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
+    slug: "rules",
+    label: "Prescribing Rules",
+    blurb:
+      "The verification, substitution, controlled-substance, and extra-label/compounding rules stated exactly as the code enforces them (§16.3, §6.8, §21.3): verification as a recorded act with no verify-before-accept ordering, no substitution mechanism anywhere in the platform, the DEA-verified transmission gate for controlled substances, and the state posture for compounding and extra-label use.",
+    roles: ["vet", "pharmacy"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
+    slug: "referral-terms",
+    label: "Referral Terms",
+    blurb:
+      "The Vet Care Referral Terms (§5.3): the published terms document when the platform has published it (doc_articles), and until then an honest statement of what the referral flow itself enforces — no terms text is fabricated and no acceptance is recorded, because no acceptance store exists.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
   },
 ];
 

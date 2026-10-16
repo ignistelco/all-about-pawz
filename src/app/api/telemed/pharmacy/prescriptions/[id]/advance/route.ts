@@ -6,6 +6,7 @@ import {
   rxSessionUser,
   type AdvanceAction,
 } from "@/lib/telemedicine/prescriptions"
+import { pharmacyActionAllowed } from "@/lib/telemedicine/action-gate"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -44,6 +45,11 @@ export async function POST(
   const result = await withPg(async (client) => {
     const partner = await resolvePharmacyActor(client, user.authUserId)
     if (!partner) return { kind: "not_partner" as const }
+    // §16.2 gate (action-gate.ts): dispensing work, HIPAA-strict —
+    // native to the partner's staff accounts, revocable per user.
+    if (!(await pharmacyActionAllowed(client, user.authUserId, "pharmacy.dispense"))) {
+      return { kind: "gate_denied" as const }
+    }
     const advanced = await advanceFulfillment(
       client,
       partner,
@@ -64,6 +70,12 @@ export async function POST(
   if (result.kind === "not_partner") {
     return NextResponse.json(
       { error: "This account is not the fulfillment partner pharmacy." },
+      { status: 403 },
+    )
+  }
+  if (result.kind === "gate_denied") {
+    return NextResponse.json(
+      { error: "Your account doesn't have the dispensing permission. An admin grants it in Settings → Users." },
       { status: 403 },
     )
   }

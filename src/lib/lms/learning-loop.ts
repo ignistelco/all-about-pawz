@@ -57,6 +57,7 @@
 // ============================================================================
 
 import { getPg, pgQuery } from "@/lib/pg";
+import { signMuxToken, MuxSigningKeyError } from "@/lib/mux";
 
 const num = (v: unknown): number => {
   const n = Number(v);
@@ -870,5 +871,83 @@ export async function submitQuizAttempt(
     return { ok: false, reason: "write_failed" };
   } finally {
     client.release();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// WATCH — Mux lesson-video playback (content_blocks convention: a block
+// of type "video" carries content = { muxAssetRowId: "<lms.mux_video_
+// assets row id>" }). Playback is signed (policy "signed"): the learner
+// receives short-lived stream URLs minted per request, after the same
+// enrollment gate every other lesson read uses. When the deployment's
+// signing key cannot sign (the 2026-10-16 stored key is corrupt — see
+// lib/mux.ts), the answer is an honest signing_unavailable, never a
+// dead URL.
+// ---------------------------------------------------------------------------
+
+export type MuxPlaybackResult =
+  | {
+      ok: true;
+      status: string;
+      hlsUrl: string;
+      mp4Url: string;
+      durationSeconds: number | null;
+    }
+  | {
+      ok: false;
+      reason:
+        | "not_found"
+        | "not_enrolled"
+        | "not_ready"
+        | "signing_unavailable"
+        | "store_missing";
+    };
+
+export async function getMuxLessonPlayback(
+  learnerUserId: string,
+  assetRowId: string,
+): Promise<MuxPlaybackResult> {
+  let rows: Record<string, any>[];
+  try {
+    rows = await pgQuery<Record<string, any>>(
+      `SELECT a.id, a.status, a.mux_playback_id, a.duration_seconds,
+              a.lesson_id, l.course_id
+         FROM lms.mux_video_assets a
+         LEFT JOIN lms.lessons l ON l.id = a.lesson_id
+        WHERE a.id = $1
+        LIMIT 1`,
+      [assetRowId],
+    );
+  } catch (e) {
+    if ((e as { code?: string })?.code === "42P01") {
+      return { ok: false, reason: "store_missing" };
+    }
+    throw e;
+  }
+  const asset = rows[0];
+  if (!asset || !asset.lesson_id || !asset.course_id) {
+    return { ok: false, reason: "not_found" };
+  }
+  const enrollment = await activeEnrollment(learnerUserId, String(asset.course_id));
+  if (!enrollment) return { ok: false, reason: "not_enrolled" };
+  if (asset.status !== "ready" || !asset.mux_playback_id) {
+    return { ok: false, reason: "not_ready" };
+  }
+  const playbackId = String(asset.mux_playback_id);
+  try {
+    const token = signMuxToken(playbackId, { expiresInSeconds: 60 * 30 });
+    return {
+      ok: true,
+      status: asset.status,
+      hlsUrl: `https://stream.mux.com/${playbackId}.m3u8?token=${token}`,
+      mp4Url: `https://stream.mux.com/${playbackId}/medium.mp4?token=${token}`,
+      durationSeconds:
+        asset.duration_seconds == null ? null : num(asset.duration_seconds),
+    };
+  } catch (e) {
+    if (e instanceof MuxSigningKeyError) {
+      return { ok: false, reason: "signing_unavailable" };
+    }
+    throw e;
   }
 }

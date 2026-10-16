@@ -9,6 +9,8 @@ import {
   Building2,
   Pill,
   HeartPulse,
+  Bell,
+  FlaskConical,
   ChevronRight,
   Video,
   Lock,
@@ -221,6 +223,30 @@ export default function TelemedicineHomePage() {
             <p className="text-[13px] font-medium">My Prescriptions</p>
             <p className="text-[12px] text-muted-foreground">
               Compare pharmacies, request a transfer or a refill.
+            </p>
+          </div>
+        </Link>
+        <Link
+          href="/customer/health/telemedicine/reminders"
+          className="bg-card border border-border rounded-xl shadow-card p-4 flex items-center gap-3 hover:border-primary/40 transition-colors"
+        >
+          <Bell className="size-5 text-primary shrink-0" />
+          <div>
+            <p className="text-[13px] font-medium">Medication reminders</p>
+            <p className="text-[12px] text-muted-foreground">
+              Dose reminders for your pets, sent by email and text.
+            </p>
+          </div>
+        </Link>
+        <Link
+          href="/customer/health/telemedicine/labs"
+          className="bg-card border border-border rounded-xl shadow-card p-4 flex items-center gap-3 hover:border-primary/40 transition-colors"
+        >
+          <FlaskConical className="size-5 text-primary shrink-0" />
+          <div>
+            <p className="text-[13px] font-medium">Lab results</p>
+            <p className="text-[12px] text-muted-foreground">
+              Tests your care team ordered and their results.
             </p>
           </div>
         </Link>

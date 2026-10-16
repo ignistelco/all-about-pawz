@@ -210,6 +210,7 @@ function blockTranscript(block: LessonBlock): string | null {
 }
 
 function blockKind(block: LessonBlock): 'video' | 'image' | 'takeaways' | 'transcript' | 'text' {
+  if (muxAssetRowId(block)) return 'video';
   if (blockVideoUrl(block)) return 'video';
   if (isTakeawaysBlock(block)) return 'takeaways';
   if (isTranscriptBlock(block)) return 'transcript';
@@ -709,17 +710,86 @@ function CheckGroup({ title, checks }: { title: string; checks: QuickCheck[] }) 
   );
 }
 
+/** A video block's Mux asset reference (content convention:
+ *  { muxAssetRowId } — the lms.mux_video_assets row, resolved to
+ *  signed playback URLs by /api/customer/learn/video). Grafted from the
+ *  telemedicine/LMS wave at the 2026-10-16 landing merge. */
+function muxAssetRowId(block: LessonBlock): string | null {
+  if ((block.blockType || '').toLowerCase() !== 'video') return null;
+  const v = block.content?.muxAssetRowId;
+  return typeof v === 'string' && v ? v : null;
+}
+
+function MuxVideoBlock({ assetRowId }: { assetRowId: string }) {
+  const [state, setState] = useState<
+    | { kind: 'loading' }
+    | { kind: 'ready'; mp4Url: string }
+    | { kind: 'unavailable'; message: string }
+  >({ kind: 'loading' });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/customer/learn/video?asset=${encodeURIComponent(assetRowId)}`)
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (cancelled) return;
+        if (r.ok && typeof d?.mp4Url === 'string') {
+          setState({ kind: 'ready', mp4Url: d.mp4Url });
+        } else {
+          setState({
+            kind: 'unavailable',
+            message:
+              (typeof d?.message === 'string' && d.message) ||
+              'This video is unavailable right now.',
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setState({ kind: 'unavailable', message: 'This video could not be loaded.' });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [assetRowId]);
+
+  if (state.kind === 'loading') {
+    return <p className="text-[13px] text-muted-foreground">Loading video…</p>;
+  }
+  if (state.kind === 'unavailable') {
+    return (
+      <p className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+        <FileText className="size-3.5" /> {state.message}
+      </p>
+    );
+  }
+  return (
+    <video
+      controls
+      preload="metadata"
+      src={state.mp4Url}
+      className="aspect-video w-full rounded-lg bg-black"
+    />
+  );
+}
+
 function BlockBody({ block, kind }: { block: LessonBlock; kind: ReturnType<typeof blockKind> }) {
   if (kind === 'video') {
+    const muxId = muxAssetRowId(block);
     const src = blockVideoUrl(block);
     const captions = blockCaptionsUrl(block);
     const text = blockText(block);
     return (
       <div className="space-y-2">
-        {src && (
-          <video controls preload="metadata" className="w-full rounded-lg bg-black" src={src}>
-            {captions && <track kind="captions" src={captions} label="Captions" />}
-          </video>
+        {muxId ? (
+          <MuxVideoBlock assetRowId={muxId} />
+        ) : (
+          src && (
+            <video controls preload="metadata" className="w-full rounded-lg bg-black" src={src}>
+              {captions && <track kind="captions" src={captions} label="Captions" />}
+            </video>
+          )
         )}
         {text && <Paragraphs text={text} />}
       </div>

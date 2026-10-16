@@ -318,6 +318,51 @@ export default function TelemedJoinPage() {
             <Fact label="Service area (ZIPs)" value={state.vet.application.zip_codes_served || '—'} />
           </div>
 
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold text-foreground">Your virtual-care attestation</h3>
+            {state.vet.application.vcpr_attestations?.length ? (
+              <>
+                <ul className="space-y-1 text-sm">
+                  {state.vet.application.vcpr_attestations.map((a) => (
+                    <li key={a.state} className="flex items-start gap-2">
+                      {a.virtual_care_permitted ? (
+                        <CheckCircle2 className="size-4 mt-0.5 text-emerald-600 shrink-0" />
+                      ) : (
+                        <Circle className="size-4 mt-0.5 text-muted-foreground shrink-0" />
+                      )}
+                      <span className="text-foreground">
+                        {a.state} —{' '}
+                        {a.virtual_care_permitted
+                          ? 'you attested a VCPR may be established through virtual care'
+                          : 'you attested an in-person examination is required first'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">
+                  Attested{' '}
+                  {state.vet.application.vcpr_attested_by_name
+                    ? `by ${state.vet.application.vcpr_attested_by_name} `
+                    : ''}
+                  on {fmtDate(state.vet.application.vcpr_attested_at)}
+                  {state.vet.application.vcpr_attestation_version
+                    ? ` (statement version ${state.vet.application.vcpr_attestation_version})`
+                    : ''}
+                  . Consults are routed to you only for states you attested permit virtual
+                  care. If a state's rules or your licensure change, contact the platform
+                  team to update your attestation.
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No attestation is on file for this application — it was filed before the
+                attestation was collected at onboarding. The platform team will collect it
+                during credentialing; telemedicine routing uses only states with an
+                attestation on file.
+              </p>
+            )}
+          </div>
+
           {state.vet.veterinarian && (
             <div className="space-y-3">
               <h3 className="text-sm font-semibold text-foreground">Your roster record</h3>

@@ -47,6 +47,10 @@
     {
       "path": "/api/cron/sync-jobs",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/med-reminders",
+      "schedule": "*/15 * * * *"
     }
   ]
 }
