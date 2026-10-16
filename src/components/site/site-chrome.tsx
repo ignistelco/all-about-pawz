@@ -22,6 +22,7 @@ import { useWishlist } from "@/lib/wishlist-store"
 import { ShopByPetButton, ShopByPetPrompt, PetProfileLoader } from "./shop-by-pet"
 import { BUSINESS } from "@/lib/business"
 import { SiteFooter } from "@/components/site/footer"
+import type { PublicSiteTenant } from "@/lib/site-tenant"
 import { PromoBannerBar } from "@/components/site/islands/promo-banner"
 import { ShopFlyout } from "@/components/site/shop-flyout"
 import {
@@ -581,12 +582,23 @@ export function SiteChrome({ children, settings: initialSettings }: { children: 
   // fallbacks, then fills in salon settings (address, phone, hours) from the
   // site API after paint. No database in the render path.
   const [fetched, setFetched] = useState<Record<string, string> | null>(null)
+  // S5: the tenant serving this host (brand columns) — the shell's first
+  // reader of tenants.logo_url / primary_color / support_* / social_links.
+  // Null until the fetch lands and whenever resolution falls back, in
+  // which case every slot below renders exactly as it always has.
+  const [tenant, setTenant] = useState<PublicSiteTenant | null>(null)
   useEffect(() => {
     let alive = true
     fetch("/api/cms/settings")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (alive && d && typeof d === "object" && !Array.isArray(d)) setFetched(d)
+      })
+      .catch(() => {})
+    fetch("/api/site/tenant")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (alive && d && typeof d === "object" && d.data) setTenant(d.data as PublicSiteTenant)
       })
       .catch(() => {})
     return () => {
@@ -603,6 +615,7 @@ export function SiteChrome({ children, settings: initialSettings }: { children: 
 
       <Sidebar
         settings={s}
+        tenant={tenant}
         pathname={pathname}
         gate={gate}
         open={open}
@@ -648,10 +661,16 @@ export function SiteChrome({ children, settings: initialSettings }: { children: 
   )
 }
 
-function Sidebar({ settings, pathname, gate, open, onClose, shopOpen, onShopToggle }: { settings: Record<string, string>; pathname: string; gate: ReturnType<typeof useNavPromoGate>["gate"]; open: boolean; onClose: () => void; shopOpen: boolean; onShopToggle: () => void }) {
+function Sidebar({ settings, tenant, pathname, gate, open, onClose, shopOpen, onShopToggle }: { settings: Record<string, string>; tenant: PublicSiteTenant | null; pathname: string; gate: ReturnType<typeof useNavPromoGate>["gate"]; open: boolean; onClose: () => void; shopOpen: boolean; onShopToggle: () => void }) {
   const s = settings
-  const phone = s.phone || "901-722-1114"
-  const email = s.email || "booking@aapawz.com"
+  // Brand fallback chain (S5): the tenant's own CMS settings first, then
+  // its brand columns (tenants.support_phone / support_email), then the
+  // built-in master values — so a franchise domain shows its own contact
+  // details while the master rendering is unchanged.
+  const phone = s.phone || tenant?.supportPhone || "901-722-1114"
+  const email = s.email || tenant?.supportEmail || "booking@aapawz.com"
+  const social = tenant?.socialLinks || {}
+  const brandName = tenant?.name || "All About Pawz"
   return (
     <aside className={`marble fixed inset-y-0 left-0 z-50 flex w-[232px] flex-col overflow-visible border-r border-gold/25 bg-cream ${open ? "translate-x-0" : "-translate-x-full"} transition-transform duration-300`}>
       {/* Close button — top right of the sidebar */}
@@ -743,10 +762,10 @@ function Sidebar({ settings, pathname, gate, open, onClose, shopOpen, onShopTogg
             or "#" when it was unset: Facebook/TikTok/Pinterest clicks all
             landed on Instagram or nowhere.) */}
         {[
-          { Icon: Facebook, href: "https://www.facebook.com/allaboutpawz", label: "All About Pawz on Facebook" },
-          { Icon: Instagram, href: "https://www.instagram.com/allaboutpawz", label: "All About Pawz on Instagram" },
-          { Icon: TikTok, href: "https://www.tiktok.com/@allaboutpawz", label: "All About Pawz on TikTok" },
-          { Icon: Pinterest, href: "https://www.pinterest.com/allaboutpawz", label: "All About Pawz on Pinterest" },
+          { Icon: Facebook, href: social.facebook || "https://www.facebook.com/allaboutpawz", label: `${brandName} on Facebook` },
+          { Icon: Instagram, href: social.instagram || "https://www.instagram.com/allaboutpawz", label: `${brandName} on Instagram` },
+          { Icon: TikTok, href: social.tiktok || "https://www.tiktok.com/@allaboutpawz", label: `${brandName} on TikTok` },
+          { Icon: Pinterest, href: social.pinterest || "https://www.pinterest.com/allaboutpawz", label: `${brandName} on Pinterest` },
         ].map(({ Icon, href, label }) => (
           <a key={label} href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className="flex h-7 w-7 items-center justify-center rounded-full bg-ink text-cream transition-colors hover:bg-gold-deep">
             <Icon className="h-3.5 w-3.5" />
