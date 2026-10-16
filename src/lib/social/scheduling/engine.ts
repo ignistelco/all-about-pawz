@@ -35,14 +35,15 @@ export async function materializeSeries(admin: Admin, limit = 10): Promise<numbe
     for (const mid of (s.media_asset_ids as string[]) ?? []) {
       await admin.from("social_post_media").insert({ post_id: post.id, media_asset_id: mid, tenant_id: s.tenant_id, position: pos++ });
     }
+    // Host schema (20261127): the series row carries `interval` (not
+    // interval_count), a single `weekday` (not days_of_week), and no
+    // ends_at / runs_created columns — advance only what exists.
     const next = nextSeriesRun(
-      { frequency: s.frequency, intervalCount: s.interval_count, daysOfWeek: s.days_of_week ?? [], timeLocal: s.time_local, timezone: s.timezone },
+      { frequency: s.frequency, intervalCount: s.interval ?? 1, daysOfWeek: s.weekday != null ? [s.weekday] : [], timeLocal: s.time_local, timezone: s.timezone },
       new Date(s.next_run_at),
     );
-    const ended = s.ends_at && next.getTime() > new Date(s.ends_at).getTime();
     await admin.from("social_post_series").update({
-      next_run_at: next.toISOString(), runs_created: (s.runs_created ?? 0) + 1,
-      status: ended ? "ended" : "active", updated_at: new Date().toISOString(),
+      next_run_at: next.toISOString(), updated_at: new Date().toISOString(),
     }).eq("id", s.id);
     created++;
   }
