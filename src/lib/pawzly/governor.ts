@@ -32,6 +32,7 @@ export const PAWZSLY_CAPABILITIES: PawzslyCapability[] = [
   { key: "learning_suggestions", label: "Suggest lessons and articles for my pets", group: "Learning and care", write: false },
   { key: "care_reminders", label: "Remind me about my pets' care", group: "Learning and care", write: false },
   { key: "conversational_memory", label: "Remember what we talk about", group: "Memory", write: false },
+  { key: "pet_records", label: "See and use my pets' information", group: "Memory", write: false },
   { key: "booking_on_behalf", label: "Book appointments for me", group: "Things Pawzsly can do for you", write: true },
   { key: "pet_creation", label: "Add new pets to my account", group: "Things Pawzsly can do for you", write: true },
   { key: "add_to_bag", label: "Add items to my bag", group: "Things Pawzsly can do for you", write: true },
