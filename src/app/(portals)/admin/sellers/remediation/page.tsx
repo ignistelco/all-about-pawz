@@ -67,7 +67,7 @@ export default function RemediationPlansPage() {
   useEffect(() => {
     fetch('/api/admin/sellers', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : {}))
-      .then((j) => {
+      .then((j: any) => {
         const rows = (j.rows || j.sellers || []) as any[];
         setSellers(rows.map((s) => ({ id: s.id, name: s.display_name || s.legal_name || s.name || s.id })));
       })

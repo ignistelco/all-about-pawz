@@ -356,7 +356,7 @@ const ReturnRulesDesk: React.FC<{ onChanged?: () => void }> = ({ onChanged }) =>
   const load = () => {
     fetch('/api/admin/returns/rules', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : {}))
-      .then((j) => {
+      .then((j: any) => {
         setPolicyRules(j.policyRules || []);
         setCategories(j.categories || []);
         setSellers(j.sellers || []);
