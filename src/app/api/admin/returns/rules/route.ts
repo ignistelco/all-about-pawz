@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 // /api/admin/returns/rules — Admin Tree D3 · Return rules desk.
 //
 // Two rule stores, one desk (the /admin/returns D3 section):
-//   leg "policy" → public.return_policy_rules (migration 20261080) —
+//   leg "policy" → public.return_policy_rules (migration 20261084) —
 //     platform return windows: scope 'global' (the platform window),
 //     scope 'category' (a per-category window over taxonomy_nodes), and
 //     is_legal_minimum rows (the legal floor the overdue derivation
