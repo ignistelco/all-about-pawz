@@ -3,7 +3,7 @@ import { withPg } from "@/lib/crm/enterprise"
 import { sellerContext, sellerContextError } from "@/lib/sellers/api-context"
 import { endLive, getLive } from "@/lib/sellers/live"
 import { disableMuxLiveStreamLive } from "@/lib/streaming/mux"
-import { resolveMuxCredentials } from "@/lib/streaming/mux-settings"
+import { resolveMuxApiCredentials } from "@/lib/streaming/mux-settings"
 
 export const dynamic = "force-dynamic"
 
@@ -57,7 +57,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const live = await withPg((c) => endLive(c, sc.ctx.tenant, sc.ctx.sellerId, id))
     if (!live) return NextResponse.json({ error: "Live not found" }, { status: 404 })
     if (live.mux_live_stream_id) {
-      const creds = await resolveMuxCredentials().catch(() => null)
+      const creds = await resolveMuxApiCredentials().catch(() => null)
       if (creds) {
         await disableMuxLiveStreamLive(creds, live.mux_live_stream_id).catch(
           () => {},

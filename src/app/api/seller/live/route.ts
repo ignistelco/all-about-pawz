@@ -7,7 +7,7 @@ import {
   listLives,
   listPromotableListings,
 } from "@/lib/sellers/live"
-import { getMuxSettingsState } from "@/lib/streaming/mux-settings"
+import { isMuxApiConfigured } from "@/lib/streaming/mux-settings"
 
 export const dynamic = "force-dynamic"
 
@@ -31,7 +31,7 @@ export async function GET(_req: NextRequest) {
     return NextResponse.json({ error: e.error }, { status: e.status })
   }
   try {
-    const [data, muxState] = await Promise.all([
+    const [data, apiConfigured] = await Promise.all([
       withPg(async (c) => {
         const [lives, promotable] = await Promise.all([
           listLives(c, sc.ctx.tenant, sc.ctx.sellerId),
@@ -39,11 +39,11 @@ export async function GET(_req: NextRequest) {
         ])
         return { lives, promotable }
       }),
-      getMuxSettingsState(),
+      isMuxApiConfigured(),
     ])
     return NextResponse.json({
       ok: true,
-      muxConfigured: muxState.configured,
+      muxConfigured: apiConfigured,
       lives: data?.lives ?? [],
       promotable: data?.promotable ?? [],
     })
