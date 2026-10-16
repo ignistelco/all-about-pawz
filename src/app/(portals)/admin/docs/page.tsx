@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { BookOpen, Search, ChevronDown, ChevronRight, FolderPlus } from 'lucide-react';
+import { BookOpen, Search, ChevronDown, ChevronRight, FolderPlus, ScrollText } from 'lucide-react';
 import { api, StatusPill, TypeBadge, GeneratedMarker } from '@/components/admin/docs-admin';
 import type { DocArticle, DocSection, DocDomain, DocAudience } from '@/components/admin/docs-admin';
 
@@ -146,10 +146,16 @@ export default function AdminDocsIndex() {
             Every section gets an overview article — [empty] marks sections still waiting for one.
           </p>
         </div>
-        <Link href="/admin/docs/sections/new"
-          className="px-4 py-2 bg-orange-600 text-white rounded-lg text-[13px] font-semibold hover:bg-orange-700 flex items-center gap-1.5">
-          <FolderPlus className="size-4" /> New Section
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link href="/admin/docs/marketplace"
+            className="px-4 py-2 border border-border bg-card rounded-lg text-[13px] font-semibold hover:bg-muted flex items-center gap-1.5">
+            <ScrollText className="size-4" /> Marketplace Policy Mode
+          </Link>
+          <Link href="/admin/docs/sections/new"
+            className="px-4 py-2 bg-orange-600 text-white rounded-lg text-[13px] font-semibold hover:bg-orange-700 flex items-center gap-1.5">
+            <FolderPlus className="size-4" /> New Section
+          </Link>
+        </div>
       </div>
 
       {error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-[13px] text-red-800">{error}</div>}

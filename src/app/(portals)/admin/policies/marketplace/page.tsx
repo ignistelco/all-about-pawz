@@ -1,11 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, History, Scale, ScrollText } from 'lucide-react';
+import { ArrowLeft, Scale, ScrollText } from 'lucide-react';
 
-// F4 · Policy Management + H1 · Policy Authoring + H3 · Acceptance Tracking
-// — the authoring desk for MARKETPLACE SELLER POLICIES: the governance
+// S3 (franchise-authoring spec): this desk is the GOVERNANCE view for
+// marketplace seller policies — registry, sign-off queue, precedence,
+// acceptance registry, publish. AUTHORING moved to the Document Center's
+// Marketplace Policy mode (/admin/docs/marketplace), which drafts through
+// this same API — one authoring surface, the enforcement store intact.
+// F4 · Policy Management + H1 · Review & Sign-off + H3 · Acceptance Tracking
+// — the governance desk for MARKETPLACE SELLER POLICIES: the governance
 // rules sellers read and accept. Not the site policies edited at
 // /admin/policies (a separate store) and not Document Center articles
 // (/admin/docs).
@@ -34,15 +39,7 @@ type Policy = {
   updated_at: string | null;
 };
 
-type PolicyVersion = {
-  id: string;
-  version: number;
-  body: string | null;
-  change_notes: string | null;
-  published_by: string | null;
-  published_at: string | null;
-  created_at: string;
-};
+
 
 type PrecedenceRow = {
   id: string;
@@ -123,36 +120,16 @@ export default function AdminMarketplacePoliciesPage() {
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [precedence, setPrecedence] = useState<PrecedenceRow[]>([]);
   const [acceptances, setAcceptances] = useState<AcceptanceRow[]>([]);
-  const [versions, setVersions] = useState<PolicyVersion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    title: '',
-    slug: '',
-    layer: '',
-    category: '',
-    body: '',
-    change_notes: '',
-  });
   const [precForm, setPrecForm] = useState({
     policy_id: '',
     precedence: '0',
     overrides_policy_id: '',
   });
   const [reviewNotes, setReviewNotes] = useState('');
-
-  const loadVersions = useCallback(async (policyId: string) => {
-    const res = await fetch(`/api/admin/policies/marketplace?id=${policyId}`);
-    if (res.ok) {
-      const b = await res.json();
-      setVersions(b.versions || []);
-    } else {
-      setVersions([]);
-    }
-  }, []);
 
   const load = useCallback(async () => {
     const res = await fetch('/api/admin/policies/marketplace');
@@ -174,34 +151,6 @@ export default function AdminMarketplacePoliciesPage() {
     void load();
   }, [load]);
 
-  const editing = useMemo(
-    () => (editingId ? policies.find((p) => p.id === editingId) || null : null),
-    [editingId, policies],
-  );
-
-  const startEdit = useCallback(
-    (p: Policy) => {
-      setEditingId(p.id);
-      setForm({
-        title: p.title || '',
-        slug: p.slug || '',
-        layer: p.layer || '',
-        category: p.category || '',
-        body: p.body || '',
-        change_notes: '',
-      });
-      setNotice(null);
-      void loadVersions(p.id);
-    },
-    [loadVersions],
-  );
-
-  const startCreate = useCallback(() => {
-    setEditingId(null);
-    setVersions([]);
-    setForm({ title: '', slug: '', layer: '', category: '', body: '', change_notes: '' });
-  }, []);
-
   const act = useCallback(
     async (payload: Record<string, unknown>, okMessage: string) => {
       setBusy(true);
@@ -220,13 +169,12 @@ export default function AdminMarketplacePoliciesPage() {
         }
         setNotice(okMessage);
         await load();
-        if (editingId) await loadVersions(editingId);
         return b;
       } finally {
         setBusy(false);
       }
     },
-    [load, loadVersions, editingId],
+    [load],
   );
 
   if (loading) {
@@ -273,14 +221,12 @@ export default function AdminMarketplacePoliciesPage() {
                 </div>
                 <h2 className="text-base font-semibold text-gray-900">Seller policies</h2>
               </div>
-              <button
-                type="button"
-                onClick={startCreate}
-                disabled={busy}
-                className="rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+              <Link
+                href="/admin/docs/marketplace"
+                className="rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white"
               >
-                New policy
-              </button>
+                New policy — in the Document Center
+              </Link>
             </div>
             {policies.length === 0 ? (
               <p className="text-sm text-gray-500">
@@ -308,12 +254,28 @@ export default function AdminMarketplacePoliciesPage() {
                       <ReviewBadge p={p} />
                       <button
                         type="button"
-                        onClick={() => startEdit(p)}
+                        onClick={() =>
+                          void act(
+                            {
+                              action: p.status === 'published' ? 'unpublish_policy' : 'publish_policy',
+                              id: p.id,
+                            },
+                            p.status === 'published'
+                              ? 'Policy unpublished — it no longer appears for sellers.'
+                              : 'Policy published — sellers can now read and accept it.',
+                          )
+                        }
                         disabled={busy}
                         className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 disabled:opacity-50"
                       >
-                        Edit
+                        {p.status === 'published' ? 'Unpublish' : 'Publish'}
                       </button>
+                      <Link
+                        href={`/admin/docs/marketplace?policy=${p.id}`}
+                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700"
+                      >
+                        Author
+                      </Link>
                     </div>
                   </div>
                 ))}
@@ -538,229 +500,22 @@ export default function AdminMarketplacePoliciesPage() {
         <div className="lg:col-span-2">
           <section className="rounded-xl border border-gray-200 bg-white p-4">
             <div className="mb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
-              H1 · Policy Authoring
+              H1 · Policy Authoring — Document Center
             </div>
-            <h2 className="mb-3 text-base font-semibold text-gray-900">
-              {editing ? `Edit — ${editing.title}` : 'New policy'}
-            </h2>
-            <div className="space-y-3">
-              <div>
-                <label className={labelCls}>Title</label>
-                <input
-                  className={inputCls}
-                  value={form.title}
-                  onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                  placeholder="Marketplace Seller Agreement"
-                />
-              </div>
-              <div>
-                <label className={labelCls}>Slug</label>
-                <input
-                  className={inputCls}
-                  value={form.slug}
-                  onChange={(e) => setForm((f) => ({ ...f, slug: e.target.value }))}
-                  placeholder="Auto-generated from the title"
-                  disabled={Boolean(editing)}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className={labelCls}>Category</label>
-                  <input
-                    className={inputCls}
-                    value={form.category}
-                    onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
-                    placeholder="Account, Listings, Payments…"
-                  />
-                </div>
-                <div>
-                  <label className={labelCls}>Layer</label>
-                  <input
-                    className={inputCls}
-                    value={form.layer}
-                    onChange={(e) => setForm((f) => ({ ...f, layer: e.target.value }))}
-                    placeholder="Layer 0, Layer 1…"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className={labelCls}>Body</label>
-                <textarea
-                  className={inputCls}
-                  rows={14}
-                  value={form.body}
-                  onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
-                  placeholder="The full policy text sellers read before accepting."
-                />
-              </div>
-              {editing?.status === 'published' ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                  This policy is published. Body edits change the text sellers read
-                  immediately — publish afterwards to record the new version; sellers who
-                  accepted the earlier version are then asked to accept the new one.
-                </div>
-              ) : null}
-              {editing ? (
-                <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="flex items-center gap-2">
-                      <span className="font-semibold text-gray-900">Review &amp; sign-off</span>
-                      <ReviewBadge p={editing} />
-                    </span>
-                    {(editing.review_state || 'draft') === 'draft' ||
-                    editing.review_state === 'changes_requested' ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void act(
-                            { action: 'submit_review', id: editing.id },
-                            'Policy submitted — it is now in the review queue.',
-                          )
-                        }
-                        disabled={busy}
-                        className="rounded-lg bg-gray-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-                      >
-                        Submit for review
-                      </button>
-                    ) : null}
-                  </div>
-                  {editing.review_state === 'signed_off' && editing.signoff_at ? (
-                    <p className="mt-1 text-xs text-gray-500">
-                      Signed off {new Date(editing.signoff_at).toLocaleString()} — publish is
-                      unlocked for this exact text.
-                    </p>
-                  ) : null}
-                  {editing.review_state === 'in_review' ? (
-                    <p className="mt-1 text-xs text-gray-500">
-                      Waiting in the review queue — sign-off happens there.
-                    </p>
-                  ) : null}
-                  {editing.review_state === 'changes_requested' && editing.review_notes ? (
-                    <p className="mt-1 text-xs text-amber-800">
-                      Reviewer asked for changes: {editing.review_notes}
-                    </p>
-                  ) : null}
-                  {(editing.review_state || 'draft') !== 'signed_off' ? (
-                    <p className="mt-1 text-xs text-gray-500">
-                      Publish stays locked until this text is signed off. Saving a body edit
-                      restarts the workflow.
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-              <div>
-                <label className={labelCls}>Change notes (recorded with the next publish)</label>
-                <input
-                  className={inputCls}
-                  value={form.change_notes}
-                  onChange={(e) => setForm((f) => ({ ...f, change_notes: e.target.value }))}
-                  placeholder="What changed in this version"
-                />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {editing ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void act(
-                        {
-                          action: 'update_policy',
-                          id: editing.id,
-                          title: form.title,
-                          layer: form.layer,
-                          category: form.category,
-                          body: form.body,
-                        },
-                        'Policy saved.',
-                      )
-                    }
-                    disabled={busy}
-                    className="rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-                  >
-                    Save changes
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void act(
-                        {
-                          action: 'create_policy',
-                          title: form.title,
-                          slug: form.slug,
-                          layer: form.layer,
-                          category: form.category,
-                          body: form.body,
-                        },
-                        'Draft policy created.',
-                      )
-                    }
-                    disabled={busy}
-                    className="rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-                  >
-                    Create draft
-                  </button>
-                )}
-                {editing ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void act(
-                        {
-                          action:
-                            editing.status === 'published'
-                              ? 'unpublish_policy'
-                              : 'publish_policy',
-                          id: editing.id,
-                          change_notes: form.change_notes,
-                        },
-                        editing.status === 'published'
-                          ? 'Policy unpublished — it no longer appears for sellers.'
-                          : 'Policy published — sellers can now read and accept it.',
-                      )
-                    }
-                    disabled={busy}
-                    className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 disabled:opacity-50"
-                  >
-                    {editing.status === 'published' ? 'Unpublish' : 'Publish'}
-                  </button>
-                ) : null}
-              </div>
-            </div>
-
-            {editing ? (
-              <div className="mt-5 border-t border-gray-200 pt-4">
-                <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-gray-500 uppercase">
-                  <History className="h-3.5 w-3.5" /> Version history
-                </div>
-                {versions.length === 0 ? (
-                  <p className="text-sm text-gray-500">
-                    Never published — no version snapshots yet.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {versions.map((v) => (
-                      <div
-                        key={v.id}
-                        className="rounded-lg border border-gray-200 px-3 py-2 text-sm"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-gray-900">Version {v.version}</span>
-                          <span className="text-xs text-gray-500">
-                            {v.published_at
-                              ? new Date(v.published_at).toLocaleString()
-                              : 'Not published'}
-                          </span>
-                        </div>
-                        {v.change_notes ? (
-                          <div className="mt-1 text-gray-700">{v.change_notes}</div>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : null}
+            <h2 className="mb-3 text-base font-semibold text-gray-900">Authoring lives in the Document Center</h2>
+            <p className="text-sm text-gray-500">
+              Marketplace policies are drafted and edited in one surface — the Document Center&rsquo;s
+              Marketplace Policy mode — which writes through this same governance API. This desk remains
+              the governance view: the registry, the sign-off queue, the precedence matrix, and the
+              acceptance registry. Review, sign-off, and publish still happen here; the text is
+              authored in exactly one place.
+            </p>
+            <Link
+              href="/admin/docs/marketplace"
+              className="mt-3 inline-block rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white"
+            >
+              Open Marketplace Policy mode
+            </Link>
           </section>
         </div>
       </div>
