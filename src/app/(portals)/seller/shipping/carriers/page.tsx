@@ -1,11 +1,50 @@
 'use client'
 
-import { Loader2, Building2 } from "lucide-react"
+// Carrier accounts — the seller's own carrier accounts on record
+// (seller_carrier_accounts). Connecting one records the carrier and
+// the seller's account reference with that carrier; no carrier
+// credentials are collected or stored in the portal.
+
+import { useState } from "react"
+import { Loader2, Building2, Plus, X } from "lucide-react"
 import { SellerEmptyState, SellerPageHeader } from "@/components/pawz/seller/SellerShared"
 import { useShippingData, field } from "../_components/useShippingData"
 
 export default function CarriersPage() {
-  const { data, loading, error } = useShippingData()
+  const { data, loading, error, reload } = useShippingData()
+  const [adding, setAdding] = useState(false)
+  const [carrier, setCarrier] = useState("")
+  const [accountRef, setAccountRef] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const save = async () => {
+    if (!carrier.trim()) return
+    setSaving(true)
+    setNotice(null)
+    try {
+      const r = await fetch("/api/seller/shipping", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "carrier",
+          carrier: carrier.trim(),
+          account_ref: accountRef.trim() || undefined,
+        }),
+      })
+      const d = await r.json()
+      if (d.error) throw new Error(d.error)
+      setNotice("Carrier account connected.")
+      setAdding(false)
+      setCarrier("")
+      setAccountRef("")
+      reload()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Failed to connect carrier")
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <div>
@@ -13,6 +52,17 @@ export default function CarriersPage() {
         title="Carrier accounts"
         description="Carriers connected to buy labels and sync tracking."
       />
+      {notice && <p className="mb-4 rounded-md bg-muted px-4 py-2 text-sm">{notice}</p>}
+
+      <div className="mb-4">
+        <button
+          onClick={() => setAdding(true)}
+          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+        >
+          <Plus className="h-4 w-4" /> Connect a carrier
+        </button>
+      </div>
+
       {loading ? (
         <div className="flex min-h-[300px] items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -33,8 +83,74 @@ export default function CarriersPage() {
               <p className="mt-1 text-sm capitalize text-muted-foreground">
                 {field(c, "status").replace(/_/g, " ")}
               </p>
+              {c.account_ref ? (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Account {String(c.account_ref)}
+                </p>
+              ) : null}
             </div>
           ))}
+        </div>
+      )}
+
+      {adding && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-xl bg-card p-6 shadow-lg">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-semibold">Connect a carrier account</h2>
+              <button onClick={() => setAdding(false)} aria-label="Close">
+                <X className="h-5 w-5 text-muted-foreground" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium">Carrier</span>
+                <input
+                  value={carrier}
+                  onChange={(e) => setCarrier(e.target.value)}
+                  placeholder="e.g. UPS"
+                  list="carrier-suggestions"
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+                <datalist id="carrier-suggestions">
+                  <option value="USPS" />
+                  <option value="UPS" />
+                  <option value="FedEx" />
+                  <option value="DHL" />
+                </datalist>
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium">
+                  Account reference <span className="font-normal text-muted-foreground">(optional)</span>
+                </span>
+                <input
+                  value={accountRef}
+                  onChange={(e) => setAccountRef(e.target.value)}
+                  placeholder="Your account number with the carrier"
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+              </label>
+              <p className="text-xs text-muted-foreground">
+                This records the carrier account you hold — no password or API key is collected
+                here. Label purchases continue to run through the platform's configured carriers.
+              </p>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                onClick={() => setAdding(false)}
+                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={save}
+                disabled={saving || !carrier.trim()}
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />} Connect carrier
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

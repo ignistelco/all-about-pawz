@@ -47,6 +47,7 @@ export async function ensureSellerListingRow(
     title: string
     description?: string | null
     brand?: string | null
+    gtin?: string | null
     priceDollars?: number | null
     stock?: number
     status?: string
@@ -63,17 +64,20 @@ export async function ensureSellerListingRow(
   const rows = await q(
     `INSERT INTO public.seller_listings
        (tenant_id, seller_id, product_id, sku, title, description, brand,
-        price, stock, status)
-     VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10)
+        gtin, price, stock, status)
+     VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING id`,
     [
       args.tenantId,
       args.sellerId,
       args.productId,
-      args.sku,
+      // seller_listings.sku is NOT NULL in the live schema — an empty
+      // string for a SKU-less listing, never NULL.
+      args.sku ?? "",
       args.title,
       args.description ?? null,
       args.brand || null,
+      args.gtin || null,
       args.priceDollars ?? null,
       Math.max(0, Math.trunc(args.stock ?? 0)),
       args.status || "pending_review",
