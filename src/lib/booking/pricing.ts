@@ -2,6 +2,7 @@ import { repo } from "@/lib/repo"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { getServicesRatePct } from "@/lib/tax/headline-rate"
 import { bookingTaxCents } from "@/lib/booking/tax-math"
+import { isIncludedInEveryVisit } from "@/lib/booking/included-services"
 
 // ---------------------------------------------------------------------------
 // Booking pricing — the SERVER is the only pricing authority.
@@ -177,6 +178,11 @@ export async function priceCart(
     const item = byId.get(String(input.id))
     if (!item) { unknownIds.push(String(input.id)); continue }
     const isTreatment = !!item.isTreatment
+    // Included in every visit (owner schedule — see included-services.ts):
+    // never a chargeable add-on line, even if a client submits its id.
+    // Skipped like the unpriced header rows below; the standalone walk-in
+    // listing is a different surface and keeps its price.
+    if (!item.isPackage && !isTreatment && isIncludedInEveryVisit(item.name)) continue
     // Premium Treatments: at most ONE per booking.
     if (isTreatment) {
       if (treatmentCount >= 1) continue
