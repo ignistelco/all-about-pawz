@@ -491,6 +491,20 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
     ],
   },
   {
+    // §20.1 — the vet's own notification face. It is NOT a workbench
+    // surface (its rows are the vet's recorded sends in email_messages,
+    // not a clinical table), so surfaces is empty by design: the page
+    // at src/app/(portals)/vet/notifications reads
+    // GET /api/telemed/notifications directly. This entry exists so
+    // the portal navigation carries the section.
+    slug: "notifications",
+    label: "Notifications",
+    blurb: "Telemedicine notifications sent to you — consults routed or assigned to you, by email and text.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
     slug: "billing",
     label: "Billing & Payouts",
     blurb: "Consultation payments: the client charge, your payout, and the platform fee — per session.",

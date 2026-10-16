@@ -5,6 +5,7 @@ import {
   rxSessionUser,
 } from "@/lib/telemedicine/prescriptions"
 import { claimSession } from "@/lib/telemedicine/sessions"
+import { notifyConsultClaimed } from "@/lib/telemedicine/notifications"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -51,7 +52,19 @@ export async function POST(
     )
   }
   const { act } = result
-  if (act.ok) return NextResponse.json({ ok: true })
+  if (act.ok) {
+    // §20.1 — the customer hears that a vet picked up their consult
+    // (email + SMS + in-app, all fail-soft in notifications.ts; a
+    // failed send never un-claims the session).
+    try {
+      await withPg(async (client) => {
+        await notifyConsultClaimed(client, id)
+      })
+    } catch {
+      /* notification leg only */
+    }
+    return NextResponse.json({ ok: true })
+  }
   if (act.error === "forbidden_action") {
     return NextResponse.json(
       {
