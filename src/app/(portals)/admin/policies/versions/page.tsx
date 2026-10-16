@@ -164,14 +164,15 @@ export default function PolicyVersionsPage() {
           <div className="space-y-3">
             <h2 className="text-[15px] font-semibold text-foreground">Site policies</h2>
             <p className="text-[13px] text-muted-foreground">
-              Site policies (the legal pages) are edited in place — no per-version history is kept for them, so what
-              is shown is each policy's current state and when it last changed.
+              Site policies (the legal pages) live in the Document Center doc store — every published edit mints a
+              version there. This list shows each policy's current state; the full per-version history is in the
+              Document Center (History link per policy).
             </p>
             {sitePolicies.length === 0 ? (
               <div className="bg-card border border-border rounded-xl p-8 text-center">
                 <p className="text-[14px] font-medium text-foreground">No site policies</p>
                 <p className="text-[13px] text-muted-foreground mt-1">Create a policy first — it will appear here with its last-edited time.</p>
-                <Link href="/admin/policies/editor"
+                <Link href="/admin/docs"
                   className="mt-4 inline-block px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer">
                   Create Your First Policy
                 </Link>
@@ -183,6 +184,7 @@ export default function PolicyVersionsPage() {
                     <tr>
                       <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Policy</th>
                       <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Last edited</th>
+                      <th className="p-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground">History</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -190,6 +192,7 @@ export default function PolicyVersionsPage() {
                       <tr key={p.id} className="border-t border-border hover:bg-muted/50">
                         <td className="p-3 font-medium">{p.title}</td>
                         <td className="p-3 text-muted-foreground">{fmtDate(p.updatedAt)}</td>
+                        <td className="p-3"><Link href={`/admin/docs/article/${p.id}/versions`} className="text-primary hover:underline text-[12px]">Version history</Link></td>
                       </tr>
                     ))}
                   </tbody>

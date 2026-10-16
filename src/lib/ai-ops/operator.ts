@@ -19,7 +19,7 @@
 //      Every detection lands as an ai_task in state 'proposed' with its
 //      evidence (the row ids + counts it rests on) and its policy
 //      citation (the recorded community guidelines + policies — seller
-//      policies via the M3 machinery, site policies via public.policies,
+//      policies via the M3 machinery, site policies via the doc store,
 //      and for opt-out breaches the applied opt-out record itself).
 //   2. RESPONSES — governed acts a HUMAN applies from a detection:
 //      open a case (seller_disputes / order_cases, the stores' own
@@ -128,8 +128,9 @@ export async function resolveCitation(
     };
   }
   // 3. The site policies (the /policies surface — community guidelines seat).
+  // S1: site policies live in the doc store (doc_articles, policy type).
   const { rows: site } = await c.query(
-    `SELECT id, title FROM public.policies WHERE tenant_id = $1 AND title = $2 LIMIT 1`,
+    `SELECT id, title FROM public.doc_articles WHERE tenant_id = $1 AND content_type = 'policy' AND title = $2 LIMIT 1`,
     [tenant, seat.siteTitle],
   );
   if (site[0]) {
@@ -151,12 +152,16 @@ async function verifyCitationRow(
       ? "public.seller_policies"
       : citation.source === "brand_opt_outs"
         ? "public.brand_opt_outs"
-        : "public.policies";
+        : "public.doc_articles";
   const extra =
-    citation.source === "brand_opt_outs" ? "AND status = 'applied'" : "";
-  // public.policies.id is TEXT (the site-policy seat) — comparing it to a
-  // uuid throws 42883; the other two seats carry uuid ids.
-  const idExpr = citation.source === "site_policies" ? "$2" : "$2::uuid";
+    citation.source === "brand_opt_outs"
+      ? "AND status = 'applied'"
+      : citation.source === "site_policies"
+        ? "AND content_type = 'policy'"
+        : "";
+  // All three seats carry uuid ids (the site-policy seat moved to
+  // doc_articles in S1; its ids are uuids like the other two).
+  const idExpr = "$2::uuid";
   const { rows } = await c.query(
     `SELECT id FROM ${table} WHERE tenant_id = $1 AND id = ${idExpr} ${extra} LIMIT 1`,
     [tenant, citation.id],
@@ -1520,7 +1525,7 @@ export async function getOperatorOverview(c: Client, tenant: string) {
           WHERE tenant_id = $1 AND status = 'published' ORDER BY title`,
         [tenant],
       ),
-      c.query(`SELECT id, title FROM public.policies WHERE tenant_id = $1 ORDER BY "order" NULLS LAST, title`, [tenant]),
+      c.query(`SELECT id, title FROM public.doc_articles WHERE tenant_id = $1 AND content_type = 'policy' ORDER BY sort NULLS LAST, title`, [tenant]),
       c.query(
         `SELECT id, name, path, node_type, depth FROM public.taxonomy_nodes
           WHERE tenant_id = $1 AND node_type IN ('animal','department','category')

@@ -73,7 +73,7 @@ const NODE_DIRECTORY: Array<{
     blurb: 'Marketplace policies — authored, versioned, and accepted on the record.',
     leaves: [
       { href: '/admin/policies', label: 'Policy list' },
-      { href: '/admin/policies/editor', label: 'Policy editor' },
+      { href: '/admin/docs', label: 'Policy editor (Document Center)' },
       { href: '/admin/policies/versions', label: 'Version history' },
       { href: '/admin/policies/marketplace', label: 'Precedence matrix' },
       { href: '/admin/policies/marketplace', label: 'Acceptance registry' },

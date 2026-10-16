@@ -71,7 +71,7 @@ export default function PoliciesPage() {
             className="px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">
             Version history
           </Link>
-          <Link href="/admin/policies/editor"
+          <Link href="/admin/docs"
             className="px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
             <Plus className="size-4" /> New Policy
           </Link>
@@ -90,7 +90,7 @@ export default function PoliciesPage() {
           <ScrollText className="size-10 mx-auto text-muted-foreground/40" />
           <p className="text-[14px] font-medium text-foreground mt-3">No policies yet</p>
           <p className="text-[13px] text-muted-foreground mt-1">Create the first policy to publish terms, returns, or shipping rules.</p>
-          <Link href="/admin/policies/editor"
+          <Link href="/admin/docs"
             className="mt-4 inline-block px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold cursor-pointer">
             Create Your First Policy
           </Link>
@@ -110,7 +110,7 @@ export default function PoliciesPage() {
                 <tr key={p.id} className="border-t border-border hover:bg-muted/50">
                   <td className="p-3 font-medium">
                     <button
-                      onClick={() => router.push(`/admin/policies/editor?id=${encodeURIComponent(p.id)}`)}
+                      onClick={() => router.push(`/admin/docs/article/${p.id}`)}
                       className="text-left hover:underline cursor-pointer">
                       {p.title}
                     </button>
@@ -118,7 +118,7 @@ export default function PoliciesPage() {
                   <td className="p-3 text-muted-foreground">{fmtDate(p.updatedAt)}</td>
                   <td className="p-3 text-right">
                     <button
-                      onClick={() => router.push(`/admin/policies/editor?id=${encodeURIComponent(p.id)}`)}
+                      onClick={() => router.push(`/admin/docs/article/${p.id}`)}
                       className="text-primary hover:underline text-[11px] inline-flex items-center gap-1 cursor-pointer">
                       <Pencil className="size-3" /> Edit
                     </button>

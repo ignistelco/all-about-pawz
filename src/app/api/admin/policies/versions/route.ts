@@ -11,8 +11,8 @@ export const dynamic = "force-dynamic";
 // claimed the table did not exist and fabricated a "v1 (current)" badge for
 // every site policy). Also returns the marketplace policy registry itself
 // so the page can show each policy's real current_version. Site policies
-// (public.policies) are a separate store, edited in place — the page says
-// so instead of inventing versions for them.
+// (doc_articles, content_type='policy') keep their per-version history in
+// the Document Center — the page links there instead of inventing versions.
 export async function GET(req: NextRequest) {
   const denied = await requireModuleApi("policies", "read");
   if (denied) return denied;

@@ -71,7 +71,7 @@ const NODES: Node[] = [
     active: (p) => p.startsWith('/admin/policies'),
     leaves: [
       { href: '/admin/policies', label: 'Policy list', match: exact('/admin/policies') },
-      { href: '/admin/policies/editor', label: 'Policy editor', match: exact('/admin/policies/editor') },
+      { href: '/admin/docs', label: 'Policy editor (Document Center)', match: exact('/admin/docs') },
       { href: '/admin/policies/versions', label: 'Version history', match: exact('/admin/policies/versions') },
       { href: '/admin/policies/marketplace', label: 'Precedence matrix', match: exact('/admin/policies/marketplace') },
       { href: '/admin/policies/marketplace', label: 'Acceptance registry', match: exact('/admin/policies/marketplace') },

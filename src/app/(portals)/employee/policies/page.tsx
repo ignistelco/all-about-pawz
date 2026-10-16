@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 // ============================================================================
 // Employee · Policies (F4 policy list + H3 my acceptances, employee read
 // leg) — the published policies that govern the shop, read from the same
-// public.policies store the admin publishes, plus the signed-in
+// doc store (doc_articles, policy type) the admin publishes, plus the signed-in
 // employee's own acceptance records from the acceptance registry.
 // Read-only: policy authoring is admin-side.
 // ============================================================================

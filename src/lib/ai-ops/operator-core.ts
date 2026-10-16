@@ -48,7 +48,7 @@ export const SIGNAL_LABELS: Record<OperatorSignal, string> = {
 //      (an applied brand opt-out in public.brand_opt_outs);
 //   2. a PUBLISHED seller policy (public.seller_policies, the M3 machinery)
 //      whose category/title matches the signal's conduct;
-//   3. the SITE policies (public.policies — the /policies surface) by the
+//   3. the SITE policies (doc store — the /policies surface) by the
 //      title the signal maps to below.
 // A citation that resolves to no recorded row (id null) is named as such on
 // the detection — and the consequential responses (case, freeze,

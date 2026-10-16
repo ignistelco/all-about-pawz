@@ -12,9 +12,11 @@ import { employeeUserId } from "@/lib/employee/staff";
 // own acceptances back.
 //
 // Stores (live schema, read before writing this route):
-//   public.policies               — the site policy store the admin edits
-//                                   (id, title, body, "order", tenant_id).
-//                                   The 8 real shop policies live here.
+//   public.doc_articles           — the site policy store the admin edits
+//                                   (content_type='policy', status='published';
+//                                   S1 consolidation moved site policies into
+//                                   the Document Center doc store — the real
+//                                   shop policies live here).
 //   public.cms_policy_acceptances — the acceptance registry (page_id,
 //                                   page_version, customer_id | user_id,
 //                                   accepted_at). The employee's own rows
@@ -51,10 +53,10 @@ export async function GET(req: NextRequest) {
       }
 
       const policies = await client.query(
-        `SELECT id, title, body, "order" AS sort_order, "updatedAt" AS updated_at
-           FROM public.policies
-          WHERE tenant_id = $1
-          ORDER BY "order" ASC NULLS LAST, title ASC`,
+        `SELECT id, title, body, sort AS sort_order, updated_at
+           FROM public.doc_articles
+          WHERE tenant_id = $1 AND content_type = 'policy' AND status = 'published'
+          ORDER BY sort ASC NULLS LAST, title ASC`,
         [tenant],
       );
 
