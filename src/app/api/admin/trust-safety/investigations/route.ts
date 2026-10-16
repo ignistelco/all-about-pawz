@@ -35,17 +35,23 @@ export async function GET(req: NextRequest) {
         params.push(type);
         conds.push(`i.investigation_type = $${params.length}`);
       }
-      const { rows } = await c.query(
-        `SELECT i.id, i.tenant_id, i.seller_id, i.status, i.priority, i.findings, i.notes,
+      // order_id (migration 20261080) carries the C2 order-escalation
+      // link. Pre-migration the column does not exist — fall back to
+      // the same list without it rather than failing the whole queue.
+      const baseCols = `i.id, i.tenant_id, i.seller_id, i.status, i.priority, i.findings, i.notes,
                 i.investigation_type,
                 i.violation_id, i.investigator_id, i.created_at, i.updated_at,
-                s.display_name AS seller_name
-           FROM public.seller_investigations i
+                s.display_name AS seller_name`;
+      const fromSql = `FROM public.seller_investigations i
            LEFT JOIN public.sellers s ON s.id = i.seller_id AND s.tenant_id = i.tenant_id
           WHERE ${conds.join(" AND ")}
-          ORDER BY i.created_at DESC LIMIT 200`,
-        params
-      );
+          ORDER BY i.created_at DESC LIMIT 200`;
+      let rows: any[];
+      try {
+        ({ rows } = await c.query(`SELECT ${baseCols}, i.order_id ${fromSql}`, params));
+      } catch {
+        ({ rows } = await c.query(`SELECT ${baseCols}, NULL AS order_id ${fromSql}`, params));
+      }
       return { investigations: rows };
     });
     return NextResponse.json(out);

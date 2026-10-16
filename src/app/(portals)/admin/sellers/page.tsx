@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Banknote, FileText, Inbox, Percent, Search, ShieldCheck, Store, Wallet } from 'lucide-react';
+import { Banknote, ClipboardList, FileText, Inbox, Percent, Search, ShieldCheck, Store, Wallet } from 'lucide-react';
 
 type Seller = {
   id: string;
@@ -157,6 +157,9 @@ export default function SellersPage() {
           </Link>
           <Link href="/admin/sellers/tax" className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
             <FileText className="size-4" /> Tax Oversight — W-9 collection &amp; 1099-K records
+          </Link>
+          <Link href="/admin/sellers/remediation" className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
+            <ClipboardList className="size-4" /> Remediation plans — KPI/violation plans, deadlines &amp; completion (A4)
           </Link>
         </div>
       </div>
