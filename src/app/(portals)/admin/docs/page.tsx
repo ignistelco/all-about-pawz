@@ -57,10 +57,35 @@ export default function AdminDocsIndex() {
     setExpanded((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
 
   const q = query.trim().toLowerCase();
-  const filteredArticles = useMemo(
-    () => q ? articles.filter((a) => `${a.title} ${a.number || ''} ${a.keywords || ''} ${a.slug}`.toLowerCase().includes(q)) : articles,
-    [articles, q],
+  // S4 scopes: the tree holds this tenant's OWN articles; master rows
+  // (read-only) and the sign-off queue render in their own panels below.
+  const ownArticles = useMemo(() => articles.filter((a) => !a.scope || a.scope === 'own'), [articles]);
+  const masterArticles = useMemo(() => articles.filter((a) => a.scope === 'master'), [articles]);
+  const signoffQueue = useMemo(() => articles.filter((a) => a.scope === 'signoff'), [articles]);
+  const ownPolicies = useMemo(
+    () => ownArticles.filter((a) => a.content_type === 'policy'),
+    [ownArticles],
   );
+  const filteredArticles = useMemo(
+    () => q ? ownArticles.filter((a) => `${a.title} ${a.number || ''} ${a.keywords || ''} ${a.slug}`.toLowerCase().includes(q)) : ownArticles,
+    [ownArticles, q],
+  );
+
+  const [signoffBusy, setSignoffBusy] = useState<string | null>(null);
+  const decideSignoff = async (articleId: string, decision: 'approved' | 'rejected') => {
+    setSignoffBusy(articleId);
+    try {
+      await api('/api/admin/docs/signoff', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ article_id: articleId, decision }),
+      });
+      await load();
+    } catch (e: any) {
+      setError(e.message || 'Sign-off failed.');
+    } finally {
+      setSignoffBusy(null);
+    }
+  };
 
   const tree = useMemo(() => {
     const byId = new Map<string, AdminNode>();
@@ -117,7 +142,7 @@ export default function AdminDocsIndex() {
             <BookOpen className="size-6" /> Document Center
           </h1>
           <p className="text-[13px] text-muted-foreground mt-1">
-            {articles.length} article{articles.length === 1 ? '' : 's'} · {sections.length} sections.
+            {ownArticles.length} article{ownArticles.length === 1 ? '' : 's'} · {sections.length} sections.
             Every section gets an overview article — [empty] marks sections still waiting for one.
           </p>
         </div>
@@ -166,6 +191,81 @@ export default function AdminDocsIndex() {
           </div>
         )}
       </div>
+
+      {signoffQueue.length > 0 && (
+        <div className="bg-card border border-border rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-border">
+            <h2 className="text-[15px] font-bold">Tenant policy sign-off queue</h2>
+            <p className="text-[12px] text-muted-foreground mt-0.5">
+              Policy-class articles from franchise tenants awaiting master sign-off. Approval does not
+              publish them — the tenant publishes afterwards; the publish gate refuses until approval exists.
+            </p>
+          </div>
+          <div className="divide-y divide-border">
+            {signoffQueue.map((a) => (
+              <div key={a.id} className="flex items-center gap-3 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-medium truncate">{a.title}</p>
+                  <p className="text-[11.5px] text-muted-foreground truncate">
+                    /{a.slug} · {audienceLabel(a.audience_slug)} · from {a.owner_tenant_name || 'a tenant'} · updated {new Date(a.updated_at).toLocaleString()}
+                  </p>
+                </div>
+                <button disabled={signoffBusy === a.id} onClick={() => decideSignoff(a.id, 'approved')}
+                  className="rounded-md bg-foreground px-3 py-1.5 text-[12px] font-medium text-background disabled:opacity-50">Approve</button>
+                <button disabled={signoffBusy === a.id} onClick={() => decideSignoff(a.id, 'rejected')}
+                  className="rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted disabled:opacity-50">Reject</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {ownPolicies.some((a) => a.signoff_status && a.signoff_status !== 'not_required') && (
+        <div className="bg-card border border-border rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-border">
+            <h2 className="text-[15px] font-bold">Your policy articles — master sign-off</h2>
+            <p className="text-[12px] text-muted-foreground mt-0.5">
+              Tenant policy content publishes only after the master tenant signs off. Editing an approved
+              policy&rsquo;s title or body sends it back for a fresh sign-off.
+            </p>
+          </div>
+          <div className="divide-y divide-border">
+            {ownPolicies.filter((a) => a.signoff_status && a.signoff_status !== 'not_required').map((a) => (
+              <div key={a.id} className="flex items-center gap-3 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <Link href={`/admin/docs/article/${a.id}`} className="text-[13px] font-medium hover:text-orange-700 truncate block">{a.title}</Link>
+                  <p className="text-[11.5px] text-muted-foreground truncate">/{a.slug} · {a.status}</p>
+                </div>
+                <span className="text-[12px] font-medium capitalize">{a.signoff_status}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {masterArticles.length > 0 && (
+        <div className="bg-card border border-border rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-border">
+            <h2 className="text-[15px] font-bold">Master documents (read-only)</h2>
+            <p className="text-[12px] text-muted-foreground mt-0.5">
+              Published by the master tenant for every tenant&rsquo;s readers. You can&rsquo;t edit these —
+              author your own article with the same slug and it shadows the master copy for your
+              tenant&rsquo;s readers only.
+            </p>
+          </div>
+          <div className="divide-y divide-border">
+            {masterArticles.map((a) => (
+              <div key={a.id} className="flex items-center gap-3 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-medium truncate">{a.title}</p>
+                  <p className="text-[11.5px] text-muted-foreground truncate">/{a.slug} · {audienceLabel(a.audience_slug)} · {a.content_type}</p>
+                </div>
+                <StatusPill status={a.status} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

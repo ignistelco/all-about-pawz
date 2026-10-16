@@ -52,12 +52,28 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ policies: [], acceptances: [] });
       }
 
+      // S4 read-time shadowing: the staff member's own tenant's published
+      // policies, with the master tenant's published policies filling any
+      // slug the tenant has not shadowed with its own version. Master
+      // rows are read, never mutated; a tenant policy that shadows a
+      // master slug replaces it for this tenant's staff only. (When the
+      // resolved tenant IS the master, the fill is a no-op.)
+      const master = await client.query(
+        `SELECT id::text AS id FROM public.tenants WHERE slug = 'all-about-pawz' LIMIT 1`,
+      ).catch(() => ({ rows: [] as any[] }));
+      const masterId = master.rows[0]?.id ?? null;
       const policies = await client.query(
         `SELECT id, title, body, sort AS sort_order, updated_at
            FROM public.doc_articles
-          WHERE tenant_id = $1 AND content_type = 'policy' AND status = 'published'
+          WHERE content_type = 'policy' AND status = 'published'
+            AND (tenant_id = $1
+                 OR ($2::uuid IS NOT NULL AND tenant_id = $2::uuid
+                     AND NOT EXISTS (
+                       SELECT 1 FROM public.doc_articles t
+                        WHERE t.tenant_id = $1 AND t.content_type = 'policy'
+                          AND t.status = 'published' AND t.slug = doc_articles.slug)))
           ORDER BY sort ASC NULLS LAST, title ASC`,
-        [tenant],
+        [tenant, masterId],
       );
 
       const acceptances = await client.query(
