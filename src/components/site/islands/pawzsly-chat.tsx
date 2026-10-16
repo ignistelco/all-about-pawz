@@ -81,11 +81,19 @@ interface ChatLink {
   href: string;
 }
 
-interface ChatAction {
-  type: "context";
-  context: PawzslyContext;
-  label: string;
-}
+type ChatAction =
+  | {
+      type: "context";
+      context: PawzslyContext;
+      label: string;
+    }
+  // Additive (I-6): the Pawzsly tool loop's add_to_bag result. Executed
+  // through the SAME cart path as the product card's Add to Bag button.
+  | {
+      type: "add_to_bag";
+      productId: string;
+      label: string;
+    };
 
 interface Message {
   role: "user" | "pawzsly";
@@ -1023,6 +1031,36 @@ function TriageLeadForm({ triageSessionId }: { triageSessionId: string }) {
   );
 }
 
+/** I-6 additive action: Pawzsly's add_to_bag tool result. Executes through
+ *  the SAME cart path as ProductCardWithAdd's button (useCart().add with
+ *  the message's own product card) — no second cart implementation. */
+function AddToBagAction({ action, product }: { action: { productId: string; label: string }; product?: Product }) {
+  const cart = useCart();
+  const [added, setAdded] = useState(false);
+  if (!product) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        cart.add({
+          id: product.id,
+          name: product.name,
+          priceCents: product.price || 0,
+          image: product.image || "",
+          slug: product.slug,
+        } as any);
+        setAdded(true);
+        setTimeout(() => setAdded(false), 2000);
+      }}
+      className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+        added ? "bg-green-600 text-white" : "bg-black text-white hover:bg-neutral-800"
+      }`}
+    >
+      {added ? "✓ Added to Bag" : action.label}
+    </button>
+  );
+}
+
 function MessageBubble({ m }: { m: Message }) {
   return (
     <div className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
@@ -1074,7 +1112,14 @@ function MessageBubble({ m }: { m: Message }) {
         {/* Context actions (e.g. telemedicine offering tele-triage) */}
         {m.actions && m.actions.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-2">
-            {m.actions.map((a) => (
+            {m.actions.map((a) =>
+              a.type === "add_to_bag" ? (
+                <AddToBagAction
+                  key={a.label}
+                  action={a}
+                  product={m.products?.find((p) => p.id === a.productId)}
+                />
+              ) : (
               <button
                 key={a.label}
                 type="button"
@@ -1083,7 +1128,8 @@ function MessageBubble({ m }: { m: Message }) {
               >
                 {a.label}
               </button>
-            ))}
+              )
+            )}
           </div>
         )}
       </div>
