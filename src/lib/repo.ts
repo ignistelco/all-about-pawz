@@ -191,8 +191,8 @@ export type Repo = {
   update(resource: CmsResource, id: string, data: Row): Promise<Row>
   remove(resource: CmsResource, id: string): Promise<{ ok: boolean }>
   stats(): Promise<any>
-  getSettings(): Promise<Record<string, string>>
-  saveSettings(obj: Record<string, string>): Promise<void>
+  getSettings(tenantId?: string): Promise<Record<string, string>>
+  saveSettings(obj: Record<string, string>, tenantId?: string): Promise<void>
   addNewsletter(email: string): Promise<Row>
   listNewsletter(): Promise<Row[]>
 }
@@ -325,26 +325,32 @@ export const repo: Repo = {
       recentMessages: m.slice(0, 5),
     }
   },
-  async getSettings() {
+  async getSettings(tenantId?: string) {
     if (!supabaseReady) return {}
     // Site settings live in the owner's cms_global_content table
     // (content_group general/contact/social/hours/footer). No parallel
     // key-value table exists anymore. Cached 60s — the chrome reads this on
     // every page; invalidated on saveSettings.
-    return cached("cms:settings", READ_CACHE_TTL_MS, async () => {
-      const rows = await sb<Row[]>(`cms_global_content?select=content_key,value_text&tenant_id=eq.${TENANT_ID}&locale=eq.en-US`)
+    // S5: an optional tenant id binds the read to that tenant (the public
+    // site resolves it from the request host). When omitted the behavior
+    // is exactly the historical one — the TENANT_ID constant and the flat
+    // "cms:settings" cache key. A tenant-scoped read caches under its own
+    // key so it can never serve another tenant's settings.
+    const cacheKey = tenantId ? `cms:settings:${tenantId}` : "cms:settings"
+    return cached(cacheKey, READ_CACHE_TTL_MS, async () => {
+      const rows = await sb<Row[]>(`cms_global_content?select=content_key,value_text&tenant_id=eq.${tenantId || TENANT_ID}&locale=eq.en-US`)
       const obj: Record<string, string> = {}
       for (const r of rows || []) obj[r.content_key] = r.value_text ?? ""
       return obj
     })
   },
-  async saveSettings(obj) {
+  async saveSettings(obj, tenantId?: string) {
     for (const [key, value] of Object.entries(obj)) {
       await sb("cms_global_content", {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates" },
         body: JSON.stringify({
-          tenant_id: TENANT_ID,
+          tenant_id: tenantId || TENANT_ID,
           locale: "en-US",
           content_key: key,
           label: prettifyKey(key),
@@ -353,7 +359,7 @@ export const repo: Repo = {
         }),
       })
     }
-    invalidateCms("cms:settings")
+    invalidateCms(tenantId ? `cms:settings:${tenantId}` : "cms:settings")
   },
   async addNewsletter(email) {
     const rows = await sb<Row[]>("newsletter", {
