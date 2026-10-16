@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js"
 import pg from "pg"
+import { toTransactionPooler } from "@/lib/pg";
 
 // ---------------------------------------------------------------------------
 // enrollCustomer() — the single customer-identity entry point.
@@ -48,7 +49,7 @@ function getSupabaseAdmin() {
 }
 
 async function withPg<T>(fn: (client: pg.Client) => Promise<T>): Promise<T | null> {
-  const cs = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION
+  const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "")
   if (!cs) return null
   const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } })
   await client.connect()

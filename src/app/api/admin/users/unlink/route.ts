@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/admin/gate";
 import pg from "pg";
+import { toTransactionPooler } from "@/lib/pg";
 
 // POST /api/admin/users/unlink  { userId }
 //
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
     const { userId } = await req.json();
     if (!userId) return NextResponse.json({ error: "userId required" }, { status: 400 });
 
-    const cs = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
+    const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
     if (!cs) return NextResponse.json({ error: "No database connection configured" }, { status: 500 });
 
     const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } });

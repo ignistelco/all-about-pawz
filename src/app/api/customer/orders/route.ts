@@ -4,6 +4,7 @@ import { SESSION_COOKIE_NAME, verifySessionToken, sessionFromPayload } from "@/l
 import { repo, ilikeLiteral } from "@/lib/repo";
 import { resolveTenantId } from "@/lib/admin-api";
 import pg from "pg";
+import { toTransactionPooler } from "@/lib/pg";
 
 // GET /api/customer/orders
 //
@@ -46,7 +47,7 @@ export async function GET(req: NextRequest) {
     // The salon records that belong to this login (exact email match or the
     // userId FK) — their ids link orders that carry customer_id.
     let appCustomerIds: string[] = [];
-    const cs = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
+    const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
     if (cs) {
       const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } });
       await client.connect();

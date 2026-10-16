@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { Client as PgClient } from "pg"
+import { toTransactionPooler } from "@/lib/pg";
 
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
 const TENANT_ID = "b2a3b20c-9816-5518-92db-f9395c063acd"
-const DB_CONN = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION
+const DB_CONN = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "")
 
 function getSupabase() {
   if (!SB_URL || !SB_KEY || SB_URL.startsWith("your-")) return null

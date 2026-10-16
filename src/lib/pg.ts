@@ -36,7 +36,7 @@ const rawConnectionString =
   process.env.SUPABASE_DIRECT_CONNECTION ||
   "";
 
-function toTransactionPooler(cs: string): string {
+export function toTransactionPooler(cs: string): string {
   // Only Supavisor pooler hosts have a transaction endpoint; a DIRECT
   // (db.<ref>.supabase.co) connection must be passed through untouched.
   if (!cs.includes("pooler.supabase.com")) return cs;

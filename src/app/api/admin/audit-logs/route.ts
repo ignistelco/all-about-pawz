@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveTenantId } from "@/lib/admin-api";
 import pg from "pg";
 import { requireModuleApi } from "@/lib/admin/modules";
+import { toTransactionPooler } from "@/lib/pg";
 
 async function getPgClient() {
-  const connectionString = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
+  const connectionString = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
   if (!connectionString) return null;
   const client = new pg.Client({ connectionString, ssl: { rejectUnauthorized: false } });
   await client.connect();

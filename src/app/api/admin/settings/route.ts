@@ -6,9 +6,10 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { getCurrentUser } from "@/lib/auth/server";
 import { platformAudit } from "@/lib/crm/enterprise";
 import { getHeadlineRatePct, setHeadlineRatePct } from "@/lib/tax/headline-rate";
+import { toTransactionPooler } from "@/lib/pg";
 
 async function getPgClient() {
-  const connectionString = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
+  const connectionString = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
   if (!connectionString) return null;
   const client = new pg.Client({
     connectionString,

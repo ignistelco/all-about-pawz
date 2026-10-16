@@ -3,11 +3,12 @@ import { repo } from "@/lib/repo";
 import { sendUserNotification } from "@/lib/notifications";
 import { syncCrmAppointment } from "@/lib/crm/enterprise";
 import pg from "pg";
+import { toTransactionPooler } from "@/lib/pg";
 
 // Resolves the auth user id for a booking's customer — the linked salon
 // record's "userId" FK first, then exact email match in auth.users.
 async function authUserIdForBooking(bookingId: string): Promise<string | null> {
-  const cs = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
+  const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
   if (!cs) return null;
   const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } });
   await client.connect();

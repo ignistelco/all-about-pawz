@@ -6,6 +6,7 @@ import { pgQuery } from "@/lib/pg";
 import { postBalancedJournalEntry } from "@/lib/accounting/journal";
 import { acctStatusToLegacy } from "@/lib/accounting/invoice-store";
 import pg from "pg";
+import { toTransactionPooler } from "@/lib/pg";
 
 // ---------------------------------------------------------------------------
 // POST /api/admin/invoices/[id]/payments — take a payment against an invoice.
@@ -24,7 +25,7 @@ import pg from "pg";
 //   5. platform_audit_log entry. Audit failures never roll back the payment.
 // ---------------------------------------------------------------------------
 
-const POOLER = () => process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
+const POOLER = () => toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
 
 function money(n: number): string {
   return (Math.round(n * 100) / 100).toFixed(2);

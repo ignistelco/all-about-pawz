@@ -3,6 +3,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { repo } from "@/lib/repo";
 import { reconcilePastDueBookingDeposits } from "@/lib/booking/deposit-reconcile";
 import pg from "pg";
+import { toTransactionPooler } from "@/lib/pg";
 
 // GET /api/admin/deposits
 //
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
   // ?audit=1 — recent deposit-related audit events from acct_audit_log (real, no fakes)
   if (req.nextUrl.searchParams.get("audit") === "1") {
     try {
-      const cs = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
+      const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
       if (!cs) return NextResponse.json({ audit: [] });
       const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd";
       const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } });
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest) {
     // section never double-counts a collected deposit).
     const registryBookingIds = new Set<string>();
 
-    const cs = process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION;
+    const cs = toTransactionPooler(process.env.SUPABASE_SESSION_POOLER || process.env.SUPABASE_DIRECT_CONNECTION || "");
     if (cs) {
       const TENANT_ID = process.env.SUPABASE_TENANT_ID || "b2a3b20c-9816-5518-92db-f9395c063acd";
       const client = new pg.Client({ connectionString: cs, ssl: { rejectUnauthorized: false } });
