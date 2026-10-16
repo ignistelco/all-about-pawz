@@ -51,7 +51,8 @@ async function loadOwnedListing(
   const { rows } = await c.query(
     `SELECT ci.id::text AS id, ci.name,
             ci.metadata->>'slug' AS slug,
-            ci.metadata->>'description' AS description,
+            COALESCE(NULLIF(ci.description, ''), NULLIF(ci.short_description, ''),
+                     NULLIF(ci.metadata->>'description', '')) AS description,
             media.url AS image_url, media.alt_text AS image_alt
        FROM public.commerce_catalog_items ci
        LEFT JOIN LATERAL (
@@ -302,10 +303,16 @@ export async function POST(req: NextRequest) {
           payload: { ...payloadSummary, error: message },
         }),
       ).catch(() => null);
-      return NextResponse.json(
-        { error: message, published: false },
-        { status: e instanceof PinterestError && e.status >= 400 ? e.status : 502 },
-      );
+      // A Pinterest 401/403 means the PLATFORM token is bad — surfacing
+      // it as 401 would read as the seller being signed out, so upstream
+      // auth failures map to 502; genuine 4xx rejections pass through.
+      const upstream =
+        e instanceof PinterestError ? e.status : 0;
+      const status =
+        upstream >= 400 && upstream < 500 && upstream !== 401 && upstream !== 403
+          ? upstream
+          : 502;
+      return NextResponse.json({ error: message, published: false }, { status });
     }
   } catch (e) {
     return NextResponse.json(

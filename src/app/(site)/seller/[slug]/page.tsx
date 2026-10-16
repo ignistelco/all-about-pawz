@@ -13,7 +13,7 @@ import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { ProductCard } from "@/components/site/shop/product-card"
 import { SITE_URL } from "@/lib/site-url"
 import { ListingShareIntents } from "@/components/pawz/seller/SellerSocialShare"
-import { listingPublicUrl } from "@/lib/sellers/social-share"
+import { listingPublicUrl, storefrontPublicUrl } from "@/lib/sellers/social-share"
 
 // ---------------------------------------------------------------------------
 // /seller/[slug] — the PUBLIC per-seller page (Sunny, 2026-10-14: "seller
@@ -186,6 +186,15 @@ export default async function SellerStorefrontPage({ params }: Params) {
             Memphis shop at 699 Waring Rd.
           </p>
         )}
+        <div className="mt-5">
+          <ListingShareIntents
+            compact
+            target={{
+              url: storefrontPublicUrl(seller.slug),
+              title: `${seller.displayName} on All About Pawz`,
+            }}
+          />
+        </div>
       </section>
 
       {/* ---- LIVE NOW — the live layer leads the page while it runs ---- */}

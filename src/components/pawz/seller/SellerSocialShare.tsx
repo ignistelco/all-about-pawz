@@ -129,8 +129,9 @@ export function SellerSocialShare({
       .then((r) => r.json())
       .then((d) => {
         if (d.error) {
+          // A route error (auth, DB) is not "Pinterest not connected" —
+          // show it as an error and leave the connection state unknown.
           setBoardsError(d.error)
-          setConnected(false)
           return
         }
         setConnected(Boolean(d.pinterest?.connected))
