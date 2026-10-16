@@ -91,6 +91,11 @@ interface HeaderProps {
   allowedModules?: string[] | null;
   /** Owner role (is_owner) bypasses every permission filter. */
   isOwner?: boolean;
+  /** Whether the active tenant is the master tenant. false = a child
+   *  (franchise) tenant: master-only pillars/sections (Marketplace,
+   *  Trust & Safety, AI Ops, policies) are hidden at every role.
+   *  Omitted = master (fail open), matching portal-nav's default. */
+  isMasterTenant?: boolean;
   /** Active tenant name for the breadcrumb (Tenant > Pillar > Page).
    *  The admin layout passes the name from /api/admin/tenants/switchable. */
   tenantName?: string;
@@ -124,6 +129,7 @@ export const Header: React.FC<HeaderProps> = ({
   rightSlot,
   allowedModules = null,
   isOwner = false,
+  isMasterTenant = true,
   tenantName,
 }) => {
   const [siteNavOpen, setSiteNavOpen] = useState(false);
@@ -259,10 +265,10 @@ export const Header: React.FC<HeaderProps> = ({
 
   // Permission filter — fail open (null grants or owner = everything shows).
   const visiblePillars = pillars.filter((p) =>
-    pillarAllowed(p.id, allowedModules, isOwner)
+    pillarAllowed(p.id, allowedModules, isOwner, isMasterTenant)
   );
   const visibleSubRoutes = (subRoutesByPillar[activePillar] || []).filter((r) =>
-    sectionAllowed(r.id, allowedModules, isOwner)
+    sectionAllowed(r.id, allowedModules, isOwner, isMasterTenant)
   );
 
   const activeSubRoute = visibleSubRoutes.find(

@@ -83,6 +83,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     switchableTenants.find((t) => t.id === activeTenantId)?.name ||
     (switchableTenants.length === 1 ? switchableTenants[0].name : selectedLocation);
 
+  // Franchise gating: is the ACTIVE tenant the master? Derived from the
+  // same switchable-tenants payload (is_master per tenant). Unknown
+  // (payload not yet loaded / tenant not listed) fails open to master —
+  // the API-level guard in requireModuleApi is the enforcement; this
+  // only shapes navigation. Child tenants lose the master-only nav
+  // (Marketplace, Trust & Safety, AI Ops, policies, template assignment)
+  // at every role, owner included.
+  const isMasterTenant =
+    switchableTenants.find((t) => t.id === activeTenantId)?.is_master ?? true;
+
   // Navigate to a section — updates state AND routes to the URL
   const navigate = (section: DawgNavSection) => {
     setActiveSection(section);
@@ -196,8 +206,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [session.user?.id, currentUser?.id]);
 
   const allowedSections = useMemo(
-    () => allowedSectionIds(allowedModules, isOwner),
-    [allowedModules, isOwner],
+    () => allowedSectionIds(allowedModules, isOwner, isMasterTenant),
+    [allowedModules, isOwner, isMasterTenant],
   );
 
   if (!hasHydrated || !currentUser || currentUser.role !== 'admin') {
@@ -246,6 +256,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={toggleSidebar}
         variant="admin"
+        tenantIsMaster={isMasterTenant}
       />
 
       <main className={cn(
@@ -272,6 +283,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           locationsList={switchableTenants.map((t) => t.name)}
           allowedModules={allowedModules}
           isOwner={isOwner}
+          isMasterTenant={isMasterTenant}
           tenantName={activeTenantName}
         />
 
