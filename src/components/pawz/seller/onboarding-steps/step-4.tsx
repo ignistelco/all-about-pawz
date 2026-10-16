@@ -205,7 +205,21 @@ export default function Step4Page() {
       title="Business verification"
       description="This application is reviewed like a bank reviews an account: legal identity, tax records, and documents, verified before your store can sell. Provide everything in this one step."
       submitLabel="File for verification"
-      collectData={() => ({
+      collectData={() => {
+        // The two documents marked required are actually required: a
+        // packet filed without them is not a bank-grade filing, and
+        // marking this step complete without them misstates the record.
+        // A document counts when it is on the packet — uploaded for
+        // real, or recorded by name after a failed upload (shown above
+        // with its retry affordance), or filed on an earlier visit
+        // (hydrated into `chosen` from the saved step).
+        const missing = DOCUMENTS.filter((d) => d.required && !chosen[d.id]?.name)
+        if (missing.length > 0) {
+          throw new Error(
+            `Choose the required document${missing.length === 1 ? "" : "s"} first: ${missing.map((d) => d.label).join(", ")}.`,
+          )
+        }
+        return {
         documents: Object.entries(chosen)
           .filter(([, v]) => v.name)
           .map(([id, v]) => ({
@@ -224,7 +238,8 @@ export default function Step4Page() {
         // file — serializeStepForm would otherwise land an empty
         // tax_id_last4 over the filed value.
         ...(!taxId.trim() && savedTaxLast4 ? { tax_id_last4: savedTaxLast4 } : {}),
-      })}
+        }
+      }}
     >
       {!seed ? (
         <p className="text-sm text-muted-foreground">Loading your filed verification packet…</p>

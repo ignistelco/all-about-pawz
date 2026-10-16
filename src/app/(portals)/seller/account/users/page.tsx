@@ -44,6 +44,8 @@ export default function UsersPage() {
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null)
   const [sending, setSending] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editName, setEditName] = useState("")
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault()
@@ -96,7 +98,23 @@ export default function UsersPage() {
     }
   }
 
+  async function saveName(id: string) {
+    setBusyId(id)
+    setNotice(null)
+    try {
+      await sellerSend("PATCH", "/api/seller/account/users", { id, name: editName.trim() })
+      setNotice({ kind: "ok", text: "Team member updated." })
+      setEditingId(null)
+      reload()
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Failed to update user" })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   async function removeMember(id: string, label: string) {
+    if (!window.confirm(`Remove ${label} from your team? Their access ends immediately.`)) return
     setBusyId(id)
     setNotice(null)
     try {
@@ -228,14 +246,39 @@ export default function UsersPage() {
         columns={[
           {
             header: "Member",
-            cell: (t) => (
-              <span>
-                <span className="font-medium">{field(t, "name", "email", "user_id")}</span>
-                {field(t, "email") !== "—" && field(t, "name") !== "—" && (
-                  <span className="block text-xs text-muted-foreground">{field(t, "email")}</span>
-                )}
-              </span>
-            ),
+            cell: (t) =>
+              editingId === String(t.id) ? (
+                <span className="flex items-center gap-2">
+                  <input
+                    aria-label="Member name"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="rounded-md border bg-background px-2 py-1 text-sm outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyId === String(t.id)}
+                    onClick={() => saveName(String(t.id))}
+                    className="text-sm font-medium text-primary hover:underline disabled:opacity-50"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(null)}
+                    className="text-sm font-medium text-muted-foreground hover:underline"
+                  >
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                <span>
+                  <span className="font-medium">{field(t, "name", "email", "user_id")}</span>
+                  {field(t, "email") !== "—" && field(t, "name") !== "—" && (
+                    <span className="block text-xs text-muted-foreground">{field(t, "email")}</span>
+                  )}
+                </span>
+              ),
           },
           {
             header: "Role",
@@ -260,6 +303,17 @@ export default function UsersPage() {
             header: "",
             cell: (t) => (
               <span className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={busyId === String(t.id)}
+                  onClick={() => {
+                    setEditingId(String(t.id))
+                    setEditName(field(t, "name") === "—" ? "" : field(t, "name"))
+                  }}
+                  className="text-sm font-medium text-primary hover:underline disabled:opacity-50"
+                >
+                  Edit name
+                </button>
                 {field(t, "status") === "invited" && (
                   <button
                     type="button"

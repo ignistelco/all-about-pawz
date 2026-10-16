@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
     })
 
     if (!out) {
-      return NextResponse.json({ error: "Seller not found", status: 404 })
+      return NextResponse.json({ error: "Seller not found" }, { status: 404 })
     }
 
     return NextResponse.json({ seller: out })

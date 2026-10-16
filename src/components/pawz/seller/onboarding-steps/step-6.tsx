@@ -10,6 +10,7 @@ import { useRef, useState } from "react"
 import { Loader2, Upload } from "lucide-react"
 import { OnboardingShell } from "@/components/pawz/seller/OnboardingWizard"
 import { sellerPost } from "@/components/pawz/seller/SellerData"
+import { parseCsv as parseCsvGrid } from "@/lib/sellers/bulk-csv"
 
 interface ImportResult {
   importId: string
@@ -21,14 +22,17 @@ interface ImportResult {
 }
 
 function parseCsv(text: string): Record<string, string>[] {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim())
-  if (lines.length < 2) return []
-  const headers = lines[0].split(",").map((h) => h.trim().toLowerCase())
-  return lines.slice(1).map((line) => {
-    const cells = line.split(",").map((c) => c.trim())
+  // The shared RFC 4180 parser (lib/sellers/bulk-csv) — quoted fields,
+  // embedded commas/quotes/newlines — so a product name or description
+  // containing a comma imports as one field, not several broken ones.
+  // (The naive split(",") this replaced corrupted exactly those rows.)
+  const grid = parseCsvGrid(text)
+  if (grid.length < 2) return []
+  const headers = grid[0].map((h) => h.trim().toLowerCase())
+  return grid.slice(1).map((cells) => {
     const row: Record<string, string> = {}
     headers.forEach((h, i) => {
-      row[h] = cells[i] ?? ""
+      row[h] = (cells[i] ?? "").trim()
     })
     return row
   })

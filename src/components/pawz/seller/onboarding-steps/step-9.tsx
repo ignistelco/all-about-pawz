@@ -112,6 +112,19 @@ export default function Step9Page() {
       description="Your tax identity, and how products are classified for tax on this marketplace."
       submitLabel="Save tax identity"
       collectData={() => {
+        // Submitting tax identity requires a tax identity: one already
+        // on file (shown above), or a number typed in this visit. Saving
+        // the step "completed" with neither would record a submission
+        // that never happened.
+        const typedTaxId =
+          typeof document !== "undefined"
+            ? (document.getElementById("taxId") as HTMLInputElement | null)?.value.trim() ?? ""
+            : ""
+        if (!tax.data?.taxIdLast4 && !typedTaxId) {
+          throw new Error(
+            "Enter your Tax ID (EIN or SSN) — or file it at Step 4 — before submitting your tax identity. Only the last four digits are stored.",
+          )
+        }
         // The documents this save records: a W-9 chosen in this visit
         // (uploaded for real above) replaces the saved one; untouched,
         // the previously filed documents carry forward unchanged.

@@ -11,7 +11,7 @@
 //     step's seller_onboarding_state.data against the schedule ids
 //     that were in front of the seller.
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { CheckCircle2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -30,6 +30,23 @@ export default function Step8Page() {
   const policiesApi = useSellerApi<PoliciesData>("/api/seller/policies")
   const payments = useSellerApi<PaymentsData>("/api/seller/payments")
   const [ack, setAck] = useState(false)
+  // Resume/edit: a fee acknowledgment recorded on an earlier visit is
+  // still on the step's saved state — re-hydrate it so revisiting this
+  // step doesn't demand (or misreport) a fresh acknowledgment.
+  useEffect(() => {
+    let cancelled = false
+    fetch("/api/seller/onboarding", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { state?: { step: string; data?: Record<string, unknown> }[] } | null) => {
+        if (cancelled) return
+        const row = (d?.state || []).find((s) => s.step === "step-8" || s.step === "policy-acceptance")
+        if (row?.data?.acknowledged_fees === true) setAck(true)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 

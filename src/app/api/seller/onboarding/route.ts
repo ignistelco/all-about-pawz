@@ -353,7 +353,7 @@ export async function POST(req: NextRequest) {
           const existingDefault = await c.query(
             `SELECT id FROM public.seller_payment_methods
               WHERE tenant_id = $1 AND seller_id = $2::uuid AND is_default = true
-                AND type = 'bank' AND last4 = $3 AND label = $4
+                AND method_type = 'bank' AND last4 = $3 AND brand = $4
               LIMIT 1`,
             [tenant, sellerId, last4, label],
           );
@@ -363,9 +363,13 @@ export async function POST(req: NextRequest) {
                 WHERE tenant_id = $1 AND seller_id = $2::uuid AND is_default = true`,
               [tenant, sellerId],
             );
+            // seller_payment_methods live columns are method_type + brand
+            // (verified against the live catalog) — there are no type /
+            // label columns; the bank's name (the step's bank_label)
+            // is the brand value the Payments → Methods surface reads.
             await c.query(
               `INSERT INTO public.seller_payment_methods
-                 (tenant_id, seller_id, type, label, last4, is_default)
+                 (tenant_id, seller_id, method_type, brand, last4, is_default)
                VALUES ($1, $2::uuid, 'bank', $3, $4, true)`,
               [tenant, sellerId, label, last4],
             );

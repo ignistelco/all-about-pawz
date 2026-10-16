@@ -80,7 +80,8 @@ export async function PATCH(req: NextRequest) {
             SET ${sets.join(", ")}, updated_at = now()
           WHERE id = $${params.length - 1}::uuid AND tenant_id = $${params.length}
           RETURNING id, legal_name, display_name, slug, email, phone, website,
-                    status, updated_at`,
+                    status, seller_type, commission_rate, tax_id_last4,
+                    approved_at, updated_at`,
         params,
       );
       return { seller: res.rows[0] || null };
