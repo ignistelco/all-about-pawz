@@ -27,7 +27,7 @@ CREATE TABLE public.seller_social_posts (
   tenant_id uuid NOT NULL,
   seller_id uuid NOT NULL REFERENCES public.sellers(id),
   network text NOT NULL
-    CHECK (network IN ('pinterest', 'facebook', 'x', 'instagram', 'tiktok', 'email', 'link')),
+    CHECK (network IN ('pinterest', 'facebook', 'x', 'whatsapp', 'threads', 'instagram', 'tiktok', 'email', 'link')),
   listing_id uuid,
   external_id text,
   external_url text,

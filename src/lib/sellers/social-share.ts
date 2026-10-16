@@ -11,13 +11,21 @@
 //   * Facebook  — sharer/sharer.php?u=
 //   * X         — intent/tweet (the footers predate X; the intent endpoint
 //                 is the live successor of the Twitter share URL)
+//   * WhatsApp  — wa.me/?text=
+//   * Threads   — threads.net/intent/post?text=
 //   * Pinterest — pin/create/button (for the API push see the
 //                 /api/seller/social route; this is the no-API fallback)
 //   * Email     — mailto:
 //   * Copy link — clipboard, no network endpoint needed
 // Instagram and TikTok publish NO web share-intent endpoint, so they get
-// no fake button here — a seller reaches them via copy-link. Inventing a
-// dead intent URL would be a stub, so there is none.
+// no fake button here — a seller reaches them via copy-link (the share
+// component labels that button for Instagram). Inventing a dead intent
+// URL would be a stub, so there is none.
+//
+// Every intent URL carries UTM attribution on the PLATFORM link itself
+// (utm_source=<network>, utm_medium=social, utm_campaign=seller_share,
+// plus utm_content=seller_<id> when the seller is known), so traffic a
+// post drives back lands attributed to the network and the seller.
 // ---------------------------------------------------------------------------
 
 import { SITE_URL } from "@/lib/site-url";
@@ -41,28 +49,64 @@ export interface ShareTarget {
   imageUrl?: string | null;
   /** Optional real description text (listing description, when present). */
   description?: string | null;
+  /** The seller's id, when known — carried as utm_content so inbound
+   * traffic attributes back to this seller. */
+  sellerId?: string | null;
+}
+
+export type ShareNetwork =
+  | "facebook"
+  | "x"
+  | "whatsapp"
+  | "threads"
+  | "pinterest"
+  | "email";
+
+/** The platform URL with this network's UTM attribution applied. */
+export function attributedShareUrl(
+  url: string,
+  network: ShareNetwork,
+  sellerId?: string | null,
+): string {
+  const u = new URL(url);
+  u.searchParams.set("utm_source", network);
+  u.searchParams.set("utm_medium", "social");
+  u.searchParams.set("utm_campaign", "seller_share");
+  if (sellerId) u.searchParams.set("utm_content", `seller_${sellerId}`);
+  return u.toString();
 }
 
 export interface ShareIntent {
-  network: "facebook" | "x" | "pinterest" | "email";
+  network: ShareNetwork;
   label: string;
   href: string;
 }
 
 /** Build every share-intent link for a target from its real fields only. */
 export function shareIntents(target: ShareTarget): ShareIntent[] {
-  const url = target.url;
   const text = target.title;
+  const urlFor = (network: ShareNetwork) =>
+    attributedShareUrl(target.url, network, target.sellerId);
   const intents: ShareIntent[] = [
     {
       network: "facebook",
       label: "Share on Facebook",
-      href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`,
+      href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(urlFor("facebook"))}`,
     },
     {
       network: "x",
       label: "Share on X",
-      href: `https://twitter.com/intent/tweet?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`,
+      href: `https://twitter.com/intent/tweet?url=${encodeURIComponent(urlFor("x"))}&text=${encodeURIComponent(text)}`,
+    },
+    {
+      network: "whatsapp",
+      label: "Share on WhatsApp",
+      href: `https://wa.me/?text=${encodeURIComponent(`${text}\n${urlFor("whatsapp")}`)}`,
+    },
+    {
+      network: "threads",
+      label: "Share on Threads",
+      href: `https://www.threads.net/intent/post?text=${encodeURIComponent(`${text}\n${urlFor("threads")}`)}`,
     },
   ];
   // Pinterest's create-button intent needs the media it will pin; without
@@ -74,7 +118,7 @@ export function shareIntents(target: ShareTarget): ShareIntent[] {
       label: "Pin on Pinterest",
       href:
         `https://www.pinterest.com/pin/create/button/` +
-        `?url=${encodeURIComponent(url)}` +
+        `?url=${encodeURIComponent(urlFor("pinterest"))}` +
         `&media=${encodeURIComponent(target.imageUrl)}` +
         `&description=${encodeURIComponent(desc)}`,
     });
@@ -84,7 +128,7 @@ export function shareIntents(target: ShareTarget): ShareIntent[] {
     label: "Share by email",
     href:
       `mailto:?subject=${encodeURIComponent(text)}` +
-      `&body=${encodeURIComponent(`${text}\n${url}`)}`,
+      `&body=${encodeURIComponent(`${text}\n${urlFor("email")}`)}`,
   });
   return intents;
 }

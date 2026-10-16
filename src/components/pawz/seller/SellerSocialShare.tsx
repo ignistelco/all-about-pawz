@@ -12,6 +12,9 @@ import {
   Pin,
   ExternalLink,
   AlertCircle,
+  MessageCircle,
+  AtSign,
+  Instagram,
 } from "lucide-react"
 import {
   listingPublicUrl,
@@ -44,6 +47,8 @@ type PushResult =
 const INTENT_ICONS: Record<string, typeof Facebook> = {
   facebook: Facebook,
   x: Twitter,
+  whatsapp: MessageCircle,
+  threads: AtSign,
   email: Mail,
   pinterest: Pin,
 }
@@ -56,7 +61,32 @@ export function ListingShareIntents({
   compact?: boolean
 }) {
   const [copied, setCopied] = useState(false)
+  const [igCopied, setIgCopied] = useState(false)
   const intents = shareIntents(target)
+
+  const copyForInstagram = async () => {
+    try {
+      // Instagram publishes no web share-intent endpoint; the honest
+      // route is the attributed link on the clipboard to paste into a
+      // post/story link sticker.
+      await navigator.clipboard.writeText(
+        // "instagram" is not a ShareNetwork intent (no web endpoint);
+        // build the UTM params directly on the platform URL.
+        (() => {
+          const u = new URL(target.url)
+          u.searchParams.set("utm_source", "instagram")
+          u.searchParams.set("utm_medium", "social")
+          u.searchParams.set("utm_campaign", "seller_share")
+          if (target.sellerId) u.searchParams.set("utm_content", `seller_${target.sellerId}`)
+          return u.toString()
+        })(),
+      )
+      setIgCopied(true)
+      setTimeout(() => setIgCopied(false), 2000)
+    } catch {
+      setIgCopied(false)
+    }
+  }
 
   const copyLink = async () => {
     try {
@@ -93,6 +123,10 @@ export function ListingShareIntents({
         {copied ? <Check className="h-3.5 w-3.5 text-green-700" /> : <Link2 className="h-3.5 w-3.5" />}
         {copied ? "Copied" : "Copy link"}
       </button>
+      <button type="button" onClick={copyForInstagram} className={cls}>
+        {igCopied ? <Check className="h-3.5 w-3.5 text-green-700" /> : <Instagram className="h-3.5 w-3.5" />}
+        {igCopied ? "Copied for Instagram" : "Copy for Instagram"}
+      </button>
     </div>
   )
 }
@@ -103,12 +137,14 @@ export function SellerSocialShare({
   slug,
   imageUrl,
   description,
+  sellerId,
 }: {
   listingId: string
   title: string
   slug: string | null
   imageUrl?: string | null
   description?: string | null
+  sellerId?: string | null
 }) {
   const [open, setOpen] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -206,7 +242,7 @@ export function SellerSocialShare({
                   Share this listing
                 </p>
                 <ListingShareIntents
-                  target={{ url: publicUrl, title, imageUrl, description }}
+                  target={{ url: publicUrl, title, imageUrl, description, sellerId }}
                   compact
                 />
               </div>

@@ -7,7 +7,7 @@ import {
   pinterestConnected,
   PinterestError,
 } from "@/lib/sellers/pinterest";
-import { listingPublicUrl } from "@/lib/sellers/social-share";
+import { attributedShareUrl, listingPublicUrl } from "@/lib/sellers/social-share";
 
 export const dynamic = "force-dynamic";
 
@@ -239,7 +239,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const link = listingPublicUrl(listing.slug);
+    const link = attributedShareUrl(listingPublicUrl(listing.slug), "pinterest", sellerId);
     const title = (body.title?.trim() || listing.name).slice(0, 100);
     const description = body.description?.trim() || listing.description || null;
     const payloadSummary = {
