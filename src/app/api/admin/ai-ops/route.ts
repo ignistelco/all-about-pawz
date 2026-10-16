@@ -46,8 +46,17 @@ export async function GET(req: NextRequest) {
           [tenant]
         ),
       ]);
+      // J2 A/B tests count — fail-soft until migration 20261090/20261101 lands.
+      let abTests = 0;
+      try {
+        const { rows } = await c.query(
+          `SELECT count(*)::int AS n FROM public.ai_ab_tests WHERE tenant_id = $1`,
+          [tenant]
+        );
+        abTests = rows[0]?.n ?? 0;
+      } catch { /* table not applied yet */ }
       return {
-        counts: counts.rows[0],
+        counts: { ...counts.rows[0], ab_tests: abTests },
         spend30d: spend.rows[0]?.spend_30d ?? 0,
         recentInvocations: recent.rows,
       };
