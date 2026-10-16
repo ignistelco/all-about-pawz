@@ -1006,7 +1006,7 @@ export default function PawzslyChat() {
         aria-hidden={!open}
         inert={!open}
         style={drawerSlideStyle(open)}
-        className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl sm:w-[400px]"
+        className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl md:w-[400px]"
       >
         {/* Header */}
         <div className="flex items-start gap-2 border-b border-neutral-200 p-5">
@@ -1151,7 +1151,7 @@ export function PawzslyPanel({
         aria-hidden={!open}
         inert={!open}
         style={drawerSlideStyle(open)}
-        className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl sm:w-[400px]"
+        className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl md:w-[400px]"
       >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 border-b border-neutral-200 p-5">
