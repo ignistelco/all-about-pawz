@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { Package, Search, Plus, Loader2, X } from "lucide-react"
+import { Package, Search, Plus, Loader2, X, FileSpreadsheet } from "lucide-react"
 import { SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 
 type Listing = {
@@ -84,12 +84,20 @@ export default function CatalogListingsPage() {
             {loading ? "Loading…" : `${filtered.length} of ${listings.length} listings`}
           </p>
         </div>
-        <Link
-          href="/seller/catalog/listings/new"
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" /> Add listing
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/seller/catalog/listings/bulk"
+            className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+          >
+            <FileSpreadsheet className="h-4 w-4" /> Bulk CSV
+          </Link>
+          <Link
+            href="/seller/catalog/listings/new"
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" /> Add listing
+          </Link>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

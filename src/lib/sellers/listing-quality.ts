@@ -40,6 +40,47 @@ export function completenessIssues(listing: Row, mediaCount: number): string[] {
   return issues;
 }
 
+/**
+ * Prohibited ad copy (§2 ad-copy requirements): phrases a listing's title
+ * or description may never carry — unsubstantiated absolute or medical
+ * claims, and off-platform solicitation (the sale must stay on the
+ * platform). The listing writers check copy against this list; a hit
+ * rejects the write with the phrase named, it is never silently stripped.
+ */
+export const PROHIBITED_COPY_PHRASES: readonly string[] = [
+  "guaranteed cure",
+  "cures",
+  "miracle cure",
+  "100% effective",
+  "veterinarian approved", // only the platform may record an endorsement
+  "vet approved",
+  "#1 best",
+  "best in the world",
+  "cheapest price guaranteed",
+  "visit our website",
+  "order on our website",
+  "call us to order",
+  "text us to order",
+  "dm us to order",
+  "cash only",
+  "venmo",
+  "zelle",
+  "paypal friends and family",
+] as const;
+
+/** Contact-shaped solicitation (an email address or phone number in copy). */
+const CONTACT_PATTERN =
+  /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/i;
+
+/** Every prohibited-copy hit in a piece of listing copy, phrase-named. */
+export function prohibitedCopyHits(copy: string): string[] {
+  if (!copy) return [];
+  const lower = copy.toLowerCase();
+  const hits = PROHIBITED_COPY_PHRASES.filter((p) => lower.includes(p));
+  if (CONTACT_PATTERN.test(copy)) hits.push("contact details in listing copy");
+  return hits;
+}
+
 /** The fix queue: every listing with at least one completeness issue,
  *  worst health score first (unscored listings sort as 0 — they need the
  *  review that produces a score, so they belong at the top of the queue). */
