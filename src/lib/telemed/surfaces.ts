@@ -488,6 +488,21 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
           { label: "Status", key: "status" },
         ],
       },
+      {
+        table: "insurance_partners",
+        title: "Insurance partners (§7.2)",
+        description:
+          "The insurers the platform works with on claims — contacts and claims portals, maintained by the admin desk in the partner register. Empty until a real partner is recorded; no partner is ever invented here.",
+        columns: [
+          { label: "Partner", key: "name" },
+          { label: "Status", key: "status" },
+          { label: "Contact", key: "contact_name" },
+          { label: "Email", key: "contact_email" },
+          { label: "Phone", key: "contact_phone" },
+          { label: "Website", key: "website" },
+          { label: "Claims portal", key: "claims_portal_url" },
+        ],
+      },
     ],
   },
   {
