@@ -62,14 +62,14 @@ const SEO_CARDS: {
   { name: "Buying Guides", meta: "What to buy & why", href: "/guides#buying-guides", icon: Package },
   { name: "Local Mid-South", meta: "City grooming guides", href: "/guides#local", icon: MapPin },
   { name: "Dog Breeds", meta: "Breed directory", href: "/dog-breeds", icon: FileText },
-  { name: "Feeding & Watering", meta: "Category hub", href: "/feeding-and-watering", icon: Bath },
-  { name: "Grooming Essentials", meta: "Category hub", href: "/grooming-essentials", icon: ClipboardList },
-  { name: "Treats", meta: "Category hub", href: "/treats", icon: Package },
-  { name: "Wellness", meta: "Category hub", href: "/wellness", icon: HeartPulse },
-  { name: "Travel & Outdoor", meta: "Category hub", href: "/travel-and-outdoor", icon: MapPin },
-  { name: "Apparel & Accessories", meta: "Category hub", href: "/apparel-and-accessories", icon: Package },
-  { name: "Beds & Furniture", meta: "Category hub", href: "/beds-and-furniture", icon: Bath },
-  { name: "Collars, Harnesses & Leashes", meta: "Category hub", href: "/collars-harnesses-and-leashes", icon: ClipboardList },
+  { name: "Feeding & Watering", meta: "Category hub", href: "/shop/dog/bowls-feeding-supplies", icon: Bath },
+  { name: "Grooming Essentials", meta: "Category hub", href: "/shop/dog/grooming-supplies", icon: ClipboardList },
+  { name: "Treats", meta: "Category hub", href: "/shop/dog/treats-chews", icon: Package },
+  { name: "Wellness", meta: "Category hub", href: "/shop/dog/health-wellness", icon: HeartPulse },
+  { name: "Travel & Outdoor", meta: "Category hub", href: "/shop/dog/outdoor-travel-gear", icon: MapPin },
+  { name: "Apparel & Accessories", meta: "Category hub", href: "/shop/dog/clothes-accessories", icon: Package },
+  { name: "Beds & Furniture", meta: "Category hub", href: "/shop/dog/beds-bedding", icon: Bath },
+  { name: "Collars, Harnesses & Leashes", meta: "Category hub", href: "/shop/dog/collars-leashes-harnesses", icon: ClipboardList },
 ]
 
 export function FaqFlyout({ onClose, onEnter, onLeave }: { onClose: () => void; onEnter: () => void; onLeave: () => void }) {

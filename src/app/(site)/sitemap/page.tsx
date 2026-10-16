@@ -1,9 +1,18 @@
 import Link from "next/link"
+import { unstable_cache } from "next/cache"
 import { Divider } from "@/components/site/brand"
 import { PageHeader } from "@/components/site/site-chrome"
 import { SHOP_NAV_TAXONOMY, departmentPath, subcategoryPath } from "@/lib/shop-nav"
 import { buildSitemapSections } from "@/lib/shop/sitemap-source"
 import { SITE_URL } from "@/lib/site-url"
+
+// The sections rebuild is a full-catalog database pass; uncached it ran on
+// every request and the page timed out (>90 s, census §F1). The sitemap's
+// contents change at catalog speed, not request speed — cache the build
+// for an hour and serve requests from the cache.
+const getSitemapSections = unstable_cache(buildSitemapSections, ["sitemap-sections"], {
+  revalidate: 3600,
+})
 
 export const metadata = {
   title: "Sitemap | All About Pawz",
@@ -67,7 +76,7 @@ function CollectionSection({ heading, links }: { heading: string; links: PageLin
 }
 
 export default async function SitemapPage() {
-  const sections = await buildSitemapSections()
+  const sections = await getSitemapSections()
 
   // The taxonomy tree is rendered hierarchically from SHOP_NAV_TAXONOMY — the
   // same source that feeds the taxonomy entries in the XML sitemap — so
