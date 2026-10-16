@@ -73,6 +73,34 @@ const nextConfig: NextConfig = {
       // on the real hub instead.
       { source: "/shop/dog/training", destination: "/shop/dog/training-behavior", permanent: true },
       { source: "/shop/cat/training", destination: "/shop/cat/training-behavior", permanent: true },
+      // Empty collection child shells (link/404 census 2026-10-15 §D):
+      // these child paths have no collection of their own — each lands on
+      // its parent collection's real landing. The paths are also excluded
+      // from the sitemap (KNOWN_REDIRECT_PATHS in sitemap-source.ts).
+      { source: "/shop/collections/new-pet-essentials", destination: "/shop/collections/new/new-pet-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/cat-food", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/cat-supplies-under-20", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/dog-cat-food-bags-under-19-99", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/dog-cat-food-toppers-under-10", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/dog-cat-toys-under-5", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/low-prices-everyday-essentials/flea-tick-solutions", destination: "/shop/collections/low-prices-everyday-essentials", permanent: true },
+      { source: "/shop/collections/pride-for-pets/dog-pride", destination: "/shop/collections/pride-for-pets", permanent: true },
+      { source: "/shop/collections/spring/spring-cleaning", destination: "/shop/collections/spring", permanent: true },
+      { source: "/shop/collections/spring/spring-fashion", destination: "/shop/collections/spring", permanent: true },
+      { source: "/shop/collections/spring/spring-travel", destination: "/shop/collections/spring", permanent: true },
+      { source: "/shop/collections/fourth-of-july/calming-supplements", destination: "/shop/collections/fourth-of-july", permanent: true },
+      { source: "/shop/collections/fourth-of-july/clothes-accessories", destination: "/shop/collections/fourth-of-july", permanent: true },
+      { source: "/shop/collections/fourth-of-july/collars-leashes-harnesses", destination: "/shop/collections/fourth-of-july", permanent: true },
+      { source: "/shop/collections/fourth-of-july/food-treats", destination: "/shop/collections/fourth-of-july", permanent: true },
+      { source: "/shop/collections/fourth-of-july/toys", destination: "/shop/collections/fourth-of-july", permanent: true },
+      { source: "/shop/collections/st-patricks-day/st-patricks-day-cat", destination: "/shop/collections/st-patricks-day", permanent: true },
+      { source: "/shop/collections/st-patricks-day/st-patricks-day-my-human", destination: "/shop/collections/st-patricks-day", permanent: true },
+      { source: "/shop/collections/summer-adventures/hydrating-food-treats", destination: "/shop/collections/summer-adventures", permanent: true },
+      { source: "/shop/collections/summer-adventures/summer-clothing-accessories", destination: "/shop/collections/summer-adventures", permanent: true },
+      { source: "/shop/collections/summer-adventures/summer-toys", destination: "/shop/collections/summer-adventures", permanent: true },
+      { source: "/shop/collections/valentines-day/my-human-valentines-day", destination: "/shop/collections/valentines-day", permanent: true },
+      { source: "/shop/collections/winter/winter-toys-treats", destination: "/shop/collections/winter", permanent: true },
+      { source: "/shop/collections/winter/winter-weather-essentials", destination: "/shop/collections/winter", permanent: true },
       // (No "/policies" redirect: policies live on their OWN index at
       // /policies — they are not cataloged in the Help Center.)
       // Pawzsly U unification — the article library lives in ONE place:

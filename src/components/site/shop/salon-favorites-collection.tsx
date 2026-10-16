@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { ProductCard } from "@/components/site/shop/product-card"
 import { TrustStrip } from "@/components/site/shop/shared"
+import { CollectionProducts } from "@/components/site/shop/collection-products"
 import { getSalonFavorites, getSalonFavoritesCount } from "@/lib/shop/salon-favorites"
 import { SITE_URL } from "@/lib/site-url"
 
@@ -77,6 +78,16 @@ export async function SalonFavoritesCollection() {
           </div>
         )}
       </section>
+      {/* Picks overflow (owner ruling): sellable products with no taxonomy
+          assignment map to no category route — they surface here, on the
+          Picks collection, instead of being undiscoverable. The section
+          renders only while such stock exists. */}
+      <CollectionProducts
+        rule="unmapped"
+        hideWhenEmpty
+        heading="Fresh stock, not yet shelved"
+        blurb="New arrivals our team hasn't placed in a shop category yet — real products, ready to buy, gathered here so nothing gets lost between the shelves."
+      />
       <TrustStrip />
       <script
         type="application/ld+json"

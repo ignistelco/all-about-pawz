@@ -461,6 +461,46 @@ async function policyEntries(): Promise<SitemapEntry[]> {
 const KNOWN_REDIRECT_PATHS = new Set<string>([
   "/shop/collections/gift-cards", // → /gift-cards
   "/sustainability", // → /policies/sustainability
+  // Collection child shells (link/404 census 2026-10-15 §D): each now 308s
+  // to its parent collection in next.config.ts — never advertised here.
+  "/shop/collections/new-pet-essentials", // → /shop/collections/new/new-pet-essentials
+  "/shop/collections/low-prices-everyday-essentials/cat-food",
+  "/shop/collections/low-prices-everyday-essentials/cat-supplies-under-20",
+  "/shop/collections/low-prices-everyday-essentials/dog-cat-food-bags-under-19-99",
+  "/shop/collections/low-prices-everyday-essentials/dog-cat-food-toppers-under-10",
+  "/shop/collections/low-prices-everyday-essentials/dog-cat-toys-under-5",
+  "/shop/collections/low-prices-everyday-essentials/flea-tick-solutions",
+  "/shop/collections/pride-for-pets/dog-pride",
+  "/shop/collections/spring/spring-cleaning",
+  "/shop/collections/spring/spring-fashion",
+  "/shop/collections/spring/spring-travel",
+  "/shop/collections/fourth-of-july/calming-supplements",
+  "/shop/collections/fourth-of-july/clothes-accessories",
+  "/shop/collections/fourth-of-july/collars-leashes-harnesses",
+  "/shop/collections/fourth-of-july/food-treats",
+  "/shop/collections/fourth-of-july/toys",
+  "/shop/collections/st-patricks-day/st-patricks-day-cat",
+  "/shop/collections/st-patricks-day/st-patricks-day-my-human",
+  "/shop/collections/summer-adventures/hydrating-food-treats",
+  "/shop/collections/summer-adventures/summer-clothing-accessories",
+  "/shop/collections/summer-adventures/summer-toys",
+  "/shop/collections/valentines-day/my-human-valentines-day",
+  "/shop/collections/winter/winter-toys-treats",
+  "/shop/collections/winter/winter-weather-essentials",
+])
+
+// Collection paths with written SEO copy but no product-backed page
+// (census §D2–D8). Removed from the sitemap until each is built with real
+// products; the URLs themselves answer an honest 404 in the meantime.
+// Relist by deleting the path here when its collection ships.
+const DELISTED_COLLECTION_PATHS = new Set<string>([
+  "/shop/collections/pet-supply-influencers",
+  "/shop/collections/products-with-impact",
+  "/shop/collections/products-with-impact/clean-products",
+  "/shop/collections/products-with-impact/sustainable-products",
+  "/shop/collections/purina-cat-items",
+  "/shop/collections/purina-cat-items/the-golden-girl",
+  "/shop/collections/purina-cat-items/the-stage-5-clinger",
 ])
 
 export async function buildSitemap(
@@ -509,7 +549,9 @@ export async function buildSitemap(
       changeFrequency: "monthly",
       priority: 0.4,
     })),
-  ].map((r) => ({ ...r, loc: `${BASE}${r.path}`, lastModified: now }))
+  ]
+    .filter((r) => !DELISTED_COLLECTION_PATHS.has(r.path))
+    .map((r) => ({ ...r, loc: `${BASE}${r.path}`, lastModified: now }))
   // Category pages — parents and children straight from the live taxonomy.
   const categoryEntries = await dbCategoryEntries(now)
   // Pawzsly U — the imported education library is the canonical guide surface:

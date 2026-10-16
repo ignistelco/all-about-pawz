@@ -5,6 +5,7 @@ import { ArrowRight, ChevronRight, PawPrint } from "lucide-react"
 import { PageHeader } from "@/components/site/site-chrome"
 import { COLLECTION_THEMES, collectionTheme } from "@/lib/shop/collection-themes"
 import { SalonFavoritesCollection } from "@/components/site/shop/salon-favorites-collection"
+import { CollectionProducts } from "@/components/site/shop/collection-products"
 import { SITE_URL } from "@/lib/site-url"
 
 type PageProps = { params: Promise<{ slug?: string[] }> }
@@ -97,6 +98,9 @@ export default async function CollectionsPage({ params }: PageProps) {
           </div>
         </div>
       </section>
+      {theme.rule ? (
+        <CollectionProducts rule={theme.rule} />
+      ) : (
       <section className="bg-white px-6 py-10 lg:px-12 lg:py-14">
         <div className="mx-auto grid max-w-7xl gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Link href="/shop/dog" className="border border-stone-300 p-6 transition-colors hover:border-orange-600"><p className="text-xs font-bold uppercase tracking-wider text-orange-800">Start here</p><h2 className="mt-3 text-xl font-bold text-stone-950">Dog essentials</h2><p className="mt-2 text-sm leading-relaxed text-stone-700">Build this theme around your dog&apos;s favorite care, play, and comfort picks.</p></Link>
@@ -104,6 +108,7 @@ export default async function CollectionsPage({ params }: PageProps) {
           <Link href="/shop" className="border border-stone-300 p-6 transition-colors hover:border-orange-600"><p className="text-xs font-bold uppercase tracking-wider text-orange-800">Browse all</p><h2 className="mt-3 text-xl font-bold text-stone-950">Every pet, every moment</h2><p className="mt-2 text-sm leading-relaxed text-stone-700">Explore the full shop to complete your themed collection.</p></Link>
         </div>
       </section>
+      )}
     </>
   )
 }
