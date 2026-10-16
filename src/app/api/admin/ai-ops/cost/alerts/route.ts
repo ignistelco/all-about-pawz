@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(out);
   } catch (e: any) {
     return NextResponse.json(
-      { error: e?.message || "budget alert check failed (is migration 20261092 applied?)" },
+      { error: e?.message || "budget alert check failed (is migration 20261108 applied?)" },
       { status: 500 }
     );
   }

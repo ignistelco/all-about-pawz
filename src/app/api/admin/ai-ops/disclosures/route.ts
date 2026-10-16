@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 // customer acknowledgments in public.customer_ai_disclosure_acks (POST
 // /api/customer/ai-disclosures) and telemedicine acknowledgments in
 // public.telemed_ai_disclosure_acks (POST /api/telemed/ai-disclosures) —
-// both stores from migration 20261093, read fail-soft until it lands.
+// both stores from migration 20261109, read fail-soft until it lands.
 
 const AUDIENCES = ["seller", "customer", "telemedicine"];
 const COLS = `id, tenant_id, tag, audience, title, body, version, status, created_at, updated_at`;

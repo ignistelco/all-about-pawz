@@ -6,7 +6,7 @@ import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 
 export const dynamic = "force-dynamic";
 
-// J6 · AI agent registry + MCP connection registry (migration 20261094).
+// J6 · AI agent registry + MCP connection registry (migration 20261110).
 // Agents are platform records (tenant_id NULL) or tenant-scoped; Pawzsly
 // is the first-class entry. MCP connections are a REGISTRY: a row's status
 // is 'registered' until the check action performs a real HTTP probe of the
@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(out);
   } catch (e: any) {
     return NextResponse.json(
-      { error: "registries failed (is migration 20261094 applied?)" },
+      { error: "registries failed (is migration 20261110 applied?)" },
       { status: 500 }
     );
   }

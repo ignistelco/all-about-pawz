@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
 //        seller_listings, listing quality from the listings' recorded
 //        health_score + the KPI snapshots, and Search performance read
 //        from public.search_events (the store the header search records
-//        into — migration 20261090; stated absence only until it lands).
+//        into — migration 20261100; stated absence only until it lands).
 // POST {action:"compute"} — the writer run: recomputes the computable
 //        metric facts + KPI snapshots from real rows
 //        (idempotent per day — a rerun replaces that day's rows), audited
@@ -212,7 +212,7 @@ export async function GET(req: NextRequest) {
     },
     searchPerformance: result.search ?? {
       recorded: false,
-      derivation: "The search-event store (public.search_events, migration 20261090) is not queryable yet, so no figures are served. Once it is live, this leaf reports the searches the header search itself records — never invented numbers.",
+      derivation: "The search-event store (public.search_events, migration 20261100) is not queryable yet, so no figures are served. Once it is live, this leaf reports the searches the header search itself records — never invented numbers.",
     },
     notComputableMetrics: notComputable,
     kpiDefinitionKeys: KPI_DEFINITIONS.map((d) => d.key),

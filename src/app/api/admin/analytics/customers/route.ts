@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 // (Cohorts · Lifetime value · Churn · Search behavior — ADMIN PORTAL only
 // per the tree). Computed at read from crm_customers + their real
 // activity records; the Search behavior leaf reads public.search_events
-// (recorded by the header search — migration 20261090; stated absence
+// (recorded by the header search — migration 20261100; stated absence
 // only until that store lands). Gate:
 // 'reports' read, matching the existing analytics routes.
 export async function GET(req: NextRequest) {

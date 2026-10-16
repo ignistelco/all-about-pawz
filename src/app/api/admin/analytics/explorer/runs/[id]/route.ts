@@ -6,7 +6,7 @@ import { withPg } from "@/lib/crm/enterprise";
 export const dynamic = "force-dynamic";
 
 // I4 · Download one recorded scheduled-export run as CSV
-// (public.analytics_export_runs, migration 20261091). Gate: 'reports'
+// (public.analytics_export_runs, migration 20261107). Gate: 'reports'
 // read, matching the explorer. Failed runs carry no CSV — the recorded
 // error is the answer.
 

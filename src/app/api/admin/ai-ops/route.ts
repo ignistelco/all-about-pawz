@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
           [tenant]
         ),
       ]);
-      // J2 A/B tests count — fail-soft until migration 20261090/20261101 lands.
+      // J2 A/B tests count — fail-soft until migration 20261101 lands.
       let abTests = 0;
       try {
         const { rows } = await c.query(
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
         );
         abTests = rows[0]?.n ?? 0;
       } catch { /* table not applied yet */ }
-      // J6 agent registry count — fail-soft until migration 20261094 lands.
+      // J6 agent registry count — fail-soft until migration 20261110 lands.
       let agents = 0;
       try {
         const { rows } = await c.query(

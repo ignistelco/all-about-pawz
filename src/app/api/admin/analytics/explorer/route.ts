@@ -40,7 +40,7 @@ export const dynamic = "force-dynamic";
 //     definition and executed unattended by /api/cron/analytics-exports
 //     (vercel.json, daily; due-ness per recorded frequency) through this
 //     same governed gate; runs + CSVs record in analytics_export_runs
-//     (migration 20261091 — seller_report_runs.seller_id is NOT NULL, so
+//     (migration 20261107 — seller_report_runs.seller_id is NOT NULL, so
 //     admin runs cannot ride the seller store). "Run now" executes any
 //     saved query on demand.
 //   · DATA GOVERNANCE — enforced, not described: (1) every run executes
@@ -106,7 +106,7 @@ export async function GET(req: NextRequest) {
         ORDER BY "createdAt" DESC LIMIT 50`,
       [tenant],
     );
-    // I4 export runs — fail-soft until migration 20261091 lands.
+    // I4 export runs — fail-soft until migration 20261107 lands.
     let exportRuns: any[] = [];
     try {
       const runs = await client.query(

@@ -1,7 +1,7 @@
 'use client'
 
 // Advertising — sales rewards (§15.6): the seller's rewards record
-// from seller_sales_rewards (migration 20261099) via
+// from seller_sales_rewards (migration 20261104) via
 // GET /api/seller/advertising — type, amount, status, reason, and
 // date per reward, with an honest empty state. The published
 // fee-schedule advertising benefits stay as a clearly-labelled
