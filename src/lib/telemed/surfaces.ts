@@ -197,7 +197,7 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
         table: "prescriptions",
         title: "Fulfillment queue",
         description:
-          "Prescriptions routed to this pharmacy. Every view and dispense action is HIPAA-logged to pharmacy_audit_log; patient history is minimum-necessary and separately gated.",
+          "Prescriptions routed to this pharmacy, with the queue actions the fulfillment state machine offers at each step — verify, accept, ship (tracking number required), delivered — gated by the pharmacy.dispense action permission and written to pharmacy_audit_log on every act. Patient history is minimum-necessary and separately gated.",
         columns: [
           { label: "Received", key: "created_at" },
           { label: "Medication", key: "medication_name" },
@@ -512,6 +512,24 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
         ],
       },
     ],
+  },
+  {
+    slug: "rules",
+    label: "Prescribing Rules",
+    blurb:
+      "The verification, substitution, controlled-substance, and extra-label/compounding rules stated exactly as the code enforces them (§16.3, §6.8, §21.3): verification as a recorded act with no verify-before-accept ordering, no substitution mechanism anywhere in the platform, the DEA-verified transmission gate for controlled substances, and the state posture for compounding and extra-label use.",
+    roles: ["vet", "pharmacy"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
+    slug: "referral-terms",
+    label: "Referral Terms",
+    blurb:
+      "The Vet Care Referral Terms (§5.3): the published terms document when the platform has published it (doc_articles), and until then an honest statement of what the referral flow itself enforces — no terms text is fabricated and no acceptance is recorded, because no acceptance store exists.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
   },
 ];
 
