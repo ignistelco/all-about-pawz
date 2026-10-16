@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server"
 import { repo } from "@/lib/repo"
 import { ADMIN_TENANT_ID } from "@/lib/admin-api"
+import { notifyCapture } from "@/lib/notify"
+import { contactReceivedHtml } from "@/lib/email/templates/support"
+import { esc, simpleEmail } from "@/lib/email/design"
 
 // POST /api/cms/messages — public contact form (Help Center → Contact Us)
 // Writes to contact_messages via the repo lib (adds tenant_id, which the
 // catch-all was missing — that was the 500). Also creates a crm_leads row
 // (best-effort) so the submission appears in the admin CRM pipeline.
+// Follow-up rides the alerts pattern (src/lib/notify.ts): the sender
+// gets a receipt and the operator inbox gets the alert — both awaited
+// and recorded in email_messages. This path previously sent neither.
 export const dynamic = "force-dynamic"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -42,9 +48,8 @@ export async function POST(req: NextRequest) {
       status: "UNREAD",
     })
   } catch (e) {
-    const msg = (e as Error).message
-    console.error("[cms/messages] contact_messages insert failed:", msg)
-    return NextResponse.json({ error: "Could not save message", detail: msg }, { status: 500 })
+    console.error("[cms/messages] contact_messages insert failed:", (e as Error).message)
+    return NextResponse.json({ error: "Could not save your message right now. Please try again later." }, { status: 500 })
   }
 
   // 2. CRM lead (best-effort — visible in /admin CRM leads pipeline).
@@ -80,5 +85,37 @@ export async function POST(req: NextRequest) {
     console.error("[cms/messages] crm_leads insert failed (non-fatal):", (e as Error).message)
   }
 
-  return NextResponse.json({ ok: true, leadId })
+  // 3. Alerts pattern: receipt to the sender + alert to the salon inbox.
+  const firstName = name.split(/\s+/)[0] || undefined
+  const notice = await notifyCapture({
+    user: {
+      to: email,
+      template: "contact_received",
+      subject: "We got your message — All About Pawz",
+      html: contactReceivedHtml({ firstName }),
+    },
+    operator: {
+      template: "contact_message_admin",
+      subject: `New contact message — ${name}${subject ? ` · ${subject}` : ""}`,
+      html: simpleEmail({
+        preheader: `New contact message from ${name}.`,
+        eyebrowText: "Contact form",
+        heading: "New contact message",
+        paragraphs: [esc(message).slice(0, 600)],
+        rows: [
+          { label: "Name", value: name },
+          { label: "Email", value: email },
+          { label: "Subject", value: subject || "—" },
+        ],
+        cta: { href: "https://www.aapawz.com/admin/leads", label: "Review in CRM" },
+        reason: "You're receiving this because you're an All About Pawz admin.",
+      }),
+    },
+  })
+
+  return NextResponse.json({
+    ok: true,
+    leadId,
+    confirmation: notice.user.ok ? "sent" : "failed",
+  })
 }

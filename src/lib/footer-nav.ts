@@ -28,6 +28,7 @@ export const FOOTER_NAV: FooterColumn[] = [
         { label: "Contact Us", href: "/docs/help/contact/contact-us" },
         { label: "Website Accessibility Policy", href: "/docs/help/accessibility/website-accessibility" },
       ]},
+      { label: "Feedback", href: "/feedback" },
     ],
   },
   {

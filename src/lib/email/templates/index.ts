@@ -70,8 +70,8 @@ import {
   welcomeBackHtml,
   newDeviceLoginHtml,
 } from "./accounts"
-import { enrollmentWelcomeHtml, classReminderHtml, completionCongratulationsHtml } from "./learning"
-import { couponMailerHtml, SAMPLE_COUPON } from "./marketing"
+import { enrollmentWelcomeHtml, classReminderHtml, completionCongratulationsHtml, learnWaitlistConfirmationHtml } from "./learning"
+import { couponMailerHtml, SAMPLE_COUPON, newsletterConfirmationHtml } from "./marketing"
 import {
   rebookingReminderHtml,
   vaccineReminderHtml,
@@ -90,6 +90,8 @@ import {
   supportAgentReplyHtml,
   supportReminderHtml,
   supportResolvedHtml,
+  contactReceivedHtml,
+  feedbackReceivedHtml,
   SAMPLE_SUPPORT_MAIL,
 } from "./support"
 
@@ -650,6 +652,17 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     wired: "Sent when a learner completes a module, course, or certificate.",
   },
 
+  {
+    id: "learn_waitlist_confirmation",
+    name: "Learning Center waitlist confirmation",
+    group: "learning",
+    channel: "resend",
+    description: "Receipt for joining the Enrolling Soon waitlist — the signer hears back the moment enrollment opens.",
+    subject: "You're on the Learning Center waitlist",
+    html: learnWaitlistConfirmationHtml(),
+    wired: "Sent by /api/learn/waitlist through the alerts pattern (src/lib/notify.ts) when a waitlist signup lands.",
+  },
+
   // ---- Marketing ------------------------------------------------------------------------
   {
     id: "rebooking_reminder",
@@ -710,6 +723,16 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     subject: "Spring Fluff-Up: 20% off every groom",
     html: couponMailerHtml(SAMPLE_COUPON),
     wired: "Send to the marketing list from the Studio (test) or campaigns.",
+  },
+  {
+    id: "newsletter_confirmation",
+    name: "Newsletter — you're subscribed",
+    group: "marketing",
+    channel: "resend",
+    description: "The 'You're subscribed' receipt for a newsletter signup — the reference instance of the alerts pattern.",
+    subject: "You're on the list — All About Pawz",
+    html: newsletterConfirmationHtml(),
+    wired: "Sent by /api/newsletter/subscribe through the alerts pattern (src/lib/notify.ts) the moment the subscriber row lands.",
   },
 
   // ---- Internal --------------------------------------------------------------------------
@@ -777,6 +800,26 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     subject: "We got your message [SUP-1042]",
     html: supportTicketReceivedHtml(SAMPLE_SUPPORT_MAIL),
     wired: "Sent on ticket creation from every intake (customer/employee/seller support pages, DMCA form, SMS, webhook).",
+  },
+  {
+    id: "contact_received",
+    name: "Contact form received",
+    group: "support",
+    channel: "resend",
+    description: "Receipt for a public contact-form message (Help Center → Contact Us).",
+    subject: "We got your message — All About Pawz",
+    html: contactReceivedHtml({ firstName: "Alex" }),
+    wired: "Sent by /api/cms/messages through the alerts pattern (src/lib/notify.ts) when the message lands.",
+  },
+  {
+    id: "feedback_received",
+    name: "Feedback received",
+    group: "support",
+    channel: "resend",
+    description: "Receipt for a feedback submission — feedback files into the Support Desk under its own category and the submitter gets the ticket reference.",
+    subject: "Thanks for the feedback — All About Pawz",
+    html: feedbackReceivedHtml({ firstName: "Alex", ticketRef: "SUP-1042" }),
+    wired: "Sent by /api/feedback through the alerts pattern (src/lib/notify.ts) when the submission lands.",
   },
   {
     id: "support_agent_reply",
