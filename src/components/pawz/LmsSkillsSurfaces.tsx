@@ -811,26 +811,97 @@ function PortalTableSection({
 
 // ============================================================================
 // PORTAL — My Achievements: the learner's own earned badges, point
-// balance and point history, and the leaderboards they appear on.
+// balance and point history — all read LIVE from /api/customer/learn/home
+// (lms.learner_badges JOIN lms.badges, lms.learner_points,
+// lms.point_transactions), learner-scoped server-side. (§6.16.1.4.1 /
+// §6.16.2.3.5 — the badges display is live, never a standing shell.)
 // ============================================================================
 
-export function AchievementsPortalPanel() {
+export interface HomeBadgeData {
+  id: string;
+  name: string | null;
+  slug: string | null;
+  badgeType: string | null;
+  pointsValue: number | null;
+  iconUrl: string | null;
+  awardedAt: string | null;
+  isDisplayed: boolean;
+  verificationCode: string | null;
+}
+
+export interface HomePointsData {
+  totalPoints: number;
+  pointsThisWeek: number;
+  pointsThisMonth: number;
+  lastEarnedAt: string | null;
+}
+
+export interface HomePointTxnData {
+  id: string;
+  points: number;
+  reason: string | null;
+  sourceType: string | null;
+  createdAt: string | null;
+}
+
+export interface HomeSkillProgressData {
+  id: string;
+  skillName: string | null;
+  competencyLevel: string | null;
+  progressPercentage: number;
+  lastAssessmentScore: number | null;
+  assessmentCount: number;
+  isSignedOff: boolean;
+  signedOffLevel: string | null;
+  lastAssessedAt: string | null;
+}
+
+export interface HomeMasteryData {
+  averagePercentage: number;
+  skillsTracked: number;
+  signedOffCount: number;
+  topSkill: { name: string | null; progressPercentage: number } | null;
+}
+
+export interface HomeConfidenceData {
+  averageScore: number;
+  latestScore: number;
+  latestLevel: string | null;
+  assessmentsCount: number;
+  latestAt: string | null;
+}
+
+export function AchievementsPortalPanel({
+  badges,
+  points,
+  pointTransactions,
+}: {
+  badges?: HomeBadgeData[];
+  points?: HomePointsData | null;
+  pointTransactions?: HomePointTxnData[];
+}) {
+  const badgeRows = (badges ?? []) as unknown as Row[];
+  const pointRows = (points ? [points] : []) as unknown as Row[];
+  const txnRows = (pointTransactions ?? []) as unknown as Row[];
   return (
     <PortalPanelShell
       label="My achievements"
-      intro="The badges you have earned, your points balance and history, and the leaderboards for your courses and cohorts."
+      intro="The badges you have earned, your points balance and history — read live from your learner record."
     >
       <PortalTableSection
         title="My Badges"
         description="Badges you have earned — when each was awarded and its verification code."
         table="learner_badges"
-        live={false}
+        live
+        rows={badgeRows}
         emptyText="No badges earned yet — badges you earn will appear here."
         columns={[
-          { label: 'Badge', get: (r) => idShort(r.badge_id) },
-          { label: 'Awarded', get: (r) => dDateTime(r.awarded_at) },
-          { label: 'Displayed', get: (r) => boolYN(r.is_displayed) },
-          { label: 'Verification Code', get: (r) => s(r.verification_code) },
+          { label: 'Badge', get: (r) => s(r.name ?? r.slug) },
+          { label: 'Type', get: (r) => s(r.badgeType) },
+          { label: 'Points', get: (r) => num(r.pointsValue), right: true },
+          { label: 'Awarded', get: (r) => dDateTime(r.awardedAt) },
+          { label: 'Displayed', get: (r) => boolYN(r.isDisplayed) },
+          { label: 'Verification Code', get: (r) => s(r.verificationCode) },
         ]}
       />
 
@@ -838,13 +909,14 @@ export function AchievementsPortalPanel() {
         title="My Points"
         description="Your point balance — total earned, this week and this month."
         table="learner_points"
-        live={false}
+        live
+        rows={pointRows}
         emptyText="No points yet — points you earn will appear here."
         columns={[
-          { label: 'Total Points', get: (r) => num(r.total_points), right: true },
-          { label: 'This Week', get: (r) => num(r.points_this_week), right: true },
-          { label: 'This Month', get: (r) => num(r.points_this_month), right: true },
-          { label: 'Last Earned', get: (r) => dDateTime(r.last_earned_at) },
+          { label: 'Total Points', get: (r) => num(r.totalPoints), right: true },
+          { label: 'This Week', get: (r) => num(r.pointsThisWeek), right: true },
+          { label: 'This Month', get: (r) => num(r.pointsThisMonth), right: true },
+          { label: 'Last Earned', get: (r) => dDateTime(r.lastEarnedAt) },
         ]}
       />
 
@@ -852,29 +924,226 @@ export function AchievementsPortalPanel() {
         title="Point History"
         description="Every point you earned or spent, and why."
         table="point_transactions"
-        live={false}
+        live
+        rows={txnRows}
         emptyText="No point activity yet."
         columns={[
           { label: 'Points', get: (r) => signedPoints(r.points), right: true },
           { label: 'Reason', get: (r) => trunc(r.reason, 60) },
-          { label: 'Source', get: (r) => s(r.source_type) },
-          { label: 'Date', get: (r) => dDateTime(r.created_at) },
+          { label: 'Source', get: (r) => s(r.sourceType) },
+          { label: 'Date', get: (r) => dDateTime(r.createdAt) },
         ]}
       />
+    </PortalPanelShell>
+  );
+}
 
-      <PortalTableSection
-        title="Leaderboards"
-        description="Leaderboards for your courses and cohorts — type, period, and how many learners are ranked."
-        table="leaderboards"
-        live={false}
-        emptyText="No leaderboards for your courses yet."
-        columns={[
-          { label: 'Type', get: (r) => s(r.leaderboard_type) },
-          { label: 'Period', get: (r) => period(r.period_start, r.period_end) },
-          { label: 'Ranked', get: (r) => rankingsCount(r.rankings), right: true },
-          { label: 'Active', get: (r) => boolYN(r.is_active) },
-        ]}
-      />
+// ============================================================================
+// PORTAL — Mastery / Confidence / Momentum / Time Learned (§6.16.1.4.3–
+// 1.4.5, §6.16.2.8.1–2.8.2, 2.8.4–2.8.5). Every number here is a real
+// lms value served by /api/customer/learn/home:
+//   Mastery    — average of lms.skill_progress.progress_percentage
+//   Confidence — lms.ai_competency_assessments.ai_confidence_score
+//                (average + latest, on the AI's own score scale)
+//   Momentum   — derived on the spot from the learner's real
+//                lms.streak_tracking row (current/longest streak, last
+//                active date) + points earned this week; the label is
+//                a direct read of those numbers, shown beside them
+//   Time       — sum of lms.reading_progress.time_spent_seconds
+// A learner with no rows in a source gets that card's honest empty
+// state — no score is invented to fill the space.
+// ============================================================================
+
+export interface HomeStreakData {
+  enrollmentId: string | null;
+  currentStreakDays: number;
+  longestStreakDays: number;
+  lastActiveDate: string | null;
+  streakType: string | null;
+}
+
+function formatLearnedTime(totalSeconds: number): string {
+  if (!totalSeconds) return '0 min';
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.round((totalSeconds % 3600) / 60);
+  return h > 0 ? `${h} hr ${m} min` : `${m} min`;
+}
+
+function momentumOf(streaks: HomeStreakData[], pointsThisWeek: number | null): {
+  label: string;
+  detail: string;
+} | null {
+  const best = streaks.reduce<HomeStreakData | null>(
+    (acc, s) => (acc === null || s.currentStreakDays > acc.currentStreakDays ? s : acc),
+    null,
+  );
+  if (!best && pointsThisWeek === null) return null;
+  const current = best?.currentStreakDays ?? 0;
+  const lastActive = best?.lastActiveDate ? new Date(best.lastActiveDate) : null;
+  const daysSince =
+    lastActive && !Number.isNaN(lastActive.getTime())
+      ? Math.max(0, Math.floor((Date.now() - lastActive.getTime()) / 86_400_000))
+      : null;
+  const label =
+    daysSince === 0 && current >= 3
+      ? 'Strong momentum'
+      : daysSince !== null && daysSince <= 1 && current >= 1
+        ? 'Building momentum'
+        : daysSince !== null && daysSince > 1
+          ? 'Paused — pick it back up today'
+          : current >= 1
+            ? 'Building momentum'
+            : 'Not started yet';
+  const parts: string[] = [];
+  parts.push(`Current streak ${current} ${current === 1 ? 'day' : 'days'}`);
+  if (best) parts.push(`longest ${best.longestStreakDays} ${best.longestStreakDays === 1 ? 'day' : 'days'}`);
+  if (daysSince === 0) parts.push('last active today');
+  else if (daysSince === 1) parts.push('last active yesterday');
+  else if (daysSince !== null) parts.push(`last active ${daysSince} days ago`);
+  if (pointsThisWeek !== null) parts.push(`${pointsThisWeek} points this week`);
+  return { label, detail: parts.join(' · ') };
+}
+
+export function MasteryMomentumPortalPanel({
+  mastery,
+  skillProgress,
+  confidence,
+  streaks,
+  points,
+  readingTimeSeconds,
+}: {
+  mastery?: HomeMasteryData | null;
+  skillProgress?: HomeSkillProgressData[];
+  confidence?: HomeConfidenceData | null;
+  streaks?: HomeStreakData[];
+  points?: HomePointsData | null;
+  readingTimeSeconds?: number;
+}) {
+  const skills = skillProgress ?? [];
+  const momentum = momentumOf(streaks ?? [], points ? points.pointsThisWeek : null);
+  const masteryPct = mastery ? Math.max(0, Math.min(100, mastery.averagePercentage)) : null;
+  return (
+    <PortalPanelShell
+      label="Mastery, confidence & momentum"
+      intro="Your skill mastery and AI-assessed confidence, the momentum behind your study streak, and the time you have spent reading — all from your real learner record."
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        {/* Mastery Gauge — §6.16.1.4.3 / §6.16.2.8.1 */}
+        <div className="rounded-lg border p-4">
+          <h3 className="text-[14px] font-semibold text-foreground">Mastery Gauge</h3>
+          <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+            Average progress across the skills being tracked for you (lms.skill_progress).
+          </p>
+          {mastery && masteryPct !== null ? (
+            <>
+              <p className="mt-3 text-[28px] font-semibold tabular-nums text-foreground">
+                {masteryPct.toFixed(1)}%
+              </p>
+              <div
+                className="mt-2 h-2.5 overflow-hidden rounded-full bg-muted"
+                role="progressbar"
+                aria-valuenow={Math.round(masteryPct)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Mastery"
+              >
+                <div className="h-full rounded-full bg-primary" style={{ width: `${masteryPct}%` }} />
+              </div>
+              <p className="mt-2 text-[12px] text-muted-foreground">
+                {mastery.skillsTracked} {mastery.skillsTracked === 1 ? 'skill' : 'skills'} tracked ·{' '}
+                {mastery.signedOffCount} signed off
+                {mastery.topSkill?.name
+                  ? ` · strongest: ${mastery.topSkill.name} (${mastery.topSkill.progressPercentage}%)`
+                  : ''}
+              </p>
+              {skills.length > 0 && (
+                <ul className="mt-3 space-y-1.5">
+                  {skills.slice(0, 5).map((sRow) => (
+                    <li key={sRow.id} className="flex items-baseline justify-between gap-3 text-[12.5px]">
+                      <span className="min-w-0 truncate text-foreground">
+                        {sRow.skillName ?? 'Skill'}
+                        {sRow.competencyLevel ? (
+                          <span className="text-muted-foreground"> · {sRow.competencyLevel.replaceAll('_', ' ')}</span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 font-semibold tabular-nums text-primary">
+                        {sRow.progressPercentage}%
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            <p className="mt-3 text-[12.5px] leading-relaxed text-muted-foreground">
+              No skill progress recorded yet — mastery appears here as your skills are assessed.
+            </p>
+          )}
+        </div>
+
+        {/* Confidence Indicator — §6.16.1.4.4 / §6.16.2.8.5 */}
+        <div className="rounded-lg border p-4">
+          <h3 className="text-[14px] font-semibold text-foreground">Confidence Level</h3>
+          <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+            The AI competency assessments&apos; confidence in their verdicts on your work
+            (lms.ai_competency_assessments), on the assessments&apos; own score scale.
+          </p>
+          {confidence ? (
+            <>
+              <p className="mt-3 text-[28px] font-semibold tabular-nums text-foreground">
+                {confidence.latestScore}
+              </p>
+              <p className="mt-1 text-[12px] text-muted-foreground">
+                Latest assessment confidence · average {confidence.averageScore} across{' '}
+                {confidence.assessmentsCount}{' '}
+                {confidence.assessmentsCount === 1 ? 'assessment' : 'assessments'}
+                {confidence.latestLevel
+                  ? ` · latest level: ${confidence.latestLevel.replaceAll('_', ' ')}`
+                  : ''}
+                {confidence.latestAt ? ` · ${dDate(confidence.latestAt)}` : ''}
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-[12.5px] leading-relaxed text-muted-foreground">
+              No AI competency assessments yet — confidence appears here once your work has been assessed.
+            </p>
+          )}
+        </div>
+
+        {/* Momentum Tracker — §6.16.1.4.5 / §6.16.2.8.2 */}
+        <div className="rounded-lg border p-4">
+          <h3 className="text-[14px] font-semibold text-foreground">Momentum</h3>
+          <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+            Read from your learning streak (lms.streak_tracking) and this week&apos;s points.
+          </p>
+          {momentum ? (
+            <>
+              <p className="mt-3 text-[20px] font-semibold text-foreground">{momentum.label}</p>
+              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{momentum.detail}</p>
+            </>
+          ) : (
+            <p className="mt-3 text-[12.5px] leading-relaxed text-muted-foreground">
+              No learning streak recorded yet — it starts with your first study day.
+            </p>
+          )}
+        </div>
+
+        {/* Time Learned — §6.16.2.8.4 */}
+        <div className="rounded-lg border p-4">
+          <h3 className="text-[14px] font-semibold text-foreground">Time Learned</h3>
+          <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+            Time spent reading, summed from your reading progress (lms.reading_progress).
+          </p>
+          <p className="mt-3 text-[28px] font-semibold tabular-nums text-foreground">
+            {formatLearnedTime(readingTimeSeconds ?? 0)}
+          </p>
+          <p className="mt-1 text-[12px] text-muted-foreground">
+            {(readingTimeSeconds ?? 0) > 0
+              ? 'Recorded across the books and guides you have read here.'
+              : 'No reading time recorded yet — it accrues as you read.'}
+          </p>
+        </div>
+      </div>
     </PortalPanelShell>
   );
 }
