@@ -134,7 +134,7 @@ export function SiteFooter() {
           <div className="px-6 border-r border-orange-600/15">
             <h3 className={headingCls}>SERVICES</h3>
             <div className="mt-4 space-y-3">
-              <Link href="/customer/subscriptions" className={linkCls}>Subscription Perks</Link>
+              <Link href="/subscriptions" className={linkCls}>Subscription Perks</Link>
               <Link href="/services" className={linkCls}>Dog Grooming</Link>
             </div>
           </div>
@@ -161,9 +161,7 @@ export function SiteFooter() {
                 { label: "Zookeeper Assistant", href: "/learn/courses/zookeeper-assistant" },
               ]} />
               <Link href="/pawzsly-u" className={linkCls}>Pawzsly U</Link>
-              <Expandable label="Pet Education Center" href="/pet-education" subItems={[
-                { label: "Articles By Pets", href: "/pet-education/articles" },
-                { label: "Pet Care Sheets", href: "/pet-education/care-sheets" },
+              <Expandable label="Pet Education Center" href="/pawzsly-u" subItems={[
                 { label: "SEO Pet Care Library (167+ Guides)", href: "/guides" },
               ]} />
             </div>

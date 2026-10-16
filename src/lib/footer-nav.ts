@@ -41,7 +41,7 @@ export const FOOTER_NAV: FooterColumn[] = [
   {
     heading: "Services",
     links: [
-      { label: "Subscription Perks", href: "/customer/subscriptions" },
+      { label: "Subscription Perks", href: "/subscriptions" },
       { label: "Dog Grooming", href: "/services" },
     ],
   },
@@ -66,9 +66,7 @@ export const FOOTER_NAV: FooterColumn[] = [
         { label: "Zookeeper Assistant", href: "/learn/courses/zookeeper-assistant" },
       ]},
       { label: "Pawzsly U", href: "/pawzsly-u" },
-      { label: "Pet Education Center", href: "/pet-education", children: [
-        { label: "Articles By Pets", href: "/pet-education/articles" },
-        { label: "Pet Care Sheets", href: "/pet-education/care-sheets" },
+      { label: "Pet Education Center", href: "/pawzsly-u", children: [
         { label: "SEO Pet Care Library (167+ Guides)", href: "/guides" },
       ]},
     ],
