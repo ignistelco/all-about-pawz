@@ -4,10 +4,15 @@
 // modules, ordering scope, delivery guarantee, retention. Before I-1,
 // none of these names appeared anywhere in the codebase.
 //
-// `produced: true` marks the events whose producers are INSTALLED (the
-// first five of framework §8 I-1). The other 55 are registered — named,
-// routed, channel-mapped — with producers landing in later slices; a
-// registered-but-unproduced event is a checklist entry, not a claim.
+// `produced: true` marks the events whose producers are INSTALLED: the
+// first six by migration 20261078 (I-1), plus ten lifecycle events by
+// migration 20261081 (appointment confirmed / status updates, order
+// acknowledged / shipped / delivered / cancelled, listing created,
+// seller onboarding completed / rejected, seller suspended), plus
+// m3.payout.completed emitted by the seller payout executor — 17 of 60.
+// The other 43 are registered — named, routed, channel-mapped — with
+// producers landing in later slices; a registered-but-unproduced event
+// is a checklist entry, not a claim.
 // ---------------------------------------------------------------------------
 
 export type DeliveryGuarantee = "exactly-once" | "at-least-once";
@@ -40,24 +45,24 @@ export const EVENT_REGISTRY: RegistryEvent[] = [
   E("m1.pet.created", "M1", ["M11", "M7"], "per-tenant", "at-least-once", "7y", true),
   E("m1.pet.updated", "M1", ["M11", "M7"], "per-tenant", "at-least-once"),
   E("m1.appointment.created", "M1", ["M7", "M8", "M9"], "per-tenant", "exactly-once", "7y", true),
-  E("m1.appointment.confirmed", "M1", ["M7", "M8", "M9"], "per-tenant", "at-least-once"),
+  E("m1.appointment.confirmed", "M1", ["M7", "M8", "M9"], "per-tenant", "at-least-once", "7y", true),
   E("m1.appointment.completed", "M1", ["M3", "M7", "M8", "M9"], "per-tenant", "exactly-once", "7y", true),
   E("m1.appointment.cancelled", "M1", ["M3", "M7", "M8", "M9"], "per-tenant", "exactly-once", "7y", true),
   E("m1.note.added", "M1", ["M8", "M13"], "per-tenant", "at-least-once"),
   // M2 — Orders
   E("m2.order.placed", "M2", ["M1", "M3", "M7", "M9", "M10", "M13"], "per-order", "exactly-once", "7y", true),
-  E("m2.order.acknowledged", "M2", ["M7", "M9", "M10"], "per-order", "at-least-once"),
-  E("m2.order.shipped", "M2", ["M3", "M7", "M9", "M10"], "per-order", "exactly-once"),
-  E("m2.order.delivered", "M2", ["M3", "M7", "M9", "M10"], "per-order", "at-least-once"),
-  E("m2.order.cancelled", "M2", ["M1", "M3", "M7", "M9", "M10"], "per-order", "exactly-once"),
-  E("m2.listing.created", "M2", ["M7", "M10", "M13"], "per-tenant", "at-least-once"),
+  E("m2.order.acknowledged", "M2", ["M7", "M9", "M10"], "per-order", "at-least-once", "7y", true),
+  E("m2.order.shipped", "M2", ["M3", "M7", "M9", "M10"], "per-order", "exactly-once", "7y", true),
+  E("m2.order.delivered", "M2", ["M3", "M7", "M9", "M10"], "per-order", "at-least-once", "7y", true),
+  E("m2.order.cancelled", "M2", ["M1", "M3", "M7", "M9", "M10"], "per-order", "exactly-once", "7y", true),
+  E("m2.listing.created", "M2", ["M7", "M10", "M13"], "per-tenant", "at-least-once", "7y", true),
   E("m2.listing.suppressed", "M2", ["M10", "M13"], "per-tenant", "exactly-once"),
   E("m2.inventory.adjusted", "M2", ["M7", "M10"], "per-sku", "at-least-once"),
   E("m2.inventory.low_stock", "M2", ["M7", "M10"], "per-sku", "at-least-once", "90d"),
   // M3 — Payments
   E("m3.payment.captured", "M3", ["M1", "M2", "M7", "M9", "M10"], "per-transaction", "exactly-once", "7y", true),
   E("m3.refund.issued", "M3", ["M1", "M2", "M7", "M9", "M10"], "per-transaction", "exactly-once"),
-  E("m3.payout.completed", "M3", ["M7", "M10"], "per-payout", "exactly-once"),
+  E("m3.payout.completed", "M3", ["M7", "M10"], "per-payout", "exactly-once", "7y", true),
   E("m3.chargeback.opened", "M3", ["M2", "M7", "M10", "M13"], "per-dispute", "exactly-once"),
   E("m3.chargeback.resolved", "M3", ["M2", "M7", "M10", "M13"], "per-dispute", "exactly-once"),
   // M4 — Org / Identity
@@ -76,18 +81,18 @@ export const EVENT_REGISTRY: RegistryEvent[] = [
   // M7 — Metrics
   E("m7.report.generated", "M7", ["M9", "M10"], "per-report", "at-least-once", "90d"),
   // M8 — Employee ops
-  E("m8.status.updated", "M8", ["M1", "M7", "M9"], "per-appointment", "at-least-once"),
+  E("m8.status.updated", "M8", ["M1", "M7", "M9"], "per-appointment", "at-least-once", "7y", true),
   E("m8.incident.reported", "M8", ["M1", "M13"], "per-incident", "exactly-once"),
   // M9 — Customer portal
   E("m9.review.posted", "M9", ["M2", "M7", "M13"], "per-review", "exactly-once"),
   E("m9.message.sent", "M9", ["M1"], "per-thread", "at-least-once"),
   E("m9.order.returned", "M9", ["M2", "M3", "M7", "M10"], "per-order", "exactly-once"),
   // M10 — Seller
-  E("m10.onboarding.completed", "M10", ["M1", "M13"], "per-seller", "exactly-once"),
-  E("m10.onboarding.rejected", "M10", ["M1", "M13"], "per-seller", "exactly-once"),
+  E("m10.onboarding.completed", "M10", ["M1", "M13"], "per-seller", "exactly-once", "7y", true),
+  E("m10.onboarding.rejected", "M10", ["M1", "M13"], "per-seller", "exactly-once", "7y", true),
   E("m10.violation.opened", "M10", ["M13"], "per-seller", "exactly-once"),
   E("m10.appeal.filed", "M10", ["M13"], "per-seller", "exactly-once"),
-  E("m10.seller.suspended", "M10", ["M1", "M2", "M3", "M7", "M13"], "per-seller", "exactly-once"),
+  E("m10.seller.suspended", "M10", ["M1", "M2", "M3", "M7", "M13"], "per-seller", "exactly-once", "7y", true),
   // M11 — Telemedicine
   E("m11.consultation.started", "M11", ["M1", "M3", "M7"], "per-consult", "exactly-once"),
   E("m11.consultation.ended", "M11", ["M1", "M3", "M7", "M9"], "per-consult", "exactly-once"),
