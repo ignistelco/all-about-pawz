@@ -2,8 +2,13 @@ import { NextRequest, NextResponse } from "next/server"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
 import { isPawzslyContext } from "@/lib/pawzsly/context"
+import {
+  insertPawzslyTranscript,
+  pawzslyTranscriptContext,
+  sanitizePawzslyTranscript,
+} from "@/lib/pawzsly/conversation-write"
 
-// GET / DELETE /api/pawzly/conversations/[id] — one saved conversation,
+// GET / POST / DELETE /api/pawzly/conversations/[id] — one saved conversation,
 // owner-only. The ownership predicate (tenant + auth_user_id) sits in
 // every statement: another user's conversation id answers 404, exactly
 // as if it didn't exist. Delete cascades to the messages (FK
@@ -79,6 +84,62 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       messages,
     },
   })
+}
+
+// POST /api/pawzly/conversations/[id] — append messages to one saved
+// conversation, owner-only (same tenant + auth_user_id predicate as
+// GET/DELETE: another user's id answers 404). This is the guest→sign-in
+// merge's append leg: a guest transcript held in the panel's
+// sessionStorage cache is appended to the signed-in user's active
+// conversation instead of being lost or forked into a second thread.
+// Body: { messages: [{ role: "user" | "pawzsly" | "assistant", content,
+// urgency?, products?, links?, actions?, escalate_to_vet? }], context? }
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { user } = await sessionForSiteFlow().catch(() => ({ user: null as any }))
+  if (!user?.authUserId) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 })
+  }
+  const { id } = await params
+  if (!UUID_RE.test(id || "")) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 })
+  }
+
+  let body: any
+  try {
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 })
+  }
+  const messages = sanitizePawzslyTranscript(body?.messages)
+  if (!messages.length) {
+    return NextResponse.json({ error: "messages_required" }, { status: 400 })
+  }
+  const context = pawzslyTranscriptContext(body?.context)
+
+  const result = await withPg(async (c) => {
+    const s = await c.query(
+      `SELECT id FROM pawzly_chat_sessions WHERE id = $1 AND tenant_id = $2 AND auth_user_id = $3`,
+      [id, TENANT_ID(), user.authUserId],
+    )
+    if (!s.rowCount) return null
+    const appended = await insertPawzslyTranscript(c, id, messages, context)
+    await c.query(
+      `UPDATE pawzly_chat_sessions SET context = $1, updated_at = now() WHERE id = $2`,
+      [context, id],
+    )
+    return { appended }
+  }).catch((e) => {
+    console.error("[pawzly/conversations] append failed", e)
+    return undefined as any
+  })
+
+  if (result === undefined) {
+    return NextResponse.json({ error: "append_failed" }, { status: 500 })
+  }
+  if (!result) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 })
+  }
+  return NextResponse.json({ ok: true, id, appended: result.appended })
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

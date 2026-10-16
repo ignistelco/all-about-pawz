@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { ServicePrice, MemberSavingsBadge } from "@/components/site/islands/service-price"
+import { BreedAutocomplete } from "@/components/pawz/customer/BreedAutocomplete"
 import { PromoCodeBox, type AppliedPromo } from "@/components/site/islands/promo-code-box"
 import { AlertCircle as AlertIcon, Calendar as CalendarIcon, Check as CheckIcon, ChevronDown as ChevronDownIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Loader2 as SpinnerIcon, Mail as MailIcon, MapPin as MapPinIcon, PawPrint as PawPrintIcon, Scissors as ScissorsIcon, ShieldCheck as ShieldCheckIcon, PawPrint as PawPrint, Sun as SunIcon, Sunrise as SunriseIcon } from "lucide-react"
 
@@ -1386,22 +1387,23 @@ function PetModal({
   onSaved: (pet: PetOption, mode: PetModalMode) => void
 }) {
   const [name, setName] = useState(pet?.name || "")
-  const [breedId, setBreedId] = useState(() => {
-    if (pet?.breedId) return pet.breedId
-    if (pet?.breed && menu) return menu.breeds.find((b) => b.name === pet.breed)?.id || ""
-    return ""
-  })
+  // Breed comes from the public.breeds catalogue (738 breeds) via the
+  // shared autocomplete — replacing the dog_breeds-only menu this modal
+  // used before. Picking a suggestion stores the catalogue id on the pet
+  // record (dogs.breedId), so the breed's record — weight range, life
+  // span, temperament — follows the pet into every care context. Free
+  // text stays valid for mixes the catalogue doesn't carry.
+  const [breedName, setBreedName] = useState(pet?.breed || "")
+  const [breedId, setBreedId] = useState<string | null>(pet?.breedId || null)
   const [birthMonth, setBirthMonth] = useState(() => (pet?.birthDate ? pet.birthDate.slice(5, 7) : ""))
   const [birthYear, setBirthYear] = useState(() => (pet?.birthDate ? pet.birthDate.slice(0, 4) : ""))
   const [paw, setPaw] = useState(pet ? pawLevelFromWeight(pet.weightLbs || "") : 0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
 
-  const breeds = menu?.breeds || []
-  const breedName = breeds.find((b) => b.id === breedId)?.name || ""
   const thisYear = new Date().getFullYear()
   const years = Array.from({ length: 26 }, (_, i) => String(thisYear - i))
-  const valid = name.trim().length > 0 && !!breedId && paw > 0
+  const valid = name.trim().length > 0 && breedName.trim().length > 0 && paw > 0
 
   const save = async () => {
     setError("")
@@ -1469,21 +1471,20 @@ function PetModal({
             <label htmlFor="pet-breed" className={LABEL_CLS}>
               Breed <span className="text-gold-deep">*</span>
             </label>
-            <select
-              id="pet-breed"
-              value={breedId}
-              onChange={(e) => setBreedId(e.target.value)}
-              className={cn(SELECT_CLS, "mt-2")}
-            >
-              <option value="" disabled>
-                Select breed
-              </option>
-              {breeds.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+            <div className="mt-2">
+              <BreedAutocomplete
+                id="pet-breed"
+                value={breedName}
+                breedId={breedId}
+                species="dog"
+                onChange={(nextName, nextId) => {
+                  setBreedName(nextName)
+                  setBreedId(nextId)
+                }}
+                placeholder="Start typing your dog's breed"
+                className={cn(INPUT_CLS)}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

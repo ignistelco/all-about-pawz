@@ -1,6 +1,11 @@
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise"
+import {
+  insertPawzslyTranscript,
+  pawzslyTranscriptContext,
+  sanitizePawzslyTranscript,
+} from "@/lib/pawzsly/conversation-write"
 
 // GET /api/pawzly/conversations — the signed-in user's saved Pawzsly
 // conversations (the Memory page's list). Owner-scoped at the query
@@ -47,4 +52,57 @@ export async function GET() {
     return NextResponse.json({ error: "list_failed" }, { status: 500 })
   }
   return NextResponse.json({ signed_in: true, conversations })
+}
+
+// POST /api/pawzly/conversations — create a saved conversation from a
+// client-held transcript. This is the guest→sign-in merge's create leg:
+// a guest's panel conversation lives only in that tab's sessionStorage
+// (guests are never persisted by the chat route), so the moment the
+// visitor signs in, the panel posts the transcript here and it becomes
+// a real server conversation owned by the signed-in user. Signed-in
+// only (guests get 401 — there is no account to own the record), and
+// the row is stamped with the caller's own tenant + auth_user_id,
+// exactly like the chat route's persist step.
+export async function POST(req: NextRequest) {
+  const { user } = await sessionForSiteFlow().catch(() => ({ user: null as any }))
+  if (!user?.authUserId) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 })
+  }
+
+  let body: any
+  try {
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 })
+  }
+  const messages = sanitizePawzslyTranscript(body?.messages)
+  if (!messages.length) {
+    return NextResponse.json({ error: "messages_required" }, { status: 400 })
+  }
+  const context = pawzslyTranscriptContext(body?.context)
+  const firstUser = messages.find((m) => m.role === "user")
+  const title =
+    typeof body?.title === "string" && body.title.trim()
+      ? body.title.trim().slice(0, 80)
+      : firstUser
+        ? firstUser.content.slice(0, 80)
+        : "Pawzsly conversation"
+
+  const created = await withPg(async (c) => {
+    const s = await c.query(
+      `INSERT INTO pawzly_chat_sessions (tenant_id, auth_user_id, email, title, context) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [TENANT_ID(), user.authUserId, user.email || null, title, context],
+    )
+    const sid = String(s.rows[0].id)
+    const appended = await insertPawzslyTranscript(c, sid, messages, context)
+    return { id: sid, appended }
+  }).catch((e) => {
+    console.error("[pawzly/conversations] create failed", e)
+    return null
+  })
+
+  if (!created) {
+    return NextResponse.json({ error: "create_failed" }, { status: 500 })
+  }
+  return NextResponse.json({ signed_in: true, id: created.id, appended: created.appended })
 }

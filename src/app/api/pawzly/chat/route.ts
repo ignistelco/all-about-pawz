@@ -24,6 +24,12 @@ import {
   type Ymd,
 } from "@/lib/pawzly/booking-capture"
 import { logAiInvocation } from "@/lib/ai/log-invocation"
+import {
+  PAWZSLY_TOOLS,
+  executePawzslyTool,
+  type ToolAction,
+  type ToolCard,
+} from "@/lib/pawzly/tools"
 import { getCatalogEntries, getCatalogTopics } from "@/lib/seopages/catalog"
 import { pgQuery } from "@/lib/pg"
 import {
@@ -144,6 +150,163 @@ async function gateway(messages: { role: string; content: string }[], maxTokens 
       })
       continue
     }
+  }
+  return null
+}
+
+type GatewayToolCall = { id: string; name: string; args: Record<string, unknown> }
+
+/** Tool-calling loop on the gateway (I-6): the model may call the Pawzsly
+ *  tools (src/lib/pawzly/tools.ts) for up to 4 rounds; every call executes
+ *  through the same server paths a human click uses, and the final answer
+ *  is worded ONLY from tool results. Returns null when the gateway is
+ *  unreachable — the caller then runs today's code-decides pipeline
+ *  unchanged. A first response with content and no tool calls IS the
+ *  answer (the degrade-to-today path). Triage never runs through here:
+ *  the clinical path's behavior is untouched. */
+async function gatewayWithTools(args: {
+  system: string
+  history: { role: string; content: string }[]
+  message: string
+  user: any
+  req: NextRequest
+}): Promise<{ reply: string; cards: ToolCard[]; actions: ToolAction[]; usedTools: boolean } | null> {
+  if (!GATEWAY_KEY) return null
+  const seen = new Map<string, ToolCard>()
+  const cards: ToolCard[] = []
+  const actions: ToolAction[] = []
+  let usedTools = false
+  for (const model of MODELS) {
+    const convo: any[] = [
+      { role: "system", content: args.system },
+      ...args.history,
+      { role: "user", content: args.message },
+    ]
+    let modelFailed = false
+    for (let round = 0; round <= 4; round++) {
+      const startedAt = Date.now()
+      let j: any = null
+      try {
+        const r = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
+          method: "POST",
+          headers: { "content-type": "application/json", Authorization: `Bearer ${GATEWAY_KEY}` },
+          body: JSON.stringify({
+            model,
+            messages: convo,
+            tools: PAWZSLY_TOOLS,
+            tool_choice: "auto",
+            max_tokens: model.endsWith("-free") ? 1000 : 600,
+            temperature: 0.2,
+          }),
+          signal: AbortSignal.timeout(model.endsWith("-free") ? 15_000 : 25_000),
+        })
+        if (!r.ok) {
+          await logAiInvocation({
+            feature: "pawzsly_tool_loop",
+            provider: "vercel-ai-gateway",
+            modelRef: model,
+            tenantId: TENANT_ID(),
+            latencyMs: Date.now() - startedAt,
+            status: "error",
+            error: `gateway HTTP ${r.status}`,
+            metadata: { http_status: r.status, round },
+          })
+          modelFailed = true
+          break
+        }
+        j = await r.json()
+      } catch (e) {
+        await logAiInvocation({
+          feature: "pawzsly_tool_loop",
+          provider: "vercel-ai-gateway",
+          modelRef: model,
+          tenantId: TENANT_ID(),
+          latencyMs: Date.now() - startedAt,
+          status: "error",
+          error: e instanceof Error ? e.message : String(e),
+          metadata: { round },
+        })
+        modelFailed = true
+        break
+      }
+      const msg = j?.choices?.[0]?.message || {}
+      const usage = {
+        inputTokens: j?.usage?.prompt_tokens ?? null,
+        outputTokens: j?.usage?.completion_tokens ?? null,
+      }
+      const rawCalls: any[] = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
+      const calls: GatewayToolCall[] = rawCalls
+        .map((tc) => {
+          let parsed: Record<string, unknown> = {}
+          try {
+            parsed = JSON.parse(String(tc?.function?.arguments || "{}"))
+          } catch { /* malformed args → the tool answers with its own guard */ }
+          return { id: String(tc?.id || ""), name: String(tc?.function?.name || ""), args: parsed }
+        })
+        .filter((c) => c.name)
+      if (!calls.length) {
+        const out = String(msg.content || "").trim()
+        await logAiInvocation({
+          feature: "pawzsly_tool_loop",
+          provider: "vercel-ai-gateway",
+          modelRef: model,
+          tenantId: TENANT_ID(),
+          ...usage,
+          latencyMs: Date.now() - startedAt,
+          status: out ? "success" : "error",
+          ...(out ? {} : { error: "gateway returned empty content" }),
+          metadata: { round, used_tools: usedTools },
+        })
+        if (out) return { reply: out, cards, actions, usedTools }
+        modelFailed = true
+        break
+      }
+      // Execute this round's calls through the real server paths.
+      usedTools = true
+      convo.push({ role: "assistant", content: msg.content ?? null, tool_calls: rawCalls })
+      for (const call of calls) {
+        const res = await executePawzslyTool(
+          call.name,
+          call.args,
+          {
+            user: args.user,
+            tenantId: TENANT_ID(),
+            origin: args.req.nextUrl.origin,
+            cookie: args.req.headers.get("cookie") || "",
+          },
+          seen,
+        )
+        for (const c of res.cards || []) {
+          if (!cards.some((x) => x.id === c.id)) cards.push(c)
+        }
+        for (const a of res.actions || []) actions.push(a)
+        convo.push({ role: "tool", tool_call_id: call.id, content: res.text.slice(0, 3000) })
+      }
+      if (round === 4) {
+        // Tool budget spent: one final worded answer grounded only in the
+        // tool results already in the conversation (no tools offered).
+        const final = await gateway(
+          [
+            {
+              role: "system",
+              content:
+                "You are Pawzly. Answer the shopper now in under 110 words using ONLY the tool results in this conversation. Never invent products, prices, pets, orders, or outcomes. If a tool said something didn't happen, say so plainly.",
+            },
+            ...convo.filter((m) => m.role !== "system").map((m) => ({
+              role: m.role === "tool" ? "user" : m.role,
+              content: String(m.content || "").slice(0, 1200),
+            })),
+          ],
+          260,
+          false,
+          "pawzsly_tool_loop",
+        )
+        if (final) return { reply: final.trim(), cards, actions, usedTools }
+        modelFailed = true
+      }
+    }
+    if (!modelFailed) return null
+    // fall through to the next model
   }
   return null
 }
@@ -657,7 +820,7 @@ export async function POST(req: NextRequest) {
   let escalate = false
   let products: any[] = []
   let links: { label: string; href: string }[] = []
-  let actions: { type: "context"; context: PawzslyContext; label: string }[] = []
+  let actions: ToolAction[] = []
   let triageId: string | null = null
   let triageSessionId: string | null = null
   let triageUnavailable = false
@@ -1035,11 +1198,37 @@ export async function POST(req: NextRequest) {
   // (defaults INFO / false / [] stand when the engine could not run and
   // the generic reply answered — no clinical claim is made then).
 
+  // 1b) Tool-calling operator loop (I-6) — Shop context only, and never
+  // for emergencies (the triage text stands verbatim there) or when the
+  // triage engine already answered a symptom report. The model calls the
+  // real tools; the final wording is grounded only in their results.
+  // When the loop runs, it owns products + actions and sections 2/2b are
+  // skipped; when the gateway is unreachable it returns null and today's
+  // pipeline runs exactly as before.
+  let toolDriven = false
+  if (context === "shop" && urgency !== "EMERGENCY" && !triageMsg) {
+    const loop = await gatewayWithTools({
+      system:
+        "You are Pawzly, the shopping and pet-care helper for All About Pawz in Memphis, working through tools. Use search_products whenever the shopper wants a product, add_to_bag only with an id from search results and only when they asked to add it, list_my_pets / create_pet for pet questions and new pets (new-pet owners are a primary path — gather name, species, breed, weight), lookup_orders for order questions, get_breed_info for breed facts. Final answers may ONLY use facts from tool results — never invent products, prices, pets, orders, or outcomes. You are not a veterinarian and must not diagnose; for anything urgent, tell them to contact an emergency vet immediately. Never mention suppliers or internal sourcing." +
+        (pets ? `\nPets on file: ${pets}` : ""),
+      history,
+      message,
+      user,
+      req,
+    }).catch(() => null)
+    if (loop && loop.reply) {
+      reply = loop.reply
+      toolDriven = true
+      if (loop.cards.length) products = loop.cards
+      if (loop.actions.length) actions = loop.actions
+    }
+  }
+
   // 2) Products via Algolia (fast, ~15ms) — swapped from DB which timed out (504)
   // The searchAlgoliaProducts function already filters zero-prices and cleans
   // names/brands of supplier junk. Shop context only: Tele-triage stays a
   // clinical conversation, no product picks.
-  if (urgency !== "EMERGENCY" && context === "shop") {
+  if (urgency !== "EMERGENCY" && context === "shop" && !toolDriven) {
     const pick = await productQuery(message, reply, pets)
     if (pick) {
       const hits = await searchAlgoliaProducts(pick.query, 4).catch(() => [])
@@ -1050,7 +1239,7 @@ export async function POST(req: NextRequest) {
   // 2b) Ground the final wording on the real products so the reply never
   // invents a brand or product line. Emergencies keep the triage text as-is.
   // Shop context only — Tele-triage keeps the triage engine's words verbatim.
-  if (triageMsg && urgency !== "EMERGENCY" && context === "shop") {
+  if (triageMsg && urgency !== "EMERGENCY" && context === "shop" && !toolDriven) {
     const list = products.map((p) => `- ${p.name} (${p.brand})`).join("\n")
     const grounded = await gateway(
       [

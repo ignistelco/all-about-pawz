@@ -9,7 +9,7 @@
 // this page is the hub + summary.
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, CreditCard, House, Loader2, Settings, UserCog } from 'lucide-react';
+import { Bell, Bot, CreditCard, House, Loader2, Settings, UserCog } from 'lucide-react';
 
 interface Account {
   firstName?: string;
@@ -36,6 +36,12 @@ const CARDS = [
     icon: Bell,
     title: 'Communication Preferences',
     blurb: 'How and when we reach you about appointments, orders, and offers.',
+  },
+  {
+    href: '/customer/profile/ai-preferences',
+    icon: Bot,
+    title: 'Pawzsly & AI',
+    blurb: 'Choose what Pawzsly may help with — and what it may do for you.',
   },
   {
     href: '/customer/settings',

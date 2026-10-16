@@ -451,6 +451,7 @@ const CUSTOMER_NAV: CustomerNavBlock[] = [
       { label: 'Payment Methods', icon: CreditCard, href: '/customer/profile/payment-methods' },
       { label: 'Address Book', icon: House, href: '/customer/profile/address-book' },
       { label: 'Communication Preferences', icon: Bell, href: '/customer/profile/communication-preferences' },
+      { label: 'Pawzsly & AI', icon: Bot, href: '/customer/profile/ai-preferences' },
       { label: 'Documents', icon: FileText, href: '/customer/documents' },
       { label: 'Pet Gallery', icon: PawPrint, href: '/customer/pets/gallery' },
     ],
