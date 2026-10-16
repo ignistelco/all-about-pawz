@@ -1,7 +1,15 @@
 // ---------------------------------------------------------------------------
-// Footer navigation data — the full footer structure per owner spec.
-// Drives the SiteFooter component. Data-driven: one change here updates
-// every page's footer (the footer renders on every route via SiteChrome).
+// Footer navigation data — the full footer structure per owner spec
+// (2026-10-15 reshuffle). Mirrors the rendered footers exactly
+// (src/components/site/footer.tsx + src/components/seopages/Footer.tsx):
+// one change here must be made there too, so the sources can never drift.
+// Consumed by the FAQ flyout (Policies column).
+//
+// Column map: Customer Care (unchanged) · Services · Education
+// (Learning Academy + Pawzsly U + Pet Education Center) · Partners
+// (every partner type) · Corporate (brand/company matter) · then the
+// secondary groups Shop / Booking / Serving / Policies, and the Legal
+// row (Sitemap + Brand Opt-Out, quietly, at the foot of the page).
 // ---------------------------------------------------------------------------
 
 export type FooterLink = {
@@ -28,7 +36,6 @@ export const FOOTER_NAV: FooterColumn[] = [
         { label: "Contact Us", href: "/docs/help/contact/contact-us" },
         { label: "Website Accessibility Policy", href: "/docs/help/accessibility/website-accessibility" },
       ]},
-      { label: "Feedback", href: "/feedback" },
     ],
   },
   {
@@ -36,6 +43,11 @@ export const FOOTER_NAV: FooterColumn[] = [
     links: [
       { label: "Subscription Perks", href: "/customer/subscriptions" },
       { label: "Dog Grooming", href: "/services" },
+    ],
+  },
+  {
+    heading: "Education",
+    links: [
       { label: "Learning Academy", href: "/learn", children: [
         { label: "Animal Behavior Technician", href: "/learn/courses/animal-behavior-technician" },
         { label: "Animal Care Assistant", href: "/learn/courses/animal-care-assistant" },
@@ -53,9 +65,22 @@ export const FOOTER_NAV: FooterColumn[] = [
         { label: "Veterinary Technology", href: "/learn/courses/veterinary-technology" },
         { label: "Zookeeper Assistant", href: "/learn/courses/zookeeper-assistant" },
       ]},
-      { label: "Veterinary Partners", href: "/veterinary-partners" },
-      { label: "Pet Insurance", href: "/pet-insurance" },
       { label: "Pawzsly U", href: "/pawzsly-u" },
+      { label: "Pet Education Center", href: "/pet-education", children: [
+        { label: "Articles By Pets", href: "/pet-education/articles" },
+        { label: "Pet Care Sheets", href: "/pet-education/care-sheets" },
+        { label: "SEO Pet Care Library (167+ Guides)", href: "/guides" },
+      ]},
+    ],
+  },
+  {
+    heading: "Partners",
+    links: [
+      { label: "Veterinary Partners", href: "/veterinary-partners" },
+      { label: "Grooming Partners & Franchises", href: "/partners/grooming" },
+      { label: "Pharmacy Partners", href: "/partners/pharmacy" },
+      { label: "Partner With Us", href: "/partners" },
+      { label: "Pet Insurance", href: "/pet-insurance" },
     ],
   },
   {
@@ -67,17 +92,14 @@ export const FOOTER_NAV: FooterColumn[] = [
       { label: "Sellers", href: "/seller", children: [
         { label: "Seller Program", href: "/seller" },
       ]},
-      { label: "Grooming Partners", href: "/partners/grooming" },
-      { label: "Pharmacy Partners", href: "/partners/pharmacy" },
       { label: "Gift Cards", href: "/gift-cards" },
       { label: "Coupons and Promos", href: "/offers" },
       { label: "Investors", href: "/docs/help/contact/contact-us" },
       { label: "Sustainability", href: "/policies/sustainability" },
+      { label: "Help Center", href: "/docs" },
+      { label: "Feedback", href: "/feedback" },
       { label: "Advertise with Us", href: "/docs/help/contact/contact-us" },
-      { label: "Pricing", href: "/pricing" },
-      { label: "Services", href: "/services" },
-      { label: "Contact", href: "/docs/help/contact/contact-us" },
-      { label: "Our Process", href: "/process" },
+      { label: "Policies", href: "/policies" },
     ],
   },
   {
@@ -87,7 +109,9 @@ export const FOOTER_NAV: FooterColumn[] = [
       { label: "Dog Supplies", href: "/shop/dog" },
       { label: "Cat Supplies", href: "/shop/cat" },
       { label: "Products", href: "/shop" },
-      { label: "Collections", href: "/shop/collections" },
+      { label: "Collections", href: "/shop/collections", children: [
+        { label: "Pets in the Classroom", href: "/shop/collections/pets-in-the-classroom" },
+      ]},
       { label: "View Bag", href: "/shop/bag" },
     ],
   },
@@ -124,6 +148,13 @@ export const FOOTER_NAV: FooterColumn[] = [
       { label: "Terms of Use", href: "/policies/terms-of-use" },
       { label: "Your Privacy Choices", href: "/policies/privacy-policy#choices" },
       { label: "Vaccinations", href: "/policies/vaccinations" },
+    ],
+  },
+  {
+    heading: "Legal",
+    links: [
+      { label: "Sitemap", href: "/sitemap" },
+      { label: "Brand Opt-Out", href: "/brand-opt-out" },
     ],
   },
 ]

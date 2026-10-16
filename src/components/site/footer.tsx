@@ -12,24 +12,39 @@ function InstagramIcon() { return (<svg viewBox="0 0 24 24" className="h-5 w-5" 
 function TikTokIcon() { return (<svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.83 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 1 0 15.73 16v-3.66a8.16 8.16 0 0 0 4.82 1.55V8.45a4.85 4.85 0 0 1-.96-.1v.34z"/></svg>) }
 function PinterestIcon() { return (<svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.08 3.16 9.43 7.63 11.18-.11-.95-.2-2.4.04-3.44.22-.93 1.4-5.94 1.4-5.94s-.36-.72-.36-1.78c0-1.67.97-2.92 2.18-2.92 1.03 0 1.53.77 1.53 1.7 0 1.04-.66 2.59-1 4.03-.28 1.2.6 2.18 1.78 2.18 2.14 0 3.78-2.26 3.78-5.52 0-2.88-2.07-4.9-5.03-4.9-3.43 0-5.44 2.57-5.44 5.23 0 1.04.4 2.15.9 2.75.1.12.11.22.08.34l-.33 1.37c-.05.22-.17.27-.4.16-1.5-.7-2.44-2.88-2.44-4.65 0-3.78 2.75-7.26 7.93-7.26 4.16 0 7.4 2.97 7.4 6.93 0 4.14-2.6 7.47-6.21 7.47-1.21 0-2.35-.63-2.74-1.38l-.75 2.85c-.27 1.04-1 2.35-1.49 3.15A12 12 0 1 0 12 0z"/></svg>) }
 
-// Real payment SVG logos
+// Real payment SVG logos — brand marks keep their own network colors
+// (functional third-party marks; never recolored by the brand pass).
+// Each mark deep-links to that network's own terms/agreement page.
 function VisaLogo() { return (<svg viewBox="0 0 80 26" className="h-6 w-auto"><rect width="80" height="26" rx="4" fill="#1A1F71"/><text x="40" y="18" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="bold" fontFamily="Arial">VISA</text></svg>) }
 function MastercardLogo() { return (<svg viewBox="0 0 80 26" className="h-6 w-auto"><rect width="80" height="26" rx="4" fill="#16161D"/><circle cx="32" cy="13" r="9" fill="#EB001B"/><circle cx="48" cy="13" r="9" fill="#F79E1B"/><path d="M40 6.5a9 9 0 0 0 0 13 9 9 0 0 0 0-13" fill="#FF5F00"/></svg>) }
 function AmexLogo() { return (<svg viewBox="0 0 80 26" className="h-6 w-auto"><rect width="80" height="26" rx="4" fill="#2E77BB"/><text x="40" y="18" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="bold" fontFamily="Arial">AMEX</text></svg>) }
+function PayPalLogo() { return (<svg viewBox="0 0 80 26" className="h-6 w-auto"><rect width="80" height="26" rx="4" fill="#16161D"/><text x="40" y="18" textAnchor="middle" fill="#009CDE" fontSize="11" fontWeight="bold" fontStyle="italic" fontFamily="Arial">PayPal</text></svg>) }
 function ApplePayLogo() { return (<svg viewBox="0 0 80 26" className="h-6 w-auto"><rect width="80" height="26" rx="4" fill="#16161D"/><text x="40" y="18" textAnchor="middle" fill="#fff" fontSize="11" fontWeight="600" fontFamily="Arial">Pay</text></svg>) }
 function GooglePayLogo() { return (<svg viewBox="0 0 80 26" className="h-6 w-auto"><rect width="80" height="26" rx="4" fill="#16161D"/><text x="40" y="18" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="600" fontFamily="Arial">G Pay</text></svg>) }
+function StripeLogo() { return (<svg viewBox="0 0 80 26" className="h-6 w-auto"><rect width="80" height="26" rx="4" fill="#635BFF"/><text x="40" y="18" textAnchor="middle" fill="#fff" fontSize="11" fontWeight="bold" fontFamily="Arial">stripe</text></svg>) }
 
-// Pipe divider between groups in secondary nav
-function Pipe() { return <span className="text-gold-deep/20 mx-2">|</span> }
+// Payment marks, each deep-linked to the network's own terms page
+// (URLs verified reachable 2026-10-15).
+const PAYMENT_MARKS: { label: string; termsHref: string; Logo: () => React.ReactNode }[] = [
+  { label: "Visa", termsHref: "https://usa.visa.com/legal.html", Logo: VisaLogo },
+  { label: "Mastercard", termsHref: "https://mastercard.com/us/en/terms-of-use.html", Logo: MastercardLogo },
+  { label: "American Express", termsHref: "https://www.americanexpress.com/icc/website-rules-and-regulations.html", Logo: AmexLogo },
+  { label: "PayPal", termsHref: "https://www.paypal.com/us/legalhub/paypal/useragreement-full", Logo: PayPalLogo },
+  { label: "Google Pay", termsHref: "https://payments.google.com/payments/apis-secure/u/0/get_legal_document?ldo=0&ldt=buyertos&ldr=us", Logo: GooglePayLogo },
+  { label: "Apple Pay", termsHref: "https://www.apple.com/legal/", Logo: ApplePayLogo },
+  { label: "Stripe", termsHref: "https://stripe.com/legal/ssa", Logo: StripeLogo },
+]
+
+// Pipe divider between items in the legal row
+function Pipe() { return <span className="text-orange-700/40 mx-2">|</span> }
 
 // Expandable — FLAT on black canvas, no box/border/container. Pushes content DOWN inline.
-// Chevron icons + hover text are WHITE/gold (NOT black — black is invisible on the
-// dark footer background, and black hover text is unreadable).
+// Chevron icons are WHITE (visible on the dark footer); accents are brand orange.
 function Expandable({ label, href, subItems }: { label: string; href: string; subItems: { label: string; href: string }[] }) {
   const [open, setOpen] = useState(false)
   return (
     <div>
-      <button onClick={() => setOpen(o => !o)} className="flex items-center gap-1 text-base text-on-dark-muted hover:text-white transition-colors">
+      <button onClick={() => setOpen(o => !o)} className="flex items-center gap-1 text-base text-neutral-400 hover:text-white transition-colors">
         {label}
         {open ? <ChevronUp size={14} className="text-white" /> : <ChevronDown size={14} className="text-white" />}
       </button>
@@ -37,7 +52,7 @@ function Expandable({ label, href, subItems }: { label: string; href: string; su
         <div className="mt-2">
           {subItems.map(s => (
             <div key={s.href} className="py-1">
-              <Link href={s.href} className="text-sm text-on-dark-muted/70 hover:text-white transition-colors">› {s.label}</Link>
+              <Link href={s.href} className="text-sm text-neutral-500 hover:text-white transition-colors">› {s.label}</Link>
             </div>
           ))}
         </div>
@@ -53,14 +68,14 @@ function DropdownBar({ icon: Icon, label, items }: { icon: React.ComponentType<{
   const [open, setOpen] = useState(false)
   return (
     <div>
-      <button onClick={() => setOpen(o => !o)} className="flex items-center gap-1.5 text-sm font-semibold text-on-dark-muted hover:text-white transition-colors">
+      <button onClick={() => setOpen(o => !o)} className="flex items-center gap-1.5 text-sm font-semibold text-neutral-400 hover:text-white transition-colors">
         <Icon size={14} className="text-white" /> {label}
         {open ? <ChevronUp size={12} className="text-white" /> : <ChevronDown size={12} className="text-white" />}
       </button>
       {open && (
         <div className="mt-2">
           {items.map(item => (
-            <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className="block py-1 text-sm text-on-dark-muted/70 hover:text-white whitespace-nowrap transition-colors">
+            <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className="block py-1 text-sm text-neutral-500 hover:text-white whitespace-nowrap transition-colors">
               {item.label}
             </Link>
           ))}
@@ -70,40 +85,44 @@ function DropdownBar({ icon: Icon, label, items }: { icon: React.ComponentType<{
   )
 }
 
+const headingCls = "font-display text-[17px] font-bold tracking-[0.06em] text-orange-600"
+const linkCls = "block text-base text-neutral-400 hover:text-orange-600 transition-colors"
+
 export function SiteFooter() {
   return (
     <footer className="bg-black">
       <div className="w-full px-8 lg:px-12">
 
-        {/* ===== TIER 1: 5-COLUMN GRID WITH VERTICAL DIVIDING LINES BETWEEN COLUMNS ===== */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 items-start gap-0 py-16">
+        {/* ===== TIER 1: 6-COLUMN GRID WITH VERTICAL DIVIDING LINES BETWEEN COLUMNS =====
+            Brand · Customer Care · Services · Education · Partners · Corporate */}
+        <div className="grid grid-cols-2 lg:grid-cols-6 items-start gap-0 py-16">
           {/* Column 1: Brand */}
-          <div className="px-6 border-r border-gold/10">
+          <div className="px-6 border-r border-orange-600/15">
             <img src="/brand/footer-logo.png" alt="All About Pawz — Luxury Pet Grooming, Memphis, TN" width={1021} height={729} className="h-16 w-auto" />
-            <p className="mt-3 text-sm font-bold tracking-[0.15em] text-gold-deep">LUXURY PET GROOMING</p>
-            <p className="mt-3 text-sm leading-relaxed text-on-dark-muted">Premium grooming, wellness and care for your beloved pets. Because they deserve the very best.</p>
-            <div className="mt-5 space-y-2 text-sm text-on-dark-muted">
-              <p className="flex items-center gap-2"><MapPin size={14} className="text-gold-deep" /> {BUSINESS.address.street}, {BUSINESS.address.city}, {BUSINESS.address.region} {BUSINESS.address.postalCode}</p>
-              <p className="flex items-center gap-2"><Phone size={14} className="text-gold-deep" /> <a href={`tel:${BUSINESS.phone}`} className="hover:text-gold-deep">{BUSINESS.phoneDisplay}</a></p>
-              <p className="flex items-center gap-2"><Mail size={14} className="text-gold-deep" /> <a href={`mailto:${BUSINESS.email}`} className="hover:text-gold-deep">{BUSINESS.email}</a></p>
+            <p className="mt-3 text-sm font-bold tracking-[0.15em] text-orange-600">LUXURY PET GROOMING</p>
+            <p className="mt-3 text-sm leading-relaxed text-neutral-400">Premium grooming, wellness and care for your beloved pets. Because they deserve the very best.</p>
+            <div className="mt-5 space-y-2 text-sm text-neutral-400">
+              <p className="flex items-center gap-2"><MapPin size={14} className="text-orange-600" /> {BUSINESS.address.street}, {BUSINESS.address.city}, {BUSINESS.address.region} {BUSINESS.address.postalCode}</p>
+              <p className="flex items-center gap-2"><Phone size={14} className="text-orange-600" /> <a href={`tel:${BUSINESS.phone}`} className="hover:text-orange-600">{BUSINESS.phoneDisplay}</a></p>
+              <p className="flex items-center gap-2"><Mail size={14} className="text-orange-600" /> <a href={`mailto:${BUSINESS.email}`} className="hover:text-orange-600">{BUSINESS.email}</a></p>
             </div>
             <div className="mt-5 flex items-center gap-4">
-              <a href="https://www.facebook.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Facebook" className="text-on-dark-muted hover:text-gold-deep"><FacebookIcon /></a>
-              <a href="https://www.instagram.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Instagram" className="text-on-dark-muted hover:text-gold-deep"><InstagramIcon /></a>
-              <a href="https://www.tiktok.com/@allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on TikTok" className="text-on-dark-muted hover:text-gold-deep"><TikTokIcon /></a>
-              <a href="https://www.pinterest.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Pinterest" className="text-on-dark-muted hover:text-gold-deep"><PinterestIcon /></a>
+              <a href="https://www.facebook.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Facebook" className="text-neutral-400 hover:text-orange-600"><FacebookIcon /></a>
+              <a href="https://www.instagram.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Instagram" className="text-neutral-400 hover:text-orange-600"><InstagramIcon /></a>
+              <a href="https://www.tiktok.com/@allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on TikTok" className="text-neutral-400 hover:text-orange-600"><TikTokIcon /></a>
+              <a href="https://www.pinterest.com/allaboutpawz" target="_blank" rel="noopener noreferrer" aria-label="All About Pawz on Pinterest" className="text-neutral-400 hover:text-orange-600"><PinterestIcon /></a>
             </div>
           </div>
 
-          {/* Column 2: Customer Care */}
-          <div className="px-6 border-r border-gold/10">
-            <h3 className="text-sm font-bold tracking-[0.18em] text-gold-deep">CUSTOMER CARE</h3>
+          {/* Column 2: Customer Care — unchanged per owner spec */}
+          <div className="px-6 border-r border-orange-600/15">
+            <h3 className={headingCls}>CUSTOMER CARE</h3>
             <div className="mt-4 space-y-3">
-              <Link href="/policies/refunds-returns" className="block text-base text-on-dark-muted hover:text-gold-deep">Returns</Link>
-              <Link href="/policies/shipping-delivery" className="block text-base text-on-dark-muted hover:text-gold-deep">Shipping Info</Link>
-              <Link href="/account" className="block text-base text-on-dark-muted hover:text-gold-deep">Order Lookup</Link>
-              <Link href="/faq#recalls" className="block text-base text-on-dark-muted hover:text-gold-deep">Recalls</Link>
-              <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Store Locator</Link>
+              <Link href="/policies/refunds-returns" className={linkCls}>Returns</Link>
+              <Link href="/policies/shipping-delivery" className={linkCls}>Shipping Info</Link>
+              <Link href="/account" className={linkCls}>Order Lookup</Link>
+              <Link href="/faq#recalls" className={linkCls}>Recalls</Link>
+              <Link href="/docs/help/contact/contact-us" className={linkCls}>Store Locator</Link>
               <Expandable label="Help" href="/docs" subItems={[
                 { label: "Contact Us", href: "/docs/help/contact/contact-us" },
                 { label: "Website Accessibility Policy", href: "/docs/help/accessibility/website-accessibility" },
@@ -112,11 +131,18 @@ export function SiteFooter() {
           </div>
 
           {/* Column 3: Services */}
-          <div className="px-6 border-r border-gold/10">
-            <h3 className="text-sm font-bold tracking-[0.18em] text-gold-deep">SERVICES</h3>
+          <div className="px-6 border-r border-orange-600/15">
+            <h3 className={headingCls}>SERVICES</h3>
             <div className="mt-4 space-y-3">
-              <Link href="/customer/subscriptions" className="block text-base text-on-dark-muted hover:text-gold-deep">Subscription Perks</Link>
-              <Link href="/services" className="block text-base text-on-dark-muted hover:text-gold-deep">Dog Grooming</Link>
+              <Link href="/customer/subscriptions" className={linkCls}>Subscription Perks</Link>
+              <Link href="/services" className={linkCls}>Dog Grooming</Link>
+            </div>
+          </div>
+
+          {/* Column 4: Education — Pawzsly U paired with the Learning Center */}
+          <div className="px-6 border-r border-orange-600/15">
+            <h3 className={headingCls}>EDUCATION</h3>
+            <div className="mt-4 space-y-3">
               <Expandable label="Learning Academy" href="/learn" subItems={[
                 { label: "Animal Behavior Technician", href: "/learn/courses/animal-behavior-technician" },
                 { label: "Animal Care Assistant", href: "/learn/courses/animal-care-assistant" },
@@ -134,28 +160,33 @@ export function SiteFooter() {
                 { label: "Veterinary Technology", href: "/learn/courses/veterinary-technology" },
                 { label: "Zookeeper Assistant", href: "/learn/courses/zookeeper-assistant" },
               ]} />
+              <Link href="/pawzsly-u" className={linkCls}>Pawzsly U</Link>
+              <Expandable label="Pet Education Center" href="/pet-education" subItems={[
+                { label: "Articles By Pets", href: "/pet-education/articles" },
+                { label: "Pet Care Sheets", href: "/pet-education/care-sheets" },
+                { label: "SEO Pet Care Library (167+ Guides)", href: "/guides" },
+              ]} />
             </div>
           </div>
 
-          {/* Column 4: Other Site Content */}
-          <div className="px-6 border-r border-gold/10">
-            <h3 className="text-sm font-bold tracking-[0.18em] text-gold-deep">OTHER SITE CONTENT</h3>
+          {/* Column 5: Partners — every partner type */}
+          <div className="px-6 border-r border-orange-600/15">
+            <h3 className={headingCls}>PARTNERS</h3>
             <div className="mt-4 space-y-3">
-              <Link href="/veterinary-partners" className="block text-base text-on-dark-muted hover:text-gold-deep">Veterinary Partners</Link>
-              <Link href="/partners/grooming" className="block text-base text-on-dark-muted hover:text-gold-deep">Grooming Partners &amp; Franchises</Link>
-              <Link href="/partners/pharmacy" className="block text-base text-on-dark-muted hover:text-gold-deep">Pharmacy Partners</Link>
-              <Link href="/partners" className="block text-base text-on-dark-muted hover:text-gold-deep">Partner With Us</Link>
-              <Link href="/pet-insurance" className="block text-base text-on-dark-muted hover:text-gold-deep">Pet Insurance</Link>
-              <Link href="/pawzsly-u" className="block text-base text-on-dark-muted hover:text-gold-deep">Pawzsly U</Link>
+              <Link href="/veterinary-partners" className={linkCls}>Veterinary Partners</Link>
+              <Link href="/partners/grooming" className={linkCls}>Grooming Partners &amp; Franchises</Link>
+              <Link href="/partners/pharmacy" className={linkCls}>Pharmacy Partners</Link>
+              <Link href="/partners" className={linkCls}>Partner With Us</Link>
+              <Link href="/pet-insurance" className={linkCls}>Pet Insurance</Link>
             </div>
             {/* Owner-published footer links from the admin CMS
                 (menu_key 'footer') — renders nothing until published. */}
             <CmsFooterLinks />
           </div>
 
-          {/* Column 5: Corporate — no right border */}
+          {/* Column 6: Corporate — no right border */}
           <div className="px-6">
-            <h3 className="text-sm font-bold tracking-[0.18em] text-gold-deep">CORPORATE</h3>
+            <h3 className={headingCls}>CORPORATE</h3>
             <div className="mt-4 space-y-3">
               <Expandable label="About Us" href="/about" subItems={[
                 { label: "Code of Ethics", href: "/about#code-of-ethics" },
@@ -163,56 +194,45 @@ export function SiteFooter() {
               <Expandable label="Sellers" href="/seller" subItems={[
                 { label: "Seller Program", href: "/seller" },
               ]} />
-              <Link href="/brand-opt-out" className="block text-base text-on-dark-muted hover:text-gold-deep">Brand Opt-Out (Manufacturers)</Link>
-              <Link href="/gift-cards" className="block text-base text-on-dark-muted hover:text-gold-deep">Gift Cards</Link>
-              <Link href="/offers" className="block text-base text-on-dark-muted hover:text-gold-deep">Coupons and Promos</Link>
-              <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Investors</Link>
-              <Link href="/policies/sustainability" className="block text-base text-on-dark-muted hover:text-gold-deep">Sustainability</Link>
-              <Link href="/docs" className="block text-base text-on-dark-muted hover:text-gold-deep">Help Center</Link>
-              <Link href="/feedback" className="block text-base text-on-dark-muted hover:text-gold-deep">Feedback</Link>
-              <Link href="/docs/help/contact/contact-us" className="block text-base text-on-dark-muted hover:text-gold-deep">Advertise with Us</Link>
+              <Link href="/gift-cards" className={linkCls}>Gift Cards</Link>
+              <Link href="/offers" className={linkCls}>Coupons and Promos</Link>
+              <Link href="/docs/help/contact/contact-us" className={linkCls}>Investors</Link>
+              <Link href="/policies/sustainability" className={linkCls}>Sustainability</Link>
+              <Link href="/docs" className={linkCls}>Help Center</Link>
+              <Link href="/feedback" className={linkCls}>Feedback</Link>
+              <Link href="/docs/help/contact/contact-us" className={linkCls}>Advertise with Us</Link>
+              <Link href="/policies" className={linkCls}>Policies</Link>
             </div>
           </div>
         </div>
 
         {/* ===== TIER 2: SECONDARY NAV BAR =====
-            Distributed edge-to-edge (justify-between). Groups separated by
-            TALL VERTICAL LINES (border-l border-gold/30 — visible). Within
-            the text links group, short | pipes separate individual links.
+            The old text-link row (Pricing / Services / Contact / Our Process)
+            is REMOVED per owner spec. What remains: Shop, Booking, Serving,
+            Policies — groups separated by TALL VERTICAL LINES on desktop.
             Expandable sections push DOWN within their column. No box/border
             around expanded content — flat on black canvas. */}
-        <div className="mt-10 flex flex-wrap items-start justify-center gap-x-10 gap-y-7 border-t border-gold/15 pt-8 pb-10 xl:flex-nowrap xl:justify-evenly xl:gap-x-0">
-          {/* Group 1: Text links (short pipes between items, no tall line) */}
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Link href="/pricing" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Pricing</Link>
-            <Pipe />
-            <Link href="/services" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Services</Link>
-            <Pipe />
-            <Link href="/docs/help/contact/contact-us" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Contact</Link>
-            <Pipe />
-            <Link href="/process" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">Our Process</Link>
+        <div className="mt-10 flex flex-wrap items-start justify-center gap-x-10 gap-y-7 border-t border-orange-600/15 pt-8 pb-10 xl:flex-nowrap xl:justify-evenly xl:gap-x-0">
+          {/* Group 1: Pet type nav — /shop leads: it is the shop root
+              (parent of Dog/Cat/Collections). */}
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link href="/shop" className="text-sm font-semibold text-neutral-400 hover:text-orange-600">/shop</Link>
+            <Link href="/shop/dog" className="flex items-center gap-1 text-sm font-semibold text-neutral-400 hover:text-orange-600"><Dog size={14} className="text-orange-600" /> Dog</Link>
+            <Link href="/shop/cat" className="flex items-center gap-1 text-sm font-semibold text-neutral-400 hover:text-orange-600"><Cat size={14} className="text-orange-600" /> Cat</Link>
+            <Link href="/shop" className="flex items-center gap-1 text-sm font-semibold text-neutral-400 hover:text-orange-600"><Package size={14} className="text-orange-600" /> Product</Link>
+            <Link href="/shop/collections" className="flex items-center gap-1 text-sm font-semibold text-neutral-400 hover:text-orange-600"><LayoutGrid size={14} className="text-orange-600" /> Collections</Link>
+            <Link href="/shop/collections/pets-in-the-classroom" className="text-sm font-semibold text-neutral-400 hover:text-orange-600">Pets in the Classroom</Link>
           </div>
-          {/* Group 2: Pet type nav — tall vertical line on left (desktop row only).
-              /shop leads this group: it is the shop root (parent of Dog/Cat/
-              Collections), and as Group 1's tail it wrapped onto its own
-              orphan line under Pricing/Services on phones. */}
-          <div className="flex flex-wrap items-center justify-center gap-3 xl:border-l xl:border-gold/30 xl:pl-6">
-            <Link href="/shop" className="text-sm font-semibold text-on-dark-muted hover:text-gold-deep">/shop</Link>
-            <Link href="/shop/dog" className="flex items-center gap-1 text-sm font-semibold text-on-dark-muted hover:text-gold-deep"><Dog size={14} className="text-gold-deep" /> Dog</Link>
-            <Link href="/shop/cat" className="flex items-center gap-1 text-sm font-semibold text-on-dark-muted hover:text-gold-deep"><Cat size={14} className="text-gold-deep" /> Cat</Link>
-            <Link href="/shop" className="flex items-center gap-1 text-sm font-semibold text-on-dark-muted hover:text-gold-deep"><Package size={14} className="text-gold-deep" /> Product</Link>
-            <Link href="/shop/collections" className="flex items-center gap-1 text-sm font-semibold text-on-dark-muted hover:text-gold-deep"><LayoutGrid size={14} className="text-gold-deep" /> Collections</Link>
-          </div>
-          {/* Group 3: Booking — tall vertical line on left, expands DOWN */}
-          <div className="xl:border-l xl:border-gold/30 xl:pl-6">
+          {/* Group 2: Booking — tall vertical line on left, expands DOWN */}
+          <div className="xl:border-l xl:border-orange-600/30 xl:pl-6">
             <DropdownBar icon={CalendarDays} label="Booking" items={[
               { label: "Booking Overview", href: "/book" },
               { label: "Book Appointment", href: "/book/appointment" },
               { label: "Free Consultation", href: "/book/consultation" },
             ]} />
           </div>
-          {/* Group 4: Serving — tall vertical line on left, expands DOWN */}
-          <div className="xl:border-l xl:border-gold/30 xl:pl-6">
+          {/* Group 3: Serving — tall vertical line on left, expands DOWN */}
+          <div className="xl:border-l xl:border-orange-600/30 xl:pl-6">
             <DropdownBar icon={MapPin} label="Serving" items={[
               { label: "Dog Grooming in Arlington, TN", href: "/grooming/arlington-tn" },
               { label: "Dog Grooming in Bartlett, TN", href: "/grooming/bartlett-tn" },
@@ -222,8 +242,8 @@ export function SiteFooter() {
               { label: "Dog Grooming in Shelby County, TN", href: "/grooming/shelby-county-tn" },
             ]} />
           </div>
-          {/* Group 5: Policies — tall vertical line on left, expands DOWN */}
-          <div className="xl:border-l xl:border-gold/30 xl:pl-6">
+          {/* Group 4: Policies — tall vertical line on left, expands DOWN */}
+          <div className="xl:border-l xl:border-orange-600/30 xl:pl-6">
             <DropdownBar icon={ShieldCheck} label="Policies" items={[
               { label: "All Policies", href: "/policies" },
               { label: "Cancellations", href: "/policies/cancellations" },
@@ -240,25 +260,27 @@ export function SiteFooter() {
           </div>
         </div>
 
-        {/* ===== TIER 3: COPYRIGHT + REAL PAYMENT LOGOS + SCROLL TOP =====
-              Horizontal dividing line ABOVE this row. */}
-        <div className="flex flex-col items-center justify-between gap-6 border-t border-gold/15 py-10 sm:flex-row">
+        {/* ===== TIER 3: COPYRIGHT + LEGAL (Sitemap · Brand Opt-Out, quietly)
+              + PAYMENT MARKS (each deep-links to the network's terms) + SCROLL TOP ===== */}
+        <div className="flex flex-col items-center justify-between gap-6 border-t border-orange-600/15 py-10 sm:flex-row">
           <div className="flex items-center gap-3">
-            <p className="text-sm text-on-dark-muted">© {new Date().getFullYear()} {BUSINESS.legalName}. All rights reserved.</p>
-            <span className="text-gold-deep/20">|</span>
-            <Link href="/sitemap" className="text-sm text-on-dark-muted hover:text-gold-deep">Sitemap</Link>
+            <p className="text-sm text-neutral-400">© {new Date().getFullYear()} {BUSINESS.legalName}. All rights reserved.</p>
+            <span className="text-orange-700/40">|</span>
+            <Link href="/sitemap" className="text-sm text-neutral-400 hover:text-orange-600">Sitemap</Link>
+            <Pipe />
+            <Link href="/brand-opt-out" className="text-sm text-neutral-500 hover:text-orange-600">Brand Opt-Out</Link>
           </div>
-          {/* flex-wrap: on narrow phones the five payment logos + the scroll-top
+          {/* flex-wrap: on narrow phones the payment logos + the scroll-top
               button exceed the content width in one row, and the button (last
               item) was pushed past the screen edge and clipped. */}
           <div className="flex flex-wrap items-center justify-center gap-3">
-            <VisaLogo />
-            <MastercardLogo />
-            <AmexLogo />
-            <ApplePayLogo />
-            <GooglePayLogo />
+            {PAYMENT_MARKS.map(({ label, termsHref, Logo }) => (
+              <a key={label} href={termsHref} target="_blank" rel="noopener noreferrer" aria-label={`${label} — terms and conditions`} className="transition-opacity hover:opacity-80">
+                <Logo />
+              </a>
+            ))}
             <button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} aria-label="Scroll to top"
-              className="flex h-9 w-9 items-center justify-center rounded border border-gold/30 text-gold-deep hover:border-gold hover:bg-gold hover:text-white">
+              className="flex h-9 w-9 items-center justify-center rounded border border-orange-700/50 text-orange-600 hover:border-orange-700 hover:bg-orange-700 hover:text-white">
               <ArrowUp size={16} />
             </button>
           </div>
