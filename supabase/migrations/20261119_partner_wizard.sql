@@ -94,6 +94,29 @@ CREATE INDEX IF NOT EXISTS grooming_partner_apps_resume_token_idx
 CREATE INDEX IF NOT EXISTS vet_partner_apps_resume_token_idx
   ON clinical.vet_partner_applications (resume_token) WHERE resume_token IS NOT NULL;
 
+-- ── (b2) draft-row defaults (vet + groomer — the pre-account drafts) ─
+-- A draft application exists BEFORE step 1 supplies the applicant's
+-- identity, but the creating schemas declare practice_name /
+-- business_name, contact_name, email and partner_type NOT NULL with no
+-- defaults, so a bare draft INSERT would violate them. These defaults
+-- let a status='draft' row exist honestly: the empty strings are only
+-- ever seen on draft rows (the wizard's steps record the real values),
+-- and 'lead_only' is a member of both tables' partner_type CHECK
+-- vocabularies — the applicant's actual partner type is recorded in
+-- wizard_steps at the step that asks for it. Existing rows and the
+-- flat-form inserts (which always supply real values) are unaffected.
+ALTER TABLE clinical.vet_partner_applications
+  ALTER COLUMN practice_name SET DEFAULT '',
+  ALTER COLUMN contact_name SET DEFAULT '',
+  ALTER COLUMN email SET DEFAULT '',
+  ALTER COLUMN partner_type SET DEFAULT 'lead_only';
+
+ALTER TABLE public.grooming_partner_applications
+  ALTER COLUMN business_name SET DEFAULT '',
+  ALTER COLUMN contact_name SET DEFAULT '',
+  ALTER COLUMN email SET DEFAULT '',
+  ALTER COLUMN partner_type SET DEFAULT 'lead_only';
+
 -- ── (c) status 'draft' — defensive CHECK extension ──────────────────
 -- No-op on databases matching the creating schemas (status is free
 -- text there). If a status CHECK exists on any of the three tables and
