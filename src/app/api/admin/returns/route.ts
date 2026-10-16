@@ -88,26 +88,31 @@ export const dynamic = "force-dynamic";
 //        decide-once guard §C established (a terminal row 409s instead of
 //        being rewritten). No parallel vocabulary, no second money path.
 //
-// FACET PREDICATES (stated, server-side; the tree names the facets but
-// gives no returns-specific lateness figure anywhere in Sunny's text —
-// 'overdue' therefore uses the platform's standing SLA convention, the
-// 48h from original-tree §2.1 that §C's order facets run on, applied to
-// the package-waiting states):
+// FACET PREDICATES (stated, server-side; applied to the package-waiting
+// states):
 //   action_required  = customer 'requested' + RMA 'requested'|'inspection'
 //   awaiting_package = status 'awaiting_package' (either leg)
 //   overdue          = status IN ('awaiting_package','in_transit') AND
-//                      updated_at older than 48h (either leg)
+//                      updated_at older than the EFFECTIVE return
+//                      window (either leg — see D3 below)
 //   fraud_flags      = reason_code = 'fraud' (either leg; the refunds
 //                      CHECK vocabulary's word, recorded as filed)
 //
-// NAMED, NOT BUILT: D3 Category windows + Legal minimums — no store or
-// setting carries them (policy_settings scopes live = deposits, refunds
-// only; no returns scope, no category return-window column anywhere in
-// the census) — Sunny's schema/settings call. D3 exemption DECISIONS —
-// seller_return_rules carries no decision state (is_active is the
-// seller's own switch; no decided_by/at), so exemptions are served as
-// recorded configuration, not an approval queue. Seller-portal returns
-// surfaces are the seller track's (read-only census here).
+// D3 RETURN WINDOWS (built with migration 20261080 + the rules desk at
+// /api/admin/returns/rules): public.return_policy_rules carries the
+// platform window (scope 'global'), per-category windows (scope
+// 'category'), and legal-minimum rows (is_legal_minimum). Return rows
+// record no category, so the overdue derivation applies the effective
+// PLATFORM window = max(global window, legal minimum) in days; the
+// per-category windows are served in the response and govern the desk.
+// When no rule is configured the derivation falls back to the
+// platform's standing SLA convention — the 48h from original-tree §2.1
+// that §C's order facets run on — and the response says so
+// (returnWindows.fallback). D3 exemption DECISIONS — seller_return_rules
+// carries no decision state (is_active is the seller's own switch; no
+// decided_by/at), so exemptions are served as recorded configuration,
+// not an approval queue. Seller-portal returns surfaces are the seller
+// track's (read-only census here).
 // ============================================================================
 
 const REQUEST_TERMINAL = ["rejected", "refunded", "exchanged", "completed", "cancelled"];
@@ -215,6 +220,36 @@ export async function GET(req: NextRequest) {
     refundsByRma.set(f.rma_id, arr);
   }
 
+  // ── D3 policy rules: the configured return windows (return_policy_rules)
+  // Read BEFORE the facets — the overdue predicate applies them. A
+  // missing store (pre-20261080) reads as "nothing configured", never
+  // as an error: the fallback convention below governs, honestly named.
+  const policyRules = await pgQuery<Record<string, any>>(
+    `SELECT id::text AS id, scope, category_id::text AS category_id,
+            category_label, window_days, is_legal_minimum, notes, is_active,
+            created_at::text AS created_at, updated_at::text AS updated_at
+       FROM public.return_policy_rules
+      WHERE tenant_id = $1 AND is_active
+      ORDER BY scope, window_days`,
+    [tenant],
+  ).catch(() => [] as Record<string, any>[]);
+  const globalRule = policyRules.find((r) => r.scope === "global" && !r.is_legal_minimum) || null;
+  const legalRule = policyRules.find((r) => r.is_legal_minimum) || null;
+  const globalDays = globalRule ? Number(globalRule.window_days) : null;
+  const legalMinimumDays = legalRule ? Number(legalRule.window_days) : null;
+  const effectiveDays = Math.max(globalDays ?? 0, legalMinimumDays ?? 0) || null;
+  const returnWindows = {
+    configured: effectiveDays !== null,
+    fallback: effectiveDays === null,
+    globalDays,
+    legalMinimumDays,
+    effectiveDays,
+    overdueHours: effectiveDays ? effectiveDays * 24 : 48,
+    categoryRules: policyRules
+      .filter((r) => r.scope === "category")
+      .map((r) => ({ id: r.id, category_id: r.category_id, category_label: r.category_label, window_days: Number(r.window_days), is_legal_minimum: !!r.is_legal_minimum })),
+  };
+
   // ── Facets over the union (predicates in the header) ──────────────────
   const facetRows = await pgQuery<{ facet: string; n: string }>(
     `SELECT 'action_required' AS facet, count(*)::text AS n FROM (
@@ -230,9 +265,9 @@ export async function GET(req: NextRequest) {
      ) u
      UNION ALL
      SELECT 'overdue', count(*)::text FROM (
-       SELECT 1 FROM public.customer_return_requests WHERE tenant_id = $1 AND status IN ('awaiting_package','in_transit') AND updated_at < now() - interval '48 hours'
+       SELECT 1 FROM public.customer_return_requests WHERE tenant_id = $1 AND status IN ('awaiting_package','in_transit') AND updated_at < now() - ($2 || ' hours')::interval
        UNION ALL
-       SELECT 1 FROM public.erp_return_authorizations WHERE tenant_id = $1 AND status IN ('awaiting_package','in_transit') AND updated_at < now() - interval '48 hours'
+       SELECT 1 FROM public.erp_return_authorizations WHERE tenant_id = $1 AND status IN ('awaiting_package','in_transit') AND updated_at < now() - ($2 || ' hours')::interval
      ) u
      UNION ALL
      SELECT 'fraud_flags', count(*)::text FROM (
@@ -240,7 +275,7 @@ export async function GET(req: NextRequest) {
        UNION ALL
        SELECT 1 FROM public.erp_return_authorizations WHERE tenant_id = $1 AND lower(reason_code) = 'fraud'
      ) u`,
-    [tenant],
+    [tenant, String(returnWindows.overdueHours)],
   );
   const facets: Record<string, number> = { action_required: 0, awaiting_package: 0, overdue: 0, fraud_flags: 0 };
   for (const r of facetRows) facets[r.facet] = Number(r.n || 0);
@@ -298,6 +333,8 @@ export async function GET(req: NextRequest) {
     sellerRefunds: sellerRefunds.map((f) => ({ ...f, source: "seller_refunds" })),
     rules: rules.map((g) => ({ ...g, source: "seller_return_rules" })),
     ruleUsage,
+    policyRules: policyRules.map((r) => ({ ...r, source: "return_policy_rules" })),
+    returnWindows,
   });
 }
 

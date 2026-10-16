@@ -69,6 +69,10 @@ export default function OrdersPage() {
   const [editForm, setEditForm] = useState({ fulfillment_status: '', tracking_number: '', carrier: '' });
   const [msg, setMsg] = useState('');
   const [labelOrder, setLabelOrder] = useState<{ id: string; label: string } | null>(null);
+  // C2 · Reroute shipment — void/reissue over the shipping stack.
+  const [rerouteOrder, setRerouteOrder] = useState<{ id: string; label: string } | null>(null);
+  const [rerouteForm, setRerouteForm] = useState({ street1: '', city: '', state: '', zip: '', carrier: '', service: '', reason: '' });
+  const [rerouting, setRerouting] = useState(false);
   // C1 oversight: server-side search (buyer / SKU / item, seller) + facets.
   const [query, setQuery] = useState('');
   const [sellerQuery, setSellerQuery] = useState('');
@@ -208,6 +212,62 @@ export default function OrdersPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { setMsg(data.error || 'Cancel failed.'); return; }
       setMsg(`Order #${o.id.slice(0, 8)} cancelled.${data.note ? ` ${data.note}` : ''}`);
+      loadOrders();
+    } catch (e: any) { setMsg(e.message); }
+  };
+
+  // C2 · Reroute shipment — the governed reroute route: the replacement
+  // label is purchased first (Shippo/USPS stack); only a real label
+  // supersedes the old tracking and moves the destination. A
+  // not-configured carrier answers honestly and changes nothing.
+  const doReroute = async () => {
+    if (!rerouteOrder) return;
+    const hasAddress = !!(rerouteForm.street1 || rerouteForm.city || rerouteForm.state || rerouteForm.zip);
+    if (hasAddress && !(rerouteForm.street1 && rerouteForm.city && rerouteForm.state && rerouteForm.zip)) {
+      setMsg('Reroute address is incomplete — street, city, state, and ZIP are all required, or clear the address to reroute by carrier/service only.');
+      return;
+    }
+    if (!hasAddress && !rerouteForm.carrier && !rerouteForm.service) {
+      setMsg('Nothing to reroute: give a new address, a carrier, or a service.');
+      return;
+    }
+    setRerouting(true);
+    try {
+      const res = await fetch(`/api/admin/orders/${rerouteOrder.id}/reroute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          new_address: hasAddress ? { street1: rerouteForm.street1, city: rerouteForm.city, state: rerouteForm.state, zip: rerouteForm.zip } : undefined,
+          carrier: rerouteForm.carrier || undefined,
+          service: rerouteForm.service || undefined,
+          reason: rerouteForm.reason || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setMsg(data.message || data.error || 'Reroute failed — the original shipment is unchanged.'); return; }
+      setMsg(`Order ${rerouteOrder.label} rerouted — new ${data.label?.provider || ''} tracking ${data.label?.trackingNumber || ''}. ${data.note || ''}`);
+      setRerouteOrder(null);
+      loadOrders();
+    } catch (e: any) { setMsg(e.message); } finally { setRerouting(false); }
+  };
+
+  // C2 · Escalate to Trust & Safety — opens an order case AND a T&S
+  // investigation linked to the order (and its attributed seller).
+  const doEscalate = async (o: Order) => {
+    const reason = prompt(`Escalate order #${o.id.slice(0, 8)} to Trust & Safety — reason (required, recorded on the case and the investigation):`);
+    if (reason == null) return;
+    if (!reason.trim()) { setMsg('An escalation reason is required.'); return; }
+    const typeRaw = prompt('Investigation type — counterfeit, stolen_property, ip_infringement, fraud_patterns, or safety_incidents:', 'fraud_patterns');
+    if (typeRaw == null) return;
+    try {
+      const res = await fetch(`/api/admin/orders/${o.id}/escalate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: reason.trim(), investigation_type: typeRaw.trim() || 'fraud_patterns', priority: 'high' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setMsg(data.error || 'Escalation failed.'); return; }
+      setMsg(`Order #${o.id.slice(0, 8)} escalated. ${data.note || ''}`);
       loadOrders();
     } catch (e: any) { setMsg(e.message); }
   };
@@ -536,6 +596,10 @@ export default function OrdersPage() {
                         <a href={`/admin/order-details?id=${o.id}`} className="text-xs underline" title="View order details">View</a>
                         <button onClick={() => doSlip(o.id)} className="text-xs underline" title="Packing slip">Slip</button>
                         <button onClick={() => doLabel(o.id)} className="text-xs underline" title="Shipping label">Label</button>
+                        {!['delivered', 'cancelled'].includes((o.fulfillmentStatus || '').toLowerCase()) && (o.status || '').toLowerCase() !== 'cancelled' && (
+                          <button onClick={() => { setRerouteOrder({ id: o.id, label: `#${o.id.slice(0, 8)}` }); setRerouteForm({ street1: '', city: '', state: '', zip: '', carrier: '', service: '', reason: '' }); }} className="text-xs underline" title="Reroute shipment — void the current label and reissue to a new address or carrier (C2)">Reroute</button>
+                        )}
+                        <button onClick={() => doEscalate(o)} className="text-xs underline text-amber-700" title="Escalate to Trust & Safety — opens an order case + a T&S investigation (C2)">Escalate T&amp;S</button>
                         <button onClick={() => doResendAlert(o.id)} className="text-xs underline" title="Resend alert">Alert</button>
                         {(o.fulfillmentMethod || '').toLowerCase().includes('pickup') && o.fulfillmentStatus !== 'delivered' && (
                           <button onClick={() => doHandoff(o.id)} className="text-xs underline text-green-600" title="Mark as handed off">Handoff</button>
@@ -566,6 +630,57 @@ export default function OrdersPage() {
           onClose={() => setLabelOrder(null)}
           onLabelPurchased={loadOrders}
         />
+      )}
+
+      {rerouteOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-lg rounded-lg bg-white p-5 shadow-xl">
+            <h2 className="text-base font-semibold">Reroute shipment — order {rerouteOrder.label}</h2>
+            <p className="text-xs text-muted-foreground mt-1">
+              The current label is superseded and a replacement is purchased through the configured
+              carrier stack. If shipping is not configured, nothing changes. Leave the address blank
+              to keep the destination and change only carrier/service.
+            </p>
+            <div className="grid grid-cols-2 gap-3 mt-4 text-xs">
+              <label className="col-span-2 flex flex-col gap-1">
+                <span className="font-medium">New street address</span>
+                <input value={rerouteForm.street1} onChange={(e) => setRerouteForm({ ...rerouteForm, street1: e.target.value })} className="border rounded p-2" placeholder="123 Main St" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-medium">City</span>
+                <input value={rerouteForm.city} onChange={(e) => setRerouteForm({ ...rerouteForm, city: e.target.value })} className="border rounded p-2" />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="font-medium">State</span>
+                  <input value={rerouteForm.state} onChange={(e) => setRerouteForm({ ...rerouteForm, state: e.target.value })} className="border rounded p-2" placeholder="TN" maxLength={2} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-medium">ZIP</span>
+                  <input value={rerouteForm.zip} onChange={(e) => setRerouteForm({ ...rerouteForm, zip: e.target.value })} className="border rounded p-2" placeholder="38141" />
+                </label>
+              </div>
+              <label className="flex flex-col gap-1">
+                <span className="font-medium">Carrier (optional)</span>
+                <input value={rerouteForm.carrier} onChange={(e) => setRerouteForm({ ...rerouteForm, carrier: e.target.value })} className="border rounded p-2" placeholder="e.g. UPS, FedEx, USPS" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-medium">Service (optional)</span>
+                <input value={rerouteForm.service} onChange={(e) => setRerouteForm({ ...rerouteForm, service: e.target.value })} className="border rounded p-2" placeholder="e.g. Ground, Priority" />
+              </label>
+              <label className="col-span-2 flex flex-col gap-1">
+                <span className="font-medium">Reason (recorded on the order)</span>
+                <input value={rerouteForm.reason} onChange={(e) => setRerouteForm({ ...rerouteForm, reason: e.target.value })} className="border rounded p-2" placeholder="Customer moved / wrong address at checkout…" />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 mt-5">
+              <button onClick={() => setRerouteOrder(null)} className="rounded border px-4 py-2 text-sm">Cancel</button>
+              <button onClick={doReroute} disabled={rerouting} className="rounded bg-black px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                {rerouting ? 'Rerouting…' : 'Void & reissue label'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
