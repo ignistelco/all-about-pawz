@@ -8,8 +8,9 @@
 // first six by migration 20261078 (I-1), plus ten lifecycle events by
 // migration 20261081 (appointment confirmed / status updates, order
 // acknowledged / shipped / delivered / cancelled, listing created,
-// seller onboarding completed / rejected, seller suspended) — 16 of 60.
-// The other 44 are registered — named, routed, channel-mapped — with
+// seller onboarding completed / rejected, seller suspended), plus
+// m3.payout.completed emitted by the seller payout executor — 17 of 60.
+// The other 43 are registered — named, routed, channel-mapped — with
 // producers landing in later slices; a registered-but-unproduced event
 // is a checklist entry, not a claim.
 // ---------------------------------------------------------------------------
