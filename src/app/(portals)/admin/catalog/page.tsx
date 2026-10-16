@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FolderTree, ShieldCheck, ArrowLeftRight, Scale, Database } from 'lucide-react';
+import { FolderTree, ShieldCheck, ArrowLeftRight, Scale, Database, Barcode } from 'lucide-react';
 
 // ============================================================================
 // G · Catalog Admin — Categories (B3) + D3 return windows / legal minimums.
@@ -72,6 +72,30 @@ export default function CatalogCategoriesPage() {
   const [cfgNode, setCfgNode] = useState('');
   const [cfgWindow, setCfgWindow] = useState('');
   const [cfgMinimum, setCfgMinimum] = useState('');
+
+  // G1 GTIN registry state (store: catalog_gtins, API /api/admin/catalog/gtin)
+  type GtinItem = { id: string; sku: string; name: string; brand: string | null; gtins: { id: string; gtin: string; gtin_type: string; is_primary: boolean }[] };
+  const [gtinItems, setGtinItems] = useState<GtinItem[]>([]);
+  const [gtinCounts, setGtinCounts] = useState<{ items: number; assigned: number; unassigned: number; gtins: number } | null>(null);
+  const [gtinQ, setGtinQ] = useState('');
+  const [gtinFilter, setGtinFilter] = useState<'unassigned' | 'assigned' | 'all'>('unassigned');
+  const [gtinInputs, setGtinInputs] = useState<Record<string, string>>({});
+  const loadGtins = useCallback(async (q: string, f: string) => {
+    try {
+      const res = await fetch(`/api/admin/catalog/gtin?q=${encodeURIComponent(q)}&filter=${f}`, { cache: 'no-store' });
+      if (res.ok) { const j = await res.json(); setGtinItems(j.items || []); setGtinCounts(j.counts || null); }
+    } catch { /* registry unavailable until migration 20261088 is applied */ }
+  }, []);
+  useEffect(() => { loadGtins(gtinQ, gtinFilter); }, [loadGtins, gtinQ, gtinFilter]);
+  async function gtinPost(body: Record<string, unknown>) {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/admin/catalog/gtin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || `Request failed (${res.status})`);
+      flash('GTIN saved.'); await loadGtins(gtinQ, gtinFilter);
+    } catch (e) { flash(e instanceof Error ? e.message : 'GTIN action failed'); } finally { setBusy(false); }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -369,6 +393,50 @@ export default function CatalogCategoriesPage() {
         </div>
       </section>
 
+      {/* G1 — GTIN registry (catalog_gtins) */}
+      <section className="rounded-lg border border-border bg-card">
+        <div className="px-4 py-3 border-b border-border font-medium flex items-center gap-2">
+          <Barcode className="h-4 w-4" /> GTIN registry
+          {gtinCounts && <span className="text-xs text-muted-foreground font-normal">{gtinCounts.assigned} of {gtinCounts.items} products assigned · {gtinCounts.gtins} GTINs · {gtinCounts.unassigned} unassigned</span>}
+        </div>
+        <div className="p-4 space-y-3 text-sm">
+          <div className="flex flex-wrap gap-2 items-center">
+            <input value={gtinQ} onChange={(e) => setGtinQ(e.target.value)} placeholder="Search product name, SKU, or GTIN…" className="rounded border border-border bg-background px-2 py-1.5 w-72" />
+            {(['unassigned', 'assigned', 'all'] as const).map((f) => (
+              <button key={f} onClick={() => setGtinFilter(f)} className={`rounded border px-2 py-1 text-xs ${gtinFilter === f ? 'bg-primary text-primary-foreground' : 'border-border hover:bg-muted'}`}>{f}</button>
+            ))}
+            <a href="/admin/catalog/media" className="text-xs underline underline-offset-2 ml-auto">Open media library →</a>
+          </div>
+          {gtinItems.length === 0 ? (
+            <p className="text-muted-foreground">No products match. Unassigned products appear here until a GTIN is recorded in catalog_gtins (migration 20261088).</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-muted-foreground border-b border-border"><th className="py-2 font-medium">Product</th><th className="py-2 font-medium">GTIN(s)</th><th className="py-2 font-medium">Assign GTIN</th></tr></thead>
+              <tbody>
+                {gtinItems.map((it) => (
+                  <tr key={it.id} className="border-b border-border/50 align-top">
+                    <td className="py-2 pr-3">{it.name}<span className="block text-xs text-muted-foreground">{it.sku}{it.brand ? ` · ${it.brand}` : ''}</span></td>
+                    <td className="py-2 pr-3">
+                      {it.gtins.length === 0 ? <span className="text-muted-foreground">— unassigned</span> : it.gtins.map((g) => (
+                        <span key={g.id} className="inline-flex items-center gap-1 mr-2 rounded bg-muted px-1.5 py-0.5 text-xs font-mono">{g.gtin} <span className="text-muted-foreground">{g.gtin_type}{g.is_primary ? ' · primary' : ''}</span>
+                          <button disabled={busy} title="Remove GTIN" className="hover:text-destructive" onClick={() => gtinPost({ action: 'remove', gtin_id: g.id })}>×</button></span>
+                      ))}
+                    </td>
+                    <td className="py-2">
+                      <div className="flex gap-1">
+                        <input value={gtinInputs[it.id] || ''} onChange={(e) => setGtinInputs((s) => ({ ...s, [it.id]: e.target.value }))} placeholder="8/12/13/14-digit GTIN" className="rounded border border-border bg-background px-2 py-1 w-44 font-mono text-xs" inputMode="numeric" />
+                        <button disabled={busy || !(gtinInputs[it.id] || '').trim()} className="rounded bg-primary text-primary-foreground px-2 py-1 text-xs disabled:opacity-50" onClick={async () => { await gtinPost({ action: 'assign', item_id: it.id, gtin: (gtinInputs[it.id] || '').trim() }); setGtinInputs((s) => ({ ...s, [it.id]: '' })); }}>Assign</button>
+                      </div>
+                      <span className="text-[11px] text-muted-foreground">GS1 check digit is validated before saving.</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
       {/* Sources */}
       <section className="rounded-lg border border-border bg-card">
         <div className="px-4 py-3 border-b border-border font-medium flex items-center gap-2">
@@ -386,7 +454,7 @@ export default function CatalogCategoriesPage() {
             Attribute schemas: {data.attributes.filters} node filters / {data.attributes.values} values on
             taxonomy nodes — managed at {data.attributes.managed_at}.
           </p>
-          <p>GTIN registry: {data.gtin.skus_with_barcode} of {data.gtin.skus} SKUs carry a barcode. {data.gtin.note}</p>
+          <p>GTIN registry: maintained in catalog_gtins (see the registry above). For reference, {data.gtin.skus_with_barcode} of {data.gtin.skus} ERP SKUs carry a barcode in erp_product_skus. {data.gtin.note}</p>
         </div>
       </section>
     </div>
