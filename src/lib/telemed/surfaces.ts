@@ -67,6 +67,15 @@ const SESSION_COLS: TelemedColumn[] = [
 
 export const TELEMED_SECTIONS: TelemedSectionDef[] = [
   {
+    slug: "labs",
+    label: "Lab Results",
+    blurb:
+      "Lab orders and results (clinical.lab_results): order a test against a patient, enter results as they come back (pending → resulted → reviewed). Owners see the same rows in their Lab Results page. Before migration 20261083 is applied the queue states that plainly instead of erroring.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
     slug: "queue",
     label: "Consultation Queue",
     blurb: "Sessions waiting for a veterinarian, and the assignment trail behind every routing decision.",
