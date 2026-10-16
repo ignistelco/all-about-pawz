@@ -5,7 +5,7 @@ import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import {
   Phone, Mail, Clock, CalendarDays, Facebook, Instagram, Menu, ShoppingBag, User,
-  LayoutDashboard, Receipt, RotateCcw, Heart, Repeat, CalendarClock, Gift, Calendar,
+  LayoutDashboard, Receipt, RotateCcw, Heart, CalendarClock, Gift, Calendar,
   Stethoscope, GraduationCap, Pill, Building2, ShieldCheck, PawPrint, CreditCard,
   House, Bell, LifeBuoy, BriefcaseBusiness, LogOut, ChevronRight, ChevronDown, X,
   Dog, Cat, Rabbit, Award, BadgePercent, BedDouble, UtensilsCrossed, Drumstick,
@@ -333,7 +333,6 @@ const ACCOUNT_NAV: { category?: string; items: { label: string; icon: React.Elem
       { label: "Order History", icon: Receipt, href: "/customer/orders" },
       { label: "Buy Again", icon: RotateCcw, href: "/customer/orders/buy-again" },
       { label: "Wish List", icon: Heart, href: "/customer/orders/wish-list" },
-      { label: "Reship", icon: Repeat, href: "/customer/orders/autoship" },
       { label: "Subscriptions", icon: CalendarClock, href: "/customer/orders/subscriptions" },
       { label: "Perks Dashboard", icon: Gift, href: "/customer/orders/perks" },
     ],
