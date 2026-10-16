@@ -27,14 +27,16 @@ export const dynamic = "force-dynamic";
 //        as its stated absence (no search store exists; shop search is
 //        Algolia, external — see below).
 // POST {action:"compute"} — the writer run: recomputes the computable
-//        metric facts + listing_quality snapshots from real rows
+//        metric facts + KPI snapshots from real rows
 //        (idempotent per day — a rerun replaces that day's rows), audited
 //        via writeSellerAudit as analytics.kpi_compute. The tree-named
-//        RATE KPIs (return_rate, inr_rate, late_shipment_rate) are defined
-//        but never computed: the designed attribution store (seller_orders)
-//        holds 0 rows and has no writer, and the commerce spine carries
-//        no seller attribution, so no honest denominator exists (§C
-//        census; restated in each definition's formula text).
+//        RATE KPIs (return_rate, inr_rate, late_shipment_rate) are now
+//        computed as snapshots over the seller_orders attribution bridge
+//        (writer: src/lib/sellers/attribution.ts) — only when a seller's
+//        attributed-order denominator is > 0, so a rate is still never
+//        written as a fabricated 0/0. The same compute also runs
+//        seller-side via POST /api/seller/analytics {action:"compute"}
+//        scoped to the signed-in seller.
 //        The writer NEVER touches seller_capabilities.pro_tier — no
 //        delivered text makes a computed KPI assign a payout tier, so
 //        the payout-delay derivation keeps resolving from the
