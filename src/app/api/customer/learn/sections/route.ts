@@ -408,7 +408,7 @@ export async function GET(req: NextRequest) {
       }
 
       case "books": {
-        const [listRows, itemRows, progressRows] = await Promise.all([
+        const [listRows, itemRows, progressRows, monthRows, libraryCols] = await Promise.all([
           pgQuery<Record<string, any>>(
             `SELECT l.id, l.name, l.description, l.list_type, l.created_at,
                     (SELECT count(*)::int FROM lms.reading_list_items i
@@ -420,6 +420,7 @@ export async function GET(req: NextRequest) {
           ),
           pgQuery<Record<string, any>>(
             `SELECT i.id, i.reading_list_id, i.item_type, i.sort_order,
+                    i.content_item_id,
                     i.title AS own_title, ci.title AS item_title
                FROM lms.reading_list_items i
                JOIN lms.reading_lists l ON l.id = i.reading_list_id AND l.created_by = $1
@@ -429,12 +430,35 @@ export async function GET(req: NextRequest) {
             [userId],
           ),
           pgQuery<Record<string, any>>(
-            `SELECT id, reading_status, progress_percentage, current_page,
-                    total_pages, current_section, last_read_at, completed_at
-               FROM lms.reading_progress WHERE user_id = $1
-              ORDER BY last_read_at DESC NULLS LAST, updated_at DESC LIMIT 25`,
+            `SELECT rp.id, rp.content_item_id, rp.reading_status,
+                    rp.progress_percentage, rp.current_page, rp.total_pages,
+                    rp.current_section, rp.time_spent_seconds,
+                    rp.last_read_at, rp.completed_at, rp.course_id,
+                    ci.title AS item_title, ci.item_type AS item_item_type,
+                    co.title AS course_title
+               FROM lms.reading_progress rp
+               LEFT JOIN lms.content_library_items ci ON ci.id = rp.content_item_id
+               LEFT JOIN lms.courses co ON co.id = rp.course_id
+              WHERE rp.user_id = $1
+              ORDER BY rp.last_read_at DESC NULLS LAST, rp.updated_at DESC LIMIT 25`,
             [userId],
           ),
+          // Hours this month from the real time-on-reading column.
+          pgQuery<Record<string, any>>(
+            `SELECT COALESCE(SUM(time_spent_seconds), 0)::int AS seconds
+               FROM lms.reading_progress
+              WHERE user_id = $1
+                AND updated_at >= date_trunc('month', now())`,
+            [userId],
+          ),
+          // The add-to-library catalog: library columns are probed
+          // (the shell route's quick_actions pattern) and items already
+          // on any of the learner's lists are excluded.
+          pgQuery<{ column_name: string }>(
+            `SELECT column_name FROM information_schema.columns
+              WHERE table_schema = 'lms' AND table_name = 'content_library_items'`,
+            [],
+          ).catch(() => [] as { column_name: string }[]),
         ]);
         const itemsByList = new Map<string, Record<string, unknown>[]>();
         for (const r of itemRows) {
@@ -442,9 +466,36 @@ export async function GET(req: NextRequest) {
           list.push({
             id: String(r.id),
             itemType: str(r.item_type),
+            contentItemId: r.content_item_id ? String(r.content_item_id) : null,
             title: str(r.own_title) ?? str(r.item_title),
           });
           itemsByList.set(String(r.reading_list_id), list);
+        }
+        const libraryColSet = new Set(libraryCols.map((c) => String(c.column_name)));
+        const coverCol = ["cover_url", "image_url", "thumbnail_url"].find((c) => libraryColSet.has(c));
+        const authorCol = ["author", "authors", "author_name"].find((c) => libraryColSet.has(c));
+        let libraryItems: Record<string, unknown>[] = [];
+        if (libraryColSet.has("id") && libraryColSet.has("title")) {
+          const catalogRows = await pgQuery<Record<string, any>>(
+            `SELECT ci.id, ci.title${libraryColSet.has("item_type") ? ", ci.item_type" : ""}${
+              coverCol ? `, ci.${coverCol} AS cover_url` : ""
+            }${authorCol ? `, ci.${authorCol} AS author` : ""}
+               FROM lms.content_library_items ci
+              WHERE NOT EXISTS (
+                SELECT 1 FROM lms.reading_list_items i
+                JOIN lms.reading_lists l ON l.id = i.reading_list_id AND l.created_by = $1
+                WHERE i.content_item_id = ci.id
+              )
+              ORDER BY ci.title LIMIT 100`,
+            [userId],
+          ).catch(() => [] as Record<string, any>[]);
+          libraryItems = catalogRows.map((r) => ({
+            id: String(r.id),
+            title: str(r.title) ?? "",
+            itemType: str(r.item_type),
+            coverUrl: str(r.cover_url),
+            author: str(r.author),
+          }));
         }
         return noStore({
           section,
@@ -458,14 +509,21 @@ export async function GET(req: NextRequest) {
           })),
           readingProgress: progressRows.map((r) => ({
             id: String(r.id),
+            contentItemId: r.content_item_id ? String(r.content_item_id) : null,
+            itemTitle: str(r.item_title),
+            itemType: str(r.item_item_type),
+            courseTitle: str(r.course_title),
             readingStatus: str(r.reading_status),
             progressPercentage: r.progress_percentage == null ? null : num(r.progress_percentage),
             currentPage: r.current_page == null ? null : num(r.current_page),
             totalPages: r.total_pages == null ? null : num(r.total_pages),
             currentSection: str(r.current_section),
+            timeSpentSeconds: r.time_spent_seconds == null ? null : num(r.time_spent_seconds),
             lastReadAt: iso(r.last_read_at),
             completedAt: iso(r.completed_at),
           })),
+          hoursThisMonth: Math.round((num(monthRows[0]?.seconds) / 3600) * 10) / 10,
+          libraryItems,
         });
       }
 
@@ -1094,6 +1152,67 @@ export async function POST(req: NextRequest) {
         return noStore({ ok: true, noteId });
       }
       return noStore({ error: "unknown_action" }, 400);
+    }
+
+    // ---- Books action (§6.16.7.2.7): add a library item to the
+    // learner's own reading list ("My Library", created on first
+    // use). Idempotent: an item already on any of their lists is a
+    // no-op success.
+    if (reqSection === "books") {
+      if (action !== "add_to_library") {
+        return noStore({ error: "unknown_action" }, 400);
+      }
+      const contentItemId = String(body.contentItemId || "");
+      if (!MSG_UUID_RE.test(contentItemId)) {
+        return noStore({ error: "item_not_found" }, 404);
+      }
+      const itemRows = await pgQuery<Record<string, any>>(
+        `SELECT id, title, item_type FROM lms.content_library_items
+          WHERE id = $1::uuid LIMIT 1`,
+        [contentItemId],
+      );
+      if (!itemRows.length) return noStore({ error: "item_not_found" }, 404);
+      const existing = await pgQuery<{ ok: number }>(
+        `SELECT 1 AS ok FROM lms.reading_list_items i
+          JOIN lms.reading_lists l ON l.id = i.reading_list_id AND l.created_by = $2
+          WHERE i.content_item_id = $1::uuid LIMIT 1`,
+        [contentItemId, userId],
+      );
+      if (existing.length) return noStore({ ok: true, already: true });
+      let listRows = await pgQuery<Record<string, any>>(
+        `SELECT id FROM lms.reading_lists
+          WHERE created_by = $1 AND list_type = 'library'
+          ORDER BY created_at ASC LIMIT 1`,
+        [userId],
+      );
+      if (!listRows.length) {
+        listRows = await pgQuery<Record<string, any>>(
+          `INSERT INTO lms.reading_lists (name, list_type, created_by)
+           VALUES ('My Library', 'library', $1)
+           RETURNING id`,
+          [userId],
+        );
+      }
+      const listId = listRows[0]?.id ? String(listRows[0].id) : null;
+      if (!listId) return noStore({ error: "Failed to open your library" }, 500);
+      const orderRows = await pgQuery<{ next_order: number }>(
+        `SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order
+           FROM lms.reading_list_items WHERE reading_list_id = $1::uuid`,
+        [listId],
+      );
+      await pgQuery(
+        `INSERT INTO lms.reading_list_items
+           (reading_list_id, content_item_id, item_type, title, sort_order)
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5)`,
+        [
+          listId,
+          contentItemId,
+          itemRows[0].item_type ? String(itemRows[0].item_type) : "book",
+          itemRows[0].title ? String(itemRows[0].title) : null,
+          num(orderRows[0]?.next_order) || 1,
+        ],
+      );
+      return noStore({ ok: true, already: false, listId });
     }
 
     if (reqSection !== "messages") {
