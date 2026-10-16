@@ -2,12 +2,15 @@
 
 // Payment Methods — My Profile tree (SA-148). Cards live in Stripe and
 // are managed through GET/DELETE/POST /api/customer/payment-methods —
-// the portal never sees or stores a card number. Cards appear here
-// after a payment where you chose to save the card.
+// the portal never sees or stores a card number. A card gets here two
+// ways: added on this page (SetupIntent — the card goes straight to
+// Stripe from the form), or saved at checkout (checkouts attach the
+// customer's Stripe customer and save the card for next time).
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CreditCard, Loader2, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, CreditCard, Loader2, Plus, Star, Trash2 } from 'lucide-react';
 import { PortalEmptyState } from '@/components/pawz/PortalEmptyState';
+import AddCardForm from '@/components/pawz/AddCardForm';
 
 interface Card {
   id: string;
@@ -25,6 +28,9 @@ export default function PaymentMethodsPage() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [addSecret, setAddSecret] = useState<string | null>(null);
+  const [addBusy, setAddBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -67,6 +73,39 @@ export default function PaymentMethodsPage() {
     }
   };
 
+  const openAdd = async () => {
+    setAddBusy(true);
+    setActionError(null);
+    try {
+      const res = await fetch('/api/customer/payment-methods/setup-intent', { method: 'POST' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.clientSecret) throw new Error(j.error || 'Could not start card setup');
+      setAddSecret(String(j.clientSecret));
+      setAddOpen(true);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Could not start card setup');
+    } finally {
+      setAddBusy(false);
+    }
+  };
+
+  const onCardSaved = async (paymentMethodId: string) => {
+    const wasFirst = cards.length === 0;
+    setAddOpen(false);
+    setAddSecret(null);
+    // The first card on file becomes the default, so checkout and the
+    // salon can use it without another step (same set_default action the
+    // list uses; ownership is verified server-side).
+    if (wasFirst && paymentMethodId) {
+      await fetch('/api/customer/payment-methods', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: paymentMethodId, action: 'set_default' }),
+      }).catch(() => {});
+    }
+    await load();
+  };
+
   const makeDefault = async (id: string) => {
     setBusyId(id);
     setActionError(null);
@@ -102,6 +141,27 @@ export default function PaymentMethodsPage() {
         <div className="rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-[13px] text-destructive">{actionError}</div>
       )}
 
+      {!loading && !error && state !== 'not_configured' && (
+        addOpen && addSecret ? (
+          <div className="rounded-xl border border-border bg-card px-5 py-4">
+            <p className="text-[14px] font-medium text-foreground mb-3">Add a card</p>
+            <AddCardForm
+              clientSecret={addSecret}
+              onSaved={onCardSaved}
+              onCancel={() => { setAddOpen(false); setAddSecret(null); }}
+            />
+          </div>
+        ) : (
+          <button
+            onClick={openAdd}
+            disabled={addBusy}
+            className="inline-flex items-center gap-1.5 py-2.5 px-4 rounded-lg bg-primary text-primary-foreground text-[13px] font-semibold cursor-pointer disabled:opacity-60"
+          >
+            {addBusy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Add a card
+          </button>
+        )
+      )}
+
       {loading ? (
         <PortalEmptyState icon={Loader2} title="Loading your cards…" description="Checking Stripe for the cards on your account." />
       ) : error ? (
@@ -118,8 +178,8 @@ export default function PaymentMethodsPage() {
           title="No saved cards yet"
           description={
             state === 'no_stripe_customer'
-              ? 'When you pay for a booking or order and choose to save your card, it will show up here so you can manage it.'
-              : 'Cards you save at checkout will show up here so you can set a default or remove them.'
+              ? 'Add a card with the button above and it will be ready for faster checkout — or save one when you pay for a booking or order.'
+              : 'Add a card above, or save one at checkout — either way it shows up here so you can set a default or remove it.'
           }
         />
       ) : (

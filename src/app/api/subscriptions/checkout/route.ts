@@ -7,6 +7,7 @@ import {
   type BathClubPlan,
 } from "@/lib/subscriptions"
 import { validatePromo, recordRedemption, rejectionText } from "@/lib/promos"
+import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
 
 // ============================================================================
 // POST /api/subscriptions/checkout — sign up for the PAWfection Bath Club.
@@ -119,12 +120,29 @@ export async function POST(req: NextRequest) {
       discountCents = appliedPromo.discountCents
     }
 
-    // 5. The customer record (portal link).
+    // 5. The customer record (portal link) + its Stripe customer:
+    //    attach-or-create so the membership's card lives on the SAME
+    //    Stripe customer as the customer's other payments (in
+    //    subscription mode Checkout saves the payment method to the
+    //    attached customer automatically). Before this, the session
+    //    carried only customer_email and Stripe minted an unlinked
+    //    duplicate customer per signup. Best-effort: any failure keeps
+    //    the customer_email behavior.
     let customerId: string | null = null
+    let stripeCustomerId: string | null = null
     try {
       const customers = (await repo.list("customers")) as any[]
       const c = customers.find((x) => String(x.email || "").toLowerCase() === email)
       customerId = c?.id || null
+      if (c?.id) {
+        stripeCustomerId = await ensureStripeCustomerForRecord({
+          id: c.id,
+          email: c.email || email,
+          firstName: c.firstName,
+          lastName: c.lastName,
+          stripeCustomerId: c.stripeCustomerId || null,
+        }).catch(() => null)
+      }
     } catch { /* best-effort */ }
 
     // 6. Stripe — subscription mode, recurring price built from the catalog.
@@ -156,7 +174,7 @@ export async function POST(req: NextRequest) {
           quantity: 1,
         },
       ],
-      customer_email: email,
+      ...(stripeCustomerId ? { customer: stripeCustomerId } : { customer_email: email }),
       success_url: `${origin}/customer/orders/subscriptions?signup=success`,
       cancel_url: `${origin}/customer/orders/subscriptions?signup=cancelled`,
       metadata: {
