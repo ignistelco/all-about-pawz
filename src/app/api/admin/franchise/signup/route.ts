@@ -19,10 +19,19 @@ import { esc, simpleEmail } from "@/lib/email/design";
  *       default site template) — guarded on migration 20261099's column
  *       existing; the response's provisioning summary reports the skip
  *       honestly when it does not
+ *   1c. Brand columns initialized from the application (tenants
+ *       .support_email / support_phone) — same guarded pattern
+ *   1d. Starter site content: the master tenant's cms_global_content
+ *       rows cloned to the new tenant (tenant-owned from birth), with
+ *       the application's contact facts overlaid on the cloned values
  *   2. franchise_locations row (business record, slug, WP url)
  *   3. franchise_agreements row (pending until signed)
  *   4. tenant_locations row (primary physical location)
  *   5. portal_users row (role_type='franchise_owner', is_owner=true)
+ *   5b. Module grants for the owner: portal_module_permissions rows for
+ *       every franchise-scope module at 'all' (master-only modules are
+ *       never granted) + a crm_staff 'owner' record on the new tenant
+ *       so the platform module gates resolve the owner by email
  *   6. portal_permission_audit_log row
  *   7. Invite email to the owner (when sendInvite !== false and email present)
  *
@@ -37,6 +46,19 @@ async function tableExists(client: any, table: string): Promise<boolean> {
   );
   return r.rowCount > 0;
 }
+
+// Franchise-scope module codes — mirrors the module tree in
+// /api/admin/users/permissions (the modules whose scopes include
+// "franchise"). A franchise owner is provisioned 'all' on exactly this
+// set: the master-only modules (sellers, trust_safety, ai_ops, policies
+// — src/lib/franchise-access.ts MASTER_ONLY_MODULES) are never in it.
+const FRANCHISE_OWNER_MODULES = [
+  "crm", "customers", "leads", "appointments", "communications",
+  "accounting", "payments", "invoices", "deposits", "refunds_disputes",
+  "gift_cards_credits", "orders", "inventory", "products_services",
+  "purchasing", "shipping", "marketing", "analytics", "reports",
+  "staff_groomer_management",
+];
 
 function slugify(s: string): string {
   return s
@@ -150,6 +172,90 @@ export async function POST(req: NextRequest) {
           "tenants.template_key missing (migration 20261099 not applied) — assignment skipped; the default template still applies at read time";
       }
 
+      // 1c. Brand columns initialized from the application (S7): the
+      // tenant's public identity starts as the shop's own contact facts,
+      // not the master's. Guarded on the columns existing, same pattern
+      // as 1b — a missing column must not fail the signup.
+      let brandInitialized = false;
+      const brandColCheck = await client.query(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'tenants'
+            AND column_name IN ('support_email', 'support_phone')`,
+      );
+      if ((brandColCheck.rowCount || 0) === 2) {
+        await client.query(
+          `UPDATE public.tenants SET support_email = $2, support_phone = $3 WHERE id = $1::uuid`,
+          [
+            tenantId,
+            String(body?.email || ownerEmail) || null,
+            String(body?.phone || body?.ownerPhone || "") || null,
+          ],
+        );
+        brandInitialized = true;
+      }
+
+      // 1d. Starter site content (S7): clone the master tenant's
+      // cms_global_content rows to the new tenant so its site settings,
+      // hours, contact and footer content are tenant-owned from birth —
+      // the owner edits copies, never master rows. The application's own
+      // contact facts overlay the cloned values (a new shop's phone is
+      // the shop's phone, not headquarters'). Application values for
+      // keys the master set lacks are inserted too. Counts are real:
+      // they come from the insert results.
+      let starterContentRows = 0;
+      let starterContentNote: string | null = null;
+      if (await tableExists(client, "cms_global_content")) {
+        const overlay: Record<string, string> = {};
+        const put = (k: string, v: unknown) => {
+          const s = String(v || "").trim();
+          if (s) overlay[k] = s;
+        };
+        put("phone", body?.phone);
+        put("email", body?.email || ownerEmail);
+        put("addressLine1", body?.address_line1);
+        put("addressLine2", body?.address_line2);
+        put("city", body?.city);
+        put("state", body?.state);
+        put("postalCode", body?.postal_code);
+        const masterRows = await client.query(
+          `SELECT content_key, label, value_text, content_group, locale
+             FROM public.cms_global_content WHERE tenant_id = $1::uuid`,
+          [masterId],
+        );
+        const seen = new Set<string>();
+        for (const r of masterRows.rows) {
+          const key = String(r.content_key);
+          seen.add(`${key}|${r.locale || "en-US"}`);
+          const value = overlay[key] !== undefined ? overlay[key] : r.value_text;
+          const ins = await client.query(
+            `INSERT INTO public.cms_global_content
+               (tenant_id, content_key, label, value_text, content_group, locale)
+             VALUES ($1::uuid, $2, $3, $4, $5, $6)`,
+            [tenantId, key, r.label, value, r.content_group, r.locale || "en-US"],
+          );
+          starterContentRows += ins.rowCount || 0;
+        }
+        for (const [key, value] of Object.entries(overlay)) {
+          if (seen.has(`${key}|en-US`)) continue;
+          const group = ["phone", "email", "addressLine1", "addressLine2", "city", "state", "postalCode"].includes(key)
+            ? "contact"
+            : "general";
+          const ins = await client.query(
+            `INSERT INTO public.cms_global_content
+               (tenant_id, content_key, label, value_text, content_group, locale)
+             VALUES ($1::uuid, $2, $3, $4, $5, 'en-US')`,
+            [tenantId, key, key, value, group],
+          );
+          starterContentRows += ins.rowCount || 0;
+        }
+        if (starterContentRows === 0) {
+          starterContentNote =
+            "master tenant holds no cms_global_content rows and the application supplied no contact facts — no starter content cloned (the site still renders complete from template defaults)";
+        }
+      } else {
+        starterContentNote = "cms_global_content table missing — starter content not cloned";
+      }
+
       // 2. Franchise business record.
       const fl = await client.query(
         `INSERT INTO public.franchise_locations
@@ -212,6 +318,9 @@ export async function POST(req: NextRequest) {
 
       // 5. Franchise owner portal user (mini-owner of their tenant).
       let portalUserId: string | null = null;
+      let moduleGrants = 0;
+      let moduleGrantsNote: string | null = null;
+      let staffRecord: string | null = null;
       if (await tableExists(client, "portal_users")) {
         const pu = await client.query(
           `INSERT INTO public.portal_users
@@ -227,6 +336,52 @@ export async function POST(req: NextRequest) {
           `UPDATE public.franchise_locations SET owner_portal_user_id=$1::uuid WHERE id=$2::uuid`,
           [portalUserId, franchiseLocationId],
         );
+
+        // 5b. Module grants for the franchise owner (S7): the owner is
+        // born able to run their shop — every franchise-scope module at
+        // 'all' in the franchise grant store (the same rows Settings →
+        // Users would write), never a master-only module. Plus a
+        // crm_staff 'owner' record on the new tenant: the platform
+        // module gates (requireModuleApi) resolve staff by email and
+        // treat a tenant's owner record as full access, while the
+        // franchise deny rule still bars master-only modules. Counts
+        // are the real insert results.
+        if (await tableExists(client, "portal_module_permissions")) {
+          for (const code of FRANCHISE_OWNER_MODULES) {
+            const ins = await client.query(
+              `INSERT INTO public.portal_module_permissions
+                 (tenant_id, portal_user_id, module_key, permission_level)
+               VALUES ($1::uuid, $2::uuid, $3, 'all')`,
+              [tenantId, portalUserId, code],
+            );
+            moduleGrants += ins.rowCount || 0;
+          }
+        } else {
+          moduleGrantsNote = "portal_module_permissions table missing — module grants not provisioned";
+        }
+        if (await tableExists(client, "crm_staff")) {
+          const nameParts = ownerName.split(/\s+/).filter(Boolean);
+          const ins = await client.query(
+            `INSERT INTO public.crm_staff
+               (id, tenant_id, display_name, first_name, last_name, email, phone, role, is_groomer, is_active)
+             VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, 'owner', false, true)
+             RETURNING id::text AS id`,
+            [
+              tenantId,
+              ownerName,
+              nameParts[0] || ownerName,
+              nameParts.slice(1).join(" ") || null,
+              ownerEmail,
+              String(body?.ownerPhone || "") || null,
+            ],
+          ).catch(() => null);
+          staffRecord = ins?.rows?.[0]?.id || null;
+          if (!staffRecord) {
+            moduleGrantsNote = [moduleGrantsNote, "crm_staff owner record not created (insert refused) — platform module gates will not resolve the owner until one exists"]
+              .filter(Boolean)
+              .join("; ");
+          }
+        }
 
         // 6. Audit.
         if (await tableExists(client, "portal_permission_audit_log")) {
@@ -244,7 +399,12 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      return { tenantId, franchiseLocationId, agreementId, locationId, portalUserId, slug, templateAssigned, templateNote, domain };
+      return {
+        tenantId, franchiseLocationId, agreementId, locationId, portalUserId, slug,
+        templateAssigned, templateNote, domain,
+        brandInitialized, starterContentRows, starterContentNote,
+        moduleGrants, moduleGrantsNote, staffRecord,
+      };
     });
 
     if (!result) return NextResponse.json({ error: "Database unavailable" }, { status: 502 });
@@ -303,6 +463,16 @@ export async function POST(req: NextRequest) {
                 ? { note: (result as any).templateNote }
                 : {}),
             },
+            brand_initialized: !!(result as any).brandInitialized,
+            starter_content_rows: (result as any).starterContentRows || 0,
+            ...((result as any).starterContentNote
+              ? { starter_content_note: (result as any).starterContentNote }
+              : {}),
+            module_grants: (result as any).moduleGrants || 0,
+            staff_record_created: !!(result as any).staffRecord,
+            ...((result as any).moduleGrantsNote
+              ? { module_grants_note: (result as any).moduleGrantsNote }
+              : {}),
             domain: (result as any).domain || null,
             invite_email_sent: emailSent,
           },
