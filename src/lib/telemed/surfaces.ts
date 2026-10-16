@@ -67,6 +67,15 @@ const SESSION_COLS: TelemedColumn[] = [
 
 export const TELEMED_SECTIONS: TelemedSectionDef[] = [
   {
+    slug: "patients",
+    label: "Patients",
+    blurb:
+      "Your patients — pets tied to you by a real clinical link: your consults, handoffs you sent or received, VCPRs you hold, or referrals you authored. Each patient's record (profile, vaccinations, prescriptions, history, VCPRs, insurance claims) is served by /api/telemed/patients, gated by that link in SQL; unrelated pets are never exposed, and every record view is audited. Two honest absences: there is no standalone medication list (the prescription record is the medication record) and no allergy store exists in the platform.",
+    roles: ["vet"],
+    module: "telemed",
+    surfaces: [],
+  },
+  {
     slug: "queue",
     label: "Consultation Queue",
     blurb: "Sessions waiting for a veterinarian, and the assignment trail behind every routing decision.",
