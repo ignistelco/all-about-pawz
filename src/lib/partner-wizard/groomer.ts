@@ -1,7 +1,7 @@
 import { pgQueryStrict } from "@/lib/pg"
 import { emailOk, str } from "@/lib/partner-applications"
 import { partnerApplicationFollowup } from "@/lib/partner-application-followup"
-import { listPartnerDocuments } from "./documents"
+import { listPartnerDocuments } from "./groomer-documents"
 
 // ============================================================================
 // Groomer wizard — finalize (step 10 submit). Projects the wizard_steps

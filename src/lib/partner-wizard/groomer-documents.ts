@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { pgQueryStrict } from "@/lib/pg"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
-import type { PartnerKind } from "./draft"
+import type { PartnerKind } from "./groomer-draft"
 
 // ============================================================================
 // Partner wizard documents — upload/list/sign for partner_application_

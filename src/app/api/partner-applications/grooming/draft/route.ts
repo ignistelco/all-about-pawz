@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { isMissingTable, partnerAppRateLimited } from "@/lib/partner-applications"
 import { createDraft, loadDraft } from "@/lib/partner-wizard/groomer-draft"
-import { listPartnerDocumentsSoft } from "@/lib/partner-wizard/documents"
+import { listPartnerDocumentsSoft } from "@/lib/partner-wizard/groomer-documents"
 
 export const dynamic = "force-dynamic"
 
