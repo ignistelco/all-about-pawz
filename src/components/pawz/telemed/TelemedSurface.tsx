@@ -280,6 +280,51 @@ function RowActions({
         onSoap(id);
       } else if (action === "lead_respond") {
         onLead(id);
+      } else if (action === "rx_verify" || action === "rx_accept" || action === "rx_ship" || action === "rx_deliver") {
+        // §16.2 — the pharmacy fulfillment queue's acts, wired to the
+        // real state machine (verify + advance routes; the gate is
+        // enforced server-side and every act lands on
+        // pharmacy_audit_log). Ship requires the tracking number —
+        // recorded as data; no carrier is called.
+        if (action === "rx_deliver" && !window.confirm("Mark this prescription delivered? That completes it (status fulfilled).")) {
+          return;
+        }
+        let json: any;
+        if (action === "rx_verify") {
+          json = await postJson(`/api/telemed/pharmacy/prescriptions/${id}/verify`, {});
+        } else if (action === "rx_accept") {
+          json = await postJson(`/api/telemed/pharmacy/prescriptions/${id}/advance`, { action: "accept" });
+        } else if (action === "rx_ship") {
+          const tracking = window.prompt("Tracking number for this shipment (required):");
+          if (!tracking || !tracking.trim()) {
+            onNotice("A tracking number is required to mark a prescription shipped.");
+            return;
+          }
+          const orderId = window.prompt("Your pharmacy order id (optional):") || "";
+          json = await postJson(`/api/telemed/pharmacy/prescriptions/${id}/advance`, {
+            action: "ship",
+            trackingNumber: tracking.trim(),
+            pharmacyOrderId: orderId.trim() || null,
+          });
+        } else {
+          json = await postJson(`/api/telemed/pharmacy/prescriptions/${id}/advance`, { action: "deliver" });
+        }
+        if (json && !json.error) {
+          onNotice(
+            action === "rx_verify"
+              ? json.alreadyVerified
+                ? "Already verified — the standing verification is on record."
+                : "Prescription verified for fulfillment."
+              : action === "rx_accept"
+                ? "Prescription accepted."
+                : action === "rx_ship"
+                  ? "Marked shipped — tracking recorded."
+                  : "Marked delivered — prescription fulfilled.",
+          );
+          onDone();
+        } else {
+          onNotice(json?.error || "That action couldn't be completed.");
+        }
       }
     } finally {
       setBusy(null);
@@ -293,6 +338,10 @@ function RowActions({
     video: "Video",
     complete: "Complete",
     lead_respond: "Respond",
+    rx_verify: "Verify",
+    rx_accept: "Accept",
+    rx_ship: "Ship…",
+    rx_deliver: "Delivered",
   };
 
   return (

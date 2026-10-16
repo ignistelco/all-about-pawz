@@ -1,6 +1,7 @@
 import "server-only"
 import type pg from "pg"
 import { MASTER_TENANT } from "@/lib/telemedicine/customer"
+import { pharmacyActionAllowed } from "@/lib/telemedicine/action-gate"
 import {
   resolvePharmacyActor,
   resolveTelemedVet,
@@ -238,7 +239,36 @@ const QUERIES: Record<string, QueryFn> = {
         ORDER BY created_at DESC LIMIT 100`,
       [T(), actor.partner.pharmacyName],
     )
-    return shape(res.rows, ["created_at", "medication_name", "strength", "quantity", "pharmacy_status", "pharmacy_order_id", "tracking_number"])
+    // §16.2 — the queue's actions, offered exactly where the
+    // fulfillment state machine (prescriptions.ts advanceFulfillment
+    // + fulfillment.ts verifyPrescriptionForFulfillment) can take
+    // them, and only when the actor's action gate allows dispensing
+    // work (action-gate.ts: "pharmacy.dispense" is native to the
+    // partner's staff accounts; an admin can revoke it per user).
+    // The routes enforce the same gate server-side; every act is
+    // written to pharmacy_audit_log by the libs.
+    const canDispense = await pharmacyActionAllowed(
+      client,
+      actor.authUserId,
+      "pharmacy.dispense",
+    )
+    return shape(
+      res.rows,
+      ["created_at", "medication_name", "strength", "quantity", "pharmacy_status", "pharmacy_order_id", "tracking_number"],
+      (r) => {
+        if (!canDispense) return []
+        switch (r.pharmacy_status) {
+          case "transmitted":
+            return ["rx_verify", "rx_accept"]
+          case "accepted":
+            return ["rx_verify", "rx_ship"]
+          case "shipped":
+            return ["rx_deliver"]
+          default:
+            return []
+        }
+      },
+    )
   },
   "pharmacy:pharmacy_profiles": async (client, actor) => {
     if (actor.role !== "pharmacy") return []
