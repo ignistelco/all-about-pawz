@@ -155,6 +155,9 @@ export default function CatalogCategoriesPage() {
         <p className="text-[13px] mt-1">
           <a href="/admin/media" className="underline underline-offset-2 font-medium">Media library</a>
           <span className="text-muted-foreground"> — browse, copy, and delete the images every editor uploads.</span>
+          {' · '}
+          <a href="/admin/catalog/bundles" className="underline underline-offset-2 font-medium">Bundles &amp; variant groups</a>
+          <span className="text-muted-foreground"> — bundle definitions and the variants&rsquo; international layer.</span>
         </p>
         <p className="text-sm text-muted-foreground mt-1 max-w-3xl">
           The canonical category tree is <strong>taxonomy_nodes</strong> ({data.totals.nodes} nodes,{' '}
