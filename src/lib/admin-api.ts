@@ -16,6 +16,7 @@
  * - LMS routes use schema "lms"; if PostgREST 404s, honest empty is returned.
  */
 import { NextResponse } from "next/server";
+import { decodeBoundSelectionFromCookies } from "@/lib/admin/tenant-resolution";
 
 const SB_URL = (process.env.SUPABASE_URL || "https://qdgfkxbkqcnuhckhvhzd.supabase.co").replace(/\/$/, "");
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
@@ -26,21 +27,25 @@ export const ADMIN_TENANT_ID = () =>
 /** Cookie set by the tenant switcher (POST /api/admin/tenants/active). */
 export const ACTIVE_TENANT_COOKIE = "pawz_active_tenant";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * Resolve the tenant for an admin API request.
- * The tenant switcher stores the admin's chosen tenant in a cookie;
- * fall back to the env master tenant when unset. Authorization of the
- * chosen tenant happens at set-time (POST /api/admin/tenants/active
- * validates against the caller's switchable set).
+ *
+ * The tenant switcher stores the admin's chosen tenant in a cookie —
+ * but the stored value is honored ONLY when it is identity-bound to
+ * this caller (see lib/admin/tenant-resolution): a selection written
+ * under another sign-in, or a legacy unbound value, is ignored and the
+ * master tenant applies. This sync path verifies the binding against
+ * the portal session carried in the same request; routes that can
+ * query the database should prefer resolveActiveTenantId(), which
+ * additionally validates the selection against the caller's entitled
+ * set and derives a franchise caller's home tenant from their
+ * membership instead of defaulting to master.
  */
 export function resolveTenantId(req?: Request): string {
   try {
     const cookie = req?.headers.get("cookie") || "";
-    const m = cookie.match(new RegExp(`${ACTIVE_TENANT_COOKIE}=([^;]+)`));
-    const v = m ? decodeURIComponent(m[1]).trim() : "";
-    if (v && UUID_RE.test(v)) return v;
+    const selected = decodeBoundSelectionFromCookies(cookie);
+    if (selected) return selected;
   } catch {
     /* fall through */
   }
