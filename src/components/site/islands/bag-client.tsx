@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react"
 import { useCart, parsePriceToCents, formatCents } from "@/lib/wizard/cart-store"
 import { PromoField, useOfferQuote } from "@/components/site/shop/promo-field"
+import { EstimatedTaxRow } from "@/components/site/shop/tax-estimate"
 import { track, priceToDollars } from "@/lib/analytics"
 
 // ---------------------------------------------------------------------------
@@ -301,12 +302,17 @@ export function BagClient({
             <span>Standard shipping</span>
             <span className="font-bold text-gold-deep">COMPLIMENTARY</span>
           </div>
+          {/* Estimated tax, up front — the tax portion already inside
+              the prices (never added on top; the total is unchanged).
+              Estimated on the salon's ZIP until checkout has a delivery
+              ZIP; hides if the estimate doesn't answer. */}
+          <EstimatedTaxRow amountCents={totalCents} />
           <div className="flex justify-between border-t border-gold/20 pt-2 text-[14px] font-bold text-ink">
             <span>Total</span>
             <span className="text-gold-deep">{formatCents(totalCents)}</span>
           </div>
           <p className="pt-1 text-[10.5px] text-ink-soft">
-            Taxes calculated at checkout. Pickup in salon is also available at checkout.
+            Sales tax is already included in our prices. Pickup in salon is also available at checkout.
           </p>
         </div>
       </div>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import Link from "next/link"
 import { createClient } from "@/lib/auth/client"
 import { useBookingFlow, tierFromWeightLbs, type PayMode, type SizeTier } from "@/lib/booking/flow-store"
+import { bookingTaxCents } from "@/lib/booking/tax-math"
 import { usePetProfile } from "@/lib/pet-store"
 import { googleCalendarUrl, outlookCalendarUrl } from "@/lib/booking/ics"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -528,7 +529,9 @@ function PawSlider({ level, onChange }: { level: number; onChange: (level: numbe
 }
 
 // The post-discount total — promo first, then points against what's left,
-// tax on the discounted subtotal (mirrors the server's register math).
+// tax on the discounted subtotal via THE booking tax formula
+// (lib/booking/tax-math — the same computation the checkout charge uses,
+// at the rate pricing.ts serves in the menu).
 function finalTotal(
   cart: Cart,
   menu: MenuData,
@@ -538,7 +541,7 @@ function finalTotal(
 ): number {
   const promoDiscount = appliedPromo?.discountCents ?? 0
   const subtotal = Math.max(0, cart.subtotal - promoDiscount - pointsDiscountCents)
-  const tax = Math.round((subtotal * menu.taxRatePercent) / 100)
+  const tax = bookingTaxCents(subtotal, menu.taxRatePercent)
   return subtotal + tax
 }
 
@@ -559,7 +562,7 @@ function CartSummaryCard({
 }) {
   const promoDiscount = appliedPromo?.discountCents ?? 0
   const subtotalAfterDiscounts = Math.max(0, cart.subtotal - promoDiscount - (pointsDiscount ?? 0))
-  const tax = Math.round((subtotalAfterDiscounts * menu.taxRatePercent) / 100)
+  const tax = bookingTaxCents(subtotalAfterDiscounts, menu.taxRatePercent)
   const total = subtotalAfterDiscounts + tax
   return (
     <div className="rounded-lg border border-neutral-200 bg-white p-4 sm:p-5">
@@ -609,7 +612,7 @@ function CartSummaryCard({
           </div>
         )}
         <div className="flex justify-between text-neutral-500">
-          <span>Tax ({menu.taxRatePercent}%)</span>
+          <span>Estimated tax ({menu.taxRatePercent}%)</span>
           <span className="tabular-nums">{fmt(tax)}</span>
         </div>
         <div className="flex justify-between pt-1 text-[17px] font-bold text-ink">
@@ -851,7 +854,7 @@ export function BookingFlow() {
     )
     if (!pkg || pkgCents == null) return null
     const subtotal = pkgCents + (treatmentCents ?? 0) + addonCents
-    const tax = Math.round((subtotal * menu.taxRatePercent) / 100)
+    const tax = bookingTaxCents(subtotal, menu.taxRatePercent)
     return {
       pkg, pkgCents, treatment,
       treatmentCents: treatment ? treatmentCents : null,
@@ -1797,7 +1800,10 @@ function StepService({
               {cart.treatment ? ` · ${cart.treatment.name}` : ""}
               {cart.addons.length > 0 ? ` · +${cart.addons.length} add-on${cart.addons.length > 1 ? "s" : ""}` : ""}
             </p>
-            <p className="type-body shrink-0 pl-3 text-[16px] font-bold tabular-nums text-ink">{fmt(cart.total)}</p>
+            <div className="shrink-0 pl-3 text-right">
+              <p className="type-body text-[16px] font-bold tabular-nums text-ink">{fmt(cart.total)}</p>
+              <p className="text-[11px] tabular-nums text-neutral-500">incl. {fmt(cart.tax)} estimated tax</p>
+            </div>
           </div>
         )}
       </StepActions>

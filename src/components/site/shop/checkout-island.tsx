@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { Check, ArrowLeft, ArrowRight, ShoppingBag, Plus, Minus, X, Trash, Truck, Storefront, LockKey, PawPrint, CreditCard } from "@phosphor-icons/react"
 import { useCart, parsePriceToCents, formatCents } from "@/lib/wizard/cart-store"
 import { PromoField, useOfferQuote } from "@/components/site/shop/promo-field"
+import { EstimatedTaxRow, useIncludedTaxEstimate } from "@/components/site/shop/tax-estimate"
 import { track, priceToDollars, identifyViewer } from "@/lib/analytics"
 
 // ---------------------------------------------------------------------------
@@ -365,6 +366,11 @@ function CheckoutWizard({ onExit }: { onExit: () => void }) {
 
 function StepBag() {
   const s = useCart()
+  const subtotalCents = s.items.reduce((sum, i) => sum + (parsePriceToCents(i.price) || 0) * i.quantity, 0)
+  // The estimate is a breakout of the amount actually being charged —
+  // net of any attached offer, the same basis the Review step shows.
+  const { discountCents } = useOfferQuote()
+  const netCents = Math.max(0, subtotalCents - discountCents)
   if (s.items.length === 0) {
     return (
       <div className={`${stepWrapCls} space-y-4 text-center`}>
@@ -427,8 +433,15 @@ function StepBag() {
           Complimentary standard shipping on every order.
         </p>
         <p className="text-[14px] font-bold text-ink">
-          Subtotal <span className="text-[#0A0A0A]">{formatCents(s.items.reduce((sum, i) => sum + (parsePriceToCents(i.price) || 0) * i.quantity, 0))}</span>
+          Subtotal <span className="text-[#0A0A0A]">{formatCents(subtotalCents)}</span>
         </p>
+      </div>
+
+      {/* Estimated tax, up front — a breakout of the tax already inside
+          the prices above (never added on top; the total is unchanged).
+          Hides until the estimate answers; the delivery ZIP refines it. */}
+      <div className="space-y-1 text-[12px]">
+        <EstimatedTaxRow amountCents={netCents} />
       </div>
 
       <PromoField />
@@ -595,39 +608,14 @@ function StepReview({ subtotalCents, submitting, redirecting, onSubmit }: {
   const { discountCents, refusal: offerRefusal } = useOfferQuote()
   const total = Math.max(0, subtotalCents - discountCents)
   // ----------------------------------------------------------------------
-  // TAX BREAKDOWN (owner directive — "wire the tax to the checkout page"):
-  // prices are TAX-INCLUSIVE (Stripe Tax account default, TN head office),
-  // so the customer's total never changes. The owner's `calculate-tax`
-  // edge function backs the tax portion OUT of the displayed total for the
-  // ZIP on file, so the review step can show it honestly as a line item.
-  // Failure-safe: no ZIP / edge blip → the row simply stays hidden
-  // (the result is keyed to zip+subtotal, so stale figures never show).
+  // TAX BREAKDOWN — the same shared estimate the Bag step has shown
+  // since the start of checkout (tax-estimate.tsx): prices are
+  // TAX-INCLUSIVE (Stripe Tax account default, TN head office), so the
+  // edge function backs the included tax portion OUT of the subtotal
+  // for display and the customer's total never changes. Estimated on
+  // the salon's ZIP until the delivery step provides a real one.
   // ----------------------------------------------------------------------
-  const [taxResult, setTaxResult] = useState<{ key: string; amount: number; rate: number; source: string } | null>(null)
-  const zip = (s.postalCode || "").replace(/\D/g, "").slice(0, 5)
-  const taxKeyStr = `${zip}:${subtotalCents}`
-  const tax = taxResult && taxResult.key === taxKeyStr ? taxResult : null
-  const taxUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const taxKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  useEffect(() => {
-    if (!/^\d{5}$/.test(zip) || subtotalCents <= 0 || !taxUrl || !taxKey) return
-    let alive = true
-    fetch(`${taxUrl}/functions/v1/calculate-tax`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", apikey: taxKey },
-      body: JSON.stringify({ zip, subtotal: subtotalCents / 100 }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (alive && d && typeof d.tax_amount === "number" && d.tax_amount > 0) {
-          setTaxResult({ key: `${zip}:${subtotalCents}`, amount: d.tax_amount, rate: d.tax_rate, source: d.source })
-        }
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [taxKeyStr, taxUrl, taxKey, zip, subtotalCents])
+  const tax = useIncludedTaxEstimate(total)
   return (
     <div className={`${stepWrapCls} space-y-6`}>
       <div>
@@ -685,8 +673,8 @@ function StepReview({ subtotalCents, submitting, redirecting, onSubmit }: {
             </div>
             {tax && (
               <div className="flex justify-between text-ink-soft">
-                <span>Sales tax <span className="text-[10.5px]">({tax.source === "taxjar" ? "by ZIP" : "est."}, included in prices)</span></span>
-                <span className="text-ink">{formatCents(Math.round(tax.amount * 100))}</span>
+                <span>Estimated tax <span className="text-[10.5px]">(included in prices{tax.source === "taxjar" ? " · by ZIP" : ""})</span></span>
+                <span className="text-ink">{formatCents(tax.taxCents)}</span>
               </div>
             )}
             <div className="flex justify-between border-t border-neutral-200/20 pt-2 text-[14px] font-bold text-ink">

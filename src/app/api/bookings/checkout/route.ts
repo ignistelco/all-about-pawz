@@ -5,6 +5,7 @@ import { sendBookingRequest } from "@/lib/email"
 import { sessionForSiteFlow } from "@/lib/portal-session-scope"
 import { syncCrmAppointment } from "@/lib/crm/enterprise"
 import { priceCart, centsToDollars, sizeTierFromWeight, weightRangeLabel, listBookableServiceItems } from "@/lib/booking/pricing"
+import { bookingTaxCents } from "@/lib/booking/tax-math"
 import { setCustomerSignal } from "@/lib/booking/status"
 import { checkSlotAvailable } from "@/lib/booking/availability"
 import { isBathClubMember } from "@/lib/subscriptions"
@@ -210,7 +211,7 @@ export async function POST(req: NextRequest) {
       pointsRedeemed = Math.floor(requestedPoints)
     }
     const finalSubtotalCents = Math.max(0, subtotalAfterPromo - pointsDiscountCents)
-    const taxCentsFinal = Math.round((finalSubtotalCents * cart.taxRatePercent) / 100)
+    const taxCentsFinal = bookingTaxCents(finalSubtotalCents, cart.taxRatePercent)
     let totalCentsFinal = finalSubtotalCents + taxCentsFinal
 
     // 4. The slot — double-booking protection at write time.
@@ -316,7 +317,7 @@ export async function POST(req: NextRequest) {
         // Reconcile the record with the ACTUAL redemption (it may have
         // capped the points to the subtotal).
         const reconSubtotal = Math.max(0, subtotalAfterPromo - pointsDiscountCents)
-        const reconTax = Math.round((reconSubtotal * cart.taxRatePercent) / 100)
+        const reconTax = bookingTaxCents(reconSubtotal, cart.taxRatePercent)
         const reconTotal = reconSubtotal + reconTax
         await repo.update("bookings", booking.id, {
           subtotalCents: reconSubtotal,

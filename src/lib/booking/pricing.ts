@@ -1,6 +1,7 @@
 import { repo } from "@/lib/repo"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { getServicesRatePct } from "@/lib/tax/headline-rate"
+import { bookingTaxCents } from "@/lib/booking/tax-math"
 
 // ---------------------------------------------------------------------------
 // Booking pricing — the SERVER is the only pricing authority.
@@ -208,8 +209,10 @@ export async function priceCart(
   const treatmentLine = lines.find((l) => l.isTreatment) || null
 
   const subtotalCents = lines.reduce((sum, l) => sum + l.lineCents, 0)
-  const taxCents = Math.round(subtotalCents * taxRatePercent) / 100
-  const totalCents = subtotalCents + Math.round(taxCents)
+  // The one tax formula (tax-math.ts) — identical to the charge the
+  // checkout route computes and the estimate the wizard displays.
+  const taxCents = bookingTaxCents(subtotalCents, taxRatePercent)
+  const totalCents = subtotalCents + taxCents
 
   return {
     cart: {
@@ -218,7 +221,7 @@ export async function priceCart(
       addonLines,
       treatmentLine,
       subtotalCents,
-      taxCents: Math.round(taxCents),
+      taxCents,
       totalCents,
       taxRatePercent,
       sizeTier,
