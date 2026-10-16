@@ -7,7 +7,7 @@ import {
   listLives,
   listPromotableListings,
 } from "@/lib/sellers/live"
-import { getMuxSettingsState } from "@/lib/streaming/mux-settings"
+import { isMuxApiConfigured } from "@/lib/streaming/mux-settings"
 
 export const dynamic = "force-dynamic"
 
@@ -16,9 +16,11 @@ export const dynamic = "force-dynamic"
 // GET: the seller's own lives + the promotion picker (their listings
 // with eligibility already judged on the storefront's predicates) +
 // whether the platform's Mux plug is configured.
-// POST: create a live (title + promoted listing ids). The record is
-// born 'provisioning' — Mux provisioning completes through the
-// production executor; no live Mux call happens here.
+// POST: create a live (title + promoted listing ids). createLive
+// provisions a REAL Mux live stream first (createMuxLiveStreamLive
+// with the platform's plugged credentials) and only then records
+// it — an unconfigured plug or a failed Mux call refuses the
+// creation (503 / 502) and writes NO record.
 // The stream key is NEVER in any response from these routes.
 // ---------------------------------------------------------------------------
 
@@ -29,7 +31,7 @@ export async function GET(_req: NextRequest) {
     return NextResponse.json({ error: e.error }, { status: e.status })
   }
   try {
-    const [data, muxState] = await Promise.all([
+    const [data, apiConfigured] = await Promise.all([
       withPg(async (c) => {
         const [lives, promotable] = await Promise.all([
           listLives(c, sc.ctx.tenant, sc.ctx.sellerId),
@@ -37,11 +39,11 @@ export async function GET(_req: NextRequest) {
         ])
         return { lives, promotable }
       }),
-      getMuxSettingsState(),
+      isMuxApiConfigured(),
     ])
     return NextResponse.json({
       ok: true,
-      muxConfigured: muxState.configured,
+      muxConfigured: apiConfigured,
       lives: data?.lives ?? [],
       promotable: data?.promotable ?? [],
     })
@@ -65,9 +67,30 @@ export async function POST(req: NextRequest) {
     const listingIds = Array.isArray(body.listingIds)
       ? body.listingIds.filter((x): x is string => typeof x === "string")
       : []
-    const stream = await withPg((c) =>
-      createLive(c, sc.ctx.tenant, sc.ctx.sellerId, { title, listingIds }),
-    )
+    // withPg swallows throws from its callback (logs + returns
+    // null), which would bury a LiveRefusal — including the Mux
+    // provisioning failures createLive raises. Capture it inside the
+    // callback so the refusal reaches the seller honestly.
+    let stream: Awaited<ReturnType<typeof createLive>> | null = null
+    let failure: unknown = null
+    await withPg(async (c) => {
+      try {
+        stream = await createLive(c, sc.ctx.tenant, sc.ctx.sellerId, {
+          title,
+          listingIds,
+        })
+      } catch (e) {
+        failure = e
+      }
+      return null
+    })
+    if (failure) throw failure
+    if (!stream) {
+      return NextResponse.json(
+        { ok: false, error: "Failed to create live" },
+        { status: 500 },
+      )
+    }
     return NextResponse.json({ ok: true, live: stream }, { status: 201 })
   } catch (e: any) {
     if (e instanceof LiveRefusal) {

@@ -16,10 +16,14 @@
 //   seller_live_streams    — the live + its Mux seats + lifecycle.
 //   seller_live_promotions — the promoted listings, in order.
 //
-// LIFECYCLE: a live is born 'provisioning' (the record exists; Mux
-// has not provisioned it — in this build NO live Mux call is made,
-// so provisioning completes through recordProvisioning() when the
-// production executor runs createMuxLiveStreamLive()'s steps).
+// LIFECYCLE: createLive() provisions with Mux FIRST (after the
+// eligibility checks, before any insert): the create call
+// (createMuxLiveStreamLive) returns the stream key + playback id,
+// the record is inserted 'provisioning', and recordProvisioning()
+// immediately moves it to 'idle' with those seats persisted. If
+// Mux is unconfigured or the call fails, createLive refuses and NO
+// record is created — a live is never born stuck in 'provisioning'
+// and never claims 'idle' without a real Mux stream behind it.
 // Provisioned → 'idle' (ready; the seller can connect an encoder).
 // Mux's webhooks then drive it: live_stream.active → 'active'
 // (started_at stamped once; a re-connect after an idle re-opens the
@@ -48,7 +52,14 @@
 import { brandGate } from "./brand-gate"
 import { CARD_SQL, toProduct, type StorefrontProduct } from "./storefront"
 import { writeSellerAudit } from "./audit"
-import { MUX_INGEST_URL, type MuxEvent, type ProvisionedStream } from "@/lib/streaming/mux"
+import {
+  MUX_INGEST_URL,
+  createMuxLiveStreamLive,
+  disableMuxLiveStreamLive,
+  type MuxEvent,
+  type ProvisionedStream,
+} from "@/lib/streaming/mux"
+import { resolveMuxApiCredentials } from "@/lib/streaming/mux-settings"
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -209,20 +220,80 @@ export async function createLive(
     const check = await checkPromotionEligibility(c, tenant, sellerId, listingId)
     if (!check.eligible) throw new LiveRefusal(check.reason)
   }
-  const ins = await c.query(
-    `INSERT INTO public.seller_live_streams (tenant_id, seller_id, title)
-     VALUES ($1, $2::uuid, $3)
-     RETURNING ${STREAM_COLS}`,
-    [tenant, sellerId, title],
-  )
-  const stream = ins.rows[0] as LiveStreamRow
-  for (let i = 0; i < listingIds.length; i++) {
-    await c.query(
-      `INSERT INTO public.seller_live_promotions (tenant_id, live_stream_id, listing_id, sort_order)
-       VALUES ($1, $2::uuid, $3::uuid, $4)`,
-      [tenant, stream.id, listingIds[i], i],
+  // Provision with Mux BEFORE inserting: credentials resolve from
+  // app_settings (mux.*) with the MUX_* env as fallback. Unconfigured
+  // or a failed Mux call refuses the creation outright — no record is
+  // written, so nothing can sit in 'provisioning' forever or claim
+  // 'idle' without a real Mux stream behind it. The provisioned
+  // stream key travels only into recordProvisioning()'s UPDATE —
+  // never into the audit payload, a log, or any read in this module.
+  const creds = await resolveMuxApiCredentials()
+  if (!creds) {
+    throw new LiveRefusal(
+      "Streaming isn't connected yet — the platform's streaming account hasn't been plugged in, so a live can't be created.",
+      503,
     )
   }
+  let provisioned: ProvisionedStream
+  try {
+    provisioned = await createMuxLiveStreamLive(creds)
+  } catch {
+    throw new LiveRefusal(
+      "Your live couldn't be set up on the streaming service. Nothing was created — please try again.",
+      502,
+    )
+  }
+  // The Mux stream now EXISTS. Every write below either completes
+  // the record or the stream is disabled best-effort before the
+  // failure propagates — a provisioned Mux stream is never left
+  // orphaned, untied to any record a seller could reach.
+  let stream: LiveStreamRow
+  let bornId: string | null = null
+  try {
+    const ins = await c.query(
+      `INSERT INTO public.seller_live_streams (tenant_id, seller_id, title)
+       VALUES ($1, $2::uuid, $3)
+       RETURNING ${STREAM_COLS}`,
+      [tenant, sellerId, title],
+    )
+    const born = ins.rows[0] as LiveStreamRow
+    bornId = born.id
+    for (let i = 0; i < listingIds.length; i++) {
+      await c.query(
+        `INSERT INTO public.seller_live_promotions (tenant_id, live_stream_id, listing_id, sort_order)
+         VALUES ($1, $2::uuid, $3::uuid, $4)`,
+        [tenant, born.id, listingIds[i], i],
+      )
+    }
+    const provisionedRow = await recordProvisioning(c, tenant, born.id, provisioned)
+    if (!provisionedRow) {
+      // The fresh row didn't take provisioning (its status moved
+      // under us) — refuse; the catch below disables the stream.
+      throw new LiveRefusal(
+        "Streaming set up this live but its record couldn't be completed. Nothing is live — please try again.",
+        502,
+      )
+    }
+    stream = provisionedRow
+  } catch (e) {
+    // Remove the half-written record too (promotions cascade): a
+    // failed creation must leave neither an orphaned stream on the
+    // streaming service nor a row stuck in 'provisioning' forever.
+    if (bornId) {
+      await c
+        .query(`DELETE FROM public.seller_live_streams WHERE tenant_id = $1 AND id = $2::uuid`, [
+          tenant,
+          bornId,
+        ])
+        .catch(() => {})
+    }
+    await disableMuxLiveStreamLive(creds, provisioned.muxLiveStreamId).catch(() => {})
+    throw e
+  }
+  // Past the catch the record is complete and truthful ('idle', tied
+  // to the live Mux stream); the audit write is bookkeeping over it —
+  // its failure propagates but never disables a stream the record
+  // legitimately owns.
   await writeSellerAudit(c, {
     tenantId: tenant,
     sellerId,
@@ -236,9 +307,10 @@ export async function createLive(
 }
 
 /**
- * Record Mux's provisioning response on the stream — the write the
- * production executor performs after the create call. Guarded: only
- * a 'provisioning' row takes it (a second provisioning matches 0
+ * Record Mux's provisioning response on the stream — the write
+ * createLive() performs with createMuxLiveStreamLive()'s parsed
+ * response, immediately after the insert. Guarded: only a
+ * 'provisioning' row takes it (a second provisioning matches 0
  * rows and the caller hears 'already_provisioned').
  */
 export async function recordProvisioning(
@@ -359,9 +431,10 @@ export async function getLiveIngest(
   return { rtmpUrl: MUX_INGEST_URL, streamKey: String(row.stream_key), status: String(row.status) }
 }
 
-/** The seller's own end act: the record closes now. (In production
- * the route pairs this with the Mux disable descriptor — the
- * recorded state is the platform's truth either way.) */
+/** The seller's own end act: the record closes now. (The route
+ * pairs this with the Mux disable call — the recorded state is the
+ * platform's truth either way, so a failed disable never un-ends
+ * the record.) */
 export async function endLive(
   c: any,
   tenant: string,

@@ -5,10 +5,12 @@
 // A seller creates a live (title + the products it promotes), points
 // their encoder at the ingest door, and the live runs ON their public
 // storefront page — viewers buy the promoted products through the
-// normal product pages and checkout. States are the record's own:
-// provisioning (Mux setup completes on the platform side), idle
-// (ready), active (Mux reports the stream live), ended — the console
-// never invents a state the record doesn't carry.
+// normal product pages and checkout. Creating a live provisions its
+// Mux stream immediately; if Mux can't provision, nothing is
+// created. States are the record's own: provisioning (the brief
+// setup step), idle (ready), active (Mux reports the stream live),
+// ended — the console never invents a state the record doesn't
+// carry.
 // ---------------------------------------------------------------------------
 
 import { useCallback, useEffect, useState } from "react"
@@ -64,7 +66,7 @@ type ConsoleData = {
 
 const STATUS_COPY: Record<Live["status"], string> = {
   provisioning:
-    "Recorded — stream setup completes on the platform side before this live can take an encoder.",
+    "Setting up streaming — this clears to Ready as soon as provisioning lands.",
   idle: "Ready. Reveal the ingest details, point your encoder at them, and start streaming.",
   active: "Live now on your storefront page.",
   ended: "Ended.",
@@ -85,6 +87,7 @@ export default function SellerLivePage() {
   const [ingest, setIngest] = useState<{ rtmpUrl: string; streamKey: string } | null>(null)
   const [ingestError, setIngestError] = useState<string | null>(null)
   const [ending, setEnding] = useState(false)
+  const [endError, setEndError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -174,6 +177,7 @@ export default function SellerLivePage() {
 
   const endLive = async (id: string) => {
     setEnding(true)
+    setEndError(null)
     try {
       const r = await fetch(`/api/seller/live/${id}`, {
         method: "POST",
@@ -189,8 +193,10 @@ export default function SellerLivePage() {
         const dj = await d.json()
         if (d.ok && dj.ok) setDetail(dj.live as LiveDetail)
       }
-    } catch {
-      // State re-reads on next load; the record is the truth.
+    } catch (e: any) {
+      // Surface it honestly — a silent swallow left the seller
+      // believing the live had ended when the end call failed.
+      setEndError(e?.message || "Failed to end live — please try again.")
     } finally {
       setEnding(false)
     }
@@ -210,9 +216,10 @@ export default function SellerLivePage() {
         <>
           {!data.muxConfigured && (
             <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              The platform's streaming account isn't connected yet. You can
-              create lives and choose the products they'll promote; streaming
-              itself starts once the platform plug is in.
+              The platform's streaming account isn't connected yet, so a
+              live can't be created until it's plugged in — creating a
+              live provisions its stream right away, and a live
+              is never recorded without a real stream behind it.
             </p>
           )}
 
@@ -275,6 +282,7 @@ export default function SellerLivePage() {
           {/* ---- Lives ---- */}
           <section className="space-y-3">
             <h3 className="font-semibold">Your lives</h3>
+            {endError && <p className="text-sm text-red-700">{endError}</p>}
             {data.lives.length === 0 ? (
               <SellerEmptyState
                 icon={Radio}
