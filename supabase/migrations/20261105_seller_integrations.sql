@@ -11,7 +11,7 @@
 -- the owner-role pool, scoped by tenant_id + seller_id in the routes
 -- (seller resolved from the session; client-supplied ids never trusted).
 
-CREATE TABLE public.seller_solution_providers (
+CREATE TABLE IF NOT EXISTS public.seller_solution_providers (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
   seller_id uuid NOT NULL REFERENCES public.sellers(id),
@@ -25,11 +25,11 @@ CREATE TABLE public.seller_solution_providers (
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, seller_id, provider_name)
 );
-CREATE INDEX seller_solution_providers_tenant_seller_idx
+CREATE INDEX IF NOT EXISTS seller_solution_providers_tenant_seller_idx
   ON public.seller_solution_providers (tenant_id, seller_id, created_at DESC);
 ALTER TABLE public.seller_solution_providers ENABLE ROW LEVEL SECURITY;
 
-CREATE TABLE public.seller_webhooks (
+CREATE TABLE IF NOT EXISTS public.seller_webhooks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
   seller_id uuid NOT NULL REFERENCES public.sellers(id),
@@ -40,11 +40,11 @@ CREATE TABLE public.seller_webhooks (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX seller_webhooks_tenant_seller_idx
+CREATE INDEX IF NOT EXISTS seller_webhooks_tenant_seller_idx
   ON public.seller_webhooks (tenant_id, seller_id, created_at DESC);
 ALTER TABLE public.seller_webhooks ENABLE ROW LEVEL SECURITY;
 
-CREATE TABLE public.seller_webhook_deliveries (
+CREATE TABLE IF NOT EXISTS public.seller_webhook_deliveries (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
   seller_id uuid NOT NULL REFERENCES public.sellers(id),
@@ -56,8 +56,8 @@ CREATE TABLE public.seller_webhook_deliveries (
   error text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX seller_webhook_deliveries_tenant_seller_idx
+CREATE INDEX IF NOT EXISTS seller_webhook_deliveries_tenant_seller_idx
   ON public.seller_webhook_deliveries (tenant_id, seller_id, created_at DESC);
-CREATE INDEX seller_webhook_deliveries_webhook_idx
+CREATE INDEX IF NOT EXISTS seller_webhook_deliveries_webhook_idx
   ON public.seller_webhook_deliveries (webhook_id, created_at DESC);
 ALTER TABLE public.seller_webhook_deliveries ENABLE ROW LEVEL SECURITY;
