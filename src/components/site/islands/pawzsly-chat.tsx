@@ -2,9 +2,14 @@
 
 // ---------------------------------------------------------------------------
 // PawzslyChat — ONE Pawzsly. The site-wide drawer (this file's default
-// export, mounted in the root layout) and the product-page panel (the named
+// export, mounted in the root layout) and the product-page drawer (the named
 // PawzslyPanel export, mounted by the PDP) are two shells over a single
 // chat implementation and a single conversation store.
+//
+// Both shells are DRAWERS, not modals: the drawer slides in from the right
+// and the page content shifts left to make room (the shells toggle a push
+// class on <body> — see usePawzslyDrawerPush and globals.css). On phones
+// the drawer is full-width and overlays; there is nothing to shift.
 //
 // The conversation lives in a module-level store persisted to the
 // sessionStorage blob "pawzsly:v1" (messages, history, sessionId, context,
@@ -33,7 +38,6 @@ import { Check, ClockCounterClockwise, ShoppingBag, Sparkle, X } from "@phosphor
 import { formatCents, useCart } from "@/lib/wizard/cart-store";
 import { usePetProfile } from "@/lib/pet-store";
 import type { MiniRec } from "@/lib/shop/taxonomy-db";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { PawzslyContextMenu } from "./pawzsly-context-menu";
 import {
   PAWZSLY_CONTEXT_META,
@@ -44,6 +48,8 @@ import {
 } from "@/lib/pawzsly/context";
 
 const RED = "#E53935";
+/** Canonical brand orange (orange-600) — the drawer handle's color. */
+const ORANGE = "#ea580c";
 const STORE_KEY = "pawzsly:v1";
 const HIDDEN_PREFIXES = ["/admin", "/employee", "/seller", "/access-", "/learn", "/auth", "/products/"];
 
@@ -206,6 +212,56 @@ function usePawzsly() {
 
 function setDrawerOpen(open: boolean) {
   setState({ drawerOpen: open });
+}
+
+// ---------------------------------------------------------------------------
+// Drawer mechanics — shared by both shells.
+//
+// Push, don't cover: while a drawer is open, <body> carries the push class
+// and globals.css gives it a right margin equal to the drawer width, so the
+// page content shifts left to make room. Below md the class has no effect —
+// the drawer is full-width and overlays (a phone has nothing to shift).
+// The class is removed on close/unmount so no surface is left shifted.
+// ---------------------------------------------------------------------------
+
+const DRAWER_PUSH_CLASS = "pawzsly-drawer-push";
+
+function usePawzslyDrawerPush(open: boolean) {
+  useEffect(() => {
+    if (!open) return;
+    document.body.classList.add(DRAWER_PUSH_CLASS);
+    return () => {
+      document.body.classList.remove(DRAWER_PUSH_CLASS);
+    };
+  }, [open]);
+}
+
+/** Escape closes the drawer — it is non-modal, so no library does it. */
+function usePawzslyDrawerEscape(open: boolean, onClose: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+}
+
+// Slide timing shared by both drawer shells: the transform eases over
+// 320ms, in step with the body margin transition in globals.css. The
+// visibility flip is delayed until the slide-out completes, so a closing
+// drawer is seen leaving; while closed the drawer is hidden, inert and
+// aria-hidden — never focusable, never announced.
+function drawerSlideStyle(open: boolean): React.CSSProperties {
+  return {
+    transform: open ? "translateX(0)" : "translateX(100%)",
+    visibility: open ? "visible" : "hidden",
+    transitionProperty: "transform, visibility",
+    transitionDuration: "320ms, 0s",
+    transitionTimingFunction: "cubic-bezier(0.32, 0.72, 0, 1), linear",
+    transitionDelay: open ? "0s, 0s" : "0s, 320ms",
+  };
 }
 
 // Switching context never wipes the conversation — Pawzsly acknowledges
@@ -738,20 +794,27 @@ function MessageBubble({ m }: { m: Message }) {
 // The message thread. `freshExtras` renders under the thread while the
 // conversation is still just the greeting (each shell's starter content:
 // context chips in the drawer, product chips + recommendations on the PDP).
+// `active` is the owning drawer's open state: the drawers stay mounted for
+// the slide animation, so while closed the thread must not scroll (it
+// would drag the page); when the drawer opens it lands on the latest
+// message, as the old mount-on-open shells did.
 function PawzslyThread({
   messages,
   loading,
   freshExtras,
+  active = true,
 }: {
   messages: Message[];
   loading: boolean;
   freshExtras?: React.ReactNode;
+  active?: boolean;
 }) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!active) return;
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, active]);
 
   return (
     <div className="flex-1 overflow-y-auto p-5 space-y-3">
@@ -906,77 +969,101 @@ export default function PawzslyChat() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, hydrated]);
 
-  if (HIDDEN_PREFIXES.some((p) => pathname.startsWith(p))) return null;
+  const hidden = HIDDEN_PREFIXES.some((p) => pathname.startsWith(p));
+
+  // The page makes room for the drawer — but not on surfaces where the
+  // drawer itself is hidden (the PDP runs its own drawer shell).
+  usePawzslyDrawerPush(open && !hidden);
+  usePawzslyDrawerEscape(open && !hidden, () => setDrawerOpen(false));
+
+  if (hidden) return null;
 
   return (
     <>
-      {/* Collapsed: slim side tab on the right edge */}
+      {/* Collapsed: slim drawer handle on the right edge — brand orange,
+          no gold/tan. Pulling it slides the drawer in and shifts the page. */}
       {!open && (
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="fixed right-0 top-1/2 z-50 flex -translate-y-1/2 cursor-pointer items-center gap-2 rounded-l-2xl py-4 pl-3 pr-4 text-white shadow-lg transition-transform hover:translate-x-[-4px]"
-          style={{ backgroundColor: RED }}
+          className="fixed right-0 top-1/2 z-50 flex -translate-y-1/2 cursor-pointer items-center gap-1.5 rounded-l-xl py-3.5 pl-2 pr-2.5 text-white shadow-lg transition-transform hover:translate-x-[-4px]"
+          style={{ backgroundColor: ORANGE }}
           aria-label="Open Pawzsly chat"
         >
-          <Sparkle size={20} weight="fill" aria-hidden />
-          <span className="text-[13px] font-bold tracking-wide [writing-mode:vertical-lr]">Ask Pawzsly</span>
+          <Sparkle size={18} weight="fill" aria-hidden />
+          <span className="text-[12px] font-bold tracking-[0.08em] [writing-mode:vertical-lr]">Ask Pawzsly</span>
         </button>
       )}
 
-      {/* Open: true drawer — slides out on the canvas like the hamburger
-          menu (Sheet), not a full-length modal. */}
-      <Sheet open={open} onOpenChange={setDrawerOpen}>
-        <SheetContent
-          side="right"
-          className="w-full gap-0 border-l border-neutral-200 bg-white p-0 sm:max-w-[400px]"
-        >
-          {/* Header */}
-          <div className="flex items-start gap-2 border-b border-neutral-200 p-5 pr-12">
-            <PawzslyContextMenu context={context} onSelect={switchPawzslyContext} />
-            <div className="min-w-0">
-              <SheetTitle className="flex items-center gap-1.5 text-[13px] font-bold" style={{ color: RED }}>
-                <Sparkle size={15} weight="fill" aria-hidden /> Pawzsly AI
-              </SheetTitle>
-              <p className="mt-1 text-[12.5px] text-neutral-500">
-                Pet care help, powered by AI
-              </p>
-              <ContextPill context={context} />
-            </div>
-            <span className="ml-auto -mr-2">
-              <PawzslyMemoryLink onNavigate={() => setDrawerOpen(false)} />
-            </span>
+      {/* Open: the drawer. Slides in from the right while the page content
+          shifts left to make room (push class above) — non-modal, no
+          backdrop: the page stays visible and usable beside it. On phones
+          it is full-width and overlays; there is nothing to shift. */}
+      <div
+        role="dialog"
+        aria-modal="false"
+        aria-label="Pawzsly AI chat"
+        aria-hidden={!open}
+        inert={!open}
+        style={drawerSlideStyle(open)}
+        className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl md:w-[400px]"
+      >
+        {/* Header */}
+        <div className="flex items-start gap-2 border-b border-neutral-200 p-5">
+          <PawzslyContextMenu context={context} onSelect={switchPawzslyContext} />
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-1.5 text-[13px] font-bold" style={{ color: RED }}>
+              <Sparkle size={15} weight="fill" aria-hidden /> Pawzsly AI
+            </h2>
+            <p className="mt-1 text-[12.5px] text-neutral-500">
+              Pet care help, powered by AI
+            </p>
+            <ContextPill context={context} />
           </div>
+          <span className="ml-auto -mr-2 flex items-start gap-1">
+            <PawzslyMemoryLink onNavigate={() => setDrawerOpen(false)} />
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Close Pawzsly chat"
+              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-neutral-100"
+            >
+              <X size={18} />
+            </button>
+          </span>
+        </div>
 
-          {context === "triage" && <TriageDisclosure />}
+        {context === "triage" && <TriageDisclosure />}
 
-          <PawzslyThread
-            messages={messages}
-            loading={loading}
-            freshExtras={
-              <SuggestionChips
-                suggestions={PAWZSLY_CONTEXT_META[context].suggestions}
-                onPick={(q) => sendPawzslyMessage(q, { activePet })}
-              />
-            }
-          />
+        <PawzslyThread
+          messages={messages}
+          loading={loading}
+          active={open}
+          freshExtras={
+            <SuggestionChips
+              suggestions={PAWZSLY_CONTEXT_META[context].suggestions}
+              onPick={(q) => sendPawzslyMessage(q, { activePet })}
+            />
+          }
+        />
 
-          <PawzslyComposer
-            loading={loading}
-            placeholder="Ask Pawzsly…"
-            onSend={(text) => sendPawzslyMessage(text, { activePet })}
-          />
-        </SheetContent>
-      </Sheet>
+        <PawzslyComposer
+          loading={loading}
+          placeholder="Ask Pawzsly…"
+          onSend={(text) => sendPawzslyMessage(text, { activePet })}
+        />
+      </div>
     </>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Shell 2 — the product-page panel. Same store, same thread, same composer;
-// only the slot furniture is PDP-specific (its own triggers, the product
-// header, the pet/general mode switch, and — while the conversation is
-// fresh — product suggestion chips and "Goes well with" recommendations).
+// Shell 2 — the product-page drawer. Same store, same thread, same
+// composer; only the slot furniture is PDP-specific (its own triggers, the
+// product header, the pet/general mode switch, and — while the
+// conversation is fresh — product suggestion chips and "Goes well with"
+// recommendations). Same drawer mechanics as Shell 1: on desktop the page
+// shifts left to make room; on phones the drawer overlays full-width.
 // ---------------------------------------------------------------------------
 
 const PDP_SUGGESTIONS = [
@@ -1006,15 +1093,10 @@ export function PawzslyPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, hydrated]);
 
-  // Lock body scroll when the panel is open.
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [open ]);
+  // No body scroll lock anymore: the drawer is non-modal and the page
+  // stays live beside it — it makes room via the push class instead.
+  usePawzslyDrawerPush(open);
+  usePawzslyDrawerEscape(open, () => setOpen(false));
 
   const freshExtras = (
     <div className="space-y-4">
@@ -1036,34 +1118,41 @@ export function PawzslyPanel({
 
   return (
     <>
-      {/* Tab — desktop: fixed right edge, vertically centered */}
+      {/* Drawer handle — desktop: slim edge tab on the right edge */}
       <button
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Ask Pawzsly about this product"
-        className="fixed right-0 top-1/2 z-40 hidden -translate-y-1/2 cursor-pointer items-center gap-2 rounded-l-2xl py-4 pl-3 pr-4 text-white shadow-lg transition-transform hover:translate-x-[-4px] md:flex"
-        style={{ backgroundColor: RED }}
+        className="fixed right-0 top-1/2 z-40 hidden -translate-y-1/2 cursor-pointer items-center gap-1.5 rounded-l-xl py-3.5 pl-2 pr-2.5 text-white shadow-lg transition-transform hover:translate-x-[-4px] md:flex"
+        style={{ backgroundColor: ORANGE }}
       >
-        <Sparkle size={20} weight="fill" aria-hidden />
-        <span className="text-[13px] font-bold tracking-wide [writing-mode:vertical-lr]">Ask Pawzsly</span>
+        <Sparkle size={18} weight="fill" aria-hidden />
+        <span className="text-[12px] font-bold tracking-[0.08em] [writing-mode:vertical-lr]">Ask Pawzsly</span>
       </button>
 
-      {/* Tab — mobile: floating circular button */}
+      {/* Drawer handle — mobile: floating circular button */}
       <button
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Ask Pawzsly about this product"
         className="fixed bottom-6 right-6 z-40 flex h-14 w-14 cursor-pointer items-center justify-center rounded-full text-white shadow-xl md:hidden"
-        style={{ backgroundColor: RED }}
+        style={{ backgroundColor: ORANGE }}
       >
         <Sparkle size={24} weight="fill" aria-hidden />
       </button>
 
-      {/* Slide-over */}
-      {open && (
-        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Ask Pawzsly">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} aria-hidden />
-          <div className="absolute right-0 top-0 flex h-full w-full max-w-[380px] flex-col bg-white shadow-2xl">
+      {/* The drawer — same slide + push mechanics as the site-wide shell.
+          No backdrop, no scroll lock: on desktop the page shifts left to
+          make room; on phones the drawer is full-width over the page. */}
+      <div
+        role="dialog"
+        aria-modal="false"
+        aria-label="Ask Pawzsly about this product"
+        aria-hidden={!open}
+        inert={!open}
+        style={drawerSlideStyle(open)}
+        className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl md:w-[400px]"
+      >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 border-b border-neutral-200 p-5">
               <div className="flex min-w-0 items-start gap-2">
@@ -1107,7 +1196,7 @@ export function PawzslyPanel({
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
-                  aria-label="Close Pawzsly panel"
+                  aria-label="Close Pawzsly drawer"
                   className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-neutral-100"
                 >
                   <X size={18} />
@@ -1117,7 +1206,7 @@ export function PawzslyPanel({
 
             {context === "triage" && <TriageDisclosure />}
 
-            <PawzslyThread messages={messages} loading={loading} freshExtras={freshExtras} />
+            <PawzslyThread messages={messages} loading={loading} active={open} freshExtras={freshExtras} />
 
             <PawzslyComposer
               loading={loading}
@@ -1126,9 +1215,7 @@ export function PawzslyPanel({
               maxLength={500}
               onSend={(text) => sendPawzslyMessage(text, sendOpts)}
             />
-          </div>
-        </div>
-      )}
+      </div>
     </>
   );
 }
