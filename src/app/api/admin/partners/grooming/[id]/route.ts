@@ -122,7 +122,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
       const result = await activateGroomer(app, actor)
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
-      return NextResponse.json({ ok: true, ...result })
+      const { ok: _activated, ...activation } = result
+      return NextResponse.json({ ok: true, ...activation })
     }
 
     return NextResponse.json({ error: `Unknown action "${action}".` }, { status: 400 })

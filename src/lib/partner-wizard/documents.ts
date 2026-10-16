@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { pgQueryStrict } from "@/lib/pg"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
 import type { PartnerKind } from "./draft"
@@ -85,7 +85,7 @@ export async function uploadPartnerDocument(opts: {
   mimeType: string | null
   bytes: Buffer
 }): Promise<PartnerDocument> {
-  if (!supabaseReady()) {
+  if (!supabaseReady) {
     throw new PartnerDocError(503, "Document storage is not configured yet. Please contact us directly.")
   }
   if (opts.bytes.length === 0) throw new PartnerDocError(400, "The file is empty.")
@@ -96,7 +96,7 @@ export async function uploadPartnerDocument(opts: {
   if (BLOCKED_EXT.has(ext)) throw new PartnerDocError(400, "That file type is not accepted.")
 
   const sha256 = createHash("sha256").update(opts.bytes).digest("hex")
-  const docId = crypto.randomUUID()
+  const docId = randomUUID()
   const storageKey = `${opts.tenantId}/${opts.kind}/${opts.applicationId}/${opts.docType}-${docId}.${ext}`
 
   const rows = await pgQueryStrict<Record<string, unknown>>(
@@ -153,7 +153,7 @@ export async function listPartnerDocumentsSoft(
 }
 
 export async function signedPartnerDocumentUrl(documentId: string): Promise<string | null> {
-  if (!supabaseReady()) return null
+  if (!supabaseReady) return null
   const rows = await pgQueryStrict<{ storage_bucket: string; storage_key: string }>(
     `select storage_bucket, storage_key from public.partner_application_documents where id = $1::uuid limit 1`,
     [documentId],
