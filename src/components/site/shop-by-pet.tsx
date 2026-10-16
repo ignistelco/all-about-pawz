@@ -23,6 +23,7 @@ import {
   type ActivePet,
   type PetSpecies,
 } from "@/lib/pet-store"
+import { BreedAutocomplete } from "@/components/pawz/customer/BreedAutocomplete"
 
 // ---------------------------------------------------------------------------
 // "Shop by pet" — the pet profile popup (spec items 74–77).
@@ -52,6 +53,7 @@ type RegistryPet = {
   id: string
   name: string
   breed: string | null
+  breedId?: string | null
   weightLbs: string | null
   size: string | null
 }
@@ -75,6 +77,8 @@ export function ShopByPetModal({ open, onClose }: { open: boolean; onClose: () =
   const { activePet, setActivePet, clearActivePet } = usePetProfile()
   const [species, setSpecies] = useState<PetSpecies>(activePet?.species ?? "dog")
   const [name, setName] = useState(activePet?.name ?? "")
+  const [breedName, setBreedName] = useState(activePet?.breed ?? "")
+  const [breedId, setBreedId] = useState<string | null>(activePet?.breedId ?? null)
   const [size, setSize] = useState<string>(activePet?.size ?? "")
   const [registryPets, setRegistryPets] = useState<RegistryPet[] | null>(null)
   const [signedIn, setSignedIn] = useState(false)
@@ -86,6 +90,8 @@ export function ShopByPetModal({ open, onClose }: { open: boolean; onClose: () =
     const current = usePetProfile.getState().activePet
     setSpecies(current?.species ?? "dog")
     setName(current?.name ?? "")
+    setBreedName(current?.breed ?? "")
+    setBreedId(current?.breedId ?? null)
     setSize(current?.size ?? "")
     let alive = true
     fetch("/api/auth/portal-session", { cache: "no-store" })
@@ -125,11 +131,17 @@ export function ShopByPetModal({ open, onClose }: { open: boolean; onClose: () =
   const save = () => {
     const trimmed = name.trim()
     if (!trimmed) return
+    // The breed belongs to the species it was picked for — a breed
+    // captured here carries its catalogue id into the pet store, so
+    // Pawzsly resolves the full breed record for this pet whether the
+    // shopper is signed in or a guest.
+    const breeded = species === "dog" || species === "cat"
     setActivePet({
       id: activePet?.id ?? null,
       name: trimmed,
       species,
-      breed: activePet?.breed ?? null,
+      breed: breeded ? breedName.trim() || null : null,
+      breedId: breeded ? breedId : null,
       size: species === "dog" && size ? size : null,
       weightLbs: activePet?.weightLbs ?? null,
     })
@@ -142,6 +154,7 @@ export function ShopByPetModal({ open, onClose }: { open: boolean; onClose: () =
       name: p.name,
       species: "dog",
       breed: p.breed,
+      breedId: p.breedId ?? null,
       size: p.size,
       weightLbs: p.weightLbs,
     }
@@ -238,7 +251,15 @@ export function ShopByPetModal({ open, onClose }: { open: boolean; onClose: () =
               <button
                 key={s}
                 type="button"
-                onClick={() => setSpecies(s)}
+                onClick={() => {
+                  if (s !== species) {
+                    // A breed picked for one species never rides
+                    // along to another.
+                    setBreedName("")
+                    setBreedId(null)
+                  }
+                  setSpecies(s)
+                }}
                 aria-pressed={selected}
                 className={`flex flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-[11.5px] font-bold transition-colors ${
                   selected
@@ -266,6 +287,30 @@ export function ShopByPetModal({ open, onClose }: { open: boolean; onClose: () =
           maxLength={40}
           className="w-full rounded-xl border border-ink/15 bg-white px-3.5 py-2.5 text-[13.5px] text-ink placeholder:text-ink-soft/50 focus:border-black focus:outline-none"
         />
+
+        {/* Breed (dogs + cats — the catalogue carries both). Picking a
+            breed stores its catalogue id with the pet, so the pet's
+            care context knows the breed's real weight range, life span
+            and temperament. Free text stays allowed for mixes. */}
+        {(species === "dog" || species === "cat") && (
+          <>
+            <label htmlFor="shop-by-pet-breed" className="mb-2 mt-4 block text-[11px] font-bold uppercase tracking-[0.14em] text-ink-soft">
+              Breed
+            </label>
+            <BreedAutocomplete
+              id="shop-by-pet-breed"
+              value={breedName}
+              breedId={breedId}
+              species={species}
+              onChange={(nextName, nextId) => {
+                setBreedName(nextName)
+                setBreedId(nextId)
+              }}
+              placeholder={species === "cat" ? "e.g. Maine Coon" : "e.g. Cane Corso"}
+              className="w-full rounded-xl border border-ink/15 bg-white px-3.5 py-2.5 text-[13.5px] text-ink placeholder:text-ink-soft/50 focus:border-black focus:outline-none"
+            />
+          </>
+        )}
 
         {/* Size (dogs) */}
         {species === "dog" && (
@@ -450,6 +495,7 @@ export function PetProfileLoader() {
       name: p.name,
       species: "dog",
       breed: p.breed,
+      breedId: p.breedId ?? null,
       size: p.size,
       weightLbs: p.weightLbs,
     })

@@ -3,9 +3,13 @@
 // ============================================================================
 // BreedAutocomplete — the breed field for customer pet forms, powered by
 // the public.breeds catalogue (738 breeds) via /api/customer/breeds.
+// Suggestions carry the breed RECORD (typical weight range, life span,
+// group), so the picker shows what the breed is, not just its name.
 // Typing filters suggestions; picking one records the breed id alongside
 // the name. Free text is always allowed (a mix that isn't catalogued is
-// still a valid answer) — unmatched text clears the id.
+// still a valid answer) — unmatched text clears the id. `species` scopes
+// the catalogue when the surface knows it (dog wizard, cat picker) —
+// the breed is never guessed at from the name alone.
 // ============================================================================
 
 import { useEffect, useRef, useState } from 'react';
@@ -17,6 +21,8 @@ export interface BreedSuggestion {
   name: string;
   species: string | null;
   breedGroup: string | null;
+  lifeSpan?: string | null;
+  weightRangeLbs?: { min: number; max: number } | null;
 }
 
 export function BreedAutocomplete({
@@ -26,6 +32,7 @@ export function BreedAutocomplete({
   onChange,
   placeholder,
   className,
+  species,
 }: {
   id: string;
   value: string;
@@ -33,6 +40,7 @@ export function BreedAutocomplete({
   onChange: (breedName: string, breedId: string | null) => void;
   placeholder?: string;
   className?: string;
+  species?: 'dog' | 'cat' | null;
 }) {
   const [suggestions, setSuggestions] = useState<BreedSuggestion[]>([]);
   const [open, setOpen] = useState(false);
@@ -58,7 +66,8 @@ export function BreedAutocomplete({
       return;
     }
     timer.current = setTimeout(() => {
-      fetch(`/api/customer/breeds?q=${encodeURIComponent(q.trim())}`)
+      const sp = species ? `&species=${species}` : '';
+      fetch(`/api/customer/breeds?q=${encodeURIComponent(q.trim())}${sp}`)
         .then((r) => (r.ok ? r.json() : { breeds: [] }))
         .then((d) => {
           const list = (d.breeds ?? []) as BreedSuggestion[];
@@ -141,7 +150,16 @@ export function BreedAutocomplete({
               >
                 <span className="font-medium">{b.name}</span>
                 <span className="shrink-0 text-[11px] capitalize text-muted-foreground">
-                  {[b.species, b.breedGroup].filter(Boolean).join(' · ')}
+                  {[
+                    b.species,
+                    b.breedGroup,
+                    b.weightRangeLbs
+                      ? b.weightRangeLbs.min === b.weightRangeLbs.max
+                        ? `~${b.weightRangeLbs.max} lb`
+                        : `${b.weightRangeLbs.min}–${b.weightRangeLbs.max} lb`
+                      : null,
+                    b.lifeSpan ? `${b.lifeSpan} yrs` : null,
+                  ].filter(Boolean).join(' · ')}
                 </span>
               </button>
             </li>
