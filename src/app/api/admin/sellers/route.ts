@@ -165,6 +165,11 @@ export async function GET(req: NextRequest) {
 
     const q = (sp.get("q") || "").trim()
     const rawStatus = (sp.get("status") || "").trim()
+    // A1 · Reactivations view: suspended/closed sellers WITH prior
+    // approved history (approved_at set when they were approved) — the
+    // population a reinstatement/reactivation decision can act on. It is
+    // a VIEW over the status vocabulary, not a new status.
+    const reactivations = (sp.get("view") || "").trim() === "reactivations"
     // Filters read the real sellers.status vocabulary only — a value
     // outside it ('pending', 'rejected', …) matches nothing.
     const status =
