@@ -21,11 +21,11 @@
 // (supabaseConfig/supabaseReady), the database row written first and
 // deleted again if the object write fails, so a row never points at a
 // file that isn't there. Bucket: `partner-documents` (private,
-// provisioned by migration 20261119). Object path:
+// provisioned by migration 20261123). Object path:
 //   {tenant_id}/{kind}/{application_id}/{document_id}-{safe file name}
 //
 // Rows live in public.partner_application_documents (migration
-// 20261119). Until that migration is applied, every entry point throws
+// 20261123). Until that migration is applied, every entry point throws
 // PartnerWizardUnavailableError — routes translate it to an honest
 // 503, never a mocked success.
 //

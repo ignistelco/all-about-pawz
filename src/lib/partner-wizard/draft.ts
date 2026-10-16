@@ -30,7 +30,7 @@
 // token, so a submitted application can no longer be edited through
 // the draft link.
 //
-// Fail-soft: until migration 20261119 is applied (wizard_steps /
+// Fail-soft: until migration 20261123 is applied (wizard_steps /
 // current_step / resume_token columns + the draft-row defaults), every
 // helper throws PartnerWizardUnavailableError — routes translate it to
 // an honest 503. A wrong id/token pair reads as "not found"
@@ -142,7 +142,7 @@ export async function createDraft(
     return { id, token }
   } catch (e) {
     // 23502 (NOT NULL violation) here means the draft-row defaults from
-    // migration 20261119 §b2 have not landed — same honest 503 family
+    // migration 20261123 §b2 have not landed — same honest 503 family
     // as a missing column.
     if ((e as { code?: string } | null)?.code === "23502") {
       throw new PartnerWizardUnavailableError()

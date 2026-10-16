@@ -225,7 +225,7 @@ export async function POST(req: NextRequest) {
       // partner_application_documents with application_kind 'seller' and
       // application_id = the seller_partner_applications id matched by
       // the seller's email of record. Fail-soft (see documents-server):
-      // until migration 20261119 is applied this returns null and the
+      // until migration 20261123 is applied this returns null and the
       // verification_tasks row above remains the desk-visible record.
       // Filed at step 4 (this route serves only the §1.2 packet) in the
       // admin desk's doc_type vocabulary — government-id lands as

@@ -1,5 +1,5 @@
 -- ==========================================================================
--- 20261119 — Partner onboarding wizard: shared core (Crew A, ship/onb-core).
+-- 20261123 — Partner onboarding wizard: shared core (Crew A, ship/onb-core).
 --
 -- Sunny's ruling: partner onboarding (sellers, vets, groomers) is a
 -- 10-step, bank-grade, document-forward wizard replacing the flat intake
@@ -174,7 +174,7 @@ BEGIN
     SELECT array_agg(m[1]) INTO vals
       FROM regexp_matches(r.def, '''([^'']+)''', 'g') AS m;
     IF vals IS NULL OR array_length(vals, 1) IS NULL THEN
-      RAISE NOTICE '20261119: status CHECK % on %.% not in a parseable IN/ANY list — left unchanged; add ''draft'' manually if needed.',
+      RAISE NOTICE '20261123: status CHECK % on %.% not in a parseable IN/ANY list — left unchanged; add ''draft'' manually if needed.',
         r.constraint_name, r.schema_name, r.table_name;
       CONTINUE;
     END IF;
@@ -182,7 +182,7 @@ BEGIN
     EXECUTE format('ALTER TABLE %I.%I ADD CONSTRAINT %I CHECK (status IN (%s, ''draft''))',
       r.schema_name, r.table_name, r.constraint_name,
       (SELECT string_agg(quote_literal(v), ', ') FROM unnest(vals) AS v));
-    RAISE NOTICE '20261119: extended status CHECK % on %.% to include ''draft''.',
+    RAISE NOTICE '20261123: extended status CHECK % on %.% to include ''draft''.',
       r.constraint_name, r.schema_name, r.table_name;
   END LOOP;
 END $$;

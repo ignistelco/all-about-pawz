@@ -7,7 +7,7 @@ import { tenantId } from "@/lib/partner-applications"
 // saveStep/finalizeDraft with resume token), implemented for the VET kind
 // on clinical.vet_partner_applications because Crew A's module was not
 // in this tree. wizard_steps jsonb + current_step + resume_token come
-// from migration 20261119 (Crew A) / 20261120 (Crew C, idempotent twin).
+// from migration 20261123 (Crew A) / 20261124 (Crew C, idempotent twin).
 // While either is unapplied the DB answers 42703/42P01 and callers map
 // that to an honest 503 (WizardSchemaMissing) — never a faked draft.
 

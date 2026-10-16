@@ -66,6 +66,14 @@ interface VetDetail {
   licenses: LicenseRow[];
   portalUser: { id: string; roleType: string; displayName: string | null; userId: string } | null;
   audit: AuditEntry[];
+  wizardSteps?: Record<string, unknown>;
+  documents?: Array<{
+    id: string;
+    step: number;
+    docType: string;
+    filename: string;
+    downloadUrl: string | null;
+  }>;
 }
 
 interface PartnerEntry {

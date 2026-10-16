@@ -57,17 +57,22 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 async function detail(tenant: string, id: string) {
   const application = await loadVetApplication(tenant, id);
   if (!application) return null;
-  // Wizard packet + documents (Crew D): the vet wizard files its steps
-  // into wizard_steps and its uploads into partner_application_documents
-  // (kind 'vet'). Guarded — both arrive with migrations 20261119/20261120;
-  // until applied the desk answers exactly as before.
+  // Wizard packet + documents: the vet wizard files its steps into
+  // wizard_steps and its uploads into partner_application_documents
+  // (kind 'vet'). Both arrive with migration 20261123; reads are
+  // tolerant — while unapplied the desk answers exactly as before.
+  // wizardSteps feeds both the top-level fields and wizardPacket;
+  // documents carries the desk dialect (step/docType/filename) with a
+  // signed download URL per row; wizardDocuments is the vet-dialect
+  // list the wizardPacket carries. The attestation already rides
+  // loadVetApplication (vcpr_* columns).
   let wizardSteps: Record<string, unknown> = {};
   try {
-    const wiz = await pgQueryStrict<{ wizard_steps: Record<string, unknown> }>(
-      `SELECT wizard_steps FROM clinical.vet_partner_applications WHERE id = $1::uuid LIMIT 1`,
-      [id],
+    const w = await pgQueryStrict<{ wizard_steps: Record<string, unknown> }>(
+      `SELECT wizard_steps FROM clinical.vet_partner_applications WHERE id = $1::uuid AND tenant_id = $2 LIMIT 1`,
+      [id, tenant],
     );
-    wizardSteps = wiz[0]?.wizard_steps ?? {};
+    wizardSteps = w[0]?.wizard_steps ?? {};
   } catch { /* wizard column not applied yet */ }
   const { listPartnerDocumentsSoft, signedPartnerDocumentUrl } = await import(
     "@/lib/partner-wizard/groomer-documents"
@@ -79,21 +84,13 @@ async function detail(tenant: string, id: string) {
       downloadUrl: await signedPartnerDocumentUrl(d.id).catch(() => null),
     })),
   );
+  let wizardDocuments: PartnerDocument[] = [];
+  try {
+    wizardDocuments = await listPartnerDocuments("vet", id);
+  } catch { wizardDocuments = []; }
   const veterinarian = await loadVeterinarianByApplication(tenant, id);
   const licenses = veterinarian ? await loadLicenses(veterinarian.id) : [];
   const portalUser = await loadPortalUserByEmail(application.email);
-  // Wizard packet (Crew C): steps + documents + attestation. The
-  // attestation already rides loadVetApplication (vcpr_* columns).
-  // wizard_steps/documents are read tolerantly — while migration
-  // 20261119/20261120 is unapplied this returns nulls, never a 500.
-  let wizardSteps: Record<string, unknown> | null = null;
-  let wizardDocuments: PartnerDocument[] = [];
-  try {
-    const w = await pgQueryStrict<{ wizard_steps: Record<string, unknown> }>(
-      `SELECT wizard_steps FROM clinical.vet_partner_applications WHERE id = $1::uuid AND tenant_id = $2`, [id, tenant]);
-    wizardSteps = w[0]?.wizard_steps ?? null;
-    wizardDocuments = await listPartnerDocuments("vet", id);
-  } catch { wizardSteps = null; wizardDocuments = []; }
   const audit = await loadAuditTrail(
     tenant,
     [application.id, ...(veterinarian ? [veterinarian.id] : [])],

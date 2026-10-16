@@ -1,9 +1,9 @@
 -- 20261120 — Grooming-partner 10-step wizard + shared partner document store.
 -- RECORD ONLY (Sunny ruling: schema applies in Supabase; migration files are
--- records). Numbered after Crew A's 20261119 (wizard draft columns +
+-- records). Numbered after Crew A's 20261123 (wizard draft columns +
 -- partner_application_documents). Every statement is IF NOT EXISTS /
 -- ADD COLUMN IF NOT EXISTS so this file merges cleanly in either order
--- with 20261119: whichever lands second is a no-op where shapes agree.
+-- with 20261123: whichever lands second is a no-op where shapes agree.
 --
 -- What this adds:
 --   1. grooming_partner_applications: the wizard packet columns the
@@ -15,7 +15,7 @@
 --      'pharmacy'). Objects live in the private Supabase Storage bucket
 --      'partner-documents'; rows carry metadata only.
 --   3. The same wizard draft columns on seller_partner_applications and
---      clinical.vet_partner_applications (guarded — 20261119's job; the
+--      clinical.vet_partner_applications (guarded — 20261123's job; the
 --      guards make the overlap harmless).
 
 -- ── 1. Groomer wizard packet ─────────────────────────────────────────
@@ -45,7 +45,7 @@ comment on column public.grooming_partner_applications.status is
   'draft → submitted → in_review → approved (activated) / rejected; lead_only activation lands on active.';
 
 -- ── 2. Shared partner document store ─────────────────────────────────
--- (table created canonically by 20261119 — union shape covering this
+-- (table created canonically by 20261123 — union shape covering this
 -- crew's step/filename/storage_bucket/storage_key/status dialect.)
 
 create index if not exists idx_partner_app_docs_application

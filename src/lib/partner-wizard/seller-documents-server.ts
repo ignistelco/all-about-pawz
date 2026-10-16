@@ -4,7 +4,7 @@
 // document in partner_application_documents.
 //
 // The row is written in BOTH column dialects of the union table
-// (migration 20261119): the seller dialect (document_kind / file_name,
+// (migration 20261123): the seller dialect (document_kind / file_name,
 // read back by the seller's own onboarding GET) and the admin desk
 // dialect (doc_type / filename / step, the columns the admin seller
 // review queue selects — the same snake_case vocabulary the vet and
@@ -12,7 +12,7 @@
 // Without the desk columns populated, a seller's step-4 packet —
 // government ID included — reached the review queue as blank rows.
 //
-// FAIL-SOFT BY DESIGN: the table arrives with migration 20261119 and
+// FAIL-SOFT BY DESIGN: the table arrives with migration 20261123 and
 // schema applies happen in Supabase on Sunny's approval, so until it is
 // applied this insert must never fail an upload whose file is already
 // stored and whose verification_tasks row (the admin desk's store) is

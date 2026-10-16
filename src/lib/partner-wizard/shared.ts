@@ -36,7 +36,7 @@ export const PARTNER_APPLICATION_TABLES: Record<PartnerApplicationKind, string> 
 }
 
 /**
- * The wizard schema (migration 20261119) is not applied yet, or the
+ * The wizard schema (migration 20261123) is not applied yet, or the
  * database is otherwise not configured for partner-wizard writes.
  * Routes translate this to an honest 503 — never a mocked success.
  */
@@ -44,7 +44,7 @@ export class PartnerWizardUnavailableError extends Error {
   readonly code = "partner_wizard_unavailable"
   readonly status = 503
   constructor(
-    message = "Partner onboarding is not configured yet (migration 20261119 has not been applied). Please contact us directly.",
+    message = "Partner onboarding is not configured yet (migration 20261123 has not been applied). Please contact us directly.",
   ) {
     super(message)
     this.name = "PartnerWizardUnavailableError"
@@ -64,7 +64,7 @@ export class PartnerWizardError extends Error {
 /**
  * True when an error means the wizard schema is missing: undefined
  * table (42P01), undefined column (42703 — the wizard_steps /
- * current_step / resume_token columns before 20261119 lands), or the
+ * current_step / resume_token columns before 20261123 lands), or the
  * pg pool has no connection string configured at all.
  */
 export function isPartnerWizardSchemaMissing(e: unknown): boolean {

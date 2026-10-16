@@ -88,7 +88,7 @@ export async function GET() {
         ),
       ]);
       // The seller's real uploaded documents (partner_application_documents,
-      // Crew A pipeline contract). Fail-soft: until migration 20261120 is
+      // Crew A pipeline contract). Fail-soft: until migration 20261123 is
       // applied this reads as an empty list, never an error.
       const partnerDocuments = await listPartnerDocuments(c, tenant, sellerId);
       return {

@@ -104,7 +104,7 @@ export async function GET(req: NextRequest) {
     // Wizard visibility (Crew D): attach each application's step packet
     // and uploaded documents so the desk reviews what the wizard filed,
     // not just the intake summary. Guarded — wizard columns and the
-    // documents table arrive with migrations 20261119/20261120; until
+    // documents table arrive with migrations 20261123; until
     // they are applied the queue answers exactly as before (no steps,
     // no documents) rather than failing.
     try {

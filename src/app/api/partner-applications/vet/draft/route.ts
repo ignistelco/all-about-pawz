@@ -4,7 +4,7 @@ import { createDraft, loadDraft, saveStep, WizardSchemaMissing } from "@/lib/par
 
 // /api/partner-applications/vet/draft — wizard draft lifecycle.
 // POST create (first persisted save, step 2 identity known) · GET load
-// by id+resume token · PATCH save one step. While migration 20261119/
+// by id+resume token · PATCH save one step. While migration 20261123/
 // 20261120 is unapplied: honest 503, never a faked draft.
 export const dynamic = "force-dynamic"
 const schema503 = () => NextResponse.json({ error: "Wizard drafts are not configured yet (database migration pending). Your entries stay on this page — please try again later.", code: "WIZARD_SCHEMA_MISSING" }, { status: 503 })
