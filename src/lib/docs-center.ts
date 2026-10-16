@@ -166,3 +166,59 @@ export async function getArticleBySlug(
 export async function getArticleForMetadata(slug: string): Promise<DocArticle | null> {
   return getArticleBySlug(ADMIN_TENANT_ID(), slug);
 }
+
+// ---------------------------------------------------------------------------
+// S5 site binding: the public Document Center reads the tenant resolved
+// from the request host. A franchise tenant with no docs of its own falls
+// back to the master's Document Center — never an error, never invented
+// content. The chain is [site tenant, master] (just [master] on the
+// master host itself); each reader walks it and returns the first
+// non-empty result.
+// ---------------------------------------------------------------------------
+
+export async function docsTenantChain(): Promise<string[]> {
+  const t = await resolveSiteTenant();
+  return t.isMaster ? [t.id] : [t.id, MASTER_TENANT_ID];
+}
+
+export async function listDomainsForSite(): Promise<DocDomain[]> {
+  for (const id of await docsTenantChain()) {
+    const rows = await listDomains(id);
+    if (rows.length) return rows;
+  }
+  return [];
+}
+
+export async function listAudiencesForSite(): Promise<DocAudience[]> {
+  for (const id of await docsTenantChain()) {
+    const rows = await listAudiences(id);
+    if (rows.length) return rows;
+  }
+  return [];
+}
+
+export async function listSectionsForSite(domainSlug?: string): Promise<DocSection[]> {
+  for (const id of await docsTenantChain()) {
+    const rows = await listSections(id, domainSlug);
+    if (rows.length) return rows;
+  }
+  return [];
+}
+
+export async function listArticlesForSite(
+  opts: { domain?: string; publishedOnly?: boolean } = {},
+): Promise<DocArticle[]> {
+  for (const id of await docsTenantChain()) {
+    const rows = await listArticles(id, opts);
+    if (rows.length) return rows;
+  }
+  return [];
+}
+
+export async function getArticleBySlugForSite(slug: string): Promise<DocArticle | null> {
+  for (const id of await docsTenantChain()) {
+    const article = await getArticleBySlug(id, slug);
+    if (article) return article;
+  }
+  return null;
+}
