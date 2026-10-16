@@ -39,6 +39,10 @@
     {
       "path": "/api/cron/event-drain",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/sync-jobs",
+      "schedule": "* * * * *"
     }
   ]
 }
