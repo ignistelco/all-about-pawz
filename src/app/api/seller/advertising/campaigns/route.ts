@@ -14,7 +14,7 @@ import {
 export const dynamic = "force-dynamic";
 
 // /api/seller/advertising/campaigns (§15.3 / §15.7) — CRUD over the
-// seller's OWN rows in public.seller_ad_campaigns (migration 20261098).
+// seller's OWN rows in public.seller_ad_campaigns (migration 20261103).
 // Create and PATCH require the can_advertise grant on
 // seller_capabilities — without it the answer is the honest 403 the
 // business page states. Listing ownership, when a listing_id is given,

@@ -1,8 +1,8 @@
 // ---------------------------------------------------------------------------
 // sellers/advertising.ts — shared helpers for the /api/seller/advertising*
 // routes (§15). The campaign / enrollment / reward stores are created by
-// migrations 20261098 + 20261099, which are written but NOT applied by
-// this branch; until they are applied every advertising route answers
+// migrations 20261103 + 20261104 (applied live via the
+// Management API); until they are applied every advertising route answers
 // the honest 503 below (the account notification-preferences pattern)
 // and never fakes a row.
 // ---------------------------------------------------------------------------
@@ -26,7 +26,7 @@ export function advertisingStoreMissing() {
   return NextResponse.json(
     {
       error:
-        "Advertising campaigns are not available yet — the advertising stores (migrations 20261098 and 20261099) have not been applied to the database.",
+        "Advertising campaigns are not available yet — the advertising stores (migrations 20261103 and 20261104) have not been applied to the database.",
       code: "advertising_store_missing",
     },
     { status: 503 },

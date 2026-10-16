@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 // providers (shipping / accounting / ERP / marketing). Connect upserts on
 // the (tenant, seller, provider_name) unique key; disconnect flips status
 // and KEEPS the record — the connection history is an audit trail.
-const MIGRATION = "20261100";
+const MIGRATION = "20261105";
 
 export async function GET() {
   try {

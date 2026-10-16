@@ -12,9 +12,9 @@ export const dynamic = "force-dynamic";
 
 // GET /api/seller/advertising (§15.1) — the seller's advertising overview
 // payload: capability standing (seller_capabilities), their enrollment
-// request (seller_advertising_enrollments, migration 20261099), their
-// campaigns (seller_ad_campaigns, migration 20261098), and their sales
-// rewards (seller_sales_rewards, migration 20261099). All seller-scoped
+// request (seller_advertising_enrollments, migration 20261104), their
+// campaigns (seller_ad_campaigns, migration 20261103), and their sales
+// rewards (seller_sales_rewards, migration 20261104). All seller-scoped
 // via sellerContext; the client never supplies a seller id.
 //
 // POST { action: "enroll" } (§15.2) — creates the enrollment row (or

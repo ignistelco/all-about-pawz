@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 // '%data processing%' among published rows — stated here plainly rather
 // than pretending a marker exists. Signing is refused (409) when no
 // addendum is published: there is nothing real to sign.
-const MIGRATION = "20261101";
+const MIGRATION = "20261106";
 
 async function loadAll(tenant: string, sellerId: string) {
   return withPg(async (c) => {

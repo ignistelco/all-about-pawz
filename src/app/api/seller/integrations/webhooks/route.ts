@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 // THEIR secret — they need it to verify the x-aap-signature HMAC).
 // Deliveries are recorded by the test route (and future event senders)
 // in seller_webhook_deliveries; GET surfaces the last 20.
-const MIGRATION = "20261100";
+const MIGRATION = "20261105";
 
 function validEvents(v: unknown): string[] | null {
   if (!Array.isArray(v) || v.length === 0) return null;

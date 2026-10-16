@@ -36,8 +36,8 @@ export const DATA_CATEGORIES = [
   "payment references",
 ] as const;
 
-/** 42P01 = undefined_table: the integrations migrations (20261100 /
- *  20261101) have not been applied yet — answer honestly, never fake. */
+/** 42P01 = undefined_table: the integrations migrations (20261105 /
+ *  20261106) have not been applied yet — answer honestly, never fake. */
 export function isMissingTable(e: unknown): boolean {
   const code = (e as { code?: string })?.code;
   const msg = e instanceof Error ? e.message : String(e);
