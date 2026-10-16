@@ -118,4 +118,4 @@ export const PLATFORM_CONFIG: Record<PlatformId, PlatformCfg> = {
 
 export const PLATFORM_LIST = Object.values(PLATFORM_CONFIG);
 export const appUrl = () => (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
-export const callbackUrl = (id: PlatformId) => `${appUrl()}/api/connect/${id}/callback`;
+export const callbackUrl = (id: PlatformId) => `${appUrl()}/api/seller/social/connect/callback/${id}`;
