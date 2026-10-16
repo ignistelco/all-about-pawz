@@ -136,7 +136,7 @@ export const SELLER_QUICK_ACTIONS: SellerQuickAction[] = [
   { code: "N.8", family: "N", familyLabel: "Advertising", surface: "advertising", label: "View advertising performance", href: "/seller/advertising/business" },
   { code: "O.1", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Generate API key", href: "/seller/settings/api-access" },
   { code: "O.2", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Rotate API key", href: "/seller/settings/api-access" },
-  { code: "O.3", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Connect solution provider", href: "/seller/settings/api-access" },
+  { code: "O.3", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Connect solution provider", href: "/seller/settings/api-access/providers" },
   { code: "O.4", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Choose integration method", href: "/seller/settings/api-access" },
   { code: "O.5", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Configure webhook", href: "/seller/settings/api-access" },
   { code: "O.6", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Test webhook", href: "/seller/settings/api-access" },
