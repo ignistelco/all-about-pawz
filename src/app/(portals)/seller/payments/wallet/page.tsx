@@ -1,16 +1,19 @@
 'use client'
 
 // Wallet — the seller's wallet record (seller_wallets): available and
-// pending balances in the wallet's currency. The transaction detail
-// behind the balances lives in payouts and statements; this page shows
-// the balance record itself, truthfully, including when no wallet has
-// been created yet.
+// pending balances in the wallet's currency, plus the wallet activity
+// ledger (seller_wallet_transactions) behind those balances: every
+// settlement credit, payout hold, and hold release recorded against
+// the wallet, newest first. Balances and ledger render truthfully,
+// including when no wallet has been created yet and when a wallet
+// exists with no activity yet.
 
 import { Wallet } from "lucide-react"
 import { SellerPageHeader, SellerEmptyState } from "@/components/pawz/seller/SellerShared"
 import {
   SellerLoading,
   SellerLoadError,
+  SellerTable,
   fmtDateTime,
   fmtDollars,
   useSellerApi,
@@ -18,6 +21,31 @@ import {
 
 interface PaymentsData {
   wallet: Record<string, unknown> | null
+  walletTransactions: Record<string, unknown>[]
+}
+
+// transaction_type values the ledger's writers actually write:
+// 'earnings' (lib/sellers/accrual — settlement credits), 'hold' and
+// 'hold_release' (admin A5 payout hold / release actions). Any other
+// stored value renders as its raw name with underscores spaced out.
+const TXN_TYPE_LABELS: Record<string, string> = {
+  earnings: "Earnings",
+  hold: "Payout hold",
+  hold_release: "Hold released",
+}
+
+function txnTypeLabel(v: unknown): string {
+  const raw = String(v ?? "")
+  if (!raw) return "—"
+  return TXN_TYPE_LABELS[raw] || raw.replace(/_/g, " ")
+}
+
+function fmtSignedDollars(v: unknown): string {
+  const n = Number(v)
+  if (isNaN(n)) return "—"
+  if (n > 0) return `+${fmtDollars(n)}`
+  if (n < 0) return `-${fmtDollars(Math.abs(n))}`
+  return fmtDollars(n)
 }
 
 export default function WalletPage() {
@@ -26,11 +54,13 @@ export default function WalletPage() {
   if (loading) return <SellerLoading label="Loading your wallet…" />
   if (error || !data) return <SellerLoadError error={error || "Failed to load"} />
 
+  const walletTransactions = data.walletTransactions || []
+
   return (
     <div>
       <SellerPageHeader
         title="Wallet"
-        description="Your seller wallet balances — settled funds and funds pending settlement."
+        description="Your seller wallet balances — settled funds and funds pending settlement — and the activity behind them."
       />
       {!data.wallet ? (
         <div className="rounded-xl border bg-card p-6">
@@ -60,6 +90,31 @@ export default function WalletPage() {
             Wallet last updated {fmtDateTime(data.wallet.updated_at)}. See Payouts for money already
             sent and Statements for period summaries.
           </p>
+          <div className="space-y-3">
+            <h2 className="text-lg font-semibold tracking-tight">Wallet activity</h2>
+            <SellerTable
+              rows={walletTransactions}
+              empty={
+                <div className="rounded-xl border bg-card p-6">
+                  <SellerEmptyState
+                    icon={Wallet}
+                    title="No wallet activity yet"
+                    description="No wallet activity yet — settlements, payouts, and fees will appear here as they happen."
+                  />
+                </div>
+              }
+              columns={[
+                { header: "Date", cell: (t) => fmtDateTime(t.created_at) },
+                { header: "Type", cell: (t) => <span className="font-medium capitalize">{txnTypeLabel(t.transaction_type)}</span> },
+                {
+                  header: "Amount",
+                  cell: (t) => <span className="font-medium">{fmtSignedDollars(t.amount)}</span>,
+                },
+                { header: "Balance after", cell: (t) => fmtDollars(t.balance_after) },
+                { header: "Notes", cell: (t) => String(t.notes || "—") },
+              ]}
+            />
+          </div>
         </div>
       )}
     </div>
