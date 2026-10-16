@@ -1,7 +1,8 @@
 'use client'
 
-// Promotions — pricing view: every campaign on the tenant's
-// promotions record, with codes, values, usage, and windows.
+// Promotions — pricing view: the seller's own promotions (created
+// here, stamped with their seller id) split from platform campaigns,
+// each with codes, values, usage, and windows.
 
 import PromoList from "../_components/PromoList"
 
@@ -9,10 +10,11 @@ export default function PromotionsPricingPage() {
   return (
     <PromoList
       title="Promotions"
-      description="Campaigns running on the marketplace — created in the catalog product workflow and applied at checkout."
+      description="Your own promotions and the marketplace's platform campaigns — yours are created here and applied at checkout."
       filter="all"
       emptyTitle="No promotions running"
-      emptyDescription="When a promotion is created — in the catalog product workflow, or as a platform campaign — it appears here with its code, value, and window."
+      emptyDescription="Promotions you create, and platform campaigns, appear here with their code, value, and window."
+      sellerCreate
     />
   )
 }

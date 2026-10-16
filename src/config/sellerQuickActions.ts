@@ -126,8 +126,8 @@ export const SELLER_QUICK_ACTIONS: SellerQuickAction[] = [
   { code: "M.6", family: "M", familyLabel: "Governance", surface: "governance", label: "Request reinstatement", href: "/seller/governance/appeals" },
   { code: "M.7", family: "M", familyLabel: "Governance", surface: "governance", label: "Request de-escalation", href: "/seller/governance/appeals" },
   { code: "M.8", family: "M", familyLabel: "Governance", surface: "governance", label: "View audit log", href: "/seller/governance/audit-log" },
-  { code: "N.1", family: "N", familyLabel: "Advertising", surface: "advertising", label: "Create campaign", href: "/seller/advertising/business" },
-  { code: "N.2", family: "N", familyLabel: "Advertising", surface: "advertising", label: "Manage campaign", href: "/seller/advertising/business" },
+  { code: "N.1", family: "N", familyLabel: "Advertising", surface: "advertising", label: "Create campaign", href: "/seller/advertising/campaigns" },
+  { code: "N.2", family: "N", familyLabel: "Advertising", surface: "advertising", label: "Manage campaign", href: "/seller/advertising/campaigns" },
   { code: "N.3", family: "N", familyLabel: "Advertising", surface: "advertising", label: "Set ad budget", href: "/seller/advertising/business" },
   { code: "N.4", family: "N", familyLabel: "Advertising", surface: "advertising", label: "Set up SEM campaign", href: "/seller/advertising/sem" },
   { code: "N.5", family: "N", familyLabel: "Advertising", surface: "advertising", label: "Manage SEM campaign", href: "/seller/advertising/sem" },
@@ -136,11 +136,11 @@ export const SELLER_QUICK_ACTIONS: SellerQuickAction[] = [
   { code: "N.8", family: "N", familyLabel: "Advertising", surface: "advertising", label: "View advertising performance", href: "/seller/advertising/business" },
   { code: "O.1", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Generate API key", href: "/seller/settings/api-access" },
   { code: "O.2", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Rotate API key", href: "/seller/settings/api-access" },
-  { code: "O.3", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Connect solution provider", href: "/seller/settings/api-access" },
+  { code: "O.3", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Connect solution provider", href: "/seller/settings/api-access/providers" },
   { code: "O.4", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Choose integration method", href: "/seller/settings/api-access" },
-  { code: "O.5", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Configure webhook", href: "/seller/settings/api-access" },
-  { code: "O.6", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Test webhook", href: "/seller/settings/api-access" },
-  { code: "O.7", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Sign data processing addendum", href: "/seller/settings/api-access" },
+  { code: "O.5", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Configure webhook", href: "/seller/settings/api-access/webhooks" },
+  { code: "O.6", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Test webhook", href: "/seller/settings/api-access/webhooks" },
+  { code: "O.7", family: "O", familyLabel: "API & Integrations", surface: "account", label: "Sign data processing addendum", href: "/seller/settings/api-access/data-processing" },
 ];
 
 export function sellerActionsForSurface(surface: string): SellerQuickAction[] {

@@ -2,11 +2,15 @@
 
 // Advertising — SEM (sponsored placement): the sponsored-placement
 // playbook surface. Standing comes from the seller capability and
-// any recorded sponsored/search measurements; campaign activity
-// lives in promotions and search insights.
+// any recorded sponsored/search measurements (FactsView over
+// seller_metric_facts, kept below); the campaign leg lists the
+// seller's sem/sponsored campaigns from the campaigns store and,
+// when the capability is granted, offers creation preset to sem.
 
+import Link from "next/link"
 import { FactsView } from "../../analytics/_components/FactsView"
-import { useSellerApi } from "@/components/pawz/seller/SellerData"
+import { SellerLoading, useSellerApi } from "@/components/pawz/seller/SellerData"
+import { CampaignCreateForm, CampaignTable, type CampaignsData } from "../_components/AdvertisingShared"
 
 type ShellData = { capabilities: { can_advertise: boolean } | null }
 
@@ -21,10 +25,45 @@ function CapabilityNote() {
       </p>
       {!data.capabilities?.can_advertise && (
         <p className="mt-1 text-sm text-muted-foreground">
-          Placement opens when the platform grants advertising on your account.
+          Placement opens when the platform grants advertising on your account.{" "}
+          <Link href="/seller/advertising/business" className="font-medium underline">Enroll from the Business page</Link>.
         </p>
       )}
     </div>
+  )
+}
+
+function SemCampaigns() {
+  const { data, loading, error, reload } = useSellerApi<CampaignsData>("/api/seller/advertising/campaigns")
+  if (loading) return <SellerLoading />
+  if (error || !data) {
+    return (
+      <div className="rounded-xl border bg-card p-5">
+        <p className="font-semibold">SEM campaigns</p>
+        <p className="mt-1 text-sm text-muted-foreground">{error || "Campaigns couldn't be loaded."}</p>
+      </div>
+    )
+  }
+  const semCampaigns = data.campaigns.filter((c) => c.campaign_type === "sem" || c.campaign_type === "sponsored")
+  return (
+    <section className="space-y-4">
+      <div>
+        <h3 className="font-semibold">SEM &amp; sponsored campaigns ({semCampaigns.length})</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Campaigns of type SEM or sponsored from your campaign record. Manage status on{" "}
+          <Link href="/seller/advertising/manage" className="font-medium underline">Manage campaigns</Link>.
+        </p>
+      </div>
+      <CampaignTable campaigns={semCampaigns} onChanged={reload} />
+      {data.canAdvertise ? (
+        <CampaignCreateForm presetType="sem" onCreated={reload} />
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Creating SEM campaigns opens when the platform grants advertising on your account —{" "}
+          <Link href="/seller/advertising/business" className="font-medium underline">enroll on the Business page</Link>.
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -38,6 +77,7 @@ export default function SemPage() {
       emptyDescription="When sponsored campaigns run for your products, their impressions, spend, and search measurements will appear here."
     >
       <CapabilityNote />
+      <SemCampaigns />
     </FactsView>
   )
 }

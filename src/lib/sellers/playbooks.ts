@@ -88,7 +88,7 @@ export const PLAYBOOKS: Playbook[] = [
     name: "Sponsored Placement (SEM)",
     desc: "Promote your products in search results and on product pages with sponsored placements.",
     kind: "sem",
-    href: "/seller/advertising/business",
+    href: "/seller/advertising/sem",
     hrefLabel: "Open Advertising",
   },
   {
