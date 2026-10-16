@@ -71,6 +71,10 @@ export default function PoliciesPage() {
             className="px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">
             Version history
           </Link>
+          <Link href="/admin/policies/acceptances"
+            className="px-4 py-2 border border-border rounded-lg text-[13px] font-semibold hover:bg-muted cursor-pointer">
+            Acceptance tracking
+          </Link>
           <Link href="/admin/docs"
             className="px-4 py-2 bg-ink text-white rounded-lg text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
             <Plus className="size-4" /> New Policy
