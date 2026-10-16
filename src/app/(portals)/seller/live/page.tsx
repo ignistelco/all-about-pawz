@@ -66,7 +66,7 @@ type ConsoleData = {
 
 const STATUS_COPY: Record<Live["status"], string> = {
   provisioning:
-    "Setting up with Mux — this clears to Ready as soon as provisioning lands.",
+    "Setting up streaming — this clears to Ready as soon as provisioning lands.",
   idle: "Ready. Reveal the ingest details, point your encoder at them, and start streaming.",
   active: "Live now on your storefront page.",
   ended: "Ended.",
@@ -87,6 +87,7 @@ export default function SellerLivePage() {
   const [ingest, setIngest] = useState<{ rtmpUrl: string; streamKey: string } | null>(null)
   const [ingestError, setIngestError] = useState<string | null>(null)
   const [ending, setEnding] = useState(false)
+  const [endError, setEndError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -176,6 +177,7 @@ export default function SellerLivePage() {
 
   const endLive = async (id: string) => {
     setEnding(true)
+    setEndError(null)
     try {
       const r = await fetch(`/api/seller/live/${id}`, {
         method: "POST",
@@ -191,8 +193,10 @@ export default function SellerLivePage() {
         const dj = await d.json()
         if (d.ok && dj.ok) setDetail(dj.live as LiveDetail)
       }
-    } catch {
-      // State re-reads on next load; the record is the truth.
+    } catch (e: any) {
+      // Surface it honestly — a silent swallow left the seller
+      // believing the live had ended when the end call failed.
+      setEndError(e?.message || "Failed to end live — please try again.")
     } finally {
       setEnding(false)
     }
@@ -214,7 +218,7 @@ export default function SellerLivePage() {
             <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
               The platform's streaming account isn't connected yet, so a
               live can't be created until it's plugged in — creating a
-              live provisions its stream with Mux right away, and a live
+              live provisions its stream right away, and a live
               is never recorded without a real stream behind it.
             </p>
           )}
@@ -278,6 +282,7 @@ export default function SellerLivePage() {
           {/* ---- Lives ---- */}
           <section className="space-y-3">
             <h3 className="font-semibold">Your lives</h3>
+            {endError && <p className="text-sm text-red-700">{endError}</p>}
             {data.lives.length === 0 ? (
               <SellerEmptyState
                 icon={Radio}
