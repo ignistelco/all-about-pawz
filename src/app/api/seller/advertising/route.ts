@@ -7,6 +7,7 @@ import {
   advertisingStoreMissing,
   isMissingAdvertisingTable,
 } from "@/lib/sellers/advertising";
+import { storefrontPublicUrl } from "@/lib/sellers/social-share";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,15 @@ export const dynamic = "force-dynamic";
 // returns the existing one — idempotent). NO capability grant is
 // required: the enrollment IS the request for the grant. The grant
 // itself stays a platform decision on seller_capabilities.
+//
+// POST { action: "referral_link" } (§15.6, quick action N.6) — generates
+// the seller's referral link: their REAL public storefront URL
+// (/seller/<slug>, the storefront lib's canonical address) carrying
+// referral attribution in the house UTM convention (utm_source=
+// referral, utm_medium=seller_referral, utm_campaign=<slug>,
+// ref=<slug>). Generation is recorded in seller_audit_log. A seller
+// whose record has no slug has no public storefront to refer to —
+// the answer is an honest 409, never an invented link.
 
 export async function GET() {
   const denied = await sellerSectionGuard("advertising");
@@ -87,8 +97,42 @@ export async function POST(req: NextRequest) {
     }
     const { tenant, sellerId } = sc.ctx;
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    if (body.action === "referral_link") {
+      const slug = String((sc.ctx.seller as Record<string, unknown>).slug || "").trim();
+      if (!slug) {
+        return NextResponse.json(
+          {
+            error:
+              "Your seller record has no public storefront slug yet, so there is no storefront to build a referral link for. Your storefront address is set when your store is approved.",
+            code: "no_storefront_slug",
+          },
+          { status: 409 },
+        );
+      }
+      const u = new URL(storefrontPublicUrl(slug));
+      u.searchParams.set("utm_source", "referral");
+      u.searchParams.set("utm_medium", "seller_referral");
+      u.searchParams.set("utm_campaign", slug);
+      u.searchParams.set("ref", slug);
+      const referralLink = u.toString();
+      const audited = await withPg(async (c) => {
+        await writeSellerAudit(c, {
+          tenantId: tenant,
+          sellerId,
+          actorType: "seller",
+          action: "advertising.referral_link_generated",
+          entityType: "seller",
+          entityId: sellerId,
+          afterState: { slug },
+          ipAddress: requestIp(req),
+        });
+        return true;
+      });
+      if (!audited) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+      return NextResponse.json({ ok: true, referralLink, slug });
+    }
     if (body.action !== "enroll") {
-      return NextResponse.json({ error: 'Only action "enroll" is supported' }, { status: 400 });
+      return NextResponse.json({ error: 'Only actions "enroll" and "referral_link" are supported' }, { status: 400 });
     }
     const note = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 500) : null;
 

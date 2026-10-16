@@ -22,6 +22,21 @@ export default function InboxPage() {
   const [reply, setReply] = useState("")
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
+  const [templates, setTemplates] = useState<Record<string, unknown>[]>([])
+
+  // Email templates (J.2): the seller's active templates fill the
+  // reply box — the same seller_email_templates rows the Templates
+  // page manages.
+  useEffect(() => {
+    fetch("/api/seller/messages/templates", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        if (Array.isArray(j.templates)) {
+          setTemplates(j.templates.filter((t: Record<string, unknown>) => t.is_active === true))
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   const loadThreads = useCallback(async () => {
     try {
@@ -164,6 +179,26 @@ export default function InboxPage() {
               )}
             </div>
             <div className="border-t p-3">
+              {templates.length > 0 && (
+                <div className="mb-2 flex items-center gap-2">
+                  <label htmlFor="inbox-template" className="text-xs text-muted-foreground">Insert template</label>
+                  <select
+                    id="inbox-template"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const t = templates.find((x) => String(x.id) === e.target.value)
+                      if (t) setReply(field(t, "body"))
+                      e.target.value = ""
+                    }}
+                    className="rounded-md border bg-background px-2 py-1 text-xs outline-none focus:border-primary"
+                  >
+                    <option value="" disabled>Choose a template…</option>
+                    {templates.map((t) => (
+                      <option key={String(t.id)} value={String(t.id)}>{field(t, "name")}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="flex gap-2">
                 <textarea
                   value={reply}

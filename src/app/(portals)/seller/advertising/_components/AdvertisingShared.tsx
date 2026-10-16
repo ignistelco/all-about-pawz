@@ -152,6 +152,10 @@ export function CampaignTable({
 }) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // §15.2 / N.3 — set the ad budget on an existing campaign. The PATCH
+  // route has always accepted budget_cents; this is its control.
+  const [budgetEditId, setBudgetEditId] = useState<string | null>(null)
+  const [budgetDraft, setBudgetDraft] = useState("")
 
   async function act(c: Campaign, action: "activate" | "pause" | "end" | "delete") {
     setBusyId(c.id)
@@ -166,6 +170,28 @@ export function CampaignTable({
       onChanged?.()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Action failed")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function saveBudget(c: Campaign) {
+    const dollars = Number(budgetDraft)
+    if (!Number.isFinite(dollars) || dollars < 0) {
+      setError("Budget must be a non-negative dollar amount")
+      return
+    }
+    setBusyId(c.id)
+    setError(null)
+    try {
+      await sellerSend("PATCH", "/api/seller/advertising/campaigns", {
+        id: c.id,
+        budget_cents: Math.round(dollars * 100),
+      })
+      setBudgetEditId(null)
+      onChanged?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to set budget")
     } finally {
       setBusyId(null)
     }
@@ -205,6 +231,31 @@ export function CampaignTable({
                         )}
                         {status === "draft" && (
                           <button disabled={busy} onClick={() => act(c, "delete")} className="rounded border px-2 py-1 text-xs text-destructive hover:bg-muted disabled:opacity-50">Delete</button>
+                        )}
+                        {status !== "ended" && budgetEditId !== c.id && (
+                          <button
+                            disabled={busy}
+                            onClick={() => { setBudgetEditId(c.id); setBudgetDraft(String((Number(c.budget_cents) || 0) / 100)) }}
+                            className="rounded border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+                          >
+                            Set budget
+                          </button>
+                        )}
+                        {budgetEditId === c.id && (
+                          <span className="flex items-center gap-1">
+                            <span className="text-xs text-muted-foreground">$</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={budgetDraft}
+                              onChange={(e) => setBudgetDraft(e.target.value)}
+                              className="w-24 rounded border bg-background px-2 py-1 text-xs"
+                              aria-label="Campaign budget in dollars"
+                            />
+                            <button disabled={busy} onClick={() => saveBudget(c)} className="rounded bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">Save</button>
+                            <button disabled={busy} onClick={() => setBudgetEditId(null)} className="rounded border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50">Cancel</button>
+                          </span>
                         )}
                       </span>
                     )

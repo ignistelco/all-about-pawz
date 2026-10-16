@@ -123,9 +123,10 @@ export default function ApiAccessPage() {
             </div>
           </div>
           <p className="text-sm text-muted-foreground">
-            Your account type integrates through the API. Keys are issued by the platform
-            team while self-serve key management is being built — contact seller support
-            and an integration credential will be provisioned for your account.
+            Your account type integrates through the API. API access is platform-issued
+            and type-gated — manufacturer brand and supplier accounts only, for importing
+            data — and there is no self-serve key generation or rotation. Contact seller
+            support and an integration credential will be provisioned for your account.
           </p>
           <Link
             href="/seller/communication/support"

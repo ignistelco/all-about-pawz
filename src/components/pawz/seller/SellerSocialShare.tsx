@@ -321,6 +321,27 @@ export function SellerSocialShare({
                   </p>
                 )}
               </div>
+
+              <div className="border-t pt-4">
+                <p className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                  More ways to promote this listing
+                </p>
+                <div className="flex flex-wrap gap-2 text-sm">
+                  <a href="/seller/social" className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
+                    Compose a social post
+                  </a>
+                  <a href="/seller/promotions" className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
+                    Promotions &amp; discounts
+                  </a>
+                  <a href="/seller/advertising/campaigns" className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
+                    Advertising campaign
+                  </a>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  The social composer and the campaign form both carry a listing picker —
+                  pick this listing there and its link goes out with your attribution.
+                </p>
+              </div>
             </>
           )}
         </div>

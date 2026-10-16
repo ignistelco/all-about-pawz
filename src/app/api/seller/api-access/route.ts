@@ -11,11 +11,10 @@ export const dynamic = "force-dynamic";
 // instead. Enforcement is HERE, at the route — a seller whose type
 // doesn't carry API access is refused, whatever the nav shows.
 //
-// The honest state of the credential layer: the designed schema has no
-// seller API-key store, so there are no self-serve keys to issue, list,
-// or rotate from this surface yet. Access for entitled types is
-// provisioned by the platform team; when a key store is designed, this
-// route is where its state will read from.
+// The credential layer is settled by the same ruling: there is no
+// self-serve key issuance or rotation — credentials for entitled types
+// (manufacturer_brand, supplier) are issued by the platform team, and
+// this route reports that provisioning state. It never issues a key.
 export async function GET() {
   try {
     const sc = await sellerContext();
