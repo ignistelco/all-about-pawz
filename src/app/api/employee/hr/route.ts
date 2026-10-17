@@ -355,7 +355,7 @@ async function uploadDocument(req: NextRequest, form: FormData) {
       const ins = await client.query(
         `INSERT INTO public.crm_staff_documents
            (tenant_id, staff_id, document_type, name, storage_path, status, uploaded_at)
-         VALUES ($1, $2::uuid, $3, $4, $5, 'on_file', now())
+         VALUES ($1, $2::uuid, $3, $4, $5, 'submitted', now())
          RETURNING id::text AS id, document_type, name, storage_path, status, uploaded_at::text AS uploaded_at`,
         [tenant, staff.id, docType, file.name.slice(0, 200), storagePath],
       );
