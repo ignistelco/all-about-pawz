@@ -261,6 +261,10 @@ export async function POST(req: NextRequest) {
         productName: string | null;
         ownerSellerId: string | null;
         erpProductId: string | null;
+        /** How the variant resolved: its governed listing ("seller_sku"),
+         * or an orphaned catalog item adopted on re-import
+         * ("orphan_adopted" — see orphanOf). */
+        matchedBy: "seller_sku" | "orphan_adopted";
       }
       const matchOf = async (sku: string): Promise<MatchInfo | null> => {
         const m = await c.query(
@@ -278,8 +282,88 @@ export async function POST(req: NextRequest) {
           owner: string | null; erp_id: string | null;
         } | undefined;
         return r
-          ? { listingId: r.listing_id, productId: r.product_id, productName: r.product_name, ownerSellerId: r.owner ?? null, erpProductId: r.erp_id ?? null }
+          ? { listingId: r.listing_id, productId: r.product_id, productName: r.product_name, ownerSellerId: r.owner ?? null, erpProductId: r.erp_id ?? null, matchedBy: "seller_sku" as const }
           : null;
+      };
+
+      // ---- Orphan adoption (self-healing re-import) ----
+      // The catalog pipeline commits in its own transaction; the
+      // seller-governance rows are a SECOND transaction (see the real
+      // run below). If governance failed on an earlier run, the catalog
+      // product stays committed — for an approved seller it is
+      // shop-shaped — but it has NO seller_listings row, so matchOf can
+      // never see it and a naive re-import would create the product a
+      // second time. The pipeline stamps every item it creates with
+      // this seller's id, the family_key (the file's parent_key), the
+      // import id, and source 'seller_import', and lands the GTIN on
+      // catalog_gtins — so the orphan is identifiable. Before treating
+      // a variant as new, look for its orphan and adopt it: governance
+      // then attaches to the EXISTING catalog item instead of the
+      // pipeline creating a second product/SKU set.
+      //
+      // An item is adoptable only when this seller has NO governed
+      // listing on it (a governed item is not an orphan), and never
+      // when governance has frozen it (rejected/suppressed).
+      const claimedOrphans = new Set<string>();
+      const orphanOf = async (
+        gtin: string | null,
+        parentKey: string,
+        allowFamilyLeg: boolean,
+      ): Promise<MatchInfo | null> => {
+        const base = `
+          SELECT ci.id, ci.name AS product_name,
+                 COALESCE(ci.metadata->>'erp_product_id', ci.metadata->>'product_id') AS erp_id
+            FROM public.commerce_catalog_items ci
+           WHERE ci.tenant_id = $1
+             AND ci.metadata->>'seller_id' = $2
+             AND ci.metadata->>'source' = 'seller_import'
+             AND COALESCE(ci.metadata->>'status', '') NOT IN ('rejected', 'suppressed')
+             AND ci.id <> ALL($3::uuid[])
+             AND NOT EXISTS (
+                   SELECT 1 FROM public.seller_listings sl
+                    WHERE sl.tenant_id = ci.tenant_id AND sl.seller_id = $2::uuid
+                      AND sl.product_id = ci.id)`;
+        type OrphanRow = { id: string; product_name: string | null; erp_id: string | null };
+        let row: OrphanRow | undefined;
+        if (gtin) {
+          // GTIN leg: exact per variant — the registry row the
+          // pipeline wrote for this variant's barcode.
+          const g = await c.query(
+            `${base}
+             AND EXISTS (
+                   SELECT 1 FROM public.catalog_gtins gt
+                    WHERE gt.tenant_id = ci.tenant_id AND gt.catalog_item_id = ci.id
+                      AND gt.gtin = $4)
+             ORDER BY ci.created_at ASC LIMIT 1`,
+            [tenant, sellerId, [...claimedOrphans], gtin],
+          );
+          row = g.rows[0] as OrphanRow | undefined;
+        }
+        if (!row && allowFamilyLeg) {
+          // Family leg: the item carries the file's parent_key. Only
+          // unambiguous when it is the family's SOLE ungoverned item —
+          // the caller enables this leg only for a product's sole
+          // still-unmatched variant, so the pairing cannot be wrong.
+          const f = await c.query(
+            `${base}
+             AND ci.metadata->>'family_key' = $4
+             ORDER BY ci.created_at ASC LIMIT 2`,
+            [tenant, sellerId, [...claimedOrphans], parentKey],
+          );
+          if (f.rows.length === 1) row = f.rows[0] as OrphanRow;
+        }
+        if (!row) return null;
+        claimedOrphans.add(row.id);
+        return {
+          // No governed listing exists yet by definition — the
+          // governance pass creates it against productId.
+          listingId: "",
+          productId: row.id,
+          productName: row.product_name,
+          ownerSellerId: sellerId,
+          erpProductId: row.erp_id ?? null,
+          matchedBy: "orphan_adopted",
+        };
       };
 
       const rowErrors: ImportRowError[] = [...t.rowErrors];
@@ -311,7 +395,24 @@ export async function POST(req: NextRequest) {
           continue;
         }
         const matches: (MatchInfo | null)[] = [];
-        for (const v of product.variants) matches.push(await matchOf(v.sku));
+        for (const v of product.variants) {
+          const m = await matchOf(v.sku);
+          // No governed listing for this SKU: before planning it as
+          // new, try to adopt the orphan an earlier failed import of
+          // this seller left behind (GTIN leg — exact per variant).
+          matches.push(m ?? (await orphanOf(v.gtin || null, product.parentKey, false)));
+        }
+        // Family leg, deliberately narrow: when exactly ONE variant of
+        // the product is still unmatched, a sole ungoverned item
+        // carrying the product's family_key can only be that variant's
+        // orphan (e.g. its GTIN row never landed) — adopt it.
+        const stillUnmatched = product.variants
+          .map((v, i) => (matches[i] ? -1 : i))
+          .filter((i) => i >= 0);
+        if (stillUnmatched.length === 1) {
+          const i = stillUnmatched[0];
+          matches[i] = await orphanOf(null, product.parentKey, true);
+        }
         const erpIds = new Set(
           matches.filter((m): m is MatchInfo => !!m?.erpProductId).map((m) => m.erpProductId as string),
         );
@@ -584,7 +685,7 @@ export async function POST(req: NextRequest) {
               );
             }
             if (match) {
-              planMatched.push({ row: v.rowNumber, product_id: match.productId ?? "", product_name: match.productName ?? product.title, matched_by: "seller_sku" });
+              planMatched.push({ row: v.rowNumber, product_id: match.productId ?? "", product_name: match.productName ?? product.title, matched_by: match.matchedBy });
             } else {
               const item = createdItems.get(i)!;
               planCreated.push({ row: v.rowNumber, sku: v.sku, system_sku: item.sku, product_id: item.catalogItemId });
