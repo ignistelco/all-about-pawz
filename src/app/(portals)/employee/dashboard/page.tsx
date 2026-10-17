@@ -93,7 +93,10 @@ export default function GroomerDashboardPage() {
   const inService = today.filter((a) => a.status === 'in_service').length;
   const completedToday = today.filter((a) => a.status === 'completed').length;
   const upcoming = appointments.filter((a) => dayKey(new Date(a.starts_at)) > todayK).length;
-  const nextUp = today.find((a) => ['scheduled', 'confirmed', 'checked_in', 'in_service', 'hold', 'precheck', 'rescheduled'].includes(a.status));
+  // Same actionable set the schedule's NEXT_ACTION map offers Check In
+  // for (plus mid-service states) — 'assigned' / 'waiting_checkin' /
+  // 'deposit_paid' appointments are workable and must count as next up.
+  const nextUp = today.find((a) => ['scheduled', 'confirmed', 'checked_in', 'in_service', 'hold', 'precheck', 'rescheduled', 'assigned', 'waiting_checkin', 'deposit_paid'].includes(a.status));
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-6 bg-background p-6 md:p-8">
