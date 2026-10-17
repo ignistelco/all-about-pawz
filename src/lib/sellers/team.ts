@@ -50,13 +50,13 @@ export const TEAM_ROLE_DESCRIPTIONS: Record<TeamRole, string> = {
   owner: "Full access, including team management and account settings.",
   admin: "Full access to the seller center, including team management.",
   logistics: "Orders, shipping, inventory and returns — the fulfillment floor.",
-  sales: "Orders, catalog, pricing, promotions and sales reporting.",
-  marketing: "Social, advertising, promotions, live and marketing analytics.",
+  sales: "Orders, customers, catalog, pricing, promotions and sales reporting.",
+  marketing: "Social, advertising, promotions, live, customers and marketing analytics.",
   go_live_talent: "Runs live selling sessions and the social that promotes them.",
   ap: "Payments out: payouts, fees, tax and payment reporting.",
   receivables: "Money in: orders, returns/refunds, payments and revenue reporting.",
   fulfillment: "Orders, shipping, inventory and returns.",
-  support: "Messages, orders lookup and governance responses.",
+  support: "Messages, orders and customer lookup, and governance responses.",
   catalog: "Catalog, products, inventory and pricing.",
 };
 
@@ -66,13 +66,13 @@ export const ROLE_SECTIONS: Record<TeamRole, DawgNavSection[] | "all"> = {
   owner: "all",
   admin: "all",
   logistics: [...BASELINE, "orders", "shipping", "inventory", "returns"],
-  sales: [...BASELINE, "orders", "catalog", "pricing", "promotions", "analytics", "reports"],
-  marketing: [...BASELINE, "social", "advertising", "promotions", "catalog", "analytics", "live"],
+  sales: [...BASELINE, "orders", "customers", "catalog", "pricing", "promotions", "analytics", "reports"],
+  marketing: [...BASELINE, "social", "advertising", "promotions", "catalog", "analytics", "live", "customers"],
   go_live_talent: [...BASELINE, "live", "social", "catalog"],
   ap: [...BASELINE, "payments", "tax", "reports", "orders"],
   receivables: [...BASELINE, "payments", "orders", "returns", "reports", "analytics"],
   fulfillment: [...BASELINE, "orders", "shipping", "inventory", "returns"],
-  support: [...BASELINE, "orders", "governance"],
+  support: [...BASELINE, "orders", "customers", "governance"],
   catalog: [...BASELINE, "catalog", "inventory", "pricing", "brands"],
 };
 
