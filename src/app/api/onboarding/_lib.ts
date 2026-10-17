@@ -19,6 +19,7 @@ import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { tenantId } from "@/lib/partner-applications"
 import { SESSION_COOKIE_NAME, verifySessionToken, getSupabaseAdmin, findAuthUserByEmail } from "@/lib/pawz-auth"
 import { sendEmail } from "@/lib/email"
+import { SITE_URL } from "@/lib/site-url"
 import * as Engine from "@/lib/onboarding"
 
 export class EngineUnavailable extends Error {
@@ -314,6 +315,69 @@ export function questionsForType(type: string): QuestionDef[] {
     } catch { /* the config walk above already produced the base set */ }
   }
   return out
+}
+
+// ---------------------------------------------------------------------------
+// Case-scoped serving (the stepped-flow contract): a case's questions come
+// ONLY from the engine's step plan (src/lib/onboarding/steps.ts) keyed by
+// the case's OWN type + vet branch. The GET route serves these steps, the
+// answers route accepts ONLY these ids, and submit-gates validates against
+// them — foreign-block questions cannot be served or stored for a case.
+// ---------------------------------------------------------------------------
+
+type VetBranchInfo = { vetPath: "full" | "referral" | "mixed"; evaluated: boolean } | null
+
+/** The plan's vet path for a case: unevaluated vets plan on the full path
+ *  (V1 leads it); the branch materializes only after eligibility runs. */
+export function planVetPath(kase: CaseRow, branch: VetBranchInfo): "full" | "referral" | "mixed" | null {
+  if (kase.type !== "veterinarian") return null
+  if (!branch || !branch.evaluated) return "full"
+  return branch.vetPath
+}
+
+export function caseQuestions(kase: CaseRow, branch: VetBranchInfo): QuestionDef[] {
+  if (typeof E.planQuestions !== "function") throw new EngineUnavailable("missing lib function planQuestions")
+  const qs = E.planQuestions(kase.type, planVetPath(kase, branch)) as any[]
+  return (qs ?? []).map(normalizeQuestion).filter((q): q is QuestionDef => Boolean(q))
+}
+
+export interface ApiStepQuestion {
+  id: string
+  gate: string
+  type: string
+  label?: string
+  required: boolean
+  options?: unknown
+  vendor: boolean
+  conditionalOn?: { questionId: string; equals?: unknown; includes?: unknown } | null
+  answered: boolean
+}
+
+export function toApiQuestion(q: QuestionDef, answered: Set<string>): ApiStepQuestion {
+  return {
+    id: q.id,
+    gate: q.gate,
+    type: q.type,
+    label: q.label,
+    required: q.required,
+    options: q.options,
+    vendor: q.vendor,
+    conditionalOn: q.conditionalOn,
+    answered: answered.has(q.id),
+  }
+}
+
+export function caseSteps(kase: CaseRow, branch: VetBranchInfo, answered: Set<string>): { gate: string; name: string; questions: ApiStepQuestion[] }[] {
+  if (typeof E.buildStepPlan !== "function") throw new EngineUnavailable("missing lib function buildStepPlan")
+  const steps = E.buildStepPlan(kase.type, planVetPath(kase, branch)) as { gate: string; name: string; questions: any[] }[]
+  return (steps ?? []).map((s) => ({
+    gate: s.gate,
+    name: s.name,
+    questions: (s.questions ?? [])
+      .map(normalizeQuestion)
+      .filter((q): q is QuestionDef => Boolean(q))
+      .map((q) => toApiQuestion(q, answered)),
+  }))
 }
 
 /** The referral-path (VR-block) question set for a veterinarian case —
@@ -693,6 +757,46 @@ export async function verificationFlags(caseId: string): Promise<{ emailVerified
     phoneVerified: Boolean(sec?.phone_verified_at),
     phonePendingVendor: Boolean(sec?.phone_otp_pending_vendor) && !sec?.phone_verified_at,
   }
+}
+
+// ---------------------------------------------------------------------------
+// Applicant access email (start + resend): the resume link carries the
+// applicant token to /onboarding?case=&token=, which the start page turns
+// back into the stored credential. Sent at case creation together with the
+// G2 email OTP (issueOtp) — the two emails the start page promises. A send
+// result is always reported to the caller; failure is surfaced in the UI
+// with a resend, never silently swallowed.
+// ---------------------------------------------------------------------------
+export function resumeUrlFor(caseId: string, token: string): string {
+  return `${SITE_URL}/onboarding?case=${encodeURIComponent(caseId)}&token=${encodeURIComponent(token)}`
+}
+
+export async function sendResumeEmail(caseId: string, email: string, token: string): Promise<{ sent: boolean; error?: string }> {
+  const url = resumeUrlFor(caseId, token)
+  const r = await sendEmail({
+    to: email,
+    template: "onboarding_resume_link",
+    subject: "Your All About Pawz application — pick up where you left off",
+    html: `<p>Thanks for starting your All About Pawz partner application.</p><p>Use this secure link whenever you need to come back to it — it opens your application exactly where you left off:</p><p><a href="${url}">${url}</a></p><p>The link works for 7 days. We also emailed you a 6-digit verification code — you'll enter it on the next step to confirm this email address and create your account password.</p><p>If you didn't start an application with us, you can ignore this email.</p>`,
+    tenantId: tenantId(),
+  }).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : "send failed" }))
+  return { sent: r.ok, ...(r.ok ? {} : { error: "error" in r && r.error ? String(r.error) : "Email could not be sent." }) }
+}
+
+/** Rotate the applicant token (resend flow): the new hash replaces the old
+ *  in BOTH stores (20261137 columns and the creation metadata fallback), so
+ *  exactly one link is ever live. Returns the plaintext token once. */
+export async function rotateApplicantToken(caseId: string): Promise<{ token: string; expiresAt: string } | null> {
+  const issued = newApplicantToken()
+  const stored = await storeApplicantToken(caseId, issued.hash, issued.expiresAt).catch(() => false)
+  if (!stored) return null
+  await pgQuery(
+    `update public.onboarding_cases
+        set metadata = coalesce(metadata, '{}'::jsonb) || $2::jsonb
+      where id = $1::uuid`,
+    [caseId, JSON.stringify({ applicantTokenHash: issued.hash, applicantTokenExpiresAt: issued.expiresAt })],
+  ).catch(() => {})
+  return { token: issued.token, expiresAt: issued.expiresAt }
 }
 
 // ---------------------------------------------------------------------------

@@ -3,13 +3,12 @@ import { pgQuery } from "@/lib/pg"
 import {
   EngineUnavailable,
   authorizeCase,
+  caseQuestions,
   ensureAuthUser,
   findRawSecret,
   isVendorEnvelope,
   issueOtp,
   linkAndMaybeVerifyAccount,
-  questionById,
-  questionsForType,
   runVetEligibility,
   secretsAvailable,
   setGate,
@@ -18,6 +17,7 @@ import {
   validateWithEngine,
   vendorConfigured,
   vendorName,
+  vetBranch,
   type QuestionDef,
 } from "../../../_lib"
 
@@ -99,18 +99,33 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (TERMINAL.has(kase.state)) {
       return NextResponse.json({ error: `This application is ${kase.state.toLowerCase()} and no longer accepts answers.` }, { status: 409 })
     }
-    const questions = questionsForType(kase.type)
-    const byId = new Map<string, QuestionDef>(questions.map((q) => [q.id, q]))
+    // The case's question universe is CLOSED: exactly the questions in this
+    // case's step plan (its own type + vet branch, src/lib/onboarding/
+    // steps.ts). There is no global-registry fallback — a question from
+    // another path's blocks can never be answered onto this case.
+    let branch = kase.type === "veterinarian" ? await vetBranch(id).catch(() => null) : null
+    let byId = new Map<string, QuestionDef>()
+    const refreshUniverse = async () => {
+      byId = new Map(caseQuestions(kase, branch).map((q) => [q.id, q]))
+    }
+    await refreshUniverse()
+    // Spec gate order made structural: before the account is verified
+    // (email confirmed + password set), only the classification, age and
+    // account questions may be answered — no path/document answers yet.
+    const preVerification = kase.state === "DRAFT" || kase.state === "CLASSIFIED" || kase.state === "AGE_CLEARED"
+    const FRONT_DOOR_GATES = new Set(["G0", "G1", "G2"])
     const results: Record<string, unknown>[] = []
     let caseState = kase.state
     let rejected = false
 
     for (const { questionId, value } of list) {
-      // Fall back to the global registry (e.g. VR* referral-path questions
-      // for a vet whose type list defaults to the full path).
-      const q = byId.get(questionId) ?? questionById(questionId)
+      const q = byId.get(questionId)
       if (!q) {
-        results.push({ questionId, ok: false, error: `Unknown question for type ${kase.type}.` })
+        results.push({ questionId, ok: false, error: "That question isn't part of your application." })
+        continue
+      }
+      if (preVerification && !FRONT_DOOR_GATES.has(q.gate)) {
+        results.push({ questionId, ok: false, error: "Please verify your email and set your password first — those steps come before this part of the application." })
         continue
       }
       // V31 is a platform determination (recordDetermination), never an
@@ -227,6 +242,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           const made = await ensureVetCapabilities(id, value).catch(() => 0)
           results.push({ questionId, ok: true, gate: q.gate, capabilitiesCreated: made, eligibility: "pending_e4" })
         }
+        // The branch may have just been decided — replan the universe so
+        // the rest of this batch is judged against the case's new path.
+        branch = await vetBranch(id).catch(() => branch)
+        await refreshUniverse()
         continue
       }
 

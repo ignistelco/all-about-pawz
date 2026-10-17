@@ -8,3 +8,4 @@ export * from "./gates-config";
 export * from "./questions";
 export * from "./validate";
 export * from "./engine";
+export * from "./steps";
