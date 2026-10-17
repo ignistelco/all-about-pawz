@@ -223,6 +223,22 @@ export async function executeSellerPayout(
     })
 
     await client.query("COMMIT")
+
+    // The seller hears the payout landed — through the comms layer
+    // (event "payments"), AFTER the ledger commits, on the service's
+    // own connection. notifySeller never throws; the payout is already
+    // paid either way.
+    const { notifySeller } = await import("./notify")
+    await notifySeller({
+      tenantId: tenant,
+      sellerId,
+      event: "payments",
+      type: "payout_status",
+      title: "Payout paid",
+      body: `Your payout of $${amount.toFixed(2)} has been paid to your connected account (transfer ${transferId}).`,
+      link: "/seller/payments/overview",
+    })
+
     return { payoutId, sellerId, amount, transferId, journalEntryId, mode, repairedLedgerOnly: Boolean(existingTransferId) }
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {})

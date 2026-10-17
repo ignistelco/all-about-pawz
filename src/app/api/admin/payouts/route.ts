@@ -5,6 +5,7 @@ import { withPg } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 import { accrueSellerEarnings } from "@/lib/sellers/accrual";
+import { notifySeller } from "@/lib/sellers/notify";
 
 export const dynamic = "force-dynamic";
 
@@ -249,6 +250,44 @@ export async function PATCH(req: NextRequest) {
         beforeState: { status: row.status, amount: row.amount },
         afterState: { status: spec.to, amount: row.amount },
       });
+      // The seller hears every recorded payout decision through the
+      // comms layer (event "payments" — their preferences decide the
+      // channels). Failure-isolated inside notifySeller; it rides this
+      // client so the notice exists exactly when the transition does.
+      const amountLabel = `$${Number(row.amount).toFixed(2)}`;
+      const payoutCopy: Record<string, { title: string; body: string }> = {
+        approved: {
+          title: "Payout approved",
+          body: `Your payout of ${amountLabel} has been approved and cleared for disbursement.`,
+        },
+        on_hold: {
+          title: "Payout placed on hold",
+          body: `Your payout of ${amountLabel} has been placed on hold. It will not be disbursed while the hold stands — check your governance surface or contact support if you need the reason.`,
+        },
+        pending: {
+          title: "Payout hold released",
+          body: `The hold on your payout of ${amountLabel} has been released. It is back in the review queue.`,
+        },
+        cancelled: {
+          title: "Payout cancelled",
+          body: `Your payout of ${amountLabel} has been cancelled and will not be disbursed.`,
+        },
+      };
+      const copy = payoutCopy[spec.to];
+      if (copy) {
+        await notifySeller(
+          {
+            tenantId: tenant,
+            sellerId: String(row.seller_id),
+            event: "payments",
+            type: "payout_status",
+            title: copy.title,
+            body: copy.body,
+            link: "/seller/payments/overview",
+          },
+          c,
+        );
+      }
       const { rows: full } = await c.query(
         `SELECT ${PAYOUT_COLS} ${FROM} WHERE p.tenant_id = $1 AND p.id = $2::uuid`,
         [tenant, id]

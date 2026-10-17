@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp as sellerRequestIp } from "@/lib/sellers/audit"
+import { notifySeller } from "@/lib/sellers/notify"
 import { resolveAdminActor, requestIp } from "@/lib/admin/actor"
 import {
   OVERRIDE_TYPES,
@@ -219,6 +220,25 @@ export async function POST(req: NextRequest) {
         beforeState: out.before ?? {},
         afterState: { field: out.field, after: out.after, reason },
         ipAddress: sellerRequestIp(req),
+      })
+    }
+    // A payout hold/release override is a payout status change — the
+    // seller hears it through the comms layer (event "payments"),
+    // after the override transaction has committed. notifySeller is
+    // failure-isolated; the override stands either way.
+    if (out.sellerId && out.field === "payout_status") {
+      const toStatus = String(out.after?.status || "")
+      const held = toStatus === "on_hold"
+      await notifySeller({
+        tenantId: tenant,
+        sellerId: out.sellerId,
+        event: "payments",
+        type: "payout_status",
+        title: held ? "Payout placed on hold" : "Payout hold released",
+        body: held
+          ? `A payout has been placed on hold by platform review: ${reason}. It will not be disbursed while the hold stands.`
+          : `The hold on a payout has been released by platform review: ${reason}. It is back in the review queue.`,
+        link: "/seller/payments/overview",
       })
     }
 

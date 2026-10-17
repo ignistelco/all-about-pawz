@@ -41,6 +41,17 @@
 //   - seller_orders gets one row per attributed order (insert-if-absent on
 //     order_id), with is_late=false — lateness is computed by its own
 //     leg; this writer records attribution, not lateness.
+//   - The insert is also the NEW-ORDER NOTIFICATION trigger (seller
+//     comms layer): the bridge row's creation is the one moment every
+//     attributed order passes through exactly once — shop checkout,
+//     express checkout, the Stripe webhook's paid backfill, split-order
+//     children (each child is its own order with its own bridge row),
+//     and admin manual orders all land here, and webhook/checkout
+//     retries re-enter with the bridge row already present and insert
+//     nothing. When (and only when) this call creates the bridge row,
+//     the seller is notified through sellers/notify (event "orders",
+//     honoring their preferences) — failure-isolated there, and in a
+//     try/catch here, so a notification can never break attribution.
 //
 // Callers (shop checkout, express checkout, the Stripe webhook's paid
 // backfill) failure-isolate this writer: attribution must never break a
@@ -182,18 +193,24 @@ export async function attributeCommerceOrder(
   }
 
   // The designed attribution bridge: one seller_orders row per order.
+  // The CTE form reports whether THIS call created the row — the
+  // exactly-once signal for the new-order notification below.
   const subtotalCents = moneyToCents(order.subtotal)
   const totalCents = moneyToCents(order.total_amount ?? order.subtotal)
-  await q(
-    `INSERT INTO public.seller_orders
-       (tenant_id, seller_id, order_id, order_number, customer_id,
-        customer_name, customer_email, status, subtotal, shipping_cost,
-        tax, total, is_late)
-     SELECT $1, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7,
-            'unshipped', $8, 0, 0, $9, false
-      WHERE NOT EXISTS (
-        SELECT 1 FROM public.seller_orders WHERE order_id = $3::uuid
-      )`,
+  const bridge = await q(
+    `WITH ins AS (
+       INSERT INTO public.seller_orders
+         (tenant_id, seller_id, order_id, order_number, customer_id,
+          customer_name, customer_email, status, subtotal, shipping_cost,
+          tax, total, is_late)
+       SELECT $1, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7,
+              'unshipped', $8, 0, 0, $9, false
+        WHERE NOT EXISTS (
+          SELECT 1 FROM public.seller_orders WHERE order_id = $3::uuid
+        )
+       RETURNING order_id
+     )
+     SELECT count(*)::int AS inserted FROM ins`,
     [
       args.tenantId,
       sellerId,
@@ -206,5 +223,35 @@ export async function attributeCommerceOrder(
       totalCents / 100,
     ],
   )
+  const bridgeCreated = Number(bridge[0]?.inserted ?? 0) > 0
+
+  // New-order notification — fires only when this call created the
+  // bridge row, so every attributed order notifies its seller exactly
+  // once across every entry path and every retry. notifySeller never
+  // throws; the try/catch is belt-and-braces so nothing about the
+  // comms layer can ever break attribution.
+  if (bridgeCreated) {
+    try {
+      const { notifySeller } = await import("./notify")
+      const orderNumber = orderNumberFor(args.orderId)
+      await notifySeller({
+        tenantId: args.tenantId,
+        sellerId,
+        event: "orders",
+        type: "new_order",
+        title: `New order ${orderNumber}`,
+        body:
+          `A new order was placed for your products` +
+          (args.customerName ? ` by ${args.customerName}` : "") +
+          ` — total $${(totalCents / 100).toFixed(2)}. It's waiting in your orders inbox.`,
+        link: `/seller/orders/${args.orderId}`,
+      })
+    } catch (e) {
+      console.error(
+        "[attribution] new-order notification failed:",
+        e instanceof Error ? e.message : e,
+      )
+    }
+  }
   return { attributed: true, sellerId }
 }
