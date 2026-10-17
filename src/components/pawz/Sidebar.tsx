@@ -335,6 +335,7 @@ const VARIANT_CONFIG: Record<SidebarVariant, VariantConfig> = {
         categoryDefaultSection: 'orders',
         items: [
           { id: 'orders', label: 'Orders', icon: Receipt },
+          { id: 'customers', label: 'Customers', icon: Users },
           { id: 'returns', label: 'Returns', icon: RotateCcw },
           { id: 'shipping', label: 'Shipping', icon: Truck },
         ],
