@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import { notifySeller } from "@/lib/sellers/notify"
 import { provisionSellerGrants } from "@/lib/sellers/provisioning"
 
 export const dynamic = "force-dynamic"
@@ -239,29 +240,33 @@ export async function POST(req: NextRequest) {
         await provisionSellerGrants(c, {
           tenantId: tenant, sellerId: appeal.seller_id, actorId, ipAddress,
         })
-        // The seller reads the outcome on the channel their portal consumes.
-        await c.query(
-          `INSERT INTO public.seller_notifications
-             (tenant_id, seller_id, notification_type, title, body, link)
-           VALUES ($1, $2::uuid, 'reinstatement', $3, $4, '/seller/governance')`,
-          [
-            tenant,
-            appeal.seller_id,
-            "Your seller account has been reinstated",
-            "Your reinstatement request was approved and your seller account is approved again.",
-          ],
+        // The seller reads the outcome through the comms layer
+        // (event "governance" — an account-standing outcome) so
+        // preferences and the email leg apply.
+        await notifySeller(
+          {
+            tenantId: tenant,
+            sellerId: String(appeal.seller_id),
+            event: "governance",
+            type: "reinstatement",
+            title: "Your seller account has been reinstated",
+            body: "Your reinstatement request was approved and your seller account is approved again.",
+            link: "/seller/governance",
+          },
+          c,
         )
       } else if (appeal.seller_id) {
-        await c.query(
-          `INSERT INTO public.seller_notifications
-             (tenant_id, seller_id, notification_type, title, body, link)
-           VALUES ($1, $2::uuid, 'reinstatement', $3, $4, '/seller/governance')`,
-          [
-            tenant,
-            appeal.seller_id,
-            "Reinstatement request denied",
-            `Your reinstatement request was denied: ${reason}`,
-          ],
+        await notifySeller(
+          {
+            tenantId: tenant,
+            sellerId: String(appeal.seller_id),
+            event: "governance",
+            type: "reinstatement",
+            title: "Reinstatement request denied",
+            body: `Your reinstatement request was denied: ${reason}`,
+            link: "/seller/governance",
+          },
+          c,
         )
       }
 

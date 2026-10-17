@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import { notifySeller } from "@/lib/sellers/notify"
 import {
   SUPPRESSION_CATEGORIES,
   isSuppressionCategory,
@@ -284,41 +285,47 @@ export async function POST(req: NextRequest) {
     // The seller sees the adverse decisions and their reasons (M2
     // precedent; the data graph's read contract). Approvals stay silent —
     // the listing simply goes live on the seller's own faces.
+    // Through the comms layer (event "listings") so preferences and
+    // the email leg apply; same type/title/body/link as the raw
+    // inserts these replace.
     if (action === "reject") {
-      await c.query(
-        `INSERT INTO public.seller_notifications
-           (tenant_id, seller_id, notification_type, title, body, link)
-         VALUES ($1, $2::uuid, 'listing_review', $3, $4, '/seller/catalog')`,
-        [
-          tenant,
-          listing.seller_id,
-          `Listing rejected: ${listing.title}`,
-          `Your listing "${listing.title}" was rejected in catalog review: ${reason}`,
-        ],
+      await notifySeller(
+        {
+          tenantId: tenant,
+          sellerId: String(listing.seller_id),
+          event: "listings",
+          type: "listing_review",
+          title: `Listing rejected: ${listing.title}`,
+          body: `Your listing "${listing.title}" was rejected in catalog review: ${reason}`,
+          link: "/seller/catalog",
+        },
+        c,
       )
     } else if (action === "suppress") {
-      await c.query(
-        `INSERT INTO public.seller_notifications
-           (tenant_id, seller_id, notification_type, title, body, link)
-         VALUES ($1, $2::uuid, 'listing_suppression', $3, $4, '/seller/catalog/suppression')`,
-        [
-          tenant,
-          listing.seller_id,
-          `Listing suppressed: ${listing.title}`,
-          `Your listing "${listing.title}" has been suppressed and is hidden from the storefront. Reason: ${suppressionReason}. You can appeal through your governance surface.`,
-        ],
+      await notifySeller(
+        {
+          tenantId: tenant,
+          sellerId: String(listing.seller_id),
+          event: "listings",
+          type: "listing_suppression",
+          title: `Listing suppressed: ${listing.title}`,
+          body: `Your listing "${listing.title}" has been suppressed and is hidden from the storefront. Reason: ${suppressionReason}. You can appeal through your governance surface.`,
+          link: "/seller/catalog/suppression",
+        },
+        c,
       )
     } else if (action === "unsuppress") {
-      await c.query(
-        `INSERT INTO public.seller_notifications
-           (tenant_id, seller_id, notification_type, title, body, link)
-         VALUES ($1, $2::uuid, 'listing_suppression', $3, $4, '/seller/catalog/suppression')`,
-        [
-          tenant,
-          listing.seller_id,
-          `Suppression lifted: ${listing.title}`,
-          `The suppression on your listing "${listing.title}" has been lifted.`,
-        ],
+      await notifySeller(
+        {
+          tenantId: tenant,
+          sellerId: String(listing.seller_id),
+          event: "listings",
+          type: "listing_suppression",
+          title: `Suppression lifted: ${listing.title}`,
+          body: `The suppression on your listing "${listing.title}" has been lifted.`,
+          link: "/seller/catalog/suppression",
+        },
+        c,
       )
     }
 

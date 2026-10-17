@@ -3,6 +3,7 @@ import { resolveTenantId } from "@/lib/admin-api"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit"
+import { notifySeller } from "@/lib/sellers/notify"
 
 // ---------------------------------------------------------------------------
 // /api/admin/notifications/seller-broadcast — K3 · Notifications, the ADMIN
@@ -20,6 +21,17 @@ import { auditAction, getActorIdFromRequest } from "@/lib/quick-actions/audit"
 // list was empty by construction. Rows written here carry exactly the
 // fields the reader consumes: notification_type, title, body, link,
 // is_read (default false), created_at.
+//
+// DELIVERY (seller comms layer): the fan-out now goes through
+// notifySeller (src/lib/sellers/notify.ts) per recipient, event
+// "policies" — the preference model has no platform-announcement
+// toggle of its own (its fixed buckets are orders / payments /
+// governance / policies / listings / account), and a platform
+// broadcast is a platform notice in the policies family; the
+// notification_type stays "announcement". Each seller's own channel
+// preferences now govern the broadcast: the in-portal row lands only
+// when their in-portal + policies toggles allow it, and the broadcast
+// gains the email leg it never had for sellers who allow email.
 //
 // AUDIENCE: the tenant's sellers whose relationship is live — every status
 // in the live sellers_status_check vocabulary (applied | approved |
@@ -67,19 +79,19 @@ const RECENT_SQL = `
    ORDER BY created_at DESC
    LIMIT 25`
 
-const INSERT_ALL_SQL = `
-  INSERT INTO public.seller_notifications (tenant_id, seller_id, notification_type, title, body, link)
-  SELECT $1::uuid, s.id, $2, $3, $4, $5
+// The recipient set — exactly the audience the old INSERT…SELECT
+// targeted (tenant-scoped, live relationship: every status except
+// 'closed'; for a selected send, the tenant predicate stays in the
+// SELECT so ids from another tenant match zero rows).
+const RECIPIENTS_ALL_SQL = `
+  SELECT s.id::text AS id
     FROM public.sellers s
-   WHERE s.tenant_id = $1::uuid AND s.status <> 'closed'
-  RETURNING id`
+   WHERE s.tenant_id = $1::uuid AND s.status <> 'closed'`
 
-const INSERT_SELECTED_SQL = `
-  INSERT INTO public.seller_notifications (tenant_id, seller_id, notification_type, title, body, link)
-  SELECT $1::uuid, s.id, $2, $3, $4, $5
+const RECIPIENTS_SELECTED_SQL = `
+  SELECT s.id::text AS id
     FROM public.sellers s
-   WHERE s.tenant_id = $1::uuid AND s.status <> 'closed' AND s.id = ANY($6::uuid[])
-  RETURNING id`
+   WHERE s.tenant_id = $1::uuid AND s.status <> 'closed' AND s.id = ANY($2::uuid[])`
 
 export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("administration", "read")
@@ -162,17 +174,34 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const sent = await withPg(async (client) => {
+    const delivery = await withPg(async (client) => {
       const res =
         audience === "selected"
-          ? await client.query(INSERT_SELECTED_SQL, [tenant, NOTIFICATION_TYPE, title, text || null, linkRaw || null, sellerIds])
-          : await client.query(INSERT_ALL_SQL, [tenant, NOTIFICATION_TYPE, title, text || null, linkRaw || null])
-      return res.rowCount ?? 0
+          ? await client.query(RECIPIENTS_SELECTED_SQL, [tenant, sellerIds])
+          : await client.query(RECIPIENTS_ALL_SQL, [tenant])
+      const recipientIds = (res.rows as { id: string }[]).map((r) => r.id)
+      let delivered = 0
+      for (const sellerId of recipientIds) {
+        const result = await notifySeller(
+          {
+            tenantId: tenant,
+            sellerId,
+            event: "policies",
+            type: NOTIFICATION_TYPE,
+            title,
+            body: text || null,
+            link: linkRaw || null,
+          },
+          client,
+        )
+        if (result.inPortal || result.emailSent) delivered++
+      }
+      return { recipients: recipientIds.length, delivered }
     })
-    if (sent === null) {
+    if (delivery === null) {
       return NextResponse.json({ error: "Database unavailable — nothing was sent." }, { status: 503 })
     }
-    if (sent === 0) {
+    if (delivery.recipients === 0) {
       return NextResponse.json(
         {
           error:
@@ -183,6 +212,7 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       )
     }
+    const sent = delivery.delivered
 
     const actorId = await getActorIdFromRequest(req)
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null
@@ -190,12 +220,12 @@ export async function POST(req: NextRequest) {
       action: "k3_seller_broadcast_send",
       domain: "crm",
       tableName: "seller_notifications",
-      afterData: { tenant_id: tenant, audience, recipients: sent, title },
+      afterData: { tenant_id: tenant, audience, recipients: delivery.recipients, delivered: sent, title },
       actorUserId: actorId,
       ipAddress: ip,
     })
 
-    return NextResponse.json({ ok: true, sent, tenantId: tenant, audience })
+    return NextResponse.json({ ok: true, sent, recipients: delivery.recipients, tenantId: tenant, audience })
   } catch (e: any) {
     console.error("[POST /api/admin/notifications/seller-broadcast]", e)
     return NextResponse.json({ error: `Send failed: ${e.message}` }, { status: 500 })

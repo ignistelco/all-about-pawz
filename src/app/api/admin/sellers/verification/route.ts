@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import { notifySeller } from "@/lib/sellers/notify"
 
 export const dynamic = "force-dynamic"
 
@@ -267,19 +268,22 @@ export async function POST(req: NextRequest) {
       // rejection's reason rides the seller's notification store — the
       // honest channel the seller actually reads.
       if (decision === "reject") {
-        await c.query(
-          `INSERT INTO public.seller_notifications
-             (tenant_id, seller_id, notification_type, title, body, link)
-           VALUES ($1, $2::uuid, 'brand_authorization', $3, $4,
-                   '/seller/brands/authorizations')`,
-          [
-            tenant,
-            auth.seller_id,
-            `Brand authorization rejected: ${auth.brand_name}`,
-            reason
+        // Through the comms layer (event "governance" — an
+        // authorization standing decision) so preferences and the
+        // email leg apply; same type/title/body/link as before.
+        await notifySeller(
+          {
+            tenantId: tenant,
+            sellerId: String(auth.seller_id),
+            event: "governance",
+            type: "brand_authorization",
+            title: `Brand authorization rejected: ${auth.brand_name}`,
+            body: reason
               ? `Your authorization to sell ${auth.brand_name} was rejected: ${reason}`
               : `Your authorization to sell ${auth.brand_name} was rejected. You can declare the brand again with new evidence from your brands page.`,
-          ],
+            link: "/seller/brands/authorizations",
+          },
+          c,
         )
       }
       return { ok: true, authorization: updated[0] }

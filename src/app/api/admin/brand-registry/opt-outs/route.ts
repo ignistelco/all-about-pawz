@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import { notifySeller } from "@/lib/sellers/notify"
 
 export const dynamic = "force-dynamic"
 
@@ -270,20 +271,35 @@ export async function POST(req: NextRequest) {
         claim.strength === "ever"
           ? `The owner of ${brandName} has opted out of this platform entirely (never sell). The brand's opt-out outranks your approved authorization to sell ${brandName}: the brand gate refuses listings of this brand while the opt-out stands.`
           : `The owner of ${brandName} has opted out of open selling on this platform (by approval only). The brand's opt-out outranks your approved authorization: nothing of this brand sells unless the brand approves it, and the brand gate refuses listings of this brand unless the brand has recorded that approval.`
+      // The affected-seller set is exactly the set the old
+      // INSERT…SELECT targeted (approved authorizations for this
+      // brand, tenant-joined); each seller is now notified through
+      // the comms layer (event "governance") so preferences and the
+      // email leg apply per seller.
       const { rows: notified } = await c.query(
-        `INSERT INTO public.seller_notifications
-           (tenant_id, seller_id, notification_type, title, body, link)
-         SELECT $1, a.seller_id, 'brand_opt_out', $2, $3,
-                '/seller/brands/authorizations'
+        `SELECT DISTINCT a.seller_id::text AS seller_id
            FROM public.seller_brand_authorizations a
            JOIN public.sellers s ON s.id = a.seller_id AND s.tenant_id = $1
-          WHERE a.brand_id = $4::uuid AND a.status = 'approved'
-          RETURNING seller_id::text AS seller_id`,
-        [tenant, `Brand opt-out applied: ${brandName}`, body, claim.brand_id],
+          WHERE a.brand_id = $2::uuid AND a.status = 'approved'`,
+        [tenant, claim.brand_id],
       )
       notifiedSellerIds = (notified as { seller_id: string }[]).map(
         (r) => r.seller_id,
       )
+      for (const sellerId of notifiedSellerIds) {
+        await notifySeller(
+          {
+            tenantId: tenant,
+            sellerId,
+            event: "governance",
+            type: "brand_opt_out",
+            title: `Brand opt-out applied: ${brandName}`,
+            body,
+            link: "/seller/brands/authorizations",
+          },
+          c,
+        )
+      }
     }
 
     await writeSellerAudit(c, {

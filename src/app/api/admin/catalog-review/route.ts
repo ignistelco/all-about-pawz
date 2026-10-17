@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules"
 import { withPg } from "@/lib/crm/enterprise"
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit"
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit"
+import { notifySeller } from "@/lib/sellers/notify"
 import {
   SUPPRESSION_CATEGORIES,
   isSuppressionCategory,
@@ -254,17 +255,21 @@ export async function POST(req: NextRequest) {
           : action === "suppress"
             ? `Your product "${item.name}" has been suppressed and is hidden from your storefront. Reason: ${recordedReason}. You can appeal through your governance surface.`
             : `The suppression on your product "${item.name}" has been lifted; it is back in the review queue.`
-      await c.query(
-        `INSERT INTO public.seller_notifications
-           (tenant_id, seller_id, notification_type, title, body, link)
-         VALUES ($1, $2::uuid, $3, $4, $5, '/seller/products')`,
-        [
-          tenant,
+      // Through the comms layer (event "listings") so the seller's
+      // preferences and the email leg apply — the raw insert this
+      // replaces wrote the in-portal row unconditionally and never
+      // emailed. Same type/title/body/link as before.
+      await notifySeller(
+        {
+          tenantId: tenant,
           sellerId,
-          action === "reject" ? "listing_review" : "listing_suppression",
+          event: "listings",
+          type: action === "reject" ? "listing_review" : "listing_suppression",
           title,
           body,
-        ],
+          link: "/seller/products",
+        },
+        c,
       )
     }
 

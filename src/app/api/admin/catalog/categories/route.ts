@@ -4,6 +4,7 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { withPg } from "@/lib/crm/enterprise";
 import { getActorIdFromRequest } from "@/lib/quick-actions/audit";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
+import { notifySeller } from "@/lib/sellers/notify";
 import {
   RETURNS_CONFIG_SCOPE,
   returnWindowKey,
@@ -354,18 +355,23 @@ export async function POST(req: NextRequest) {
             error: `This request was already decided ("${existing[0].status}") — decide-once.`,
           };
         }
-        await c.query(
-          `INSERT INTO public.seller_notifications
-             (tenant_id, seller_id, notification_type, title, body, link)
-           VALUES ($1, $2::uuid, 'category_approval', $3, $4, '/seller/products')`,
-          [
-            ctx.tenant,
+        // Through the comms layer (event "listings") — preferences +
+        // email leg apply; same type/title/body/link as the raw
+        // insert this replaces.
+        await notifySeller(
+          {
+            tenantId: ctx.tenant,
             sellerId,
-            `Category ${to === "approved" ? "approved" : "rejected"}: ${node.name}`,
-            to === "approved"
-              ? `Your request to sell in the category "${node.name}" has been approved.`
-              : `Your request to sell in the category "${node.name}" was rejected. You can appeal through your governance surface.`,
-          ]
+            event: "listings",
+            type: "category_approval",
+            title: `Category ${to === "approved" ? "approved" : "rejected"}: ${node.name}`,
+            body:
+              to === "approved"
+                ? `Your request to sell in the category "${node.name}" has been approved.`
+                : `Your request to sell in the category "${node.name}" was rejected. You can appeal through your governance surface.`,
+            link: "/seller/products",
+          },
+          c,
         );
         await writeSellerAudit(c, {
           tenantId: ctx.tenant,
@@ -473,16 +479,17 @@ export async function POST(req: NextRequest) {
           );
           if (s.length > 0) {
             const source = sourceNodeId ? await nodeById(c, ctx.tenant, sourceNodeId) : null;
-            await c.query(
-              `INSERT INTO public.seller_notifications
-                 (tenant_id, seller_id, notification_type, title, body, link)
-               VALUES ($1, $2::uuid, 'catalog_category', $3, $4, '/seller/products')`,
-              [
-                ctx.tenant,
-                sellerIdRaw,
-                `Product category changed: ${item.name}`,
-                `Your product "${item.name}" was moved from category "${source?.name ?? "—"}" to "${target.name}". Reason: ${reason}`,
-              ]
+            await notifySeller(
+              {
+                tenantId: ctx.tenant,
+                sellerId: sellerIdRaw,
+                event: "listings",
+                type: "catalog_category",
+                title: `Product category changed: ${item.name}`,
+                body: `Your product "${item.name}" was moved from category "${source?.name ?? "—"}" to "${target.name}". Reason: ${reason}`,
+                link: "/seller/products",
+              },
+              c,
             );
           }
         }
@@ -547,16 +554,17 @@ export async function POST(req: NextRequest) {
         );
         if (updated.length === 0) return { kind: "state" as const, error: "Listing changed underneath — retry." };
         const source = current ? await nodeById(c, ctx.tenant, current) : null;
-        await c.query(
-          `INSERT INTO public.seller_notifications
-             (tenant_id, seller_id, notification_type, title, body, link)
-           VALUES ($1, $2::uuid, 'listing_category', $3, $4, '/seller/products')`,
-          [
-            ctx.tenant,
-            String(listing.seller_id),
-            `Listing category changed: ${listing.title}`,
-            `Your listing "${listing.title}" was moved from category "${source?.name ?? "—"}" to "${target.name}". Reason: ${reason}`,
-          ]
+        await notifySeller(
+          {
+            tenantId: ctx.tenant,
+            sellerId: String(listing.seller_id),
+            event: "listings",
+            type: "listing_category",
+            title: `Listing category changed: ${listing.title}`,
+            body: `Your listing "${listing.title}" was moved from category "${source?.name ?? "—"}" to "${target.name}". Reason: ${reason}`,
+            link: "/seller/products",
+          },
+          c,
         );
         await writeSellerAudit(c, {
           tenantId: ctx.tenant,
