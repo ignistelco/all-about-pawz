@@ -6,8 +6,11 @@ import {
   engineHas,
   gatesForType,
   getCase,
+  issueOtp,
   newApplicantToken,
   questionsForType,
+  sendResumeEmail,
+  storeAnswer,
   storeApplicantToken,
 } from "../_lib"
 
@@ -15,8 +18,11 @@ import {
 // partner-application intakes). Body { type (a U1 value), email }.
 // Creates the case in DRAFT, classifies it (G0 → CLASSIFIED), issues the
 // applicant access token (SHA-256 hash stored on the case — the plaintext
-// is returned exactly once, here), and returns the type's question set +
-// gate map so the UI can render the journey.
+// is returned exactly once, here), records the classification answer the
+// start page collected, and SENDS the two emails the start page promises:
+// the resume link (this token) and the email verification code. Delivery
+// results ride in the response — a failed send is surfaced to the
+// applicant with a resend, never silently swallowed.
 export const dynamic = "force-dynamic"
 
 const U1_TYPES = new Set([
@@ -67,8 +73,19 @@ export async function POST(req: NextRequest) {
 
     const tokenStored = await storeApplicantToken(caseId, issued.hash, issued.expiresAt).catch(() => false)
     const found = await getCase(caseId).catch(() => null)
+    // The start page IS the classification question's UI: the type the
+    // applicant picked is its answer, recorded on the case like any other.
+    if (found) await storeAnswer(caseId, found.gates, "G0", "U1", type).catch(() => {})
     const questions = questionsForType(type)
     const gates = gatesForType(type)
+
+    // The promised emails — resume link + verification code — really go
+    // out now, through the house sender. Results are reported, not hidden.
+    const resume = await sendResumeEmail(caseId, email, issued.token).catch(() => ({ sent: false }))
+    let otpSent = false
+    try {
+      otpSent = (await issueOtp(caseId, "email", email)).sent
+    } catch { otpSent = false }
 
     return NextResponse.json({
       ok: true,
@@ -78,6 +95,7 @@ export async function POST(req: NextRequest) {
       applicantToken: issued.token,
       applicantTokenExpiresAt: issued.expiresAt,
       tokenStored,
+      emailDelivery: { resumeSent: resume.sent, otpSent },
       gates,
       gateMap: questions.reduce<Record<string, string[]>>((acc, q) => {
         ;(acc[q.gate] ??= []).push(q.id)
