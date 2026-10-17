@@ -7,6 +7,7 @@ import {
   ensureSellerListingRow,
   ensureSellerInventoryRow,
 } from "@/lib/sellers/inventory-entrance"
+import { provisionSellerListing } from "@/lib/sellers/listing-provision"
 import type { SellerQueryFn } from "@/lib/sellers/attribution"
 import { sellerSectionGuard } from "@/lib/sellers/api-context";
 
@@ -46,9 +47,9 @@ export async function GET(req: NextRequest) {
                   ci.metadata->>'status' AS status,
                   ci.metadata->>'brand' AS brand,
                   (ci.metadata->>'seller_id' = $2) AS mine,
-                  COALESCE((SELECT price FROM public.commerce_prices
+                  ROUND(COALESCE((SELECT price FROM public.commerce_prices
                             WHERE catalog_item_id = ci.id
-                            ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents
+                            ORDER BY valid_from DESC LIMIT 1), 0) * 100)::int AS price_cents
              FROM public.commerce_catalog_items ci
             WHERE ci.tenant_id = $1
               AND ($3 = '' OR ci.name ILIKE '%' || $3 || '%')
@@ -67,9 +68,9 @@ export async function GET(req: NextRequest) {
                 COALESCE((SELECT url FROM public.commerce_product_media
                           WHERE catalog_item_id = ci.id AND is_primary
                           ORDER BY sort_order LIMIT 1), '') AS image,
-                COALESCE((SELECT price FROM public.commerce_prices
+                ROUND(COALESCE((SELECT price FROM public.commerce_prices
                           WHERE catalog_item_id = ci.id
-                          ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents,
+                          ORDER BY valid_from DESC LIMIT 1), 0) * 100)::int AS price_cents,
                 -- Stock + health come from the governed record
                 -- (seller_listings → seller_inventory): the same rows
                 -- the inventory and quality surfaces read, so the
@@ -96,7 +97,7 @@ export async function GET(req: NextRequest) {
                     AND COALESCE(NULLIF(o.sku, ''), o.metadata->>'sku', '') <> ''
                     AND COALESCE(NULLIF(o.sku, ''), o.metadata->>'sku', '')
                         = COALESCE(NULLIF(ci.sku, ''), ci.metadata->>'sku', '')) AS offers_count,
-                (SELECT min(p.price)::int
+                (SELECT ROUND(min(p.price) * 100)::int
                    FROM public.commerce_catalog_items o
                    JOIN public.commerce_prices p ON p.catalog_item_id = o.id
                   WHERE o.tenant_id = ci.tenant_id
@@ -124,7 +125,10 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST /api/seller/products — create a product listing (goes to review queue)
+// POST /api/seller/products — create a product listing. Owner policy
+// (2026-10-16): seller approval is the only gate — an approved seller's
+// listing publishes immediately at creation, fully provisioned into
+// the main shop by lib/sellers/listing-provision.ts. No review queue.
 export async function POST(req: NextRequest) {
   const denied = await sellerSectionGuard("catalog");
   if (denied) return denied;
@@ -149,26 +153,32 @@ export async function POST(req: NextRequest) {
 
     const out = await withPg(async (c) => {
       const sellerRes = await c.query(
-        `SELECT id FROM public.sellers WHERE tenant_id = $1 AND LOWER(email) = LOWER($2) LIMIT 1`,
+        `SELECT id, status FROM public.sellers WHERE tenant_id = $1 AND LOWER(email) = LOWER($2) LIMIT 1`,
         [tenant, email]
       )
       const seller = sellerRes.rows[0]
       if (!seller) return { error: "Seller not found", status: 404 }
+      // The only gate (owner policy): the seller's own approval. An
+      // approved seller's listings are born live ('approved' — the
+      // state every public reader requires); anyone else's wait in
+      // 'pending_review' because THEY are not yet approved to sell.
+      const sellerApproved = String(seller.status || "") === "approved"
+      const bornStatus = sellerApproved ? "approved" : "pending_review"
 
       // Match Catalog attach (B.4): the catalog is canonical — when
       // the seller matches a product the platform already carries,
       // their offer ATTACHES to that product as a governed listing
-      // (seller_listings.product_id) at their price, pending review;
-      // no competing duplicate item is created. This is the imports
-      // route's matched leg, exposed to the interactive Match Catalog
-      // surface. The seller's own item (metadata->>'seller_id' = them)
-      // is not a match — it is already theirs.
+      // (seller_listings.product_id) at their price; no competing
+      // duplicate item is created. This is the imports route's matched
+      // leg, exposed to the interactive Match Catalog surface. The
+      // seller's own item (metadata->>'seller_id' = them) is not a
+      // match — it is already theirs.
       if (matchProductId) {
         const mRes = await c.query(
           `SELECT ci.id, ci.name, ci.sku, ci.brand, ci.metadata,
-                  COALESCE((SELECT price FROM public.commerce_prices
+                  ROUND(COALESCE((SELECT price FROM public.commerce_prices
                             WHERE catalog_item_id = ci.id
-                            ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents
+                            ORDER BY valid_from DESC LIMIT 1), 0) * 100)::int AS price_cents
              FROM public.commerce_catalog_items ci
             WHERE ci.id = $1::uuid AND ci.tenant_id = $2 LIMIT 1`,
           [matchProductId, tenant]
@@ -211,7 +221,7 @@ export async function POST(req: NextRequest) {
           brand: itemBrand || null,
           priceDollars: offerPriceCents > 0 ? offerPriceCents / 100 : null,
           stock: 0,
-          status: "pending_review",
+          status: bornStatus,
         })
         await ensureSellerInventoryRow(q, {
           tenantId: tenant,
@@ -244,92 +254,53 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Create catalog item with seller attribution, pending review
-      const slug = name.toLowerCase().trim()
-        .replace(/[^a-z0-9\s-]/g, "")
-        .replace(/[\s_]+/g, "-")
-        .replace(/-+/g, "-")
-        .substring(0, 120)
-
-      const { rows } = await c.query(
-        `INSERT INTO public.commerce_catalog_items
-           (tenant_id, sku, name, metadata)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id`,
-        [
-          tenant,
-          String(sku || ""),
-          name.trim(),
-          JSON.stringify({
-            slug,
-            seller_id: seller.id,
-            brand: brand || "",
-            sku: sku || "",
-            description: description || "",
-            status: "pending_review",
-          }),
-        ]
-      )
-      const itemId = rows[0].id
-
-      // Create initial price if provided. commerce_prices
-      // .price_list_id is NOT NULL with no default (live-verified) —
-      // the row must name the tenant's active RETAIL list, the list
-      // every live price row carries and the storefront prefers;
-      // omitting it made every priced create throw.
-      if (price_cents > 0) {
-        const compareAt =
+      // Create + provision (owner policy: publish at creation for an
+      // approved seller). listing-provision.ts owns the whole write:
+      // the catalog item with seller attribution, the ERP chain and
+      // shop flags when the seller is approved, the RETAIL price row
+      // in dollars (price_list_id named — the earlier repair — and the
+      // price converted from the API's cents, matching
+      // seller_listings.price's dollars), and the governed listing +
+      // inventory entrance (tree §3: seller_listings is the row every
+      // inventory reader joins on, and seller_inventory the row the
+      // stock editor adjusts from the moment the listing exists).
+      // Idempotent on SKU: re-creating with an existing seller SKU
+      // links/updates that listing instead of duplicating it.
+      const q: SellerQueryFn = async (sql, params) =>
+        (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[]
+      const provisioned = await provisionSellerListing(q, {
+        tenantId: tenant,
+        sellerId: String(seller.id),
+        sellerApproved,
+        title: name.trim(),
+        brand: brand || null,
+        sku: typeof sku === "string" ? sku : null,
+        gtin: typeof body.gtin === "string" ? body.gtin : null,
+        description: description || null,
+        priceDollars:
+          typeof price_cents === "number" && price_cents > 0
+            ? price_cents / 100
+            : null,
+        compareAtDollars:
           typeof body.compare_at_cents === "number" && body.compare_at_cents > 0
-            ? Math.round(body.compare_at_cents)
-            : null
-        await c.query(
-          `INSERT INTO public.commerce_prices
-             (tenant_id, price_list_id, catalog_item_id, price, compare_at_price, valid_from)
-           VALUES ($1,
-                   (SELECT id FROM public.commerce_price_lists
-                     WHERE tenant_id = $1 AND code = 'RETAIL' AND active = true LIMIT 1),
-                   $2, $3, $4, now())`,
-          [tenant, itemId, price_cents, compareAt]
-        )
+            ? body.compare_at_cents / 100
+            : null,
+        taxonomyNodeIds: Array.isArray(body.taxonomy_node_ids)
+          ? body.taxonomy_node_ids.filter(
+              (x: unknown): x is string => typeof x === "string",
+            )
+          : null,
+        stock: 0,
+      })
+      if ("conflict" in provisioned) {
+        return { error: provisioned.conflict, status: 409 }
       }
-
-      // Inventory entrance (tree §3): the listing gets its governed
-      // listing record (seller_listings — the row every inventory reader
-      // joins on, and the review/quality readers besides) and its
-      // seller_inventory row at zero stock, so the stock editor has a
-      // row to adjust from the moment the listing exists. Failure-
-      // isolated: the listing was created; a failed entrance is logged,
-      // never a failed listing.
-      try {
-        const q: SellerQueryFn = async (sql, params) =>
-          (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[]
-        const listing = await ensureSellerListingRow(q, {
-          tenantId: tenant,
-          sellerId: String(seller.id),
-          productId: String(itemId),
-          sku: String(sku || ""),
-          title: name.trim(),
-          description: description || null,
-          brand: brand || null,
-          priceDollars: price_cents > 0 ? price_cents / 100 : null,
-          stock: 0,
-          status: "pending_review",
-        })
-        await ensureSellerInventoryRow(q, {
-          tenantId: tenant,
-          sellerId: String(seller.id),
-          listingId: listing.listingId,
-          sku: String(sku || ""),
-          initialAvailable: 0,
-        })
-      } catch (e) {
-        console.error(
-          "[seller/products] inventory entrance failed:",
-          e instanceof Error ? e.message : e,
-        )
+      return {
+        id: provisioned.catalogItemId,
+        slug: provisioned.slug,
+        listing_id: provisioned.listingId,
+        shop_linked: provisioned.shopLinked,
       }
-
-      return { id: itemId, slug }
     })
 
     if (!out) {

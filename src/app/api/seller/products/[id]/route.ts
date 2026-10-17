@@ -39,9 +39,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       if (!sellerId) return { error: "Seller not found", status: 404 }
       const { rows } = await c.query(
         `SELECT ci.id, ci.name, ci.metadata, ci.active, ci.ecommerce_enabled,
-                COALESCE((SELECT price FROM public.commerce_prices
-                          WHERE catalog_item_id = ci.id ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents,
-                (SELECT compare_at_price FROM public.commerce_prices
+                ROUND(COALESCE((SELECT price FROM public.commerce_prices
+                          WHERE catalog_item_id = ci.id ORDER BY valid_from DESC LIMIT 1), 0) * 100)::int AS price_cents,
+                (SELECT ROUND(compare_at_price * 100) FROM public.commerce_prices
                   WHERE catalog_item_id = ci.id ORDER BY valid_from DESC LIMIT 1)::int AS compare_at_cents
            FROM public.commerce_catalog_items ci
           WHERE ci.id = $1 AND ci.metadata->>'seller_id' = $2 LIMIT 1`,
@@ -197,7 +197,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         // exactly when compare_at_price > price.
         const compareAt =
           typeof body.compare_at_cents === "number" && body.compare_at_cents > 0
-            ? Math.round(body.compare_at_cents)
+            ? body.compare_at_cents / 100
             : null
         await c.query(
           `INSERT INTO public.commerce_prices
@@ -205,8 +205,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
            VALUES ($1,
                    (SELECT id FROM public.commerce_price_lists
                      WHERE tenant_id = $1 AND code = 'RETAIL' AND active = true LIMIT 1),
-                   $2, $3, $4, now())`,
-          [tenant, id, body.price_cents, compareAt]
+                   $2, $3, $4, now())
+           ON CONFLICT (catalog_item_id, price_list_id)
+           DO UPDATE SET price = EXCLUDED.price,
+                         compare_at_price = EXCLUDED.compare_at_price,
+                         valid_from = now()`,
+          [tenant, id, body.price_cents / 100, compareAt]
         )
       }
 

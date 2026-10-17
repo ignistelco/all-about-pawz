@@ -45,7 +45,7 @@ export default function NewListingChooserPage() {
       <div>
         <h2 className="text-lg font-semibold">Add a listing</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Choose how you want to create your listing. New listings go into the review queue before they appear on the storefront.
+          Choose how you want to create your listing. Your seller approval is the only gate — new listings publish immediately, in your storefront and the main shop.
         </p>
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

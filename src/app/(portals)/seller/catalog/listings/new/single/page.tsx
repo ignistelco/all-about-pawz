@@ -63,7 +63,7 @@ export default function SingleListingPage() {
       </Link>
       <SellerPageHeader
         title="Add Listing — Single"
-        description="Create one listing. It goes into the review queue before appearing on the storefront."
+        description="Create one listing. It publishes immediately — your seller approval is the only gate, there is no review queue."
       />
 
       <form onSubmit={handleSubmit} className="space-y-6 rounded-xl border bg-card p-6">
