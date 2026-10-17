@@ -15,8 +15,18 @@ import {
   useSellerApi,
 } from "@/components/pawz/seller/SellerData"
 
+interface ImportRowError {
+  id: string
+  import_id: string
+  row_number: number | null
+  sku: string | null
+  error_message: string | null
+  created_at: string
+}
+
 interface ImportsData {
   imports: Record<string, unknown>[]
+  errors?: ImportRowError[]
 }
 
 export default function CatalogImportsPage() {
@@ -70,6 +80,33 @@ export default function CatalogImportsPage() {
             },
           ]}
         />
+      )}
+
+      {!loading && !error && data && (data.errors?.length ?? 0) > 0 && (
+        <div className="rounded-xl border bg-card">
+          <div className="border-b px-4 py-3">
+            <h3 className="font-semibold">Rejected rows</h3>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Every row an import refused, with the reason — fix the row in your file and re-import;
+              SKUs that already imported update in place.
+            </p>
+          </div>
+          <ul className="max-h-96 divide-y overflow-auto">
+            {data.errors!.map((e) => {
+              const imp = data.imports.find((i) => String(i.id) === e.import_id)
+              return (
+                <li key={e.id} className="px-4 py-2.5 text-sm">
+                  <span className="font-medium">
+                    {imp ? String(imp.filename ?? "import") : "Import"} · Row {e.row_number ?? "—"}
+                    {e.sku ? ` · ${e.sku}` : ""}
+                  </span>
+                  <span className="block text-red-700 dark:text-red-300">{e.error_message}</span>
+                  <span className="block text-xs text-muted-foreground">{fmtDate(e.created_at)}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       )}
     </div>
   )
