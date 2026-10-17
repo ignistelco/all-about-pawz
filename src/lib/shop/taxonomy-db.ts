@@ -1772,7 +1772,7 @@ async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
   // 1 — the product row (case-insensitive slug / ID match).
   let rows = await pgQuery<Record<string, unknown>>(
     `SELECT p.id, p.slug, COALESCE(p.title, p.name) AS name,
-            p.short_description, p.details, p.specifications, p.directions, p.warnings,
+            p.short_description, p.details, p.specifications, p.directions, p.warnings, p.ingredients, p.warranty,
             p.brand, p.brand_id, p.is_new, p.is_sale, p.is_best_seller,
             p.category_id, p.variant_group_key, p.created_at
        FROM products p
@@ -1788,7 +1788,7 @@ async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
     if (normalized.length >= 5) {
       rows = await pgQuery<Record<string, unknown>>(
         `SELECT p.id, p.slug, COALESCE(p.title, p.name) AS name,
-                p.short_description, p.details, p.specifications, p.directions, p.warnings,
+                p.short_description, p.details, p.specifications, p.directions, p.warnings, p.ingredients, p.warranty,
                 p.brand, p.brand_id, p.is_new, p.is_sale, p.is_best_seller,
                 p.category_id, p.variant_group_key, p.created_at
            FROM products p
@@ -2005,9 +2005,9 @@ async function buildTaxPdpData(slug: string): Promise<PdpData | null> {
     brandId: (p.brand_id as string) || null,
     shortDescription: (p.short_description as string) || null,
     description: (p.details as string) || null,
-    ingredients: null,
+    ingredients: (p.ingredients as string) || null,
     directions: (p.directions as string) || null,
-    warranty: null,
+    warranty: (p.warranty as string) || null,
     specifications: (p.specifications as string) || null,
     priceCents,
     compareAtPriceCents: isOnSale ? compareAtPriceCents : null,

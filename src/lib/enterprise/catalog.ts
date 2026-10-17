@@ -1086,6 +1086,327 @@ export async function createCatalogProduct(input: CatalogProductInput): Promise<
 }
 
 // ============================================================================
+// WRITE — variant families (flat-file / bulk imports): ONE erp_products
+// with one system SKU per variant row — the Amazon/eBay parent/child
+// shape. createCatalogProduct above is the single-SKU writer; this is
+// its multi-SKU sibling for importers (the seller catalog CSV import).
+// Same tables, same conventions, same transaction discipline:
+//
+//   * The SYSTEM assigns the SKU code (same generator as
+//     createCatalogProduct) and every id. A caller's own SKU never
+//     becomes the system SKU — it stays on the caller's records
+//     (e.g. seller_listings.sku, the seller-scoped match key).
+//   * The GTIN lands on erp_product_skus.barcode + catalog_gtins.
+//   * One transaction per product: SPU → per variant (erp_product_
+//     variants when axes exist → erp_product_skus → commerce_catalog_
+//     items → commerce_prices on the RETAIL list → catalog_gtins →
+//     media → opening inventory movement) → taxonomy link → sync
+//     enqueue per item.
+// ============================================================================
+
+export type CatalogVariantInput = {
+  /** This variant item's metadata slug (canonical variant = product slug). */
+  slug: string
+  /** Typed variant axes ({ size: "28.3 oz" }); empty = the plain variant. */
+  axes?: Record<string, string>
+  axisSignature?: string | null
+  /** erp_product_variants.name; defaults to product name + axis label. */
+  variantName?: string
+  /** GTIN (digits) → erp_product_skus.barcode + catalog_gtins. */
+  gtin?: string | null
+  /** catalog_gtins.gtin_type label for the GTIN (caller-validated). */
+  gtinType?: string | null
+  // pricing (dollars)
+  price: number
+  compareAtPrice?: number | null
+  costPrice?: number | null
+  /** Sale window → commerce_prices.valid_from / valid_to. */
+  saleFrom?: string | null
+  saleTo?: string | null
+  /** Opening stock → erp_inventory_movements 'opening' row. */
+  openingStock?: number
+  weight?: number | null
+  weightUnit?: string | null
+  length?: number | null
+  width?: number | null
+  height?: number | null
+  dimensionUnit?: string | null
+  media?: { url: string; altText?: string; isPrimary?: boolean }[]
+  /** commerce_catalog_items flag set for this variant's item. */
+  active: boolean
+  ecommerceEnabled: boolean
+  purchasable?: boolean
+  sellable?: boolean
+  posEnabled?: boolean
+}
+
+export type CatalogFamilyInput = CatalogProductInput & {
+  variants: CatalogVariantInput[]
+  /** product_taxonomy_nodes link for the SPU. */
+  taxonomyNodeId?: string | null
+  /** Stamped on every variant item's metadata (seller_id, family_key, …). */
+  itemMetadata?: Record<string, unknown>
+  /** Merged into erp_products.metadata after the standard detail keys. */
+  productMetadata?: Record<string, unknown>
+  taxable?: boolean
+  taxCodeId?: string | null
+  /** erp_inventory_movements.source_type for opening rows. */
+  movementSourceType?: string
+  /** enqueueCatalogItemSync source label. */
+  syncSource?: string
+}
+
+export type CatalogFamilyItem = {
+  catalogItemId: string
+  skuId: string
+  /** The SYSTEM-assigned SKU code. */
+  sku: string
+  variantId: string | null
+}
+
+export type CatalogFamilyResult = {
+  productId: string
+  items: CatalogFamilyItem[]
+}
+
+/** The system SKU generator — the same scheme createCatalogProduct uses. */
+function generateSystemSkuCode(slugForCode: string): string {
+  return slugForCode.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20) + "-" + Math.random().toString(36).slice(2, 6).toUpperCase()
+}
+
+async function insertCatalogVariant(
+  client: pg.Client,
+  tenant: string,
+  args: {
+    productId: string
+    productName: string
+    productDescription: string | null
+    productShortDescription: string | null
+    productBrand: string | null
+    variant: CatalogVariantInput
+    itemMetadata: Record<string, unknown>
+    taxable: boolean
+    taxCodeId: string | null
+    priceListId: string
+    movementSourceType: string
+    syncSource: string
+  },
+): Promise<CatalogFamilyItem> {
+  const v = args.variant
+  let variantId: string | null = null
+  const axes = v.axes ?? {}
+  if (Object.keys(axes).length > 0) {
+    const label = Object.values(axes).join(" / ")
+    const { rows } = await client.query(`
+      INSERT INTO public.erp_product_variants
+        (tenant_id, product_id, name, attributes, is_active, option_signature)
+      VALUES ($1, $2, $3, $4, true, $5)
+      RETURNING id
+    `, [tenant, args.productId, v.variantName || `${args.productName} — ${label}`, JSON.stringify(axes), v.axisSignature ?? null])
+    variantId = rows[0].id
+  }
+
+  const skuCode = generateSystemSkuCode(v.slug)
+  const { rows: sk } = await client.query(`
+    INSERT INTO public.erp_product_skus
+      (tenant_id, product_id, variant_id, sku, barcode, uom, unit_price, standard_cost,
+       weight, weight_uom, length, width, height, dimension_uom, is_active)
+    VALUES ($1, $2, $3, $4, $5, 'EA', $6, $7, $8, $9, $10, $11, $12, $13, true)
+    RETURNING id, sku
+  `, [
+    tenant, args.productId, variantId, skuCode, v.gtin || null, v.price, v.costPrice ?? 0,
+    v.weight ?? null, v.weightUnit ?? null, v.length ?? null, v.width ?? null,
+    v.height ?? null, v.dimensionUnit ?? null,
+  ])
+  const skuId = sk[0].id
+
+  const { rows: ci } = await client.query(`
+    INSERT INTO public.commerce_catalog_items
+      (tenant_id, sku_id, item_type, sku, name, description, short_description,
+       brand, unit_of_measure, taxable, tax_code_id, active, ecommerce_enabled,
+       pos_enabled, purchasable, sellable, metadata)
+    VALUES ($1, $2, 'product', $3, $4, $5, $6, $7, 'each', $8, $9,
+            $10, $11, $12, $13, $14, $15)
+    RETURNING id
+  `, [
+    tenant, skuId, skuCode, args.productName, args.productDescription,
+    args.productShortDescription, args.productBrand, args.taxable, args.taxCodeId,
+    v.active, v.ecommerceEnabled, v.posEnabled ?? false,
+    v.purchasable ?? v.ecommerceEnabled, v.sellable ?? v.ecommerceEnabled,
+    JSON.stringify({
+      slug: v.slug,
+      product_id: args.productId,
+      erp_product_id: args.productId,
+      sort_order: 99,
+      ...args.itemMetadata,
+    }),
+  ])
+  const catalogItemId = ci[0].id
+
+  await client.query(`
+    INSERT INTO public.commerce_prices
+      (tenant_id, price_list_id, catalog_item_id, price, compare_at_price, cost_price, valid_from, valid_to, shipping_cost)
+    VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::timestamptz, now()), $8::timestamptz, 0)
+  `, [tenant, args.priceListId, catalogItemId, v.price, v.compareAtPrice ?? null, v.costPrice ?? null, v.saleFrom ?? null, v.saleTo ?? null])
+
+  if (v.gtin) {
+    await client.query(`
+      INSERT INTO public.catalog_gtins
+        (tenant_id, catalog_item_id, gtin, gtin_type, is_primary, source)
+      VALUES ($1, $2, $3, $4, true, 'import')
+    `, [tenant, catalogItemId, v.gtin, v.gtinType || "GTIN-14"])
+  }
+
+  if (Array.isArray(v.media)) {
+    for (let i = 0; i < v.media.length; i++) {
+      const m = v.media[i]
+      if (!m.url) continue
+      await client.query(`
+        INSERT INTO public.commerce_product_media
+          (tenant_id, catalog_item_id, media_type, url, alt_text, sort_order, is_primary)
+        VALUES ($1, $2, 'image', $3, $4, $5, $6)
+      `, [tenant, catalogItemId, m.url, m.altText || args.productName, i, m.isPrimary ?? (i === 0)])
+    }
+  }
+
+  if (v.openingStock && v.openingStock > 0) {
+    const warehouseId = await ensureMainWarehouse(client, tenant)
+    await client.query(`
+      INSERT INTO public.erp_inventory_movements
+        (tenant_id, movement_type, sku_id, warehouse_id, quantity, unit_cost,
+         source_type, source_id, reason, occurred_at)
+      VALUES ($1, 'opening', $2, $3, $4, 0, $5, $6, 'Opening stock on product import', now())
+    `, [tenant, skuId, warehouseId, v.openingStock, args.movementSourceType, catalogItemId])
+  }
+
+  await enqueueCatalogItemSync(client as any, tenant, catalogItemId, args.syncSource)
+  return { catalogItemId, skuId, sku: skuCode, variantId }
+}
+
+export async function createCatalogProductFamily(input: CatalogFamilyInput): Promise<CatalogFamilyResult | null> {
+  if (!input.variants || input.variants.length === 0) return null
+  return withPg(async (client) => {
+    const tenant = DEFAULT_TENANT()
+    const slug = input.slug || slugify(input.name)
+    if (!slug) throw new Error("Cannot create a product without a slug")
+    await client.query("BEGIN")
+    try {
+      const { rows: ep } = await client.query(`
+        INSERT INTO public.erp_products
+          (tenant_id, name, description, brand, product_type, is_inventory_item,
+           is_sellable, is_purchasable, is_active, default_unit_price, metadata)
+        VALUES ($1, $2, $3, $4, 'physical', true, true, true, true, $5, $6)
+        RETURNING id
+      `, [
+        tenant, input.name, input.description || null, input.brand || null,
+        input.variants[0].price,
+        JSON.stringify({
+          slug, short_description: input.shortDescription || null,
+          specs: input.specs || null, materials: input.materials || null,
+          ingredients: input.ingredients || null, directions: input.directions || null,
+          warranty: input.warranty || null, badge: input.badge || null,
+          featured: input.featured || false,
+          category_id: input.categoryId ?? null, category: input.category || null,
+          sort_order: input.sortOrder ?? 99,
+          stripe_product_id: input.stripeProductId || null,
+          stripe_price_id: input.stripePriceId || null,
+          brand_id: input.brandId || null,
+          ...(input.productMetadata ?? {}),
+        }),
+      ])
+      const productId = ep[0].id
+
+      if (input.taxonomyNodeId) {
+        await client.query(`
+          INSERT INTO public.product_taxonomy_nodes (tenant_id, product_id, taxonomy_node_id, is_primary)
+          VALUES ($1, $2, $3, true)
+        `, [tenant, productId, input.taxonomyNodeId])
+      }
+
+      const priceListId = await ensureRetailPriceList(client, tenant)
+      const items: CatalogFamilyItem[] = []
+      for (const variant of input.variants) {
+        items.push(await insertCatalogVariant(client, tenant, {
+          productId,
+          productName: input.name,
+          productDescription: input.description || null,
+          productShortDescription: input.shortDescription || null,
+          productBrand: input.brand || null,
+          variant,
+          itemMetadata: input.itemMetadata ?? {},
+          taxable: input.taxable !== false,
+          taxCodeId: input.taxCodeId ?? null,
+          priceListId,
+          movementSourceType: input.movementSourceType || "import",
+          syncSource: input.syncSource || "catalog_import",
+        }))
+      }
+      await client.query("COMMIT")
+      revalidateShopPaths()
+      return { productId, items }
+    } catch (err) {
+      await client.query("ROLLBACK")
+      throw err
+    }
+  })
+}
+
+/**
+ * Append variant siblings to an EXISTING erp_products (a re-import that
+ * adds new seller SKUs to a product the seller already sells). Same
+ * per-variant writer as createCatalogProductFamily, one transaction.
+ */
+export async function appendCatalogProductVariants(args: {
+  productId: string
+  variants: CatalogVariantInput[]
+  itemMetadata?: Record<string, unknown>
+  taxable?: boolean
+  taxCodeId?: string | null
+  movementSourceType?: string
+  syncSource?: string
+}): Promise<CatalogFamilyItem[] | null> {
+  if (!args.variants || args.variants.length === 0) return null
+  return withPg(async (client) => {
+    const tenant = DEFAULT_TENANT()
+    await client.query("BEGIN")
+    try {
+      const { rows: ep } = await client.query(
+        `SELECT name, description, brand, metadata FROM public.erp_products WHERE id = $1 AND tenant_id = $2`,
+        [args.productId, tenant],
+      )
+      if (ep.length === 0) throw new Error("Product not found")
+      const priceListId = await ensureRetailPriceList(client, tenant)
+      const items: CatalogFamilyItem[] = []
+      for (const variant of args.variants) {
+        items.push(await insertCatalogVariant(client, tenant, {
+          productId: args.productId,
+          productName: String(ep[0].name),
+          productDescription: ep[0].description ?? null,
+          productShortDescription:
+            (typeof ep[0].metadata === "object" && ep[0].metadata !== null
+              ? (ep[0].metadata as Record<string, unknown>).short_description as string | null
+              : null) ?? null,
+          productBrand: ep[0].brand ?? null,
+          variant,
+          itemMetadata: args.itemMetadata ?? {},
+          taxable: args.taxable !== false,
+          taxCodeId: args.taxCodeId ?? null,
+          priceListId,
+          movementSourceType: args.movementSourceType || "import",
+          syncSource: args.syncSource || "catalog_import",
+        }))
+      }
+      await client.query("COMMIT")
+      revalidateShopPaths()
+      return items
+    } catch (err) {
+      await client.query("ROLLBACK")
+      throw err
+    }
+  })
+}
+
+// ============================================================================
 // WRITE — update a catalog product (touches the right subset of tables)
 // ============================================================================
 
