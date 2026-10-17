@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { pgQueryStrict } from "@/lib/pg"
 import { emailOk, isMissingTable, partnerAppRateLimited, str, tenantId } from "@/lib/partner-applications"
 import { partnerApplicationFollowup } from "@/lib/partner-application-followup"
+import { attachIntakeCase } from "@/app/api/onboarding/_lib"
 
 // POST /api/partner-applications/pharmacy — public pharmacy-partner intake.
 // Model (stored as partner_type) is "fulfillment_center" or "independent".
@@ -75,7 +76,11 @@ export async function POST(req: NextRequest) {
         applicationId: id,
       }).catch(() => {})
     }
-    return NextResponse.json({ ok: true, id })
+    // Onboarding engine: create/link a case for this intake (failure-isolated).
+    const onboardingCaseId = id
+      ? await attachIntakeCase({ kind: "pharmacy", applicationId: id, email, partnerType: model })
+      : null
+    return NextResponse.json({ ok: true, id, ...(onboardingCaseId ? { onboardingCaseId } : {}) })
   } catch (e) {
     console.error("[partner-applications/pharmacy]", e)
     if (isMissingTable(e)) {

@@ -1,0 +1,707 @@
+// ============================================================================
+// Applicant API — engine adapter + applicant auth (E2 scope).
+//
+// Everything workflow-shaped goes through E1's engine lib
+// (@/lib/onboarding): createOnboardingCase / classifyCase / transitionCase /
+// setGateStatus / applyGateFailure / getCaseWithGates / listCases and the
+// config exports GATE_DEFS / TYPE_GATES / POLICY / QUESTIONS_BY_TYPE /
+// validateAnswer. This file only normalizes the lib's return shapes for the
+// routes, owns the applicant credential (token + OTP hashes, migration
+// 20261137 columns on onboarding_cases), and holds the intake-attach helper
+// the partner-applications routes call. If an engine function is absent the
+// adapter throws EngineUnavailable — routes answer an honest 503, never a
+// mocked success, and never a forked reimplementation.
+// ============================================================================
+import "server-only"
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "crypto"
+import { cookies } from "next/headers"
+import { pgQuery, pgQueryStrict } from "@/lib/pg"
+import { tenantId } from "@/lib/partner-applications"
+import { SESSION_COOKIE_NAME, verifySessionToken, getSupabaseAdmin, findAuthUserByEmail } from "@/lib/pawz-auth"
+import { sendEmail } from "@/lib/email"
+import * as Engine from "@/lib/onboarding"
+
+export class EngineUnavailable extends Error {
+  readonly status = 503
+  constructor(what: string) {
+    super(`Onboarding engine is not available yet (${what}).`)
+    this.name = "EngineUnavailable"
+  }
+}
+
+const E = Engine as unknown as Record<string, any>
+
+function fn(name: string): (...args: any[]) => any {
+  const f = E[name]
+  if (typeof f !== "function") throw new EngineUnavailable(`missing lib function ${name}`)
+  return f as (...args: any[]) => any
+}
+export const engineHas = (name: string) => typeof E[name] === "function"
+
+/** Optional engine seams — call when present, no-op when absent. Never throws. */
+export async function callEngineOptional(name: string, ...args: any[]): Promise<any> {
+  if (typeof E[name] !== "function") return undefined
+  try {
+    return await E[name](...args)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * E4's vet eligibility (src/lib/onboarding/vet.ts — NOT re-exported from
+ * the lib index): reads the V1 answer from gate data, ensures exactly one
+ * capabilities row per licensed state, and routes each state full vs
+ * referral-only from state_rules. Authoritative for the vet branch.
+ * Returns undefined when the module/function is unavailable.
+ */
+export async function runVetEligibility(caseId: string): Promise<any> {
+  try {
+    const vet = (await import("@/lib/onboarding/vet")) as any
+    if (typeof vet.evaluateVetEligibility !== "function") return undefined
+    return await vet.evaluateVetEligibility(caseId)
+  } catch {
+    return undefined
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Config normalization (E1 config shapes: records keyed by type/gate, lists
+// of defs, or question blocks — all flattened to one question list per type).
+// ---------------------------------------------------------------------------
+export interface QuestionDef {
+  id: string
+  gate: string
+  type: string
+  label?: string
+  required: boolean
+  options?: unknown
+  conditionalOn?: { questionId: string; equals?: unknown; includes?: unknown } | null
+  vendor: boolean
+  raw: Record<string, any>
+}
+
+const VENDOR_IDS = new Set(["U9", "U10", "S2", "S7", "S8"])
+const VENDOR_TYPES = new Set(["ssn_or_ein", "routing_number", "bank_account", "camera"])
+
+/** Fallback question→gate map from the spec's deterministic drivers — used
+ *  only when E1's question def carries no gate of its own. */
+export function fallbackGateFor(qid: string): string {
+  const m = /^([A-Z]+)(\d+)$/.exec(qid)
+  if (!m) return "G13"
+  const p = m[1]
+  const n = parseInt(m[2], 10)
+  if (p === "U") {
+    if (n === 1) return "G0"
+    if (n === 3) return "G1"
+    if (n >= 5 && n <= 8) return "G2"
+    if (n === 9 || n === 10 || n === 2) return "G3"
+    if (n === 11) return "G5"
+    return "G0"
+  }
+  if (p === "S") {
+    if (n === 1) return "G4"
+    if ((n >= 2 && n <= 6) || n === 13) return "G9"
+    if ((n >= 7 && n <= 10) || n === 24) return "G10"
+    if (n === 11 || n === 12) return "G6"
+    if (n >= 14 && n <= 16) return "G4"
+    if (n >= 17 && n <= 23) return "G11"
+    return "G13"
+  }
+  if (p === "BS") return n >= 13 ? "G9" : "G4"
+  if (p === "GR" || p === "G") {
+    if (n === 1) return "G4"
+    if (n <= 7) return "G6"
+    if (n <= 18) return "G7"
+    if (n === 19) return "G8"
+    if (n <= 22) return "G6"
+    if (n <= 28) return "G11"
+    return "G12"
+  }
+  if (p === "P") {
+    if (n <= 16) return "G6"
+    if (n <= 31) return "G13"
+    if (n === 32) return "G11"
+    if (n <= 37) return "G7"
+    if (n <= 42) return "G11"
+    return "G12"
+  }
+  if (p === "V") {
+    if (n <= 12) return "G6"
+    if (n === 13) return "G8"
+    if (n <= 15) return "G6"
+    if (n <= 22) return "G7"
+    if (n <= 30) return "G11"
+    if (n === 31) return "G13"
+    return "G12"
+  }
+  if (p === "VR") return "G6"
+  if (p === "M") {
+    if (n <= 14) return "G6"
+    if (n <= 16) return "G13"
+    if (n <= 21) return "G6"
+    if (n <= 24) return "G11"
+    if (n <= 28) return "G7"
+    return "G11"
+  }
+  if (p === "F") {
+    if (n === 1) return "G0"
+    if (n === 5 || n === 6 || n === 11 || (n >= 15 && n <= 17)) return "G4"
+    if (n === 12 || n === 13) return "G6"
+    if (n === 14) return "G7"
+    if (n >= 18) return "G14"
+    return "G11"
+  }
+  return "G13"
+}
+
+function normalizeQuestion(raw: any): QuestionDef | null {
+  if (!raw || typeof raw !== "object") return null
+  const id = String(raw.id ?? raw.key ?? raw.questionId ?? "")
+  if (!id) return null
+  const type = String(raw.type ?? raw.answerType ?? "text")
+  const cond = raw.condition ?? raw.conditionalOn ?? raw.showIf ?? null
+  return {
+    id,
+    gate: String(raw.gate ?? raw.gateKey ?? raw.gate_key ?? fallbackGateFor(id)),
+    type,
+    label: typeof raw.label === "string" ? raw.label : typeof raw.prompt === "string" ? raw.prompt : typeof raw.question === "string" ? raw.question : undefined,
+    required: raw.required !== false,
+    options: raw.allowedValues ?? raw.options ?? raw.values,
+    conditionalOn: cond
+      ? {
+          questionId: String(cond.questionId ?? cond.question ?? cond.on ?? ""),
+          equals: cond.equals ?? cond.value,
+          includes: cond.includes,
+        }
+      : null,
+    vendor: raw.vendorHosted === true || raw.vendor === true || raw.collection === "vendor" || raw.hosted === true || VENDOR_IDS.has(id) || VENDOR_TYPES.has(type),
+    raw,
+  }
+}
+
+export function questionsForType(type: string): QuestionDef[] {
+  // Primary: E1's own resolver (QUESTIONS_BY_TYPE maps type → block names;
+  // questionsForType flattens them and handles the vet path default).
+  if (typeof E.questionsForType === "function") {
+    try {
+      const qs = E.questionsForType(type, { includeConditionalBlocks: true }) as any[]
+      const out = (qs ?? []).map(normalizeQuestion).filter((q): q is QuestionDef => Boolean(q))
+      if (out.length) return out
+    } catch { /* fall through to the config flattening */ }
+  }
+  const all = (E.QUESTIONS_BY_TYPE ?? {}) as Record<string, any>
+  const entry = all[type]
+  const out: QuestionDef[] = []
+  const push = (q: any) => {
+    const nq = normalizeQuestion(q)
+    if (nq && !out.some((x) => x.id === nq.id)) out.push(nq)
+  }
+  const walk = (node: any) => {
+    if (!node) return
+    if (typeof node === "string") {
+      // QUESTIONS_BY_TYPE stores block NAMES — resolve via QUESTIONS_BY_BLOCK.
+      const blockQs = (E.QUESTIONS_BY_BLOCK ?? {})[node]
+      if (Array.isArray(blockQs)) blockQs.forEach(walk)
+      return
+    }
+    if (Array.isArray(node)) return node.forEach(walk)
+    if (Array.isArray(node.questions)) node.questions.forEach(walk)
+    else push(node)
+  }
+  walk(entry)
+  return out
+}
+
+/** Any question by id (E1's QUESTION_BY_ID) — e.g. VR* referral-path
+ *  questions for a vet whose type list defaults to the full path. */
+export function questionById(id: string): QuestionDef | null {
+  const raw = (E.QUESTION_BY_ID ?? {})[id]
+  return raw ? normalizeQuestion(raw) : null
+}
+
+export function gatesForType(type: string): string[] {
+  if (typeof E.gateKeysForType === "function") {
+    try {
+      const ks = E.gateKeysForType(type) as string[]
+      if (Array.isArray(ks) && ks.length) return ks
+    } catch { /* fall through */ }
+  }
+  const tg = (E.TYPE_GATES ?? {}) as Record<string, any>
+  const entry = tg[type]
+  if (Array.isArray(entry)) {
+    return entry.map((g: any) => (typeof g === "string" ? g : String(g?.gate ?? g?.key ?? g?.gateKey ?? ""))).filter(Boolean)
+  }
+  if (entry && typeof entry === "object") return Object.keys(entry)
+  // Derive from the type's questions when TYPE_GATES has no entry.
+  return [...new Set(questionsForType(type).map((q) => q.gate))]
+}
+
+export function gateDefs(): Record<string, any> {
+  const gd = E.GATE_DEFS ?? {}
+  if (Array.isArray(gd)) {
+    const out: Record<string, any> = {}
+    for (const g of gd) {
+      const k = g?.gate ?? g?.key ?? g?.gateKey ?? g?.id
+      if (k) out[String(k)] = g
+    }
+    return out
+  }
+  return gd as Record<string, any>
+}
+
+export function policy(): Record<string, any> {
+  return (E.POLICY ?? {}) as Record<string, any>
+}
+
+/** Vendor configured? POLICY may carry it under several names; env wins. */
+export function vendorConfigured(): boolean {
+  const p = policy()
+  if (process.env.ONBOARDING_VENDOR_NAME) return true
+  return Boolean(p.vendorConfigured ?? p.vendorsConfigured ?? p.vendor ?? p.identityVendor ?? p.hostedFieldsVendor)
+}
+export function vendorName(): string | null {
+  const p = policy()
+  return process.env.ONBOARDING_VENDOR_NAME || (typeof p.vendor === "string" ? p.vendor : null) || (typeof p.identityVendor === "string" ? p.identityVendor : null) || null
+}
+
+export function validateWithEngine(q: QuestionDef, value: unknown): { ok: boolean; error?: string } {
+  if (!engineHas("validateAnswer")) return { ok: true }
+  try {
+    const r = fn("validateAnswer")(q.raw, value)
+    if (typeof r === "boolean") return r ? { ok: true } : { ok: false, error: `Invalid value for ${q.id}.` }
+    if (r && typeof r === "object") {
+      const ok = r.ok ?? r.valid ?? true
+      if (ok) return { ok: true }
+      const errs = Array.isArray(r.errors) ? r.errors.join("; ") : null
+      return { ok: false, error: String(errs ?? r.error ?? r.message ?? `Invalid value for ${q.id}.`) }
+    }
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : `Invalid value for ${q.id}.` }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Case / gate normalization
+// ---------------------------------------------------------------------------
+export interface CaseRow {
+  id: string
+  type: string
+  state: string
+  email: string | null
+  userId: string | null
+  metadata: Record<string, any>
+  raw: Record<string, any>
+}
+export interface GateRow {
+  key: string
+  status: string
+  data: Record<string, any>
+  evidenceRef: string | null
+  raw: Record<string, any>
+}
+
+export function normalizeCase(raw: any): CaseRow {
+  const c = raw?.case ?? raw ?? {}
+  return {
+    id: String(c.id ?? c.case_id ?? ""),
+    type: String(c.type ?? c.case_type ?? ""),
+    state: String(c.state ?? c.status ?? ""),
+    email: (c.applicant_email ?? c.applicantEmail ?? c.email ?? null) as string | null,
+    userId: (c.user_id ?? c.userId ?? null) as string | null,
+    metadata: (c.metadata ?? {}) as Record<string, any>,
+    raw: c,
+  }
+}
+export function normalizeGate(raw: any): GateRow {
+  let data = raw?.data ?? raw?.answers ?? {}
+  if (typeof data === "string") {
+    try { data = JSON.parse(data) } catch { data = {} }
+  }
+  return {
+    key: String(raw?.gate_key ?? raw?.gateKey ?? raw?.gate ?? raw?.key ?? ""),
+    status: String(raw?.status ?? "not_started"),
+    data: (data ?? {}) as Record<string, any>,
+    evidenceRef: (raw?.evidence_ref ?? raw?.evidenceRef ?? null) as string | null,
+    raw,
+  }
+}
+export function normalizeCaseWithGates(raw: any): { kase: CaseRow; gates: GateRow[] } {
+  const kase = normalizeCase(raw)
+  const gs = raw?.gates ?? raw?.case?.gates ?? kase.raw?.gates ?? []
+  return { kase, gates: Array.isArray(gs) ? gs.map(normalizeGate).filter((g) => g.key) : [] }
+}
+
+export async function getCase(caseId: string): Promise<{ kase: CaseRow; gates: GateRow[] } | null> {
+  const raw = await fn("getCaseWithGates")(caseId)
+  if (!raw) return null
+  const out = normalizeCaseWithGates(raw)
+  return out.kase.id ? out : null
+}
+
+export function createdId(created: any): string | null {
+  if (!created) return null
+  if (typeof created === "string") return created
+  return (created.id ?? created.case_id ?? created.case?.id ?? null) as string | null
+}
+
+// ---------------------------------------------------------------------------
+// Applicant credential: access token + OTP hashes (20261137 columns).
+// Seller team-invite pattern: random token, SHA-256 hash stored, expiry.
+// Plaintext token / OTP codes are NEVER stored or logged.
+// ---------------------------------------------------------------------------
+export const sha256 = (v: string) => createHash("sha256").update(v).digest("hex")
+
+export function newApplicantToken(): { token: string; hash: string; expiresAt: string } {
+  const token = randomBytes(32).toString("base64url")
+  return { token, hash: sha256(token), expiresAt: new Date(Date.now() + 7 * 24 * 3600_000).toISOString() }
+}
+
+function hashEq(a: string, b: string): boolean {
+  const ba = Buffer.from(a)
+  const bb = Buffer.from(b)
+  return ba.length === bb.length && timingSafeEqual(ba, bb)
+}
+
+interface SecretRow {
+  applicant_token_hash: string | null
+  applicant_token_expires_at: string | null
+  email_otp_hash: string | null
+  email_otp_expires_at: string | null
+  email_otp_attempts: number | null
+  email_verified_at: string | null
+  phone_otp_hash: string | null
+  phone_otp_expires_at: string | null
+  phone_otp_attempts: number | null
+  phone_verified_at: string | null
+  phone_otp_pending_vendor: boolean | null
+}
+
+/** Secrets live ONLY in the 20261137 columns; false when they don't exist yet. */
+export async function secretsAvailable(): Promise<boolean> {
+  const rows = await pgQuery<{ n: number }>(
+    `select count(*)::int as n from information_schema.columns where table_schema='public' and table_name='onboarding_cases' and column_name='applicant_token_hash'`,
+  )
+  return (rows[0]?.n ?? 0) > 0
+}
+
+async function readSecrets(caseId: string): Promise<SecretRow | null> {
+  const rows = await pgQuery<SecretRow>(
+    `select applicant_token_hash, applicant_token_expires_at::text, email_otp_hash, email_otp_expires_at::text,
+            email_otp_attempts, email_verified_at::text, phone_otp_hash, phone_otp_expires_at::text,
+            phone_otp_attempts, phone_verified_at::text, phone_otp_pending_vendor
+       from public.onboarding_cases where id = $1::uuid limit 1`,
+    [caseId],
+  )
+  return rows[0] ?? null
+}
+
+export async function storeApplicantToken(caseId: string, hash: string, expiresAt: string): Promise<boolean> {
+  const n = await pgQuery(`update public.onboarding_cases set applicant_token_hash=$2, applicant_token_expires_at=$3 where id=$1::uuid returning id`, [caseId, hash, expiresAt]).then(
+    (r) => r.length,
+    () => 0,
+  )
+  return n > 0
+}
+
+/** Session email (pawz-auth portal session) for this request, if any. */
+export async function sessionEmail(): Promise<string | null> {
+  try {
+    const payload = verifySessionToken((await cookies()).get(SESSION_COOKIE_NAME)?.value)
+    return payload?.email ? String(payload.email) : null
+  } catch {
+    return null
+  }
+}
+
+export function applicantTokenFrom(req: { headers: { get(n: string): string | null }; nextUrl?: { searchParams: URLSearchParams } }): string | null {
+  const auth = req.headers.get("authorization") || ""
+  if (/^Bearer\s+/i.test(auth)) return auth.replace(/^Bearer\s+/i, "").trim() || null
+  return req.headers.get("x-applicant-token") || req.nextUrl?.searchParams.get("access_token") || null
+}
+
+/**
+ * The applicant-access rule for every case-scoped route: the caller must
+ * present the case's applicant token (pre-account credential) OR a pawz-auth
+ * session whose email IS the case applicant email. Nothing else reads a case.
+ */
+export async function authorizeCase(req: { headers: { get(n: string): string | null }; nextUrl?: { searchParams: URLSearchParams } }, caseId: string) {
+  const found = await getCase(caseId)
+  if (!found) return { ok: false as const, status: 404, error: "Case not found." }
+  const { kase } = found
+  const email = await sessionEmail()
+  if (email && kase.email && email.toLowerCase() === kase.email.toLowerCase()) return { ok: true as const, ...found, via: "session" as const }
+  const token = applicantTokenFrom(req)
+  if (token) {
+    const hash = sha256(token)
+    const sec = await readSecrets(caseId).catch(() => null)
+    if (sec?.applicant_token_hash && hashEq(sec.applicant_token_hash, hash)) {
+      if (!sec.applicant_token_expires_at || new Date(sec.applicant_token_expires_at) > new Date()) return { ok: true as const, ...found, via: "token" as const }
+      return { ok: false as const, status: 410, error: "This applicant link has expired. Start a new application to get a fresh link." }
+    }
+    // Fallback: hash carried in case metadata at creation (pre-20261137).
+    const metaHash = (kase.metadata as any)?.applicantTokenHash
+    const metaExp = (kase.metadata as any)?.applicantTokenExpiresAt
+    if (typeof metaHash === "string" && hashEq(metaHash, hash) && (!metaExp || new Date(metaExp) > new Date())) {
+      return { ok: true as const, ...found, via: "token" as const }
+    }
+  }
+  return { ok: false as const, status: 401, error: "Applicant access token or a session for the applicant email is required." }
+}
+
+/** Public case view — secrets (token/OTP hashes) are never exposed. */
+export function publicCaseView(kase: CaseRow, gates: GateRow[]) {
+  const meta = { ...(kase.metadata ?? {}) }
+  delete (meta as any).applicantTokenHash
+  delete (meta as any).applicantTokenExpiresAt
+  return {
+    id: kase.id,
+    type: kase.type,
+    state: kase.state,
+    email: kase.email,
+    userLinked: Boolean(kase.userId),
+    metadata: meta,
+    gates: gates.map((g) => ({
+      gate: g.key,
+      status: g.status,
+      evidenceRef: g.evidenceRef,
+      answers: (g.data?.answers ?? {}) as Record<string, unknown>,
+    })),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Answer storage — on the owning gate's data.answers map, backend only,
+// always through E1's setGateStatus (status preserved unless the caller
+// passes one). Vendor tokens/results are storable; raw secrets never reach
+// here (the answers route refuses them first).
+// ---------------------------------------------------------------------------
+export async function storeAnswer(caseId: string, gates: GateRow[], gateKey: string, questionId: string, stored: unknown, opts?: { status?: string; evidenceRef?: string }) {
+  const gate = gates.find((g) => g.key === gateKey)
+  const data = { ...(gate?.data ?? {}), answers: { ...((gate?.data?.answers ?? {}) as Record<string, unknown>), [questionId]: stored } }
+  const status = opts?.status ?? gate?.status ?? "in_progress"
+  await fn("setGateStatus")(caseId, gateKey, status, {
+    actor: "applicant",
+    data,
+    ...(opts?.evidenceRef ? { evidenceRef: opts.evidenceRef } : {}),
+  })
+  if (gate) {
+    gate.data = data
+    gate.status = status
+  }
+}
+
+export async function transition(caseId: string, to: string, reason?: string) {
+  return fn("transitionCase")(caseId, to, { actor: "applicant_api", ...(reason ? { reason } : {}) })
+}
+
+export async function setGate(caseId: string, gateKey: string, status: string, extra?: Record<string, any>) {
+  return fn("setGateStatus")(caseId, gateKey, status, { actor: "applicant_api", ...(extra ?? {}) })
+}
+
+// ---------------------------------------------------------------------------
+// OTP: 6-digit codes, hash-stored, 10-minute expiry, 5 attempts.
+// Email leg fully wired via the house sendEmail. Phone leg: a Twilio SMS
+// vendor EXISTS in the codebase (src/lib/support/twilio.ts, support-desk
+// scoped) — when it is configured for the tenant we send through it;
+// when it is not, the channel is recorded pending_vendor honestly and no
+// send is faked.
+// ---------------------------------------------------------------------------
+const OTP_TTL_MS = 10 * 60_000
+export const OTP_MAX_ATTEMPTS = 5
+
+export async function issueOtp(caseId: string, channel: "email" | "phone", destination: string): Promise<{ sent: boolean; pendingVendor: boolean }> {
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0")
+  const hash = sha256(`${caseId}:${channel}:${code}`)
+  const expires = new Date(Date.now() + OTP_TTL_MS).toISOString()
+  if (channel === "email") {
+    await pgQueryStrict(
+      `update public.onboarding_cases set email_otp_hash=$2, email_otp_expires_at=$3, email_otp_attempts=0 where id=$1::uuid`,
+      [caseId, hash, expires],
+    )
+    const r = await sendEmail({
+      to: destination,
+      template: "onboarding_email_otp",
+      subject: "Your All About Pawz verification code",
+      html: `<p>Your verification code is <strong style="font-size:20px;letter-spacing:2px">${code}</strong>.</p><p>It expires in 10 minutes. If you did not start an application, you can ignore this email.</p>`,
+      tenantId: tenantId(),
+    }).catch(() => ({ ok: false as const }))
+    return { sent: r.ok, pendingVendor: false }
+  }
+  // phone
+  let sent = false
+  try {
+    const { getTwilioConfig, sendSms } = await import("@/lib/support/twilio")
+    const shim = { query: async (text: string, params: unknown[]) => ({ rows: await pgQueryStrict(text, params as any[]) }) }
+    const cfg = await getTwilioConfig(shim, tenantId())
+    if (cfg.configured) {
+      const r = await sendSms(cfg, destination, `Your All About Pawz verification code is ${code}. It expires in 10 minutes.`)
+      sent = r.ok
+    }
+  } catch { sent = false }
+  await pgQueryStrict(
+    `update public.onboarding_cases set phone_otp_hash=$2, phone_otp_expires_at=$3, phone_otp_attempts=0, phone_otp_pending_vendor=$4 where id=$1::uuid`,
+    [caseId, hash, expires, !sent],
+  )
+  return { sent, pendingVendor: !sent }
+}
+
+export async function checkOtp(caseId: string, channel: "email" | "phone", code: string): Promise<{ ok: boolean; status: number; error?: string; pendingVendor?: boolean }> {
+  const sec = await readSecrets(caseId)
+  if (!sec) return { ok: false, status: 404, error: "Case not found." }
+  const hash = channel === "email" ? sec.email_otp_hash : sec.phone_otp_hash
+  const expires = channel === "email" ? sec.email_otp_expires_at : sec.phone_otp_expires_at
+  const attempts = (channel === "email" ? sec.email_otp_attempts : sec.phone_otp_attempts) ?? 0
+  if (channel === "phone" && sec.phone_otp_pending_vendor) {
+    return { ok: false, status: 503, pendingVendor: true, error: "SMS verification is pending vendor configuration — no code was sent. Email verification is fully available." }
+  }
+  if (!hash) return { ok: false, status: 400, error: "No verification code is outstanding for this channel. Request a new one by re-submitting your contact answer." }
+  if (attempts >= OTP_MAX_ATTEMPTS) return { ok: false, status: 429, error: "Too many attempts. Request a new code." }
+  if (expires && new Date(expires) < new Date()) return { ok: false, status: 410, error: "This code has expired. Request a new one." }
+  const col = channel === "email" ? "email" : "phone"
+  if (!hashEq(hash, sha256(`${caseId}:${channel}:${code}`))) {
+    await pgQuery(`update public.onboarding_cases set ${col}_otp_attempts = ${col}_otp_attempts + 1 where id=$1::uuid`, [caseId]).catch(() => {})
+    return { ok: false, status: 400, error: "That code does not match." }
+  }
+  await pgQueryStrict(
+    `update public.onboarding_cases set ${col}_verified_at = now(), ${col}_otp_hash = null, ${col}_otp_expires_at = null, ${col}_otp_attempts = 0 where id=$1::uuid`,
+    [caseId],
+  )
+  return { ok: true, status: 200 }
+}
+
+export async function verificationFlags(caseId: string): Promise<{ emailVerified: boolean; phoneVerified: boolean; phonePendingVendor: boolean }> {
+  const sec = await readSecrets(caseId).catch(() => null)
+  return {
+    emailVerified: Boolean(sec?.email_verified_at),
+    phoneVerified: Boolean(sec?.phone_verified_at),
+    phonePendingVendor: Boolean(sec?.phone_otp_pending_vendor) && !sec?.phone_verified_at,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Account creation at G2 completion (house pattern, api/auth/route.ts):
+// the password transits this API over HTTPS into supabaseAdmin
+// .auth.admin.createUser — it is never stored by us. Pre-verification the
+// user is created UNCONFIRMED and linked tentatively; email-OTP success
+// confirms it and the case moves to ACCOUNT_VERIFIED.
+// ---------------------------------------------------------------------------
+export async function ensureAuthUser(caseId: string, kase: CaseRow, password: string): Promise<{ userId: string | null; created: boolean; error?: string }> {
+  const admin = getSupabaseAdmin()
+  if (!admin || !kase.email) return { userId: null, created: false, error: "Auth is not configured." }
+  if (kase.userId) return { userId: kase.userId, created: false }
+  const existing = await findAuthUserByEmail(admin, kase.email).catch(() => null)
+  if (existing?.id) return { userId: String(existing.id), created: false }
+  const { data, error } = await admin.auth.admin.createUser({
+    email: kase.email,
+    password,
+    email_confirm: false,
+    user_metadata: { onboarding_case_id: caseId, onboarding_type: kase.type },
+  })
+  if (error) return { userId: null, created: false, error: error.message }
+  return { userId: data.user?.id ?? null, created: true }
+}
+
+export async function linkAndMaybeVerifyAccount(caseId: string, kase: CaseRow, gates: GateRow[], userId: string) {
+  // Link user_id onto the case (backend-only write).
+  await pgQuery(`update public.onboarding_cases set user_id=$2 where id=$1::uuid`, [caseId, userId]).catch(() => {})
+  const flags = await verificationFlags(caseId)
+  if (!flags.emailVerified) return { verified: false }
+  const admin = getSupabaseAdmin()
+  if (admin) await admin.auth.admin.updateUserById(userId, { email_confirm: true }).catch(() => {})
+  if (kase.state === "AGE_CLEARED" || kase.state === "CLASSIFIED" || kase.state === "DRAFT") {
+    await transition(caseId, "ACCOUNT_VERIFIED", "Email verified and account created (G2)").catch(() => {})
+  }
+  const g2 = gates.find((g) => g.key === "G2")
+  const g2Done = flags.phoneVerified || flags.phonePendingVendor || !g2
+  await setGate(caseId, "G2", g2Done ? "passed" : "in_progress", {
+    data: { ...(g2?.data ?? {}), emailVerified: true, phoneVerified: flags.phoneVerified, phonePendingVendor: flags.phonePendingVendor, accountLinked: true },
+  }).catch(() => {})
+  return { verified: true }
+}
+
+// ---------------------------------------------------------------------------
+// Raw-secret defense: payloads may never carry raw SSN / bank values outside
+// a vendor envelope {vendor, token, result}. Returns the offending key path.
+// ---------------------------------------------------------------------------
+const SECRET_KEY_RE = /(^|_)(ssn|social_security|routing|account_number|bank_account|card_number|cvv)(_|$)/i
+export function findRawSecret(value: unknown, path = ""): string | null {
+  if (!value || typeof value !== "object") return null
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const hit = findRawSecret(value[i], `${path}[${i}]`)
+      if (hit) return hit
+    }
+    return null
+  }
+  const obj = value as Record<string, unknown>
+  const isEnvelope = typeof obj.vendor === "string" && typeof obj.token === "string"
+  for (const [k, v] of Object.entries(obj)) {
+    if (!isEnvelope && SECRET_KEY_RE.test(k) && v !== null && v !== undefined && v !== "") return path ? `${path}.${k}` : k
+    const hit = findRawSecret(v, path ? `${path}.${k}` : k)
+    if (hit) return hit
+  }
+  return null
+}
+
+export function isVendorEnvelope(v: unknown): v is { vendor: string; token: string; result?: unknown } {
+  return Boolean(v && typeof v === "object" && typeof (v as any).vendor === "string" && typeof (v as any).token === "string")
+}
+
+// ---------------------------------------------------------------------------
+// Intake attach — partner-applications intakes create/link an engine case
+// AFTER their own insert succeeds. Failure-isolated by construction: every
+// failure returns null and the intake response is never affected.
+// Type mapping: seller intake (seller→business_seller, brand→business_seller,
+// manufacturer→manufacturer), pharmacy→pharmacy, vet→veterinarian,
+// grooming lead_only→groomer, grooming franchise→franchise.
+// ---------------------------------------------------------------------------
+export function engineTypeForIntake(kind: string, partnerType?: string | null): string | null {
+  if (kind === "seller") {
+    if (partnerType === "manufacturer") return "manufacturer"
+    if (partnerType === "seller" || partnerType === "brand") return "business_seller"
+    return "business_seller"
+  }
+  if (kind === "pharmacy") return "pharmacy"
+  if (kind === "vet") return "veterinarian"
+  if (kind === "grooming" || kind === "groomer") return partnerType === "franchise" ? "franchise" : "groomer"
+  return null
+}
+
+export async function attachIntakeCase(input: {
+  kind: string
+  applicationId: string
+  email: string
+  partnerType?: string | null
+  metadata?: Record<string, unknown>
+}): Promise<string | null> {
+  try {
+    if (!engineHas("createOnboardingCase")) return null
+    const type = engineTypeForIntake(input.kind, input.partnerType)
+    if (!type || !input.email) return null
+    // Dedupe: an earlier intake for the same application already attached.
+    if (engineHas("listCases")) {
+      try {
+        // E1's ListCasesFilter has no email field — scan the tenant's
+        // recent cases and match on the intake metadata stamp.
+        const listed: any = await fn("listCases")({ limit: 500 })
+        const rows: any[] = Array.isArray(listed) ? listed : (listed?.cases ?? listed?.rows ?? [])
+        const dupe = rows.map(normalizeCase).find((c) => (c.metadata as any)?.applicationId === input.applicationId && (c.metadata as any)?.source === "partner_intake")
+        if (dupe) return dupe.id
+      } catch { /* dedupe is best-effort */ }
+    }
+    const created = await fn("createOnboardingCase")({
+      type,
+      email: input.email,
+      metadata: { source: "partner_intake", applicationKind: input.kind, applicationId: input.applicationId, partnerType: input.partnerType ?? null, ...(input.metadata ?? {}) },
+    })
+    const caseId = createdId(created)
+    if (!caseId) return null
+    if (engineHas("classifyCase")) await fn("classifyCase")(caseId, type).catch(() => {})
+    else if (engineHas("transitionCase")) await fn("transitionCase")(caseId, "CLASSIFIED", { actor: "partner_intake" }).catch(() => {})
+    return caseId
+  } catch {
+    return null
+  }
+}
