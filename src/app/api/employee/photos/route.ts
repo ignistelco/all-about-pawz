@@ -187,6 +187,15 @@ export async function POST(req: NextRequest) {
         [tenant, appointmentId],
       );
       if (rec.rows.length === 0) {
+        // crm_grooming_records.pet_id is NOT NULL — an appointment with no
+        // pet linked cannot hold a record, so fail honestly here instead
+        // of dying on the constraint with a generic 500.
+        if (!petId) {
+          return NextResponse.json(
+            { error: "This appointment has no pet linked, so photos can't be attached to it yet" },
+            { status: 409 }
+          );
+        }
         rec = await client.query(
           `INSERT INTO public.crm_grooming_records
              (id, tenant_id, appointment_id, customer_id, pet_id, groomer_id, started_at, completed_at, created_at, updated_at)

@@ -8,7 +8,9 @@ import { employeeUserId } from "@/lib/employee/staff";
 //
 //   GET  ?appointment_id → recommendations already made on the appointment.
 //   POST { appointment_id, product_name, catalog_item_id?, reason? }
-//        → inserts a crm_product_recommendations row (status 'pending')
+//        → inserts a crm_product_recommendations row (status 'open' —
+//          the live CHECK allows open|presented|accepted|declined|
+//          purchased|expired; there is no 'pending' status)
 //          for the appointment's customer + pet, recommended_by = the
 //          caller's staff record. The appointment must be assigned to the
 //          caller. When a catalog item is picked, its stored name wins
