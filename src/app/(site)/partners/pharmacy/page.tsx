@@ -87,7 +87,7 @@ export default function PharmacyPartnersPage() {
       <PartnerLanding
         hero={{
           title: "Prescriptions for pets, fulfilled your way",
-          cta: { label: "Apply as a partner", href: "#apply" },
+          cta: { label: "Apply as a partner", href: "/onboarding?type=pharmacy" },
           note: "Two models — central fulfillment center, or independent pharmacy leads by zip code.",
           image: "/images/aussie_shepherd.jpg",
           imageAlt: "An Australian shepherd",
@@ -119,16 +119,16 @@ export default function PharmacyPartnersPage() {
             { icon: Users, title: "Pawzsly referrals", body: "Our pet care assistant recommends licensed partner pharmacies by location, so independents get local demand." },
             { icon: RefreshCw, title: "Refills that stick", body: "Reminders and refill management keep your pharmacy the default for every repeat prescription." },
           ],
-          learn: { label: "Apply as a partner", href: "#apply" },
+          learn: { label: "Apply as a partner", href: "/onboarding?type=pharmacy" },
           asides: [
-            { kicker: "Fulfillment center", quote: "One trusted pharmacy partner dispenses for the whole platform, with refill and renewal workflows built in.", linkLabel: "Apply as fulfillment center", href: "#apply" },
-            { kicker: "Independent pharmacists", quote: "Stay independent and receive pharmacy leads for the zip codes you serve, recommended by Pawzsly.", linkLabel: "Apply for leads", href: "#apply" },
+            { kicker: "Fulfillment center", quote: "One trusted pharmacy partner dispenses for the whole platform, with refill and renewal workflows built in.", linkLabel: "Apply as fulfillment center", href: "/onboarding?type=pharmacy" },
+            { kicker: "Independent pharmacists", quote: "Stay independent and receive pharmacy leads for the zip codes you serve, recommended by Pawzsly.", linkLabel: "Apply for leads", href: "/onboarding?type=pharmacy" },
           ],
         }}
         final={{
           title: "Fill pet prescriptions with All About Pawz",
           body: "Apply as our fulfillment center or as an independent pharmacy — licensed pharmacists only.",
-          cta: { label: "Apply as a partner", href: "#apply" },
+          cta: { label: "Apply as a partner", href: "/onboarding?type=pharmacy" },
           image: "/images/orange_cat.jpg",
           imageAlt: "An orange cat",
         }}

@@ -33,7 +33,7 @@ export default function GroomingPartnersPage() {
       <PartnerLanding
         hero={{
           title: "Grow your grooming business with All About Pawz",
-          cta: { label: "Apply as a partner", href: "#apply" },
+          cta: { label: "Apply as a partner", href: "/onboarding?type=groomer" },
           note: "Two ways to partner — grooming leads by zip code, or a full franchise.",
           image: "/images/hero_grooming_dog_1791411047518.jpg",
           imageAlt: "A freshly groomed dog",
@@ -65,16 +65,16 @@ export default function GroomingPartnersPage() {
             { icon: Users, title: "Trusted referrals", body: "Pawzsly, our pet care assistant, recommends partner salons by location and service." },
             { icon: CalendarCheck, title: "Bookings that fit", body: "You set your services, prices, and availability — leads only turn into bookings you can actually take." },
           ],
-          learn: { label: "Apply as a partner", href: "#apply" },
+          learn: { label: "Apply as a partner", href: "/onboarding?type=groomer" },
           asides: [
-            { kicker: "Lead partners", quote: "Independent groomers get grooming leads for the zip codes they serve — no franchise commitment.", linkLabel: "Apply for leads", href: "#apply" },
-            { kicker: "Franchise partners", quote: "Run your salon on the full All About Pawz platform — admin portal, CRM, and accounting included.", linkLabel: "Ask about franchising", href: "#apply" },
+            { kicker: "Lead partners", quote: "Independent groomers get grooming leads for the zip codes they serve — no franchise commitment.", linkLabel: "Apply for leads", href: "/onboarding?type=groomer" },
+            { kicker: "Franchise partners", quote: "Run your salon on the full All About Pawz platform — admin portal, CRM, and accounting included.", linkLabel: "Ask about franchising", href: "/onboarding?type=franchise" },
           ],
         }}
         final={{
           title: "Get grooming leads in your zip codes",
           body: "Apply as a lead-only partner today, or talk to our team about opening a franchise.",
-          cta: { label: "Apply as a partner", href: "#apply" },
+          cta: { label: "Apply as a partner", href: "/onboarding?type=groomer" },
           image: "/images/grooming_woman_pet.jpg",
           imageAlt: "A groomer with a dog",
         }}

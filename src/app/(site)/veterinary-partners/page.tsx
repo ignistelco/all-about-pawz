@@ -34,7 +34,7 @@ function ApplySection() {
             If no attested state permits virtual care, you are not rejected — you join as a
             referral partner and go on the telemedicine waitlist for your states.
           </p>
-          <Link href="/telemed/join/apply" className="mt-5 inline-flex rounded-md bg-stone-950 px-5 py-2.5 text-sm font-semibold text-white">
+          <Link href="/onboarding?type=veterinarian" className="mt-5 inline-flex rounded-md bg-stone-950 px-5 py-2.5 text-sm font-semibold text-white">
             Start the application
           </Link>
           <p className="mt-3 text-xs text-stone-500">Licensed veterinarians only; credentials are verified before anything goes live.</p>
@@ -49,7 +49,7 @@ export default function VeterinaryPartnersPage() {
       <PartnerLanding
         hero={{
           title: "Answer pet parents on Pawzsly",
-          cta: { label: "Pick your path", href: "#apply" },
+          cta: { label: "Pick your path", href: "/onboarding?type=veterinarian" },
           note: "Lead-only partners get vet leads by zip code · telemedicine partners join the vet portal.",
           image: "/images/vet_cat_checkup.jpg",
           imageAlt: "A veterinarian examining a cat",
@@ -81,9 +81,9 @@ export default function VeterinaryPartnersPage() {
             { icon: Users, title: "Reach local pet parents", body: "Connect with Memphis-area families looking for a clinic they can trust — as leads in your zip codes or as telemedicine visits." },
             { icon: MessageCircleQuestion, title: "Better-informed visits", body: "Clients who read vetted guidance arrive with better questions and clearer expectations." },
           ],
-          learn: { label: "Pick your path", href: "#apply" },
+          learn: { label: "Pick your path", href: "/onboarding?type=veterinarian" },
           asides: [
-            { kicker: "Lead-only", quote: "Receive vet leads for the zip codes you serve — pet parents looking for a local clinic.", linkLabel: "Apply for leads", href: "#apply" },
+            { kicker: "Lead-only", quote: "Receive vet leads for the zip codes you serve — pet parents looking for a local clinic.", linkLabel: "Apply for leads", href: "/onboarding?type=veterinarian" },
             { kicker: "Telemedicine", quote: "Review leads, write case notes, answer Pawzsly questions, and start telemedicine sessions in the vet portal.", linkLabel: "Talk to our team", href: JOIN },
             { kicker: "Pawzsly", quote: "Pet parents describe symptoms to Pawzsly and get an urgency read. Cases that need a vet are routed to you.", linkLabel: "Talk to our team", href: JOIN },
             { kicker: "Pawzsly U", quote: "Share your knowledge in our pet care education library, written for the Memphis community.", linkLabel: "Explore Pawzsly U", href: "/pawzsly-u" },
@@ -92,7 +92,7 @@ export default function VeterinaryPartnersPage() {
         final={{
           title: "Lend your expertise to pet parents",
           body: "Get vet leads in your zip codes, join the telemedicine portal, or do both.",
-          cta: { label: "Pick your path", href: "#apply" },
+          cta: { label: "Pick your path", href: "/onboarding?type=veterinarian" },
           image: "/images/health_woman_cat.jpg",
           imageAlt: "A pet parent holding her cat",
         }}

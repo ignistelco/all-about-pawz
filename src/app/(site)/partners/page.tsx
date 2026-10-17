@@ -15,21 +15,21 @@ const DOORS = [
     icon: Stethoscope,
     title: "Veterinary Partners",
     body: "Get vet leads by zip code, or join the vet portal to answer pet parents on Pawzsly and run telemedicine sessions.",
-    href: "/veterinary-partners",
+    href: "/onboarding?type=veterinarian",
     cta: "Apply as a veterinarian",
   },
   {
     icon: Scissors,
     title: "Grooming Partners & Franchises",
     body: "Independent groomers and salon owners: take bookings through All About Pawz, or open a franchise location on the platform.",
-    href: "/partners/grooming",
+    href: "/onboarding?type=groomer",
     cta: "Apply as a groomer or franchise",
   },
   {
     icon: Pill,
     title: "Pharmacy Partners",
     body: "Licensed pharmacies: fill prescriptions for our customers and telemedicine patients, with a full audit trail.",
-    href: "/partners/pharmacy",
+    href: "/onboarding?type=pharmacy",
     cta: "Apply as a pharmacy",
   },
   {
@@ -66,6 +66,14 @@ export default function PartnersHubPage() {
               >
                 {d.cta} <ArrowRight className="h-4 w-4" />
               </Link>
+              {d.href === "/onboarding?type=groomer" ? (
+                <Link
+                  href="/onboarding?type=franchise"
+                  className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800 hover:text-emerald-950"
+                >
+                  Opening a franchise instead? Apply as a franchise <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              ) : null}
             </article>
           ))}
         </div>
