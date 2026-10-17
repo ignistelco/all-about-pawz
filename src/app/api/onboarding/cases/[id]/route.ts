@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { EngineUnavailable, authorizeCase, publicCaseView, questionsForType, verificationFlags } from "../../_lib"
+import { EngineUnavailable, authorizeCase, needsInfoDetail, publicCaseView, questionsForType, referralQuestions, verificationFlags, vetBranch } from "../../_lib"
 
 // GET /api/onboarding/cases/[id] — the applicant reads ONLY their own case:
 // pawz-auth session email == case applicant_email, OR the applicant access
@@ -15,12 +15,31 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const { kase, gates } = auth
     const answered = new Set<string>()
     for (const g of gates) for (const k of Object.keys(g.data?.answers ?? {})) answered.add(k)
-    const questions = questionsForType(kase.type)
     const flags = await verificationFlags(id).catch(() => ({ emailVerified: false, phoneVerified: false, phonePendingVendor: false }))
+    // Vet branch (E4 getVetPath + capabilities rows) so the UI can swap
+    // the V block for the VR block without guessing; NEEDS_INFO detail
+    // (reviewer message + flagged questions) so the wizard can
+    // return the applicant to the exact outstanding questions.
+    const branch = kase.type === "veterinarian" ? await vetBranch(id).catch(() => null) : null
+    let questions = questionsForType(kase.type)
+    if (branch && branch.vetPath !== "full") {
+      // Referral/mixed branch: the VR block joins the question set so the
+      // wizard renders it from this payload alone.
+      const seen = new Set(questions.map((q) => q.id))
+      questions = [...questions, ...referralQuestions().filter((q) => !seen.has(q.id))]
+    }
+    const needsInfo = await needsInfoDetail(id, kase, gates).catch(() => null)
+    const caseView = {
+      ...publicCaseView(kase, gates),
+      ...(branch ? { vetPath: branch.vetPath, capabilities: branch.capabilities } : {}),
+      ...(needsInfo ? { needsInfo } : {}),
+    }
     return NextResponse.json({
       ok: true,
       via: auth.via,
-      case: publicCaseView(kase, gates),
+      case: caseView,
+      ...(branch ? { vetPath: branch.vetPath, vetPathEvaluated: branch.evaluated, vetPathStates: branch.states, capabilities: branch.capabilities } : {}),
+      ...(needsInfo ? { needsInfo } : {}),
       verification: flags,
       questions: questions.map((q) => ({
         id: q.id,

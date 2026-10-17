@@ -65,6 +65,106 @@ export async function runVetEligibility(caseId: string): Promise<any> {
   }
 }
 
+/**
+ * The vet branch for the applicant UI (E4's getVetPath + the case's
+ * capabilities rows): which question block the case follows — 'full'
+ * (V-block), 'referral' (VR-block) or 'mixed' (per-state) — with the
+ * per-state capabilities so the UI never has to guess. Null when the
+ * vet module is unavailable.
+ */
+export async function vetBranch(caseId: string): Promise<{
+  vetPath: "full" | "referral" | "mixed"
+  evaluated: boolean
+  states: Record<string, "full" | "referral">
+  capabilities: { capability: string; jurisdiction: string; status: string; licenseNo: string | null; expiresAt: string | null; telemedicineEligible: boolean | null }[]
+} | null> {
+  try {
+    const vet = (await import("@/lib/onboarding/vet")) as any
+    if (typeof vet.getVetPath !== "function") return null
+    const path = await vet.getVetPath(caseId)
+    const rows = await pgQuery<{
+      capability: string
+      jurisdiction: string
+      status: string
+      license_no: string | null
+      expires_at: string | null
+      data: Record<string, any> | null
+    }>(
+      `select capability, jurisdiction, status, license_no, expires_at::text, data
+         from public.capabilities where case_id = $1::uuid order by jurisdiction`,
+      [caseId],
+    ).catch(() => [])
+    return {
+      vetPath: path.path,
+      evaluated: Boolean(path.evaluated),
+      states: path.states ?? {},
+      capabilities: rows.map((r) => ({
+        capability: r.capability,
+        jurisdiction: r.jurisdiction,
+        status: r.status,
+        licenseNo: r.license_no,
+        expiresAt: r.expires_at,
+        telemedicineEligible: typeof r.data?.telemedicine_eligible === "boolean" ? r.data.telemedicine_eligible : null,
+      })),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * NEEDS_INFO detail for the applicant UI: the reviewer's message (the
+ * reason on the most recent NEEDS_INFO event — E3's request_info stores
+ * the message there verbatim) + the flagged gates (status needs_info,
+ * with their decision_reason / flagged questions from gate data), so
+ * the wizard can return the applicant to the exact outstanding
+ * questions. Null when the case never hit NEEDS_INFO and no gate is
+ * flagged needs_info.
+ */
+export async function needsInfoDetail(caseId: string, kase: CaseRow, gates: GateRow[]): Promise<{
+  active: boolean
+  message: string | null
+  at: string | null
+  actor: string | null
+  flaggedGates: { gate: string; status: string; message: string | null; flaggedQuestions: string[] }[]
+  flaggedQuestions: string[]
+} | null> {
+  const flaggedGates = gates
+    .filter((g) => g.status === "needs_info")
+    .map((g) => {
+      const d = g.data ?? {}
+      const flagged = (d.flaggedQuestions ?? d.flagged_questions ?? d.questions) as unknown
+      return {
+        gate: g.key,
+        status: g.status,
+        message: (typeof d.decision_reason === "string" ? d.decision_reason : typeof d.message === "string" ? d.message : typeof d.reason === "string" ? d.reason : null) as string | null,
+        flaggedQuestions: Array.isArray(flagged) ? flagged.map(String) : questionsForType(kase.type).filter((q) => q.gate === g.key).map((q) => q.id),
+      }
+    })
+  let message: string | null = null
+  let at: string | null = null
+  let actor: string | null = null
+  const events = await callEngineOptional("getCaseEvents", caseId)
+  if (Array.isArray(events)) {
+    const ni = [...events].reverse().find((e: any) => (e?.toState ?? e?.to_state) === "NEEDS_INFO")
+    if (ni) {
+      message = (ni.reason ?? null) as string | null
+      at = (ni.createdAt ?? ni.created_at ?? null) as string | null
+      actor = (ni.actor ?? null) as string | null
+    }
+  }
+  if (!message && !flaggedGates.length && kase.state !== "NEEDS_INFO") return null
+  if (!message) message = flaggedGates.find((g) => g.message)?.message ?? null
+  return {
+    active: kase.state === "NEEDS_INFO" || flaggedGates.length > 0,
+    message,
+    at,
+    actor,
+    flaggedGates,
+    flaggedQuestions: [...new Set(flaggedGates.flatMap((g) => g.flaggedQuestions))],
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Config normalization (E1 config shapes: records keyed by type/gate, lists
 // of defs, or question blocks — all flattened to one question list per type).
@@ -181,17 +281,15 @@ function normalizeQuestion(raw: any): QuestionDef | null {
 }
 
 export function questionsForType(type: string): QuestionDef[] {
-  // Primary: E1's own resolver (QUESTIONS_BY_TYPE maps type → block names;
-  // questionsForType flattens them and handles the vet path default).
-  if (typeof E.questionsForType === "function") {
-    try {
-      const qs = E.questionsForType(type, { includeConditionalBlocks: true }) as any[]
-      const out = (qs ?? []).map(normalizeQuestion).filter((q): q is QuestionDef => Boolean(q))
-      if (out.length) return out
-    } catch { /* fall through to the config flattening */ }
-  }
-  const all = (E.QUESTIONS_BY_TYPE ?? {}) as Record<string, any>
-  const entry = all[type]
+  // The per-type set is the UNION of two reads of E1's config, deduped by
+  // id, so neither read can ever yield an empty list on its own:
+  //  (a) E1's own resolver questionsForType(type, {includeConditionalBlocks})
+  //      — block flattening + conditional blocks + vet-path default;
+  //  (b) the raw config walk: QUESTIONS_BY_TYPE maps type → block NAMES,
+  //      resolved through QUESTIONS_BY_BLOCK (an earlier version of this
+  //      helper walked the names as if they were question objects and
+  //      returned [] — E5 flagged it; the union makes that class of bug
+  //      impossible: (b) alone produces the full base set).
   const out: QuestionDef[] = []
   const push = (q: any) => {
     const nq = normalizeQuestion(q)
@@ -200,7 +298,6 @@ export function questionsForType(type: string): QuestionDef[] {
   const walk = (node: any) => {
     if (!node) return
     if (typeof node === "string") {
-      // QUESTIONS_BY_TYPE stores block NAMES — resolve via QUESTIONS_BY_BLOCK.
       const blockQs = (E.QUESTIONS_BY_BLOCK ?? {})[node]
       if (Array.isArray(blockQs)) blockQs.forEach(walk)
       return
@@ -209,8 +306,26 @@ export function questionsForType(type: string): QuestionDef[] {
     if (Array.isArray(node.questions)) node.questions.forEach(walk)
     else push(node)
   }
-  walk(entry)
+  walk((E.QUESTIONS_BY_TYPE ?? {})[type])
+  if (typeof E.questionsForType === "function") {
+    try {
+      const qs = E.questionsForType(type, { includeConditionalBlocks: true }) as any[]
+      if (Array.isArray(qs)) qs.forEach(push)
+    } catch { /* the config walk above already produced the base set */ }
+  }
   return out
+}
+
+/** The referral-path (VR-block) question set for a veterinarian case —
+ *  E1's questionsForType with vetPath:'referral'. Empty when unavailable. */
+export function referralQuestions(): QuestionDef[] {
+  if (typeof E.questionsForType !== "function") return []
+  try {
+    const qs = E.questionsForType("veterinarian", { vetPath: "referral" }) as any[]
+    return (qs ?? []).map(normalizeQuestion).filter((q): q is QuestionDef => Boolean(q))
+  } catch {
+    return []
+  }
 }
 
 /** Any question by id (E1's QUESTION_BY_ID) — e.g. VR* referral-path
