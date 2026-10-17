@@ -323,7 +323,11 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
       .from("tenant_memberships")
       .select("role, tenant_id, status")
       .eq("user_id", authUserId);
-    const active = (memberships || []).find((m: any) => m.status !== "suspended") || (memberships || [])[0];
+    // Deactivation must bite (employee audit 2026-10-17): a user whose
+    // memberships are ALL suspended has no membership resolution. The old
+    // `|| memberships[0]` fallback resurrected exactly the suspended row
+    // an admin had just suspended, so "suspend" never revoked sign-in.
+    const active = (memberships || []).find((m: any) => m.status !== "suspended");
     if (active) {
       const membershipRole = String(active.role || "").toLowerCase();
       if (ADMIN_ROLES.includes(membershipRole)) {
@@ -350,12 +354,12 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
   // and the link self-heals — the sign-in NEVER bounces for a provisioning
   // row that is merely out of date.
   try {
-    const { data: staff } = await admin.from("staff").select("name, role").eq("userId", authUserId).limit(1);
+    const { data: staff } = await admin.from("staff").select("name, role, active").eq("userId", authUserId).limit(1);
     let staffRow = staff && staff.length > 0 ? (staff[0] as any) : null;
     if (!staffRow && email) {
       const { data: byEmail } = await admin
         .from("staff")
-        .select("id, name, role, userId")
+        .select("id, name, role, userId, active")
         .ilike("email", email)
         .not("email", "is", null)
         .limit(1);
@@ -369,6 +373,10 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
         }
       }
     }
+    // A deactivated staff row is not a sign-in identity (employee audit
+    // 2026-10-17): suspension writes staff.active = false, and resolution
+    // must honor it instead of resurrecting the person as an employee.
+    if (staffRow && (staffRow as any).active === false) staffRow = null;
     if (staffRow) {
       const staffRole = String(staffRow.role || "").toLowerCase();
       const name = staffRow.name || nameFromMeta;
