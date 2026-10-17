@@ -22,6 +22,8 @@ import {
   signSession,
   validatePortalAccess,
 } from "@/lib/pawz-auth";
+import { recordSellerLogin } from "@/lib/sellers/login-security";
+import { requestIp } from "@/lib/sellers/audit";
 
 // ============================================================================
 // GET /api/auth/google/callback
@@ -330,6 +332,17 @@ export async function GET(req: NextRequest) {
   //    apex→www 308 (see cookieDomainForHost in pawz-auth).
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, signSession(resolved), sessionCookieOptions(requestHost(req)));
+
+  // Seller new-login security notice (comms layer) — same hook as the
+  // password login: record the context, alert on a changed IP/device.
+  // Strictly after the session is issued; failure-isolated inside.
+  if (resolved.scope === "seller") {
+    await recordSellerLogin({
+      email: resolved.email,
+      ipAddress: requestIp(req),
+      userAgent: req.headers.get("user-agent"),
+    });
+  }
 
   if (autoFlow) {
     return redirectToPath(autoDestination(resolved));

@@ -3,6 +3,7 @@ import { withPg } from "@/lib/crm/enterprise";
 import { sellerSectionGuard, sellerContext, sellerContextError, scopedRows } from "@/lib/sellers/api-context";
 import { computeReplenishmentRecommendations } from "@/lib/sellers/replenishment";
 import type { SellerQueryFn } from "@/lib/sellers/attribution";
+import { notifySeller } from "@/lib/sellers/notify";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,36 @@ async function sellerLowStockThreshold(c: any, tenant: string, sellerId: string)
   } catch {
     return DEFAULT_LOW_STOCK_THRESHOLD;
   }
+}
+
+// Low-stock crossing notice (comms layer): the replenishment
+// computation's `created` count is exactly the crossing event — SKUs
+// that just fell to/below the seller's threshold and were not already
+// flagged (refreshes of open recommendations never re-notify; a
+// restock resolves the recommendation, so a later re-crossing is a
+// new event). Event "listings": the preference model's fixed buckets
+// carry no inventory toggle; stock level is a listing-health fact and
+// rides the product bucket. notifySeller is failure-isolated.
+async function notifyLowStockCrossing(
+  tenant: string,
+  sellerId: string,
+  created: number,
+  lowCount: number,
+  threshold: number,
+): Promise<void> {
+  if (created <= 0) return;
+  await notifySeller({
+    tenantId: tenant,
+    sellerId,
+    event: "listings",
+    type: "low_stock",
+    title:
+      created === 1
+        ? "Low stock: 1 product needs restocking"
+        : `Low stock: ${created} products need restocking`,
+    body: `${created} of your products just dropped to or below your low-stock threshold of ${threshold} units (${lowCount} currently flagged). Restock recommendations are waiting in your inventory surface.`,
+    link: "/seller/inventory/overview",
+  });
 }
 
 // GET /api/seller/inventory — the seller's own warehouse stock record:
@@ -53,7 +84,8 @@ export async function GET() {
       try {
         const q: SellerQueryFn = async (sql, params) =>
           (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[];
-        await computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId, threshold: lowStockThreshold });
+        const rec = await computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId, threshold: lowStockThreshold });
+        await notifyLowStockCrossing(tenant, sellerId, rec.created, rec.lowCount, lowStockThreshold);
       } catch (e) {
         console.error(
           "[seller/inventory] replenishment computation failed:",
@@ -117,6 +149,7 @@ export async function POST(req: NextRequest) {
         const q: SellerQueryFn = async (sql, params) =>
           (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[];
         const rec = await computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId, threshold });
+        await notifyLowStockCrossing(tenant, sellerId, rec.created, rec.lowCount, threshold);
         return { lowStockThreshold: threshold, ...rec };
       });
       if (!out) {
@@ -133,7 +166,9 @@ export async function POST(req: NextRequest) {
         const threshold = await sellerLowStockThreshold(c, tenant, sellerId);
         const q: SellerQueryFn = async (sql, params) =>
           (await c.query(sql, params as unknown[])).rows as Record<string, unknown>[];
-        return computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId, threshold });
+        const rec = await computeReplenishmentRecommendations(q, { tenantId: tenant, sellerId, threshold });
+        await notifyLowStockCrossing(tenant, sellerId, rec.created, rec.lowCount, threshold);
+        return rec;
       });
       if (!out) {
         return NextResponse.json({ error: "Database unavailable" }, { status: 503 });

@@ -10,6 +10,8 @@ import {
   signSession,
 } from "@/lib/pawz-auth";
 import { createServerSupabase } from "@/lib/auth/server";
+import { recordSellerLogin } from "@/lib/sellers/login-security";
+import { requestIp } from "@/lib/sellers/audit";
 
 // ============================================================================
 // POST /api/auth/email-link[?code=…]
@@ -79,6 +81,18 @@ export async function POST(req: NextRequest) {
     // Issue the portal session cookie.
     const cookieStore = await cookies();
     cookieStore.set(SESSION_COOKIE_NAME, signSession(resolved), sessionCookieOptions(requestHost(req)));
+
+    // Seller new-login security notice (comms layer) — same hook as
+    // the password login: record the context, alert on a changed
+    // IP/device. Strictly after the session is issued;
+    // failure-isolated inside.
+    if (resolved.scope === "seller") {
+      await recordSellerLogin({
+        email: resolved.email,
+        ipAddress: requestIp(req),
+        userAgent: req.headers.get("user-agent"),
+      });
+    }
 
     // Invite = first password; reset = new password. Both continue from
     // the set-password page, then land at the user's portal.

@@ -13,6 +13,8 @@ import {
   validatePortalAccess,
 } from "@/lib/pawz-auth";
 import { createServerSupabase } from "@/lib/auth/server";
+import { recordSellerLogin } from "@/lib/sellers/login-security";
+import { requestIp } from "@/lib/sellers/audit";
 
 // ============================================================================
 // POST /api/auth/login
@@ -82,6 +84,19 @@ export async function POST(req: NextRequest) {
     //    repo's rule: route by the resolved salon record. Door flow → the
     //    door's destination, with the same-site ?redirect= override.
     cookieStore.set(SESSION_COOKIE_NAME, signSession(resolved), sessionCookieOptions(requestHost(req)));
+
+    // 4b. Seller new-login security notice (comms layer): record this
+    //     login's context and alert the seller if the IP/device changed
+    //     from their previous login. Seller-scoped, failure-isolated
+    //     inside recordSellerLogin, and strictly after the session is
+    //     issued — it never alters session behavior.
+    if (resolved.scope === "seller") {
+      await recordSellerLogin({
+        email: resolved.email,
+        ipAddress: requestIp(req),
+        userAgent: req.headers.get("user-agent"),
+      });
+    }
 
     let redirectTo = autoDestination(resolved);
     if (portal) {
