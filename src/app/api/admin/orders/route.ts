@@ -233,7 +233,11 @@ export async function GET(req: NextRequest) {
 
 // ============================================================================
 // POST /api/admin/orders — Create a manual retail order.
-// Body: { customer_email, notes?, line_items: [{ name, quantity, unit_price }] }
+// Body: { customer_email, notes?, line_items: [{ name, quantity, unit_price,
+//          product_id? | catalog_item_id? }] }
+// A line that names a catalog product is stored with that product id and
+// takes part in seller attribution (below); a free-text line stays a
+// platform line with product_id NULL, as before.
 // ============================================================================
 
 export async function POST(req: NextRequest) {
@@ -244,13 +248,14 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const email = String(body.customer_email || "").trim();
   const notes = String(body.notes || "");
-  const lineItems: Array<{ name: string; quantity: number; unit_price: number }> = body.line_items || [];
+  const lineItems: Array<{ name: string; quantity: number; unit_price: number; product_id?: string; catalog_item_id?: string }> = body.line_items || [];
 
   if (!email || lineItems.length === 0) {
     return NextResponse.json({ error: "customer_email and line_items are required" }, { status: 400 });
   }
 
   const subtotal = lineItems.reduce((s, i) => s + Number(i.quantity) * Number(i.unit_price), 0);
+  const productIds: string[] = [];
 
   const orderId = await withPg(async (client) => {
     // Find or create customer by email
@@ -290,16 +295,47 @@ export async function POST(req: NextRequest) {
       const qty = Number(li.quantity) || 0;
       const up = Number(li.unit_price) || 0;
       if (qty <= 0) continue;
+      const productId = li.catalog_item_id || li.product_id || null;
+      if (productId) productIds.push(String(productId));
       await client.query(
         `INSERT INTO public.commerce_order_items
            (id, tenant_id, order_id, product_id, name, quantity, unit_price, created_at)
-         VALUES (gen_random_uuid()::text, $1, $2, NULL, $3, $4, $5, now())`,
-        [tenant, oid, String(li.name || "Item"), qty, money(up)]
+         VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, now())`,
+        [tenant, oid, productId ? String(productId) : null, String(li.name || "Item"), qty, money(up)]
       );
     }
 
     return oid;
   });
 
-  return NextResponse.json({ ok: true, orderId, subtotal });
+  // Seller attribution (tree §5) — same writer and contract as shop
+  // checkout: when the order's product lines resolve to exactly one
+  // approved seller, stamp the order (metadata.seller_id + the
+  // seller_orders bridge row) so a manually entered sale still surfaces
+  // on that seller's portal. Free-text-only orders carry no product ids
+  // and stay platform orders. Runs after the create transaction commits
+  // and is failure-isolated: attribution never fails order creation. The
+  // strict adapter is deliberate (see shop/checkout): the lenient query
+  // helper swallows errors into [], which inside the writer reads as
+  // "no seller" and would hide a real failure.
+  let attribution: { attributed: boolean; sellerId: string | null } = { attributed: false, sellerId: null };
+  if (productIds.length > 0) {
+    try {
+      const { attributeCommerceOrder } = await import("@/lib/sellers/attribution");
+      const { pgQueryStrict } = await import("@/lib/pg");
+      const attr = await attributeCommerceOrder(
+        (sql, params) => pgQueryStrict<Record<string, unknown>>(sql, params),
+        { tenantId: tenant, orderId: String(orderId), productIds, customerName: null },
+      );
+      if (attr.attributed) {
+        attribution = { attributed: true, sellerId: attr.sellerId };
+      } else if (attr.reason === "mixed") {
+        console.error("[admin/orders] manual order spans multiple sellers — the readers' contract carries one seller per order; left unattributed:", orderId);
+      }
+    } catch (e: any) {
+      console.error("[admin/orders] seller attribution failed:", e?.message);
+    }
+  }
+
+  return NextResponse.json({ ok: true, orderId, subtotal, attribution });
 }

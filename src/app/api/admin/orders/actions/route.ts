@@ -20,7 +20,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { guardPayloadIds, guardRequiredFields } from "@/lib/quick-actions/validate";
 import { adminGet, adminCreate, adminUpdate, adminList, adminQuery, resolveTenantId} from "@/lib/admin-api";
 import type { ShippoLabel } from "@/lib/shippo";
-import { pgExec, pgQuery } from "@/lib/pg";
+import { pgExec, pgQuery, pgQueryStrict } from "@/lib/pg";
 import { existingOrderLabel, logOrderEvent, parseShipTo } from "@/lib/orders/lifecycle";
 
 export const runtime = "nodejs";
@@ -121,9 +121,41 @@ export async function POST(req: NextRequest) {
         if (items.length > 0 && createdItems.length === 0) {
           return NextResponse.json({ error: `Order ${orderId} was created but none of its line items could be saved`, order_id: orderId }, { status: 500 });
         }
+        // Seller attribution (tree §5) — manual orders join the same
+        // contract as shop checkout: when the saved lines carry catalog
+        // product ids that resolve to exactly one approved seller, stamp
+        // the order (metadata.seller_id + the seller_orders bridge row)
+        // so the sale surfaces on that seller's portal and in earnings
+        // accrual like any other order. Free-text lines (no product id)
+        // cannot resolve a seller and stay platform orders, exactly as
+        // an unattributed cart does. Failure-isolated: attribution never
+        // fails order creation. The strict adapter is deliberate (see
+        // shop/checkout): pgQuery swallows errors into [], which inside
+        // the writer reads as "no seller" and would hide a real failure.
+        const productIds = createdItems
+          .map((i) => i.productId)
+          .filter((x): x is string => Boolean(x));
+        let attribution: { attributed: boolean; sellerId: string | null } = { attributed: false, sellerId: null };
+        if (productIds.length > 0) {
+          try {
+            const { attributeCommerceOrder } = await import("@/lib/sellers/attribution");
+            const attr = await attributeCommerceOrder(
+              (sql, params) => pgQueryStrict<Record<string, unknown>>(sql, params),
+              { tenantId: tenant, orderId, productIds, customerName: p.customer_name || null },
+            );
+            if (attr.attributed) {
+              attribution = { attributed: true, sellerId: attr.sellerId };
+            } else if (attr.reason === "mixed") {
+              console.error("[admin/orders/actions] manual order spans multiple sellers — the readers' contract carries one seller per order; left unattributed:", orderId);
+            }
+          } catch (e: any) {
+            console.error("[admin/orders/actions] seller attribution failed:", e?.message);
+          }
+        }
         return NextResponse.json({
           data: { id: orderId, status: p.status || "pending", subtotal: money(subtotal), total_amount: money(total) },
           items: createdItems,
+          attribution,
         }, { status: 201 });
       }
       case "resend_alert": {
