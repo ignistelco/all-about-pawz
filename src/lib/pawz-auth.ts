@@ -452,6 +452,13 @@ export function autoDestination(user: ResolvedPortalUser): string {
   if (SELLER_ROLES.includes(String(user.membershipRole || ""))) return "/seller/dashboard";
   if (user.scope === "admin") return "/admin/dashboard";
   if (user.scope === "employee") return "/employee/dashboard";
+  // Vet + pharmacy partners (portal_users role_type vet/pharmacy, resolved
+  // at step 1b) land in the telemedicine portal under /vet — its layout
+  // admits exactly scopes vet | pharmacy | admin. Without this case an
+  // activated provider fell through to the customer dashboard and never
+  // reached their own portal from the login redirect (onboarding engine
+  // activation fix, 2026-10-17).
+  if (user.scope === "vet" || user.scope === "pharmacy") return "/vet/dashboard";
   return "/customer/dashboard";
 }
 
