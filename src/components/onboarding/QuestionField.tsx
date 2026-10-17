@@ -53,7 +53,7 @@ export function QuestionField(props: QuestionFieldProps) {
   const wrap = (inner: React.ReactNode, hint?: string) => (
     <div className={`space-y-2 rounded-lg ${flagged ? "bg-amber-50 p-3 ring-1 ring-amber-300" : ""}`}>
       <Label htmlFor={q.id} className="text-sm font-semibold text-stone-900">
-        {q.id} · {q.label}
+        {q.label}
         {q.required ? <span className="text-primary"> *</span> : null}
       </Label>
       {flagged ? <p className="text-xs font-medium text-amber-800">Our team flagged this answer — please review and update it.</p> : null}
@@ -248,7 +248,7 @@ function VendorHostedPanel({ question: q, gateStatus, value, onCommit }: Questio
   const pending = gateStatus === "pending_vendor" || !gateStatus || gateStatus === "pending" || gateStatus === "not_started"
   const recorded = value !== undefined && value !== null && value !== ""
   return (
-    <Card className="border-dashed bg-white/60 p-4">
+    <Card className="border-dashed bg-[#f4f2ea] p-4 shadow-none">
       <div className="flex items-start gap-3">
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
         <div className="space-y-2">
@@ -297,7 +297,7 @@ function StatusBlock({ question: q, gateStatus, value }: QuestionFieldProps & { 
         ? "The knowledge check opens after the required training is complete. Your pass/fail result will appear here."
         : "This is configured together with our team during setup; its status is shown here."
   return (
-    <Card className="bg-white/60 p-4">
+    <Card className="bg-[#f4f2ea] p-4 shadow-none">
       <div className="flex items-start gap-3">
         {done || gateStatus === "passed" ? (
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
