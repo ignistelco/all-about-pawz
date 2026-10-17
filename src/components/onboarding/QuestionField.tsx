@@ -146,7 +146,11 @@ export function QuestionField(props: QuestionFieldProps) {
             onBlur={() => { if (local !== null) { onCommit(q.id, local); setLocal(null) } }}
             placeholder={q.type === "email" ? "you@example.com" : "+1 555 000 1234"}
           />
-          <VerifyRow {...props} />
+          {/* The code-verification row belongs ONLY to the account contact
+              questions — the wizard passes `verified` for exactly those two.
+              Any other email/phone answer (a practice's referral contacts,
+              a business phone) never sends a code, and must not claim to. */}
+          {props.verified !== undefined ? <VerifyRow {...props} /> : null}
         </div>,
       )
     case "password":
@@ -485,7 +489,7 @@ function RepeatableFieldRenderer(props: QuestionFieldProps) {
     // One row per sibling selection (e.g. per state chosen in V1).
     return (
       <div className="space-y-3">
-        {keys.length === 0 ? <p className="text-sm text-muted-foreground">Select the item(s) in {q.repeatableFrom} first — one row appears per selection.</p> : null}
+        {keys.length === 0 ? <p className="text-sm text-muted-foreground">Answer the question above first — one row appears here for each item you pick there.</p> : null}
         {keys.map((k) => {
           const row = rows.find((r) => r.key === k) ?? { key: k }
           return (

@@ -42,7 +42,7 @@ interface CasePayload {
 
 // Applicant-facing title + one-line explanation per step. (The engine's own
 // step names include internal vocabulary and are never rendered.)
-const STEP_COPY: Record<string, { title: string; blurb: string }> = {
+export const STEP_COPY: Record<string, { title: string; blurb: string }> = {
   G0: { title: "Your application type", blurb: "Confirm how you're joining us, and a couple of basics." },
   AUTH: { title: "Create your account", blurb: "Confirm your email with the code we sent you, and set your password. The rest of your application unlocks as soon as your account is verified." },
   G3: { title: "Verify your identity", blurb: "Confirm who you are. Anything sensitive is collected by our verification provider on its own secure page — never typed into this site." },
@@ -68,13 +68,48 @@ const TERMINAL_FORM_STATES = ["READY_FOR_REVIEW", "UNDER_REVIEW", "APPROVED", "A
 // Answers that change the case server-side — refresh the plan after these.
 const DRIVER_QUESTIONS = new Set(["U3", "U5", "U6", "U7", "V1", "GR1"])
 
-interface DisplayStep {
+export interface DisplayStep {
   key: string
   title: string
   blurb: string
   gates: string[]
   questions: OnboardingQuestion[]
   kind: "gate" | "auth" | "review"
+}
+
+/** The account step's email-confirmation panel (exported for the rendered
+ *  copy audit — scripts/onboarding-walkthrough.ts). */
+export function AuthEmailPanel({
+  email, emailVerified, userLinked, resend, onResend,
+}: {
+  email?: string | null
+  emailVerified: boolean
+  userLinked: boolean
+  resend: "idle" | "sending" | "sent" | "failed"
+  onResend: () => void
+}) {
+  return (
+    <div className="mt-5 rounded-lg bg-[#f4f2ea] p-4">
+      <p className="flex items-center gap-2 text-sm font-bold text-stone-950"><Mail className="h-4 w-4 text-orange-600" /> Confirm your email</p>
+      {emailVerified ? (
+        <p className="mt-1.5 flex items-center gap-2 text-sm text-green-800"><CheckCircle2 className="h-4 w-4" /> Your email is confirmed{userLinked ? " and your account is created — you're verified." : ". Now set your password below to finish creating your account."}</p>
+      ) : (
+        <>
+          <p className="mt-1.5 text-sm leading-relaxed text-stone-700">
+            We emailed a 6-digit code to <strong>{email}</strong> when you started. Enter it in the
+            email question below — it confirms this address is really yours. Codes expire in 10 minutes.
+          </p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-3">
+            <button type="button" onClick={onResend} disabled={resend === "sending"} className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-900 underline underline-offset-4 disabled:opacity-50">
+              <Send className="h-3.5 w-3.5" /> {resend === "sending" ? "Sending…" : "Send a fresh code and link"}
+            </button>
+            {resend === "sent" ? <span className="text-sm text-green-800">Sent — check your inbox.</span> : null}
+            {resend === "failed" ? <span className="text-sm text-red-800">That send didn&apos;t go through — please try again in a moment.</span> : null}
+          </div>
+        </>
+      )}
+    </div>
+  )
 }
 
 function withCondition(q: ApiStep["questions"][number]): OnboardingQuestion {
@@ -97,7 +132,7 @@ function withCondition(q: ApiStep["questions"][number]): OnboardingQuestion {
   return out
 }
 
-function buildDisplaySteps(steps: ApiStep[]): DisplayStep[] {
+export function buildDisplaySteps(steps: ApiStep[]): DisplayStep[] {
   const out: DisplayStep[] = []
   const authQuestions: OnboardingQuestion[] = []
   let authAt = -1
@@ -129,7 +164,11 @@ function conditionMet(q: OnboardingQuestion, answers: Record<string, unknown>): 
 
 function isAnswered(q: OnboardingQuestion, v: unknown): boolean {
   if (isVendorHosted(q)) return true // completed with the provider; never blocks the form
-  if (q.type === "course" || q.type === "assessment" || q.type === "config" || q.type === "review") return true
+  // Courses, assessments and setup items complete outside this form, so
+  // they never block. A "review" question is an applicant action (an
+  // approval checkbox rendered right here), so it counts like any other
+  // answer — the submit check requires it to be on file.
+  if (q.type === "course" || q.type === "assessment" || q.type === "config") return true
   if (v === undefined || v === null || v === "") return false
   if (Array.isArray(v)) return v.length > 0
   if (typeof v === "object") return Object.keys(v as object).length > 0
@@ -496,26 +535,13 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
               <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-stone-700">{step.blurb}</p>
 
               {step.kind === "auth" ? (
-                <div className="mt-5 rounded-lg bg-[#f4f2ea] p-4">
-                  <p className="flex items-center gap-2 text-sm font-bold text-stone-950"><Mail className="h-4 w-4 text-orange-600" /> Confirm your email</p>
-                  {payload.verification?.emailVerified ? (
-                    <p className="mt-1.5 flex items-center gap-2 text-sm text-green-800"><CheckCircle2 className="h-4 w-4" /> Your email is confirmed{caseData.userLinked ? " and your account is created — you're verified." : ". Now set your password below to finish creating your account."}</p>
-                  ) : (
-                    <>
-                      <p className="mt-1.5 text-sm leading-relaxed text-stone-700">
-                        We emailed a 6-digit code to <strong>{caseData.email}</strong> when you started. Enter it in the
-                        email question below — it confirms this address is really yours. Codes expire in 10 minutes.
-                      </p>
-                      <div className="mt-2.5 flex flex-wrap items-center gap-3">
-                        <button type="button" onClick={resendAccess} disabled={resend === "sending"} className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-900 underline underline-offset-4 disabled:opacity-50">
-                          <Send className="h-3.5 w-3.5" /> {resend === "sending" ? "Sending…" : "Send a fresh code and link"}
-                        </button>
-                        {resend === "sent" ? <span className="text-sm text-green-800">Sent — check your inbox.</span> : null}
-                        {resend === "failed" ? <span className="text-sm text-red-800">That send didn&apos;t go through — please try again in a moment.</span> : null}
-                      </div>
-                    </>
-                  )}
-                </div>
+                <AuthEmailPanel
+                  email={caseData.email}
+                  emailVerified={Boolean(payload.verification?.emailVerified)}
+                  userLinked={Boolean(caseData.userLinked)}
+                  resend={resend}
+                  onResend={resendAccess}
+                />
               ) : null}
 
               {caseData.type === "veterinarian" && step.gates.includes("G6") && payload.vetPathEvaluated && payload.vetPath === "referral" ? (
@@ -597,7 +623,7 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
   )
 }
 
-function StepStatusList({
+export function StepStatusList({
   steps, answers, gateStatusOf, conditionMet, isAnswered,
 }: {
   steps: DisplayStep[]
@@ -633,7 +659,7 @@ function StepStatusList({
   )
 }
 
-function ReviewStep({
+export function ReviewStep({
   steps, answers, visibleOf, missingOf, goTo, onSubmit, submitting, submitMsg,
 }: {
   steps: DisplayStep[]
