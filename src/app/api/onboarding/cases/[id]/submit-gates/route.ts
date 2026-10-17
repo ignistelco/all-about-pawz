@@ -3,11 +3,12 @@ import { pgQuery } from "@/lib/pg"
 import {
   EngineUnavailable,
   authorizeCase,
+  caseQuestions,
   gatesForType,
-  questionsForType,
   runVetEligibility,
   setGate,
   transition,
+  vetBranch,
   type QuestionDef,
 } from "../../../_lib"
 
@@ -73,7 +74,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     }
     if (kase.state !== "ACCOUNT_VERIFIED" && kase.state !== "IN_GATES") {
       return NextResponse.json(
-        { error: `Your account must be verified before submitting (current stage: ${kase.state}). Complete email verification and account creation (G2) first.` },
+        { error: "Your account must be verified before you can submit. Please confirm your email address and set your password first." },
         { status: 409 },
       )
     }
@@ -82,7 +83,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const answers = new Map<string, unknown>()
     for (const g of gates) for (const [k, v] of Object.entries(g.data?.answers ?? {})) answers.set(k, v)
 
-    const questions = questionsForType(kase.type).filter((q) => !isLaterPhaseOrPlatform(q, kase.type))
+    // Completeness is judged against the case's own step plan — the same
+    // questions the applicant was served (block conditions included), so a
+    // question the applicant never saw can never be "missing".
+    const branch = kase.type === "veterinarian" ? await vetBranch(id).catch(() => null) : null
+    const questions = caseQuestions(kase, branch).filter((q) => !isLaterPhaseOrPlatform(q, kase.type))
     const applicable = questions.filter((q) => conditionMet(q, answers))
     const missing = applicable.filter((q) => q.required && !answers.has(q.id)).map((q) => q.id)
     if (missing.length) {

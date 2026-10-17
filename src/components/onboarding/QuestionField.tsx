@@ -53,7 +53,7 @@ export function QuestionField(props: QuestionFieldProps) {
   const wrap = (inner: React.ReactNode, hint?: string) => (
     <div className={`space-y-2 rounded-lg ${flagged ? "bg-amber-50 p-3 ring-1 ring-amber-300" : ""}`}>
       <Label htmlFor={q.id} className="text-sm font-semibold text-stone-900">
-        {q.id} · {q.label}
+        {q.label}
         {q.required ? <span className="text-primary"> *</span> : null}
       </Label>
       {flagged ? <p className="text-xs font-medium text-amber-800">Our team flagged this answer — please review and update it.</p> : null}
@@ -146,7 +146,11 @@ export function QuestionField(props: QuestionFieldProps) {
             onBlur={() => { if (local !== null) { onCommit(q.id, local); setLocal(null) } }}
             placeholder={q.type === "email" ? "you@example.com" : "+1 555 000 1234"}
           />
-          <VerifyRow {...props} />
+          {/* The code-verification row belongs ONLY to the account contact
+              questions — the wizard passes `verified` for exactly those two.
+              Any other email/phone answer (a practice's referral contacts,
+              a business phone) never sends a code, and must not claim to. */}
+          {props.verified !== undefined ? <VerifyRow {...props} /> : null}
         </div>,
       )
     case "password":
@@ -248,7 +252,7 @@ function VendorHostedPanel({ question: q, gateStatus, value, onCommit }: Questio
   const pending = gateStatus === "pending_vendor" || !gateStatus || gateStatus === "pending" || gateStatus === "not_started"
   const recorded = value !== undefined && value !== null && value !== ""
   return (
-    <Card className="border-dashed bg-white/60 p-4">
+    <Card className="border-dashed bg-[#f4f2ea] p-4 shadow-none">
       <div className="flex items-start gap-3">
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
         <div className="space-y-2">
@@ -297,7 +301,7 @@ function StatusBlock({ question: q, gateStatus, value }: QuestionFieldProps & { 
         ? "The knowledge check opens after the required training is complete. Your pass/fail result will appear here."
         : "This is configured together with our team during setup; its status is shown here."
   return (
-    <Card className="bg-white/60 p-4">
+    <Card className="bg-[#f4f2ea] p-4 shadow-none">
       <div className="flex items-start gap-3">
         {done || gateStatus === "passed" ? (
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
@@ -485,7 +489,7 @@ function RepeatableFieldRenderer(props: QuestionFieldProps) {
     // One row per sibling selection (e.g. per state chosen in V1).
     return (
       <div className="space-y-3">
-        {keys.length === 0 ? <p className="text-sm text-muted-foreground">Select the item(s) in {q.repeatableFrom} first — one row appears per selection.</p> : null}
+        {keys.length === 0 ? <p className="text-sm text-muted-foreground">Answer the question above first — one row appears here for each item you pick there.</p> : null}
         {keys.map((k) => {
           const row = rows.find((r) => r.key === k) ?? { key: k }
           return (

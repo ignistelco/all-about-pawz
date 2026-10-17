@@ -111,6 +111,15 @@ export interface CreateCaseResponse {
   applicantToken?: string
   accessToken?: string
   blocks?: string[]
+  /** Delivery result of the two start emails (resume link + code). */
+  emailDelivery?: { resumeSent: boolean; otpSent: boolean }
+}
+
+/** One step of the case's server-computed plan (GET /cases/[id] `steps`). */
+export interface ApiStep {
+  gate: string
+  name: string
+  questions: (OnboardingQuestion & { answered?: boolean })[]
 }
 
 /** Gate names from E1's gates-config GATE_DEFS (the API returns keys only). */

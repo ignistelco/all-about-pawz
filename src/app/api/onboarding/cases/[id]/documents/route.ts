@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { pgQueryStrict } from "@/lib/pg"
 import { tenantId } from "@/lib/partner-applications"
 import { supabaseConfig, supabaseReady } from "@/lib/repo"
-import { EngineUnavailable, authorizeCase, questionsForType, setGate, storeAnswer } from "../../../_lib"
+import { EngineUnavailable, authorizeCase, caseQuestions, setGate, storeAnswer, vetBranch } from "../../../_lib"
 
 // POST /api/onboarding/cases/[id]/documents — evidence upload for file
 // questions, mirroring the partner-applications document pipeline
@@ -51,7 +51,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const auth = await authorizeCase(req, id)
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
     const { kase, gates } = auth
-    const q = questionsForType(kase.type).find((x) => x.id === questionId)
+    const branch = kase.type === "veterinarian" ? await vetBranch(id).catch(() => null) : null
+    const q = caseQuestions(kase, branch).find((x) => x.id === questionId)
     const gateKey = gateKeyOverride || q?.gate || "G3"
 
     const docId = randomUUID()

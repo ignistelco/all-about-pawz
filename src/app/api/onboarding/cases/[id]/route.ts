@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
-import { EngineUnavailable, authorizeCase, needsInfoDetail, publicCaseView, questionsForType, referralQuestions, verificationFlags, vetBranch } from "../../_lib"
+import { EngineUnavailable, authorizeCase, caseQuestions, caseSteps, needsInfoDetail, publicCaseView, verificationFlags, vetBranch } from "../../_lib"
 
 // GET /api/onboarding/cases/[id] — the applicant reads ONLY their own case:
 // pawz-auth session email == case applicant_email, OR the applicant access
 // token issued at creation (Authorization: Bearer / x-applicant-token /
-// ?access_token=). Returns state + gates + the answers still needed.
+// ?access_token=). Returns state + gates + the case's STEP PLAN: the
+// questions for this case's type (and vet branch), grouped per gate in
+// gate order, computed server-side from the case itself
+// (src/lib/onboarding/steps.ts). The client renders exactly these steps —
+// no other question can appear on this case's application.
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -16,18 +20,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const answered = new Set<string>()
     for (const g of gates) for (const k of Object.keys(g.data?.answers ?? {})) answered.add(k)
     const flags = await verificationFlags(id).catch(() => ({ emailVerified: false, phoneVerified: false, phonePendingVendor: false }))
-    // Vet branch (E4 getVetPath + capabilities rows) so the UI can swap
-    // the V block for the VR block without guessing; NEEDS_INFO detail
-    // (reviewer message + flagged questions) so the wizard can
-    // return the applicant to the exact outstanding questions.
+    // Vet branch (E4 getVetPath + capabilities rows): which of the vet
+    // path's blocks this case follows. The plan below already reflects it —
+    // the fields are returned so the UI can explain the branch in plain
+    // language. NEEDS_INFO detail (reviewer message + flagged questions)
+    // returns the applicant to the exact outstanding questions.
     const branch = kase.type === "veterinarian" ? await vetBranch(id).catch(() => null) : null
-    let questions = questionsForType(kase.type)
-    if (branch && branch.vetPath !== "full") {
-      // Referral/mixed branch: the VR block joins the question set so the
-      // wizard renders it from this payload alone.
-      const seen = new Set(questions.map((q) => q.id))
-      questions = [...questions, ...referralQuestions().filter((q) => !seen.has(q.id))]
-    }
+    const steps = caseSteps(kase, branch, answered)
+    const questions = caseQuestions(kase, branch)
     const needsInfo = await needsInfoDetail(id, kase, gates).catch(() => null)
     const caseView = {
       ...publicCaseView(kase, gates),
@@ -41,17 +41,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       ...(branch ? { vetPath: branch.vetPath, vetPathEvaluated: branch.evaluated, vetPathStates: branch.states, capabilities: branch.capabilities } : {}),
       ...(needsInfo ? { needsInfo } : {}),
       verification: flags,
-      questions: questions.map((q) => ({
-        id: q.id,
-        gate: q.gate,
-        type: q.type,
-        label: q.label,
-        required: q.required,
-        options: q.options,
-        vendor: q.vendor,
-        conditionalOn: q.conditionalOn,
-        answered: answered.has(q.id),
-      })),
+      steps,
       answersNeeded: questions.filter((q) => q.required && !answered.has(q.id)).map((q) => q.id),
     })
   } catch (e) {

@@ -16,8 +16,8 @@ export default async function OnboardingWizardPage({
   const { caseId } = await params
   const { token } = await searchParams
   return (
-    <main className="bg-background">
+    <div className="min-h-[70vh] bg-stone-50">
       <OnboardingWizard caseId={caseId} tokenFromLink={token ?? null} />
-    </main>
+    </div>
   )
 }
