@@ -315,7 +315,9 @@ export async function POST(req: NextRequest) {
                            (SELECT id FROM public.commerce_price_lists
                              WHERE tenant_id = $1 AND code = 'RETAIL' AND active = true LIMIT 1),
                            $2::uuid, $3, now())`,
-                  [tenant, listing.product_id, Math.round(upd.fields.price * 100)],
+                  // commerce_prices.price is DOLLARS (upd.fields.price
+                  // already is) — writing cents here priced the shop 100×.
+                  [tenant, listing.product_id, upd.fields.price],
                 );
               }
             }

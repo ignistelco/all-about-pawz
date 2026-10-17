@@ -158,8 +158,9 @@ export async function POST(req: NextRequest) {
         // OTHER tenant offers carrying the same SKU (the platform's
         // canonical match key). The target is that price (match) or
         // that price minus the undercut, clamped into the rule's
-        // min/max guardrails (stored in dollars; catalog prices are
-        // cents). A changed price is written exactly like the bulk
+        // min/max guardrails (stored in dollars, converted to cents
+        // here; commerce_prices.price is DOLLARS — converted at every
+        // read/write boundary below). A changed price is written exactly like the bulk
         // editor writes it — a new commerce_prices row plus the
         // governed listing's price — and reported with before/after.
         const rulesRes = await c.query(
@@ -176,9 +177,9 @@ export async function POST(req: NextRequest) {
         const itemsRes = await c.query(
           `SELECT ci.id, ci.name,
                   COALESCE(NULLIF(ci.sku, ''), ci.metadata->>'sku', '') AS sku,
-                  COALESCE((SELECT price FROM public.commerce_prices
+                  COALESCE(ROUND((SELECT price FROM public.commerce_prices
                              WHERE catalog_item_id = ci.id
-                             ORDER BY valid_from DESC LIMIT 1), 0)::int AS price_cents
+                             ORDER BY valid_from DESC LIMIT 1) * 100), 0)::int AS price_cents
              FROM public.commerce_catalog_items ci
             WHERE ci.tenant_id = $1 AND ci.metadata->>'seller_id' = $2`,
           [tenant, sellerId],
@@ -224,7 +225,7 @@ export async function POST(req: NextRequest) {
               continue;
             }
             const comp = await c.query(
-              `SELECT min(p.price)::int AS lowest
+              `SELECT ROUND(min(p.price) * 100)::int AS lowest
                  FROM public.commerce_catalog_items o
                  JOIN public.commerce_prices p ON p.catalog_item_id = o.id
                 WHERE o.tenant_id = $1 AND o.id <> $2::uuid
@@ -257,7 +258,8 @@ export async function POST(req: NextRequest) {
                        (SELECT id FROM public.commerce_price_lists
                          WHERE tenant_id = $1 AND code = 'RETAIL' AND active = true LIMIT 1),
                        $2::uuid, $3, now())`,
-              [tenant, String(item.id), target],
+              // commerce_prices.price is dollars; target is cents here.
+              [tenant, String(item.id), target / 100],
             );
             await c.query(
               `UPDATE public.seller_listings SET price = $1, updated_at = now()
