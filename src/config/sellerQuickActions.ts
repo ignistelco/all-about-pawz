@@ -103,7 +103,7 @@ export const SELLER_QUICK_ACTIONS: SellerQuickAction[] = [
   { code: "J.2", family: "J", familyLabel: "Communication", surface: "communication", label: "Create email template", href: "/seller/messages/inbox" },
   { code: "J.3", family: "J", familyLabel: "Communication", surface: "communication", label: "Post to forum", href: "/seller/communication/forum/new" },
   { code: "J.4", family: "J", familyLabel: "Communication", surface: "communication", label: "Reply to forum thread", href: "/seller/communication/forum/threads" },
-  { code: "J.5", family: "J", familyLabel: "Communication", surface: "communication", label: "Manage notifications", href: "/seller/messages/notifications" },
+  { code: "J.5", family: "J", familyLabel: "Communication", surface: "communication", label: "Manage notifications", href: "/seller/account/notifications" },
   { code: "K.1", family: "K", familyLabel: "Performance", surface: "performance", label: "View performance dashboard", href: "/seller/performance/overview" },
   { code: "K.2", family: "K", familyLabel: "Performance", surface: "performance", label: "View return rate", href: "/seller/performance/return-rate" },
   { code: "K.3", family: "K", familyLabel: "Performance", surface: "performance", label: "View late shipment rate", href: "/seller/performance/late-shipment" },
