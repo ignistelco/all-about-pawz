@@ -411,6 +411,7 @@ function taxProductToCard(p: TaxProduct, fallbackImage?: string | null) {
     isBestseller: p.isBestseller,
     inStock: p.inStock,
     rating: { avg: p.ratingAvg ?? 0, count: p.ratingCount },
+    soldBy: p.soldBy,
   }
 }
 

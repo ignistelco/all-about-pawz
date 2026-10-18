@@ -7,6 +7,40 @@
 
 export type Rating = { avg: number; count: number }
 
+// ---------------------------------------------------------------------------
+// Sold-by attribution — who the customer is buying from, on every product
+// surface (PLP card, PDP buy box, PDP rails). Every marketplace item is
+// sold by exactly one party: an attributable approved seller (their shop,
+// linked to their storefront) or the house itself — the platform is the
+// dropshipper for the whole CJ-sourced catalog, so platform stock reads
+// "Sold by Pawz Shop". Resolution lives server-side in
+// src/lib/sellers/sold-by.ts; this type + the pure mapper are client-safe
+// so card components can import them.
+// ---------------------------------------------------------------------------
+
+/** The house shop's customer-facing name (the codebase's own spelling —
+ *  "Pawz Shop Business", "building on Pawz Shop"). */
+export const HOUSE_SHOP_NAME = "Pawz Shop"
+
+export type SoldByAttribution = {
+  /** Shop name the customer sees after "Sold by". */
+  name: string
+  /** Storefront link for a seller's shop; null for the house shop. */
+  href: string | null
+}
+
+/** Map the attributable sellers of one item (display-name order, the PDP
+ *  door's order) to the single attribution a card/rail renders: the first
+ *  seller's shop, or the house shop when no seller is attributable. */
+export function soldByAttribution(
+  sellers: { displayName: string; slug: string }[],
+): SoldByAttribution {
+  const first = sellers[0]
+  return first
+    ? { name: first.displayName, href: `/seller/${first.slug}` }
+    : { name: HOUSE_SHOP_NAME, href: null }
+}
+
 export type ShopProduct = {
   id: string
   name: string
@@ -46,6 +80,9 @@ export type ShopProduct = {
   isBestseller: boolean
   /** True when `sale_price` < `base_price` OR `compare_at_price` > `base_price`. */
   isOnSale: boolean
+  /** Who sells this item — resolved by the data layer (lib/sellers/sold-by);
+   *  every card built from this type must carry it. */
+  soldBy: SoldByAttribution
 }
 
 /** Customer-facing category node (flattened presentation of raw SQL nodes). */

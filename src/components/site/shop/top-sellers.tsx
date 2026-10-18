@@ -1,6 +1,8 @@
 import { queryEnterpriseTaxProducts } from "@/lib/enterprise/catalog"
 import { ProductCard } from "./product-card"
 import { displayBrand } from "@/lib/shop/supplier-blocklist"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import { soldByAttribution } from "@/lib/shop/types"
 
 const money = (c: number) => `$${(c / 100).toFixed(2)}`
 
@@ -10,6 +12,7 @@ export async function TopSellers({ nodeIds, title, limit = 6 }: { nodeIds: strin
   const res = await queryEnterpriseTaxProducts({ nodeIds, sort: "best-selling", perPage: limit }).catch(() => null)
   const items = (res?.items ?? []).filter((p) => p.image && p.priceCents > 0).slice(0, limit)
   if (items.length === 0) return null
+  const soldByMap = await loadSoldByForItems(items.map((p) => p.id))
   return (
     <section className="px-4 py-8 lg:px-12">
       <div className="mx-auto max-w-7xl">
@@ -36,6 +39,7 @@ export async function TopSellers({ nodeIds, title, limit = 6 }: { nodeIds: strin
                 isBestseller: p.isBestseller,
                 ratingAvg: p.ratingAvg,
                 ratingCount: p.ratingCount,
+                soldBy: soldByMap.get(p.id) ?? soldByAttribution([]),
               }}
             />
           ))}

@@ -26,6 +26,11 @@ import {
   queryEnterpriseFacetRows,
   DEFAULT_TENANT,
 } from "@/lib/enterprise/catalog"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import {
+  soldByAttribution,
+  type SoldByAttribution,
+} from "@/lib/shop/types"
 
 // FACET/Grid TTLs — these reads hit the REMOTE Supabase over the pooler, so
 // every uncached view costs a network round trip. Facet definitions and
@@ -852,6 +857,9 @@ export type TaxProduct = {
   inStock: boolean
   ratingAvg: number | null
   ratingCount: number
+  /** Who sells this item — a seller's shop or Pawz Shop (platform stock).
+   *  Resolved in bulk per grid page by lib/sellers/sold-by. */
+  soldBy: SoldByAttribution
 }
 
 const SORT_SQL: Record<string, string> = {
@@ -964,6 +972,9 @@ function mapProduct(r: Record<string, unknown>): TaxProduct {
     inStock: r.in_stock !== false,
     ratingAvg: r.review_avg != null ? Math.round(Number(r.review_avg) * 10) / 10 : null,
     ratingCount: Number(r.review_n) || 0,
+    // Stamped by queryFeedTaxProducts after the page resolves (bulk
+    // sold-by); the house default stands if resolution finds no seller.
+    soldBy: soldByAttribution([]),
   }
 }
 
@@ -1140,6 +1151,11 @@ async function queryFeedTaxProducts(opts: {
 
   const total = Number(countRows[0]?.n) || rows.length
   const items = rows.map(mapProduct)
+  const soldByMap = await loadSoldByForItems(items.map((i) => i.id))
+  for (const it of items) {
+    const s = soldByMap.get(it.id)
+    if (s) it.soldBy = s
+  }
   const pages = Math.max(1, Math.ceil(total / perPage))
 
   return { items, total, page: Math.min(page, pages), pages }
@@ -1184,7 +1200,13 @@ export async function queryTaxProducts(opts: {
           inStock: it.inStock,
           ratingAvg: null,
           ratingCount: 0,
+          soldBy: soldByAttribution([]),
         }))
+        const soldByMap = await loadSoldByForItems(items.map((i) => i.id))
+        for (const it of items) {
+          const s = soldByMap.get(it.id)
+          if (s) it.soldBy = s
+        }
         return { items, total: res.total, page: Math.min(res.page, res.pages), pages: res.pages }
       }
     } catch (e) {
@@ -1579,6 +1601,9 @@ export type MiniRec = {
    *  supplier has not reported). Gates add-to-bag in recommendation
    *  cards: explicit false = Sold Out. */
   inStock: boolean
+  /** Who sells this item (seller's shop or Pawz Shop). Stamped by the
+   *  PDP loader for enterprise-sourced recs; absent on feed recs. */
+  soldBy?: SoldByAttribution
 }
 
 /** One swatch in a Chewy-style option picker ("Flavor: …", "Size: …"). */

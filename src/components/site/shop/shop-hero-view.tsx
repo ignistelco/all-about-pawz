@@ -13,6 +13,8 @@ export type HeroSlide = {
   title: string
   sub?: string
   price?: string
+  /** Name of the shop selling the featured product (product slides only). */
+  soldByName?: string
   compare?: string
   code?: string
   cta: { label: string; href: string }
@@ -96,6 +98,9 @@ export function ShopHeroView({ slides, tiles, label }: { slides: HeroSlide[]; ti
                       <span className="text-[28px] font-bold">{s.price}</span>
                       {s.compare && <span className="text-[15px] text-white/60 line-through">{s.compare}</span>}
                     </p>
+                  )}
+                  {s.soldByName && (
+                    <p className="text-[12px] font-semibold text-white/70">Sold by {s.soldByName}</p>
                   )}
                   <div className="mt-1 flex flex-wrap items-center gap-3">
                     {s.code && <code className="border border-white/35 bg-white/10 px-3 py-2 text-[12px] font-bold tracking-[0.12em]">{s.code}</code>}

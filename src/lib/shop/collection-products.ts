@@ -2,6 +2,8 @@ import "server-only"
 import { pgQuery } from "@/lib/pg"
 import { cached } from "@/lib/cache"
 import type { SalonFavorite } from "@/lib/shop/salon-favorites"
+import { loadSoldByForItems } from "@/lib/sellers/sold-by"
+import { soldByAttribution } from "@/lib/shop/types"
 
 // ---------------------------------------------------------------------------
 // collection-products — real product sets for the themed collection pages
@@ -111,6 +113,9 @@ function mapRow(r: Record<string, unknown>): CollectionProduct {
     inStock: r.in_stock !== false,
     ratingAvg: null,
     ratingCount: 0,
+    // Stamped by queryRule after the page resolves (bulk sold-by);
+    // the house default stands if resolution finds no seller.
+    soldBy: soldByAttribution([]),
   }
 }
 
@@ -122,7 +127,13 @@ async function queryRule(rule: CollectionRule, limit: number): Promise<Collectio
      LIMIT $2`,
     [tenant, limit],
   )
-  return rows.map(mapRow)
+  const items = rows.map(mapRow)
+  const soldByMap = await loadSoldByForItems(items.map((i) => i.id))
+  for (const it of items) {
+    const s = soldByMap.get(it.id)
+    if (s) it.soldBy = s
+  }
+  return items
 }
 
 /** Products for a collection rule (deduped per slug). Cached 5 min; fail-soft to []. */

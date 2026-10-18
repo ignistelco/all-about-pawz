@@ -11,6 +11,8 @@ export type DealSlide = {
   image: string
   priceCents: number
   compareAtCents: number | null
+  /** Name of the shop selling this item (seller's shop or Pawz Shop). */
+  soldByName: string
 }
 
 const usd = (c: number) => `$${(c / 100).toFixed(2)}`
@@ -55,6 +57,7 @@ export function DealsSlider({ slides, heading }: { slides: DealSlide[]; heading:
                     <span className="text-[30px] font-bold">{usd(s.priceCents)}</span>
                     {pct && s.compareAtCents && <span className="text-[16px] text-white/60 line-through">{usd(s.compareAtCents)}</span>}
                   </p>
+                  <p className="text-[12px] font-semibold text-white/70">Sold by {s.soldByName}</p>
                   <span className="mt-2 inline-flex min-h-11 w-fit items-center bg-[#F2C500] px-5 text-[12px] font-bold uppercase tracking-[0.1em] text-[#0A0A0A]">Shop now</span>
                 </div>
               </Link>

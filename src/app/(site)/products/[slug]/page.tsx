@@ -83,12 +83,15 @@ export default async function ProductPage({ params }: Params) {
   // Seller-attribution door: approved sellers this product belongs to
   // (governed listing or the seller's own catalog item), each linking
   // to their storefront. Empty for the house catalog — the buy box
-  // renders nothing. A failed read must never break the PDP.
-  // Started now and awaited below so it overlaps the pet-category nav
-  // build instead of stacking behind it on the cold-render path.
+  // renders "Sold by Pawz Shop" (the platform is the dropshipper).
+  // A FAILED read resolves null instead: the buy box renders nothing
+  // rather than claim the house sells a product it could not check.
+  // A failed read must never break the PDP. Started now and awaited
+  // below so it overlaps the pet-category nav build instead of
+  // stacking behind it on the cold-render path.
   const sellersPromise = loadProductSellers(product.id).catch((err) => {
     console.error("[pdp] loadProductSellers failed:", err)
-    return [] as Awaited<ReturnType<typeof loadProductSellers>>
+    return null
   })
 
   const buyBoxProduct: BuyBoxProduct = {

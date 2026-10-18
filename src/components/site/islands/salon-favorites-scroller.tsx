@@ -74,6 +74,7 @@ function PickCard({ f }: { f: SalonFavorite }) {
           {price && <span className="text-[17px] font-extrabold text-ink">{price}</span>}
           {compareAt && <span className="text-[12.5px] font-semibold text-ink-soft line-through">{compareAt}</span>}
         </p>
+        <p className="text-[11.5px] font-semibold text-ink-soft">Sold by {f.soldBy.name}</p>
         <span
           className="mt-2 inline-flex items-center gap-1.5 px-4 py-2.5 text-[10.5px] font-extrabold uppercase tracking-[0.1em] transition-colors group-hover/pick:brightness-95"
           style={{ backgroundColor: GOLD, color: INK }}
