@@ -34,6 +34,7 @@ const EMPTY_TEXT: Record<string, string> = {
   pharmacy_partner_applications: "No partner applications yet.",
   pharmacy_audit_log: "No audited pharmacy actions yet.",
   telemed_referrals: "No case referrals yet.",
+  vet_lead_deliveries: "No referral leads have been sent to you yet. When a pet owner in one of your referral states asks for a veterinarian, their lead will arrive here.",
   vet_referrals: "The referral directory is empty.",
   virtual_vcprs: "No virtual VCPRs have been established yet.",
   vet_shifts: "No shifts have been scheduled yet.",
@@ -72,6 +73,7 @@ export function TelemedSurface({
   const [notice, setNotice] = useState<string | null>(null);
   const [soapFor, setSoapFor] = useState<string | null>(null);
   const [leadFor, setLeadFor] = useState<string | null>(null);
+  const [referralFor, setReferralFor] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -180,6 +182,7 @@ export function TelemedSurface({
                         onDone={load}
                         onSoap={(id) => setSoapFor((cur) => (cur === id ? null : id))}
                         onLead={(id) => setLeadFor((cur) => (cur === id ? null : id))}
+                        onReferral={(id) => setReferralFor((cur) => (cur === id ? null : id))}
                       />
                     </td>
                   ) : null}
@@ -211,6 +214,19 @@ export function TelemedSurface({
           }}
         />
       ) : null}
+      {referralFor ? (
+        <LeadRespond
+          leadId={referralFor}
+          endpoint={`/api/telemed/referral-inbox/${referralFor}/respond`}
+          heading="Respond to this referral"
+          onClose={() => setReferralFor(null)}
+          onSent={() => {
+            setReferralFor(null);
+            setNotice("Your response was sent to the pet owner and recorded on the referral.");
+            load();
+          }}
+        />
+      ) : null}
     </section>
   );
 }
@@ -221,12 +237,14 @@ function RowActions({
   onDone,
   onSoap,
   onLead,
+  onReferral,
 }: {
   row: WorkbenchRow;
   onNotice: (msg: string | null) => void;
   onDone: () => void;
   onSoap: (id: string) => void;
   onLead: (id: string) => void;
+  onReferral: (id: string) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const id = row.id;
@@ -280,6 +298,16 @@ function RowActions({
         onSoap(id);
       } else if (action === "lead_respond") {
         onLead(id);
+      } else if (action === "referral_view") {
+        const json = await postJson(`/api/telemed/referral-inbox/${id}/view`);
+        if (json?.ok) {
+          onNotice("Marked as viewed.");
+          onDone();
+        } else {
+          onNotice(json?.error || "That referral couldn't be marked viewed.");
+        }
+      } else if (action === "referral_respond") {
+        onReferral(id);
       } else if (action === "rx_verify" || action === "rx_accept" || action === "rx_ship" || action === "rx_deliver") {
         // §16.2 — the pharmacy fulfillment queue's acts, wired to the
         // real state machine (verify + advance routes; the gate is
@@ -338,6 +366,8 @@ function RowActions({
     video: "Video",
     complete: "Complete",
     lead_respond: "Respond",
+    referral_view: "Mark viewed",
+    referral_respond: "Respond",
     rx_verify: "Verify",
     rx_accept: "Accept",
     rx_ship: "Ship…",
@@ -514,10 +544,16 @@ function SoapEditor({
 
 function LeadRespond({
   leadId,
+  endpoint,
+  heading,
   onClose,
   onSent,
 }: {
   leadId: string;
+  /** Defaults to the shared-pool lead respond route; referral
+   *  deliveries pass their own referral-inbox route. */
+  endpoint?: string;
+  heading?: string;
   onClose: () => void;
   onSent: () => void;
 }) {
@@ -529,7 +565,7 @@ function LeadRespond({
     setBusy(true);
     setError(null);
     try {
-      const json = await postJson(`/api/telemed/leads/${leadId}/respond`, { notes });
+      const json = await postJson(endpoint ?? `/api/telemed/leads/${leadId}/respond`, { notes });
       if (json?.ok) onSent();
       else setError(json?.error || "Your response couldn't be recorded.");
     } finally {
@@ -540,7 +576,7 @@ function LeadRespond({
   return (
     <div className="border-t border-border bg-muted/40 px-4 py-3">
       <div className="mb-2 flex items-center justify-between">
-        <h4 className="text-sm font-semibold text-foreground">Respond to this lead</h4>
+        <h4 className="text-sm font-semibold text-foreground">{heading ?? "Respond to this lead"}</h4>
         <button
           type="button"
           onClick={onClose}

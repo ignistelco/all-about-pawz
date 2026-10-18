@@ -10,6 +10,7 @@ import {
   requestUserAgent,
   writeTelemedAudit,
 } from "@/lib/telemedicine/audit"
+import { deliverLeadQuietly } from "@/lib/telemedicine/referral-delivery"
 
 // ===========================================================================
 // telemedicine/growth.ts — Telemedicine §22 · PARTNER GROWTH
@@ -141,13 +142,16 @@ import {
 // The routing at capture is part of the capture act and rides its
 // row (details.routedPracticeId), not a second row.
 //
-// Notifications — NONE are written by this module, deliberately: the
+// Notifications — the ROUTING above writes none, deliberately: the
 // routed practice is a directory listing with no account or inbox
-// (vet_referrals is referral-out data), and no telemed notification
-// writer for owners exists (§20.1's named seams — the sendEmail
-// TEMPLATE_META map holds no telemed template). The recruiting
-// signal is the admin queue above, stated here so the absence is a
-// decision on record, not an oversight.
+// (vet_referrals is referral-out data). The recruiting signal is the
+// admin queue above. SEPARATELY (2026-10-17): a captured lead is now
+// also DELIVERED to the state's active referral partners — the
+// onboarding engine's referral path — by referral-delivery.ts, which
+// does notify (vet_notifications + email to the partner, and the
+// owner when a partner responds). That delivery is the partner-vet
+// channel; it does not change this module's directory-routing
+// decision.
 // ===========================================================================
 
 const LEAD_COLS = `
@@ -157,7 +161,19 @@ const LEAD_COLS = `
   l.vet_referral_id, l.sent_to_vet_at::text AS sent_to_vet_at,
   l.created_at::text AS created_at, l.updated_at::text AS updated_at,
   r.practice_name AS practice_name, r.address_city AS practice_city,
-  r.address_state AS practice_state, r.phone AS practice_phone`
+  r.address_state AS practice_state, r.phone AS practice_phone,
+  COALESCE((
+    SELECT json_agg(json_build_object(
+             'name', COALESCE(v.display_name,
+                       NULLIF(TRIM(COALESCE(v.first_name, '') || ' ' || COALESCE(v.last_name, '')), ''),
+                       'Veterinarian'),
+             'status', d.status,
+             'respondedAt', d.responded_at::text)
+           ORDER BY d.sent_at)
+      FROM clinical.vet_lead_deliveries d
+      JOIN clinical.veterinarians v ON v.id = d.vet_id
+     WHERE d.lead_id = l.id
+  ), '[]'::json) AS referred_vets`
 
 export interface DemandLead {
   id: string
@@ -180,6 +196,10 @@ export interface DemandLead {
     state: string | null
     phone: string | null
   } | null
+  /** Referral partners this lead was DELIVERED to (referral-
+   *  delivery.ts) — who received it and where their response stands,
+   *  so the owner can see which veterinarians got their request. */
+  referredVets: { name: string; status: string; respondedAt: string | null }[]
   sentToVetAt: string | null
   createdAt: string
   updatedAt: string
@@ -209,6 +229,11 @@ function mapLead(r: Record<string, any>): DemandLead {
           phone: r.practice_phone ?? null,
         }
       : null,
+    referredVets: (Array.isArray(r.referred_vets) ? r.referred_vets : []).map((v: any) => ({
+      name: String(v?.name || "Veterinarian"),
+      status: String(v?.status || "sent"),
+      respondedAt: v?.respondedAt ? String(v.respondedAt) : null,
+    })),
     sentToVetAt: r.sent_to_vet_at ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -474,6 +499,16 @@ export async function captureDemandLead(
     userAgent: requestUserAgent(req),
   })
 
+  // Deliver to the state's ACTIVE referral partners (the engine's
+  // referral path — referral-delivery.ts). The owner's recorded shop
+  // state is the hint; the delivery is fail-soft and never un-captures.
+  await deliverLeadQuietly(client, lead.id, {
+    hintState: identity.shopState,
+    actorId,
+    actorType: "pet_owner",
+    req,
+  })
+
   return { ok: true, created, routed, lead }
 }
 
@@ -589,5 +624,9 @@ export async function adminRouteDemandLead(
       userAgent: requestUserAgent(req),
     })
   }
+  // The admin act also delivers to the state's referral partners —
+  // routing to a directory practice and delivering to a partner vet
+  // are separate channels; a lead can travel both.
+  await deliverLeadQuietly(client, leadId, { actorId, actorType: "admin", req })
   return { found: true, routed: out.routed, reason: out.reason, lead: out.lead }
 }

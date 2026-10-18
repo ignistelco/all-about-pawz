@@ -115,6 +115,19 @@ import { pgExec } from "@/lib/pg"
 //                                admin) on the same store. The owner's
 //                                own lead LIST is their own index and
 //                                is not logged, per THE LINE.)
+//   lead.delivered               (telemed_audit_log — referral
+//                                delivery, referral-delivery.ts: a
+//                                captured lead is delivered to the
+//                                ACTIVE referral partners for its
+//                                state (vet_lead_deliveries rows +
+//                                vet_notifications + email). Keyed on
+//                                the lead: lead id, state, delivery
+//                                count and recipient vet ids ride in
+//                                details; there is no consultation
+//                                session. The vet's response to a
+//                                delivered lead rides the existing
+//                                lead.responded with via =
+//                                'referral_delivery' in details.)
 //   payment.recorded             (telemed_audit_log — §8.1 billing:
 //   payment.succeeded              consultation_payments recorded
 //   payment.failed                 state under the decided Connect

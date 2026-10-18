@@ -99,6 +99,10 @@ export interface TelemedNotification {
   /** Delivery state of a send-leg read from email_messages — present on
    *  vet notifications (the vet's sends are recorded there by sendEmail). */
   deliveryStatus?: string | null
+  /** Which channel the row arrived on: an email send recorded in
+   *  email_messages, or an in-app row in the vet's own notification
+   *  store (public.vet_notifications). */
+  channel?: "email" | "in-app"
 }
 
 /**
@@ -581,6 +585,16 @@ export async function notifyConsultClaimed(
  * sendEmail in email_messages (template telemed_%, addressed to their
  * recorded contact email) — newest first. Real rows or []: 0 vets
  * onboarded and 0 consults today means [] is the honest state.
+ *
+ * UPDATE (2026-10-17, referral delivery): the face now ALSO reads the
+ * vet's own in-app store, public.vet_notifications — the store the K3
+ * broadcast writer has written since 20261064 with, in its own words,
+ * "no vet-side reader yet … rows wait for the reader." Referral-lead
+ * deliveries (referral-delivery.ts) write there; this is that reader.
+ * In-app rows merge with the email sends by time, channel-tagged so
+ * the page never mistakes one for the other. A vet with in-app rows
+ * but no recorded contact email now gets their rows (the route's
+ * no-address state applies only when there is nothing at all).
  */
 export async function listVetTelemedNotifications(
   client: pg.Client,
@@ -588,27 +602,57 @@ export async function listVetTelemedNotifications(
 ): Promise<{ email: string | null; notifications: TelemedNotification[] }> {
   const contact = await loadVetContact(client, vetId)
   const email = contact?.email ?? null
-  if (!email) return { email: null, notifications: [] }
-  const res = await client.query(
-    `SELECT id, template, subject, status, "createdAt", "sentAt"
-       FROM public.email_messages
-      WHERE tenant_id = $1 AND "toEmail" = $2 AND template LIKE 'telemed_%'
-      ORDER BY "createdAt" DESC
-      LIMIT 50`,
-    [MASTER_TENANT(), email],
-  )
-  return {
-    email,
-    notifications: res.rows.map((r: any) => ({
-      id: String(r.id),
-      type: String(r.template || ""),
-      title: String(r.subject || ""),
-      body: null,
-      link: VET_PORTAL_LINK,
-      relatedId: null,
-      readAt: null,
-      createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
-      deliveryStatus: r.status ? String(r.status) : null,
-    })),
+  const notifications: TelemedNotification[] = []
+  if (email) {
+    const res = await client.query(
+      `SELECT id, template, subject, status, "createdAt", "sentAt"
+         FROM public.email_messages
+        WHERE tenant_id = $1 AND "toEmail" = $2 AND template LIKE 'telemed_%'
+        ORDER BY "createdAt" DESC
+        LIMIT 50`,
+      [MASTER_TENANT(), email],
+    )
+    notifications.push(
+      ...res.rows.map((r: any) => ({
+        id: String(r.id),
+        type: String(r.template || ""),
+        title: String(r.subject || ""),
+        body: null,
+        link: VET_PORTAL_LINK,
+        relatedId: null,
+        readAt: null,
+        createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
+        deliveryStatus: r.status ? String(r.status) : null,
+        channel: "email" as const,
+      })),
+    )
   }
+  const inApp = await client
+    .query(
+      `SELECT id, notification_type, title, body, link, is_read, created_at
+         FROM public.vet_notifications
+        WHERE tenant_id = $1 AND vet_id = $2::uuid
+        ORDER BY created_at DESC
+        LIMIT 50`,
+      [MASTER_TENANT(), vetId],
+    )
+    .catch(() => ({ rows: [] as any[] }))
+  notifications.push(
+    ...inApp.rows.map((r: any) => ({
+      id: String(r.id),
+      type: String(r.notification_type || ""),
+      title: String(r.title || ""),
+      body: r.body ? String(r.body) : null,
+      link: r.link ? String(r.link) : null,
+      relatedId: null,
+      readAt: r.is_read && r.created_at ? new Date(r.created_at).toISOString() : null,
+      createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
+      deliveryStatus: null,
+      channel: "in-app" as const,
+    })),
+  )
+  notifications.sort((a, b) =>
+    String(b.createdAt || "").localeCompare(String(a.createdAt || "")),
+  )
+  return { email, notifications: notifications.slice(0, 50) }
 }

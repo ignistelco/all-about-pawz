@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { pgQueryStrict } from "@/lib/pg"
+import { withPg } from "@/lib/crm/enterprise"
+import { deliverLeadQuietly } from "@/lib/telemedicine/referral-delivery"
 
 // POST /api/vet-leads — tele-vet intake. Writes a vet_leads row (status "new")
 // that partner vets work from; consent is required before anyone is contacted.
+// After the write, the lead is delivered to the state's ACTIVE referral
+// partners (referral-delivery.ts) — fail-soft: delivery never fails intake.
 
 export const dynamic = "force-dynamic"
 
@@ -61,7 +65,13 @@ export async function POST(req: NextRequest) {
         /^[0-9a-f-]{36}$/i.test(triageId) ? triageId : null,
       ],
     )
-    return NextResponse.json({ ok: true, id: r[0]?.id ?? null })
+    const leadId = r[0]?.id ?? null
+    if (leadId) {
+      await withPg(async (client) => {
+        await deliverLeadQuietly(client, leadId, { actorType: "system" })
+      }).catch(() => null)
+    }
+    return NextResponse.json({ ok: true, id: leadId })
   } catch (e) {
     console.error("[vet-leads]", e)
     return NextResponse.json({ error: "Could not submit right now. Please call (901) 722-1114." }, { status: 500 })

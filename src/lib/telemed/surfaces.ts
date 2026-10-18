@@ -465,6 +465,22 @@ export const TELEMED_SECTIONS: TelemedSectionDef[] = [
           { label: "Status", key: "status" },
         ],
       },
+      {
+        table: "vet_lead_deliveries",
+        title: "Referral leads sent to you",
+        description:
+          "Leads from pet owners in states where you are a referral partner, delivered to you by the platform when the lead was captured. Mark one viewed when you have read it, and respond so the pet owner hears back from you — your response is sent to the owner and kept on the lead. A referral carries no session or prescribing rights; it is the owner's request, handed to you because your state is yours.",
+        columns: [
+          { label: "Received", key: "sent_at" },
+          { label: "Owner", key: "owner_name" },
+          { label: "Pet", key: "pet_name" },
+          { label: "Species", key: "pet_species" },
+          { label: "Urgency", key: "urgency" },
+          { label: "State", key: "jurisdiction" },
+          { label: "Vet", key: "vet_name" },
+          { label: "Status", key: "delivery_label" },
+        ],
+      },
     ],
   },
   {
