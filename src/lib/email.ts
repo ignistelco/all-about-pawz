@@ -55,6 +55,7 @@ import {
 import { getTemplateDef } from "./email/templates"
 import { isCustomerFacingTemplate, recordCustomerNotification } from "./customer-notifications"
 import { getEmailProviderSettings } from "./email/provider-settings"
+import { resolveResendTemplate, toResendVariables } from "./email/resend-templates"
 
 // ---------------------------------------------------------------------------
 // Email via Resend npm package, called from Next.js server routes.
@@ -65,6 +66,14 @@ import { getEmailProviderSettings } from "./email/provider-settings"
 //
 // Every template renders through src/lib/email/design.ts — the All About Pawz
 // branded frame — so nothing plain-text or "single box" ever leaves the salon.
+//
+// RESEND TEMPLATES (owner rule): when the app's template key is mapped in
+// src/lib/email/resend-templates.ts to a template that lives in the
+// platform's Resend account, the send goes out through that template
+// (template id/alias + variables) and the hand-built HTML below is NOT
+// sent. Unmapped keys keep the HTML path until their template exists —
+// they are the owner's gap list. A mapped send that Resend rejects fails
+// loudly (audit FAILED); it never falls back to hand-built HTML.
 // ---------------------------------------------------------------------------
 
 // Per-key Resend client cache: one client per configured Resend key, so the
@@ -163,10 +172,41 @@ export async function sendEmail(opts: {
   /** Extra MIME headers (support threading: In-Reply-To / References).
    *  Passed through to Resend. */
   headers?: Record<string, string>
+  /** Variables for the Resend-template path (see resend-templates.ts for
+   *  the naming contract — build them with toResendVariables). Used only
+   *  when this send's template key is mapped to a Resend template; the
+   *  HTML path ignores them. */
+  variables?: Record<string, string | number>
 }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
   if (!opts.to) return { ok: false, error: "No recipient" }
 
   const tid = opts.tenantId || TENANT_ID
+
+  // 0. Resolve the tenant's email provider + any Resend-template mapping
+  // BEFORE the audit row, so the row records what will actually be sent.
+  // Templates are shared/brand-controlled: franchise key (their domain)
+  // or the master env key.
+  const provider = await getEmailProviderSettings(tid)
+  // The templates live in the PLATFORM's Resend account, so a mapping only
+  // applies when this send goes out on the platform (env) key. A franchise
+  // tenant sending on its own key keeps the HTML path.
+  const onPlatformKey =
+    !!process.env.RESEND_API_KEY && provider.resendApiKey === process.env.RESEND_API_KEY
+  const resendTpl = onPlatformKey
+    ? await resolveResendTemplate(opts.template).catch(() => null)
+    : null
+  const variables = opts.variables ?? {}
+  // For a template send there is no local HTML: the audit body becomes a
+  // snapshot of exactly what Resend was asked to render (template ref +
+  // variables), so the trail records the template used.
+  const auditBody = resendTpl
+    ? JSON.stringify({
+        via: "resend_template",
+        resend_template: resendTpl.ref,
+        source: resendTpl.source,
+        variables,
+      })
+    : opts.html
 
   // 1. Audit trail
   let emailRecord: any = null
@@ -176,7 +216,7 @@ export async function sendEmail(opts: {
       toEmail: opts.to,
       template: opts.template,
       subject: opts.subject,
-      body: opts.html,
+      body: auditBody,
       status: "QUEUED",
       relatedBookingId: opts.relatedBookingId || null,
       relatedInvoiceId: opts.relatedInvoiceId || null,
@@ -203,9 +243,7 @@ export async function sendEmail(opts: {
     }).catch(() => {})
   }
 
-  // 2. Resolve the tenant's email provider — franchise key (their domain)
-  // or the master env key. Templates are shared/brand-controlled either way.
-  const provider = await getEmailProviderSettings(tid)
+  // 2. Provider gate — no key, no send (the audit row records why).
   if (!provider.resendApiKey) {
     const errMsg = provider.tableExists
       ? "No Resend API key configured for this tenant — set one at Admin → Settings → Email"
@@ -223,15 +261,30 @@ export async function sendEmail(opts: {
       await repo.update("email_messages", emailRecord.id, { status: "SENDING" })
     }
 
-    const { data, error } = await resend.emails.send({
-      from: provider.from,
-      to: opts.to,
-      subject: opts.subject,
-      html: opts.html,
-      ...(opts.attachments && opts.attachments.length > 0 ? { attachments: opts.attachments } : {}),
-      ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
-      ...(opts.headers && Object.keys(opts.headers).length > 0 ? { headers: opts.headers } : {}),
-    })
+    // Template path: Resend renders the mapped template with the caller's
+    // variables — no local HTML, and no local subject (the template's own
+    // subject rules; the audit row above keeps ours as the record of
+    // intent). Attachments / reply-to / headers ride the same base
+    // options in both paths. A Resend rejection here lands FAILED below —
+    // never a silent fallback to the HTML that the template replaces.
+    const { data, error } = resendTpl
+      ? await resend.emails.send({
+          from: provider.from,
+          to: opts.to,
+          template: { id: resendTpl.ref, variables },
+          ...(opts.attachments && opts.attachments.length > 0 ? { attachments: opts.attachments } : {}),
+          ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
+          ...(opts.headers && Object.keys(opts.headers).length > 0 ? { headers: opts.headers } : {}),
+        })
+      : await resend.emails.send({
+          from: provider.from,
+          to: opts.to,
+          subject: opts.subject,
+          html: opts.html,
+          ...(opts.attachments && opts.attachments.length > 0 ? { attachments: opts.attachments } : {}),
+          ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
+          ...(opts.headers && Object.keys(opts.headers).length > 0 ? { headers: opts.headers } : {}),
+        })
 
     if (error) {
       if (emailRecord?.id) {
@@ -259,7 +312,7 @@ export async function sendEmail(opts: {
           channel: "EMAIL",
           direction: "OUTBOUND",
           subject: opts.subject,
-          body: opts.html,
+          body: auditBody,
           status: "SENT",
           relatedBookingId: opts.relatedBookingId || null,
           sentAt: new Date().toISOString(),
@@ -296,12 +349,14 @@ function refOf(id?: string): string | undefined {
 // ---------------------------------------------------------------------------
 
 export async function sendCustomerWelcome(customer: { id: string; firstName: string; lastName: string; email: string }) {
+  const firstName = customer.firstName || firstNameOf(customer.lastName) || "there"
   return sendEmail({
     customerId: customer.id,
     to: customer.email,
     template: "customer_welcome",
     subject: "Welcome to All About Pawz",
-    html: customerWelcomeHtml({ firstName: customer.firstName || firstNameOf(customer.lastName) || "there" }),
+    html: customerWelcomeHtml({ firstName }),
+    variables: toResendVariables({ firstName }),
   })
 }
 
@@ -350,36 +405,39 @@ export async function sendBookingRequest(b: {
         ? `We got it — ${b.dogName}'s appointment request is in`
         : "We got it — your appointment request is in",
       html: bookingRequestHtml(data),
+      variables: toResendVariables({ ...data }),
       relatedBookingId: b.bookingId,
     })
   }
 
   const salonTo = await salonAlertTo()
   if (salonTo) {
+    const notifyData = {
+      ownerName: b.ownerName,
+      dogName: b.dogName || undefined,
+      service: b.service,
+      size: b.size || undefined,
+      date: b.date || undefined,
+      time: b.time || undefined,
+      email: customerEmail || "",
+      phone: b.phone || "",
+      notes: b.notes || undefined,
+      bookingRef: refOf(b.bookingId),
+      breed: b.breed || undefined,
+      weight: b.weightLbs != null ? String(b.weightLbs) : undefined,
+      age,
+      itemLines: b.itemLines,
+      promoCode: b.promoCode || undefined,
+      pointsRedeemed: b.pointsRedeemed || undefined,
+      total: b.total,
+    }
     await sendEmail({
       customerId: b.customerId,
       to: salonTo,
       template: "booking_notification",
       subject: `New appointment request — ${b.ownerName}${b.dogName ? ` (${b.dogName})` : ""}${b.date ? ` · ${b.date}${b.time ? ` ${b.time}` : ""}` : ""}`,
-      html: bookingNotificationHtml({
-        ownerName: b.ownerName,
-        dogName: b.dogName || undefined,
-        service: b.service,
-        size: b.size || undefined,
-        date: b.date || undefined,
-        time: b.time || undefined,
-        email: customerEmail || "",
-        phone: b.phone || "",
-        notes: b.notes || undefined,
-        bookingRef: refOf(b.bookingId),
-        breed: b.breed || undefined,
-        weight: b.weightLbs != null ? String(b.weightLbs) : undefined,
-        age,
-        itemLines: b.itemLines,
-        promoCode: b.promoCode || undefined,
-        pointsRedeemed: b.pointsRedeemed || undefined,
-        total: b.total,
-      }),
+      html: bookingNotificationHtml(notifyData),
+      variables: toResendVariables(notifyData),
       relatedBookingId: b.bookingId,
     })
   }
@@ -440,6 +498,7 @@ export async function sendBookingConfirmation(b: {
       template: "booking_confirmed",
       subject: b.dogName ? `${b.dogName}'s appointment is confirmed` : "Your appointment is confirmed",
       html: bookingConfirmedHtml(data),
+      variables: toResendVariables({ ...data }),
       relatedBookingId: b.bookingId,
       attachments: [
         {
@@ -452,30 +511,32 @@ export async function sendBookingConfirmation(b: {
 
   const salonTo = await salonAlertTo()
   if (salonTo) {
+    const notifyData = {
+      ownerName: b.ownerName,
+      dogName: b.dogName || undefined,
+      service: b.service,
+      size: b.size || undefined,
+      date: b.date || undefined,
+      time: b.time || undefined,
+      email: customerEmail || "",
+      phone: b.phone || "",
+      notes: b.notes || undefined,
+      bookingRef: refOf(b.bookingId),
+      breed: b.breed || undefined,
+      weight: b.weightLbs != null ? String(b.weightLbs) : undefined,
+      age,
+      itemLines: b.itemLines,
+      promoCode: b.promoCode || undefined,
+      pointsRedeemed: b.pointsRedeemed || undefined,
+      total: b.total,
+    }
     await sendEmail({
       customerId: b.customerId,
       to: salonTo,
       template: "booking_notification",
       subject: `New booking — ${b.ownerName}${b.dogName ? ` (${b.dogName})` : ""}${b.date ? ` · ${b.date}${b.time ? ` ${b.time}` : ""}` : ""}`,
-      html: bookingNotificationHtml({
-        ownerName: b.ownerName,
-        dogName: b.dogName || undefined,
-        service: b.service,
-        size: b.size || undefined,
-        date: b.date || undefined,
-        time: b.time || undefined,
-        email: customerEmail || "",
-        phone: b.phone || "",
-        notes: b.notes || undefined,
-        bookingRef: refOf(b.bookingId),
-        breed: b.breed || undefined,
-        weight: b.weightLbs != null ? String(b.weightLbs) : undefined,
-        age,
-        itemLines: b.itemLines,
-        promoCode: b.promoCode || undefined,
-        pointsRedeemed: b.pointsRedeemed || undefined,
-        total: b.total,
-      }),
+      html: bookingNotificationHtml(notifyData),
+      variables: toResendVariables(notifyData),
       relatedBookingId: b.bookingId,
     })
   }
@@ -506,26 +567,36 @@ export async function sendPreCheckIn(b: {
 
   const salonTo = await salonAlertTo()
   if (salonTo) {
+    const notifyData = {
+      ownerName: b.ownerName || "Customer",
+      email: b.email || "",
+      dogName: b.dogName || undefined,
+      service: b.service,
+      date: b.date || undefined,
+      time: b.time || undefined,
+      bookingRef: refOf(b.bookingId),
+      answers: { ...b.answers, matting },
+    }
     await sendEmail({
       customerId: b.customerId,
       to: salonTo,
       template: "precheckin_notification",
       subject: `Pre check-in complete — ${b.ownerName || "Customer"}${b.dogName ? ` (${b.dogName})` : ""}${b.date ? ` · ${b.date}` : ""}`,
-      html: preCheckInNotificationHtml({
-        ownerName: b.ownerName || "Customer",
-        email: b.email || "",
-        dogName: b.dogName || undefined,
-        service: b.service,
-        date: b.date || undefined,
-        time: b.time || undefined,
-        bookingRef: refOf(b.bookingId),
-        answers: { ...b.answers, matting },
-      }),
+      html: preCheckInNotificationHtml(notifyData),
+      variables: toResendVariables(notifyData),
       relatedBookingId: b.bookingId,
     })
   }
 
   if (b.email) {
+    const receivedData = {
+      firstName: firstNameOf(b.ownerName) || "there",
+      dogName: b.dogName || undefined,
+      service: b.service,
+      date: b.date || "your appointment",
+      time: b.time || undefined,
+      bookingRef: refOf(b.bookingId),
+    }
     await sendEmail({
       customerId: b.customerId,
       to: b.email,
@@ -533,14 +604,8 @@ export async function sendPreCheckIn(b: {
       subject: b.dogName
         ? `Pre check-in complete — ${b.dogName}'s ${b.service} on ${b.date || "your day"}`
         : `Pre check-in complete — your ${b.service}`,
-      html: preCheckInReceivedHtml({
-        firstName: firstNameOf(b.ownerName) || "there",
-        dogName: b.dogName || undefined,
-        service: b.service,
-        date: b.date || "your appointment",
-        time: b.time || undefined,
-        bookingRef: refOf(b.bookingId),
-      }),
+      html: preCheckInReceivedHtml(receivedData),
+      variables: toResendVariables(receivedData),
       relatedBookingId: b.bookingId,
     })
   }
@@ -557,23 +622,25 @@ export async function sendOrderPlacedAlert(o: {
 }) {
   const salonTo = await salonAlertTo()
   if (!salonTo) return { ok: true, skipped: true }
+  const notifyData = {
+    customerName: o.customerName,
+    email: o.email || "",
+    phone: o.phone || "",
+    orderNumber: o.orderNumber,
+    items: o.items,
+    subtotal: o.subtotal,
+    shipping: o.shipping,
+    tax: o.tax,
+    total: o.total,
+    shipTo: o.shipTo,
+  }
   return sendEmail({
     customerId: o.customerId,
     to: salonTo,
     template: "order_notification",
     subject: `New shop order — ${o.orderNumber}${o.total ? ` · ${o.total}` : ""}${o.customerName ? ` · ${o.customerName}` : ""}`,
-    html: orderNotificationHtml({
-      customerName: o.customerName,
-      email: o.email || "",
-      phone: o.phone || "",
-      orderNumber: o.orderNumber,
-      items: o.items,
-      subtotal: o.subtotal,
-      shipping: o.shipping,
-      tax: o.tax,
-      total: o.total,
-      shipTo: o.shipTo,
-    }),
+    html: orderNotificationHtml(notifyData),
+    variables: toResendVariables(notifyData),
     relatedOrderId: o.orderId,
   })
 }
@@ -586,23 +653,25 @@ export async function sendSubscriptionAlert(s: {
 }) {
   const salonTo = await salonAlertTo()
   if (!salonTo) return { ok: true, skipped: true }
+  const notifyData = {
+    event: s.event,
+    memberName: s.memberName,
+    email: s.email || "",
+    dogName: s.dogName || undefined,
+    planName: s.planName,
+    billingInterval: s.billingInterval,
+    price: s.price,
+    periodEnd: s.periodEnd,
+    oldPlanName: s.oldPlanName,
+    promoCode: s.promoCode,
+    chargedOn: s.chargedOn,
+  }
   return sendEmail({
     to: salonTo,
     template: `subscription_${s.event}`,
     subject: `${s.event === "signup" ? "New Bath Club member" : s.event === "renewal" ? "Bath Club renewal" : s.event === "plan_change" ? "Bath Club plan change" : s.event === "cancelled" ? "Bath Club cancellation" : "Bath Club renewal reminder"} — ${s.memberName} · ${s.planName}`,
-    html: subscriptionNotificationHtml({
-      event: s.event,
-      memberName: s.memberName,
-      email: s.email || "",
-      dogName: s.dogName || undefined,
-      planName: s.planName,
-      billingInterval: s.billingInterval,
-      price: s.price,
-      periodEnd: s.periodEnd,
-      oldPlanName: s.oldPlanName,
-      promoCode: s.promoCode,
-      chargedOn: s.chargedOn,
-    }),
+    html: subscriptionNotificationHtml(notifyData),
+    variables: toResendVariables(notifyData),
   })
 }
 
@@ -630,6 +699,7 @@ export async function sendSubscriptionPlanChanged(c: {
     template: "subscription_plan_changed",
     subject: `Your Bath Club plan is now ${c.newPlanName}`,
     html: subscriptionPlanChangedHtml(data),
+    variables: toResendVariables({ ...data }),
   })
   // The salon's copy — the owner wants every subscription event in the inbox.
   await sendSubscriptionAlert({
@@ -666,25 +736,28 @@ export async function sendConsultationRequest(c: {
       template: "consultation_request",
       subject: "We got your consultation request",
       html: consultationRequestHtml(data),
+      variables: toResendVariables({ ...data }),
       relatedBookingId: c.consultationId,
     })
   }
   const salonTo = await salonAlertTo()
   if (salonTo) {
+    const notifyData = {
+      name: c.name,
+      dogName: c.dogName || undefined,
+      breed: c.breed || undefined,
+      concerns: c.concerns || undefined,
+      preferredTime: c.preferredTime || undefined,
+      email: customerEmail || "",
+      phone: c.phone || "",
+    }
     await sendEmail({
       customerId: c.customerId,
       to: salonTo,
       template: "consultation_notification",
       subject: `New consultation request — ${c.name}`,
-      html: consultationNotificationHtml({
-        name: c.name,
-        dogName: c.dogName || undefined,
-        breed: c.breed || undefined,
-        concerns: c.concerns || undefined,
-        preferredTime: c.preferredTime || undefined,
-        email: customerEmail || "",
-        phone: c.phone || "",
-      }),
+      html: consultationNotificationHtml(notifyData),
+      variables: toResendVariables(notifyData),
       relatedBookingId: c.consultationId,
     })
   }
@@ -708,6 +781,7 @@ export async function sendPaymentReceipt(p: {
     template: "payment_confirmation",
     subject: `Receipt — your ${p.amount} payment`,
     html: paymentConfirmationHtml(data),
+    variables: toResendVariables({ ...data }),
     relatedBookingId: p.bookingId,
   })
 }
@@ -736,6 +810,7 @@ export async function sendOrderReceipt(o: {
     template: "order_confirmation",
     subject: `Order ${o.orderNumber} confirmed — thank you!`,
     html: orderConfirmationHtml(data),
+    variables: toResendVariables({ ...data }),
     relatedOrderId: o.orderId,
   })
 }
@@ -769,6 +844,7 @@ export async function sendAbandonedBooking(b: {
     template: "abandoned_booking",
     subject: `Finish your booking${b.dogName ? ` — ${b.dogName}'s appointment is saved` : " — your appointment is saved"}`,
     html: abandonedBookingHtml(data),
+    variables: toResendVariables({ ...data }),
     relatedBookingId: b.bookingId,
   })
 }
@@ -780,17 +856,19 @@ export async function sendAbandonedCart(b: {
   items: { name: string; qty: string | number; price: string }[]
   subtotal: string; bagUrl: string
 }) {
+  const data = {
+    firstName: b.firstName || "there",
+    items: b.items,
+    subtotal: b.subtotal,
+    bagUrl: b.bagUrl,
+  }
   return sendEmail({
     customerId: b.customerId,
     to: b.email,
     template: "abandoned_cart",
     subject: "You left something in your bag — it's saved",
-    html: abandonedCartHtml({
-      firstName: b.firstName || "there",
-      items: b.items,
-      subtotal: b.subtotal,
-      bagUrl: b.bagUrl,
-    }),
+    html: abandonedCartHtml(data),
+    variables: toResendVariables(data),
   })
 }
 
@@ -801,20 +879,22 @@ export async function sendAppointmentReminder(b: {
   service: string; size?: string | null; date: string; time?: string | null
   bookingId?: string
 }) {
+  const data = {
+    firstName: firstNameOf(b.ownerName) || "there",
+    dogName: b.dogName || undefined,
+    service: b.service,
+    size: b.size || undefined,
+    date: b.date,
+    time: b.time || undefined,
+    bookingRef: refOf(b.bookingId),
+  }
   return sendEmail({
     customerId: b.customerId,
     to: b.email,
     template: "appointment_reminder",
     subject: `${b.time ? `${b.time} — ` : ""}${b.dogName ? `${b.dogName}'s groom` : "Your groom"} is almost here`,
-    html: appointmentReminderHtml({
-      firstName: firstNameOf(b.ownerName) || "there",
-      dogName: b.dogName || undefined,
-      service: b.service,
-      size: b.size || undefined,
-      date: b.date,
-      time: b.time || undefined,
-      bookingRef: refOf(b.bookingId),
-    }),
+    html: appointmentReminderHtml(data),
+    variables: toResendVariables(data),
     relatedBookingId: b.bookingId,
   })
 }
@@ -841,6 +921,7 @@ export async function sendAppointmentCanceled(b: {
     template: "appointment_canceled",
     subject: `Your ${b.date} appointment was canceled`,
     html: appointmentCanceledHtml(data),
+    variables: toResendVariables({ ...data }),
     relatedBookingId: b.bookingId,
   })
 }
@@ -867,6 +948,7 @@ export async function sendAppointmentRescheduled(b: {
     template: "appointment_rescheduled",
     subject: `New time confirmed — ${b.date}${b.time ? ` at ${b.time}` : ""}`,
     html: appointmentRescheduledHtml(data),
+    variables: toResendVariables({ ...data }),
     relatedBookingId: b.bookingId,
   })
 }
@@ -901,15 +983,17 @@ export async function sendPortalInvite(opts: {
   lastName?: string | null
 }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
   const fullName = [opts.firstName, opts.lastName].filter(Boolean).join(" ").trim()
+  const inviteData = {
+    fullName: fullName || undefined,
+    role: opts.role,
+    actionLink: opts.actionLink,
+  }
   return sendEmail({
     to: opts.to,
     template: "team_member_invite",
     subject: `You're invited — ${opts.role ? opts.role.charAt(0).toUpperCase() + opts.role.slice(1) : "team member"} at All About Pawz`,
-    html: teamMemberInviteHtml({
-      fullName: fullName || undefined,
-      role: opts.role,
-      actionLink: opts.actionLink,
-    }),
+    html: teamMemberInviteHtml(inviteData),
+    variables: toResendVariables(inviteData),
   })
 }
 
@@ -931,26 +1015,30 @@ export async function sendPortalWelcome(opts: {
 }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
   const firstName = firstNameOf(opts.firstName) || "there"
   const rolePretty = opts.role ? opts.role.charAt(0).toUpperCase() + opts.role.slice(1) : "Team"
+  const accountData = {
+    firstName,
+    role: opts.role,
+    signinUrl: signinDoorFor(opts.role),
+    hasTempPassword: true,
+  }
   return sendEmail({
     to: opts.to,
     template: "new_account_created",
     subject: `Your All About Pawz ${rolePretty} account is ready`,
-    html: newAccountCreatedHtml({
-      firstName,
-      role: opts.role,
-      signinUrl: signinDoorFor(opts.role),
-      hasTempPassword: true,
-    }),
+    html: newAccountCreatedHtml(accountData),
+    variables: toResendVariables(accountData),
   })
 }
 
 export async function sendWelcomeBack(opts: { to: string; firstName?: string | null; customerId?: string }) {
+  const firstName = firstNameOf(opts.firstName) || "there"
   return sendEmail({
     customerId: opts.customerId,
     to: opts.to,
     template: "welcome_back",
     subject: "Welcome back — your profile's ready when you are",
-    html: welcomeBackHtml({ firstName: firstNameOf(opts.firstName) || "there" }),
+    html: welcomeBackHtml({ firstName }),
+    variables: toResendVariables({ firstName }),
   })
 }
 
@@ -966,64 +1054,73 @@ export async function sendNewDeviceLogin(opts: { to: string; firstName?: string 
     template: "login_new_device",
     subject: "New device signed in to your account",
     html: newDeviceLoginHtml(d),
+    variables: toResendVariables({ ...d }),
   })
 }
 
 // ---- Learning Center ----------------------------------------------------------------
 
 export async function sendEnrollmentWelcome(e: { to: string; firstName?: string | null; programName?: string; instructor?: string }) {
+  const data = {
+    firstName: firstNameOf(e.firstName) || "there",
+    programName: e.programName,
+    instructor: e.instructor,
+  }
   return sendEmail({
     to: e.to,
     template: "enrollment_welcome",
     subject: `You're enrolled in ${e.programName || "the Learning Center"}`,
-    html: enrollmentWelcomeHtml({
-      firstName: firstNameOf(e.firstName) || "there",
-      programName: e.programName,
-      instructor: e.instructor,
-    }),
+    html: enrollmentWelcomeHtml(data),
+    variables: toResendVariables(data),
   })
 }
 
 export async function sendClassReminder(c: { to: string; firstName?: string | null; moduleName: string; percentComplete: number; programName?: string; minutesLeft?: number }) {
+  const data = {
+    firstName: firstNameOf(c.firstName) || "there",
+    moduleName: c.moduleName,
+    percentComplete: c.percentComplete,
+    programName: c.programName,
+    minutesLeft: c.minutesLeft,
+  }
   return sendEmail({
     to: c.to,
     template: "class_reminder",
     subject: `${firstNameOf(c.firstName) || "Good news"}, '${c.moduleName}' is ${c.percentComplete}% done`,
-    html: classReminderHtml({
-      firstName: firstNameOf(c.firstName) || "there",
-      moduleName: c.moduleName,
-      percentComplete: c.percentComplete,
-      programName: c.programName,
-      minutesLeft: c.minutesLeft,
-    }),
+    html: classReminderHtml(data),
+    variables: toResendVariables(data),
   })
 }
 
 export async function sendCompletionCongratulations(c: { to: string; firstName?: string | null; completedWhat: string; completedOn?: string; nextStep?: string }) {
+  const data = {
+    firstName: firstNameOf(c.firstName) || "there",
+    completedWhat: c.completedWhat,
+    completedOn: c.completedOn || new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }),
+    nextStep: c.nextStep,
+  }
   return sendEmail({
     to: c.to,
     template: "completion_congratulations",
     subject: `Congratulations — you completed ${c.completedWhat}!`,
-    html: completionCongratulationsHtml({
-      firstName: firstNameOf(c.firstName) || "there",
-      completedWhat: c.completedWhat,
-      completedOn: c.completedOn || new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }),
-      nextStep: c.nextStep,
-    }),
+    html: completionCongratulationsHtml(data),
+    variables: toResendVariables(data),
   })
 }
 
 export async function sendEnrollmentNotification(e: { name?: string; email: string; program?: string; enrolledAt?: string }) {
+  const data = {
+    name: e.name || "New member",
+    email: e.email,
+    program: e.program,
+    enrolledAt: e.enrolledAt || new Date().toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "long", timeStyle: "short" }),
+  }
   return sendEmail({
     to: process.env.MANAGEMENT_NOTIFY_EMAIL || "booking@aapawz.com",
     template: "enrollment_notification",
     subject: `New enrollment — ${e.name || e.email}`,
-    html: enrollmentNotificationHtml({
-      name: e.name || "New member",
-      email: e.email,
-      program: e.program,
-      enrolledAt: e.enrolledAt || new Date().toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "long", timeStyle: "short" }),
-    }),
+    html: enrollmentNotificationHtml(data),
+    variables: toResendVariables(data),
   })
 }
 
@@ -1040,6 +1137,7 @@ export async function sendSubscriptionBillingNotice(s: SubscriptionBillingData &
     template: "subscription_billing_notice",
     subject: `Heads up: ${s.amount} renews on ${s.billingDate}`,
     html: subscriptionBillingHtml(s),
+    variables: toResendVariables({ ...s, to: undefined, customerId: undefined, ledgerKey: undefined }),
     ...(s.ledgerKey ? { relatedBookingId: s.ledgerKey } : {}),
   })
 }
@@ -1051,6 +1149,7 @@ export async function sendMembershipActive(m: MembershipData & { to: string; cus
     template: "membership_active",
     subject: `Your ${m.planName} membership is active`,
     html: membershipActiveHtml(m),
+    variables: toResendVariables({ ...m, to: undefined, customerId: undefined }),
   })
 }
 
@@ -1068,6 +1167,7 @@ export async function sendSubscriptionRenewalReminder(
     template: "subscription_renewal_reminder",
     subject: `Heads up: ${s.amount} renews on ${s.renewsOn}`,
     html: subscriptionRenewalReminderHtml(s),
+    variables: toResendVariables({ ...s, to: undefined, customerId: undefined }),
   })
 }
 
@@ -1122,6 +1222,7 @@ export async function sendSalonMessage(opts: {
     template: "salon_message",
     subject: opts.subject || "A note from All About Pawz",
     html,
+    variables: toResendVariables({ subject: opts.subject, message: opts.message }),
   })
 }
 
@@ -1155,6 +1256,11 @@ export async function sendOrderStatusUpdate(opts: {
     template: "order_alert",
     subject: `Your order ${opts.orderNumber} — All About Pawz`,
     html,
+    variables: toResendVariables({
+      orderNumber: opts.orderNumber,
+      statusNote: opts.statusNote,
+      firstName: opts.firstName,
+    }),
   })
 }
 

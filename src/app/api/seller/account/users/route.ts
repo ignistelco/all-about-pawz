@@ -4,6 +4,7 @@ import { sellerContext, sellerContextError } from "@/lib/sellers/api-context";
 import { writeSellerAudit, requestIp } from "@/lib/sellers/audit";
 import { createHash, randomBytes } from "crypto";
 import { sendEmail } from "@/lib/email";
+import { toResendVariables } from "@/lib/email/resend-templates";
 import {
   TEAM_ROLES,
   TEAM_MANAGER_ROLES,
@@ -75,6 +76,13 @@ async function sendInviteEmail(args: {
     to: args.to,
     template: "seller-team-invite",
     subject: `You've been invited to join ${args.storeName} on All About Pawz`,
+    variables: toResendVariables({
+      inviteeName: args.name || undefined,
+      inviteeEmail: args.to,
+      storeName: args.storeName,
+      roleLabel,
+      acceptUrl: link,
+    }),
     html: `<p>Hi${args.name ? ` ${args.name}` : ""},</p>
 <p><strong>${args.storeName}</strong> has invited you to join their seller team as <strong>${roleLabel}</strong>.</p>
 <p><a href="${link}">Accept the invitation</a> — sign in with this email address (${args.to}) and your team access activates. The link expires in 7 days.</p>

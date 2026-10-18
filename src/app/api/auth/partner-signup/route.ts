@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { sendEmail } from "@/lib/email"
+import { toResendVariables } from "@/lib/email/resend-templates"
 import { BRAND, button, eyebrow, frame, h1, noteBox, p, taglineFlourish, esc } from "@/lib/email/design"
 import { findAuthUserByEmail, getSupabaseAdmin } from "@/lib/pawz-auth"
 
@@ -144,6 +145,7 @@ export async function POST(req: NextRequest) {
       template: "partner_signup_link",
       subject: "Sign in to your All About Pawz application",
       html: signinEmailHtml(derivedName, link),
+      variables: toResendVariables({ name: derivedName, signinUrl: link }),
     })
     if (!send.ok) {
       console.error("[partner-signup] email send failed:", send.error)

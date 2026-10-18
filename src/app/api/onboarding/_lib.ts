@@ -19,6 +19,7 @@ import { pgQuery, pgQueryStrict } from "@/lib/pg"
 import { tenantId } from "@/lib/partner-applications"
 import { SESSION_COOKIE_NAME, verifySessionToken, getSupabaseAdmin, findAuthUserByEmail } from "@/lib/pawz-auth"
 import { sendEmail } from "@/lib/email"
+import { toResendVariables } from "@/lib/email/resend-templates"
 import { SITE_URL } from "@/lib/site-url"
 import * as Engine from "@/lib/onboarding"
 
@@ -755,6 +756,7 @@ export async function issueOtp(caseId: string, channel: "email" | "phone", desti
       template: "onboarding_email_otp",
       subject: "Your All About Pawz verification code",
       html: `<p>Your verification code is <strong style="font-size:20px;letter-spacing:2px">${code}</strong>.</p><p>It expires in 10 minutes. If you did not start an application, you can ignore this email.</p>`,
+      variables: toResendVariables({ code, expiresInMinutes: 10 }),
       tenantId: tenantId(),
     }).catch(() => ({ ok: false as const }))
     return { sent: r.ok, pendingVendor: false }
@@ -829,6 +831,7 @@ export async function sendResumeEmail(caseId: string, email: string, token: stri
     template: "onboarding_resume_link",
     subject: "Your All About Pawz application — pick up where you left off",
     html: `<p>Thanks for starting your All About Pawz partner application.</p><p>Use this secure link whenever you need to come back to it — it opens your application exactly where you left off:</p><p><a href="${url}">${url}</a></p><p>The link works for 7 days. We also emailed you a 6-digit verification code — you'll enter it on the next step to confirm this email address and create your account password.</p><p>If you didn't start an application with us, you can ignore this email.</p>`,
+    variables: toResendVariables({ resumeUrl: url }),
     tenantId: tenantId(),
   }).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : "send failed" }))
   return { sent: r.ok, ...(r.ok ? {} : { error: "error" in r && r.error ? String(r.error) : "Email could not be sent." }) }
@@ -880,6 +883,7 @@ export async function sendApplicationResumeEmail(caseId: string, email: string):
     template: "onboarding_resume_link",
     subject: "Your All About Pawz application — pick up where you left off",
     html: `<p>Thanks for starting your All About Pawz partner application.</p><p>Whenever you're ready to continue, open your application here:</p><p><a href="${url}">${url}</a></p><p>You'll sign in with this email address (Google or the email sign-in link) and land right where you left off — every answer saves as you go. Your account menu also shows your application's status whenever you're signed in.</p><p>If you didn't start an application with us, you can ignore this email.</p>`,
+    variables: toResendVariables({ resumeUrl: url }),
     tenantId: tenantId(),
   }).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : "send failed" }))
   return { sent: r.ok, ...(r.ok ? {} : { error: "error" in r && r.error ? String(r.error) : "Email could not be sent." }) }
