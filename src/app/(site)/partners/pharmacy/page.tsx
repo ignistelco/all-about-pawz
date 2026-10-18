@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { BadgeCheck, Package, Pill, RefreshCw, ShieldCheck, Users } from "lucide-react"
 import { PartnerLanding } from "@/components/site/partner-landing"
-import { PartnerApplyForm } from "@/components/site/partner-apply-form"
 import { SITE_URL } from "@/lib/site-url"
 
 export const metadata: Metadata = {
@@ -13,32 +13,14 @@ export const metadata: Metadata = {
 
 const CONTACT = "/docs/help/contact/contact-us?subject=Pharmacy%20partnership"
 
-const pharmacyFields = [
-  { name: "pharmacyName", label: "Pharmacy name", required: true, placeholder: "Memphis Pet Pharmacy" },
-  { name: "pharmacistName", label: "Pharmacist name", required: true, placeholder: "Dr. Casey Lee, PharmD" },
-  { name: "licenseNumber", label: "License number", required: true, placeholder: "TN license #" },
-  { name: "licenseState", label: "License state", required: true, placeholder: "TN" },
-  { name: "email", label: "Email", type: "email" as const, required: true, placeholder: "you@pharmacy.com" },
-  { name: "phone", label: "Phone", type: "tel" as const, required: true, placeholder: "(901) 555-0123" },
-  { name: "address", label: "Address", placeholder: "123 Main St" },
-  { name: "city", label: "City", placeholder: "Memphis" },
-  { name: "state", label: "State", placeholder: "TN" },
-  { name: "zip", label: "ZIP", placeholder: "38103" },
-  {
-    name: "zipCodesServed",
-    label: "Zip codes served",
-    required: true,
-    placeholder: "38103, 38104, 38111 (independents) — or 'all' for fulfillment",
-  },
-]
-
 function ApplySection() {
   return (
     <section id="apply" className="mx-auto w-full max-w-[1100px] scroll-mt-24 px-5 pb-12">
       <h2 className="text-3xl font-black text-stone-950 sm:text-4xl">Apply as a pharmacy partner</h2>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-700">
-        Pick your model. Every application is verified — only licensed pharmacies are listed or
-        given fulfillment access.
+        One application for licensed pharmacies — start from the model that fits. Sign in and
+        your application opens at step 1; answers save as you go. Only licensed pharmacies are
+        listed or given fulfillment access.
       </p>
       <div className="mt-6 grid gap-5 md:grid-cols-2">
         <article className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
@@ -47,16 +29,12 @@ function ApplySection() {
             Become the central pharmacy partner that fulfills prescriptions for the whole
             platform — new scripts, refills, and renewals.
           </p>
-          <div className="mt-5">
-            <PartnerApplyForm
-              endpoint="/api/partner-applications/pharmacy"
-              fields={pharmacyFields}
-              hidden={{ model: "fulfillment_center" }}
-              submitLabel="Apply as fulfillment center"
-              successTitle="Application received"
-              successBody="Thanks — our pharmacy team reviews fulfillment applications and will reach out by email."
-            />
-          </div>
+          <Link
+            href="/onboarding?type=pharmacy"
+            className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-orange-600 px-7 text-sm font-bold text-white transition-colors hover:bg-orange-700"
+          >
+            Apply as fulfillment center
+          </Link>
         </article>
 
         <article className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
@@ -65,16 +43,12 @@ function ApplySection() {
             Get pharmacy leads by zip code — pet parents whose prescriptions Pawzsly routes to a
             trusted local pharmacy.
           </p>
-          <div className="mt-5">
-            <PartnerApplyForm
-              endpoint="/api/partner-applications/pharmacy"
-              fields={pharmacyFields}
-              hidden={{ model: "independent" }}
-              submitLabel="Apply for leads"
-              successTitle="Application received"
-              successBody="Thanks — our partnerships team reviews independent applications and will reach out by email."
-            />
-          </div>
+          <Link
+            href="/onboarding?type=pharmacy"
+            className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-orange-600 px-7 text-sm font-bold text-white transition-colors hover:bg-orange-700"
+          >
+            Apply for leads
+          </Link>
         </article>
       </div>
     </section>
