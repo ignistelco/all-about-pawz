@@ -37,7 +37,7 @@ async function getStripeCardMethodId(supabase: any): Promise<string | null> {
   } catch {
     _stripeCardMethodId = null
   }
-  return _stripeCardMethodId
+  return _stripeCardMethodId ?? null
 }
 
 // ============================================================================
