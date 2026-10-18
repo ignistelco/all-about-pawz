@@ -195,6 +195,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         if (caseState === "CLASSIFIED" || caseState === "DRAFT") {
           await transition(id, "AGE_CLEARED", "Age gate passed (U3)").catch(() => {})
           caseState = "AGE_CLEARED"
+          // Door-born case: the account already exists and its email was
+          // verified by the sign-in, so the age leg landing completes G2
+          // exactly as the code-verification path does — the case moves
+          // to ACCOUNT_VERIFIED and the remaining steps unlock.
+          if (kase.userId) {
+            const linked = await linkAndMaybeVerifyAccount(id, kase, gates, kase.userId).catch(() => null)
+            if (linked?.verified) caseState = "ACCOUNT_VERIFIED"
+          }
         }
         results.push({ questionId, ok: true, gate: "G1", result: "age_cleared" })
         continue

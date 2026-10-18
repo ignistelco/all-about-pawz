@@ -338,7 +338,13 @@ export function planVetPath(kase: CaseRow, branch: VetBranchInfo): "full" | "ref
 export function caseQuestions(kase: CaseRow, branch: VetBranchInfo): QuestionDef[] {
   if (typeof E.planQuestions !== "function") throw new EngineUnavailable("missing lib function planQuestions")
   const qs = E.planQuestions(kase.type, planVetPath(kase, branch)) as any[]
-  return (qs ?? []).map(normalizeQuestion).filter((q): q is QuestionDef => Boolean(q))
+  const out = (qs ?? []).map(normalizeQuestion).filter((q): q is QuestionDef => Boolean(q))
+  // Auth-first door: a case bound to an authenticated account at creation
+  // has no password to create — the account IS the identity (the customer
+  // sign-in at the door), so the password question is not part of its
+  // plan. Unbound (legacy) cases keep it: their account is created at G2.
+  if (kase.userId) return out.filter((q) => q.id !== "U7" && q.type !== "password")
+  return out
 }
 
 export interface ApiStepQuestion {
@@ -370,14 +376,24 @@ export function toApiQuestion(q: QuestionDef, answered: Set<string>): ApiStepQue
 export function caseSteps(kase: CaseRow, branch: VetBranchInfo, answered: Set<string>): { gate: string; name: string; questions: ApiStepQuestion[] }[] {
   if (typeof E.buildStepPlan !== "function") throw new EngineUnavailable("missing lib function buildStepPlan")
   const steps = E.buildStepPlan(kase.type, planVetPath(kase, branch)) as { gate: string; name: string; questions: any[] }[]
-  return (steps ?? []).map((s) => ({
-    gate: s.gate,
-    name: s.name,
-    questions: (s.questions ?? [])
-      .map(normalizeQuestion)
-      .filter((q): q is QuestionDef => Boolean(q))
-      .map((q) => toApiQuestion(q, answered)),
-  }))
+  return (steps ?? [])
+    .map((s) => ({
+      gate: s.gate,
+      name: s.name,
+      questions: (s.questions ?? [])
+        .map(normalizeQuestion)
+        .filter((q): q is QuestionDef => Boolean(q))
+        // Classification is recorded from arrival (the category page the
+        // applicant came from) — once the answer is on file, the type
+        // question is never served as a screen again. There is no
+        // type-confirmation step anywhere in this app.
+        .filter((q) => !(q.id === "U1" && answered.has("U1")))
+        // Bound case = account already exists (door sign-in): no
+        // password question (same rule as caseQuestions).
+        .filter((q) => !(kase.userId && (q.id === "U7" || q.type === "password")))
+        .map((q) => toApiQuestion(q, answered)),
+    }))
+    .filter((s) => s.questions.length > 0)
 }
 
 /** The referral-path (VR-block) question set for a veterinarian case —
@@ -594,6 +610,34 @@ export async function sessionEmail(): Promise<string | null> {
   }
 }
 
+/**
+ * The signed-in person behind a request, read straight off the Cookie
+ * header (works in every route handler without next/headers): the ONE
+ * pawz-auth identity — authentication makes everyone a customer first;
+ * partner contexts hang off this same identity, never a second one.
+ * Returns the auth user id (session `sub`) + email, or null.
+ */
+export function sessionUserFromRequest(req: { headers: { get(n: string): string | null } }): { id: string; email: string } | null {
+  try {
+    const header = req.headers.get("cookie") || ""
+    let token: string | null = null
+    for (const part of header.split(";")) {
+      const eq = part.indexOf("=")
+      if (eq < 0) continue
+      if (part.slice(0, eq).trim() === SESSION_COOKIE_NAME) {
+        token = decodeURIComponent(part.slice(eq + 1).trim())
+        break
+      }
+    }
+    if (!token) return null
+    const payload = verifySessionToken(token)
+    if (!payload?.sub || !payload?.email) return null
+    return { id: String(payload.sub), email: String(payload.email) }
+  } catch {
+    return null
+  }
+}
+
 export function applicantTokenFrom(req: { headers: { get(n: string): string | null }; nextUrl?: { searchParams: URLSearchParams } }): string | null {
   const auth = req.headers.get("authorization") || ""
   if (/^Bearer\s+/i.test(auth)) return auth.replace(/^Bearer\s+/i, "").trim() || null
@@ -602,14 +646,21 @@ export function applicantTokenFrom(req: { headers: { get(n: string): string | nu
 
 /**
  * The applicant-access rule for every case-scoped route: the caller must
- * present the case's applicant token (pre-account credential) OR a pawz-auth
- * session whose email IS the case applicant email. Nothing else reads a case.
+ * present the OWNING pawz-auth session (the identity the case was born
+ * bound to at the door — user_id match, or the session email IS the case
+ * applicant email) OR the case's applicant token (the legacy pre-door
+ * credential, still honored for cases created before the auth-first door).
+ * Nothing else reads a case.
  */
 export async function authorizeCase(req: { headers: { get(n: string): string | null }; nextUrl?: { searchParams: URLSearchParams } }, caseId: string) {
   const found = await getCase(caseId)
   if (!found) return { ok: false as const, status: 404, error: "Case not found." }
   const { kase } = found
-  const email = await sessionEmail()
+  // The owning session: the case was born bound to this identity at the
+  // door (user_id), or the session email IS the case applicant email.
+  const sUser = sessionUserFromRequest(req)
+  if (sUser && kase.userId && sUser.id === kase.userId) return { ok: true as const, ...found, via: "session" as const }
+  const email = sUser?.email ?? (await sessionEmail())
   if (email && kase.email && email.toLowerCase() === kase.email.toLowerCase()) return { ok: true as const, ...found, via: "session" as const }
   const token = applicantTokenFrom(req)
   if (token) {
@@ -778,6 +829,57 @@ export async function sendResumeEmail(caseId: string, email: string, token: stri
     template: "onboarding_resume_link",
     subject: "Your All About Pawz application — pick up where you left off",
     html: `<p>Thanks for starting your All About Pawz partner application.</p><p>Use this secure link whenever you need to come back to it — it opens your application exactly where you left off:</p><p><a href="${url}">${url}</a></p><p>The link works for 7 days. We also emailed you a 6-digit verification code — you'll enter it on the next step to confirm this email address and create your account password.</p><p>If you didn't start an application with us, you can ignore this email.</p>`,
+    tenantId: tenantId(),
+  }).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : "send failed" }))
+  return { sent: r.ok, ...(r.ok ? {} : { error: "error" in r && r.error ? String(r.error) : "Email could not be sent." }) }
+}
+
+/** Case states in which an application is still the applicant's to finish
+ *  or await — the find-or-resume set at the door; the same set drives the
+ *  account drawer's in-flight status (single source:
+ *  src/lib/onboarding/application-status.ts). */
+import { IN_FLIGHT_CASE_STATES } from "@/lib/onboarding/application-status"
+
+/** Find-or-resume at the door: the signed-in person's latest in-flight
+ *  case of a type, if one exists — one person never accumulates duplicate
+ *  open applications for the same path. */
+export async function findOpenCaseForUser(userId: string, type: string): Promise<{ id: string; state: string } | null> {
+  const rows = await pgQuery<{ id: string; state: string }>(
+    `select id::text as id, state from public.onboarding_cases
+      where user_id = $1::uuid and type = $2 and state = any($3)
+      order by updated_at desc limit 1`,
+    [userId, type, IN_FLIGHT_CASE_STATES],
+  ).catch(() => [] as { id: string; state: string }[])
+  return rows[0] ?? null
+}
+
+/**
+ * Email verification by authentication (the auth-first door): the session
+ * exists only because the person proved control of this mailbox at
+ * sign-in — Google, or the emailed sign-in link. That proof is G2's email
+ * leg for the authenticated account, recorded with the exact write the
+ * OTP path makes on success (email_verified_at) so every downstream
+ * reader (verificationFlags, linkAndMaybeVerifyAccount) sees one truth.
+ */
+export async function markEmailVerifiedFromSession(caseId: string): Promise<void> {
+  await pgQueryStrict(
+    `update public.onboarding_cases set email_verified_at = now() where id = $1::uuid and email_verified_at is null`,
+    [caseId],
+  )
+}
+
+/**
+ * The door's resume email: no token, no code — the link opens the
+ * application page, which asks for the same sign-in and lands the person
+ * back inside their application. Sent once, at creation.
+ */
+export async function sendApplicationResumeEmail(caseId: string, email: string): Promise<{ sent: boolean; error?: string }> {
+  const url = `${SITE_URL}/onboarding/${encodeURIComponent(caseId)}`
+  const r = await sendEmail({
+    to: email,
+    template: "onboarding_resume_link",
+    subject: "Your All About Pawz application — pick up where you left off",
+    html: `<p>Thanks for starting your All About Pawz partner application.</p><p>Whenever you're ready to continue, open your application here:</p><p><a href="${url}">${url}</a></p><p>You'll sign in with this email address (Google or the email sign-in link) and land right where you left off — every answer saves as you go. Your account menu also shows your application's status whenever you're signed in.</p><p>If you didn't start an application with us, you can ignore this email.</p>`,
     tenantId: tenantId(),
   }).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : "send failed" }))
   return { sent: r.ok, ...(r.ok ? {} : { error: "error" in r && r.error ? String(r.error) : "Email could not be sent." }) }

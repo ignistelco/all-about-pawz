@@ -1,28 +1,33 @@
 import { NextRequest, NextResponse } from "next/server"
-import { emailOk, partnerAppRateLimited, str } from "@/lib/partner-applications"
+import { partnerAppRateLimited, str } from "@/lib/partner-applications"
 import {
   EngineUnavailable,
   createdId,
   engineHas,
-  gatesForType,
+  findOpenCaseForUser,
   getCase,
-  issueOtp,
-  newApplicantToken,
-  questionsForType,
-  sendResumeEmail,
+  linkAndMaybeVerifyAccount,
+  markEmailVerifiedFromSession,
+  sendApplicationResumeEmail,
+  sessionUserFromRequest,
   storeAnswer,
-  storeApplicantToken,
 } from "../_lib"
 
-// POST /api/onboarding/cases — public case creation (rate-limited like the
-// partner-application intakes). Body { type (a U1 value), email }.
-// Creates the case in DRAFT, classifies it (G0 → CLASSIFIED), issues the
-// applicant access token (SHA-256 hash stored on the case — the plaintext
-// is returned exactly once, here), records the classification answer the
-// start page collected, and SENDS the two emails the start page promises:
-// the resume link (this token) and the email verification code. Delivery
-// results ride in the response — a failed send is surfaced to the
-// applicant with a resend, never silently swallowed.
+// POST /api/onboarding/cases — the auth-first door's case endpoint.
+//
+// Identity comes FIRST (the owner's Booking rule): the caller must hold
+// the pawz-auth session — the one customer sign-in (Google or the emailed
+// sign-in link). There is no anonymous start: without a session this
+// answers 401 and nothing is created. The body carries ONLY { type } —
+// the classification the applicant already made by arriving from their
+// category's page. The case is born bound to the signed-in person
+// (user_id + account email from the session, never from the request),
+// classified from arrival (G0 is a recorded fact, not a question), with
+// the account email recorded as the contact answer and verified by the
+// authentication itself. A person with an in-flight application for the
+// same path resumes THAT case instead of starting a duplicate. One
+// email goes out: the resume link (which lands on the same sign-in and
+// then inside the application).
 export const dynamic = "force-dynamic"
 
 const U1_TYPES = new Set([
@@ -43,74 +48,69 @@ export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => null)
   if (!b) return NextResponse.json({ error: "Invalid request" }, { status: 400 })
   const type = str(b.type, 60)
-  const email = str(b.email, 200)
   if (!U1_TYPES.has(type)) {
+    return NextResponse.json({ error: "That application isn't available." }, { status: 400 })
+  }
+
+  // The door: no session, no application. The sign-in screen is the only
+  // thing an unauthenticated visitor can reach.
+  const session = sessionUserFromRequest(req)
+  if (!session) {
     return NextResponse.json(
-      { error: "type must be one of: individual_seller, business_seller, groomer, pharmacy, veterinarian, manufacturer, franchise." },
-      { status: 400 },
+      { error: "Sign in first — your application starts once you're signed in." },
+      { status: 401 },
     )
   }
-  if (!email || !emailOk(email)) return NextResponse.json({ error: "Enter a valid email." }, { status: 400 })
 
   try {
     if (!engineHas("createOnboardingCase")) throw new EngineUnavailable("missing lib function createOnboardingCase")
     const { createOnboardingCase, classifyCase, transitionCase } = await import("@/lib/onboarding").then((m) => m as any)
 
-    // Token first: its hash rides in the creation metadata so the credential
-    // exists even before the 20261137 columns are applied; the dedicated
-    // columns are written right after as the primary store.
-    const issued = newApplicantToken()
+    // Find-or-resume: an in-flight application for this path is the
+    // person's application — return it, never duplicate it.
+    const open = await findOpenCaseForUser(session.id, type)
+    if (open) {
+      return NextResponse.json({ ok: true, id: open.id, type, state: open.state, resumed: true })
+    }
+
     const created = await createOnboardingCase({
       type,
-      email,
-      metadata: { applicantTokenHash: issued.hash, applicantTokenExpiresAt: issued.expiresAt, source: "applicant_api" },
+      email: session.email,
+      userId: session.id,
+      metadata: { source: "applicant_door" },
     })
     const caseId = createdId(created)
     if (!caseId) throw new Error("engine returned no case id")
 
+    // G0 — classification is recorded from arrival (the category page was
+    // the choice), and the classification answer is stored like any other.
     if (typeof classifyCase === "function") await classifyCase(caseId, type)
-    else if (typeof transitionCase === "function") await transitionCase(caseId, "CLASSIFIED", { actor: "applicant_api", reason: "G0 classify" })
+    else if (typeof transitionCase === "function") await transitionCase(caseId, "CLASSIFIED", { actor: "applicant_door", reason: "G0 classify from arrival" })
 
-    const tokenStored = await storeApplicantToken(caseId, issued.hash, issued.expiresAt).catch(() => false)
     const found = await getCase(caseId).catch(() => null)
-    // The start page IS the classification question's UI: the type the
-    // applicant picked is its answer, recorded on the case like any other.
-    if (found) await storeAnswer(caseId, found.gates, "G0", "U1", type).catch(() => {})
-    const questions = questionsForType(type)
-    const gates = gatesForType(type)
+    if (found) {
+      await storeAnswer(caseId, found.gates, "G0", "U1", type).catch(() => {})
+      // G2's contact answer IS the authenticated account's email, and the
+      // sign-in itself is the verification of that address.
+      await storeAnswer(caseId, found.gates, "G2", "U5", session.email).catch(() => {})
+      await markEmailVerifiedFromSession(caseId).catch(() => {})
+      const fresh = await getCase(caseId).catch(() => null)
+      if (fresh) {
+        await linkAndMaybeVerifyAccount(caseId, fresh.kase, fresh.gates, session.id).catch(() => {})
+      }
+    }
 
-    // The promised emails — resume link + verification code — really go
-    // out now, through the house sender. Results are reported, not hidden.
-    const resume = await sendResumeEmail(caseId, email, issued.token).catch(() => ({ sent: false }))
-    let otpSent = false
-    try {
-      otpSent = (await issueOtp(caseId, "email", email)).sent
-    } catch { otpSent = false }
+    // The one email the door sends: the resume link.
+    const resume = await sendApplicationResumeEmail(caseId, session.email).catch(() => ({ sent: false }))
 
+    const after = await getCase(caseId).catch(() => null)
     return NextResponse.json({
       ok: true,
       id: caseId,
       type,
-      state: found?.kase.state ?? "CLASSIFIED",
-      applicantToken: issued.token,
-      applicantTokenExpiresAt: issued.expiresAt,
-      tokenStored,
-      emailDelivery: { resumeSent: resume.sent, otpSent },
-      gates,
-      gateMap: questions.reduce<Record<string, string[]>>((acc, q) => {
-        ;(acc[q.gate] ??= []).push(q.id)
-        return acc
-      }, {}),
-      questions: questions.map((q) => ({
-        id: q.id,
-        gate: q.gate,
-        type: q.type,
-        label: q.label,
-        required: q.required,
-        options: q.options,
-        vendor: q.vendor,
-        conditionalOn: q.conditionalOn,
-      })),
+      state: after?.kase.state ?? "CLASSIFIED",
+      resumed: false,
+      emailDelivery: { resumeSent: resume.sent },
     })
   } catch (e) {
     if (e instanceof EngineUnavailable) return NextResponse.json({ error: e.message }, { status: 503 })
