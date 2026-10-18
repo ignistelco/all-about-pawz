@@ -305,28 +305,29 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
       .limit(1);
     let pu = portalUsers && portalUsers.length > 0 ? (portalUsers[0] as any) : null;
     if (!pu && email) {
-      // EMAIL IS THE ASSOCIATION KEY for provisioned rows that were never
-      // linked to an auth account — the same self-heal the staff and
-      // customer legs below already perform. Provisioners (franchise
-      // signup, partner activation) write portal_users rows with the
-      // person's email but user_id NULL and no auth invite; matching
-      // strictly by user_id made those people unresolvable — a franchise
-      // owner created by Admin → Franchises could sign in and land as an
-      // unprovisioned customer, never reaching their admin panel. Claim
-      // the row by email and link it. Only an UNLINKED row (user_id NULL)
-      // may be claimed this way; a row already bound to a different auth
-      // user is left untouched and resolution falls through.
+      // EMAIL IS THE ASSOCIATION KEY when the user_id link has drifted —
+      // the same self-heal the staff and customer legs below already
+      // perform. portal_users.user_id is NOT NULL with an FK to
+      // auth.users, so a provisioned row always names SOME account; but
+      // when the person's auth account is recreated (or their email is
+      // re-registered), the row keeps pointing at the old account and
+      // matching strictly by user_id makes the person unresolvable —
+      // they sign in and land as an unprovisioned customer, never
+      // reaching their portal. The email on the row IS the provisioning
+      // intent (auth emails are unique in GoTrue, and the sign-in is
+      // already authenticated as that email), so claim the row by
+      // email and re-link it. Only ACTIVE rows are claimable.
       const { data: byEmail } = await admin
         .from("portal_users")
         .select("id, role_type, portal, tenant_id, is_owner, display_name, user_id")
         .ilike("email", email)
         .eq("is_active", true)
-        .is("user_id", null)
+        .neq("user_id", authUserId)
         .limit(1);
       if (byEmail && byEmail.length > 0) {
         pu = byEmail[0] as any;
         try {
-          await admin.from("portal_users").update({ user_id: authUserId }).eq("id", pu.id).is("user_id", null);
+          await admin.from("portal_users").update({ user_id: authUserId }).eq("id", pu.id);
         } catch { /* heal is best-effort; resolution proceeds */ }
       }
     }
