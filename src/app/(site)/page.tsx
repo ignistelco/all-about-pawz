@@ -10,6 +10,7 @@ import { HomePawzsly } from "@/components/site/islands/home-pawzsly"
 import { SITE_URL } from "@/lib/site-url"
 import { resolveSiteTenant } from "@/lib/site-tenant"
 import { resolveSiteTemplate } from "@/lib/site-templates-db"
+import { TEMPLATE_HOME_SLUG, templatePageFor } from "@/lib/site-templates"
 import TemplateComposition from "@/components/site/template-composition"
 
 const STEPS = [
@@ -42,9 +43,17 @@ export default async function HomePage() {
   const resolved = await resolveSiteTemplate(tenant)
   // Custom (admin-authored) templates render from their blocks through
   // the generic composition renderer; code templates keep the bespoke
-  // compositions below.
+  // compositions below. A multi-page template renders its 'home' page
+  // here; without one, the template's blocks render as before.
   if (resolved.kind === "custom") {
-    return <TemplateComposition tenant={tenant} template={resolved.template} />
+    const homePage = templatePageFor(resolved.template, TEMPLATE_HOME_SLUG)
+    return (
+      <TemplateComposition
+        tenant={tenant}
+        template={resolved.template}
+        blocks={homePage ? homePage.blocks : resolved.template.pages ? [] : undefined}
+      />
+    )
   }
   const template = resolved.template
 

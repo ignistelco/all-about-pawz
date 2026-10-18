@@ -5,6 +5,7 @@ import { BookingEntryCard } from "@/components/site/islands/booking-entry-cards"
 import { SITE_URL } from "@/lib/site-url"
 import { resolveSiteTenant } from "@/lib/site-tenant"
 import { resolveSiteTemplate } from "@/lib/site-templates-db"
+import { TEMPLATE_BOOK_SLUG, templatePageFor } from "@/lib/site-templates"
 import TemplateComposition from "@/components/site/template-composition"
 // The five appointment-flow steps — what happens on the flow page.
 const BOOKING_STEPS = [
@@ -40,11 +41,18 @@ export default async function BookPage() {
   const resolved = await resolveSiteTemplate(tenant)
   // Custom (admin-authored) templates render from their blocks on this
   // surface too — the booking entry points are blocks in the vocabulary.
+  // A multi-page template renders its 'book' page here; without one, the
+  // template's blocks render as before.
   if (resolved.kind === "custom") {
+    const bookPage = templatePageFor(resolved.template, TEMPLATE_BOOK_SLUG)
     return (
       <>
         <PageHeader n="09" label="BOOK" />
-        <TemplateComposition tenant={tenant} template={resolved.template} />
+        <TemplateComposition
+          tenant={tenant}
+          template={resolved.template}
+          blocks={bookPage ? bookPage.blocks : resolved.template.pages ? [] : undefined}
+        />
       </>
     )
   }

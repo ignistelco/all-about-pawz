@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveTenantId } from "@/lib/admin-api"
 import { requireModuleApi } from "@/lib/admin/modules"
 import { getCurrentUser } from "@/lib/auth/server"
 import { validateCoupon } from "@/lib/enterprise/promotions"
@@ -41,16 +42,23 @@ export const dynamic = "force-dynamic"
 //   POST   /api/admin/pos?action=refund            → process a return/refund (creates negative rows)
 // ============================================================================
 
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
   const gate = await requireModuleApi("payments", "read")
   if (gate) return gate
 
+  // The register serves the SIGNED-IN tenant's business (session-resolved:
+  // switcher selection, else the caller's home tenant) — a franchise
+  // tenant's POS reads and writes THEIR catalog, registers, and sales,
+  // never headquarters'. Before this the whole POS stack silently bound
+  // the deployment's home tenant.
+  const tenant = resolveTenantId(req)
+
   const [catalogData, paymentMethods, registers, todaySummary, taxRates] = await Promise.all([
-    getPosCatalog(),
-    getPosPaymentMethods(),
-    getPosRegisters(),
-    getPosTodaySummary(),
-    getPosTaxRates(),
+    getPosCatalog(tenant),
+    getPosPaymentMethods(tenant),
+    getPosRegisters(tenant),
+    getPosTodaySummary(tenant),
+    getPosTaxRates(tenant),
   ])
 
   const registersWithSessions = await Promise.all(
@@ -89,6 +97,8 @@ export async function POST(req: NextRequest) {
   const gate = await requireModuleApi("payments", "write")
   if (gate) return gate
 
+  const tenant = resolveTenantId(req)
+
   try {
     const body = await req.json().catch(() => ({}))
     const action = String(body?.action || "").trim()
@@ -112,6 +122,7 @@ export async function POST(req: NextRequest) {
         staffId: staff.id,
         userId: staff.userId,
         pin: body.pin ? String(body.pin) : "",
+        tenantId: tenant,
       })
       if (result && "error" in result) {
         return NextResponse.json({ error: result.error, code: result.code }, { status: 403 })
@@ -158,7 +169,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "today_log") {
       // Register transaction log — today's real sales with their tenders.
-      const sales = await getPosTodaySales()
+      const sales = await getPosTodaySales(100, tenant)
       return NextResponse.json({ sales })
     }
 
@@ -166,7 +177,7 @@ export async function POST(req: NextRequest) {
       // Shift / end-of-day report for one register session.
       const { sessionId } = body
       if (!sessionId) return NextResponse.json({ error: "sessionId required" }, { status: 400 })
-      const report = await getRegisterSessionReport(String(sessionId))
+      const report = await getRegisterSessionReport(String(sessionId), tenant)
       if (!report) return NextResponse.json({ error: "Session not found" }, { status: 404 })
       return NextResponse.json({ report })
     }
@@ -174,7 +185,7 @@ export async function POST(req: NextRequest) {
     if (action === "query_gift_card") {
       const { cardNumber } = body
       if (!cardNumber) return NextResponse.json({ error: "cardNumber required" }, { status: 400 })
-      const card = await queryGiftCard(String(cardNumber).trim())
+      const card = await queryGiftCard(String(cardNumber).trim(), tenant)
       if (!card) return NextResponse.json({ error: "Gift card not found" }, { status: 404 })
       return NextResponse.json({ card })
     }
@@ -204,6 +215,7 @@ export async function POST(req: NextRequest) {
       // The idempotency key is REQUIRED — blocks double-submission.
       const input: PosSaleInput = {
         idempotencyKey: body.idempotencyKey || crypto.randomUUID(),
+        tenantId: tenant,
         registerSessionId: body.registerSessionId,
         customerId: body.customerId || null,
         petId: body.petId || null,
@@ -229,6 +241,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "refund") {
       const input: RefundInput = {
+        tenantId: tenant,
         originalSaleId: body.originalSaleId,
         refundMethod: body.refundMethod || "cash",
         amount: Number(body.amount) || 0,

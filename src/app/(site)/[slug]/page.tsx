@@ -3,8 +3,11 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ArrowRight } from "lucide-react"
 import { PageHeader } from "@/components/site/site-chrome"
+import TemplateComposition from "@/components/site/template-composition"
 import { footerDestination } from "@/lib/footer-destinations"
 import { SITE_URL } from "@/lib/site-url"
+import { resolveSiteTenant } from "@/lib/site-tenant"
+import { resolveTenantTemplatePage } from "@/lib/site-templates-db"
 
 type PageProps = { params: Promise<{ slug: string }> }
 
@@ -14,6 +17,16 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params
+  // Tenant template page first: on a franchise tenant's domain, a page
+  // of their applied multi-page template owns its slug.
+  const tenant = await resolveSiteTenant()
+  const tenantPage = await resolveTenantTemplatePage(tenant, slug)
+  if (tenantPage) {
+    return {
+      title: `${tenantPage.page.title} | ${tenant.name}`,
+      alternates: { canonical: `${SITE_URL}/${slug}` },
+    }
+  }
   const destination = footerDestination(slug)
   if (!destination) return {}
   return {
@@ -25,6 +38,24 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function FooterDestinationPage({ params }: PageProps) {
   const { slug } = await params
+
+  // Tenant template pages (multi-page templates, migration 20261145):
+  // a non-master tenant in template mode whose applied template defines
+  // this slug renders that page's composition here — this is how a
+  // template's extra pages (team, reviews, visit…) live on the tenant's
+  // domain. Everything else keeps the platform behavior below exactly.
+  const tenant = await resolveSiteTenant()
+  const tenantPage = await resolveTenantTemplatePage(tenant, slug)
+  if (tenantPage) {
+    return (
+      <TemplateComposition
+        tenant={tenant}
+        template={tenantPage.template}
+        blocks={tenantPage.page.blocks}
+      />
+    )
+  }
+
   const destination = footerDestination(slug)
   if (!destination) notFound()
 

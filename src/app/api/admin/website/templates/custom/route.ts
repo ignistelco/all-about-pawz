@@ -3,7 +3,13 @@ import { requireModuleApi } from "@/lib/admin/modules";
 import { ADMIN_TENANT_ID } from "@/lib/admin-api";
 import { resolveActiveTenantId } from "@/lib/admin/tenant-resolution";
 import { platformAudit, withPg } from "@/lib/crm/enterprise";
-import { isTemplateKey, normalizeTemplateBlocks } from "@/lib/site-templates";
+import {
+  TEMPLATE_HOME_SLUG,
+  isTemplateKey,
+  normalizeTemplateBlocks,
+  normalizeTemplatePages,
+  type TemplatePage,
+} from "@/lib/site-templates";
 import { invalidateCustomTemplateCache } from "@/lib/site-templates-db";
 
 /* /api/admin/website/templates/custom — the Template Builder API
@@ -63,15 +69,31 @@ async function audit(client: any, action: string, id: string, metadata: any) {
   }
 }
 
+/** The legacy `blocks` column mirrors a multi-page template's home
+ *  page (or its first page) so single-composition readers — summaries,
+ *  pre-20261145 fallbacks — always see a sensible composition. */
+function mirrorBlocks(pages: TemplatePage[]) {
+  const home = pages.find((p) => p.slug === TEMPLATE_HOME_SLUG) ?? pages[0];
+  return home ? home.blocks : [];
+}
+
 export async function GET() {
   const gate = await requireModuleApi("administration", "read");
   if (gate) return gate;
   const out = await withPg(async (client) => {
-    const r = await client.query(
-      `SELECT id::text AS id, key, name, description, blocks, status, created_by, created_at, updated_at
-         FROM public.site_templates ORDER BY created_at ASC`,
-    );
-    return NextResponse.json({ data: r.rows });
+    const cols = `id::text AS id, key, name, description, blocks, status, created_by, created_at, updated_at`;
+    try {
+      const r = await client.query(
+        `SELECT ${cols}, pages FROM public.site_templates ORDER BY created_at ASC`,
+      );
+      return NextResponse.json({ data: r.rows });
+    } catch {
+      // Pre-20261145 database: no pages column yet.
+      const r = await client.query(
+        `SELECT ${cols} FROM public.site_templates ORDER BY created_at ASC`,
+      );
+      return NextResponse.json({ data: r.rows });
+    }
   });
   return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 503 });
 }
@@ -87,7 +109,21 @@ export async function POST(req: NextRequest) {
   }
   const name = String(body?.name || "").trim();
   if (!name) return NextResponse.json({ error: "A template needs a name" }, { status: 400 });
-  const blocks = normalizeTemplateBlocks(body?.blocks ?? []);
+  // Multi-page authoring (20261145): a template is created either from a
+  // pages array (the current builder) or a bare blocks list (the legacy
+  // single composition). Pages win when both arrive; `blocks` is then
+  // mirrored from the home page.
+  let pages: TemplatePage[] | null = null;
+  if (body?.pages !== undefined && body?.pages !== null) {
+    pages = normalizeTemplatePages(body.pages);
+    if (!pages) {
+      return NextResponse.json(
+        { error: "pages must be 1–12 pages, each with a unique unreserved slug, a title, and known block types" },
+        { status: 400 },
+      );
+    }
+  }
+  const blocks = pages ? mirrorBlocks(pages) : normalizeTemplateBlocks(body?.blocks ?? []);
   if (!blocks) return NextResponse.json({ error: "blocks must be an array of known block types" }, { status: 400 });
   const status = body?.status === "published" ? "published" : "draft";
 
@@ -107,13 +143,13 @@ export async function POST(req: NextRequest) {
     }
 
     const ins = await client.query(
-      `INSERT INTO public.site_templates (key, name, description, blocks, status, created_by)
-       VALUES ($1, $2, $3, $4::jsonb, $5, $6)
-       RETURNING id::text AS id, key, name, description, blocks, status, created_at, updated_at`,
-      [key, name, body?.description ? String(body.description).slice(0, 1000) : null, JSON.stringify(blocks), status, "admin"],
+      `INSERT INTO public.site_templates (key, name, description, blocks, pages, status, created_by)
+       VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7)
+       RETURNING id::text AS id, key, name, description, blocks, pages, status, created_at, updated_at`,
+      [key, name, body?.description ? String(body.description).slice(0, 1000) : null, JSON.stringify(blocks), pages ? JSON.stringify(pages) : null, status, "admin"],
     );
     invalidateCustomTemplateCache();
-    await audit(client, "website.template_created", ins.rows[0].id, { key, status });
+    await audit(client, "website.template_created", ins.rows[0].id, { key, status, pages: pages?.length ?? 0 });
     return NextResponse.json({ data: ins.rows[0] }, { status: 201 });
   });
   return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 503 });
@@ -141,7 +177,20 @@ export async function PATCH(req: NextRequest) {
     vals.push(body.description === null ? null : String(body.description).slice(0, 1000));
     sets.push(`description = $${vals.length}`);
   }
-  if (body?.blocks !== undefined) {
+  if (body?.pages !== undefined && body?.pages !== null) {
+    const pages = normalizeTemplatePages(body.pages);
+    if (!pages) {
+      return NextResponse.json(
+        { error: "pages must be 1–12 pages, each with a unique unreserved slug, a title, and known block types" },
+        { status: 400 },
+      );
+    }
+    vals.push(JSON.stringify(pages));
+    sets.push(`pages = $${vals.length}::jsonb`);
+    // Keep the legacy blocks mirror in step with the home page.
+    vals.push(JSON.stringify(mirrorBlocks(pages)));
+    sets.push(`blocks = $${vals.length}::jsonb`);
+  } else if (body?.blocks !== undefined) {
     const blocks = normalizeTemplateBlocks(body.blocks);
     if (!blocks) return NextResponse.json({ error: "blocks must be an array of known block types" }, { status: 400 });
     vals.push(JSON.stringify(blocks));
@@ -163,7 +212,7 @@ export async function PATCH(req: NextRequest) {
     const upd = await client.query(
       `UPDATE public.site_templates SET ${sets.join(", ")}, updated_at = now()
         WHERE id = $${vals.length}::uuid
-        RETURNING id::text AS id, key, name, description, blocks, status, created_at, updated_at`,
+        RETURNING id::text AS id, key, name, description, blocks, pages, status, created_at, updated_at`,
       vals,
     );
     if (!upd.rowCount) return NextResponse.json({ error: "Template not found" }, { status: 404 });

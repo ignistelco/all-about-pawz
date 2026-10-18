@@ -1,21 +1,25 @@
 'use client';
 
 // Template Builder (Franchise Management Portal, 2026-10-17) — the
-// admin authors website templates here: a name, a description, and an
-// ordered list of content blocks from the site's section vocabulary.
-// Templates are data (public.site_templates via
-// /api/admin/website/templates/custom), rendered on tenant sites by
-// the generic composition renderer. Only PUBLISHED templates can be
-// assigned (master assignment above, or a franchise owner's own
-// My Website picker); drafts are the workbench.
+// admin authors website templates here. A template is a small WEBSITE:
+// an ordered set of pages (6–10 for a franchise site), each page an
+// ordered list of content blocks from the site's section vocabulary
+// (multi-page model: migration 20261145). Templates are data
+// (public.site_templates via /api/admin/website/templates/custom),
+// rendered on tenant sites by the generic composition renderer: the
+// 'home' page at the tenant's root, the 'book' page as their booking
+// landing, every other page at /<slug> on their domain. Only PUBLISHED
+// templates can be assigned (master assignment above, or a franchise
+// owner's own My Website picker); drafts are the workbench.
 
 import { useCallback, useEffect, useState } from 'react';
-import { Hammer, Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
+import { Hammer, Plus, Trash2, ArrowUp, ArrowDown, FilePlus2 } from 'lucide-react';
 
 type Block = { block: string; eyebrow?: string; heading?: string; body?: string };
+type Page = { slug: string; title: string; blocks: Block[] };
 type CustomTemplate = {
   id: string; key: string; name: string; description: string | null;
-  blocks: Block[]; status: 'draft' | 'published';
+  blocks: Block[]; pages?: Page[] | null; status: 'draft' | 'published';
 };
 
 const BLOCK_LABELS: Record<string, string> = {
@@ -34,6 +38,19 @@ const BLOCK_TYPES = Object.keys(BLOCK_LABELS);
 const inputCls = 'w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px]';
 const labelCls = 'block text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 
+/** The starter website for a new template — six pages a grooming
+ *  franchise can launch with; the admin renames, reorders, extends. */
+function starterPages(): Page[] {
+  return [
+    { slug: 'home', title: 'Home', blocks: [{ block: 'hero' }, { block: 'services' }, { block: 'booking' }, { block: 'contact' }] },
+    { slug: 'book', title: 'Book', blocks: [{ block: 'hero' }, { block: 'booking' }, { block: 'contact' }] },
+    { slug: 'meet-the-team', title: 'Meet the Team', blocks: [{ block: 'hero' }, { block: 'difference' }, { block: 'testimonial' }] },
+    { slug: 'reviews', title: 'Reviews', blocks: [{ block: 'hero' }, { block: 'testimonial' }, { block: 'gallery' }] },
+    { slug: 'visit-us', title: 'Visit Us', blocks: [{ block: 'hero' }, { block: 'contact' }, { block: 'cta' }] },
+    { slug: 'questions', title: 'Questions', blocks: [{ block: 'hero' }, { block: 'difference' }, { block: 'cta' }] },
+  ];
+}
+
 export default function TemplateBuilder() {
   const [templates, setTemplates] = useState<CustomTemplate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,7 +63,8 @@ export default function TemplateBuilder() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<'draft' | 'published'>('draft');
-  const [blocks, setBlocks] = useState<Block[]>([]);
+  const [pages, setPages] = useState<Page[]>([]);
+  const [activePage, setActivePage] = useState(0);
   const [editorOpen, setEditorOpen] = useState(false);
 
   const load = useCallback(async () => {
@@ -71,7 +89,8 @@ export default function TemplateBuilder() {
     setName('');
     setDescription('');
     setStatus('draft');
-    setBlocks([{ block: 'hero' }, { block: 'services' }, { block: 'booking' }, { block: 'contact' }]);
+    setPages(starterPages());
+    setActivePage(0);
     setEditorOpen(true);
   };
 
@@ -80,7 +99,15 @@ export default function TemplateBuilder() {
     setName(t.name);
     setDescription(t.description || '');
     setStatus(t.status);
-    setBlocks(Array.isArray(t.blocks) ? t.blocks : []);
+    // A legacy single-composition template opens as its home page; the
+    // other surfaces keep the mirrored composition until the admin
+    // authors them as pages of their own.
+    setPages(
+      Array.isArray(t.pages) && t.pages.length > 0
+        ? t.pages
+        : [{ slug: 'home', title: 'Home', blocks: Array.isArray(t.blocks) ? t.blocks : [] }],
+    );
+    setActivePage(0);
     setEditorOpen(true);
   };
 
@@ -88,7 +115,7 @@ export default function TemplateBuilder() {
     setBusy('save');
     setError('');
     try {
-      const payload = { name, description: description || null, blocks, status };
+      const payload = { name, description: description || null, pages, status };
       const r = editingId
         ? await fetch('/api/admin/website/templates/custom', {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -129,18 +156,53 @@ export default function TemplateBuilder() {
     }
   };
 
-  const move = (i: number, dir: -1 | 1) => {
+  // ── Page operations ──────────────────────────────────────────────
+  const setPageField = (i: number, field: 'slug' | 'title', v: string) => {
+    const next = [...pages];
+    next[i] = { ...next[i], [field]: v };
+    setPages(next);
+  };
+  const movePage = (i: number, dir: -1 | 1) => {
     const j = i + dir;
-    if (j < 0 || j >= blocks.length) return;
-    const next = [...blocks];
+    if (j < 0 || j >= pages.length) return;
+    const next = [...pages];
     [next[i], next[j]] = [next[j], next[i]];
-    setBlocks(next);
+    setPages(next);
+    setActivePage(j);
+  };
+  const addPage = () => {
+    if (pages.length >= 12) return;
+    let slug = 'new-page';
+    let n = 2;
+    while (pages.some((p) => p.slug === slug)) slug = `new-page-${n++}`;
+    setPages([...pages, { slug, title: 'New page', blocks: [{ block: 'hero' }, { block: 'cta' }] }]);
+    setActivePage(pages.length);
+  };
+  const removePage = (i: number) => {
+    if (pages.length <= 1) return;
+    setPages(pages.filter((_, x) => x !== i));
+    setActivePage(Math.max(0, i - 1));
   };
 
+  // ── Block operations (on the active page) ────────────────────────
+  const pageBlocks = pages[activePage]?.blocks ?? [];
+  const setPageBlocks = (blocks: Block[]) => {
+    const next = [...pages];
+    if (!next[activePage]) return;
+    next[activePage] = { ...next[activePage], blocks };
+    setPages(next);
+  };
+  const moveBlock = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= pageBlocks.length) return;
+    const next = [...pageBlocks];
+    [next[i], next[j]] = [next[j], next[i]];
+    setPageBlocks(next);
+  };
   const setBlockField = (i: number, field: 'eyebrow' | 'heading' | 'body', v: string) => {
-    const next = [...blocks];
+    const next = [...pageBlocks];
     next[i] = { ...next[i], [field]: v };
-    setBlocks(next);
+    setPageBlocks(next);
   };
 
   return (
@@ -155,8 +217,10 @@ export default function TemplateBuilder() {
         </button>
       </div>
       <p className="text-[13px] text-muted-foreground">
-        Templates you build here are composed from the site&rsquo;s section blocks and rendered from the
-        tenant&rsquo;s own brand settings. Publish a template to make it assignable — here, and in a
+        A template is a small website: an ordered set of pages, each composed from the site&rsquo;s section
+        blocks and rendered from the tenant&rsquo;s own brand settings. The <span className="font-mono">home</span> page
+        is the site&rsquo;s front page and <span className="font-mono">book</span> its booking landing; every other page
+        lives at its slug on the tenant&rsquo;s domain. Publish a template to make it assignable — here, and in a
         franchise owner&rsquo;s My Website picker. Commerce blocks do not exist in the vocabulary: the
         shop is a master-tenant offering.
       </p>
@@ -180,7 +244,10 @@ export default function TemplateBuilder() {
               </div>
               <p className="text-[13px] text-muted-foreground">{t.description || 'No description.'}</p>
               <p className="text-[12px] text-muted-foreground">
-                Key <span className="font-mono">{t.key}</span> · {(t.blocks || []).map((b) => BLOCK_LABELS[b.block] || b.block).join(' → ') || 'no blocks'}
+                Key <span className="font-mono">{t.key}</span> ·{' '}
+                {Array.isArray(t.pages) && t.pages.length > 0
+                  ? `${t.pages.length} pages: ${t.pages.map((p) => p.title).join(' · ')}`
+                  : (t.blocks || []).map((b) => BLOCK_LABELS[b.block] || b.block).join(' → ') || 'no blocks'}
               </p>
               <div className="flex gap-2 pt-1">
                 <button type="button" onClick={() => startEdit(t)}
@@ -212,16 +279,52 @@ export default function TemplateBuilder() {
             </div>
           </div>
 
+          {/* Pages */}
           <div className="space-y-2">
-            <label className={labelCls}>Blocks, in order</label>
-            {blocks.map((b, i) => (
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>Pages, in order ({pages.length})</label>
+              <button type="button" onClick={addPage} disabled={pages.length >= 12}
+                className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[12px] font-medium text-foreground hover:bg-muted/50 disabled:opacity-50">
+                <FilePlus2 className="size-3.5" /> Add page
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {pages.map((p, i) => (
+                <span key={i} className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 ${i === activePage ? 'border-primary bg-primary/5' : 'border-border'}`}>
+                  <button type="button" onClick={() => setActivePage(i)} className="text-[12px] font-medium text-foreground">
+                    {i + 1}. {p.title || p.slug} <span className="font-mono text-muted-foreground">/{p.slug === 'home' ? '' : p.slug}</span>
+                  </button>
+                  <button type="button" aria-label="Move page earlier" onClick={() => movePage(i, -1)} className="rounded p-0.5 hover:bg-muted/60"><ArrowUp className="size-3" /></button>
+                  <button type="button" aria-label="Move page later" onClick={() => movePage(i, 1)} className="rounded p-0.5 hover:bg-muted/60"><ArrowDown className="size-3" /></button>
+                  <button type="button" aria-label="Remove page" disabled={pages.length <= 1} onClick={() => removePage(i)} className="rounded p-0.5 text-red-700 hover:bg-red-50 disabled:opacity-40"><Trash2 className="size-3" /></button>
+                </span>
+              ))}
+            </div>
+            {pages[activePage] && (
+              <div className="grid gap-3 md:grid-cols-2 rounded-lg border border-border p-3">
+                <div>
+                  <label className={labelCls}>Page title</label>
+                  <input className={inputCls} value={pages[activePage].title} onChange={(e) => setPageField(activePage, 'title', e.target.value)} placeholder="e.g. Meet the Team" />
+                </div>
+                <div>
+                  <label className={labelCls}>Page slug (lowercase, hyphens; home + book are the structural pages)</label>
+                  <input className={inputCls} value={pages[activePage].slug} onChange={(e) => setPageField(activePage, 'slug', e.target.value)} placeholder="e.g. meet-the-team" />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Blocks of the active page */}
+          <div className="space-y-2">
+            <label className={labelCls}>Blocks of “{pages[activePage]?.title || 'page'}”, in order</label>
+            {pageBlocks.map((b, i) => (
               <div key={i} className="rounded-lg border border-border p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[13px] font-medium text-foreground">{i + 1}. {BLOCK_LABELS[b.block] || b.block}</span>
                   <span className="flex gap-1">
-                    <button type="button" aria-label="Move up" onClick={() => move(i, -1)} className="rounded border border-border p-1 hover:bg-muted/50"><ArrowUp className="size-3.5" /></button>
-                    <button type="button" aria-label="Move down" onClick={() => move(i, 1)} className="rounded border border-border p-1 hover:bg-muted/50"><ArrowDown className="size-3.5" /></button>
-                    <button type="button" aria-label="Remove block" onClick={() => setBlocks(blocks.filter((_, x) => x !== i))} className="rounded border border-red-200 p-1 text-red-700 hover:bg-red-50"><Trash2 className="size-3.5" /></button>
+                    <button type="button" aria-label="Move up" onClick={() => moveBlock(i, -1)} className="rounded border border-border p-1 hover:bg-muted/50"><ArrowUp className="size-3.5" /></button>
+                    <button type="button" aria-label="Move down" onClick={() => moveBlock(i, 1)} className="rounded border border-border p-1 hover:bg-muted/50"><ArrowDown className="size-3.5" /></button>
+                    <button type="button" aria-label="Remove block" onClick={() => setPageBlocks(pageBlocks.filter((_, x) => x !== i))} className="rounded border border-red-200 p-1 text-red-700 hover:bg-red-50"><Trash2 className="size-3.5" /></button>
                   </span>
                 </div>
                 <div className="grid gap-2 md:grid-cols-3">
@@ -238,7 +341,7 @@ export default function TemplateBuilder() {
               <button type="button"
                 onClick={() => {
                   const sel = document.getElementById('add-block-type') as HTMLSelectElement | null;
-                  if (sel) setBlocks([...blocks, { block: sel.value }]);
+                  if (sel) setPageBlocks([...pageBlocks, { block: sel.value }]);
                 }}
                 className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted/50">
                 <Plus className="size-4" /> Add block

@@ -12,8 +12,12 @@ import { isBathClubMember } from "@/lib/subscriptions"
 import { validatePromo, recordRedemption, rejectionText } from "@/lib/promos"
 import { perksBalance, redeemPoints } from "@/lib/perks"
 import { bookingDepositCents } from "@/lib/crm/booking-fees"
-import { TENANT_ID } from "@/lib/crm/enterprise"
 import { ensureStripeCustomerForRecord } from "@/lib/stripe-customer"
+import { resolveSiteTenant } from "@/lib/site-tenant"
+import {
+  destinationTransferFields,
+  loadTenantChargeRouting,
+} from "@/lib/tenant-charge-routing"
 
 // ============================================================================
 // POST /api/bookings/checkout — the last step of the 5-step booking flow.
@@ -97,6 +101,14 @@ export async function POST(req: NextRequest) {
     }
     const email = String(user.email || "").toLowerCase()
     const ownerName = String(user.name || email.split("@")[0])
+
+    // 1b. The SITE tenant — the business whose website this booking was
+    //     made on (host-resolved; unknown hosts are the master tenant).
+    //     The booking is stamped with it, its booking-rule deposit is
+    //     charged, and the payment settles to ITS Stripe account (see
+    //     step 10). Before this, every booking — on any tenant's domain —
+    //     was stamped with nothing and paid to the platform.
+    const siteTenant = await resolveSiteTenant()
 
     // 2. Input validation — the shape the 5-step flow produces.
     const weight = parseFloat(String(weightLbs || ""))
@@ -264,9 +276,10 @@ export async function POST(req: NextRequest) {
       cart.lines.map((l) => ({ id: l.id, name: l.name, qty: l.qty, unitCents: l.unitCents, lineCents: l.lineCents, customQuote: l.customQuote || undefined })),
     )
     const packageName = cart.packageLine.name
-    // The deposit is the TENANT'S booking rule — never a global constant.
-    const deposit = await bookingDepositCents(TENANT_ID(), totalCentsFinal)
+    // The deposit is the SITE TENANT'S booking rule — never a global constant.
+    const deposit = await bookingDepositCents(siteTenant.id, totalCentsFinal)
     const booking = (await repo.create("bookings", {
+      tenant_id: siteTenant.id,
       ownerName,
       dogName: String(dogName),
       breed: String(breedName),
@@ -387,6 +400,20 @@ export async function POST(req: NextRequest) {
         url: `${requestOrigin(req)}/book/appointment?success=booking&booking_id=${booking?.id}`,
       })
     }
+    // The money belongs to the SITE tenant: on a franchise tenant's own
+    // site the charge settles to the tenant's connected Stripe account
+    // (destination charge). A tenant whose own Stripe isn't connected
+    // gets the same honest shape as unconfigured payments — the booking
+    // stands and the business settles in person — NEVER a session that
+    // quietly pays headquarters instead.
+    const routing = await loadTenantChargeRouting(siteTenant.id)
+    if (routing.mode === "unconnected") {
+      return NextResponse.json({
+        bookingId: booking?.id,
+        paymentReady: false,
+        url: `${requestOrigin(req)}/book/appointment?success=booking&booking_id=${booking?.id}`,
+      })
+    }
     const payingFull = mode === "FULL"
     const amount = payingFull ? totalCentsFinal : Math.min(deposit, totalCentsFinal)
     if (!payingFull && amount <= 0) {
@@ -416,6 +443,10 @@ export async function POST(req: NextRequest) {
           stripeCustomerId: customer.stripeCustomerId || null,
         }).catch(() => null)
       : null
+    const paymentIntentData: Record<string, unknown> = {
+      ...(stripeCustomerId ? { setup_future_usage: "off_session" } : {}),
+      ...destinationTransferFields(routing),
+    }
     try {
       const session = await stripe.checkout.sessions.create({
         mode: "payment",
@@ -433,17 +464,18 @@ export async function POST(req: NextRequest) {
           quantity: 1,
         }],
         ...(stripeCustomerId
-          ? {
-              customer: stripeCustomerId,
-              payment_intent_data: { setup_future_usage: "off_session" },
-            }
+          ? { customer: stripeCustomerId }
           : { customer_email: email }),
+        ...(Object.keys(paymentIntentData).length
+          ? { payment_intent_data: paymentIntentData as Stripe.Checkout.SessionCreateParams.PaymentIntentData }
+          : {}),
         success_url: booking?.id
           ? `${origin}/book/appointment?success=booking&booking_id=${booking.id}`
           : `${origin}/book/appointment?success=booking`,
         cancel_url: `${origin}/book/appointment?cancelled=1`,
         metadata: {
           bookingId: booking?.id || "",
+          tenantId: siteTenant.id,
           type: "booking_payment",
           payMode: mode,
           totalCents: String(totalCentsFinal),

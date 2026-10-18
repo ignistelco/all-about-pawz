@@ -45,14 +45,17 @@ export async function applyBookingPayment(opts: {
 
   const totalCents = totalCentsOf(booking)
   const alreadyPaid = Number(booking.paidCents || 0)
-  // The confirmation threshold is the TENANT'S booking-rule deposit
-  // (0 when the tenant charges none — any real payment then confirms).
+  // The confirmation threshold is the BOOKING'S TENANT'S booking-rule
+  // deposit (0 when the tenant charges none — any real payment then
+  // confirms). Bookings stamped by tenant-site checkout carry their
+  // tenant; legacy unstamped bookings are the home tenant's.
   // NO catch: a failed deposit-rule read throws out of this function
   // on purpose. Swallowing it into 0 would drop the confirmation
   // threshold to $0 and confirm the booking on any payment — a
   // silent money error. The caller (webhook / confirm route) fails
   // loudly and the payment is retried instead.
-  const depositCents = await bookingDepositCents(TENANT_ID(), totalCents)
+  const bookingTenantId = String(booking.tenant_id || "") || TENANT_ID()
+  const depositCents = await bookingDepositCents(bookingTenantId, totalCents)
 
   // Idempotency — a session that was already applied must not double-count.
   if (booking.stripePaymentIntentId && opts.paymentIntentId && booking.stripePaymentIntentId === opts.paymentIntentId) {
@@ -85,7 +88,7 @@ export async function applyBookingPayment(opts: {
   // Best-effort: never breaks the booking flow.
   try {
     const { pgQuery, pgExec } = await import("@/lib/pg")
-    const tid = TENANT_ID()
+    const tid = bookingTenantId
     const pi = opts.paymentIntentId || null
     const dup = pi ? await pgQuery<{ id: string }>(
       `SELECT id FROM public.commerce_deposits WHERE tenant_id = $1
