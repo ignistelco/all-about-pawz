@@ -11,7 +11,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Globe, Plus, Trash2 } from 'lucide-react';
 import WordPressConnect from './wordpress-connect';
 
-type SiteTemplate = { key: string; name: string; description: string; surfaces: string[] };
+type SiteTemplate = {
+  key: string; name: string; description: string; surfaces: string[];
+  pages?: { slug: string; title: string }[];
+};
 type Banner = {
   id: string; name: string; banner_type: string; headline: string | null; subheadline: string | null;
   body: string | null; image_url: string | null; cta_label: string | null; cta_url: string | null;
@@ -202,6 +205,17 @@ export default function MyWebsitePage() {
                 </span>
                 <span className="block text-[13px] text-muted-foreground">{t.description}</span>
                 <span className="block text-[11px] text-muted-foreground">Surfaces: {t.surfaces.join(', ')}</span>
+                {t.pages && t.pages.length > 0 && (
+                  <span className="block border-t border-border/60 pt-2 text-[12px] text-muted-foreground">
+                    <span className="font-medium text-foreground">{isCurrent ? 'Your pages on your site:' : 'Pages in this template:'}</span>
+                    {t.pages.map((p) => (
+                      <span key={p.slug} className="mt-1 flex items-baseline justify-between gap-2">
+                        <span className="text-foreground">{p.title}</span>
+                        <span className="font-mono text-[11px]">{p.slug === 'home' ? '/' : `/${p.slug}`}</span>
+                      </span>
+                    ))}
+                  </span>
+                )}
               </button>
             );
           })}

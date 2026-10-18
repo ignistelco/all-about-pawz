@@ -20,7 +20,10 @@ import {
   getSiteTemplate,
   isTemplateKey,
   normalizeTemplateBlocks,
+  normalizeTemplatePages,
+  templateSurfaces,
   type SiteTemplate,
+  type TemplatePage,
 } from "@/lib/site-templates"
 import type { SiteTenant } from "@/lib/site-tenant-shared"
 
@@ -28,7 +31,8 @@ const CACHE_MS = 60_000
 let cache: { at: number; rows: SiteTemplate[] } | null = null
 
 function rowToTemplate(r: Record<string, any>): SiteTemplate {
-  return {
+  const pages = r.pages != null ? normalizeTemplatePages(r.pages) ?? undefined : undefined
+  const base: SiteTemplate = {
     id: String(r.id),
     key: String(r.key),
     name: String(r.name || r.key),
@@ -37,22 +41,33 @@ function rowToTemplate(r: Record<string, any>): SiteTemplate {
     source: "custom",
     status: r.status === "published" ? "published" : "draft",
     blocks: normalizeTemplateBlocks(r.blocks) ?? [],
+    ...(pages ? { pages } : {}),
   }
+  base.surfaces = templateSurfaces(base)
+  return base
 }
 
 async function fetchCustomRows(): Promise<SiteTemplate[]> {
   if (!supabaseReady) return []
   const { url, key } = supabaseConfig
   if (!url || !key) return []
-  try {
+  const read = async (cols: string) => {
     const res = await fetch(
-      `${url}/rest/v1/site_templates?select=id,key,name,description,blocks,status&order=created_at.asc`,
+      `${url}/rest/v1/site_templates?select=${cols}&order=created_at.asc`,
       { headers: { apikey: key, Authorization: `Bearer ${key}` } },
     )
-    if (!res.ok) return []
+    if (!res.ok) return null
     const rows = await res.json().catch(() => null)
-    if (!Array.isArray(rows)) return []
-    return rows.map(rowToTemplate)
+    return Array.isArray(rows) ? rows : null
+  }
+  try {
+    // `pages` exists once migration 20261145 is applied; retry without
+    // it on an older database rather than losing every custom template.
+    const withPages = await read("id,key,name,description,blocks,pages,status")
+    if (withPages) return withPages.map(rowToTemplate)
+    const plain = await read("id,key,name,description,blocks,status")
+    if (plain) return plain.map(rowToTemplate)
+    return []
   } catch {
     return []
   }
@@ -111,4 +126,25 @@ export async function resolveSiteTemplate(tenant: SiteTenant): Promise<ResolvedT
     if (custom) return { kind: "custom", template: custom }
   }
   return { kind: "code", template: getSiteTemplate(key) }
+}
+
+/**
+ * Resolve ONE page of a tenant's assigned template for the (site)/[slug]
+ * tenant-template branch: only a published CUSTOM template with a pages
+ * array can serve a slug page, and only for a non-master tenant whose
+ * website is platform-templated (a WordPress-mode tenant's site is their
+ * WordPress). Returns null for everything else, and the caller falls
+ * back to the route's normal behavior — a stale or unknown slug is a
+ * 404 there, never a broken render.
+ */
+export async function resolveTenantTemplatePage(
+  tenant: SiteTenant,
+  slug: string,
+): Promise<{ template: SiteTemplate; page: TemplatePage } | null> {
+  if (tenant.isMaster || tenant.websiteMode !== "template") return null
+  const resolved = await resolveSiteTemplate(tenant)
+  if (resolved.kind !== "custom" || !resolved.template.pages) return null
+  const page = resolved.template.pages.find((p) => p.slug === slug)
+  if (!page) return null
+  return { template: resolved.template, page }
 }

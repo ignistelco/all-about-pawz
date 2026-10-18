@@ -172,12 +172,18 @@ function BlockSection({
 export default function TemplateComposition({
   tenant,
   template,
+  blocks: blocksOverride,
 }: {
   tenant: SiteTenant
   template: SiteTemplate
+  /** Render THIS block list instead of the template's own — the
+   *  multi-page path: one page's composition of a multi-page template.
+   *  Omitted, the template's (home-mirrored) blocks render, which is
+   *  the legacy single-composition behavior. */
+  blocks?: TemplateBlock[]
 }) {
   const primary = tenant.primaryColor || "oklch(0.64 0.088 66)"
-  const blocks = template.blocks ?? []
+  const blocks = blocksOverride ?? template.blocks ?? []
   return (
     <article className="bg-white">
       <LandingAppointmentModal />

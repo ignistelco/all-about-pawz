@@ -1,0 +1,34 @@
+-- 20261145_site_template_pages.sql
+-- RECORD ONLY — applied live via the Supabase Management API
+-- (2026-10-17) and verified against the catalog after applying.
+--
+-- Multi-page website templates (franchise toolkit, owner spec
+-- 2026-10-17: franchise sites are 6–10 page templated websites).
+-- Migration 20261143 gave a custom template ONE ordered block list —
+-- a single composition rendered on the home and book surfaces. A real
+-- franchise website is a SET of pages, so a template now also carries
+-- an ordered PAGES array:
+--
+--   pages jsonb — [{ slug, title, blocks: [...] }, ...]
+--
+--   · the page slugged 'home' renders at the tenant's root and the
+--     page slugged 'book' renders as the tenant's booking landing,
+--     through the same tenant routing that serves those surfaces
+--     today;
+--   · every other page renders at /<slug> on the tenant's domain,
+--     through the (site)/[slug] route's tenant-template branch;
+--   · each page's blocks come from the SAME section vocabulary as
+--     20261143 (hero, services, difference, testimonial, pawzsly,
+--     gallery, booking, contact, cta) — still NO commerce blocks.
+--
+-- The model stays ordered-arrays-of-blocks all the way down, so a
+-- future drag-and-drop builder edits exactly this shape.
+--
+-- Back-compatibility is structural: pages NULL (every pre-existing
+-- template) means the legacy single composition in `blocks` renders
+-- exactly as before. When pages is present, the builder keeps
+-- `blocks` mirrored to the home page's blocks so older readers still
+-- see a sensible composition.
+
+ALTER TABLE public.site_templates
+  ADD COLUMN IF NOT EXISTS pages jsonb;
