@@ -1,34 +1,58 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
-import OnboardingStart from "@/components/onboarding/OnboardingStart"
+import { cookies } from "next/headers"
+import { redirect } from "next/navigation"
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/pawz-auth"
+import OnboardingDoor from "@/components/onboarding/OnboardingDoor"
+import { APPLICANT_TYPES, type ApplicantType } from "@/components/onboarding/types"
 import { SITE_URL } from "@/lib/site-url"
 
 export const metadata: Metadata = {
   title: "Apply to Partner | All About Pawz",
   description:
-    "One application for sellers, groomers, pharmacies, veterinarians, manufacturers, and franchises. We email you a link and a verification code to start; answers save as you go.",
+    "Partner with All About Pawz — sellers, groomers, pharmacies, veterinarians, manufacturers, and franchises. Sign in to start your application; answers save as you go.",
   alternates: { canonical: `${SITE_URL}/onboarding` },
 }
 
-export default function OnboardingStartPage() {
+// The application door. There is no type chooser here — anywhere in this
+// app: the category page the applicant came from WAS the choice, and it
+// arrives as ?type=…. Bare arrivals (no path, no case) go to the partners
+// hub, the page whose job is presenting the categories. What this page
+// does is the Booking rule — authenticate first: with no session it is a
+// sign-in screen and nothing else; with a session it walks straight into
+// the person's application. A resume link (?case=…) lands here too:
+// sign-in first, then the case.
+export default async function OnboardingDoorPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ type?: string; case?: string }>
+}) {
+  const sp = await searchParams
+  const resumeCase = typeof sp.case === "string" && sp.case ? sp.case : null
+  const typeParam = typeof sp.type === "string" ? sp.type : null
+  const typeEntry = APPLICANT_TYPES.find((t) => t.value === typeParam)
+
+  if (!resumeCase && !typeEntry) {
+    redirect("/partners")
+  }
+
+  const session = verifySessionToken((await cookies()).get(SESSION_COOKIE_NAME)?.value)
+
+  // Signed in with a case to resume: straight into the application — the
+  // case page and its API enforce that the session owns it.
+  if (resumeCase && session) {
+    redirect(`/onboarding/${resumeCase}`)
+  }
+
+  const type = (typeEntry?.value ?? null) as ApplicantType | null
+  const typeLabel = typeEntry?.label ?? "Partner"
+
   return (
-    <div className="bg-stone-50">
+    <div className="bg-white">
       <section className="mx-auto w-full max-w-[1100px] px-5 pb-16 pt-14">
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-800">Partner application</p>
-        <h1 className="mt-3 text-4xl font-black text-stone-950 sm:text-5xl">
-          Partner with All About Pawz
-        </h1>
-        <p className="mt-3 max-w-2xl text-base leading-relaxed text-stone-700">
-          One application, whatever you&apos;re joining as. Pick your account type, confirm your email,
-          and then work through the steps for your path — who you are, your credentials, insurance,
-          tax and payment details, agreements, and training where it applies. Every answer saves as
-          you go, and the link we email you reopens your application at any time.
-        </p>
-        <div className="mt-8 max-w-3xl">
-          <Suspense fallback={<p className="text-sm text-stone-600">Loading…</p>}>
-            <OnboardingStart />
-          </Suspense>
-        </div>
+        <Suspense fallback={<p className="py-16 text-sm text-stone-600">Loading…</p>}>
+          <OnboardingDoor type={type} typeLabel={typeLabel} caseId={resumeCase} authed={Boolean(session)} />
+        </Suspense>
       </section>
     </div>
   )

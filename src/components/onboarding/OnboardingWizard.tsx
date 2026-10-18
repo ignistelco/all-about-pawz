@@ -1,32 +1,32 @@
 "use client"
 
-// The applicant's stepped application. The server computes this case's own
-// step plan (its type's questions, grouped per verification step, in order)
-// and this component renders exactly those steps — it never invents,
-// substitutes, or filters question sets client-side.
+// The applicant's application — one question per screen, the way
+// booking and checkout flows work everywhere: "Step N of M", where M is
+// the count for THIS applicant's path only, Next and Back, and the count
+// updates honestly when an answer calls a conditional question into the
+// sequence (it joins as its own step) or a repeatable answer expands
+// (per-state rows and added entries are their own steps; uploads are
+// their own steps too). The server computes the case's step plan (its
+// type's questions, in order) and this component renders exactly that
+// plan as a sequence — it never invents, substitutes, or filters
+// question sets client-side.
 //
-// Flow (the standard stepped process):
-//   1. Your application type (confirm what you picked + a few basics)
-//   2. Create your account (confirm your email with the code we emailed,
-//      set your password — the remaining steps unlock only once the
-//      account is verified)
-//   3+. Your path's own steps, in order, then Review and submit.
-// Conditional questions appear inside their step when their trigger answer
-// lands; the veterinarian branch (telemedicine vs referral partner) is
-// decided by the licensed-states answer inside the flow and the steps
-// re-plan around it. Every visible string is written for the applicant —
-// no internal codes, step keys, or system values are ever rendered.
+// Identity happened at the door: the person arrived signed in, the case
+// was born bound to their account, classified from the category page
+// they came from (no type question exists in here), and its email
+// confirmed by the sign-in itself. Legacy cases (created before the
+// door) still finish their account step the original way — code +
+// password — inside the same sequence.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, CheckCircle2, Flag, Loader2,
-  Lock, Mail, PartyPopper, Send,
+  Mail, PartyPopper, Send,
 } from "lucide-react"
-import { QuestionField } from "./QuestionField"
+import { QuestionField, RepeatableRowField, repeatableRowComplete } from "./QuestionField"
 import {
-  api, APPLICANT_TYPES, isVendorHosted, portalLinkFor, readAccessToken, storeAccessToken,
+  api, APPLICANT_TYPES, isVendorHosted, portalLinkFor,
   type ApiStep, type OnboardingCase, type OnboardingQuestion,
 } from "./types"
 
@@ -40,10 +40,10 @@ interface CasePayload {
   vetPathEvaluated?: boolean
 }
 
-// Applicant-facing title + one-line explanation per step. (The engine's own
-// step names include internal vocabulary and are never rendered.)
+// Applicant-facing section names (kickers + the review summary). The
+// engine's own step names include internal vocabulary and never render.
 export const STEP_COPY: Record<string, { title: string; blurb: string }> = {
-  G0: { title: "Your application type", blurb: "Confirm how you're joining us, and a couple of basics." },
+  G0: { title: "Where you're based", blurb: "Your country of residence — it decides which rules apply to your account." },
   AUTH: { title: "Create your account", blurb: "Confirm your email with the code we sent you, and set your password. The rest of your application unlocks as soon as your account is verified." },
   G3: { title: "Verify your identity", blurb: "Confirm who you are. Anything sensitive is collected by our verification provider on its own secure page — never typed into this site." },
   G4: { title: "Your business details", blurb: "Tell us about the business behind this application." },
@@ -58,6 +58,13 @@ export const STEP_COPY: Record<string, { title: string; blurb: string }> = {
   G13: { title: "Final details", blurb: "Anything else our review team needs to see." },
   G14: { title: "Getting started", blurb: "Your listing and setup details." },
   REVIEW: { title: "Review and submit", blurb: "Check everything over, then send your application to our team." },
+}
+
+// The account section for a door-born case: the account already exists
+// and its email is confirmed, so the section is simply "about you".
+const AUTH_LINKED_COPY = {
+  title: "About you",
+  blurb: "You're signed in, so your email is already confirmed. We just need your date of birth and your mobile number here.",
 }
 
 const VERIFIED_STATES = new Set([
@@ -77,8 +84,9 @@ export interface DisplayStep {
   kind: "gate" | "auth" | "review"
 }
 
-/** The account step's email-confirmation panel (exported for the rendered
- *  copy audit — scripts/onboarding-walkthrough.ts). */
+/** The account step's email-confirmation panel — legacy (pre-door) cases
+ *  only; a door-born case's email is confirmed by its sign-in and this
+ *  panel never renders for it. Exported for the rendered-copy audit. */
 export function AuthEmailPanel({
   email, emailVerified, userLinked, resend, onResend,
 }: {
@@ -89,7 +97,7 @@ export function AuthEmailPanel({
   onResend: () => void
 }) {
   return (
-    <div className="mt-5 rounded-lg bg-[#f4f2ea] p-4">
+    <div className="mt-5 rounded-lg bg-muted p-4">
       <p className="flex items-center gap-2 text-sm font-bold text-stone-950"><Mail className="h-4 w-4 text-orange-600" /> Confirm your email</p>
       {emailVerified ? (
         <p className="mt-1.5 flex items-center gap-2 text-sm text-green-800"><CheckCircle2 className="h-4 w-4" /> Your email is confirmed{userLinked ? " and your account is created — you're verified." : ". Now set your password below to finish creating your account."}</p>
@@ -132,6 +140,9 @@ function withCondition(q: ApiStep["questions"][number]): OnboardingQuestion {
   return out
 }
 
+/** The case's plan grouped into sections (gate order; the age + account
+ *  gates form the one account section). Sections frame the sequence and
+ *  the review summary — they are not screens themselves. */
 export function buildDisplaySteps(steps: ApiStep[]): DisplayStep[] {
   const out: DisplayStep[] = []
   const authQuestions: OnboardingQuestion[] = []
@@ -150,7 +161,7 @@ export function buildDisplaySteps(steps: ApiStep[]): DisplayStep[] {
   return out
 }
 
-function conditionMet(q: OnboardingQuestion, answers: Record<string, unknown>): boolean {
+export function conditionMet(q: OnboardingQuestion, answers: Record<string, unknown>): boolean {
   const c = q.condition
   if (!c) return true
   const v = answers[c.questionId]
@@ -162,7 +173,7 @@ function conditionMet(q: OnboardingQuestion, answers: Record<string, unknown>): 
   return true
 }
 
-function isAnswered(q: OnboardingQuestion, v: unknown): boolean {
+export function isAnswered(q: OnboardingQuestion, v: unknown): boolean {
   if (isVendorHosted(q)) return true // completed with the provider; never blocks the form
   // Courses, assessments and setup items complete outside this form, so
   // they never block. A "review" question is an applicant action (an
@@ -175,30 +186,102 @@ function isAnswered(q: OnboardingQuestion, v: unknown): boolean {
   return true
 }
 
+// ---------------------------------------------------------------------------
+// The sequence: EVERY QUESTION IS A STEP. Sections flatten into screens —
+// one per question whose condition holds; a repeatable expands to one
+// screen per row (per-state rows keyed off their driver answer; added
+// entries one per row; an empty repeatable is one "add your first" screen);
+// the review screen closes the sequence.
+// ---------------------------------------------------------------------------
+export interface SeqItem {
+  key: string
+  kind: "question" | "row" | "review"
+  sectionKey: string
+  sectionTitle: string
+  gate: string
+  q?: OnboardingQuestion
+  rowKey?: string
+  rowIndex?: number
+}
+
+function asRecordArray(v: unknown): Record<string, unknown>[] {
+  return Array.isArray(v) ? (v as Record<string, unknown>[]) : []
+}
+function asStringArray(v: unknown): string[] {
+  return Array.isArray(v) ? v.map(String) : []
+}
+
+export function buildSequence(sections: DisplayStep[], answers: Record<string, unknown>): SeqItem[] {
+  const out: SeqItem[] = []
+  for (const s of sections) {
+    if (s.kind === "review") {
+      out.push({ key: "review", kind: "review", sectionKey: s.key, sectionTitle: s.title, gate: "" })
+      continue
+    }
+    for (const q of s.questions) {
+      if (!conditionMet(q, answers)) continue
+      if (q.type === "repeatable") {
+        if (q.repeatableFrom) {
+          const keys = asStringArray(answers[q.repeatableFrom])
+          if (keys.length === 0) {
+            out.push({ key: `row:${q.id}:pending`, kind: "row", sectionKey: s.key, sectionTitle: s.title, gate: q.gate, q })
+          } else {
+            for (const k of keys) {
+              out.push({ key: `row:${q.id}:${k}`, kind: "row", sectionKey: s.key, sectionTitle: s.title, gate: q.gate, q, rowKey: k })
+            }
+          }
+          continue
+        }
+        const rows = asRecordArray(answers[q.id])
+        if (rows.length === 0) {
+          out.push({ key: `row:${q.id}:new`, kind: "row", sectionKey: s.key, sectionTitle: s.title, gate: q.gate, q, rowIndex: -1 })
+        } else {
+          rows.forEach((_, i) => {
+            out.push({ key: `row:${q.id}:${i}`, kind: "row", sectionKey: s.key, sectionTitle: s.title, gate: q.gate, q, rowIndex: i })
+          })
+        }
+        continue
+      }
+      out.push({ key: `q:${q.id}`, kind: "question", sectionKey: s.key, sectionTitle: s.title, gate: q.gate, q })
+    }
+  }
+  return out
+}
+
+/** Is this screen's required answer on file? */
+export function itemComplete(item: SeqItem, answers: Record<string, unknown>): boolean {
+  if (item.kind === "review" || !item.q) return true
+  const q = item.q
+  if (!q.required) return true
+  if (item.kind === "row") {
+    const rows = asRecordArray(answers[q.id])
+    if (item.rowKey !== undefined) return repeatableRowComplete(q, rows.find((r) => r.key === item.rowKey))
+    if (item.rowIndex !== undefined && item.rowIndex >= 0) return repeatableRowComplete(q, rows[item.rowIndex])
+    return rows.length > 0 // the empty-state screen completes once a first entry exists
+  }
+  return isAnswered(q, answers[q.id])
+}
+
 const CTA = "inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-orange-600 px-7 text-sm font-bold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50"
 const CTA_GHOST = "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-stone-900 px-6 text-sm font-bold text-stone-950 transition-colors hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
 
-export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: string; tokenFromLink?: string | null }) {
-  const router = useRouter()
+export default function OnboardingWizard({ caseId }: { caseId: string }) {
   const [payload, setPayload] = useState<CasePayload | null>(null)
   const [answers, setAnswers] = useState<Record<string, unknown>>({})
   const [error, setError] = useState<string | null>(null)
-  const [stepIdx, setStepIdx] = useState(0)
+  const [currentKey, setCurrentKey] = useState<string | null>(null)
   const [stepMissing, setStepMissing] = useState<string[]>([])
   const [notice, setNotice] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitMsg, setSubmitMsg] = useState<string | null>(null)
   const [resend, setResend] = useState<"idle" | "sending" | "sent" | "failed">("idle")
-  const tokenRef = useRef<string | null>(null)
   const startedRef = useRef(false)
+  const posRef = useRef(0)
 
   const load = useCallback(async () => {
-    const token = tokenFromLink ?? readAccessToken(caseId)
-    tokenRef.current = token
-    if (tokenFromLink) storeAccessToken(caseId, tokenFromLink)
     try {
-      const data = await api<CasePayload>(`/api/onboarding/cases/${caseId}`, { token })
+      const data = await api<CasePayload>(`/api/onboarding/cases/${caseId}`)
       setPayload(data)
       const c = data.case ?? (data as unknown as OnboardingCase)
       const merged: Record<string, unknown> = { ...(c.answers ?? {}) }
@@ -208,7 +291,7 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load your application")
     }
-  }, [caseId, tokenFromLink])
+  }, [caseId])
 
   useEffect(() => { void load() }, [load])
 
@@ -217,17 +300,36 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
     return payload.case ?? (payload as unknown as OnboardingCase)
   }, [payload])
 
-  const steps = useMemo(() => buildDisplaySteps(payload?.steps ?? []), [payload])
+  const userLinked = Boolean(caseData?.userLinked)
+
+  const sections = useMemo(() => {
+    const built = buildDisplaySteps(payload?.steps ?? [])
+    if (!userLinked) return built
+    return built.map((s) => (s.kind === "auth" ? { ...s, ...AUTH_LINKED_COPY } : s))
+  }, [payload, userLinked])
+
+  const sequence = useMemo(() => buildSequence(sections, answers), [sections, answers])
+
   const labelById = useMemo(() => {
     const m = new Map<string, string>()
-    for (const s of steps) for (const q of s.questions) m.set(q.id, q.label)
+    for (const s of sections) for (const q of s.questions) m.set(q.id, q.label)
     return m
-  }, [steps])
+  }, [sections])
 
   const state = String(caseData?.state ?? "DRAFT").toUpperCase()
   const verified = VERIFIED_STATES.has(state)
-  const authIdx = Math.max(0, steps.findIndex((s) => s.kind === "auth"))
-  const maxUnlocked = verified ? steps.length - 1 : authIdx
+  const authSectionIdx = Math.max(0, sections.findIndex((s) => s.kind === "auth"))
+  const sectionOrder = useCallback(
+    (key: string) => sections.findIndex((s) => s.key === key),
+    [sections],
+  )
+  // Before the account is verified, screens past the account section are
+  // locked — everything later waits for the identity leg, exactly as the
+  // engine's answer rules enforce server-side.
+  const itemLocked = useCallback(
+    (item: SeqItem) => !verified && sectionOrder(item.sectionKey) > authSectionIdx,
+    [verified, sectionOrder, authSectionIdx],
+  )
 
   const visibleOf = useCallback(
     (s: DisplayStep) => s.questions.filter((q) => conditionMet(q, answers)),
@@ -238,21 +340,40 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
     [visibleOf, answers],
   )
 
-  // Land on the first step that still needs the applicant: verification
-  // first when the account isn't verified, the review team's flagged
-  // questions on a needs-info return, else the first incomplete step.
+  // Current position: tracked by screen key so an inserting conditional
+  // question (or a new repeatable row) never teleports the applicant —
+  // their screen stays put and the count simply grows around it.
+  const idx = useMemo(() => {
+    const found = currentKey ? sequence.findIndex((i) => i.key === currentKey) : -1
+    if (found >= 0) return found
+    return Math.min(posRef.current, Math.max(0, sequence.length - 1))
+  }, [sequence, currentKey])
+  const goToItem = useCallback((item: SeqItem | undefined) => {
+    if (!item) return
+    posRef.current = sequence.findIndex((i) => i.key === item.key)
+    setCurrentKey(item.key)
+    setStepMissing([])
+    setSubmitMsg(null)
+  }, [sequence])
+
+  // Land on the first screen that still needs the applicant: the account
+  // section first when unverified, the review team's flagged question on
+  // a needs-info return, else the first incomplete screen.
   useEffect(() => {
-    if (!payload || !caseData || startedRef.current || steps.length === 0) return
+    if (!payload || !caseData || startedRef.current || sequence.length === 0) return
     startedRef.current = true
     if (TERMINAL_FORM_STATES.includes(state)) return
-    if (!verified) { setStepIdx(authIdx); return }
+    if (!verified) {
+      goToItem(sequence.find((i) => i.sectionKey === "AUTH") ?? sequence[0])
+      return
+    }
     const needed = new Set<string>([...(payload.answersNeeded ?? []), ...(payload.needsInfo?.flaggedQuestions ?? [])])
     if (String(caseData.state).toUpperCase() === "NEEDS_INFO" && needed.size > 0) {
-      const i = steps.findIndex((s) => s.questions.some((q) => needed.has(q.id)))
-      if (i >= 0) { setStepIdx(i); return }
+      const t = sequence.find((i) => i.q && needed.has(i.q.id))
+      if (t) { goToItem(t); return }
     }
-    const first = steps.findIndex((s) => s.kind !== "review" && missingOf(s).length > 0)
-    setStepIdx(first >= 0 ? first : steps.length - 1)
+    const first = sequence.find((i) => i.kind !== "review" && !itemComplete(i, answers))
+    goToItem(first ?? sequence[sequence.length - 1])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [payload])
 
@@ -262,7 +383,7 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
     try {
       const r = await api<{ results?: { questionId: string; ok: boolean; error?: string }[] }>(
         `/api/onboarding/cases/${caseId}/answers`, {
-          method: "POST", token: tokenRef.current,
+          method: "POST",
           body: JSON.stringify({ questionId, value }),
         })
       const mine = r.results?.find((x) => x.questionId === questionId)
@@ -282,7 +403,6 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
     form.append("questionId", questionId)
     const res = await fetch(`/api/onboarding/cases/${caseId}/documents`, {
       method: "POST",
-      headers: tokenRef.current ? { Authorization: `Bearer ${tokenRef.current}`, "x-applicant-token": tokenRef.current } : {},
       body: form,
     })
     const data = (await res.json().catch(() => ({}))) as { evidenceRef?: string; ref?: string; error?: string }
@@ -295,7 +415,7 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
   const verify = useCallback(async (channel: "email" | "phone", code?: string): Promise<string> => {
     if (!code) throw new Error("Enter the 6-digit code first — we emailed it to you when you started, and a fresh one is sent whenever you save your email here.")
     await api(`/api/onboarding/cases/${caseId}/verify`, {
-      method: "POST", token: tokenRef.current,
+      method: "POST",
       body: JSON.stringify({ channel, code }),
     })
     void load()
@@ -305,14 +425,10 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
   const resendAccess = useCallback(async () => {
     setResend("sending")
     try {
-      const r = await api<{ applicantToken?: string; emailDelivery?: { resumeSent: boolean; otpSent: boolean } }>(
+      const r = await api<{ emailDelivery?: { resumeSent: boolean; otpSent: boolean } }>(
         `/api/onboarding/cases/${caseId}/resend-access`, {
-          method: "POST", token: tokenRef.current, body: JSON.stringify({}),
+          method: "POST", body: JSON.stringify({}),
         })
-      if (r.applicantToken) {
-        tokenRef.current = r.applicantToken
-        storeAccessToken(caseId, r.applicantToken)
-      }
       setResend(r.emailDelivery && (r.emailDelivery.otpSent || r.emailDelivery.resumeSent) ? "sent" : "failed")
     } catch {
       setResend("failed")
@@ -332,36 +448,45 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
     return caseData?.gates?.find((g) => g.gate === gate)?.status
   }, [caseData])
 
-  const goTo = (i: number) => {
-    setStepMissing([])
-    setSubmitMsg(null)
-    setStepIdx(Math.min(Math.max(0, i), maxUnlocked))
-  }
+  const item: SeqItem | undefined = sequence[idx]
+  const totalScreens = Math.max(0, sequence.length - 1) // the review screen is the close, not a numbered step
 
   const next = () => {
-    const s = steps[stepIdx]
-    if (!s) return
-    if (s.kind === "auth" && !verified) {
-      setStepMissing([])
-      setNotice("Your account isn't verified yet — enter the code from your email and set your password above, and the rest of your application unlocks.")
+    if (!item) return
+    if (item.kind !== "review" && !itemComplete(item, answers)) {
+      setStepMissing([item.q?.label ?? "This question"])
+      document.getElementById("ob-screen")?.scrollIntoView({ behavior: "smooth", block: "center" })
       return
     }
-    const missing = missingOf(s)
-    if (missing.length > 0) {
-      setStepMissing(missing.map((q) => q.label))
-      const el = document.getElementById(`q-${missing[0].id}`)
-      el?.scrollIntoView({ behavior: "smooth", block: "center" })
+    const upcoming = sequence[idx + 1]
+    if (!upcoming) return
+    if (itemLocked(upcoming)) {
+      setStepMissing([])
+      setNotice(
+        userLinked
+          ? "Your account confirms itself once your date of birth is saved — it's in this part of your application."
+          : "Your account isn't verified yet — enter the code from your email and set your password in this part of your application, and the rest unlocks.",
+      )
       return
     }
     setStepMissing([])
     setNotice(null)
-    setStepIdx(Math.min(stepIdx + 1, steps.length - 1))
+    goToItem(upcoming)
+  }
+
+  const back = () => {
+    const prev = sequence[idx - 1]
+    if (prev) {
+      setStepMissing([])
+      setNotice(null)
+      goToItem(prev)
+    }
   }
 
   const submitGates = async () => {
     setSubmitting(true); setSubmitMsg(null)
     try {
-      await api(`/api/onboarding/cases/${caseId}/submit-gates`, { method: "POST", token: tokenRef.current, body: JSON.stringify({}) })
+      await api(`/api/onboarding/cases/${caseId}/submit-gates`, { method: "POST", body: JSON.stringify({}) })
       setSubmitMsg("Submitted — your application is now with our review team.")
       await load()
     } catch (e) {
@@ -384,15 +509,18 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
     return (
       <div className="mx-auto w-full max-w-[1100px] px-5 py-14">
         <div className="mx-auto max-w-2xl rounded-xl border border-stone-200 bg-white p-7 shadow-sm">
-          <h1 className="text-2xl font-black text-stone-950">We couldn&apos;t open this application</h1>
+          <h1 className="font-bar text-2xl font-semibold tracking-tight text-foreground">We couldn&apos;t open this application</h1>
           <p className="mt-3 text-sm leading-relaxed text-stone-700">
-            The secure link from your email opens your application — links work for 7 days from when they were
-            sent. If yours has expired, start a new application and our team will connect it with anything
-            you already sent us.
+            An application opens only for the account that started it. If this is yours, make sure
+            you&apos;re signed in with that same account — signing in from your partner page brings
+            you straight back here. If you are, this may be a passing hiccup.
           </p>
-          <button type="button" onClick={() => router.push("/onboarding")} className={`${CTA} mt-5`}>
-            Back to the start
-          </button>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <button type="button" onClick={() => { setError(null); void load() }} className={CTA}>
+              Try again
+            </button>
+            <Link href="/partners" className={CTA_GHOST}>See the partner pages</Link>
+          </div>
         </div>
       </div>
     )
@@ -414,7 +542,7 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
       <div className="mx-auto w-full max-w-[1100px] px-5 py-14">
         <div className="mx-auto max-w-2xl rounded-xl border border-stone-200 bg-white p-7 shadow-sm">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-800">{typeLabel} application</p>
-          <h1 className="mt-2 text-3xl font-black text-stone-950">
+          <h1 className="mt-2 font-bar text-2xl font-semibold tracking-tight text-foreground">
             {state === "ACTIVE" ? "Your portal is ready" : state === "APPROVED" ? "Approved — we're setting up your account" : state === "REJECTED" ? "Our decision on your application" : state === "RESTRICTED" || state === "SUSPENDED" ? "Your account needs attention" : "Your application is under review"}
           </h1>
           <div className="mt-4 space-y-4">
@@ -433,34 +561,36 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
               <p className="text-sm leading-relaxed text-stone-700">Your application is with our review team. If anything else is needed, this page will name the exact question to fix — and we&apos;ll email you too.</p>
             )}
           </div>
-          <StepStatusList steps={steps} answers={answers} gateStatusOf={gateStatusOf} conditionMet={conditionMet} isAnswered={isAnswered} />
+          <StepStatusList steps={sections} answers={answers} gateStatusOf={gateStatusOf} conditionMet={conditionMet} isAnswered={isAnswered} />
         </div>
       </div>
     )
   }
 
-  // ---------- the stepper ----------
-  const step = steps[stepIdx]
-  const allGateSteps = steps.filter((s) => s.kind !== "review")
-  const totalRequired = allGateSteps.reduce((n, s) => n + visibleOf(s).filter((q) => q.required).length, 0)
-  const totalAnswered = allGateSteps.reduce((n, s) => n + visibleOf(s).filter((q) => q.required && isAnswered(q, answers[q.id])).length, 0)
+  // ---------- the sequence ----------
+  const questionSections = sections.filter((s) => s.kind !== "review")
+  const totalRequired = questionSections.reduce((n, s) => n + visibleOf(s).filter((q) => q.required).length, 0)
+  const totalAnswered = questionSections.reduce((n, s) => n + visibleOf(s).filter((q) => q.required && isAnswered(q, answers[q.id])).length, 0)
   const progress = totalRequired === 0 ? 0 : Math.round((totalAnswered / totalRequired) * 100)
-  const isLast = stepIdx === steps.length - 1
+  const onReview = item?.kind === "review"
+  const rows = item?.q && item.q.type === "repeatable" ? (Array.isArray(answers[item.q.id]) ? (answers[item.q.id] as Record<string, unknown>[]) : []) : []
+  const firstOfSection = item ? sequence.find((i) => i.sectionKey === item.sectionKey)?.key === item.key : false
 
   return (
     <div className="mx-auto w-full max-w-[1100px] px-5 py-10">
       <header>
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-800">Partner application · {typeLabel}</p>
-        <h1 className="mt-2 text-4xl font-black text-stone-950">Your application</h1>
+        <h1 className="mt-2 font-bar text-3xl font-semibold tracking-tight text-foreground">Your application</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-700">
-          Answers save as you go. You can leave and come back any time from the link in your email.
+          One question at a time. Answers save as you go, and you can leave and come back any time —
+          sign in and your application picks up right here. Your account menu shows its status, too.
         </p>
         <div className="mt-5 max-w-2xl">
           <div className="flex items-center justify-between text-xs font-semibold text-stone-600">
-            <span>Step {stepIdx + 1} of {steps.length} — {step?.title}</span>
+            <span>{onReview ? "Review and submit" : `Step ${idx + 1} of ${totalScreens} — ${item?.sectionTitle ?? ""}`}</span>
             <span>{progress}% of questions answered{saving ? " · saving…" : ""}</span>
           </div>
-          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-stone-200">
+          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-neutral-200">
             <div className="h-full rounded-full bg-orange-600 transition-all" style={{ width: `${progress}%` }} />
           </div>
         </div>
@@ -485,138 +615,119 @@ export default function OnboardingWizard({ caseId, tokenFromLink }: { caseId: st
         </div>
       ) : null}
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-[260px_1fr]">
-        {/* Step rail */}
-        <nav aria-label="Application steps" className="lg:sticky lg:top-6 lg:self-start">
-          <ol className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
-            {steps.map((s, i) => {
-              const locked = i > maxUnlocked
-              const complete = s.kind !== "review" && i !== stepIdx && missingOf(s).length === 0 && visibleOf(s).some((q) => q.required)
-              const current = i === stepIdx
-              return (
-                <li key={s.key} className="shrink-0 lg:shrink">
-                  <button
-                    type="button"
-                    disabled={locked}
-                    onClick={() => goTo(i)}
-                    className={`flex w-full items-center gap-2.5 rounded-full px-4 py-2.5 text-left text-sm font-semibold transition-colors ${
-                      current ? "bg-stone-950 text-white" : locked ? "cursor-not-allowed text-stone-400" : "text-stone-700 hover:bg-stone-100"
-                    }`}
-                  >
-                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
-                      complete ? "bg-green-700 text-white" : current ? "bg-orange-600 text-white" : "bg-stone-200 text-stone-600"
-                    }`}>
-                      {locked ? <Lock className="h-3 w-3" /> : complete ? <Check className="h-3 w-3" /> : i + 1}
-                    </span>
-                    {s.title}
-                  </button>
-                </li>
-              )
-            })}
-          </ol>
-        </nav>
+      <div className="mt-8 max-w-3xl">
+        {onReview || !item ? (
+          <ReviewStep
+            steps={sections}
+            answers={answers}
+            visibleOf={visibleOf}
+            missingOf={missingOf}
+            goToSection={(sectionKey) => goToItem(sequence.find((i) => i.sectionKey === sectionKey && i.kind !== "review"))}
+            onSubmit={submitGates}
+            submitting={submitting}
+            submitMsg={submitMsg}
+          />
+        ) : (
+          <section id="ob-screen" className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-800">{item.sectionTitle}</p>
 
-        {/* Current step */}
-        <div>
-          {step?.kind === "review" ? (
-            <ReviewStep
-              steps={steps}
-              answers={answers}
-              visibleOf={visibleOf}
-              missingOf={missingOf}
-              goTo={goTo}
-              onSubmit={submitGates}
-              submitting={submitting}
-              submitMsg={submitMsg}
-            />
-          ) : step ? (
-            <section className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
-              <h2 className="text-2xl font-black text-stone-950">{step.title}</h2>
-              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-stone-700">{step.blurb}</p>
-
-              {step.kind === "auth" ? (
-                <AuthEmailPanel
-                  email={caseData.email}
-                  emailVerified={Boolean(payload.verification?.emailVerified)}
-                  userLinked={Boolean(caseData.userLinked)}
-                  resend={resend}
-                  onResend={resendAccess}
-                />
-              ) : null}
-
-              {caseData.type === "veterinarian" && step.gates.includes("G6") && payload.vetPathEvaluated && payload.vetPath === "referral" ? (
-                <div className="mt-5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                  Based on the states you listed, telemedicine isn&apos;t open in your states yet — so your application
-                  continues as a referral partner, and the questions below are the referral ones. If your licensed
-                  states change, update your answer and we&apos;ll re-check.
-                </div>
-              ) : null}
-              {caseData.type === "veterinarian" && step.gates.includes("G6") && payload.vetPathEvaluated && payload.vetPath === "mixed" ? (
-                <div className="mt-5 rounded-lg bg-[#f4f2ea] px-4 py-3 text-sm text-stone-800">
-                  Some of your states are open for telemedicine and some aren&apos;t yet — you&apos;ll answer the
-                  telemedicine questions for the open states and the referral questions for the rest.
-                </div>
-              ) : null}
-
-              <div className="mt-6 space-y-6">
-                {visibleOf(step).map((q) => (
-                  <div key={q.id} id={`q-${q.id}`}>
-                    {q.id === "U1" && isAnswered(q, answers[q.id]) ? (
-                      <div className="space-y-2">
-                        <p className="text-sm font-semibold text-stone-900">{q.label}</p>
-                        <p className="rounded-lg bg-[#f4f2ea] px-4 py-3 text-sm text-stone-800">
-                          You&apos;re applying as: <strong>{typeLabel}</strong>. If that&apos;s not right, start a new
-                          application from the partner page instead — the questions are different for each kind of partner.
-                        </p>
-                      </div>
-                    ) : (
-                      <QuestionField
-                        question={q}
-                        value={answers[q.id]}
-                        onCommit={commit}
-                        onUpload={upload}
-                        onVerify={verify}
-                        gateStatus={gateStatusOf(q.gate)}
-                        flagged={flagged.has(q.id)}
-                        siblingValue={q.repeatableFrom ? answers[q.repeatableFrom] : undefined}
-                        verified={q.id === "U5" ? payload?.verification?.emailVerified : q.id === "U6" ? payload?.verification?.phoneVerified : undefined}
-                        verifyNote={q.id === "U6" && payload?.verification?.phonePendingVendor
-                          ? "Text-message codes are being connected with our messaging provider — confirming your email fully covers your account check for now."
-                          : undefined}
-                      />
-                    )}
-                  </div>
-                ))}
-                {visibleOf(step).length === 0 ? (
-                  <p className="text-sm text-stone-600">Nothing is needed on this step right now — it fills in if an earlier answer calls for it. You can continue.</p>
-                ) : null}
+            {caseData.type === "veterinarian" && item.gate === "G6" && firstOfSection && payload.vetPathEvaluated && payload.vetPath === "referral" ? (
+              <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                Based on the states you listed, telemedicine isn&apos;t open in your states yet — so your application
+                continues as a referral partner, and the questions in this part are the referral ones. If your licensed
+                states change, update your answer and we&apos;ll re-check.
               </div>
-            </section>
-          ) : null}
+            ) : null}
+            {caseData.type === "veterinarian" && item.gate === "G6" && firstOfSection && payload.vetPathEvaluated && payload.vetPath === "mixed" ? (
+              <div className="mt-4 rounded-lg bg-muted px-4 py-3 text-sm text-stone-800">
+                Some of your states are open for telemedicine and some aren&apos;t yet — you&apos;ll answer the
+                telemedicine questions for the open states and the referral questions for the rest.
+              </div>
+            ) : null}
 
-          {notice ? <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{notice}</p> : null}
-          {stepMissing.length > 0 ? (
-            <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              <p className="font-semibold">Still needed on this step:</p>
-              <ul className="mt-1 list-inside list-disc">
-                {stepMissing.map((l) => <li key={l}>{l}</li>)}
-              </ul>
+            <div className="mt-5">
+              {item.kind === "row" && item.q ? (
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-stone-900">
+                    {item.q.label}
+                    {item.q.required ? <span className="text-primary"> *</span> : null}
+                  </p>
+                  <RepeatableRowField
+                    question={item.q}
+                    rows={rows}
+                    rowKey={item.rowKey}
+                    rowIndex={item.rowIndex}
+                    isLastRow={item.rowIndex !== undefined && item.rowIndex === rows.length - 1}
+                    onCommit={commit}
+                  />
+                </div>
+              ) : item.q ? (
+                <div>
+                  {item.q.id === "U5" && !userLinked ? (
+                    <AuthEmailPanel
+                      email={caseData.email}
+                      emailVerified={Boolean(payload.verification?.emailVerified)}
+                      userLinked={userLinked}
+                      resend={resend}
+                      onResend={resendAccess}
+                    />
+                  ) : null}
+                  {item.q.id === "U5" && userLinked && payload.verification?.emailVerified ? (
+                    <div className="space-y-2">
+                      <p className="text-sm font-semibold text-stone-900">{item.q.label}</p>
+                      <p className="flex items-center gap-2 rounded-lg bg-muted px-4 py-3 text-sm text-stone-800">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                        <span><strong>{String(answers["U5"] ?? caseData.email ?? "")}</strong> — confirmed by your sign-in. It&apos;s the address your application updates go to.</span>
+                      </p>
+                    </div>
+                  ) : (
+                    <QuestionField
+                      question={item.q}
+                      value={answers[item.q.id]}
+                      onCommit={commit}
+                      onUpload={upload}
+                      onVerify={verify}
+                      gateStatus={gateStatusOf(item.q.gate)}
+                      flagged={flagged.has(item.q.id)}
+                      siblingValue={item.q.repeatableFrom ? answers[item.q.repeatableFrom] : undefined}
+                      verified={item.q.id === "U5" ? payload?.verification?.emailVerified : item.q.id === "U6" ? payload?.verification?.phoneVerified : undefined}
+                      verifyNote={item.q.id === "U6" && payload?.verification?.phonePendingVendor
+                        ? "Text-message codes are being connected with our messaging provider — confirming your email fully covers your account check for now."
+                        : undefined}
+                    />
+                  )}
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          </section>
+        )}
 
-          <div className="mt-6 flex flex-wrap items-center gap-3 pb-4">
-            <button type="button" onClick={() => goTo(stepIdx - 1)} disabled={stepIdx === 0} className={CTA_GHOST}>
-              <ArrowLeft className="h-4 w-4" /> Back
-            </button>
-            {!isLast ? (
-              <button type="button" onClick={next} className={CTA}>
-                Continue <ArrowRight className="h-4 w-4" />
-              </button>
-            ) : null}
-            {step?.kind === "auth" && !verified ? (
-              <p className="text-sm text-stone-600">Confirm your email and set your password to unlock the rest of your application.</p>
-            ) : null}
+        {notice ? <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{notice}</p> : null}
+        {stepMissing.length > 0 ? (
+          <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p className="font-semibold">Still needed on this step:</p>
+            <ul className="mt-1 list-inside list-disc">
+              {stepMissing.map((l) => <li key={l}>{l}</li>)}
+            </ul>
           </div>
+        ) : null}
+
+        <div className="mt-6 flex flex-wrap items-center gap-3 pb-4">
+          <button type="button" onClick={back} disabled={idx === 0} className={CTA_GHOST}>
+            <ArrowLeft className="h-4 w-4" /> Back
+          </button>
+          {!onReview ? (
+            <button type="button" onClick={next} className={CTA}>
+              Continue <ArrowRight className="h-4 w-4" />
+            </button>
+          ) : null}
+          {item?.sectionKey === "AUTH" && !verified ? (
+            <p className="text-sm text-stone-600">
+              {userLinked
+                ? "Your date of birth finishes verifying your account — the rest of your application unlocks right after."
+                : "Confirm your email and set your password to unlock the rest of your application."}
+            </p>
+          ) : null}
         </div>
       </div>
     </div>
@@ -660,24 +771,24 @@ export function StepStatusList({
 }
 
 export function ReviewStep({
-  steps, answers, visibleOf, missingOf, goTo, onSubmit, submitting, submitMsg,
+  steps, answers, visibleOf, missingOf, goToSection, onSubmit, submitting, submitMsg,
 }: {
   steps: DisplayStep[]
   answers: Record<string, unknown>
   visibleOf: (s: DisplayStep) => OnboardingQuestion[]
   missingOf: (s: DisplayStep) => OnboardingQuestion[]
-  goTo: (i: number) => void
+  goToSection: (sectionKey: string) => void
   onSubmit: () => void
   submitting: boolean
   submitMsg: string | null
 }) {
   const rows = steps.filter((s) => s.kind !== "review")
-  const allMissing = rows.flatMap((s, i) => missingOf(s).map((q) => ({ label: q.label, stepIdx: steps.indexOf(s), stepTitle: s.title })))
+  const allMissing = rows.flatMap((s) => missingOf(s).map((q) => ({ label: q.label, sectionKey: s.key, stepTitle: s.title })))
   return (
     <section className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-7">
-      <h2 className="text-2xl font-black text-stone-950">Review and submit</h2>
+      <h2 className="font-bar text-2xl font-semibold tracking-tight text-foreground">Review and submit</h2>
       <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-stone-700">
-        Here&apos;s where everything stands. When every step is complete, send your application and our team
+        Here&apos;s where everything stands. When every part is complete, send your application and our team
         takes it from there — we&apos;ll email you if anything else is needed.
       </p>
       <ul className="mt-6 divide-y divide-stone-200 border-y border-stone-200">
@@ -689,13 +800,13 @@ export function ReviewStep({
             <li key={s.key} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
               <div>
                 <p className="text-sm font-bold text-stone-950">{s.title}</p>
-                <p className="text-xs text-stone-600">{vis.length === 0 ? "Nothing required on this step" : `${done} of ${vis.length} questions answered`}</p>
+                <p className="text-xs text-stone-600">{vis.length === 0 ? "Nothing required in this part" : `${done} of ${vis.length} questions answered`}</p>
               </div>
               <div className="flex items-center gap-3">
                 <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${complete ? "bg-green-700 text-white" : "bg-stone-100 text-stone-700"}`}>
                   {complete ? <><Check className="h-3 w-3" /> Complete</> : "In progress"}
                 </span>
-                <button type="button" onClick={() => goTo(steps.indexOf(s))} className="text-sm font-semibold text-stone-900 underline underline-offset-4">
+                <button type="button" onClick={() => goToSection(s.key)} className="text-sm font-semibold text-stone-900 underline underline-offset-4">
                   {complete ? "Review" : "Finish"}
                 </button>
               </div>

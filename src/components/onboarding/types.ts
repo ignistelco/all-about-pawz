@@ -107,12 +107,13 @@ export interface OnboardingCase {
 
 export interface CreateCaseResponse {
   id?: string
-  caseId?: string
-  applicantToken?: string
-  accessToken?: string
-  blocks?: string[]
-  /** Delivery result of the two start emails (resume link + code). */
-  emailDelivery?: { resumeSent: boolean; otpSent: boolean }
+  type?: string
+  state?: string
+  /** True when the door resumed the person's in-flight application for
+   *  this path instead of starting a new one. */
+  resumed?: boolean
+  /** Delivery result of the door's one email (the resume link). */
+  emailDelivery?: { resumeSent: boolean }
 }
 
 /** One step of the case's server-computed plan (GET /cases/[id] `steps`). */
@@ -175,21 +176,17 @@ export function portalLinkFor(type: ApplicantType): { href: string; label: strin
   }
 }
 
-const TOKEN_KEY = (caseId: string) => `onboarding:token:${caseId}`
-
-export function storeAccessToken(caseId: string, token: string) {
-  try { sessionStorage.setItem(TOKEN_KEY(caseId), token) } catch { /* private mode */ }
-}
-export function readAccessToken(caseId: string): string | null {
-  try { return sessionStorage.getItem(TOKEN_KEY(caseId)) } catch { return null }
-}
-
 export async function api<T>(path: string, init: RequestInit & { token?: string | null } = {}): Promise<T> {
   const { token, ...rest } = init
   const res = await fetch(path, {
     ...rest,
     headers: {
       "Content-Type": "application/json",
+      // The session cookie is the door's credential and rides along
+      // automatically. The token header survives only so a legacy
+      // (pre-door) caller still holding one keeps working against the
+      // API's authorization rule — the current UI never mints or stores
+      // one.
       ...(token ? { Authorization: `Bearer ${token}`, "x-applicant-token": token } : {}),
       ...(rest.headers ?? {}),
     },

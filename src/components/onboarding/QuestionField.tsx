@@ -252,7 +252,7 @@ function VendorHostedPanel({ question: q, gateStatus, value, onCommit }: Questio
   const pending = gateStatus === "pending_vendor" || !gateStatus || gateStatus === "pending" || gateStatus === "not_started"
   const recorded = value !== undefined && value !== null && value !== ""
   return (
-    <Card className="border-dashed bg-[#f4f2ea] p-4 shadow-none">
+    <Card className="border-dashed bg-muted p-4 shadow-none">
       <div className="flex items-start gap-3">
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
         <div className="space-y-2">
@@ -301,7 +301,7 @@ function StatusBlock({ question: q, gateStatus, value }: QuestionFieldProps & { 
         ? "The knowledge check opens after the required training is complete. Your pass/fail result will appear here."
         : "This is configured together with our team during setup; its status is shown here."
   return (
-    <Card className="bg-[#f4f2ea] p-4 shadow-none">
+    <Card className="bg-muted p-4 shadow-none">
       <div className="flex items-start gap-3">
         {done || gateStatus === "passed" ? (
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
@@ -409,7 +409,7 @@ function AddressField({ question: q, value, onCommit }: QuestionFieldProps) {
   )
 }
 
-function defaultSubFields(q: OnboardingQuestion): RepeatableField[] {
+export function defaultSubFields(q: OnboardingQuestion): RepeatableField[] {
   if (q.fields && q.fields.length > 0) return q.fields
   // Spec-shaped rows for the known repeatables (§11–§16 notes), used when
   // the API/config carries no explicit sub-field list.
@@ -564,4 +564,95 @@ function ScheduleField({ question: q, value, onCommit }: QuestionFieldProps) {
       })}
     </div>
   )
+}
+
+/**
+ * ONE row of a repeatable question, as its own screen (the flow gives
+ * every row its own step: per-state license rows keyed off the
+ * licensed-states answer, and one screen per added entry for open
+ * repeatables). Label-free — the wizard frames the screen. Commits the
+ * question's whole array value, like RepeatableFieldRenderer does.
+ */
+export function RepeatableRowField({
+  question: q, rows, rowKey, rowIndex, isLastRow, onCommit,
+}: {
+  question: OnboardingQuestion
+  rows: Record<string, unknown>[]
+  rowKey?: string
+  rowIndex?: number
+  isLastRow?: boolean
+  onCommit: (questionId: string, value: unknown) => void
+}) {
+  const fields = defaultSubFields(q)
+
+  if (rowKey !== undefined) {
+    const row = rows.find((r) => r.key === rowKey) ?? { key: rowKey }
+    return (
+      <div className="space-y-3">
+        <p className="text-base font-bold text-stone-950">{optionLabel(rowKey)}</p>
+        {fields.map((f) => (
+          <div key={f.id} className="space-y-1">
+            <Label className="text-xs text-muted-foreground">{f.label}{f.required ? " *" : ""}</Label>
+            <SubFieldInput field={f} value={row[f.id]} onChange={(v) => {
+              const updated = { ...row, [f.id]: v }
+              const others = rows.filter((r) => r.key !== rowKey)
+              onCommit(q.id, [...others, updated])
+            }} />
+          </div>
+        ))}
+      </div>
+    )
+  }
+
+  if (rowIndex === undefined || rowIndex < 0 || rows.length === 0) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm leading-relaxed text-stone-700">Nothing added yet — add your first entry to continue.</p>
+        <Button type="button" size="sm" variant="outline" onClick={() => onCommit(q.id, [{}])}>
+          <Plus className="mr-1 h-4 w-4" /> Add {q.rowLabel ?? "entry"}
+        </Button>
+      </div>
+    )
+  }
+
+  const row = rows[rowIndex] ?? {}
+  const setRow = (next: Record<string, unknown>) => {
+    const copy = [...rows]
+    copy[rowIndex] = next
+    onCommit(q.id, copy)
+  }
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <p className="text-base font-bold text-stone-950">{q.rowLabel ?? "Entry"} {rowIndex + 1}</p>
+        <Button type="button" size="sm" variant="ghost" onClick={() => onCommit(q.id, rows.filter((_, j) => j !== rowIndex))}>
+          <Trash2 className="h-4 w-4" /> Remove
+        </Button>
+      </div>
+      {fields.map((f) => (
+        <div key={f.id} className="space-y-1">
+          <Label className="text-xs text-muted-foreground">{f.label}{f.required ? " *" : ""}</Label>
+          <SubFieldInput field={f} value={row[f.id]} onChange={(v) => setRow({ ...row, [f.id]: v })} />
+        </div>
+      ))}
+      {isLastRow ? (
+        <Button type="button" size="sm" variant="outline" onClick={() => onCommit(q.id, [...rows, {}])}>
+          <Plus className="mr-1 h-4 w-4" /> Add another {q.rowLabel ?? "entry"}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+/** A repeatable row is complete when every required sub-field is filled. */
+export function repeatableRowComplete(q: OnboardingQuestion, row: Record<string, unknown> | undefined): boolean {
+  if (!row) return false
+  return defaultSubFields(q)
+    .filter((f) => f.required)
+    .every((f) => {
+      const v = row[f.id]
+      if (v === undefined || v === null || v === "") return false
+      if (typeof v === "object") return Object.keys(v as object).length > 0
+      return true
+    })
 }
