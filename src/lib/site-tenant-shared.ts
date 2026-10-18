@@ -39,6 +39,10 @@ export type SiteTenant = {
   /** Website template assignment (tenants.template_key, migration
    * 20261099). Null = the default template. */
   templateKey: string | null
+  /** How the tenant's website is provided (tenants.website_mode,
+   * migration 20261143): 'template' (a platform template renders
+   * their domain) or 'wordpress' (their connected WordPress). */
+  websiteMode: string
 }
 
 /** Lowercase, strip port / trailing dot / scheme residue. */
@@ -69,6 +73,7 @@ export function publicTenantView(t: SiteTenant) {
     websiteUrl: t.websiteUrl,
     socialLinks: t.socialLinks,
     templateKey: t.templateKey,
+    websiteMode: t.websiteMode,
   }
 }
 

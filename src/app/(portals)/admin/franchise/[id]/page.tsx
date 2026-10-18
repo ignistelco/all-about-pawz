@@ -20,6 +20,7 @@ type Detail = {
   locations: any[];
   agreement: any | null;
   staffCount: number;
+  wordpress: any | null;
 };
 
 type PermModule = { code: string; label: string; group: string; scopes: string[] };
@@ -235,6 +236,29 @@ export default function FranchiseDetailPage() {
         ) : (
           <p className="text-[13px] text-muted-foreground">No franchise owner is recorded for this tenant.</p>
         )}
+      </section>
+
+      <section className="rounded-xl border border-border bg-card p-4 space-y-3">
+        <h2 className="text-sm font-semibold text-foreground">Website</h2>
+        <div className="text-[13px] text-muted-foreground space-y-1">
+          <p>
+            Mode: <span className="text-foreground font-medium">{t.website_mode === 'wordpress' ? 'WordPress' : 'Platform template'}</span>
+            {t.website_mode !== 'wordpress' && (
+              <> · template <span className="text-foreground">{form.templateKey || 'House (default)'}</span> (change above and save)</>
+            )}
+          </p>
+          {data.wordpress ? (
+            <p>
+              WordPress: <span className="text-foreground">{data.wordpress.site_name || data.wordpress.site_url}</span>
+              {' '}· {data.wordpress.site_url} · status {data.wordpress.status}
+              {data.wordpress.wp_user_name ? ` · connected as ${data.wordpress.wp_user_name}` : ''}
+              {data.wordpress.last_verified_at ? ` · last verified ${new Date(data.wordpress.last_verified_at).toLocaleString()}` : ''}
+              {data.wordpress.last_error ? ` · last error: ${data.wordpress.last_error}` : ''}
+            </p>
+          ) : (
+            <p>No WordPress connection. The owner can connect one from their My Website page — a franchise site is its template or its WordPress; the marketplace is never part of the offering.</p>
+          )}
+        </div>
       </section>
 
       <section className="rounded-xl border border-border bg-card p-4 space-y-4">

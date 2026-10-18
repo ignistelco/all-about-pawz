@@ -96,6 +96,17 @@ async function templateKeyColumnExists(client: any): Promise<boolean> {
   return r.rowCount > 0;
 }
 
+/** tenants.website_mode (migration 20261143) — same pre-migration
+ *  tolerance as template_key. */
+async function websiteModeColumnExists(client: any): Promise<boolean> {
+  const r = await client.query(
+    `SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'tenants' AND column_name = 'website_mode'
+      LIMIT 1`,
+  );
+  return r.rowCount > 0;
+}
+
 async function audit(client: any, action: string, targetId: string | null, metadata: Record<string, any>) {
   try {
     await platformAudit(client, { action, targetType: "tenant_website", targetId, actorRole: "admin", metadata });
@@ -117,6 +128,7 @@ export async function GET(req: NextRequest) {
   const data = await withPg(async (client) => {
     const tenantId = await resolveActiveTenantId(client, req);
     const hasKey = await templateKeyColumnExists(client).catch(() => false);
+    const hasMode = await websiteModeColumnExists(client).catch(() => false);
 
     const brandRes = await client.query(
       `SELECT id::text AS id, name, slug, tenant_type,
@@ -124,6 +136,7 @@ export async function GET(req: NextRequest) {
               accent_color, brand_font, support_email, support_phone, website_url,
               custom_domain, primary_domain, social_links
               ${hasKey ? ", template_key" : ", NULL::text AS template_key"}
+              ${hasMode ? ", website_mode" : ", NULL::text AS website_mode"}
          FROM public.tenants WHERE id = $1::uuid LIMIT 1`,
       [tenantId],
     );
@@ -184,6 +197,7 @@ export async function GET(req: NextRequest) {
             : {},
       },
       templateKey: t.template_key ?? null,
+      websiteMode: t.website_mode ?? "template",
       templates: await loadTemplateLibrary(),
       settings,
       banners: banners.rows,
@@ -472,6 +486,42 @@ export async function PATCH(req: NextRequest) {
         [body.templateKey, tenantId],
       );
       saved.templateKey = body.templateKey;
+    }
+
+    // --- website mode: how this tenant's website is provided -----------
+    // 'template' = a platform template renders their domain; 'wordpress'
+    // = their connected WordPress is the website. Switching TO wordpress
+    // requires a stored connection (connect first, via
+    // /api/admin/my-website/wordpress) — a mode with nothing behind it
+    // would strand the tenant's site.
+    if (body.websiteMode !== undefined) {
+      if (body.websiteMode !== "template" && body.websiteMode !== "wordpress") {
+        return { status: 400, payload: { error: "websiteMode must be 'template' or 'wordpress'" } };
+      }
+      if (!(await websiteModeColumnExists(client))) {
+        return {
+          status: 503,
+          payload: { error: "tenants.website_mode does not exist yet — migration 20261143 has not been applied." },
+        };
+      }
+      if (body.websiteMode === "wordpress") {
+        const c = await client.query(
+          `SELECT 1 FROM public.tenant_wordpress_connections
+            WHERE tenant_id = $1::uuid AND status <> 'disconnected' LIMIT 1`,
+          [tenantId],
+        ).catch(() => ({ rowCount: 0 }));
+        if (!c.rowCount) {
+          return {
+            status: 400,
+            payload: { error: "Connect your WordPress first — then your site can run on it." },
+          };
+        }
+      }
+      await client.query(
+        `UPDATE public.tenants SET website_mode = $1, updated_at = now() WHERE id = $2::uuid`,
+        [body.websiteMode, tenantId],
+      );
+      saved.websiteMode = body.websiteMode;
     }
 
     // --- own CMS rows: tenant-bound CRUD ---------------------------------

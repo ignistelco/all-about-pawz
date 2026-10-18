@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Globe, Plus, Trash2 } from 'lucide-react';
+import WordPressConnect from './wordpress-connect';
 
 type SiteTemplate = { key: string; name: string; description: string; surfaces: string[] };
 type Banner = {
@@ -206,6 +207,9 @@ export default function MyWebsitePage() {
           })}
         </div>
       </section>
+
+      {/* ── Website source: template or WordPress ─────────────────── */}
+      <WordPressConnect />
 
       {/* ── Site settings ──────────────────────────────────────────── */}
       <section className="space-y-3">

@@ -101,6 +101,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ tena
       `SELECT count(*)::int AS n FROM public.crm_staff WHERE tenant_id = $1::uuid AND is_active = true`,
       [tenantId],
     );
+    // WordPress connection summary (never the credential) — the
+    // tenant's website is either its template or its WordPress;
+    // tenant.website_mode (in the tenant row above) says which.
+    const wp = await client.query(
+      `SELECT site_url, username, status, site_name, wp_user_name, last_verified_at, last_error
+         FROM public.tenant_wordpress_connections WHERE tenant_id = $1::uuid LIMIT 1`,
+      [tenantId],
+    ).catch(() => ({ rows: [] as any[] }));
 
     return NextResponse.json({
       data: {
@@ -110,6 +118,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ tena
         locations: loc.rows,
         agreement: ag.rows[0] || null,
         staffCount: staff.rows[0]?.n ?? 0,
+        wordpress: wp.rows[0] || null,
       },
     });
   });
