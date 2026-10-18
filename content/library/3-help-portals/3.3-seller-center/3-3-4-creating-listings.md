@@ -12,7 +12,7 @@ source: "3-help-portals/3.3-seller-center/3-3-4-creating-listings.md"
 
 # Creating Listings
 
-This page explains where your listings live in Seller Center, the three listing statuses, the five ways to create a listing, what the review queue checks, and how to edit listings, variants, media, bundles, and categories. Listing obligations are stated in the Selling Terms of Service (§2.3.1).
+This page explains where your listings live in Seller Center, the three listing statuses, the five ways to create a listing, what the review queue checks, and how to edit listings, variants, media, bundles, and categories. This page summarizes the Listing Accuracy Policy (§2.3.25), which governs, and listing obligations are stated in the Selling Terms of Service (§2.3.1).
 
 ## Where listings live
 

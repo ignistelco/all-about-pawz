@@ -12,7 +12,7 @@ source: "3-help-portals/3.3-seller-center/3-3-9-orders-inbox-fulfillment-queue.m
 
 # Orders, Acknowledgment and Shipping
 
-This page explains how your orders reach you in Seller Center, the order views, how to acknowledge and ship — including in bulk — how to pause operations, and the fulfillment standard you are held to. Fulfillment obligations are stated in the Fulfillment Policy (§2.3.53).
+This page explains how your orders reach you in Seller Center, the order views, how to acknowledge and ship — including in bulk — how to pause operations, and the fulfillment standard you are held to. This page summarizes the Fulfillment Policy (§2.3.53), which governs.
 
 ## How your orders reach you
 
