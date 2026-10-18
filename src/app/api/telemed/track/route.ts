@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { pgQueryStrict } from "@/lib/pg";
 import { sessionForSiteFlow } from "@/lib/portal-session-scope";
 import { loadLicenses, resolveTelemedContext } from "@/lib/telemed/server";
+import { loadEngineVetTrack } from "@/lib/telemed/engine-track";
 import { pharmacyPacket } from "@/lib/telemed/shared";
 
 export const runtime = "nodejs";
@@ -11,13 +12,18 @@ export const dynamic = "force-dynamic";
 // /api/telemed/track — the in-portal join tracks (§1.2.1 veterinarian,
 // §1.2.2 pharmacy) and the pharmacy onboarding packet (§1.7).
 //
-// GET returns the signed-in person's own track state, read from the same
-// rows the public intakes write and the credentialing desk acts on:
-// application → stage derivation → linked roster/profile records → the
-// license rows (vet) and packet items (pharmacy, from the partner
-// profile). Identity comes only from the session; every query is keyed
-// to that identity (auth user id or the email of record) inside the
-// platform tenant.
+// GET returns the signed-in person's own track state. The veterinarian
+// track reads the ONBOARDING ENGINE first: since the legacy intake
+// wizard was retired, vet applications are born as engine cases
+// (onboarding_cases, type 'veterinarian') and have no legacy row — the
+// engine reader (lib/telemed/engine-track) derives the same stages from
+// case state, gates and per-state capabilities. The legacy intake rows
+// remain the fallback for pre-door applicants (and still contribute the
+// VCPR attestation a legacy applicant actually made — the engine path
+// never collected one). The pharmacy track is unchanged: application →
+// stage derivation → partner profile → packet items. Identity comes
+// only from the session; every query is keyed to that identity (auth
+// user id or the email of record) inside the platform tenant.
 //
 // PATCH writes the §1.7 packet on the person's OWN pharmacy partner
 // profile. Under Sunny's single-partner ruling (2026-10-14) the packet
@@ -43,17 +49,41 @@ export async function GET() {
     const ctx = await resolveTelemedContext(user);
     const licenses = ctx.veterinarian ? await loadLicenses(ctx.veterinarian.id) : [];
 
+    // Door-born veterinarian applications live in the engine. When the
+    // person has an engine case it IS their live application and wins;
+    // the legacy row, when one also exists for this identity, still
+    // contributes the VCPR attestation made at intake.
+    const engineVet = await loadEngineVetTrack(user, ctx.veterinarian).catch(() => null);
+    if (engineVet && ctx.vetApplication?.vcpr_attestations?.length) {
+      engineVet.application.vcpr_attestations = ctx.vetApplication.vcpr_attestations;
+      engineVet.application.vcpr_attestation_version = ctx.vetApplication.vcpr_attestation_version;
+      engineVet.application.vcpr_attested_at = ctx.vetApplication.vcpr_attested_at;
+      engineVet.application.vcpr_attested_by_name = ctx.vetApplication.vcpr_attested_by_name;
+    }
+
     return noStore({
-      role: ctx.role,
-      vet: ctx.vetApplication
+      role: engineVet && ctx.role === "none" ? "vet_applicant" : ctx.role,
+      vet: engineVet
         ? {
-            stage: ctx.vetStage,
-            application: ctx.vetApplication,
+            stage: engineVet.stage,
+            application: engineVet.application,
             veterinarian: ctx.veterinarian,
             licenses,
             profile: ctx.vetProfile,
+            source: "engine" as const,
+            states: engineVet.states,
           }
-        : null,
+        : ctx.vetApplication
+          ? {
+              stage: ctx.vetStage,
+              application: ctx.vetApplication,
+              veterinarian: ctx.veterinarian,
+              licenses,
+              profile: ctx.vetProfile,
+              source: "legacy" as const,
+              states: [],
+            }
+          : null,
       pharmacy: ctx.pharmacyApplication || ctx.pharmacyProfile
         ? {
             stage: ctx.pharmacyStage,

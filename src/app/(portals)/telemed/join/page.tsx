@@ -20,15 +20,23 @@ import {
 // Join the Network — the in-portal join tracks (§1.2.1 veterinarian,
 // §1.2.2 pharmacy) and the §1.7 packet on the partner profile.
 //
-// Everything on this page is read from the rows the public intakes write
-// and the credentialing desk acts on (GET /api/telemed/track). The stage
-// is derived from those rows — submitted → in review → credentialing →
-// credentialed → active — never stored as a claim. A visitor with no
-// application gets the two doors: veterinarians apply on the public
-// site; pharmacy fulfillment is the single national partner under one
-// agreement, so its public page is information + intake, not an open
-// pipeline.
+// Everything on this page is read from the records the platform team
+// works from (GET /api/telemed/track): a veterinarian's application is
+// their onboarding-engine case (the legacy intake rows remain the
+// fallback for pre-door applicants), and the pharmacy track reads the
+// intake rows and the partner profile. The stage is derived from those
+// records — submitted → in review → credentialing → credentialed →
+// active — never stored as a claim. A visitor with no application gets
+// the two doors: veterinarians apply on the public site; pharmacy
+// fulfillment is the single national partner under one agreement, so
+// its public page is information + intake, not an open pipeline.
 // ============================================================================
+
+interface VetStateStanding {
+  state: string;
+  licenseNumber: string | null;
+  standing: string;
+}
 
 interface VetTrack {
   stage: TrackStage;
@@ -36,6 +44,12 @@ interface VetTrack {
   veterinarian: VeterinarianRow | null;
   licenses: LicenseRow[];
   profile: VetProfileRow | null;
+  /** Where the track was read from: the onboarding engine (door-born
+   *  applications) or the legacy intake rows. Engine tracks carry the
+   *  per-state standing list instead of a VCPR attestation — the engine
+   *  path never collected the legacy attestation. */
+  source?: 'legacy' | 'engine';
+  states?: VetStateStanding[];
 }
 
 interface PharmacyTrack {
@@ -318,50 +332,80 @@ export default function TelemedJoinPage() {
             <Fact label="Service area (ZIPs)" value={state.vet.application.zip_codes_served || '—'} />
           </div>
 
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold text-foreground">Your virtual-care attestation</h3>
-            {state.vet.application.vcpr_attestations?.length ? (
-              <>
+          {state.vet.application.vcpr_attestations?.length ? (
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-foreground">Your virtual-care attestation</h3>
+              <ul className="space-y-1 text-sm">
+                {state.vet.application.vcpr_attestations.map((a) => (
+                  <li key={a.state} className="flex items-start gap-2">
+                    {a.virtual_care_permitted ? (
+                      <CheckCircle2 className="size-4 mt-0.5 text-emerald-600 shrink-0" />
+                    ) : (
+                      <Circle className="size-4 mt-0.5 text-muted-foreground shrink-0" />
+                    )}
+                    <span className="text-foreground">
+                      {a.state} —{' '}
+                      {a.virtual_care_permitted
+                        ? 'you attested a VCPR may be established through virtual care'
+                        : 'you attested an in-person examination is required first'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-muted-foreground">
+                Attested{' '}
+                {state.vet.application.vcpr_attested_by_name
+                  ? `by ${state.vet.application.vcpr_attested_by_name} `
+                  : ''}
+                on {fmtDate(state.vet.application.vcpr_attested_at)}
+                {state.vet.application.vcpr_attestation_version
+                  ? ` (statement version ${state.vet.application.vcpr_attestation_version})`
+                  : ''}
+                . Consults are routed to you only for states you attested permit virtual
+                care. If a state's rules or your licensure change, contact the platform
+                team to update your attestation.
+              </p>
+            </div>
+          ) : state.vet.source === 'engine' ? (
+            state.vet.states?.length ? (
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-foreground">Your states</h3>
                 <ul className="space-y-1 text-sm">
-                  {state.vet.application.vcpr_attestations.map((a) => (
-                    <li key={a.state} className="flex items-start gap-2">
-                      {a.virtual_care_permitted ? (
+                  {state.vet.states.map((s) => (
+                    <li key={s.state} className="flex items-start gap-2">
+                      {s.standing === 'Telemedicine active' ||
+                      s.standing === 'License verified' ||
+                      s.standing === 'Referral partner' ? (
                         <CheckCircle2 className="size-4 mt-0.5 text-emerald-600 shrink-0" />
                       ) : (
                         <Circle className="size-4 mt-0.5 text-muted-foreground shrink-0" />
                       )}
                       <span className="text-foreground">
-                        {a.state} —{' '}
-                        {a.virtual_care_permitted
-                          ? 'you attested a VCPR may be established through virtual care'
-                          : 'you attested an in-person examination is required first'}
+                        {s.state} — {s.standing}
+                        {s.licenseNumber ? ` · License ${s.licenseNumber}` : ''}
                       </span>
                     </li>
                   ))}
                 </ul>
                 <p className="text-xs text-muted-foreground">
-                  Attested{' '}
-                  {state.vet.application.vcpr_attested_by_name
-                    ? `by ${state.vet.application.vcpr_attested_by_name} `
-                    : ''}
-                  on {fmtDate(state.vet.application.vcpr_attested_at)}
-                  {state.vet.application.vcpr_attestation_version
-                    ? ` (statement version ${state.vet.application.vcpr_attestation_version})`
-                    : ''}
-                  . Consults are routed to you only for states you attested permit virtual
-                  care. If a state's rules or your licensure change, contact the platform
-                  team to update your attestation.
+                  Your standing in each state follows your license and that state's
+                  telemedicine rules, and updates here as your credentialing completes.
+                  Consults are routed to you only for states where you are active for
+                  telemedicine.
                 </p>
-              </>
-            ) : (
+              </div>
+            ) : null
+          ) : (
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-foreground">Your virtual-care attestation</h3>
               <p className="text-sm text-muted-foreground">
                 No attestation is on file for this application — it was filed before the
                 attestation was collected at onboarding. The platform team will collect it
                 during credentialing; telemedicine routing uses only states with an
                 attestation on file.
               </p>
-            )}
-          </div>
+            </div>
+          )}
 
           {state.vet.veterinarian && (
             <div className="space-y-3">
