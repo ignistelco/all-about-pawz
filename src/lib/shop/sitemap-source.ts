@@ -30,7 +30,7 @@
 import { SITE_URL } from "@/lib/site-url"
 import { BUSINESS, CITY_LANDINGS, SHELBY_HUB } from "@/lib/business"
 import { getNavTree, flattenNav, getProducts, getMerchCollections } from "@/lib/shop/catalog"
-import { getResource } from "@/lib/site-data"
+import { libraryPolicies } from "@/lib/library/reading"
 import { pgQuery } from "@/lib/pg"
 import { SHOP_NAV_TAXONOMY, departmentPath, subcategoryPath } from "@/lib/shop-nav"
 import { getAllSlugs, getGuideDataBySlug, getProductCategoryPaths } from "@/lib/pawzsly-u/taxonomy-data"
@@ -395,13 +395,14 @@ async function dbCategoryEntries(now: Date): Promise<SitemapEntry[]> {
 }
 
 // ---------------------------------------------------------------------------
-// Tier 3 — policies. Resolved from the data layer with a static fallback.
+// Tier 3 — policies. Enumerated from the compiled library bundle (code).
 // ---------------------------------------------------------------------------
 async function policyEntries(): Promise<SitemapEntry[]> {
   const now = new Date()
-  const fallback: [string, string][] = [
-    ["Privacy Policy", "/policies/privacy-policy"],
-    ["Telemedicine Terms of Service", "/policies/telemedicine-terms-of-service"],
+  // Policies are code (owner ruling 2026-10-18): the sitemap enumerates
+  // the compiled library bundle, plus the salon house-rule pages that
+  // live only in the code registry — never the CMS resource.
+  const extras: [string, string][] = [
     ["Cancellations", "/policies/cancellations"],
     ["Late Arrivals", "/policies/late-arrivals"],
     ["Vaccinations", "/policies/vaccinations"],
@@ -411,40 +412,24 @@ async function policyEntries(): Promise<SitemapEntry[]> {
     ["Your Privacy Choices", "/policies/privacy-choices"],
     ["Sustainability", "/policies/sustainability"],
   ]
-  try {
-    const policies = (await getResource<{ id: string; title: string }>("policies")) || []
-    const seen = new Set<string>()
-    const resolved: SitemapEntry[] = []
-    for (const p of policies) {
-      const slug = p.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "")
-      if (!slug || seen.has(slug)) continue
-      seen.add(slug)
-      resolved.push({
-        loc: `${BASE}/policies/${slug}`,
-        path: `/policies/${slug}`,
-        lastModified: now,
-        changeFrequency: "yearly",
-        priority: 0.3,
-        pageType: "policy",
-        label: p.title,
-      })
-    }
-    if (resolved.length > 0) return resolved
-  } catch {
-    // Policies unavailable — fallback stands.
+  const seen = new Set<string>()
+  const resolved: SitemapEntry[] = []
+  const push = (label: string, path: string) => {
+    if (seen.has(path)) return
+    seen.add(path)
+    resolved.push({
+      loc: `${BASE}${path}`,
+      path,
+      lastModified: now,
+      changeFrequency: "yearly",
+      priority: 0.3,
+      pageType: "policy",
+      label,
+    })
   }
-  return fallback.map(([label, path]) => ({
-    loc: `${BASE}${path}`,
-    path,
-    lastModified: now,
-    changeFrequency: "yearly" as const,
-    priority: 0.3,
-    pageType: "policy",
-    label,
-  }))
+  for (const p of libraryPolicies()) push(p.title, `/policies/${p.slug}`)
+  for (const [label, path] of extras) push(label, path)
+  return resolved
 }
 
 // ---------------------------------------------------------------------------
