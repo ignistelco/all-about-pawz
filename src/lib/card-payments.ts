@@ -1,8 +1,14 @@
 import "server-only"
 import type Stripe from "stripe"
 import { getStripe } from "@/lib/stripe"
-import { withPg, TENANT_ID } from "@/lib/crm/enterprise"
+import { withPg } from "@/lib/crm/enterprise"
 import { completePosSale, type PosSaleInput } from "@/lib/enterprise/pos"
+import {
+  TENANT_STRIPE_NOT_CONNECTED_MESSAGE,
+  destinationTransferFields,
+  loadTenantChargeRouting,
+  type TenantChargeRouting,
+} from "@/lib/tenant-charge-routing"
 
 // ============================================================================
 // card-payments.ts — counter card payments with every tender choice.
@@ -86,6 +92,22 @@ function requireStripe(): Stripe {
     )
   }
   return stripe
+}
+
+/**
+ * The tenant's OWN Stripe routing for a charge (owner ruling 2026-10-17:
+ * a franchise tenant's money settles to the TENANT's Stripe account, not
+ * headquarters'). A non-master tenant without a connected, ready Stripe
+ * account refuses here — BEFORE any pending charge or Stripe object
+ * exists — because the alternative (settling their money on the platform
+ * account) is exactly the silent misroute this fixes.
+ */
+async function requireTenantRouting(tenant: string): Promise<TenantChargeRouting> {
+  const routing = await loadTenantChargeRouting(tenant)
+  if (routing.mode === "unconnected") {
+    throw new CardPaymentError(TENANT_STRIPE_NOT_CONNECTED_MESSAGE, 503, "stripe_not_connected")
+  }
+  return routing
 }
 
 async function pg<T>(fn: (client: any) => Promise<T>): Promise<T> {
@@ -219,6 +241,20 @@ export async function getCardOptions(tenant: string, crmCustomerId: string | nul
       canSaveCard: false,
     }
   }
+  // Tenant routing: a franchise tenant whose own Stripe isn't connected
+  // can't take cards at their register — the tender UI must say so
+  // instead of offering card paths that would settle to headquarters.
+  const routing = await loadTenantChargeRouting(tenant)
+  if (routing.mode === "unconnected") {
+    return {
+      configured: false,
+      reason: TENANT_STRIPE_NOT_CONNECTED_MESSAGE,
+      savedCards: [] as SavedCard[],
+      customerEmail: null as string | null,
+      stripeCustomerLinked: false,
+      canSaveCard: false,
+    }
+  }
   const resolved = crmCustomerId ? await resolveStripeCustomer(tenant, crmCustomerId) : null
   const savedCards = crmCustomerId ? await listSavedCards(tenant, crmCustomerId) : []
   return {
@@ -324,6 +360,7 @@ export async function createKeyedIntent(input: {
   createdBy?: string | null
 }): Promise<{ pendingId: string; clientSecret: string }> {
   const stripe = requireStripe()
+  const routing = await requireTenantRouting(input.tenant)
   const resolved = await resolveStripeCustomer(input.tenant, input.customerId || null, {
     createStripeCustomer: !!input.saveCard && !!input.customerId,
   })
@@ -335,6 +372,7 @@ export async function createKeyedIntent(input: {
       customer: resolved.stripeCustomerId || undefined,
       payment_method_types: ["card"],
       setup_future_usage: input.saveCard && resolved.stripeCustomerId ? "off_session" : undefined,
+      ...destinationTransferFields(routing),
       metadata: chargeMetadata(pending),
       description: input.kind === "pos_sale" ? "All About Pawz — register sale" : "All About Pawz — counter payment",
     })
@@ -396,6 +434,7 @@ export async function chargeCardOnFile(input: {
     : cards[0]
   if (!chosen) throw new CardPaymentError("That saved card no longer exists for this customer.", 422, "no_card_on_file")
 
+  const routing = await requireTenantRouting(input.tenant)
   const pending = await createPendingCharge(input)
   let pi: Stripe.PaymentIntent
   try {
@@ -407,6 +446,7 @@ export async function chargeCardOnFile(input: {
       payment_method_types: ["card"],
       off_session: true,
       confirm: true,
+      ...destinationTransferFields(routing),
       metadata: chargeMetadata(pending),
       description: input.kind === "pos_sale" ? "All About Pawz — register sale (card on file)" : "All About Pawz — counter payment (card on file)",
     })
@@ -476,6 +516,7 @@ export async function createPaymentLink(input: {
   createdBy?: string | null
 }): Promise<{ pendingId: string; url: string; customerEmail: string | null }> {
   const stripe = requireStripe()
+  const routing = await requireTenantRouting(input.tenant)
   const resolved = await resolveStripeCustomer(input.tenant, input.customerId || null, {
     createStripeCustomer: !!input.saveCard && !!input.customerId,
   })
@@ -502,6 +543,7 @@ export async function createPaymentLink(input: {
       payment_intent_data: {
         metadata,
         setup_future_usage: input.saveCard && resolved.stripeCustomerId ? "off_session" : undefined,
+        ...destinationTransferFields(routing),
       },
       metadata,
       success_url: `${SITE_URL}/admin/pos?card_link=paid&pending=${pending.id}`,
@@ -663,16 +705,13 @@ export async function finalizePendingCharge(
 
   try {
     if (pending.kind === "pos_sale") {
-      // completePosSale resolves the tenant from the environment (the whole
-      // POS stack is env-tenant today). Refuse to record another tenant's
-      // sale through it rather than writing it to the wrong books.
-      if (pending.tenant_id !== TENANT_ID()) {
-        throw new CardPaymentError(
-          "This pending charge belongs to a different tenant than the register environment — it cannot be completed through the POS path.",
-          409,
-          "tenant_mismatch",
-        )
-      }
+      // The sale completes on the PENDING CHARGE's tenant's books — the
+      // tenant the register session resolved when the charge was started
+      // (completePosSale takes the tenant explicitly and cross-checks the
+      // register session against it). Before the tenant-parameterized POS
+      // stack, this refused every non-home-tenant charge outright, which
+      // meant a franchise register could take a card payment it could
+      // never record.
       const payload = pending.payload || {}
       const sale = payload.sale || {}
       const priorPayments: any[] = Array.isArray(payload.priorPayments) ? payload.priorPayments : []
@@ -681,6 +720,7 @@ export async function finalizePendingCharge(
       const methodId = await stripeCardMethodId(pending.tenant_id)
       const input: PosSaleInput = {
         idempotencyKey: `card-pending-${pending.id}`,
+        tenantId: pending.tenant_id,
         registerSessionId: sale.registerSessionId,
         customerId: sale.customerId ?? pending.customer_id ?? null,
         petId: sale.petId ?? null,

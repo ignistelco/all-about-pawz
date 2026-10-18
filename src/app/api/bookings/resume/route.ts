@@ -3,6 +3,10 @@ import Stripe from "stripe"
 import { withPg } from "@/lib/crm/enterprise"
 import { callbackBase } from "@/lib/site-url"
 import { ensureStripeCustomerForEmail } from "@/lib/stripe-customer"
+import {
+  destinationTransferFields,
+  loadTenantChargeRouting,
+} from "@/lib/tenant-charge-routing"
 
 // ============================================================================
 // POST /api/bookings/resume  { bookingId?: string, email?: string }
@@ -75,17 +79,34 @@ export async function POST(req: NextRequest) {
     const stripeCustomerId = bookingEmail
       ? await ensureStripeCustomerForEmail(bookingEmail, { name: booking.ownerName || null }).catch(() => null)
       : null
+    // The resumed payment is the BOOKING's tenant's money: a franchise
+    // tenant's booking deposit settles to the tenant's own Stripe
+    // account, exactly like the original checkout. Unconnected tenant →
+    // honest refusal, never a session that pays headquarters instead.
+    const routing = await loadTenantChargeRouting(String(booking.tenant_id || ""))
+    if (routing.mode === "unconnected") {
+      return NextResponse.json(
+        { error: "This business hasn't finished setting up online payments yet — please contact them directly to complete your booking." },
+        { status: 409 },
+      )
+    }
     const origin = callbackBase(req)
     const session = await getStripe().checkout.sessions.create({
       mode: "payment",
       ...(stripeCustomerId
         ? {
             customer: stripeCustomerId,
-            payment_intent_data: { setup_future_usage: "off_session" as const },
+            payment_intent_data: {
+              setup_future_usage: "off_session" as const,
+              ...destinationTransferFields(routing),
+            },
           }
-        : bookingEmail
-          ? { customer_email: bookingEmail }
-          : {}),
+        : {
+            ...(bookingEmail ? { customer_email: bookingEmail } : {}),
+            ...(routing.mode === "destination"
+              ? { payment_intent_data: destinationTransferFields(routing) }
+              : {}),
+          }),
       line_items: [{
         price_data: {
           currency: "usd",
@@ -98,6 +119,7 @@ export async function POST(req: NextRequest) {
       cancel_url: `${origin}/book/appointment?cancelled=1`,
       metadata: {
         bookingId: String(booking.id),
+        tenantId: String(booking.tenant_id || ""),
         type: "booking_deposit",
         customerId: booking.customerId || "",
         dogId: booking.dogId || "",

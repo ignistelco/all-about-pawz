@@ -123,9 +123,9 @@ export type PosTaxRates = {
   rules: { jurisdiction: string; ratePct: number; classification: string | null; goodsOnly: boolean }[]
 }
 
-export async function getPosTaxRates(): Promise<PosTaxRates> {
+export async function getPosTaxRates(tenantId?: string): Promise<PosTaxRates> {
   return (await withPg(async (client) => {
-    const tenant = DEFAULT_TENANT()
+    const tenant = tenantId ?? DEFAULT_TENANT()
     const { rows } = await client.query(`
       SELECT jurisdiction, rate::float8 AS rate, classification
       FROM public.acct_tax_rules
@@ -148,9 +148,9 @@ export async function getPosTaxRates(): Promise<PosTaxRates> {
 // READ — catalog with categories
 // ============================================================================
 
-export async function getPosCatalog(): Promise<{ items: PosCatalogItem[]; categories: PosCategory[] }> {
+export async function getPosCatalog(tenantId?: string): Promise<{ items: PosCatalogItem[]; categories: PosCategory[] }> {
   return (await withPg(async (client) => {
-    const tenant = DEFAULT_TENANT()
+    const tenant = tenantId ?? DEFAULT_TENANT()
 
     // Stock shown at the register is the SALE warehouse's stock (the
     // tenant's MAIN — where completePosSale decrements), derived per
@@ -243,14 +243,14 @@ export async function getPosCatalog(): Promise<{ items: PosCatalogItem[]; catego
 // READ — payment methods
 // ============================================================================
 
-export async function getPosPaymentMethods(): Promise<PosPaymentMethod[]> {
+export async function getPosPaymentMethods(tenantId?: string): Promise<PosPaymentMethod[]> {
   return (await withPg(async (client) => {
     const { rows } = await client.query(`
       SELECT id, code, name, method_type, processor
       FROM public.commerce_payment_methods
       WHERE tenant_id = $1 AND active = true
       ORDER BY method_type, name
-    `, [DEFAULT_TENANT()])
+    `, [tenantId ?? DEFAULT_TENANT()])
     return rows.map((r: any) => ({
       id: r.id, code: r.code, name: r.name,
       methodType: r.method_type, processor: r.processor,
@@ -262,12 +262,12 @@ export async function getPosPaymentMethods(): Promise<PosPaymentMethod[]> {
 // READ — registers + sessions
 // ============================================================================
 
-export async function getPosRegisters(): Promise<PosRegister[]> {
+export async function getPosRegisters(tenantId?: string): Promise<PosRegister[]> {
   return (await withPg(async (client) => {
     const { rows } = await client.query(`
       SELECT id, register_number, name, branch_id, status, active
       FROM public.commerce_registers WHERE tenant_id = $1 AND active = true ORDER BY register_number
-    `, [DEFAULT_TENANT()])
+    `, [tenantId ?? DEFAULT_TENANT()])
     return rows.map((r: any) => ({
       id: r.id, registerNumber: r.register_number, name: r.name,
       branchId: r.branch_id, status: r.status, active: r.active,
@@ -307,7 +307,7 @@ export type OpenRegisterResult =
 export async function openRegister(
   registerId: string,
   openingCash: number,
-  opts?: { staffId?: string; userId?: string; pin?: string },
+  opts?: { staffId?: string; userId?: string; pin?: string; tenantId?: string },
 ): Promise<OpenRegisterResult | null> {
   // Register ACCESS gate (Sunny, 2026-10-13): opening a session requires
   // the cashier's OWN PIN — access only, never an approval. Verified
@@ -337,10 +337,11 @@ export async function openRegister(
     // whose sales then split across two drawers.
     const existing = await getActiveRegisterSession(registerId)
     if (existing) return existing
+    const tenant = opts?.tenantId ?? DEFAULT_TENANT()
     const { rows } = await client.query(`
       INSERT INTO public.commerce_register_sessions (tenant_id, register_id, opened_by, status, opening_cash, expected_cash)
       VALUES ($1, $2, $3, 'open', $4, $4) RETURNING id, register_id, status, opening_cash, expected_cash, opened_at, opened_by
-    `, [DEFAULT_TENANT(), registerId, openedBy, openingCash])
+    `, [tenant, registerId, openedBy, openingCash])
     const r = rows[0]
     // OPERATOR EVENT RESPONSE (Sunny's doctrine: "if a register opens
     // sends notification to user, email a receipt"). A NEW session just
@@ -351,7 +352,7 @@ export async function openRegister(
     // not re-respond.
     try {
       const { respondToRegisterOpen } = await import("@/lib/ai-ops/operator")
-      await respondToRegisterOpen(client as any, DEFAULT_TENANT(), {
+      await respondToRegisterOpen(client as any, tenant, {
         id: String(r.id),
         register_id: String(r.register_id),
         opened_by: r.opened_by ? String(r.opened_by) : null,
@@ -387,10 +388,17 @@ export async function closeRegister(sessionId: string, countedCash: number, clos
 
 export async function recordCashMovement(sessionId: string, type: string, amount: number, reason?: string, createdBy?: string): Promise<boolean> {
   return (await withPg(async (client) => {
+    // The movement's tenant is the SESSION's tenant — a cash movement is
+    // part of that register session's books, whoever keys it in.
+    const { rows: sess } = await client.query(
+      `SELECT tenant_id FROM public.commerce_register_sessions WHERE id = $1 LIMIT 1`,
+      [sessionId],
+    ).catch(() => ({ rows: [] as { tenant_id: string }[] }))
+    const tenant = sess[0]?.tenant_id || DEFAULT_TENANT()
     await client.query(`
       INSERT INTO public.commerce_cash_movements (tenant_id, register_session_id, movement_type, amount, reason, created_by)
       VALUES ($1, $2, $3, $4, $5, $6)
-    `, [DEFAULT_TENANT(), sessionId, type, amount, reason || null, createdBy || null])
+    `, [tenant, sessionId, type, amount, reason || null, createdBy || null])
     const adj = type === "cash_in" ? amount : type === "cash_out" ? -amount : 0
     if (adj !== 0) {
       await client.query(`UPDATE public.commerce_register_sessions SET expected_cash = expected_cash + $2 WHERE id = $1`, [sessionId, adj])
@@ -403,7 +411,7 @@ export async function recordCashMovement(sessionId: string, type: string, amount
 // GIFT CARD — query balance
 // ============================================================================
 
-export async function queryGiftCard(cardNumber: string): Promise<GiftCardBalance | null> {
+export async function queryGiftCard(cardNumber: string, tenantId?: string): Promise<GiftCardBalance | null> {
   return (await withPg(async (client) => {
     const { rows } = await client.query(`
       SELECT gc.id, gc.card_number, gc.balance, gc.status,
@@ -411,7 +419,7 @@ export async function queryGiftCard(cardNumber: string): Promise<GiftCardBalance
       FROM public.commerce_gift_cards gc
       WHERE gc.card_number = $1 AND gc.tenant_id = $2
       LIMIT 1
-    `, [cardNumber, DEFAULT_TENANT()])
+    `, [cardNumber, tenantId ?? DEFAULT_TENANT()])
     if (rows.length === 0) return null
     const r = rows[0]
     return {
@@ -437,6 +445,12 @@ export async function queryGiftCard(cardNumber: string): Promise<GiftCardBalance
 export type PosSaleInput = {
   idempotencyKey: string  // client-generated UUID — blocks double-submission
   registerSessionId: string
+  /** The business whose books this sale lands on. Callers that serve a
+   *  signed-in tenant (the POS route, card-payment finalization) pass the
+   *  SESSION-resolved tenant; omitted = the deployment's home tenant
+   *  (the historical single-tenant behavior). A register session that
+   *  belongs to a different tenant refuses the sale. */
+  tenantId?: string
   customerId?: string | null
   petId?: string | null
   appointmentId?: string | null
@@ -472,7 +486,20 @@ export type PosSaleInput = {
 
 export async function completePosSale(input: PosSaleInput): Promise<PosSaleResult | { error: string; idempotent?: boolean }> {
   return (await withPg(async (client) => {
-    const tenant = DEFAULT_TENANT()
+    const tenant = input.tenantId ?? DEFAULT_TENANT()
+
+    // ---- 0. REGISTER SESSION TENANT CHECK ----
+    // The register session is a tenant's drawer. A sale keyed against
+    // another business's session must never land on this tenant's books.
+    if (input.registerSessionId) {
+      const { rows: sessRows } = await client.query(
+        `SELECT tenant_id FROM public.commerce_register_sessions WHERE id = $1 LIMIT 1`,
+        [input.registerSessionId],
+      ).catch(() => ({ rows: [] as { tenant_id: string }[] }))
+      if (sessRows.length > 0 && String(sessRows[0].tenant_id) !== String(tenant)) {
+        return { error: "That register session belongs to a different business — the sale was not recorded." }
+      }
+    }
 
     // ---- 1. IDEMPOTENCY CHECK ----
     // If this idempotency_key already exists, return the cached response
@@ -1366,11 +1393,16 @@ export type RefundInput = {
   reason: string
   lines?: { saleLineId: string; quantity: number; restock: boolean; amount?: number }[]
   createdBy?: string
+  /** The business whose sale is being refunded (session-resolved by the
+   *  POS route); omitted = the deployment's home tenant. The original
+   *  sale is looked up under this tenant, so another business's sale
+   *  simply isn't found. */
+  tenantId?: string
 }
 
 export async function processRefund(input: RefundInput): Promise<{ refundId: string; refundNumber: string; reversalJournalEntryId: string | null } | { error: string }> {
   return (await withPg(async (client) => {
-    const tenant = DEFAULT_TENANT()
+    const tenant = input.tenantId ?? DEFAULT_TENANT()
 
     // Load the original sale
     const { rows: saleRows } = await client.query(`
@@ -1555,7 +1587,7 @@ async function postReversalJournalEntry(
 // READ — today's sales summary
 // ============================================================================
 
-export async function getPosTodaySummary(): Promise<{
+export async function getPosTodaySummary(tenantId?: string): Promise<{
   salesCount: number
   grossSales: number
   discounts: number
@@ -1585,7 +1617,7 @@ export async function getPosTodaySummary(): Promise<{
       FROM public.commerce_payments p
       JOIN public.commerce_payment_methods pm ON pm.id = p.payment_method_id
       WHERE p.sale_id IN (SELECT id FROM s)
-    `, [DEFAULT_TENANT()])
+    `, [tenantId ?? DEFAULT_TENANT()])
     const r = rows[0] || {}
     return {
       salesCount: Number(r.sales_count) || 0,
@@ -1620,7 +1652,7 @@ export type PosTodaySale = {
   receiptNumber: string | null
 }
 
-export async function getPosTodaySales(limit = 100): Promise<PosTodaySale[]> {
+export async function getPosTodaySales(limit = 100, tenantId?: string): Promise<PosTodaySale[]> {
   return (await withPg(async (client) => {
     const { rows } = await client.query(`
       SELECT s.id, s.sale_number, s.source, s.status, s.total, s.paid_total, s.change_due,
@@ -1634,7 +1666,7 @@ export async function getPosTodaySales(limit = 100): Promise<PosTodaySale[]> {
       GROUP BY s.id
       ORDER BY s.sale_at DESC
       LIMIT $2
-    `, [DEFAULT_TENANT(), limit])
+    `, [tenantId ?? DEFAULT_TENANT(), limit])
     return rows.map((r: any) => ({
       id: r.id, saleNumber: r.sale_number, source: r.source, status: r.status,
       total: Number(r.total) || 0, paidTotal: Number(r.paid_total) || 0,
@@ -1654,9 +1686,9 @@ export type PosSessionReport = {
   refundsTotal: number
 }
 
-export async function getRegisterSessionReport(sessionId: string): Promise<PosSessionReport | null> {
+export async function getRegisterSessionReport(sessionId: string, tenantId?: string): Promise<PosSessionReport | null> {
   return (await withPg(async (client) => {
-    const tenant = DEFAULT_TENANT()
+    const tenant = tenantId ?? DEFAULT_TENANT()
     const { rows: sess } = await client.query(`
       SELECT id, register_id, status, opening_cash, expected_cash, counted_cash, variance, opened_at, closed_at, opened_by
       FROM public.commerce_register_sessions WHERE id = $1 AND tenant_id = $2
