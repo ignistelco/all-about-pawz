@@ -25,14 +25,7 @@ import { employeeUserId } from "@/lib/employee/staff";
 // never traps a clock-out that already landed.
 // ============================================================================
 
-async function resolveStaff(client: any, tenant: string, userId: string | null, staffId: string | null) {
-  if (staffId) {
-    const s = await client.query(
-      `SELECT id::text AS id, user_id::text AS user_id FROM public.crm_staff WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
-      [tenant, staffId],
-    );
-    if (s.rows[0]) return s.rows[0];
-  }
+async function resolveStaff(client: any, tenant: string, userId: string | null) {
   if (userId) {
     const s = await client.query(
       `SELECT id::text AS id, user_id::text AS user_id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
@@ -58,14 +51,13 @@ async function tenantTz(client: any, tenant: string): Promise<string> {
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const userId = await employeeUserId(searchParams.get("user_id"));
-  const staffParam = searchParams.get("staff_id");
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      const staff = await resolveStaff(client, tenant, userId);
       if (!staff) return NextResponse.json({ entries: [], open: null });
       const tz = await tenantTz(client, tenant);
       const r = await client.query(
@@ -92,17 +84,16 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const action = String(body?.action || "");
   const userId = await employeeUserId(body?.user_id ? String(body.user_id) : null);
-  const staffParam = body?.staff_id ? String(body.staff_id) : null;
   if (action !== "in" && action !== "out") {
     return NextResponse.json({ error: 'action must be "in" or "out"' }, { status: 400 });
   }
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      const staff = await resolveStaff(client, tenant, userId);
       if (!staff) return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
 
       const open = await client.query(

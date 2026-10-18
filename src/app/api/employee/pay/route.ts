@@ -20,19 +20,18 @@ import { employeeUserId } from "@/lib/employee/staff";
 //             the recorded figures, never recomputed here.
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const staffId = searchParams.get("staff_id");
   const userId = await employeeUserId(searchParams.get("user_id"));
 
-  if (!staffId && !userId) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
 
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
 
-      let resolvedStaffId: string | null = staffId;
-      if (!resolvedStaffId && userId) {
+      let resolvedStaffId: string | null = null;
+      if (userId) {
         const s = await client.query(
           `SELECT id::text FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
           [tenant, userId],
