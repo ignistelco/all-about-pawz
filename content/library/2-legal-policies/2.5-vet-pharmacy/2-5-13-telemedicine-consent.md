@@ -24,6 +24,8 @@ source: "2-legal-policies/2.5-vet-pharmacy/2-5-13-telemedicine-consent.md"
 
 **1.3** No provision of this Policy promises a clinical outcome. If a provision of this Policy conflicts with the Terms of Use (§2.1.1), this Policy controls for the subject it governs. If a provision of this Policy conflicts with the terms of a program in which the Veterinarian participates, the program terms control for that program.
 
+**1.4** The Client's own terms for a telemedicine consultation are the Telemedicine Terms of Service (§2.1.45), a separate instrument between the Company and the Client. This Policy does not restate those terms, and those terms do not restate this Policy: this Policy states the consent the Veterinarian shall obtain; §2.1.45 states the terms on which the Client books and attends.
+
 ## Article 2 — Definitions
 
 **2.1** **Account** — the account a person or business establishes with the Company to use the Platform.

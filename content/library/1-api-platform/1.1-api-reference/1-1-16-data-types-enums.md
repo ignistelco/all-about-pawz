@@ -12,89 +12,111 @@ source: "1-api-platform/1.1-api-reference/1-1-16-data-types-enums.md"
 
 # Data Types and Enums
 
-This document covers the column types returned by PostgREST and the observed values in the Platform's status and type columns. Values seen in rows are stated as observed values; values taken from documentation elsewhere are stated as the intended contract, and the two are labeled.
+This document defines the field types used across the API and the allowed values of every status and type field an integrator reads or sends. These are API contract values — the strings and shapes that appear in requests and responses — stated once here and used by every endpoint reference. Terms are defined in Glossary (§1.1.24).
 
-## Column types
+## Field types
 
-| PostgREST type | Meaning | Notes |
+| Type | Format | Notes |
 |---|---|---|
-| `string(uuid)` | UUID | Primary keys, foreign keys |
-| `string(text)` | Unbounded text | Names, statuses, codes — case-sensitive |
-| `number(numeric)` | Arbitrary-precision decimal | All money and quantities; never float |
-| `integer` / `smallint` | Integers | Counts, sort orders |
-| `boolean` | True/false | Feature and state flags |
-| `string(timestamptz)` | ISO 8601 with timezone | All `*_at` columns |
-| `string(date)` | ISO 8601 date | Period bounds, expirations |
-| `string(character)` | Single character | `currency` on price lists |
-| `array(text[])` | Text array | Tags, evidence URLs |
-| `jsonb` | JSON document | `metadata`, `attributes`, `payload`, `settings` |
+| `id` | Opaque string | Assigned by the Platform. Never parse, construct, or guess an id; equality is the only operation |
+| `string` | UTF-8 text | Length limits are stated per field in the endpoint references |
+| `integer` | Whole number, no fraction | Quantities and counts. Quantities are never negative in responses |
+| `decimal string` | `"24.99"` | All money and rates. Always accompanied by a `currency` field for money. Never a JSON number |
+| `currency` | ISO 4217 code, uppercase | For example `USD` |
+| `boolean` | `true` or `false` | |
+| `timestamp` | ISO 8601, UTC | For example `2026-10-14T10:42:32Z`. Every `*_at` field |
+| `date` | ISO 8601 calendar date | `YYYY-MM-DD`. Every period bound and `*_on` date |
+| `array` | JSON array | Element type stated per field |
+| `object` | JSON object | Shape stated per field |
+| `null` | JSON null | A field present with value null means "no value yet", for example `delivered_at` before delivery |
 
-Money is `numeric` paired with a separate currency column. IDs are UUID except legacy surfaces like `commerce_orders.id`, which is text (`ORD-…` — see Glossary (§1.1.24)). There are no true Postgres enums in the spec: PostgREST renders enum types as plain `string`, so the spec never carries allowed values. What follows is what the rows contain, sampled on October 14, 2026.
+Conventions that apply everywhere (Overview (§1.1.1)): responses may add fields over time, and clients shall ignore fields they do not recognize; a field's absence and a null value are not the same signal — where an endpoint always returns a field, it does so, with null when there is no value.
 
-## Observed vocabularies
+## Enum values
 
-Where the observed set is clearly closed it is labeled as such; otherwise it is labeled free text. Row counts are shown in parentheses.
+Enum values are lowercase strings with underscores. The sets below are closed for requests: sending a value outside the set fails with `422`. For responses, treat the sets as the current contract; a new value is an additive change announced in the Changelog (§1.1.23), so code that switches on status should carry a safe default branch.
+
+### Account
+
+| Field | Values |
+|---|---|
+| `account_type` | `manufacturer`, `supplier`, `reseller`, `dropshipper`, `veterinary`, `pharmacy`, `franchise` |
+| `api_tier` | `import`, `partner`, `none` |
+| Account `status` | `active`, `suspended`, `closed` |
 
 ### Catalog
 
-- `erp_products.product_type` (1,000 sampled): `supplier_dropship` 992, `physical` 8. Closed in practice: two values only.
-- `commerce_catalog_items.item_type` (1,000 sampled): `dropship` 971, `product` 29. Mirrors `product_type` with different vocabulary — note the mismatch (`supplier_dropship` vs `dropship`).
-- `taxonomy_nodes.status` (all 436): `published` 428, `archived` 7, and 1 row in a pre-publication state.
-- `taxonomy_nodes.node_type` (all 436): `subcategory` 297, `department` 47, `category` 86, `animal` 6. The six `animal` nodes are the root species trees (dog, cat, fish, bird, reptile, small animal).
-- `brands.status` (all 401): every brand row sits in a pre-publication state — none is published, which matters for any seller-side brand-gating logic (see Brand and Manufacturer Endpoints (§1.1.12)).
-- `commerce_price_lists.code` (all 1): `RETAIL`.
-- `commerce_price_lists.list_type` (all 1): `retail`.
+| Field | Values |
+|---|---|
+| Product `status` | `active`, `inactive`, `archived` |
+| Brand `status` | `live`, `not_live`, `suspended` |
+| Authorization `status` (Brand and Manufacturer Endpoints (§1.1.12)) | `pending_review`, `current`, `expired`, `revoked`, `ended` |
 
-### Orders and payments
+### Inventory (Inventory Endpoints (§1.1.4))
 
-- `commerce_orders.status` (all 12): `PAYMENT_PENDING` 4, `pending` 3, `shipped` 1, and 4 rows in a pre-publication state. The mixed case is present in the data — `PAYMENT_PENDING` rows sit next to `pending` rows.
-- `commerce_orders.payment_status` (all 12): `unpaid`.
-- `commerce_orders.fulfillment_status` (all 12): `UNFULFILLED` 4, `pending` 7, `shipped` 1.
-- `commerce_payments.status` (all 34): `succeeded` 25, `pending` 7, `refunded` 1, `cancelled` 1.
-- `commerce_refunds.status` (all 2): `completed`.
-- `commerce_gift_cards.status` (all 6): `active` 3, `converted` 1, `replaced` 1, `cancelled` 1.
+| Field | Values |
+|---|---|
+| Adjustment `reason` | `received`, `sold`, `returned`, `damaged`, `expired`, `correction`, `count` |
 
-### Sellers
+### Orders (Orders Endpoints (§1.1.5))
 
-- `sellers.status` (all 1): `approved`.
-- `sellers.seller_type` (all 1): `first_party`. The single row is the Platform itself.
+| Field | Values |
+|---|---|
+| Order `status` | `pending_payment`, `confirmed`, `fulfilling`, `shipped`, `completed`, `cancelled`, `returned` |
+| Cancellation `reason` | `out_of_stock`, `cannot_fulfill`, `buyer_requested`, `duplicate` |
 
-### Fulfillment and returns
+### Fulfillment
 
-- `erp_return_authorizations.status` (all 1): `inspection`.
-- `erp_fulfillment_orders.method`: free text per schema intent — observed values in documentation include `ship`, `pickup`, `local_delivery`, but no closed set is enforced. The table was empty of rows at sampling.
+| Field | Values |
+|---|---|
+| Shipment `status` | `label_created`, `in_transit`, `out_for_delivery`, `delivered`, `exception`, `cancelled` |
 
-### Inventory
+### Returns
 
-- `erp_inventory_balances.inventory_status`: free text per warehouse state — no closed set in the spec or data.
-- `erp_inventory_movements.movement_type`: free text — the documented working vocabulary is `receipt`, `sale`, `adjustment`, `transfer`, `return` (see Inventory Endpoints (§1.1.4)).
+| Field | Values |
+|---|---|
+| Return `status` | `requested`, `approved`, `awaiting_package`, `in_transit`, `received`, `inspection`, `approved_for_refund`, `rejected`, `restocked`, `refunded`, `exchanged`, `completed`, `cancelled` |
+| Line `condition` | `unopened`, `opened_unused`, `used`, `damaged` |
+| Line `disposition` | `restock`, `refurbish`, `dispose` |
+| Refund `method` | `original_payment`, `store_credit` |
 
-### Telehealth and triage
+### Payments (Payments Endpoints (§1.1.8))
 
-- `vet_leads.urgency` (route-validated, not database-constrained): `EMERGENCY`, `URGENT`, `ROUTINE`, `INFO` — enforced by `src/app/api/vet-leads/route.ts` (anything else is coerced to `ROUTINE`).
-- `pawzly_chat_messages.role`: `user`, `assistant` (as written by the chat route).
-- `state_vcpr_rules.state_code`: two-letter US state codes, 51 rows.
-- Chat response `urgency` (application contract from `src/app/api/pawzly/chat/route.ts`): `INFO` and `EMERGENCY` are produced in code; other levels arrive from the deployed `triage-chat` function.
+| Field | Values |
+|---|---|
+| Payment `type` | `charge`, `refund` |
+| Charge `status` | `pending`, `succeeded`, `failed`, `refunded` |
+| Refund `status` | `pending`, `completed`, `failed` |
+| Payment `method` | `card`, `bank_transfer`, `store_credit`, `cash` |
+| Payout `status` | `scheduled`, `in_transit`, `paid`, `failed` |
 
-### Idempotency
+### Governance
 
-- `commerce_idempotency.operation` (free text): observed operational value `pos_sale` from `completePosSale` in `src/lib/enterprise/pos.ts`.
+| Field | Values |
+|---|---|
+| Evaluation `result` | `pass`, `flag`, `fail` |
+| Violation `severity` | `low`, `medium`, `high`, `critical` |
+| Violation `status` | `open`, `under_review`, `resolved`, `closed` |
+| Appeal `status` | `pending`, `approved`, `denied` |
 
-### Empty tables (vocabulary not yet observable)
+### Veterinary and pharmacy
 
-`sellers` beyond the single row, `seller_payouts`, `seller_listings`, `seller_appeals`, `seller_disputes`, `seller_violations`, `commerce_webhook_events`, `commerce_carts`, `commerce_subscriptions`, `erp_shipments`, `stripe_pending_charges`. Their status columns accept text; the documented lifecycles in Orders Endpoints (§1.1.5) through Payments Endpoints (§1.1.8) are the intended vocabularies — code against them, but expect the first rows to confirm.
+| Field | Values |
+|---|---|
+| Referral `urgency` | `emergency`, `urgent`, `routine`, `information` |
+| Referral `status` | `new`, `contacted`, `responded`, `booked`, `closed` |
+| Consultation `status` | `scheduled`, `in_progress`, `completed`, `cancelled`, `no_show` |
+| VCPR `status` | `current`, `expired`, `none` |
+| Prescription `pharmacy_status` | `received`, `in_preparation`, `shipped`, `delivered`, `on_hold` |
 
-## Additional closed sets
+### Franchise
 
-The October 14, 2026 sampling recorded three vocabularies:
+| Field | Values |
+|---|---|
+| Location `status` | `pending_opening`, `active`, `suspended`, `closed` |
+| Agreement `status` | `pending_signature`, `in_force`, `expired`, `terminated` |
+| Statement `status` | `issued`, `paid`, `overdue`, `corrected` |
 
-1. `commerce_gift_cards.status` — closed set of four: `active`, `converted`, `replaced`, `cancelled`.
-2. `commerce_refunds.status` — `completed` only (2 rows).
-3. `vet_leads` route-level urgency vocabulary — four values, code-enforced (route, not constraint).
+## Identifiers in practice
 
-## Conventions
-
-- Status columns are lowercase snake_case by convention (`pending`, `succeeded`, `refunded`). Uppercase values in the data (`PAYMENT_PENDING`, `UNFULFILLED`) are legacy or test rows — normalize on write, tolerate on read.
-- Boolean flags (`is_active`, `active`, `sellable`, `purchasable`, `ecommerce_enabled`, `pos_enabled`) are the visibility mechanism, not status strings. A product can be `status: published` and still invisible if `ecommerce_enabled` is false.
-- `*_type` columns (`product_type`, `item_type`, `node_type`, `seller_type`, `movement_type`) are categorical; `status` columns are lifecycle state. The two are not interchangeable — a filter on the wrong family silently returns nothing.
-- Case-sensitivity matters: `pending` and `PAYMENT_PENDING` are different rows' reality on the same column. Any normalization job must run as an explicit migration, not a filter assumption.
+Ids carry a short prefix that names the resource kind (`prod_`, `ord_`, `pay_`, `ret_`) followed by an opaque suffix. The prefix is a reading aid only: do not branch business logic on it, and do not assume a suffix's length or character set stays fixed. Human-facing numbers — `order_number` (`AAP-2026-104821`), `return_number` (`RMA-2026-00319`) — are separate fields, formatted for people and support calls; use `id` in API calls and the number in correspondence.

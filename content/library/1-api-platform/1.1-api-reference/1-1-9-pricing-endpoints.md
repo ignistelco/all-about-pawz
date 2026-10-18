@@ -12,87 +12,93 @@ source: "1-api-platform/1.1-api-reference/1-1-9-pricing-endpoints.md"
 
 # Pricing Endpoints
 
-The pricing rule is one sentence, decided by the Company, and it is enforced as a write-time invariant: **displayed price = supplier cost × 1.55 + shipping, computed once when the price is written and stored in `commerce_prices.price`. Nothing in the read path ever multiplies.** This document states how that invariant is upheld in code — the resolution order, the write discipline, the checkout re-verification, and the places where the rule is currently not held. Seller pricing obligations are governed by the Seller Pricing Policy (§2.3.36).
+This document covers the pricing endpoints: reading the current price of your products, setting and scheduling prices, and reading price history. The price a buyer sees is the price you set through these endpoints, stored as the product's current price and applied at checkout exactly as stored. Seller pricing obligations are governed by the Seller Pricing Policy (§2.3.36).
 
-Access through the developer API is issued by the Company and is limited to manufacturer and supplier accounts, for importing, under the Developer Agreement (§2.7.1). The routes below state their own requirements as implemented; nothing in this document grants broader access.
+Access through the developer API is issued by the Company and is limited by seller type — manufacturer and supplier accounts receive API access for importing data, under the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2). Price write endpoints require the import entitlement. Nothing in this document grants broader access.
 
-## Where the price lives
+## Endpoints
 
-`commerce_prices` is the table. The full live column set: `id`, `tenant_id`, `price_list_id`, `catalog_item_id`, `price`, `compare_at_price`, `minimum_price`, `cost_price`, `valid_from`, `valid_to`, `shipping_cost`, `manual_override`. Three of those columns carry the whole policy:
+| Method | Path | Purpose | Access |
+|---|---|---|---|
+| GET | `/pricing` | List current prices for your variants, paginated | Any API key |
+| GET | `/pricing/{variant_id}` | Read the current and scheduled prices for one variant | Any API key |
+| PUT | `/pricing/{variant_id}` | Set the current price for a variant | Import entitlement |
+| POST | `/pricing/{variant_id}/schedule` | Schedule a future price change | Import entitlement |
+| DELETE | `/pricing/schedules/{id}` | Cancel a scheduled price change | Import entitlement |
+| GET | `/pricing/{variant_id}/history` | List past prices for a variant, newest first | Any API key |
 
-- `price` — the stored displayed price (numeric dollars; converted to integer cents in code with `Math.round(price * 100)`).
-- `compare_at_price` — the reference price for sale display. Never invented: when no reference exists, it is null, and no badge renders.
-- `shipping_cost` — the baked-in per-unit shipping tier for PetDropshipper items (or the quoted CJ freight for CJ items). This is what the storefront silently credits back to subscription members — see below.
-- `manual_override` — the flag column for "never overwrite this price automatically." The column exists in the live schema; no code path in the repository currently reads or honors it, so automated re-pricing would overwrite an override-flagged row today. The intended rule — overrides are not overwritten — is decided; the enforcement is not built.
+All paths are relative to the base URL `https://www.aapawz.com/api`. Collections paginate as specified in Pagination and Filtering (§1.1.19). Writes accept an `Idempotency-Key` header (Idempotency Keys (§1.1.20)) — send one on every price change, so a retried write never applies twice.
 
-## How the active price resolves (read path)
+## The price object
 
-Every price the buyer sees comes out of the same resolution, with strict precedence:
-
-1. `commerce_prices.price` where `price_list_id` is the **RETAIL list's actual UUID** — resolved per tenant with `SELECT id FROM commerce_price_lists WHERE tenant_id = ci.tenant_id AND code = 'RETAIL' AND active` (the admin upsert in `updateCatalogProduct` uses `LIMIT 1` on the same lookup; the read queries use `LIMIT 1` with `active` too) — and `(valid_to IS NULL OR valid_to >= now())`. Expired rows are invisible; future-dated `valid_from` rows are simply not yet the row the writer put there.
-2. Fallback: `erp_product_skus.unit_price`, the base price mirrored onto the SKU at write time.
-
-In `rowToCatalogProduct` (the `CatalogProduct` normalizer every storefront surface consumes): `priceCents = toCents(cp.price ?? sku.unit_price)`, `compareAtPriceCents = cp.compare_at_price` if present, `isOnSale = compareAtCents > priceCents`, `salePriceCents = isOnSale ? priceCents : null`. The sale price **is** the base price — when a product is on sale, `priceCents` is what the buyer pays and `compareAtPriceCents` is the struck-through reference. There is no separate sale-price column.
-
-## Write discipline: upsert, never blind-insert
-
-The invariant is one current price per `(catalog_item_id, price_list_id)`. The writer pattern that maintains it, in `updateCatalogProduct()`:
-
-```sql
-INSERT INTO public.commerce_prices
-  (tenant_id, price_list_id, catalog_item_id, price, compare_at_price, valid_from)
-VALUES ($1, $2, $3, $4, $5, now())
-ON CONFLICT DO NOTHING;
--- then:
-UPDATE public.commerce_prices SET
-  price = COALESCE($2, price),
-  compare_at_price = CASE WHEN $3::numeric IS NULL THEN compare_at_price ELSE $3 END,
-  valid_from = now()
-WHERE catalog_item_id = $1
-  AND price_list_id = (SELECT id FROM commerce_price_lists WHERE tenant_id = $4 AND code = 'RETAIL' LIMIT 1);
+```json
+{
+  "variant_id": "var_51hd02",
+  "product_id": "prod_8f3ka9",
+  "seller_sku": "ACME-DOGFOOD-10LB",
+  "price": "24.99",
+  "compare_at_price": "29.99",
+  "currency": "USD",
+  "effective_from": "2026-10-01T00:00:00Z",
+  "effective_to": null,
+  "updated_at": "2026-10-01T09:14:22Z"
+}
 ```
 
-Insert the row if it does not exist; otherwise update the existing row in place and reset `valid_from`. History is not kept per update — a price audit trail does not exist yet; the `valid_from`/`valid_to` columns are the mechanism for one, but nothing currently rotates rows through them on the retail list.
+- `price` is the amount the buyer pays, a decimal string with a `currency` field (Overview (§1.1.1), Data Types and Enums (§1.1.16)). Send prices as strings; a JSON number for a price is rejected.
+- `compare_at_price` is the reference price shown struck through when it is higher than `price`. It must be a genuine former or list price for the same variant. Send `null` when no reference price exists — never set a reference price the product was not actually offered at.
+- A product with no current price, or a price of `0.00`, is not offered for sale. Setting a price is one of the two steps that make a product buyable; the other is stock (Inventory Endpoints (§1.1.4)).
+- Prices are per variant. The product in Catalog Endpoints (§1.1.3) carries no price of its own; a buyer always pays a variant's price.
 
-The ×1.55 computation at import time: no code in the repository multiplies by 1.55 (a repository-wide search returns zero hits). The multiplier was applied by migration SQL at import (verified in the Oct 11 audit: price = cost × 1.55 + weight tier across 8,662 migrated rows, zero negatives), and `updateCatalogProduct` writes admin-entered prices. Treat "who applies the 1.55" as a migration and import concern, with one code gap: nothing in the live feed-sync writer (`supabase/functions/feed-sync/index.ts`, the older Shopify-feed writer) computes it either — it writes `v.price` straight through. A feed-sync price path that lands un-marked-up rows is a live hazard worth a test: assert `price >= cost × 1.55` before any price insert, or the read-path invariant holds while the written value violates it.
+## Setting a price
 
-For CJ items the shipping component is **not** a weight tier — it is quoted destination freight (the landed-cost design: product + freight from the freight-quote API, because manufacturer shipping is where the margin hides). The resulting displayed price lands in the same `commerce_prices.price` column; the reader never knows or cares which shipping model produced it.
+```
+PUT /pricing/var_51hd02
+Authorization: Bearer <your-api-key>
+Idempotency-Key: price-var_51hd02-2026-10-14
+Content-Type: application/json
+```
 
-No `shipping_apply_tiers` / `shipping_cost_for_lb` helper exists anywhere in `src/` — the tier lives as a stored value on `commerce_prices.shipping_cost`.
+```json
+{
+  "price": "24.99",
+  "compare_at_price": "29.99",
+  "currency": "USD"
+}
+```
 
-## Shipping: baked in, credited back, audited
+The new price takes effect immediately and returns `200` with the price object. The previous price closes (its `effective_to` is set) and remains readable in history. A price change never alters an order already placed (Orders Endpoints (§1.1.5)): the buyer pays the price in force when the order was placed.
 
-Shipping is not a line item the buyer sees. It is baked into the displayed price, and the mechanics are:
+Validation: `price` must be greater than zero, have at most two decimal places for USD, and be in the currency of your account. A `compare_at_price` lower than `price` is rejected with `422` and code `compare_at_below_price`.
 
-- `GET /api/shipping/quote?slug=<slug>&zip=<5-digit>` reads `cp.shipping_cost` (the tier) and the SKU weight, then compares the tier against a live Shippo cheapest-carrier rate (cached 6h per weight+zip). The response includes `covered` (tier ≥ cheapest rate?) and `shortfall_cents`. The route header states it plainly: "Used to audit whether the tiers cover real shipping; **checkout still charges the tier**." This is the canary for margin erosion — run it, do not ignore it.
-- At checkout (`src/app/api/shop/checkout/route.ts`), the Stripe session shows a `$0` "Complimentary standard shipping (5–7 business days)" option — the shipping was already in the price. The single exception: **Free Shipping Club / Bath Club members** get the baked-in shipping credited back per unit. The checkout code does it in cents: for each line, `cents = Math.max(50, cents - shipCents)` — but only when `freeShipping` (resolved by `hasFreeShipping(user.email)`) **and** the item is consumable (`erp_products.metadata->>'autoship_eligible' = true`). Durables keep their baked shipping even for members. Non-members pay the full baked price and see no shipping line at all.
+## Scheduling a price change
 
-Free shipping exists **only** for recurring-subscription members — that is the boundary, and the code holds it by making the credit conditional on club membership rather than by toggling a shipping line.
+Schedule a sale or a price rise in advance:
 
-## Checkout re-verification: client prices are never trusted
+```json
+{
+  "price": "19.99",
+  "compare_at_price": "24.99",
+  "currency": "USD",
+  "effective_from": "2026-11-27T05:00:00Z",
+  "effective_to": "2026-11-30T08:00:00Z"
+}
+```
 
-The checkout route (`src/app/api/shop/checkout/route.ts`) is the pricing enforcement point that matters most, because it is the only place a tampered price becomes money. The flow:
+The response is `201` with a schedule object carrying its own `id`. At `effective_from` the scheduled price becomes current; at `effective_to`, where set, the price reverts to the price it replaced. Schedules may not overlap for the same variant — an overlapping schedule fails with `409` and code `schedule_conflict`. Cancel a pending schedule with `DELETE /pricing/schedules/{id}`; a schedule already in effect cannot be cancelled, only replaced by a new price.
 
-1. **Auth gate.** `sessionForSiteFlow()` — no anonymous checkout. The session cookie is the only authority on who is ordering; a client-sent `customerId` is accepted by the body shape but ignored.
-2. **Server-side price re-verification.** Every bag item id is resolved in two batched SQL queries against the enterprise tables (`erp_products` by `ep.id`, `commerce_catalog_items` by `ci.id`), each with `ci.active = true AND ci.ecommerce_enabled = true AND ci.sellable = true` and the same RETAIL-list resolution (`COALESCE(cp.price, es.unit_price)`, `valid_to IS NULL OR valid_to >= now()`). Rows arrive cheapest-first per product and the first (the price used) row wins. A bag id that resolves to nothing fails closed: `"One of the products in your bag is no longer available."` (404). A resolved product with no usable price fails closed: `"${name}" is not available for online purchase yet.` (400). Quantity is clamped to 1–20 per line.
-3. **Stripe line items are built from server prices only.** `price_data.unit_amount = cents` from step 2 — the client-sent price is never read, never referenced. Where a managed Stripe price id exists on the product, it is used directly; otherwise an ad-hoc `price_data` line is created.
-4. **Tax-inclusive.** Stripe Tax is active on the account (Tennessee head office); every line declares `tax_behavior: "inclusive"` and the session enables `automatic_tax`, because displayed prices are final. The failure mode is handled: if the tax-enabled session create throws, checkout retries once **without** the tax params so a Stripe Tax outage can never block a sale. Prices stay final for the buyer either way.
+## History and reconciliation
 
-The comments in the route document a real bug this fixed: checkout used to verify against the normalized enterprise catalog only, whose ids had zero overlap with the feed catalog — every feed product returned 404 at checkout and the whole signup → bag → checkout → Stripe flow was broken. The dual-bridge resolution (feed ids via `erp_products.id`, curated items via `commerce_catalog_items.id`) is the result.
+`GET /pricing/{variant_id}/history` returns every price the variant has carried, with its effective period — the audit record for a pricing dispute. Payments for a sale always use the price in the history row covering the order's placement time (Payments Endpoints (§1.1.8)).
 
-## Stripe sync pricing
+## Errors
 
-`POST /api/shop/products/sync` pushes catalog prices to Stripe with a reuse rule: if the linked Stripe price is still active **and** its `unit_amount` matches the catalog price parsed to cents exactly like checkout does (`parseCents` strips non-numeric characters, requires finite and > 0), it is reused; otherwise a new price is created and the old one is deactivated (failure to deactivate is non-fatal). Per-product failures never abort the batch. The sync worker's price lookup, however, does `.eq('price_list_id', 'retail')` — comparing against the literal string instead of the RETAIL list's UUID — which returns nothing on the live schema and throws "Invalid price for ...". That worker path is broken until the lookup uses the UUID resolution the rest of the codebase uses.
+| Status | Code | Cause |
+|---|---|---|
+| 404 | `not_found` | No variant or schedule with that identifier exists in your account |
+| 409 | `schedule_conflict` | The scheduled period overlaps an existing schedule |
+| 422 | `validation_failed` | Price missing, not a decimal string, or with too many decimal places |
+| 422 | `compare_at_below_price` | `compare_at_price` is below `price` |
+| 422 | `invalid_period` | `effective_to` is not after `effective_from` |
 
-## The runtime markup in `api-pdp` — do not follow
-
-`supabase/functions/api-pdp/index.ts` contains `applyMarkup()`, which multiplies `erp_product_skus.unit_price` by `pricing.markup_multiplier` from `app_settings`, defaulting to **2.00** when the setting is absent. This is a runtime markup calculation and it violates the write-time rule: if anything downstream consumes `api-pdp`'s `price` field as the displayed price, markup is applied at read time on top of an already-marked-up stored price. The displayed-price resolver is `CatalogProduct.priceCents` from `commerce_prices`; `api-pdp`'s price field is legacy behavior, not a second source of truth.
-
-## Error and edge-case summary
-
-- Missing or zero price at write time: feed-sync deactivates the SKU (`is_active = price > 0`) and the catalog item (`active`/`sellable` mirror it); the grid's `price > 0` filter and checkout's 400 keep it off the shelf.
-- `compare_at_price` null: no sale badge, `isOnSale` false, `salePriceCents` null. The code never fabricates a reference price — any `compare_at_price` present came from a supplier feed or an admin.
-- Price changes mid-session: checkout re-resolves at POST time, so a price edited between "add to bag" and "pay" charges the new price. There is no price-lock on the bag. Whether to honor bag-time prices is an open commercial decision for the Company, with real margin implications during sales events.
-- `minimum_price` and `cost_price` columns exist on `commerce_prices` but nothing in the repository reads them; the floor-price guard they imply is not implemented.
-
-See also: Catalog Endpoints (§1.1.3), Inventory Endpoints (§1.1.4), Orders Endpoints (§1.1.5), Payments Endpoints (§1.1.8), Data Types and Enums (§1.1.16), Error Codes (§1.1.17), Idempotency Keys (§1.1.20).
+Error bodies follow Error Codes (§1.1.17).

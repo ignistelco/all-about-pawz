@@ -12,64 +12,70 @@ source: "1-api-platform/1.1-api-reference/1-1-18-rate-limit-headers.md"
 
 # Rate Limit Headers
 
-This document covers the rate limits that apply on the Platform: the two per-route throttles, what their `429` responses contain, and the client discipline that applies even where no general limiter exists. Neither throttle sends `X-RateLimit-*` headers. Neither sends `Retry-After`.
+This document specifies how the API meters requests: the limits that apply per API key, the headers every response carries so your client can pace itself, and what happens when a limit is exceeded. Limits protect a shared service; a well-behaved client that watches the headers will rarely see a `429`.
 
-## Pawzly chat — 20 requests per minute per IP
+## The limits
 
-`src/app/api/pawzly/chat/route.ts`, at the top of the module:
+Requests are metered per API key, in a rolling one-minute window:
 
-```ts
-const hits = new Map<string, { n: number; t: number }>()
-function limited(ip: string): boolean {
-  const now = Date.now()
-  const h = hits.get(ip)
-  if (!h || now - h.t > 60_000) {
-    hits.set(ip, { n: 1, t: now })
-    return false
+| Class | Limit | Applies to |
+|---|---|---|
+| Read | 600 requests per minute | `GET` requests |
+| Write | 120 requests per minute | `POST`, `PATCH`, `PUT`, `DELETE` requests |
+| Referral submission | 10 requests per minute | `POST /vet/referrals` (Veterinary and Pharmacy Endpoints (§1.1.14)) |
+
+Limits apply to the key, not to the network address: two systems sharing one key share one budget. If your integration outgrows these limits, contact support@aapawz.com before raising your request rate — a higher allowance can be set on your account where the use case supports it. Sustained traffic far above the limits, or traffic designed to evade metering, is misuse under the Developer Agreement (§2.7.1).
+
+## The headers
+
+Every response, successful or not, carries three headers:
+
+```
+X-RateLimit-Limit: 600
+X-RateLimit-Remaining: 437
+X-RateLimit-Reset: 1760463330
+```
+
+| Header | Meaning |
+|---|---|
+| `X-RateLimit-Limit` | The limit for this request's class in the current window |
+| `X-RateLimit-Remaining` | Requests remaining in the current window for that class |
+| `X-RateLimit-Reset` | Unix time, in seconds, at which the current window resets |
+
+When `X-RateLimit-Remaining` approaches zero, slow down before you are stopped: finishing the window early and then bursting at its reset produces exactly the traffic shape metering exists to smooth. Bulk work such as price updates (Pricing Endpoints (§1.1.9)) should spread writes evenly rather than firing them all at a window boundary.
+
+## Exceeding a limit
+
+When a limit is exceeded the API returns `429` with the standard error body (Error Codes (§1.1.17)) and a `Retry-After` header:
+
+```
+HTTP/1.1 429 Too Many Requests
+Retry-After: 12
+X-RateLimit-Limit: 120
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 1760463330
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "rate_limited",
+    "message": "Rate limit exceeded. Retry after 12 seconds."
   }
-  return ++h.n > 20
 }
 ```
 
-The IP comes from `x-forwarded-for` (first entry), defaulting to `"anon"`. The check runs before any parsing, session resolution, or model call — a throttled request costs the server nothing but a map lookup. The 21st request inside the 60-second window returns:
+On a `429`:
 
-```
-429 {"message": "You're sending messages quickly — give me a moment and try again."}
-```
+1. Wait at least the `Retry-After` interval. Retrying sooner counts toward the next window and fails again.
+2. Resume at a reduced rate, and increase gradually. After repeated `429` responses, double your wait between attempts, up to a few minutes.
+3. Do not open parallel retry loops from multiple workers — coordinate retries in one place.
 
-The limit is 20 per minute, and it is a sliding window anchored to the first request in the burst, not a fixed clock window.
-
-## Vet-lead intake — 5 requests per 10 minutes per IP
-
-`src/app/api/vet-leads/route.ts` uses the identical structure with different constants: window 600,000 ms, limit `++h.n > 5`. The 6th request in 10 minutes returns:
-
-```
-429 {"error": "Too many requests. Please try again shortly."}
-```
-
-## What "in-memory" means
-
-- **Not distributed.** Every serverless instance holds its own `hits` map. A caller rotating through instances gets N times the budget. The throttle stops a single client from runaway model-token use or vet-lead spam from one connection; it does not enforce a global per-IP quota.
-- **Resets on deploy and on scale-to-zero.** New instance, empty map.
-- **Keyed on `x-forwarded-for`.** Behind a shared NAT or a corporate proxy, unrelated users share a bucket. The chat limit of 20 per minute is generous enough that this rarely matters; the vet-lead limit of 5 per 10 minutes is tight enough that a shared office IP could collide.
-- **The map is unbounded.** It grows one entry per distinct IP and never evicts. Under a sustained distributed crawl the map grows — in practice the instance recycles long before that matters, but a long-lived server process would leak here.
-
-There is no throttling on `/rest/v1` itself. PostgREST serves what Postgres can handle; abusive clients are handled operationally.
-
-## Edge cases and failure modes
-
-**`x-forwarded-for` is caller-influenced.** Both throttles read the first entry of `x-forwarded-for` and fall back to a literal `"anon"` or `"unknown"` when the header is absent. On Vercel the platform sets this header from the connecting IP, so normal traffic is keyed correctly — but two consequences follow: (1) a client that shares a single egress IP with many real users (corporate NAT, VPN exit) shares one bucket, and the vet-lead limit of 5 per 10 minutes can collide on a busy office network; (2) any caller whose requests do not pass through the platform's proxy lands in the `"anon"` bucket and shares it with every other header-less caller. If you operate behind a custom reverse proxy, forward the real client IP or the throttle keys are not meaningful.
-
-**Burst shape matters more than the headline number.** The chat window is anchored to the first request of the burst, not to a clock minute: 20 requests at second 0–10, silence for 50 seconds, then 20 more at second 61 all pass. A client sending exactly 20 per minute sustained never trips it; a client sending 21 in a burst trips immediately. Retrying a `429` after 5 seconds fails again — the window only clears when 60 seconds have passed since the first request of the burst.
-
-**The throttle is also a cost ceiling.** Every unthrottled chat message can trigger up to three gateway calls (triage via the edge function, product picker, grounding rewrite — each a separate model invocation logged to `ai_invocations`). The throttle caps worst-case model spend per IP per minute at roughly 20 × 3 invocations. If you are sizing the AI budget, the throttle is part of the cost model, not just abuse control (see Pricing Endpoints (§1.1.9)).
+Webhook deliveries from the Platform do not consume your request budget, and your replies to them are not metered (Webhook Event Schemas (§1.1.15)).
 
 ## Client discipline
 
-These rules hold because they protect the shared database, not just the client:
-
-1. Use `get_bulk_availability` for availability, never one call per product.
-2. Page with `limit` and `offset` (see Pagination and Filtering (§1.1.19)) instead of widening result sets.
-3. Cache taxonomy trees and price lists client-side; they change slowly (`recompute_category_counts` is the invalidation signal).
-4. Webhook handlers must respond within the provider's timeout and do heavy work asynchronously — a slow handler is indistinguishable from a down one.
-5. Treat the two `429` bodies as conversational messages, not machine codes: they carry `message` or `error` strings for the UI, no retry metadata. Back off a full minute (chat) or several minutes (vet leads) before retrying.
+- Watch `X-RateLimit-Remaining` continuously; treat it as the budget signal, not the `429`.
+- Prefer events over polling. Subscribe to webhooks for orders, shipments, and payments instead of listing resources on a timer; when you must poll, poll one collection with a cursor (Pagination and Filtering (§1.1.19)) at a modest interval.
+- Fetch collections in pages at the maximum page size rather than many small pages.
+- Cache slow-changing reads — categories, brand records, your own product records — on your side for minutes, not seconds.
+- Schedule bulk imports for steady throughput across the whole window.

@@ -2,7 +2,7 @@
 number: "2.1.37"
 title: "Enforcement and Appeals Policy"
 slug: "enforcement-and-appeals-policy"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null

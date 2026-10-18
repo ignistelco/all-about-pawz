@@ -2,7 +2,7 @@
 number: "2.1.36"
 title: "Dispute Resolution Policy"
 slug: "dispute-resolution-policy"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null

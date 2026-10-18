@@ -2,7 +2,7 @@
 number: "2.1.3"
 title: "Cookie and Tracking Technology Policy"
 slug: "cookie-and-tracking-technology-policy"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null

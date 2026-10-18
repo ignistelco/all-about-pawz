@@ -1,7 +1,7 @@
 ---
 number: "1.1.19"
-title: "Pagination and Filtering"
-slug: "pagination-and-filtering"
+title: "Pagination & Filtering"
+slug: "pagination-filtering"
 audience: "developer"
 template: "C"
 content_type: "article"
@@ -10,125 +10,71 @@ origin: "rebuild"
 source: "1-api-platform/1.1-api-reference/1-1-19-pagination-filtering.md"
 ---
 
-# Pagination and Filtering
+# Pagination & Filtering
 
-This document covers PostgREST pagination, cursor pagination, column selection and embedding, filter operators, ordering, RPC pagination, and the `Prefer` headers that affect list responses. All table reads (`GET /rest/v1/{table}`) speak PostgREST's query language. RPCs that accept `result_limit` and `result_offset` (for example `search_enterprise_products`) paginate through arguments instead.
+This document specifies how collection endpoints page, filter, and sort: the cursor model every list uses, the parameters each collection accepts, and the response shape that carries the next page. It assumes the conventions in Overview (§1.1.1). Worked calls appear in Request and Response Examples (§1.1.21).
 
-## Pagination
+## The page shape
 
-| Parameter | Meaning |
-|---|---|
-| `limit=N` | Max rows returned (default 1000 server-side; set explicitly — the default is not a contract) |
-| `offset=M` | Rows to skip |
-
-```
-GET /rest/v1/erp_products?tenant_id=eq.b2a3b20c-9816-5518-92db-f9395c063acd&limit=50&offset=100&select=id,name
-```
-
-For exact counts, send `Prefer: count=exact` — the total arrives in the `Content-Range` response header (`0-1/14057`). Count queries are expensive on large tables; do not attach `count=exact` to hot paths.
-
-Deterministic paging requires `order`: always include an `order` when using `offset`, or rows can shift between pages as concurrent writes land.
-
-## Cursor pagination (the sync-job pattern)
-
-Offset paging degrades as the offset grows and breaks under concurrent inserts. For bulk syncs, page on a sort key instead — filter `gt` the last-seen key and keep a stable order. A real sort key from this schema is `erp_products.created_at`:
-
-```
-GET /rest/v1/erp_products
-  ?tenant_id=eq.b2a3b20c-9816-5518-92db-f9395c063acd
-  &select=id,name,created_at
-  &order=created_at.desc
-  &created_at=lt.2026-10-11T02:55:04.425511+00:00
-  &limit=500
-```
-
-The first page (`order=created_at.desc&limit=2` with `count=exact`) returned `Content-Range: 0-1/14057` — 14,057 tenant products, two newest shown with their `created_at` timestamps. Each subsequent request takes the last row's `created_at` as the next `lt` bound. Two details that matter:
-
-- `created_at` is not unique — two rows can share a timestamp. For a strict guarantee of no skips and no duplicates, order on `(created_at, id)` and carry both as the cursor: `order=created_at.desc,id.desc` with `created_at=lt.…&id=lt.…` combined in an `or=` of the tie-break. For this catalog, timestamp ties are rare enough that most sync jobs accept the theoretical overlap and dedupe on `id`.
-- The timestamps are `timestamptz` — include the `+00:00` offset or the server parses them in your session timezone and your cursor silently drifts.
-
-## Column selection
-
-`select=` takes a comma-separated column list. It also drives embedding (joins):
-
-```
-GET /rest/v1/commerce_catalog_items?limit=1&select=id,name,brand,commerce_prices(price),commerce_product_media(url,is_primary)
-```
-
-One row returned exactly this shape:
+Every collection response has the same shape:
 
 ```json
-[{
-  "id": "6a7af36e-e679-456a-bcbb-57c39f0dec3a",
-  "name": "Super Snouts Dog Broad Chew Joint 6 Count",
-  "brand": "Super Snout Hemp",
-  "commerce_prices": [{ "price": 19.660000 }],
-  "commerce_product_media": [
-    { "url": "https://cdn.shopify.com/…/733810234906.jpg?v=1731369018", "is_primary": true },
-    { "url": "https://cdn.shopify.com/…/733810234906-4.jpg?v=1731369016", "is_primary": false }
-  ]
-}]
-```
-
-Embedding follows foreign keys in one round trip. Never use N+1 queries when an embed exists. To filter on an embedded relation's column (for example only primary media), add `commerce_product_media.is_primary=eq.true` as a query param — the embedded table becomes a join predicate.
-
-Note the price renders as `19.660000` — `numeric`, not a rounded decimal. Format for display; never parse money into a float.
-
-## Filter operators
-
-| Operator | Meaning | Example |
-|---|---|---|
-| `eq` | equals | `status=eq.pending` |
-| `neq` | not equals | `status=neq.archived` |
-| `gt` / `gte` | greater (than or equal) | `created_at=gte.2026-10-01` |
-| `lt` / `lte` | less (than or equal) | `price=lte.50` |
-| `like` / `ilike` | pattern (`%` wildcard) | `name=ilike.%bed%` |
-| `in` | set membership | `status=in.(pending,shipped)` |
-| `is` | null check | `deleted_at=is.null` |
-| `not` | negation prefix | `status=not.eq.archived` |
-
-Combine with `&`. OR logic uses `or=(a.eq.1,b.eq.2)` — parenthesized, comma-separated. Values with spaces or special characters must be URL-encoded; a bare `%` in `ilike` needs `%25` encoding through most HTTP clients (curl sends it raw, which PostgREST accepts — other clients may not).
-
-## Ordering
-
-`order=column.desc.nullslast` — direction (`asc` or `desc`) and null placement (`nullsfirst` or `nullslast`) are explicit. Multi-column: `order=priority.desc,created_at.asc`. If you do not specify null placement, Postgres puts nulls first on descending sorts — say what you want.
-
-## RPC pagination
-
-`search_enterprise_products` takes `result_limit` and `result_offset` as JSON body (POST) or query params (GET) — see the argument list in Request and Response Examples (§1.1.21). `get_bulk_availability` takes the full ID array in one call (`product_ids` is required); chunk arrays at about 500 IDs per call so a single request does not carry the whole PLP grid.
-
-```json
-POST /rest/v1/rpc/search_enterprise_products
 {
-  "search_query": "orthopedic dog bed",
-  "result_limit": 5,
-  "result_offset": 0,
-  "p_tenant_id": "b2a3b20c-9816-5518-92db-f9395c063acd"
+  "data": [
+    { "id": "prod_8f3ka9", "title": "Acme Grain-Free Dog Food, 10 lb" },
+    { "id": "prod_4nd821", "title": "Acme Salmon Recipe Cat Food, 5 lb" }
+  ],
+  "next_cursor": "cur_8f3ka9_next"
 }
 ```
 
-An RPC can also be called as GET with query params (`/rpc/search_enterprise_products?search_query=…&result_limit=5`), but POST with a JSON body is the reliable form — GET hits URL-length limits on long queries and some clients mangle the encoding.
+- `data` holds the page's resources, in the collection's stated order.
+- `next_cursor` is the value to pass as `cursor` to fetch the next page, or `null` when this is the last page.
+- There is no total count in the response. Collections can be large and change while you page; design for streaming through pages, not for counting first.
 
-## Embedding pitfalls
+## Cursor pagination
 
-- **To-many embeds multiply.** `commerce_product_media(url)` returns an array per catalog item; selecting two to-many embeds on one request fans out the row count and the payload. Use one embed per request on hot paths.
-- **Embed filters are inner joins.** Adding `commerce_product_media.is_primary=eq.true` as a query param turns the embed into a filter — catalog items with no primary media vanish from the result set. If you want "items with their primary image where one exists," that is a left join PostgREST cannot express in one request; fetch the items and filter client-side, or use two calls.
-- **Select inside the embed is independent.** `commerce_prices(price)` returns only `price` per price row — but it returns every price row for the item (all lists, all history) unless you add the price-list predicate. The checkout route's query pins `price_list_id` to the `RETAIL` list and `valid_to >= now()`; copy that predicate.
-
-## Prefer headers worth knowing
-
-| Header | Effect |
+| Parameter | Meaning |
 |---|---|
-| `Prefer: count=exact` | `Content-Range` carries the total |
-| `Prefer: return=representation` | POST and PATCH return the written row or rows — the default for POST; send `return=minimal` to skip it |
-| `Prefer: tx=rollback` | Runs the request in a rolled-back transaction — the safe way to dry-run a write |
+| `limit` | Page size. Default 50, maximum 200. Values above the maximum are treated as the maximum |
+| `cursor` | The `next_cursor` value from the previous page. Omit it for the first page |
 
-`tx=rollback` lets you verify a `POST` or `PATCH` end to end (validation, constraints, triggers) against the API without changing anything. Use it when testing write payloads for the first time.
+```
+GET /catalog/products?limit=100
+GET /catalog/products?limit=100&cursor=cur_8f3ka9_next
+```
 
-## Rules
+Rules:
 
-1. Every list endpoint a client exposes must pass an explicit `limit`. The server default is not a contract.
-2. `ilike.%…%` scans do not use indexes — fine for admin search, not for hot paths. Hot paths use the search RPCs.
-3. Filtering on `tenant_id` is mandatory for service-role callers (see Overview (§1.1.1)). The tenant UUID is `b2a3b20c-9816-5518-92db-f9395c063acd` for the marketplace.
-4. Offset paging is for humans clicking "next". Cursor paging is for machines syncing data. Use the right one.
-5. `Prefer: count=exact` is a separate query plan — profile before attaching it to anything hot.
+- A cursor is opaque. Pass it back unchanged; never construct, edit, or store one beyond the current paging run.
+- Pages are stable within a run: a resource created while you page appears, if at all, on a fresh first page — it does not shift the pages behind a cursor you already hold. A resource changed while you page may appear with its new state.
+- Keep paging until `next_cursor` is `null`. A page with fewer items than `limit` is not by itself the last page.
+- For a full synchronization, page a collection to exhaustion on a schedule, and use each resource's `updated_at` to decide what changed since your last run.
+
+## Ordering
+
+Each collection has a default order, stated in its endpoint reference — newest first (`created_at` descending) for orders, movements, and events; title order for products, unless a `sort` parameter is offered. Where `sort` is offered, its values are stated per endpoint (for example `gross_sales` on the product performance report). Paging always follows the stated order; there is no unordered list.
+
+## Filtering
+
+Filters are query parameters named for the field they filter. The forms in use across the API:
+
+| Form | Meaning | Example |
+|---|---|---|
+| `field=value` | Exact match | `status=confirmed` |
+| `field_from` / `field_to` | Date or timestamp range, inclusive | `placed_at_from=2026-10-01T00:00:00Z&placed_at_to=2026-10-14T23:59:59Z` |
+| `field=value1,value2` | Any of the listed values, where the endpoint states it | `status=confirmed,fulfilling` |
+| `q=text` | Text search over the fields the endpoint states | `q=dog+food` |
+
+- Filters combine as AND: a resource must match every filter given.
+- An unknown filter name, a malformed value, or a value outside a field's allowed set fails with `422` and code `invalid_filter` (Error Codes (§1.1.17)) rather than returning an empty page — a mistyped filter must never look like "no results".
+- Filter values are case-sensitive for identifiers and status values; `q` search is case-insensitive.
+- Date filters accept a date (`2026-10-01`) or a full timestamp; a bare date means the start of that day in UTC for a `_from` bound and the end of that day for a `_to` bound.
+
+## Worked patterns
+
+**Poll for new orders without missing any.** Keep the `placed_at` of the newest order you have processed. List with `placed_at_from` set just before it and page to exhaustion; process in `placed_at` order. Events (Webhook Event Schemas (§1.1.15)) remain the preferred signal; this pattern is the reconciliation backstop.
+
+**Reconcile a large catalog.** Page `GET /catalog/products` at `limit=200` to exhaustion nightly, comparing `id`, `seller_sku`, and `updated_at` against your records. Create what is missing on your side, update what is newer on the Platform, and investigate — do not silently overwrite — what is newer on your side.
+
+**Page a report.** Reporting endpoints take `period_start` and `period_end` plus these same paging parameters. A report page carries the period and currency on every response, so a stored page stays interpretable on its own.

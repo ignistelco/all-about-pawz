@@ -12,57 +12,66 @@ source: "1-api-platform/1.2-developer-guide/1-2-2-authentication-authorization.m
 
 # Authentication and Authorization
 
-Authentication on the Platform answers two questions in order: who is this, and which door are they allowed through? The codebase is opinionated about both, and the opinions shape every integration you build. Access to the API, and the use of every credential, are governed by the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2).
+This guide explains how an integration proves who it is and what it may do: the API key the Company issues to your account, the scope and tier that bound it, and the rules for storing, using, rotating, and retiring it. Authentication and authorization for the API are one subject, because the key carries both — it identifies your account, and everything it may read or change follows from that identity. Endpoint detail is in Authentication Endpoints (§1.1.2); the governing instruments are the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2).
 
-## Portals, not roles
+## The model in one paragraph
 
-The Platform does not have one login with a role flag. It has portals — `customer`, `groomer`, `seller`, `admin`, `lms` — declared as the `PortalId` type in `src/lib/pawz-auth.ts`, each with its own definition in the `PORTALS` record. A portal is a door with its own gate. The gate logic lives in `validatePortalAccess(portal, user)`: it decides whether a resolved user may enter that portal, and the check runs server-side on every request.
+The Company issues one or more API keys per account. A key is presented on every request as a bearer token, identifies exactly one account, and works only within the permissions of that account's access tier. There is no anonymous API access, no shared key across accounts, and no way for a client to widen what a key can do: a request either falls inside the key's account and tier, or it is rejected. API access is limited by seller type — manufacturer and supplier accounts receive API access for importing data.
 
-The helper that ties it together is `sessionForPortal(portal)` in `src/lib/portal-session-scope.ts`. Its header comment states the philosophy plainly: "The client never decides who someone is; each door answers for itself." If you are building anything that serves a portal — a page, an API route, a tool — you call `sessionForPortal` for that portal and you get back either an allowed user or nothing. There is no middle state.
+## Presenting the key
 
-## How a session is established
+Every request carries the key in the `Authorization` header:
 
-Two paths, in order:
+```
+Authorization: Bearer <your-api-key>
+```
 
-1. **The signed portal session cookie.** `signSession(user)` in `pawz-auth.ts` mints a token, `verifySessionToken` validates it, and the cookie name is `SESSION_COOKIE_NAME`. The session payload carries who the user is and which portals they may enter; the signature is what makes it trustworthy. `verifySessionToken` returning null means "no session," not "try harder."
-2. **The Supabase SSR fallback.** If there is no portal cookie but a Supabase auth session exists (site-origin sign-ins), `sessionForPortal` resolves the portal user from the Supabase user id via `resolvePortalUser`. This is how a customer who signed in on the storefront is recognized when they enter the customer portal — the Platform bridges the two identity systems instead of forcing a second login.
+- Requests without a valid key are rejected with `401`.
+- A key works only over HTTPS at the base URL `https://www.aapawz.com/api`. Do not send a key to any other host.
+- The key is a secret from the moment it is issued. It is shown once; store it at that moment, because the Company does not display it again.
 
-After resolution, `validatePortalAccess` runs for the requested portal. Skip that call and you have built a door that does not check who is entering.
+## What a key may do: account, scope, and tier
 
-## The credential split: service role and anon
+Three bounds apply to every call, and all three must permit it:
 
-Server code talks to Supabase with the service-role key (`src/lib/supabase.ts` builds the client from `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`). The service role bypasses row-level security — full stop. That is what makes it useful for trusted server code (the checkout route, the webhook handlers, the POS writer) and what makes it dangerous anywhere else: it never leaves the server, never appears in client bundles, and never gets logged.
+1. **Account.** The key reaches only its own account's resources. There is no parameter, header, or id that extends a call into another account; an id from another account simply does not resolve.
+2. **Scope.** At issuance, the key is granted the resource domains the integration declared — for example catalog reads, or catalog and inventory writes. A call outside the granted domains is rejected with `403`.
+3. **Tier.** The API Access Tiers (§2.7.2) set what an account type may do with the API at all, including volumes and which operations are available. Your tier is set by the Company; if your integration outgrows it, request a change rather than engineering around it.
 
-Note the failure behavior in `supabase.ts` and `repo.ts`: when the keys are not set, the client is built against placeholder values and reads return empty results. The site renders; the data is just missing. If your integration suddenly sees empty tables, check the environment before you check the database.
+When you request a key, declare your intent precisely — what you are building, which domains you need, and what data the integration will import — and request broader scope when your needs grow. Working around a scope you were not granted is a policy violation, covered in API Policies (§1.2.25).
 
-The browser, meanwhile, only ever sees the anon key, and the anon key is only as powerful as the row-level security policies — which is the point. Row-level security is the security boundary you test, not the key.
+## Storing and handling keys
 
-## Issued API credentials
+- Store keys in a secrets manager, injected into your server environment at deploy time.
+- Never place a key in source control, in a client application, in a mobile app, in a browser, in a log line, or in a support ticket.
+- Use keys only from server-side systems you control. Any person or system that can read the key can act as your account.
+- Name each key by purpose inside your own records — for example, which system uses it and what for — so usage can be audited and a single key can be retired without hunting for it.
+- If you run separate environments (development, staging, production), hold separate keys for each, and never let a test system call the API with a production key against live account data.
 
-API credentials are issued by the Company. There is no self-serve key generation and no open developer sign-up: the Company issues credentials to manufacturer and supplier accounts, for importing data, under the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2).
+## Rotation and revocation
 
-Each issued credential carries:
+Rotate keys on a schedule and immediately on suspicion — a departed employee who knew the value, a log that captured it, a machine that was compromised. Rotation and revocation mechanics, including any overlap window, are specified in Authentication Endpoints (§1.1.2) and the API Key Management and Rotation Policy (§2.7.4). The working rules:
 
-- A name that states its purpose, so usage can be logged and audited by name.
-- An environment: a credential works only in the environment it was issued for.
-- A set of scopes that name the domains the credential may reach — for example `catalog:read` and `orders:write`. A credential reaches only the domains in its scopes.
-- A value shown once, at issuance. Store it in a secret manager at that moment; the Company does not display it again.
+1. Issue or request the replacement key before retiring the old one, where the flow allows overlap.
+2. Deploy the replacement, confirm calls succeed, then retire the old key.
+3. Revoke first and investigate second when a key may be exposed. A revoked key can be replaced; an exposed key that stays live cannot be un-used.
+4. When a person leaves your team, review every key they could read.
 
-Where a third-party application acts on behalf of a seller, it does so under credentials the Company issued for that seller relationship. The seller may ask the Company to revoke those credentials, and revocation ends the application's access.
+## Acting for another account
 
-What this means for your integration:
+Where the Company has authorized your integration to act for another account — for example, a provider serving several sellers — each relationship is authorized separately, and each account's data is reached only under the authorization granted for that account. Never use one account's authorization to reach another account's data, and end access promptly when a relationship ends. Solution Providers (§1.2.19) states the obligations in full; Security and Compliance (§1.2.21) states the custody rules.
 
-- **Server-side work:** use the credential the Company issued to the account, keep it in a secret manager, inject it at deploy time, and scope your queries by `tenant_id` yourself — the credential will not do it for you.
-- **Anything the browser touches:** the browser gets the anon key and row-level security does the enforcement. Design your row-level security policies before you ship, and test them with the anon key, not the service role.
-- **Portal work:** resolve the session with `sessionForPortal`. Never roll your own cookie parsing, and never trust a client-supplied "I am an admin" claim.
-- **Anything credential-shaped** — session tokens, issued API credentials, webhook signing secrets: encrypt at rest, name every credential by purpose, and revoke on suspicion, not on confirmation.
+## Failure handling
 
-## The rules that prevent nearly every breach
+- `401` — no valid key was presented. Check, in order: the header is present and correctly formed; the stored value has not been altered in copying (a single changed character is the most common cause); the key has not been revoked or rotated out. Do not retry in a loop.
+- `403` — the key is valid but the call is outside its account, scope, or tier. Fix the request or request the scope; repeated probing after a `403` is treated as misuse.
+- A key that suddenly reads or writes at unusual hours or volumes is an anomaly worth an alert on your side. Log key usage by purpose so anomalies surface.
 
-- Secret keys stay server-side, injected at deploy time from a secret manager — never baked into images, never committed to code repositories, never pasted into chat.
-- Rotate on schedule and on suspicion, with overlap so rotation does not cause downtime.
-- Log key usage by key name so anomalies surface: a sync credential suddenly reading the payments domain at 3 a.m. is worth an alert.
-- Treat `401` as a signal to investigate — check for key corruption first, because it is the classic cause on this Platform — not as a cue to retry.
-- When in doubt, choose the narrower credential and the shorter lifetime.
+## Checklist
+
+- [ ] Key stored in a secrets manager; shown-once value captured at issuance.
+- [ ] Key used only server-side, only over HTTPS, only at the Platform base URL.
+- [ ] Scopes match the declared integration; broader needs requested, not worked around.
+- [ ] Rotation scheduled; revocation rehearsed; leavers' access reviewed.
 
 Questions about credentials issued to your account: support@aapawz.com.

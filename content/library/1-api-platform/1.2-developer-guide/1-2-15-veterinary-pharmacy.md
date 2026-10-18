@@ -12,67 +12,65 @@ source: "1-api-platform/1.2-developer-guide/1-2-15-veterinary-pharmacy.md"
 
 # Veterinary and Pharmacy Integrations
 
-This guide covers building on the platform's veterinary surface: Pawzly, the Company's teletriage assistant, and the veterinary marketplace of licensed veterinarians, consult booking, and referrals. One rule shapes every step: veterinary medicine is licensed and regulated by state law, and the platform is not a veterinary practice. The API carries data; it does not authorize the practice of veterinary medicine. State law governs the veterinarian-client-patient relationship (VCPR) and prescription dispensing, as stated in the veterinary and pharmacy instruments in §2.5, and no integration may present the platform's rules as permission to do anything a state forbids.
+This guide covers building integrations for the veterinary and pharmacy programs: consult booking, referrals to practices, and prescription fulfillment support. One rule shapes every step: veterinary medicine is licensed and regulated by state law, and the Platform is not a veterinary practice. The API carries scheduling, payment, and program data; it does not authorize the practice of veterinary medicine and does not hold clinical records. State law governs the veterinarian-client-patient relationship (VCPR) and prescription dispensing, as stated in the veterinary and pharmacy instruments in §2.5, and no integration may present the Platform's rules as permission to do anything a state forbids. Endpoint detail is in Veterinary and Pharmacy Endpoints (§1.1.14).
 
-## How Pawzly chat works
+## Goal and prerequisites
 
-`POST /api/pawzly/chat` is triage plus shopping assistant in one route.
+**Goal:** an integration that makes licensed work easier to schedule, refer, and pay for — while clinical judgment, clinical records, and dispensing decisions stay with the licensed professionals and their own systems.
 
-1. You send symptom text. Triage — urgency, red flags, and veterinarian escalation — is produced by the Company's own triage service, and product picks are resolved in the route itself against `search_enterprise_products`.
-2. You receive a capped, structured response: urgency level, red flags, and a recommended next step. The system prompt forbids diagnosis. Never present the assessment as a diagnosis.
-3. Requests pass through the Company's own AI router, `src/lib/ai.ts`, which exposes `generateText` and `generateJson` to the routes. Calls run with `max_tokens` of 400 (1000 on the first attempt path), temperature 0.2, and 12–20 second timeouts. The route's `maxDuration` is 45 seconds.
-4. A per-IP rate limiter in the route allows 20 requests per minute per IP, tracked in an in-process `hits` map with a 60-second window. It resets on deploy. Use it for abuse control; do not rely on it for accounting.
-5. Signed-in customers get their pets on file supplied as context (`petContext`), and their conversation is saved. Guests can still chat.
-6. Every call — success or failure — is logged through `logAiInvocation` into `ai_invocations`, with feature `pawzsly_chat`, token counts, latency, and status.
+**Prerequisites:** participation in the veterinary or pharmacy program under §2.5, an API key scoped to that program, and — before any consult flow is built — a working VCPR check (below). If your organization cannot state, per state you will operate in, what the VCPR rules require, stop and settle that first with your own counsel; the API cannot settle it for you.
 
-`POST /api/pawzly/recommendations` returns the proactive picks shown when the chat drawer opens: personalized picks for a signed-in customer, based on their pets' registrations and bookings, and popular picks for guests. The route never throws; an empty list is a valid answer.
+## Consult booking: the VCPR gate comes first
 
-## The VCPR gate
+Build booking and consult flows in this order:
 
-The VCPR is the legal foundation of veterinary care. In Tennessee it cannot be established by electronic means alone (Tennessee Code Annotated §63-12-103). Build booking and consult flows in this order:
+1. **Run the VCPR check before scheduling, not after.** A virtual consult requires a valid VCPR as the applicable state's law defines it. In some states a VCPR cannot be established by electronic means alone — Tennessee is one (Tennessee Code Annotated §63-12-103) — so a new client in such a state is booked in person first, and virtual consults are offered as follow-ups for existing patients, as the instruments in §2.5 state.
+2. **Collect the attestation the flow requires** — for example, that an in-person examination occurred within the period the state requires — and record it with the booking. The record is the audit trail; a consult booked without it is a compliance defect, not a paperwork gap.
+3. **Apply the state's prescription rules at booking time.** What a veterinarian may prescribe on a virtual relationship varies by state; the consult flow reads the applicable rule for the client's state rather than assuming one national answer.
+4. **Keep teletriage distinct.** General pet-care information and urgency guidance require no VCPR — but the moment an interaction becomes a specific animal's diagnosis or treatment, it is a consult, and the gate applies. Your integration must never label triage output as a diagnosis.
 
-1. Run the VCPR check before scheduling, not after.
-2. A client in the launch market booking a virtual consult attests to an in-person exam within the last 12 months, or the flow routes them to in-person booking.
-3. Record the attestation. The ledger is the audit trail.
-4. Virtual-VCPR ledger writes are blocked at the database where the state does not allow them — the database refuses, not only the interface.
-5. Tele-consults in the launch market are framed as existing-patient follow-ups. The prescription function reads the state matrix: what a veterinarian may prescribe virtually varies by state, and your integration reads the matrix rather than assuming.
-6. Teletriage is not affected by the VCPR — general pet-care information requires no relationship — but the moment an interaction becomes a consult, the gate applies.
+## What the integration handles — and what it never handles
+
+The Platform's consult surface is scheduling and session logistics:
+
+- Booking, rescheduling, reminders, and payment for consults.
+- The consultation session itself, conducted by the licensed veterinarian.
+- Scheduling and session metadata on the Platform side.
+
+Clinical information — examination findings, diagnoses, treatment plans, clinical notes — belongs in the veterinarian's own practice system, not in your integration and not in any field the API accepts. If a design you are reviewing proposes storing clinical detail in product notes, order comments, or custom fields "temporarily," stop the design: there is no compliant version of it. Data minimization for this program is stated in Security and Compliance (§1.2.21).
 
 ## Referrals
 
-`vet_referrals` is the practice directory: 69 practices across Memphis, north Mississippi, east Arkansas, and west Tennessee.
+The Platform maintains a directory of veterinary practices for owner referrals:
 
-1. Pawzly's urgency path routes owners to practices: emergency symptoms to emergency practices, routine needs to nearby general practices.
-2. The referral integration at `src/app/api/vet-leads/route.ts` submits owner leads to practices. A lead is not sent until delivery succeeds — the integration confirms receipt rather than assuming the message landed.
-3. Practice recruitment at `src/app/api/partner-applications/vet` is a separate flow from owner-lead referral. Do not merge the pipeline that finds veterinarians with the pipeline that sends them clients.
-4. Compensation shape carries legal risk. Per-lead payments to or from veterinary providers raise referral-remuneration issues — Florida Chapter 474 makes such payments a disciplinary cause, and Tennessee parallels are unverified. The structures the platform treats as safe are flat directory or marketing fees untied to lead volume, platform seat fees, or free leads paid for through platform consult revenue. If your integration moves money around referrals, have the structure reviewed before it ships.
-
-## Telemedicine sessions: meeting room only
-
-Virtual consults run in meeting rooms, and the data discipline is strict:
-
-- The platform stores pet name, owner name, and contact information.
-- The platform does not store pet medical records. There is no table for clinical notes.
-- The consult happens in the session; the veterinarian's own practice system keeps the clinical record; the platform keeps scheduling, payment, and session metadata.
-
-If your integration touches consults, it handles scheduling, reminders, the video session, and payment — nothing clinical.
+1. **Routing follows urgency and geography:** emergency presentations go to emergency practices; routine needs go to suitable nearby practices. Your integration supplies accurate location and urgency information and lets the directory do the routing.
+2. **A referral is sent only when delivery is confirmed.** Build the hand-off so a failed delivery is visible and retried or escalated — never presented to the owner as sent when it was not.
+3. **Keep the two pipelines separate.** Sending owners to practices (referrals) and recruiting practices to the directory (program enrollment) are different flows with different data and different rules. Do not merge them.
+4. **Compensation around referrals carries legal risk.** Payment structures tied to referral volume raise regulatory issues that vary by state. The structures the program treats as acceptable are flat directory or marketing fees untied to lead volume, program fees, or referrals carried within consult revenue — as §2.5 states. If your integration moves money around referrals in any other shape, have the structure reviewed by counsel before it ships, not after.
 
 ## Pharmacy
 
-Prescription fulfillment — verifying prescriptions, dispensing, and shipping medication — follows the same shape as the consult surface:
+Prescription fulfillment through the program follows the same shape as the consult surface:
 
-1. The veterinarian's prescription is the authority. Dispensing requires a valid prescription from a licensed veterinarian.
-2. The state matrix governs what may be dispensed on a virtual relationship.
-3. The pharmacy fulfills against the verified prescription only.
+1. **The veterinarian's prescription is the authority.** Dispensing requires a valid prescription from a licensed veterinarian, verified before fulfillment begins.
+2. **The state rules govern** what may be dispensed on the relationship the prescription rests on; a prescription valid for in-person dispensing is not automatically valid for every dispensing channel.
+3. **The pharmacy fulfills against the verified prescription only** — product, quantity, and refills as prescribed, nothing substituted on commercial grounds.
 
-Do not build medication flows on the supplement catalog. Supplements and pharmacy products sit in different regulatory categories, and your integration must know which one it is handling.
+Keep pharmacy products distinct from the ordinary supplement and wellness catalog in your integration's data and displays. They sit in different regulatory categories, carry different obligations, and must never be merchandised as interchangeable.
+
+## Failure handling
+
+- **VCPR check fails or cannot be completed** — do not book the virtual consult. Offer the in-person path. Never retry-loop the check hoping for a different answer, and never let an operator override it in your tooling.
+- **A referral delivery fails** — the owner sees an honest state ("not yet sent"), the failure is logged with its cause, and the referral is completed by retry or by staff follow-up.
+- **Prescription verification fails** — fulfillment stops. The integration reports the failure to the parties who can cure it (the prescribing practice, the pharmacy) and takes no partial action against an unverified prescription.
+- **State rules you have not implemented** — treat as out of scope, not as permitted. An integration that operates in a state whose rules it has not encoded is operating unlicensed by default.
 
 ## What to build
 
-- **Triage-adjacent features:** symptom input in, structured urgency out, veterinarian routing by geography and urgency, never a diagnosis — and log every invocation, because the metering is the accountability.
-- **Booking:** the VCPR gate first, scheduling second, the attestation recorded.
-- **Veterinarian dashboard:** consult management, the meeting room, and payment, with clinical data staying in the veterinarian's own system.
+- **Booking flows:** VCPR gate first, scheduling second, attestation recorded, reminders and payment through the standard resources.
+- **Practice-facing tooling:** consult schedules, session access, referral inboxes with confirmed delivery — and no clinical record-keeping anywhere in it.
+- **Owner-facing flows:** honest urgency guidance, clear next steps, and bookings that never promise a service the client's state does not allow.
 
-Veterinary integrations carry a professional's license on the other end. The platform's job is to make the licensed work possible without practicing medicine itself.
+Veterinary integrations carry a professional's license on the other end of them. Build so the licensed work is possible, the unlicensed work is impossible, and the record proves which was which.
 
 Questions about a veterinary or pharmacy integration: support@aapawz.com.

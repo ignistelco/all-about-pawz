@@ -12,82 +12,81 @@ source: "1-api-platform/1.2-developer-guide/1-2-22-systems-integrations.md"
 
 # Systems Integrations
 
-Most integrations do not connect to "the Pawz Shop API" in the abstract — they connect a specific business system: the seller's ERP, their warehouse manager, their accounting software, their email platform. This guide maps each system to the platform surface it talks to, so you build the right integration instead of the generic one. One Supabase project hosts all of it: the same database serves the marketplace, the grooming business, the ERP, and the CRM, so every integration below is a different view onto shared data, not a separate database.
+Most integrations do not connect to "the API" in the abstract — they connect a specific system of yours: your ERP, your product information tooling, your warehouse system, your accounting package, your shipping tools. This guide maps each of your systems to the part of the Platform it talks to, the mapping discipline that keeps the two sides agreeing, the sync cadence each flow wants, and the reconciliation that proves the sync is honest. Your systems stay yours: the Platform does not dictate your vendors or your internal design. It dictates the shape of the conversation at the boundary.
 
-## ERP — Enterprise Resource Planning
+## The pattern every system follows
 
-The ERP is the product and cost truth: `erp_products`, `erp_product_variants`, and `erp_product_skus` — names, costs, suppliers, purchasability.
+Whatever the system, the integration has the same skeleton:
 
-1. The integration syncs both directions. The seller's ERP pushes product and cost updates in through feeds — see Feeds and Bulk Data (§1.2.17); the `feed-sync` function writes these tables directly. The platform's ERP tables are what the seller's purchasing and costing reports read.
-2. The fields the ERP cares about are the cost fields — `standard_cost` on the SKU, the same column `createSupplierOrders` reads at split time — supplier linkage (`supplier_id` in product metadata), and lifecycle flags (`is_active`, `is_sellable`, `is_purchasable`).
-3. Price is not the ERP's to set. The pricing pipeline computes the selling price from cost — see Pricing (§1.2.10). The ERP supplies the cost honestly and the platform does the rest.
+1. **Mapping first.** Before any sync runs, write down the field mapping: which of your fields correspond to which API fields, how your identifiers match the Platform's opaque `id`s (your codes ride on the records; see Catalog (§1.2.4)), how units, currencies, and date formats convert, and what happens to values your side cannot represent. Most sync defects are mapping defects that were never written down.
+2. **One direction of authority per field.** For every field, one side is the source of truth and the other is a copy. Your warehouse is authoritative for stock counts; the Platform is authoritative for order state. A field with two authorities oscillates; a field with none rots.
+3. **Cadence matched to the data.** Prices and stock move fast; product descriptions move slowly; orders must move the moment they exist. Set each flow's cadence from the data's own rate of change, inside your rate budget (Rate Limit Headers (§1.1.18)).
+4. **Reconciliation on a schedule.** Every flow gets a periodic comparison that proves both sides agree — and an owner who reads the report. A sync without reconciliation is a hope with a schedule.
 
-## PIM — Product Information Management
+## ERP — your system of record for products and costs
 
-The PIM owns the sellable story: names, descriptions, images, attributes, and taxonomy placement. It reads and writes the catalog side — `erp_products` for the family story, `erp_product_variants.attributes` for variant detail, `product_taxonomy_nodes` for placement, and `commerce_product_media` for images, written by the feed-sync function.
+Your ERP typically holds cost, purchasing, and product master data.
 
-The PIM's discipline is completeness: every sellable product has a name, a description, at least one image, a brand, and a taxonomy placement — and the PIM integration flags the gaps rather than publishing around them. The PIM never writes prices or inventory; those belong to the pricing pipeline and the supplier signals.
+- Product and cost data flow from the ERP to the Platform through the catalog path — individual calls (Catalog (§1.2.4)) at low volume, feeds at volume (Feeds and Bulk Data (§1.2.17)).
+- Your ERP supplies your costs and your product facts. The selling price is set through the pricing resource as a price (Pricing (§1.2.10)) — whether your ERP computes it or your pricing team does, the value that crosses the boundary is the finished price, never a formula for the Platform to evaluate.
+- Orders and returns flow back to the ERP for fulfillment planning and financial posting, from Orders Endpoints (§1.1.5) and Returns Endpoints (§1.1.7), keyed by Platform order `id` mapped to your ERP's order reference.
 
-## OMS — Order Management
+## Product information management
 
-The OMS lives in `commerce_orders` and `commerce_order_items`, and the codebase provides the lifecycle toolkit in `src/lib/orders/lifecycle.ts`:
+Where a PIM or content tool owns the sellable story — names, descriptions, images, attributes, placements — it works against Catalog Endpoints (§1.1.3) and nothing else:
 
-- `loadOrder` — the order with both customer stores resolved.
-- `loadOrderItems` — items with SKUs and parsed prices.
-- `logOrderEvent` — the event log, with the `order_id`-NULL convention.
-- `parseShipTo` — the address parser that refuses to guess.
-- `existingOrderLabel` — the already-labeled guard.
-- `trackingUrlFor` — carrier to tracking URL.
+- The PIM's discipline is completeness: every sellable product has a name, a description, at least one image, a brand named exactly (§1.2.13), and a placement. The integration flags gaps rather than publishing around them.
+- The PIM never writes prices or stock. Those belong to pricing and inventory respectively; a content tool that "fixes" a price while editing a description has created an untraceable price change.
 
-The queue is paid-and-unfulfilled. The actions are fulfill, cancel, split, and exception-handle — each a guarded state transition under Orders (§1.2.6), never a raw status write. If the seller runs their own OMS, the integration keeps the two in sync, with the platform's order as the authority in conflicts.
+## Warehouse and inventory systems
 
-## WMS — Warehouse Management
+For stock you hold yourself, your warehouse system is the inventory authority:
 
-For sellers who hold their own stock, the WMS is the inventory authority: quantities, locations, lots, and reservations.
+- It publishes availability to the Platform as Inventory (§1.2.5) describes — on change where possible, on a short cadence otherwise — and answers for the accuracy of what it publishes.
+- The contract is conservative: report what you can ship, correct zero promptly, and revalidate live stock before confirming fulfillment of an order (Fulfillment (§1.2.7)).
+- Order flow into the warehouse is the paid-and-unshipped queue from Orders (§1.2.6); shipment flow back out is the ship-and-report step in §1.2.7, with carrier and tracking attached to the right lines every time.
 
-1. The integration publishes availability to the platform's inventory signals — see Inventory (§1.2.5) — and answers the revalidation checks before order submission.
-2. The contract is conservative: report what you can ship, reserve on order, restore on cancellation. The platform's oversell protection for owned stock is only as good as the WMS's numbers.
-3. For the platform's dropship lanes there is no WMS integration: the supplier's feed and stock endpoints are the warehouse.
-4. The label-buy path has its own guard. `existingOrderLabel` treats a non-empty `tracking_number` as the "already labeled" state, and every buy path checks before purchasing, because a second buy silently overwrites tracking the business already paid for.
+## Order management systems
 
-## CRM
+If you run your own OMS between the Platform and your warehouse:
 
-The CRM is the customer truth: `crm_customers`, with the `source_customer_id` twin link to the shop `customers` table, plus pets, appointments, grooming history, and lifecycle segments.
-
-- The paid-order pipeline itself performs CRM enrollment: `enrollCustomer`, called from the webhook's `handleCheckoutCompleted`.
-- The card-payments module resolves the Stripe customer through the CRM → shop record → `stripeCustomerId` chain.
-- An integration syncing customer data works both directions — the grooming business's bookings and the marketplace's order history, unified into one view.
-- The hardest rule is consent: marketing contact requires opt-in, every message honors the channel preference, and deletion requests propagate everywhere. A CRM integration that sends unconsented marketing is a compliance incident under Security and Compliance (§1.2.21), not a marketing win.
+- The Platform's order is the authority for the sale — its lines, its prices as charged, its state. Your OMS orchestrates work against it; it does not restate it.
+- Keep the two in sync by event (Webhooks (§1.2.16)) with a reconciliation walk behind it, and resolve every conflict toward the Platform's record, then find the missed event that caused the drift.
+- Cancellations, address problems, and exceptions are communicated through the API the moment your OMS knows them. An exception held in your OMS while the Platform shows a healthy order is a buyer being misled by silence.
 
 ## Accounting
 
-The accounting integration reads the money trail: orders, payments, `commerce_refunds` with its approval fields, fees, and payouts — and the general ledger, queryable through the functions in `supabase/rpcs/`: profit and loss, balance sheet, trial balance, and general ledger. The Stripe webhook posts every payment to the general ledger through `postStripePaymentToGl`.
+Your accounting system consumes the money trail: orders, payments, refunds, fees, and payouts.
 
-1. Reconcile platform records against Stripe records against the bank on the platform's cadence: daily reconciliation catches the drift that monthly reconciliation buries.
-2. The accounting surface includes the Connect mechanics in Payments (§1.2.9) — application fees, transfer reversals, payout delays — because the books must reflect them: the platform fee is revenue, the seller transfer is a liability settled, the reversal is a contra-entry.
-3. An accounting integration that cannot explain the flow of funds for any transaction is incomplete.
+- Read the settlement record through Payments Endpoints (§1.1.8) and reconcile as Payments (§1.2.9) describes: charge, deductions, and payout as three distinct facts, matched per order, in decimal, in currency.
+- Reconcile daily. Daily reconciliation finds a missing refund the day it happens; monthly reconciliation finds thirty of them, aged and entangled.
+- An accounting integration that cannot explain the flow of funds for any transaction — from order to payout, with every deduction named — is incomplete, however tidy its exports look.
 
-## Shipping
+## Shipping systems
 
-The shipping integration quotes, labels, and tracks. `src/lib/shipping/` holds the USPS client (`usps.ts`, `usps-client.ts`), the ship-from logic (`ship-from.ts`), and the settings (`settings.ts`), with `src/lib/shippo.ts` alongside.
+Your shipping tools quote, label, and track:
 
-- Quoting happens at checkout from the freight data: the CJ freight API for that lane, weight-tier estimates elsewhere.
-- Labels are generated per supplier shipment, under the already-labeled guard.
-- Tracking flows back to the order's `tracking_number`, `carrier`, and `tracking_status`, with URLs derived by `trackingUrlFor`.
-- The reliability rule: every shipment has a tracking number, every tracking number is polled until delivery or exception, and exceptions route to the fulfillment exception paths in Fulfillment (§1.2.7).
+- Labels are bought against the order's address exactly as given; an address that cannot be used stops the shipment for resolution, never for a guessed correction (Fulfillment (§1.2.7)).
+- Tracking is reported back the moment the carrier takes the parcel, against the correct lines, and every shipment is followed until delivery or a named exception.
+- One parcel, one current label: replacing a label is a deliberate act recorded as such, never a second purchase made because the first was hard to find.
 
-## Marketing
+## Customer and marketing systems
 
-The marketing integration reads the catalog and the customer data it is entitled to:
+Customer-facing systems of yours — a CRM, an email platform, a reviews tool — read Platform data under strict consent discipline:
 
-- Product feeds for ad platforms, through the bulk export path in Feeds and Bulk Data (§1.2.17).
-- Customer segments for campaigns — opt-in only.
-- Promotion definitions from `commerce_promotions` and `commerce_coupons`, served by the promotions engine in `src/lib/enterprise/promotions.ts` — see Pricing (§1.2.10).
+- Marketing contact requires the buyer's opt-in, recorded and revocable; every send honors the channel preferences the buyer set. A CRM sync that imports buyers as marketing targets by default is a compliance incident (Security and Compliance (§1.2.21)), not a growth tactic.
+- Product data for ads and campaigns comes from the catalog and export paths (§1.2.17) and must carry the price of record and true availability: an advertisement promising a price or a stock state the Platform does not show is a false-advertising problem.
+- Transactional notifications about orders are the Platform's to send; how notification email works from your side of the boundary is covered in Email Architecture (§1.2.23). Your systems do not duplicate order confirmations or shipping notices — a buyer who receives two of everything trusts neither.
+- Deletion and consent-withdrawal propagate: when a buyer exercises those rights, every system you synced their data into honors them (Data Use, Retention and Deletion (§2.7.7)).
 
-It never invents prices or availability for ads: the feed carries the stored price and the live availability signal, because an ad promising a price the site does not honor is a false-advertising problem. Campaign attribution joins back to orders, so marketing spend is accountable to revenue, not to clicks. The email side runs through the system in Email Architecture (§1.2.23): templates by domain, per-tenant sending, and a full audit in `email_messages`.
+## Failure handling across systems
 
-## What to build
+- **Mapping drift** — a field changes meaning on one side (a unit change, a new status value) and the sync keeps "working" while producing wrong data. Version your mappings, alert on values your mapping does not recognize, and treat unrecognized values as stop conditions, not nulls.
+- **Duplicate application** — a retried sync applies twice. Every flow writes idempotently (§1.1.20) and matches on stable identifiers, so replays converge instead of duplicating.
+- **Silent staleness** — a flow fails and nobody notices for a week. Every flow reports its last successful run, its counts, and its disagreements; a flow whose report nobody reads does not exist for practical purposes.
 
-Pick your system, learn its tables, implement its contract, and respect the boundaries: the ERP does not set prices, the PIM does not touch inventory, the OMS does not invent policy, the CRM does not send unconsented marketing, accounting reconciles daily, shipping tracks everything, and marketing tells the truth. The codebase already contains the view-models that encode the hard-won rules — `lifecycle.ts`, `promotions.ts`, `card-payments.ts`. Read them before you reimplement them.
+## What good looks like
+
+Each of your systems has a written mapping, a named authority per field, a cadence matched to its data, and a reconciliation report a human reads. The ERP does not set display prices by formula, the PIM does not touch stock, the OMS does not restate the sale, marketing does not invent prices, and accounting can explain every cent. The boundary stays boring — which is exactly what a boundary is for.
 
 Questions about a systems integration: support@aapawz.com.

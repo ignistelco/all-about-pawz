@@ -2,7 +2,7 @@
 number: "2.1.40"
 title: "State Privacy Rights Addendum"
 slug: "state-privacy-rights-addendum"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null

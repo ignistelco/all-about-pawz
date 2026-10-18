@@ -12,55 +12,56 @@ source: "1-api-platform/1.2-developer-guide/1-2-5-inventory.md"
 
 # Inventory
 
-Inventory on the Platform answers one question the customer asks a hundred ways: can I buy this right now? The Platform is a dropship marketplace — it does not hold stock; suppliers do — so inventory is a signal read from suppliers, cached on the variant, and revalidated before money moves. Every integration that touches availability needs to understand that chain, because the failure mode is not "wrong number in a table," it is "sold something the supplier cannot ship."
+This guide covers keeping availability true: how stock is reported to the Platform, how to update it as it changes, and how to handle the moment — inevitable in any integration — when the Platform's number and your warehouse's number disagree. The failure this guide exists to prevent is not a wrong number on a page; it is selling something that cannot ship. Endpoint detail is in Inventory Endpoints (§1.1.4); the concepts in Core Concepts (§1.2.3) apply throughout.
 
-There is no standalone inventory table. `commerce_inventory` does not exist in the schema; querying it returns `PGRST205`. Do not retry — fix the request.
+## Goal and prerequisites
 
-## Reading availability
+**Goal:** at any moment, the availability the Platform shows for your products matches what you can actually ship, closely enough that oversell is rare and handled cleanly when it happens.
 
-The sellable signal lives on the variant row, in `attributes`: `in_stock` (boolean), `stock_quantity` (number, often null — many suppliers report only in or out, not counts), and `allow_backorder` (whether the sale may proceed at zero stock).
+**Prerequisites:** products already in the catalog with stable product and variant codes (Catalog (§1.2.4)), an API key with inventory scope, and a stock source on your side — a warehouse system, an ERP, or a count process — whose numbers you trust more than any spreadsheet.
 
-A product is buyable when the variant's `in_stock` is true, or when `allow_backorder` is true and your integration is prepared to communicate a delay honestly. Treat `stock_quantity` as "approximately this many" where present — the supplier's warehouse does not hold units for your cart.
+## How availability works
 
-Check the product-level flags too: a variant can report in-stock while the product is deactivated, and the product's `is_sellable`, `is_purchasable`, and `is_active` win. Read both records, every time.
+Availability is reported per variant, per location where your account holds stock in more than one place. Two facts make up a report:
 
-## The supplier stock endpoints
+- **Quantity on hand** — the count you can ship. Where your supply chain reports only in-or-out rather than counts, report the signal you have honestly; do not invent a count.
+- **Availability state** — whether the variant may be sold at all right now. A variant can hold stock and still be unavailable (a recall, a quality hold), and it can be orderable at zero stock only where backorder is genuinely offered for that item.
 
-For CJ Dropshipping, per-product stock comes from `GET /product/stock/getInventoryByPid?pid=`, which returns per-warehouse figures — total, CJ-owned, and factory inventory per warehouse. That distinction is the delivery promise: a US-warehouse unit ships in days, a factory unit ships in weeks, and your integration should know which one it is quoting.
+The Platform combines your report with the product's own state: a variant reporting in stock does not sell while its product is withdrawn or unpriced. Availability you report is a promise the storefront repeats; report conservatively.
 
-For PetDropshipper, availability arrives through the feed sync rather than a live endpoint.
+## Step 1: Send an initial stock load
 
-The rule for both lanes: the cached signal on the variant is what the storefront shows; the live supplier check is what happens before the order is submitted to the supplier. Never present the cached signal as a guarantee, and never skip the live check before committing an order. `createSupplierOrders` in `src/lib/supplier-orders.ts` reads the SKU's `standard_cost` at split time for the same reason — cost and availability are re-read at the moment of commitment, not trusted from earlier in the flow.
+For each variant, send its quantity and state through Inventory Endpoints (§1.1.4), keyed by the identifiers you established in the catalog step. Send an `Idempotency-Key` (§1.1.20) with every write batch so a retried submission is applied once. Record the response per variant: accepted, or rejected with an error `code` (Error Codes (§1.1.17)) that names what to fix — most often a variant code that does not match a catalog record, which means the catalog step and the inventory step disagree about identity and reconciliation comes before more stock sends.
 
-## The sync design
+## Step 2: Keep it current
 
-Inventory syncs run through the `feed-sync` edge function (`supabase/functions/feed-sync/index.ts`), and it is worth reading, because it is the Platform's real sync discipline, not a diagram.
+Stock that is loaded once and never updated is wrong by the end of the day. Choose the cadence that matches how fast your stock moves:
 
-1. The function pulls `products.json` feeds, paginated with `?limit=250&page=`.
-2. It upserts into a staging table.
-3. It runs a strict mapping into the enterprise tables — `erp_products`, `erp_product_variants`, `erp_product_skus`, `commerce_catalog_items`, `commerce_product_media`.
+- **Change-driven updates** are best: when a receipt, a pick, or an adjustment changes a variant's quantity in your system, send the new quantity to the Platform promptly.
+- **Scheduled deltas** are acceptable: send what changed since the last run, on a fixed cadence, and track the high-water mark so a failed run re-sends its window rather than skipping it.
+- **Full refreshes** are the fallback and the reconciliation tool, not the steady state — they cost the most rate budget (Rate Limit Headers (§1.1.18)) and carry the least new information.
 
-Settings come from `app_settings` via `getSetting` — the runtime control plane: `sync.enabled`, `sync.interval_minutes`, `sync.rate_limit_backoff_minutes` — read at runtime, with no redeploy. The sync runs on a five-minute cadence under those settings. The tenant id is a module constant.
+Never let two of your systems report stock for the same variant on different cadences; conflicting reports oscillate, and the storefront shows the oscillation to buyers.
 
-The design is diff-first: each product's sync state is hashed (title, price, stock, images) and unchanged products are skipped — roughly ninety percent on a typical run — so stock changes propagate within minutes while the sync does not waste budget re-reading the catalog. Category placement never changes on re-sync: taxonomy is merchandising, and the sync does not merchandise.
+## Step 3: Revalidate before commitment
 
-If your integration maintains its own inventory cache, do the same — hash, compare, skip. And respect the backpressure: when a supplier answers `429`, the Platform marks that lane rate-limited for thirty minutes and keeps the others moving. A rate-limited supplier is a signal to wait, not to retry harder.
+A reported quantity is a signal, not a reservation — other channels sell from the same shelves. The discipline that prevents oversell:
 
-## Writing inventory
+1. When an order arrives for your products, check your own current stock before you confirm you can fulfill it, using your live numbers rather than the last report you sent.
+2. If the item cannot ship, act immediately through the fulfillment flow — see Fulfillment (§1.2.7) and Orders (§1.2.6) — so the order is cancelled or substituted and the buyer is refunded or informed without delay, never silently converted to a backorder.
+3. Correct the Platform report in the same motion, so the storefront stops selling the item you just found missing.
 
-Direct writes to availability fields are restricted, because the supplier is the source of truth and the sync owns the fields. The legitimate writes are narrow: a seller correcting a signal the supplier got wrong (with an audit trail), or a manual override during a known supplier outage (time-boxed, labeled, and reverted when the supplier recovers).
+## Backorders and low stock
 
-Every manual inventory write carries who made it, why, and when it expires — an override without an expiry becomes false the moment the supplier's stock changes. If you find yourself wanting to write inventory regularly, what you actually want is a feed (see Feeds and Bulk Data (§1.2.17)): become a supplier lane, and the sync machinery handles the rest.
+Offer backorder on a variant only when you can state, honestly, when it will ship. Where the API supports a low-stock threshold or an expected-restock date for your account, keep them current; a buyer told "low stock" who receives the item promptly trusts the signal, and a buyer sold an indefinite wait does not. When stock hits zero and no backorder is offered, report zero promptly — every hour a sold-out item stays listed produces orders you must disappoint.
 
-## Reservations and oversell
+## Failure handling
 
-The Platform does not hard-reserve supplier stock at cart time — it cannot, because the stock is not the Platform's. The protection against oversell is ordering discipline: revalidate availability between checkout and supplier order submission, and if the revalidation fails, fail the order cleanly with a clear customer message and an immediate refund — not a silent backorder.
+- `400` / validation errors — the quantity or the variant reference is malformed. Fix the record at the source.
+- `404` — the variant does not exist in the catalog for your account. Load or correct the catalog first (§1.2.4); do not create stock for items the catalog does not hold.
+- `429` — you are bursting updates faster than your tier allows. Batch, slow the cadence, and honor the headers (§1.1.18); stock updates are exactly the traffic feeds and batching exist for at volume (Feeds and Bulk Data (§1.2.17)).
+- **Disagreement between your count and the Platform's display** — trust your warehouse for what you can ship, correct the report, and treat repeated disagreement as an integration defect to find (usually two reporters, or a missed change window), not as weather.
 
-For operations where the Platform does hold stock (grooming consumables, salon inventory), standard reservation semantics apply: decrement on order, restore on cancellation, and never let two checkouts consume the same unit. Know which world your integration lives in — supplier stock is a signal, owned stock is a ledger — and do not apply one world's rules to the other.
+## What good looks like
 
-## What to build
-
-- **Integrating a warehouse or a supplier:** expose a stock endpoint or feed the sync can read on its cadence, report per-warehouse quantities where you have them, and answer revalidation checks fast — the checkout path waits on you.
-- **Building a storefront or a shopping agent:** read the variant attributes, display availability honestly ("in stock" versus "ships from supplier"), and handle the revalidation-failure path as a first-class flow, not an error page.
-
-Inventory integrations earn trust by being conservative: better to show "low stock" and deliver fast than to show "in stock" and apologize later.
+Your stock source is the only reporter; updates flow on change; zero is reported as promptly as plenty; orders are revalidated against live stock before confirmation; and a scheduled reconciliation compares your counts against the Platform's and alerts on drift. Inventory integrations earn trust by being conservative: better to show "low stock" and deliver fast than to show "in stock" and apologize later.

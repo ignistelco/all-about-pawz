@@ -2,7 +2,7 @@
 number: "2.1.7"
 title: "DMCA and Copyright Policy"
 slug: "dmca-and-copyright-policy"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null

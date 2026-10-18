@@ -24,6 +24,8 @@ source: "2-legal-policies/2.1-everyone/2-1-24-pawzsly-ai-teletriage-terms.md"
 
 **1.3** If a provision of this document conflicts with the Terms of Use (§2.1.1), this document controls for the subject it governs. If a provision of this document conflicts with the terms of a program in which the User participates, the program terms control for that program. Policies and help pages explain this document; they do not amend it, and in any conflict this document prevails.
 
+**1.4** The tele-triage service is not a telemedicine consultation and does not establish a veterinarian-client-patient relationship. Telemedicine consultations booked through the Platform are a different service, governed by the Telemedicine Terms of Service (§2.1.45).
+
 ## Article 2 — Definitions
 
 **2.1** **Account** — the account a person or business establishes with the Company to use the Platform.

@@ -40,8 +40,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-1-overview.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-1-overview.md",
-    "sha256": "b543a21346609d93ad4cc8d970f20727001cd329b1f33991a511a0ace52d86b7",
-    "wordCount": 1413
+    "sha256": "a43a48e7ff4f7e194492eb94e23cc9afa15069302c758fa7c976b82b96b3ce31",
+    "wordCount": 905
   },
   {
     "number": "1.1.10",
@@ -61,8 +61,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-10-analytics-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-10-analytics-endpoints.md",
-    "sha256": "f076871e881aa9cfc22fa35d1b8c9e1bc03d2b08a00869ac262183ac09468bda",
-    "wordCount": 1316
+    "sha256": "83bf2b5ee98c52a8c0280c626413362def45e22f8c4e47ce13d9f347fc951fae",
+    "wordCount": 747
   },
   {
     "number": "1.1.11",
@@ -82,8 +82,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-11-governance-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-11-governance-endpoints.md",
-    "sha256": "add084c1de890eb45e802143cef621d830eacb0ca1ceb1445175e621d1929142",
-    "wordCount": 1310
+    "sha256": "d642a69812e8a557fbfc72c765143f2fd5d7be97071b552bf827862f5ca94584",
+    "wordCount": 869
   },
   {
     "number": "1.1.12",
@@ -103,8 +103,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-12-brand-manufacturer-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-12-brand-manufacturer-endpoints.md",
-    "sha256": "33921184aadc1449bd8b89047454232964a6f63a12346bebe4e382f8663276c0",
-    "wordCount": 1431
+    "sha256": "2320dab25d3ac8bcefa5f6c3278056d473493fa372c81cfa4b7647c39f8d9829",
+    "wordCount": 861
   },
   {
     "number": "1.1.13",
@@ -124,8 +124,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-13-franchise-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-13-franchise-endpoints.md",
-    "sha256": "ca9dd77aec78b2a50888b4e5330fdf78c0d6467e85a2be2d4ec7239e2bd02f36",
-    "wordCount": 1260
+    "sha256": "f4510ba31654ef8147e1ee2d3e7f11ad09407a9756ef313045d3b886e069677e",
+    "wordCount": 741
   },
   {
     "number": "1.1.14",
@@ -145,8 +145,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-14-veterinary-pharmacy-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-14-veterinary-pharmacy-endpoints.md",
-    "sha256": "34bee842499b5c0834cba6070d92b71de132e60dab77840cf79897ccbabcbf72",
-    "wordCount": 2475
+    "sha256": "9930c4645da4a8004f2df95d08722752718fefd22665b6dbc7bd63128779fc3a",
+    "wordCount": 1118
   },
   {
     "number": "1.1.15",
@@ -166,8 +166,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-15-webhook-event-schemas.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-15-webhook-event-schemas.md",
-    "sha256": "9b7ebdf0d89eaa277764c0d625909b3a6ccd08eca38eb7f4a919b3a184b7a8aa",
-    "wordCount": 1376
+    "sha256": "44a6fba5b91928d90273c4484bfd1841941f5d0d9dd94c791aac1147de5c996a",
+    "wordCount": 1020
   },
   {
     "number": "1.1.16",
@@ -187,8 +187,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-16-data-types-enums.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-16-data-types-enums.md",
-    "sha256": "456f0788e702cbbd40fba9ff350ed24890e03244ea2d47411cca2e6901f81825",
-    "wordCount": 845
+    "sha256": "98163c53cfd722a8afa6d5b37e7fc17d839323676b203afde320080603815278",
+    "wordCount": 819
   },
   {
     "number": "1.1.17",
@@ -208,8 +208,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-17-error-codes.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-17-error-codes.md",
-    "sha256": "c925c56f81f3e65c632cff9a0fabc87a0197d0ff8b4661367c5bd5a4e86946e5",
-    "wordCount": 1297
+    "sha256": "524002d01e041bfcd1bfcbd6d846c7cef66bf4ef911171ad903011e75af80f36",
+    "wordCount": 1098
   },
   {
     "number": "1.1.18",
@@ -229,13 +229,13 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-18-rate-limit-headers.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-18-rate-limit-headers.md",
-    "sha256": "4db353a3770aaa48b4816b100f5682e43ca27533a7f8cf782b176e0f755265b5",
-    "wordCount": 820
+    "sha256": "c9021101b87fcc95e1eda6ae71a2e214f6829c9e9a6cbe878bfe0df5d1df061d",
+    "wordCount": 542
   },
   {
     "number": "1.1.19",
-    "slug": "pagination-and-filtering",
-    "title": "Pagination and Filtering",
+    "slug": "pagination-filtering",
+    "title": "Pagination & Filtering",
     "audience": "developer",
     "template": "C",
     "contentType": "article",
@@ -250,8 +250,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-19-pagination-filtering.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-19-pagination-filtering.md",
-    "sha256": "84e709db41f02eee83de49bbb44c26218cfa15caac41b28254177b632bbf1bca",
-    "wordCount": 1061
+    "sha256": "28ddf59291aea1d5c417a4f4922be20ac9108ed162f495b78138e4cf63488710",
+    "wordCount": 694
   },
   {
     "number": "1.1.2",
@@ -271,8 +271,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-2-authentication-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-2-authentication-endpoints.md",
-    "sha256": "ed424164230420c20f419a673a676afb0c517b9f1f73eb4c1b0178bb3b0d4615",
-    "wordCount": 1671
+    "sha256": "f720bc01d256d982c75f00943e28caaba9d20d732750c2e3b2ebaa2ce1832cef",
+    "wordCount": 801
   },
   {
     "number": "1.1.20",
@@ -292,8 +292,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-20-idempotency-keys.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-20-idempotency-keys.md",
-    "sha256": "42c093785c1615b164921b25469b6eed922af9fc31fbab1f1c173fd288226997",
-    "wordCount": 1136
+    "sha256": "774157084401ce61d83eaebf1a7363a42fa0d7c6451618cbd0e847e082711b05",
+    "wordCount": 748
   },
   {
     "number": "1.1.21",
@@ -313,8 +313,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-21-request-response-examples.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-21-request-response-examples.md",
-    "sha256": "4a78fc56ea6ffad08f089df7d9f54ed350051707d93de50d9d348fcc0132032b",
-    "wordCount": 1284
+    "sha256": "817dc360d78a922009c2a3d064747c092b9753b34591a54cefffb0912c3e5cc6",
+    "wordCount": 740
   },
   {
     "number": "1.1.22",
@@ -334,8 +334,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-22-openapi-spec.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-22-openapi-spec.md",
-    "sha256": "450c958ec86fc98075c758649b676658f7e1ff442074c10ab81d3746d62165a3",
-    "wordCount": 1069
+    "sha256": "74b3ef7d45f4cc58f33f172f4977950d5aa125b9c4439447df90b3852950c399",
+    "wordCount": 595
   },
   {
     "number": "1.1.23",
@@ -355,8 +355,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-23-changelog.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-23-changelog.md",
-    "sha256": "3b922d19e52ec5509c72e16f11210132e873f3f97ad5bc833352ac962f1b9540",
-    "wordCount": 559
+    "sha256": "12a445eada989fc48876e05b78720b17da27e1d85f206191147ebdde37dbdf50",
+    "wordCount": 594
   },
   {
     "number": "1.1.24",
@@ -376,8 +376,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-24-glossary.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-24-glossary.md",
-    "sha256": "f4a953e619a51bd62948bda949f31628e9baa911ac1341b6b38f9643cb9a8a88",
-    "wordCount": 1165
+    "sha256": "40b1b9bc746bdce13efdda8064953661ee08ff1006dde513c3f7fc8a2bdf7181",
+    "wordCount": 742
   },
   {
     "number": "1.1.3",
@@ -397,8 +397,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-3-catalog-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-3-catalog-endpoints.md",
-    "sha256": "f8c86fa3f8884a3df4c49b5304767d99a8bd298b8afb3d29c3165bd170be33c3",
-    "wordCount": 1843
+    "sha256": "e1b4352391503920d3059f3eef75b1dc1bfc395432009d2787662b7ebd3784d8",
+    "wordCount": 915
   },
   {
     "number": "1.1.4",
@@ -418,8 +418,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-4-inventory-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-4-inventory-endpoints.md",
-    "sha256": "87fae8944229c4f085e1425ffed0a128986c7dec2d8b926c99cdea64617e8451",
-    "wordCount": 1289
+    "sha256": "d75f5bf5d77d21b29f13ed6d86a13d2076e912d713481c24f7e42a1da6018189",
+    "wordCount": 754
   },
   {
     "number": "1.1.5",
@@ -439,8 +439,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-5-orders-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-5-orders-endpoints.md",
-    "sha256": "e3a5ba58c90e7ab154ccd0eccd42f12cf5489e7ba955ce03b310b8e9a43009cf",
-    "wordCount": 1635
+    "sha256": "95fc3b1909edb952660f72c2eb030cb89df49c0a6f364e50a359531b24d8d7f1",
+    "wordCount": 725
   },
   {
     "number": "1.1.6",
@@ -460,8 +460,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-6-fulfillment-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-6-fulfillment-endpoints.md",
-    "sha256": "dc65831eeced8d4965d611936d80317588f4caca5c979917635a3b26508ca227",
-    "wordCount": 1422
+    "sha256": "0110840aca718a732bd5adcfc2a6914dc53d9195929cf5d9659018758e572727",
+    "wordCount": 714
   },
   {
     "number": "1.1.7",
@@ -481,8 +481,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-7-returns-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-7-returns-endpoints.md",
-    "sha256": "a6852fcff4b67714a9f66890d59ead9b533961b25acbe7ed9f773bcfbd2aa44f",
-    "wordCount": 1425
+    "sha256": "60af27af40cf8910b97ff54b52d3099c0317d92ec86a07a6ae93f6fc6eb1c0aa",
+    "wordCount": 872
   },
   {
     "number": "1.1.8",
@@ -502,8 +502,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-8-payments-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-8-payments-endpoints.md",
-    "sha256": "0b5f1af059b8e1cfb5d4432d184ba842cb0bcda170c44193a01784e277708504",
-    "wordCount": 1719
+    "sha256": "c1fef23d44fbd6aa5a2b66a7985ce3a82312686942ff949f34616291387bfd62",
+    "wordCount": 882
   },
   {
     "number": "1.1.9",
@@ -523,8 +523,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.1-api-reference/1-1-9-pricing-endpoints.md",
     "sourcePath": "1-api-platform/1.1-api-reference/1-1-9-pricing-endpoints.md",
-    "sha256": "eda9d0e4bebf5c92781b05d75407e605f406e44f4b3d9f81419b91987431c43d",
-    "wordCount": 1759
+    "sha256": "08c5a8846e897aa2fc709a594c39d26b5dc12bbf9377f10723c594c5085b8849",
+    "wordCount": 771
   },
   {
     "number": "1.2.1",
@@ -544,8 +544,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-1-getting-started.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-1-getting-started.md",
-    "sha256": "b2416a60acd23f2f9d58a5ad7265358d244eea56de3514523a8f9223d2975143",
-    "wordCount": 948
+    "sha256": "432944e628750d294686c050fc835e7acb0088c9160a9e39f387efe9709b3b8b",
+    "wordCount": 1120
   },
   {
     "number": "1.2.10",
@@ -565,8 +565,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-10-pricing.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-10-pricing.md",
-    "sha256": "9c3ae880a0b0db8f6a153f8e42c5a20f68de5e282b800d79915c8117527edeb5",
-    "wordCount": 917
+    "sha256": "69c89b8ae1f31377d29b5846d86c7bf6022aa9e7d01f2657fc95806dee5deb5f",
+    "wordCount": 1138
   },
   {
     "number": "1.2.11",
@@ -586,8 +586,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-11-analytics.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-11-analytics.md",
-    "sha256": "47ad286c00c1b1b3c57203b246f6070bd805472765b1cd51c3330224b454949f",
-    "wordCount": 865
+    "sha256": "fbb3ebcc6183056668b649c3e094ef79aabfb3240cbf39ac6cc78565c4b9621c",
+    "wordCount": 1003
   },
   {
     "number": "1.2.12",
@@ -607,8 +607,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-12-governance.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-12-governance.md",
-    "sha256": "9a854f0db42a81921328163fac354af48af80c5e1a1b8cf265a97efe5738490a",
-    "wordCount": 958
+    "sha256": "b48435ca3c3dd3d30e56305f23f20df1e95bbe848b6606219055cfea326ae9a9",
+    "wordCount": 1077
   },
   {
     "number": "1.2.13",
@@ -628,8 +628,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-13-brand-manufacturer.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-13-brand-manufacturer.md",
-    "sha256": "7b459a69c1bc96aff429567c8717c2471b46a60ed3f0940bbf8080f8e3d45ba5",
-    "wordCount": 750
+    "sha256": "78a02b4c1690a827d4de4af0229717113b7b9e6d3d8604886fa022ce7b24d56c",
+    "wordCount": 982
   },
   {
     "number": "1.2.14",
@@ -649,8 +649,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-14-franchise.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-14-franchise.md",
-    "sha256": "3d891b217d74c5f28bc15a723a9fe8d68d9d63846bf0ceb747bb4c57741bf783",
-    "wordCount": 947
+    "sha256": "a7cd4f8d1cd8d15963495e4c3ee3b1484ef32ef5114a5e1ec55da24dd256ee27",
+    "wordCount": 1005
   },
   {
     "number": "1.2.15",
@@ -670,8 +670,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-15-veterinary-pharmacy.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-15-veterinary-pharmacy.md",
-    "sha256": "fc020eb9a6116faa0bfd4b26daa1c4f2367b62fe4c9532db7c14884910ae9fb0",
-    "wordCount": 949
+    "sha256": "e70421911e7ba5920a024bce70ac5bbd53cfcc0b46405557bdf398d1b2c2e454",
+    "wordCount": 1097
   },
   {
     "number": "1.2.16",
@@ -691,8 +691,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-16-webhooks.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-16-webhooks.md",
-    "sha256": "c0874dac56a577693cb2118f8e64608fedea02c6b16da80259e2306b043ca579",
-    "wordCount": 669
+    "sha256": "c8cfbeb44d9999520915ef154f39918343d138eec5e54d99940715f5b3d1a833",
+    "wordCount": 897
   },
   {
     "number": "1.2.17",
@@ -712,8 +712,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-17-feeds-bulk-data.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-17-feeds-bulk-data.md",
-    "sha256": "15ce1e4f56e2ccccb3adc6ce268aaa39b180e064f23e0b639d485774e5703959",
-    "wordCount": 860
+    "sha256": "d013fd1982b3158f7fa340ea7a2a6396824aeb28e82f2f59bd2f46db1fed61cb",
+    "wordCount": 1076
   },
   {
     "number": "1.2.18",
@@ -733,8 +733,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-18-sdks-libraries.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-18-sdks-libraries.md",
-    "sha256": "61245cd476fab92caab65e6bb3cec92f52a121f58c3fe3a46f2c092f116f2aed",
-    "wordCount": 880
+    "sha256": "1715fe87210c6450505eed7470ec6218ca1a4dc5109cd9a2ad21605ab29c090e",
+    "wordCount": 953
   },
   {
     "number": "1.2.19",
@@ -754,8 +754,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-19-solution-providers.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-19-solution-providers.md",
-    "sha256": "b7962e92608b368db62b3b1de1104f23d86bbfffc51135e1fc0e2ae9759930a2",
-    "wordCount": 753
+    "sha256": "1cab8b87fa3d57a736005c2713f846ba2b38a1743618d269df33d1b716f24ef6",
+    "wordCount": 923
   },
   {
     "number": "1.2.2",
@@ -775,8 +775,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-2-authentication-authorization.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-2-authentication-authorization.md",
-    "sha256": "30b2af219224e0298e8c3bd2bbbdab136900172b75b69769dbced485b1dd94c7",
-    "wordCount": 938
+    "sha256": "bd0a2b09d0cb088233171e4a794215856fb9ff2687bc40e051c5b688610b0665",
+    "wordCount": 983
   },
   {
     "number": "1.2.20",
@@ -796,8 +796,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-20-ai-agents-mcp.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-20-ai-agents-mcp.md",
-    "sha256": "b0ff945616431cdbb24ca6c73d3fd095a9aebe90d1db96fcb345f6567d28d810",
-    "wordCount": 947
+    "sha256": "bcc96badc602d6d7a8a35f8baa11019150c6d4da0c2e8f2af6fa324c30e5f50e",
+    "wordCount": 1174
   },
   {
     "number": "1.2.21",
@@ -817,8 +817,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-21-security-compliance.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-21-security-compliance.md",
-    "sha256": "2b543ac7f98694bc9fa7dd9d3386d9469bb504884d26bf576808e65543ae4fed",
-    "wordCount": 1061
+    "sha256": "0c0d1438ce58df6fbd75b13cf4c8ec9c80c4d2e0ca9ce2aa3105face866cb00c",
+    "wordCount": 1184
   },
   {
     "number": "1.2.22",
@@ -838,8 +838,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-22-systems-integrations.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-22-systems-integrations.md",
-    "sha256": "00ae6bd3b2199ba8828334d46e9c51b76a8f8f907059cfbd6d3c7b366f982da0",
-    "wordCount": 1157
+    "sha256": "cddf99e6e5dcb4e730c3bbc31456a2d6f85f080493f7d662c4e16e1dde6d6a9c",
+    "wordCount": 1337
   },
   {
     "number": "1.2.23",
@@ -859,8 +859,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-23-email-architecture.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-23-email-architecture.md",
-    "sha256": "9c0c29578ca874835291c61e59265325b51e595fcf36aa5d10d04f8817480a18",
-    "wordCount": 872
+    "sha256": "88bc6fc2ade5fa20b8527f3e424ed66bd1ef10fb7aa85a26055513148ae7bad6",
+    "wordCount": 1192
   },
   {
     "number": "1.2.24",
@@ -880,8 +880,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-24-troubleshooting.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-24-troubleshooting.md",
-    "sha256": "12e3e357c927dc34853260ad2d72a5001c15b12a7bf91aba0d07e257a3f1316f",
-    "wordCount": 1228
+    "sha256": "67035384060d7ba936ca6bd4a1c3e3942f44badbc57add989a67f5f682398021",
+    "wordCount": 1353
   },
   {
     "number": "1.2.25",
@@ -901,8 +901,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-25-api-policies.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-25-api-policies.md",
-    "sha256": "47f43d0777da48ba932f1ffb1a9de91fb057ccc59b2c4bb7c8559a6929a83182",
-    "wordCount": 1163
+    "sha256": "b7b0dc07ab833ceaddfd390158e256b99ec947caee0150f9394f67fbad91a88d",
+    "wordCount": 1191
   },
   {
     "number": "1.2.3",
@@ -922,8 +922,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-3-core-concepts.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-3-core-concepts.md",
-    "sha256": "00c950658c7444c689758b481668e7004a07f191831aa307eaea2fb18e9d92ac",
-    "wordCount": 1039
+    "sha256": "d2d4e6bbfd334e9ba7f24c84ae016d089da54fdacd60563db0c3df3e247aa5a7",
+    "wordCount": 1170
   },
   {
     "number": "1.2.4",
@@ -943,8 +943,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-4-catalog.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-4-catalog.md",
-    "sha256": "3caf2117fa19981e5fc37a987104109160002dcc4a400ca8b227bf045ac90726",
-    "wordCount": 976
+    "sha256": "701418db345eb8e3f2fe309e34dd8f67326adfc906577a25c55fc6840a3853b1",
+    "wordCount": 1068
   },
   {
     "number": "1.2.5",
@@ -964,8 +964,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-5-inventory.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-5-inventory.md",
-    "sha256": "b5e5cdb672e660ceaaea29c250e05c93b3e2eef86e6da88cb1a71854ad6ae988",
-    "wordCount": 914
+    "sha256": "3c52250f813d90cc89c34dd43f25a82cca17e3fa1d779d60134ec30f32f1ebde",
+    "wordCount": 954
   },
   {
     "number": "1.2.6",
@@ -985,8 +985,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-6-orders.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-6-orders.md",
-    "sha256": "f10a9ebdcd2d1ea1298821190d574bcecb1267146a501a1b55728a3216b3bb3f",
-    "wordCount": 960
+    "sha256": "3b2923045d988ab32a78f3c2f3e94aa360042616a112d755c22c533202127f38",
+    "wordCount": 1087
   },
   {
     "number": "1.2.7",
@@ -1006,8 +1006,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-7-fulfillment.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-7-fulfillment.md",
-    "sha256": "e2ca1bf59c13b5254afbf633f3103ecfc816521e7e61d1cc53d97307ca33398f",
-    "wordCount": 917
+    "sha256": "e6526196b237a417ff3d642e5c6b6034b0f165731902a57b80060c7ed168c814",
+    "wordCount": 980
   },
   {
     "number": "1.2.8",
@@ -1027,8 +1027,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-8-returns.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-8-returns.md",
-    "sha256": "2ec8ea0f5b954a87105d7d187a6456fc41a9401653281d6675dc6368a156808f",
-    "wordCount": 824
+    "sha256": "3b4d42df9947f04c877812760483a90e85c7e977f9bbf3be3247619a4c484a4d",
+    "wordCount": 1013
   },
   {
     "number": "1.2.9",
@@ -1048,14 +1048,14 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "1-api-platform/1.2-developer-guide/1-2-9-payments.md",
     "sourcePath": "1-api-platform/1.2-developer-guide/1-2-9-payments.md",
-    "sha256": "2ef572ab27a7aaf157483361475cc7c9ae0e686ab5126f2376c340278d0c08b8",
-    "wordCount": 1218
+    "sha256": "ae3ef9b2053be290496aec9ee4cf6493f6bfd9e800cef76be5a7e8a5d4aba45b",
+    "wordCount": 1074
   },
   {
     "number": "2.1.1",
     "slug": "terms-of-use",
     "title": "Terms of Use",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1070,8 +1070,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-1-terms-of-use.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-1-terms-of-use.md",
-    "sha256": "10b6e45e185a0b3ff3bbec4f5e035430fbfb67b10c45daace368a675140aedb8",
-    "wordCount": 3145
+    "sha256": "b7252eb36e61c7e8122002e5bbd47b59fce3be266a58dde4cfbc8a003cd3a128",
+    "wordCount": 3275
   },
   {
     "number": "2.1.10",
@@ -1297,7 +1297,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "number": "2.1.2",
     "slug": "privacy-policy",
     "title": "Privacy Policy",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1312,7 +1312,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-2-privacy-policy.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-2-privacy-policy.md",
-    "sha256": "152ba71ce65632aaacab03e0a984f4d6248ee81ce4019c8d4ebac64d01d60a15",
+    "sha256": "088c2ae6664f7fee140ef3bac54ddafc4581e8be9accb05c6ccad1a8d890ad9e",
     "wordCount": 3585
   },
   {
@@ -1422,8 +1422,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-24-pawzsly-ai-teletriage-terms.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-24-pawzsly-ai-teletriage-terms.md",
-    "sha256": "515df90c16bdbcc7c756f03e6dd2759aee96d9098ae1855cc1db177dc667ed76",
-    "wordCount": 3151
+    "sha256": "19039690e724e918b7ffaf7ab5be82cf91f4c4992b24cf1d83ee6dce165e4c91",
+    "wordCount": 3185
   },
   {
     "number": "2.1.25",
@@ -1451,7 +1451,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "number": "2.1.26",
     "slug": "conditions-of-use",
     "title": "Conditions of Use",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1466,7 +1466,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-26-conditions-of-use.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-26-conditions-of-use.md",
-    "sha256": "588b1c9273a6a751549d3a82c0c175065711a85bc7d7259ffde9aacfe18068da",
+    "sha256": "7d66063e327d4743cc057c6e1e6bbfbe8f0de14225dff51a6e57031d0569b3aa",
     "wordCount": 3369
   },
   {
@@ -1539,7 +1539,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "number": "2.1.3",
     "slug": "cookie-and-tracking-technology-policy",
     "title": "Cookie and Tracking Technology Policy",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1554,7 +1554,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-3-cookie-tracking-policy.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-3-cookie-tracking-policy.md",
-    "sha256": "93d445354d1d3ce88f9362d12d15bc4c283c29d3c53712c912e68842b405b1f0",
+    "sha256": "36b9671aab63dcd1a9b33e6d83ddba464ceb7ff008707c8221098e5dab3fb2df",
     "wordCount": 3075
   },
   {
@@ -1693,7 +1693,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "number": "2.1.36",
     "slug": "dispute-resolution-policy",
     "title": "Dispute Resolution Policy",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1708,14 +1708,14 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-36-dispute-resolution.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-36-dispute-resolution.md",
-    "sha256": "e6a943c79b51faae079050a807c68dcf33818c35f2c1dce20609c9fe34239f43",
+    "sha256": "8ffa646986a8e2e4de4a9b886107b2c897c5f4e962d6412054297e5f1cab3cad",
     "wordCount": 3495
   },
   {
     "number": "2.1.37",
     "slug": "enforcement-and-appeals-policy",
     "title": "Enforcement and Appeals Policy",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1730,7 +1730,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-37-enforcement-appeals.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-37-enforcement-appeals.md",
-    "sha256": "0e2ab3362b65f1db00ba7d6df594d7d59b115d1773fdc49a846c642196996a65",
+    "sha256": "1608243e55ec1ee4bcc6682e5145cf9f6c3b43d1f1c5e3aced9ba831ff871792",
     "wordCount": 2542
   },
   {
@@ -1781,7 +1781,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "number": "2.1.4",
     "slug": "accessibility-policy",
     "title": "Accessibility Policy",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1796,14 +1796,14 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-4-accessibility-policy.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-4-accessibility-policy.md",
-    "sha256": "bca3c2b0f7e929870c0a7c353119e691580e406f43d406c4f9153d42ed158907",
+    "sha256": "dc44c87f6218b557757f3fc2f392679d83aab95b7c8960bc09909a900da6c835",
     "wordCount": 3058
   },
   {
     "number": "2.1.40",
     "slug": "state-privacy-rights-addendum",
     "title": "State Privacy Rights Addendum",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1818,7 +1818,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-40-state-privacy-rights-addendum.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-40-state-privacy-rights-addendum.md",
-    "sha256": "cd72ffd5665176ae9a87fc0b2a8b5e855d4902d2cbc06179e2e4ca69b74ee428",
+    "sha256": "a41d05bb6866b9cafaf3a39211d8e8d3624a0755832b640e2d0b7c7c2446811c",
     "wordCount": 3153
   },
   {
@@ -1910,10 +1910,32 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "wordCount": 3091
   },
   {
+    "number": "2.1.45",
+    "slug": "telemedicine-terms-of-service",
+    "title": "Telemedicine Terms of Service",
+    "audience": "buyer",
+    "template": "A",
+    "contentType": "policy",
+    "domain": "legal",
+    "sectionNumber": "2.1",
+    "sectionSlug": "everyone",
+    "sectionTitle": "Everyone",
+    "surfaces": [
+      "docs",
+      "policies"
+    ],
+    "sellerPolicy": null,
+    "origin": "gap-fill",
+    "source": "gap-fill",
+    "sourcePath": "2-legal-policies/2.1-everyone/2-1-45-telemedicine-terms-of-service.md",
+    "sha256": "b600fa51844a458598405ad8bcb6b52a1c91ec741356f88ca7179fe235f595d6",
+    "wordCount": 2031
+  },
+  {
     "number": "2.1.5",
     "slug": "acceptable-use-policy",
     "title": "Acceptable Use Policy",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1928,14 +1950,14 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-5-acceptable-use.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-5-acceptable-use.md",
-    "sha256": "4769de8846139e8ed82caf2036c249ce472a11c892d11bd1da3a48dc411c0023",
+    "sha256": "5833ed617d1e4768029085564894d0a57ce33fae056f24a734d3205adbee9f64",
     "wordCount": 2822
   },
   {
     "number": "2.1.6",
     "slug": "intellectual-property-policy",
     "title": "Intellectual Property Policy",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1950,14 +1972,14 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-6-intellectual-property.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-6-intellectual-property.md",
-    "sha256": "588ea11604a25ce9c802d76ac93f2069820662fab9e0716752a18ede83e238ef",
+    "sha256": "2cb17ab4ce01d669ff5e6d2783e6597a806b0c2118bf3989aeed3b08318690c9",
     "wordCount": 2945
   },
   {
     "number": "2.1.7",
     "slug": "dmca-and-copyright-policy",
     "title": "DMCA and Copyright Policy",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1972,14 +1994,14 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-7-dmca-copyright-policy.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-7-dmca-copyright-policy.md",
-    "sha256": "919f2dc041741c07b22287b2e11bbb51afb732fe1d40c934db02c8303a2a257a",
+    "sha256": "be759fa83e5a171dd9a59ec7b034c0ea81ba5cabd23126286112628a9618ba2f",
     "wordCount": 3179
   },
   {
     "number": "2.1.8",
     "slug": "trademark-and-brand-protection-policy",
     "title": "Trademark and Brand Protection Policy",
-    "audience": "buyer",
+    "audience": "everyone",
     "template": "A",
     "contentType": "policy",
     "domain": "legal",
@@ -1994,7 +2016,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.1-everyone/2-1-8-trademark-brand-protection.md",
     "sourcePath": "2-legal-policies/2.1-everyone/2-1-8-trademark-brand-protection.md",
-    "sha256": "dbfd0e773ca5af7bd0cba6e6a9451105438096482c7814ac12de8839983ab83e",
+    "sha256": "90e2a735d89d53d3a6bfae6e8079317a15f67779332b42a95f942ba525a09a08",
     "wordCount": 3324
   },
   {
@@ -5046,8 +5068,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.5-vet-pharmacy/2-5-13-telemedicine-consent.md",
     "sourcePath": "2-legal-policies/2.5-vet-pharmacy/2-5-13-telemedicine-consent.md",
-    "sha256": "e587f1f71e5e51d09e085e95645ee4266482304edd2ace529a89b24ebfd59bcc",
-    "wordCount": 2752
+    "sha256": "28d86cce640ccdc60e6203aa24852fa05d5bc086d05a8221bf41d4851e0f60ce",
+    "wordCount": 2812
   },
   {
     "number": "2.5.14",
@@ -6300,7 +6322,7 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.7-developers-partners/2-7-13-app-listing-standards.md",
     "sourcePath": "2-legal-policies/2.7-developers-partners/2-7-13-app-listing-standards.md",
-    "sha256": "a3e629320e7bd13f4d25cb6a26b61475008e311fb91bd7f2f0f259c53b0efe3f",
+    "sha256": "75040160b0562c2dc30e7a579b718132b1b8d4396f5b4ee5f6e5efb17fa1ac5b",
     "wordCount": 4125
   },
   {
@@ -6366,8 +6388,8 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
     "origin": "rebuild",
     "source": "2-legal-policies/2.7-developers-partners/2-7-16-partner-security-requirements.md",
     "sourcePath": "2-legal-policies/2.7-developers-partners/2-7-16-partner-security-requirements.md",
-    "sha256": "e4d3097cab6ef1ead753974234198fed6efa7a1322a945362a8e7c4b9b11e349",
-    "wordCount": 3333
+    "sha256": "dc8d76b1784875a59899940d4d96592a7eefc5ff077e9bb9eda9a749d76b86ef",
+    "wordCount": 3336
   },
   {
     "number": "2.7.17",
@@ -11509,4 +11531,4 @@ export const LIBRARY_MANIFEST: LibraryManifestEntry[] = [
   }
 ];
 
-export const LIBRARY_DOCUMENT_COUNT = 520;
+export const LIBRARY_DOCUMENT_COUNT = 521;

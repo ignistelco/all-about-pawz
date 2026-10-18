@@ -12,67 +12,102 @@ source: "1-api-platform/1.2-developer-guide/1-2-1-getting-started.md"
 
 # Getting Started
 
-All About Pawz is a custom-built pet marketplace, not a Shopify store with plugins. One Next.js codebase (`src/`) serves the storefront at unleashe.com, the grooming salon at aapawz.com, the customer, employee, seller, and admin portals, the learning center, and about sixty API routes under `src/app/api/`. One Supabase project holds the database behind all of it. If you understand two things — how the application talks to the database, and how the database is shaped — you can build on this platform: a seller integration, a franchise dashboard, a shopping agent, a marketing automation.
+This guide takes an approved partner account from an issued API key to a working first integration: confirm eligibility, receive and store the key, make a first call, read the result, and handle the failures every new integration meets. It assumes no prior knowledge of the Platform beyond this paragraph. Read the Overview (§1.1.1) alongside it; that document states the conventions every call in this guide follows.
 
-## Start with issued credentials
+## Who this guide is for
 
-API access is issued by the Company. There is no self-serve sign-up, no open developer registration, and no self-serve key generation. Access is limited by seller type: manufacturer and supplier accounts receive credentials for importing data. Access and use of the API are governed by the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2). This guide begins from issued credentials.
+API access is issued by the Company and is limited by seller type — manufacturer and supplier accounts receive API access for importing data. Access and use are governed by the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2). There is no self-service sign-up and no self-service key generation: if your account has been approved for API access, the Company issues your credentials to you. Account types that do not receive API access work in the Seller Center and use file imports there.
 
-1. Confirm the account that will hold the integration is an eligible seller type — a manufacturer account or a supplier account.
-2. Tell the Company what you are building, which domains you need, and what data the integration will import. Direct the request to support@aapawz.com.
-3. Receive scoped credentials: exactly the domains requested, no broader.
-4. Store the credentials server-side, in a secret manager, injected at deploy time. A credential never appears in a browser, in client code, or in a code repository.
+## Prerequisites
 
-The principle holds throughout: declare your intent, receive credentials against that declaration, and request broader scopes when your needs grow instead of working around the ones you have.
+Before the first call, have the following in place:
 
-## How the application reaches the database
+1. An approved manufacturer or supplier account in good standing.
+2. A named owner for the integration inside your organization — the person the Company contacts about the key, usage, and any incident.
+3. A server-side system that will hold the key and make the calls. Keys are never used from a browser, a mobile app, or any other client your customers control.
+4. A secrets manager, or an equivalent protected store, for the key. The key is shown once, at issuance; it is not displayed again.
 
-The codebase uses two data-access styles, and you need to know which one you are looking at.
+## Step 1: Request and receive your key
 
-The first is PostgREST, Supabase's auto-generated REST API: `https://qdgfkxbkqcnuhckhvhzd.supabase.co/rest/v1/<table>?select=...`. The `repo` helper in `src/lib/repo.ts` wraps this — it maps friendly resource names to tables (`products` → `commerce_products`, `orders` → `orders`, `commerce_orders` → `commerce_orders`) through the `CmsResource` type and the `TABLE` record, and it caches reads via `src/lib/cache.ts`. When the Supabase keys are not set, `repo` reads return empty results so the site still renders — which means "the API returned nothing" sometimes means "the key is missing," not "the table is empty."
+1. Write to support@aapawz.com stating what you are building, which resources you need (catalog, inventory, orders, and so on), and what data the integration will import.
+2. The Company issues a key scoped to your account and to the permissions of your access tier. A key identifies one account; everything it can read or change is scoped to that account.
+3. Store the key in your secrets manager at the moment you receive it. Do not place it in source control, in a document, in a ticket, or in a chat message.
 
-The second style is direct Postgres through `withPg` in `src/lib/crm/enterprise.ts`, which opens a `pg` client, retries the connection up to five times, and runs raw SQL. Money code lives here: `src/lib/enterprise/pos.ts` (the POS sale writer), `src/lib/card-payments.ts` (counter card payments), and `src/lib/supplier-orders.ts` (the supplier order splitter).
+If your needs grow — a new resource, a higher volume — request the broader scope rather than working around the scope you have. Key issuance, rotation, and revocation are covered in Authentication Endpoints (§1.1.2), Authentication and Authorization (§1.2.2), and the API Key Management and Rotation Policy (§2.7.4).
 
-Rule of thumb: reads and simple writes go through `repo` and PostgREST; anything that needs a transaction, a join the REST API cannot express, or exact SQL semantics goes through `withPg`.
+## Step 2: Make your first call
 
-## Tenancy
-
-Tenancy is not optional. Every data table carries `tenant_id`, and row-level security enforces isolation. The marketplace tenant is `b2a3b20c-9816-5518-92db-f9395c063acd`; server code defaults to it via `TENANT_ID()` in `src/lib/crm/enterprise.ts` (it reads `SUPABASE_TENANT_ID` first, and falls back to the constant). Franchises are child tenants linked by `parent_tenant_id`. Your integration always operates in an explicit tenant context.
-
-The service-role key bypasses row-level security entirely — that is why it lives only in server code (`src/lib/supabase.ts` builds the server client with `SUPABASE_SERVICE_ROLE_KEY`), never in the browser, and never in a code repository.
-
-## The API routes to call
-
-The route handlers under `src/app/api/` are the platform's working API surface. The ones that matter most:
-
-- `POST /api/checkout` — creates the order and the Stripe Checkout Session. See Orders (§1.2.6) and Payments (§1.2.9).
-- The Stripe webhook at `src/app/api/stripe/webhook/route.ts` — the money pipeline: `checkout.session.completed`, `payment_intent.succeeded`, `charge.refunded`, `invoice.paid`. See Payments (§1.2.9) and Webhooks (§1.2.16).
-- `src/app/api/pawzly/chat/route.ts` — the Pawzly triage assistant. See Veterinary and Pharmacy Integrations (§1.2.15) and AI Agents and MCP (§1.2.20).
-- `src/app/api/subscriptions/*` — the Bath Club membership flows.
-- The edge functions `supabase/functions/api-plp` and `api-pdp` — category and product-detail APIs, 24 items per page.
-
-There is no versioned public gateway; these routes are what the platform's own frontends call, and they are what your integration calls too.
-
-## Your first call
-
-Against the PostgREST API, listing sellable enterprise products looks like this:
+Every request goes to one base URL over HTTPS:
 
 ```
-GET https://qdgfkxbkqcnuhckhvhzd.supabase.co/rest/v1/erp_products?select=id,name,brand,is_sellable&is_sellable=eq.true&is_active=eq.true&limit=5
-Authorization: Bearer <issued credential>
-apikey: <issued credential>
+https://www.aapawz.com/api
 ```
 
-A `200` returns a JSON array. Every collection works the same way: `select` picks columns, query parameters filter (`eq`, `neq`, `gt`, `lt`, `like`, `in`), `limit` and `offset` page, and `order` sorts.
+Every request carries your key as a bearer token:
 
-Two failures you will meet in the first hour: `401` means the credential is wrong or corrupted — and corruption is common enough to check first, because a single mangled character reads exactly like a revoked credential. `404` with code `PGRST205` means the table or column is not in the schema. The full field manual for failures is Troubleshooting (§1.2.24) — read it once now.
+```
+Authorization: Bearer <your-api-key>
+```
 
-## Who builds what
+A first call that lists the first page of your catalog looks like this:
 
-Four integration shapes cover nearly everything. Seller integrators sync a seller's ERP, warehouse, or accounting system against the platform's tables, under the credentials the Company issued for that account. Solution providers build multi-seller products — repricers, review tools, shipping optimizers — on the same surface. Franchise operators drive multi-location businesses against the tenant model (see Franchise (§1.2.14)). AI agent builders — including the platform's own Pawzly — read catalog and order data inside the disclosure and metering contract (see AI Agents and MCP (§1.2.20)).
+```
+GET https://www.aapawz.com/api/catalog/products
+Authorization: Bearer <your-api-key>
+```
 
-The guides that follow are organized by domain, not by audience; where a guide is audience-specific, it says so.
+The catalog collection is specified in Catalog Endpoints (§1.1.3); the Catalog guide (§1.2.4) walks through importing and maintaining products end to end. A successful response is `200` with a JSON body: one page of products and a cursor for the next page, as specified in Pagination and Filtering (§1.1.19).
+
+Conventions that apply to this call and to every call after it:
+
+- Requests and responses are JSON. Send `Content-Type: application/json` on every request with a body.
+- Every resource has an `id` — an opaque string assigned by the Platform. Treat ids as indivisible values: do not parse, construct, or guess them.
+- Timestamps are ISO 8601 in UTC, for example `2026-10-14T10:42:32Z`.
+- Money is a decimal string with a `currency` field, for example `"amount": "24.99", "currency": "USD"`. Never send floating-point numbers for money.
+- Responses may gain fields as the API develops. Ignore fields you do not recognize rather than failing.
+
+## Step 3: Make a first write, safely
+
+Writes accept an idempotency key so that a retried request is applied once. Send a unique value in the `Idempotency-Key` header on every write, and reuse the same value when you retry that same write:
+
+```
+POST https://www.aapawz.com/api/catalog/products
+Authorization: Bearer <your-api-key>
+Content-Type: application/json
+Idempotency-Key: <a-unique-value-for-this-write>
+
+{
+  "name": "Example Dog Toy",
+  "brand": "Example Brand",
+  ...
+}
+```
+
+The full semantics — how long a key is remembered, and what happens when the same key arrives with a different body — are specified in Idempotency Keys (§1.1.20) and Core Concepts (§1.2.3). Build retry logic around this from the first write; retrofitting it later is how duplicate products and duplicate orders happen.
+
+## Failure handling for the first hour
+
+- `401` — the key is missing, malformed, or not valid for this account. Check the stored value character by character before anything else: a single altered character in copying produces exactly the same `401` as a revoked key. Do not retry a `401` in a loop; fix the key or contact support@aapawz.com.
+- `403` — the key is valid but its tier or scope does not permit this resource or action. Request the scope you need; do not probe for a resource that answers.
+- `404` — the id in the path does not identify a resource in your account. Confirm the id came from a response, not from your own records of a different system.
+- `429` — you are over your rate limit. Honor the response headers and back off; the limits and headers are specified in Rate Limit Headers (§1.1.18).
+- Error bodies always have the form `{"error": {"code": "…", "message": "…"}}`. Log the `code` with every failure; Error Codes (§1.1.17) lists what each code means and what to do.
+
+The full field manual is API Troubleshooting (§1.2.24). Read it once now, before you need it.
+
+## Choose your integration shape
+
+Four shapes cover nearly everything built on this API:
+
+- **Account integrations** keep one account's own systems — product information, warehouse, accounting — in step with the Platform. Start with Catalog (§1.2.4), Inventory (§1.2.5), and Orders (§1.2.6).
+- **Event-driven integrations** react as things happen instead of polling. Start with Webhooks (§1.2.16) and the event definitions in Webhook Event Schemas (§1.1.15).
+- **Program integrations** serve franchise locations (Franchise Integrations (§1.2.14)), veterinary and pharmacy programs (Veterinary and Pharmacy Integrations (§1.2.15)), and brand programs (Brand and Manufacturer (§1.2.13)).
+- **Automated clients** act without a person at the keyboard. They follow the same keys, tiers, limits, and idempotency rules as any other client, plus the registration and disclosure duties in AI Agents and MCP (§1.2.20).
+
+Payments (§1.2.9) completes the commerce set: read it before any integration that touches money.
 
 ## What to read next
 
-Authentication and Authorization (§1.2.2) for the portal session model and the credential rules. Core Concepts (§1.2.3) for the shared vocabulary: tenancy, pagination, idempotency, errors. Then the domain guide you need: Catalog (§1.2.4), Orders (§1.2.6), Payments (§1.2.9), or AI Agents and MCP (§1.2.20).
+Authentication and Authorization (§1.2.2) for how keys, scopes, and tiers decide what a call may do. Core Concepts (§1.2.3) for the shared vocabulary: resources, pagination, idempotency, errors, and rate limits. Then the domain guide for the work in front of you.
+
+Questions about access or your first integration: support@aapawz.com.

@@ -12,60 +12,61 @@ source: "1-api-platform/1.2-developer-guide/1-2-7-fulfillment.md"
 
 # Fulfillment
 
-Fulfillment is where the marketplace keeps its promise: the customer paid, and now the product has to arrive. On the Platform that means supplier fulfillment — the Platform routes each paid order to the supplier lane that owns each line, the supplier ships, and tracking flows back. The whole pipeline has one reliability rule: no order is ever in an unknown state. It is queued, submitted, acknowledged, shipped, or failed — and "failed" is a state with a recovery procedure, not a dead end.
+This guide covers the work between "paid" and "delivered": taking a paid order, confirming you can ship it, reporting shipments with tracking, and handling the exceptions — partial shipments, rejected lines, lost parcels — as first-class flows rather than surprises. Endpoint detail is in Fulfillment Endpoints (§1.1.6). The states an order moves through are defined in Orders (§1.2.6); the stock discipline that precedes shipment is in Inventory (§1.2.5).
 
-## Where fulfillment starts: the paid-order pipeline
+## Goal and prerequisites
 
-Fulfillment does not begin when someone clicks "fulfill." It begins inside `handleCheckoutCompleted` in the Stripe webhook, the moment `checkout.session.completed` fires for a shop order. The sequence is explicit:
+**Goal:** no paid order is ever in an unknown state. Every order is queued, confirmed, shipped, delivered, or in a named exception with a next step — and the buyer can see the same state you see.
 
-1. The `commerce_orders` row flips to paid, with `stripe_payment_intent_id` stamped.
-2. Inventory decrements via `decrementInventoryForCartItems` from `@/lib/enterprise/catalog`, using the `cart_items` the checkout stashed in session metadata.
-3. The supplier split runs — `createSupplierOrders` from `@/lib/supplier-orders` fans the cart out to `commerce_supplier_orders` (see Routing, below).
-4. A `payment_confirmed` event lands in `commerce_fulfillment_events` — with `order_id` NULL and the commerce order id in the payload, because that column references `erp_orders` (see Orders (§1.2.6)).
-5. Perks points post, idempotently.
-6. The customer is enrolled in the CRM.
-7. The branded order receipt goes out.
-8. The payment posts to the accounting general ledger via `postStripePaymentToGl` (revenue and cash for shop orders; deposit liability for bookings).
+**Prerequisites:** orders arriving reliably in your systems (Orders (§1.2.6)), inventory revalidation against your live stock (Inventory (§1.2.5)), and a shipment-reporting step in your packing process that runs for every parcel, without exception.
 
-Every step is wrapped in its own try/catch that logs and continues — a failed receipt email never blocks the supplier split. If your integration hooks fulfillment, hook it here: this is the one place where "paid" becomes "owed."
+## Step 1: Take the paid order
 
-## Routing: which supplier gets the order
+Fulfillment begins when an order reaches paid state — not when a buyer says they paid, and not before. Work the queue in order of payment time:
 
-`createSupplierOrders(orderId, cart, { shipTo, email })` does the split in one SQL round-trip: it pulls each line's `supplier_id` and `fulfillment_type` from product metadata plus the SKU and `standard_cost`, groups lines by supplier, skips in-store lines (they stay with the salon), and inserts one row per supplier into `commerce_supplier_orders` — `(tenant_id, order_id, supplier_id, items, ship_to, customer_email)`, with the items as JSONB.
+1. Read the order in full (Orders Endpoints (§1.1.5)): lines, quantities, ship-to address as given.
+2. Revalidate stock against your live inventory for every line. If a line cannot ship, go to the exception path (below) now, before money and time are committed elsewhere.
+3. Confirm acceptance in your own system. From this point the service-level clock your account is measured against is running.
 
-The insert is `ON CONFLICT (order_id, supplier_id) DO NOTHING`, and the header comment says why: "Idempotent: UNIQUE(order_id, supplier_id) makes webhook retries harmless." Routing is deterministic — the product's lane is a merchandising decision made at import, not a runtime optimization. Do not re-route orders mid-flight to chase a cheaper supplier; the price the customer paid was computed against the routed supplier's cost and freight.
+## Step 2: Ship and report
 
-## Submitting the order to the supplier
+Reporting the shipment is part of shipping, not paperwork after it:
 
-The `commerce_supplier_orders` table is the work list: paid supplier lines wait there for submission. The submission step follows this contract:
+1. Pack and label the parcel. Buy labels with the address exactly as the order states it; if the address cannot be used as given, stop and resolve it through the Platform — never ship to a corrected-by-guess address.
+2. Report the shipment through Fulfillment Endpoints (§1.1.6) at the moment the carrier takes the parcel: the order, the lines in this parcel, the carrier, and the tracking number.
+3. Send the report with an `Idempotency-Key` (§1.1.20). A retried report must update the same shipment, never create a second one — and never buy or report a second label for a parcel that already has one, unless you are deliberately replacing it and say so in the call the API provides for that purpose.
 
-1. Revalidate inventory against the supplier's live signal first (see Inventory (§1.2.5)). If revalidation fails, the order fails cleanly here, before money is committed to a supplier.
-2. Submit with an idempotency key, so a retried submission does not create a duplicate supplier order.
-3. Record the supplier's order reference on the fulfillment record.
-4. Move the order to submitted.
+Tracking accuracy is a trust surface: a tracking number reported late, mistyped, or before the parcel exists reads to the buyer as a seller who did not ship.
 
-The Platform never considers an order "with the supplier" until the supplier acknowledges it — submitted-but-unacknowledged is retried, not assumed. For CJ, the ordering API is the commit and the freight API already priced the shipment; for PetDropshipper, the lane's order protocol governs the submission. Until automated submission is connected for a lane, fulfillment of that lane's lines is a manual operation against the `commerce_supplier_orders` queue.
+## Step 3: Follow the parcel to delivery
 
-## Labels and tracking
+The Platform tracks the shipment from the tracking number you reported and reflects its state to the buyer. Your jobs after reporting:
 
-When a label is bought — through the order-screen label endpoint or the commerce purchase flow — the tracking number and carrier are persisted on `commerce_orders` (`tracking_number`, `carrier`, `tracking_status`).
+- **Watch for stalls.** A shipment with no carrier movement inside the expected window is an exception: check with the carrier, then tell the buyer honestly what is happening before they ask.
+- **Keep multi-parcel orders straight.** Report each parcel against the lines it contains. The order completes when every line is delivered or resolved — not when the first parcel ships. Show and report state per shipment: "two of three items shipped" is honest; "your order has shipped" when one item has not is a support case.
 
-The codebase's rule, from `existingOrderLabel` in `src/lib/orders/lifecycle.ts`: a non-empty `tracking_number` is the "already labeled" state, and every buy path checks it before purchasing, because a second buy would silently overwrite the tracking of a label the business already paid for. A deliberate replacement requires the caller's explicit replace flag.
+## Exception paths
 
-Tracking URLs are derived, not stored: `trackingUrlFor` maps the carrier string to the USPS, UPS, or FedEx tracking URL. `tracking_status` moves from `PRE_TRANSIT` as the carrier reports movement; sync is a poll, not real-time. If tracking goes stale past the lane's expected window, that is an exception — check with the supplier, update the customer honestly, and escalate if the supplier cannot account for the parcel.
+Design for these first; they are most of the work:
 
-## The exception paths
+- **A line cannot be fulfilled** (discontinued, damaged stock, undeliverable address): cancel the line or the order through the API at once, so the refund starts and the buyer is told what happened and what happens next. Do not let an unfillable line sit in the queue aging.
+- **Partial shipment:** ship what can ship, keep the remainder open with its own expected shipment, and complete the order only when every line resolves.
+- **Lost parcel:** start the carrier's investigation, but do not make the buyer wait for its paperwork — replace or refund under the Platform's policies while the investigation runs.
+- **Carrier or address failure after dispatch:** the parcel's state changes; keep the buyer informed through the order, and resolve to delivery, return-to-you, or refund — a shipment is never left in limbo.
 
-Most fulfillment work is exceptions, so design for them first.
+Record every exception on the order with its timestamp and its outcome. "What happened to my order" is the most common support question, and the answer should be in the record, not in someone's memory.
 
-- **Supplier rejects the order** (discontinued product, undeliverable address): cancel the line or the order, refund immediately, and tell the customer what happened and what you are doing about it.
-- **Partial shipment:** fulfill what is shippable, keep the remainder open with its own tracking, and do not mark the order complete until every line resolves.
-- **Lost parcel:** the carrier's investigation runs while the customer gets a replacement or refund — the customer does not wait for the carrier's paperwork.
+## Service levels
 
-Every exception writes to the order's history with a timestamp and an actor, because "what happened to my order" is the most common support question and the answer should be in the data, not in someone's memory.
+How fast orders must be confirmed, shipped, and delivered is set by the Service Level Requirements (§2.3.2) for your account type, and performance against those levels feeds your account standing (Governance (§1.2.12)). The integration's part is mechanical: prompt order intake, same-day shipment reporting, and exception handling that starts when the exception is discovered — not when the buyer complains.
+
+## Failure handling
+
+- **Shipment report rejected** — read the error `code` (Error Codes (§1.1.17)): most often the order is not in a state that accepts a shipment (not yet paid, already complete, already cancelled) or the lines listed do not match the order. Re-read the order, correct the report, and send it again with the same idempotency key.
+- **`429`** — you are reporting in bursts faster than your tier allows; queue reports and send at a steady rate (Rate Limit Headers (§1.1.18)). A shipment report delayed minutes by your own queue is still timely; one lost to an error storm is not.
+- **Tracking reported but the carrier shows nothing** — you reported before handover, or mistyped the number. Verify against the carrier, correct the report through the API if it is wrong, and treat the cause as a packing-process defect to fix.
 
 ## What to build
 
-- **Integrating a supplier:** accept order submissions idempotently, acknowledge quickly, and report shipments with carrier and tracking promptly.
-- **Building fulfillment operations:** the queue is `commerce_supplier_orders` for paid orders; the actions are submit, acknowledge, ship, and exception — every action timestamped and attributed.
-- **Building the customer-facing side:** show fulfillment state per shipment, not per order — "two of three items shipped" is honest; "your order has shipped" when one item has not is a support ticket.
+- **If you run a warehouse:** the queue is paid-and-unshipped orders; the actions are confirm, ship-and-report, and exception — every action timestamped, every parcel tracked.
+- **If you build buyer-facing views:** read fulfillment state from the API per shipment and show it as the Platform reports it; never summarize several shipments into a claim the slowest one makes false.

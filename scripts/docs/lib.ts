@@ -16,12 +16,14 @@ import { fileURLToPath } from "node:url";
 export const CORPUS_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "content", "library");
 
 export const AUDIENCES = [
+  "everyone",
   "buyer", "seller", "brand", "manufacturer", "franchise", "vet", "pharmacy",
   "groomer", "employee", "admin", "developer", "internal",
 ] as const;
 export type Audience = (typeof AUDIENCES)[number];
 
 export const AUDIENCE_LABELS: Record<Audience, string> = {
+  everyone: "Everyone",
   buyer: "Buyer",
   seller: "Seller",
   brand: "Brand Partner",
@@ -261,6 +263,25 @@ export const BANNED_PATTERNS: { label: string; re: RegExp }[] = [
   { label: "Owner: line", re: /^\s*\**\s*Owner\s*:/im },
   { label: "Classification: line", re: /classification\s*:/i },
   { label: "HTML comment", re: /<!--/ },
+  // --- Internal implementation exposure (owner ruling 2026-10-18) ----------
+  // Published documents state the parties' rights, obligations, and the
+  // Platform's external interfaces. They never describe how the app is
+  // built: no vendor internals, no repository paths, no key or row-level
+  // security mechanics, no database table inventories, no migration
+  // references, no internal hostnames or record identifiers.
+  { label: "Supabase (vendor internals)", re: /\bsupabase\b/i },
+  { label: "PostgREST", re: /postgrest/i },
+  { label: "repository path (src/app, src/lib)", re: /\bsrc\/(app|lib|components)\// },
+  { label: "repository path (supabase/functions)", re: /supabase\/functions\// },
+  { label: "route.ts file reference", re: /route\.ts\b/ },
+  { label: "service_role / service role", re: /service[_\s-]?role/i },
+  { label: "tenant_id column", re: /tenant_id/ },
+  { label: "internal tenant UUID", re: /b2a3b20c-9816-5518-92db-f9395c063acd/ },
+  { label: "database table inventory (commerce_/erp_/doc_)", re: /\b(commerce|erp|doc)_[a-z]+\b/ },
+  { label: "migration reference", re: /\bmigration\s+(number\s+|no\.\s*|#\s*)?20\d{6}\b/i },
+  { label: "migration file path", re: /supabase\/migrations\// },
+  { label: "Vercel (hosting internals)", re: /\bvercel\b/i },
+  { label: "Next.js (framework internals)", re: /next\.js/i },
 ];
 
 export const EMAIL_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;

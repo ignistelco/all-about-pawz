@@ -12,90 +12,66 @@ source: "1-api-platform/1.1-api-reference/1-1-24-glossary.md"
 
 # Glossary
 
-This document defines the terms used across the API Reference (§1.1), as they are used in the schema, the repository code, and the Platform's documented rules.
+This document defines the terms used across the API Reference (§1.1), as an integrator meets them in endpoints, payloads, and program documents.
 
-**Allocation** — stock committed to a specific order line downstream of reservation (`erp_inventory_balances.allocated`). Part of the availability computation.
+**Access tier** — the level of API access issued to an account, governing which endpoints its key may use. Set by the Company under the API Access Tiers (§2.7.2) (see Authentication Endpoints (§1.1.2)).
 
-**API key (project)** — the Supabase `anon` or `service_role` key sent as the `apikey` header. Not a per-developer credential (see Authentication Endpoints (§1.1.2)).
+**Acknowledgement** — a seller's confirmation, through `POST /orders/{id}/acknowledge`, that an order has been received into its fulfillment process (Orders Endpoints (§1.1.5)).
 
-**Application fee** — the Platform's cut on a Stripe destination charge, set via `application_fee_amount` at PaymentIntent creation (see Payments Endpoints (§1.1.8)).
+**API key** — the per-account credential sent as `Authorization: Bearer <api-key>` on every request. Issued by the Company, shown once, treated as a secret.
 
-**Availability** — `on_hand − reserved − allocated − picked − packed`, exposed per SKU per warehouse in `erp_inventory_availability`. The only quantity the storefront may sell against.
+**Authorization (brand)** — the documented permission for a named seller to list a gated brand, with evidence and a validity period (see Brand and Manufacturer Endpoints (§1.1.12)).
 
-**Catalog item** — one `commerce_catalog_items` row: the storefront-facing representation of a single SKU. Carries visibility flags (`active`, `ecommerce_enabled`, `sellable`) but never a price.
+**Buyer** — the customer who places an order on the marketplace.
 
-**CatalogProduct.priceCents** — the active unit price in cents as resolved by `getCatalogProductById` in `src/lib/enterprise/catalog.ts` (sale price when on sale, otherwise the base price from `commerce_prices`). What the chat route's product cards carry as `price` and what checkout's `activePriceCents` reads. Cents — not the `numeric` dollars on `commerce_prices`.
+**Charge** — a payment taken from a buyer for an order. A charge's state is read through Payments Endpoints (§1.1.8).
 
-**Chargeback** — a buyer-initiated reversal through the card network, recorded via `commerce_disputes` and resolved through the Platform's dispute workflow.
+**Chargeback** — a buyer-initiated reversal of a charge through the buyer's card issuer, later resolved for or against the seller. Chargebacks reduce payouts and are visible as adjustments on statements.
 
-**Clawback (transfer reversal)** — `stripe.Transfer.create_reversal` pulling funds from a seller's Express balance after a dispute finding. Recorded in `seller_wallet_transactions` and `commerce_refunds`.
+**Compare-at price** — a variant's reference price, shown struck through when higher than the selling price. It must be a genuine former or list price (Pricing Endpoints (§1.1.9)).
 
-**Compare-at price** — `commerce_prices.compare_at_price`: the strikethrough anchor. Only set from a real prior price or an approved promotion — never invented.
+**Cursor** — the opaque value a collection response returns as `next_cursor` and the client passes back to fetch the next page (Pagination and Filtering (§1.1.19)).
 
-**Destination charge** — the Stripe charge type the marketplace uses: the buyer pays the Platform, the platform fee is taken, and the remainder is transferred to the seller's Express account in the same operation.
+**Idempotency key** — a client-generated string sent in the `Idempotency-Key` header so a retried write is applied once (Idempotency Keys (§1.1.20)).
 
-**Drawer-open** — the Pawzly chat request with `open: true` (see Veterinary and Pharmacy Endpoints (§1.1.14)): returns the greeting and up to 4 Algolia product cards before the shopper types anything. No triage, no persistence.
+**Import entitlement** — the permission, held by manufacturer and supplier accounts, to create and update catalog, inventory, and pricing data through the API.
 
-**Dropship** — fulfillment where the supplier ships directly to the buyer. `erp_products.product_type = 'supplier_dropship'`; `commerce_catalog_items.item_type = 'dropship'`. The only active supplier lanes are PetDropshipper and CJ Dropshipping.
+**Listing** — a product offered for sale on the marketplace, with its content, price, and stock (Catalog Endpoints (§1.1.3)).
 
-**Flow type** — `metadata.flow_type` on the Stripe Checkout Session and the `commerce_orders.metadata` JSONB: `'shop'` for storefront checkout. The webhook keys off it to recognize the flow (see Orders Endpoints (§1.1.5) and Webhook Event Schemas (§1.1.15)).
+**Merchant of record** — the party named as seller in the transaction record for tax and consumer-law purposes. For a marketplace sale, the statement in the Selling Terms of Service governs who stands as merchant of record for each element of the sale.
 
-**Fulfillment order** — one `erp_fulfillment_orders` row: the warehouse document that moves an order through release → pick → pack → stage → dispatch.
+**Order number** — the human-facing identifier of an order, for example `AAP-2026-104821`, quoted in buyer and support correspondence. API calls use the order `id` (Orders Endpoints (§1.1.5)).
 
-**hasFreeShipping** — `src/lib/shipping-club.ts`: returns whether an email belongs to an active recurring-subscription member. Free shipping exists only for subscription members; the checkout route credits the baked-in shipping per unit on consumables when this is true.
+**Payout** — the net amount sent to a seller's bank for a payout period: cleared charges minus refunds, chargebacks, and agreed fees (Payments Endpoints (§1.1.8)).
 
-**Idempotency key** — a client-generated UUID scoped to (`tenant_id`, `operation`), stored in `commerce_idempotency`, `erp_idempotency_keys`, or `crm_idempotency_keys`, making retried writes safe. Enforcement exists in `completePosSale`, the webhook's `processor_transaction_id` mirror, and `acct_post_journal` — there is no header middleware (see Idempotency Keys (§1.1.20)).
+**Platform** — All About Pawz and its marketplace, as operated by the Company.
 
-**Landed cost** — product cost plus freight to the buyer. The Platform's seller-selection rule: choose the seller by landed cost, not product cost alone (CJ freight is quoted per destination via CJ's freight API).
+**Prescription** — a veterinarian's direction for a medication, transmitted to a pharmacy partner for dispensing (Veterinary and Pharmacy Endpoints (§1.1.14)).
 
-**Manual override** — `commerce_prices.manual_override = true`: a hand-set price that pricing jobs must not overwrite.
+**Product** — a sellable item family; its purchasable forms are its variants.
 
-**Marketplace facilitator** — the Platform's tax role: above the $100,000 Tennessee threshold, the Platform (not the seller) collects and remits sales tax on marketplace transactions.
+**Rate limit** — the number of requests a key may make in a window, reported through the headers in Rate Limit Headers (§1.1.18).
 
-**Mirror (webhook)** — `mirrorToCommercePayments` in `src/app/api/stripe/webhook/route.ts`: writes the `commerce_payments` row that keeps `/admin/payments` in sync with the Stripe ledger, idempotent on `processor_transaction_id`, promoting a pre-created `PENDING` row when one exists. Best-effort — a mirror failure never blocks the webhook.
+**Referral (veterinary)** — a consented request for a partner veterinarian to contact a pet owner about a stated concern (§1.1.14).
 
-**Option signature** — `erp_product_variants.option_signature`: the dedupe key for a variant's option combination.
+**Refund** — money returned to a buyer for a charge, in whole or in part, issued through the returns flow (Returns Endpoints (§1.1.7)).
 
-**Order number** — `ORD-` plus the first 8 hex characters of the commerce order UUID, uppercased (for example `ORD-A1B2C3D4`), generated in `src/app/api/shop/checkout/route.ts`. A display label, not a primary key — the row id is the full UUID.
+**Return** — a buyer's return of goods, tracked from request through inspection to refund, exchange, or rejection. Its identifier for people is the return number (`RMA-2026-00319`).
 
-**Payment number** — `PAY-` plus the last 10 digits of the epoch timestamp plus `-` plus 3 random base-36 chars (for example `PAY-1760412345-x7k`), generated by the webhook's `mirrorToCommercePayments` for each `commerce_payments` row.
+**Seller** — an account that offers products for sale on the marketplace.
 
-**Payout** — movement of a seller's Express balance to their bank account, scheduled in `seller_payouts` and delayed 7–14 days rolling (see Payments Endpoints (§1.1.8)).
+**Seller SKU** — the seller's own stock-keeping unit for a product or variant, unique within the seller's account and used to match re-imported data to existing listings.
 
-**pawz_session** — the signed session cookie (`SESSION_COOKIE_NAME` in `src/lib/pawz-auth.ts`). `sessionForSiteFlow` (`src/lib/portal-session-scope.ts`) verifies it, falling back to the Supabase SSR session for site-origin sign-ins. For shop checkout it is the only authority on who is placing the order — a client-sent `customerId` is accepted but never trusted.
+**Shipment** — one package sent against an order, with a carrier and a tracking number (Fulfillment Endpoints (§1.1.6)).
 
-**Price list** — one `commerce_price_lists` row (current value: `RETAIL`). Prices are per (`catalog_item_id`, `price_list_id`); one current price per pair — upsert, never blind-insert.
+**Signing secret** — the secret issued when a webhook endpoint is registered, used to verify that a delivery came from the Platform (Webhook Event Schemas (§1.1.15)).
 
-**RLS (Row-Level Security)** — Postgres policies that scope every query to the caller's tenant. The `service_role` key bypasses RLS; all other credentials are subject to it.
+**Statement** — the period summary of sales, refunds, fees, and net that the Company issues per payout period (payments), or per franchise location and period (franchise fees and royalties).
 
-**RMA (return merchandise authorization)** — one `erp_return_authorizations` row tracking request → approve → receive → inspect → refund or complete.
+**Store credit** — value issued to a buyer, in place of a cash refund, spendable on the marketplace.
 
-**RPC** — a Postgres function exposed by PostgREST at `POST /rest/v1/rpc/{name}`. The storefront's read paths (`search_enterprise_products`, `get_bulk_availability`) are RPCs.
+**Variant** — one purchasable form of a product — a size, flavor, or count — with its own SKU, price, and stock.
 
-**Sale tier** — the weight-based shipping tier baked into the displayed price ($9, $12, $15, $19, $32, $39, $46, $60), applied by `shipping_apply_tiers`. CJ items substitute quoted freight.
+**VCPR (veterinarian-client-patient relationship)** — the professional relationship, recognized under the law of the patient's state, that must be in place before a veterinarian may prescribe (§1.1.14).
 
-**sanitizeApiErrorText** — `src/lib/api-error-text.ts`: the client-safe error text sanitizer. Swaps technical payloads (PostgREST codes, Postgres `42xxx` codes, missing-relation messages) for plain language before they reach the UI.
-
-**Seller wallet** — one `seller_wallets` row per seller (`balance`, `pending_balance`); every movement is a `seller_wallet_transactions` row.
-
-**Service role** — the Supabase key that bypasses RLS. Server-side only; never exposed to clients or partners.
-
-**Shipment** — one `erp_shipments` row: a parcel with carrier, tracking number, and label, under a fulfillment order.
-
-**SKU** — one `erp_product_skus` row: a buyable variant combination with its own price, cost, weight, and barcode.
-
-**SPU (standard product unit)** — one `erp_products` row: the product family. One family or SPU → one row. Variants hang off it; SKUs hang off variants.
-
-**Tenant** — one `tenants` row: the isolation boundary. Every data table carries `tenant_id`; the marketplace tenant is `b2a3b20c-9816-5518-92db-f9395c063acd`.
-
-**Tracking event** — one `erp_tracking_events` row: a carrier scan against a shipment, stored with the raw carrier payload.
-
-**Triage throttle** — the in-memory per-IP rate limit on `POST /api/pawzly/chat`: 20 requests per 60-second window, `429` past it (see Rate Limit Headers (§1.1.18)). Process-local, resets on deploy.
-
-**VCPR (veterinarian-client-patient relationship)** — the legal prerequisite for prescription and much of telehealth. Governed per-state by `state_vcpr_rules` (51 rows, `legal_reviewed: false`); cannot be established by electronic means alone in Tennessee (TN Code Ann. §63-12-103). No code in this repository writes `virtual_vcprs` rows or enforces the matrix (see Veterinary and Pharmacy Endpoints (§1.1.14)).
-
-**Variant** — one `erp_product_variants` row: an option combination of a product, with detail in `attributes` JSONB.
-
-**Vet lead** — one `vet_leads` row: a tele-vet intake (`owner_name`, contact, pet identity, `symptoms_summary`, `urgency`, `consent_to_contact`). Status `new` until a partner vet works it. The table held 0 rows as of October 14, 2026.
-
-**Webhook (inbound)** — a provider event received at `/api/stripe/webhook` and logged in `commerce_webhook_events` with signature verification and dedupe on `external_event_id` (see Webhook Event Schemas (§1.1.15)).
+**Webhook** — an HTTPS POST the Platform sends to an endpoint you register when an event occurs, carrying a signed JSON payload (Webhook Event Schemas (§1.1.15)).

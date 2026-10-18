@@ -12,62 +12,59 @@ source: "1-api-platform/1.2-developer-guide/1-2-6-orders.md"
 
 # Orders
 
-An order is the Platform's record of a customer's intent to buy, and it moves through a strict lifecycle. Learn the lifecycle before you touch the tables, because every orders bug comes from acting in the wrong state — refunding an unfulfilled order as if it shipped, or fulfilling an unpaid one.
+This guide covers working with orders through the API: receiving them, reading them correctly, acting on them in the right state, and keeping your system and the Platform in agreement about what was sold. Most integrations do not create orders — buyers create orders by checking out on the Platform — so this guide is chiefly about the receiving side: the orders placed with your account, line by line, and what you do next. Endpoint detail is in Orders Endpoints (§1.1.5); how products get into the catalog behind those orders is in Catalog (§1.2.4).
 
-## Creating an order: the checkout path
+## Goal and prerequisites
 
-`POST /api/checkout` takes `{ productId, quantity }` and nothing else — the price is never trusted from the client. Read the route (`src/app/api/checkout/route.ts`) and the flow is plain:
+**Goal:** every order placed with your account reaches your systems promptly, is understood exactly as the buyer placed it, and is acted on — fulfilled, cancelled, or returned — in the state the order is actually in.
 
-1. Look up the product server-side: `repo.get("products", productId)`. Note that this reads the legacy `commerce_products` table via the `repo` map, flagged in Catalog (§1.2.4).
-2. Reject with `400` if there is no `stripePriceId` ("This product is not available for online purchase yet").
-3. Clamp quantity to 1–99.
-4. Fail with `503` if `STRIPE_SECRET_KEY` is not set.
-5. Create the order in `PAYMENT_PENDING` / `UNPAID`, and write the `order_items` row with the frozen name and unit price.
-6. Create a Stripe Checkout Session: `mode: "payment"`, `line_items: [{ price: product.stripePriceId, quantity }]`, `success_url` and `cancel_url` back to `/shop?checkout=...`, and `metadata: { orderId, productId, type: "product" }`.
-7. Persist `session.id` back onto the order, and return `{ url, sessionId, orderId }` — the browser redirects to `url`.
+**Prerequisites:** an API key with orders scope, and a subscription to order events (Webhooks (§1.2.16)) or a polling process with a tracked high-water mark. Event-driven receipt is the standard; polling is the fallback and the reconciliation tool.
 
-The order exists before the money moves, and it exists in a state that means "waiting": nothing downstream treats `PAYMENT_PENDING` as revenue.
+## The order lifecycle
 
-## The payment signal: webhooks, not redirects
+An order moves through a small set of states, and every defect in order handling comes from acting in the wrong one:
 
-The customer pays on Stripe's page and comes back to `success_url` — but that return proves nothing about the money. The transition to paid happens in `fulfillOrderFromSession` (exported from the checkout route for the webhook to call), triggered by `checkout.session.completed` in `src/app/api/stripe/webhook/route.ts`. It reads `session.metadata.orderId`, flips the order to `PAID` / `PAID`, stamps `stripe_payment_intent_id`, then sends the receipt via `sendPaymentReceipt` from `@/lib/email`.
+1. **Placed** — the buyer checked out. The order exists; treat its contents as fixed from this moment.
+2. **Payment pending** — payment has not been confirmed. Nothing ships, and nothing counts as revenue, in this state.
+3. **Paid** — the Platform has confirmed payment through its payment processing. Only the Platform's confirmation moves an order here; a buyer's claim, a redirect back from a payment page, or a screenshot is not a payment signal.
+4. **In fulfillment** — the order is being prepared and shipped; see Fulfillment (§1.2.7).
+5. **Complete** — every line is delivered or otherwise resolved.
+6. **Cancelled** — the order was stopped before fulfillment; any payment taken is refunded.
+7. **In return** — some or all lines are coming back; see Returns (§1.2.8).
 
-The webhook handler around it (`handleCheckoutCompleted`) does the rest of the paid-order pipeline: ledger posting, inventory, CRM updates, and the receipt — and then the supplier split: it imports `createSupplierOrders` from `@/lib/supplier-orders` and fans the paid cart out to `commerce_supplier_orders`. The whole handler is idempotent on `processor_transaction_id` (the Stripe payment intent id), so a redelivered event does not double-post.
+Guard every action by state: do not fulfill an order that is not paid, do not refund a line that was never paid, and do not cancel an order that has already shipped — each transition the API permits is listed in Orders Endpoints (§1.1.5), and Data Types and Enums (§1.1.16) defines the status values.
 
-If your integration creates orders — a custom storefront, a phone-order tool, an agent placing a buy — follow the same contract: freeze line-item names and prices at creation, attach the payment reference before marking paid, and never mark paid on anything less than the webhook's confirmed signal.
+## Receiving orders
 
-## The order record
+**By webhook (standard).** Register for order events as Webhooks (§1.2.16) describes and Webhook Event Schemas (§1.1.15) defines. On an order-placed or order-paid event, fetch the full order by its `id` and store it in your system keyed by that id. Handle delivery idempotently — events are delivered at least once, and your receiver must make a second delivery a no-op.
 
-`commerce_orders` carries the commercial truth: `customer_id` (the shop customer id — see the twin note below), `customer_email`, `total_amount`, `payment_status` (`UNPAID` → `PAID`), `status` (the lifecycle), `fulfillment_status` (`UNFULFILLED` until a supplier ships), `tracking_number`, `carrier`, and `tracking_status` once shipped, `stripe_checkout_id` and `stripe_payment_intent_id` for the Stripe linkage, `shipping_address`, `coupon_id`, and `metadata`.
+**By polling (fallback and reconciliation).** Walk the orders collection with cursor pagination (Pagination and Filtering (§1.1.19)), filtered to orders created or updated since your high-water mark, and advance the mark only after the walk completes. Poll on a measured cadence inside your rate budget (Rate Limit Headers (§1.1.18)); if you are polling faster than your orders arrive, you should be on webhooks.
 
-Read the warnings in `src/lib/orders/lifecycle.ts` before you query:
+## Reading an order
 
-- `id` is TEXT — mixed UUIDs and slugs; never cast it to `::uuid`.
-- Money columns are TEXT like `"$25.27"` — use `parseMoney`; do not call `Number()` directly.
-- `shipping_address` is usually a plain string in the shop format (`"1486 Charles St · Memphis, TN 38141"`) and only sometimes JSON. `parseShipTo` handles both and returns null instead of guessing — a label must never be bought on a guessed address.
+- **Line items are the record.** Each line carries the product, the variant, the quantity, and the price as charged. Prices and names on the line are the values at purchase time and are the values to display, invoice, and reconcile against — never the catalog's current values, which may have changed since.
+- **Money** is a decimal string with a `currency` (§1.1.1). Sum lines in decimal arithmetic in your own system; never in floating point.
+- **Addresses** are supplied as structured fields on the order. Use them exactly as given for fulfillment; if an address cannot be used as given, stop and resolve it with the buyer through the Platform rather than guessing — a shipment sent to a guessed address is a loss and a support case.
+- **Buyer details** are provided for fulfilling the order and communicating about it. Use them for those purposes only; retention and use limits are in API Policies (§1.2.25) and the Data Use, Retention and Deletion policy (§2.7.7).
 
-The lifecycle module gives you the query patterns: `loadOrder` joins the order to both customer stores (shop `customers` and `crm_customers` via `source_customer_id`) and resolves the email across four candidate columns; `loadOrderItems` joins items to `commerce_catalog_items` for the SKU and parses the text price in SQL. Copy these patterns — they encode a year of production experience.
+## Multi-party orders
 
-## Line items are frozen history
+A single buyer checkout can span several accounts. When it does, your account sees its own portion: your lines, your fulfillment duty, your share of the order's value. The order is not complete until every portion resolves, but your obligations attach to your portion — fulfill your lines, report your shipments, and handle your returns without waiting on portions that are not yours.
 
-`commerce_order_items` holds one row per line: `order_id`, `product_id`, `name` (the product name as quoted at purchase), `quantity`, and `unit_price` (the price as charged). They are frozen deliberately: the order is a legal record and must read the same in a year as at checkout. When you display an order, display the line items' frozen values, not the catalog's current ones.
+## Acting on orders
 
-## The lifecycle and its guards
+- **Acknowledge promptly.** Your systems should register a new paid order within minutes, so fulfillment starts inside the service levels your account is measured against.
+- **Cancel only in the states that allow it**, through the API, with the reason the API asks for. A cancellation you make in your own system but never send to the Platform does not exist for the buyer.
+- **Update through the order's own transitions**, never by editing fields to mimic a state. If the API rejects a transition, the order is telling you its real state — re-read it rather than forcing yours.
+- **Send every write with an `Idempotency-Key`** (§1.1.20). Retried cancellations and retried updates must land once.
 
-Created → payment pending → paid → unfulfilled → fulfilled → complete. Cancellation comes before fulfillment; returns come after.
+## Failure handling
 
-Each transition is a guarded write: do not set fulfilled on an unpaid order; do not refund a line that was never paid. The database will accept a nonsense transition if you write one — encode the guards in your integration. The fulfillment queue is "paid and unfulfilled," always scoped by `tenant_id`, preferably via indexed lookups (`id`, `customer_id`, `stripe_checkout_id`) rather than scans.
+- **An event arrived but the order fetch returns `404`** — confirm you are fetching under the account the event belongs to; ids resolve only within their account's scope. Then re-read after a short delay before escalating.
+- **Your records and the Platform disagree about an order's state** — the Platform's order is the record of the sale. Re-read the order, adopt its state, and find why your copy drifted (a missed event is the usual cause; reconciliation polling exists for exactly this).
+- **Duplicate orders in your system** — you processed the same event or the same order twice under different local keys. Merge to the Platform `id` as the single key.
+- **An order is stuck payment pending** — payment has not been confirmed; do not fulfill it, and do not chase the buyer for payment outside the Platform. Orders that never confirm expire on the Platform's side.
 
-## The supplier split
+## What good looks like
 
-When the order is paid, `createSupplierOrders(orderId, cart, { shipTo, email })` splits it: one query pulls each line's `supplier_id` and `fulfillment_type` from product metadata plus the SKU and `standard_cost`; lines group by supplier (in-store lines stay with the salon); and each group becomes a row in `commerce_supplier_orders` — `ON CONFLICT (order_id, supplier_id) DO NOTHING`, so webhook retries are harmless.
-
-Routing is deterministic: the product's lane is a merchandising decision made at import, not a runtime optimization. Do not re-route mid-flight — the price the customer paid was computed against the routed supplier's cost and freight.
-
-## Order events
-
-State changes are logged to `commerce_fulfillment_events` via `logOrderEvent` — with the quirk that `order_id` is stored NULL and the commerce order id goes in the payload (`{ commerce_order_id, ... }`), because the column references `erp_orders`. If you query the events table for a commerce order and filter on `order_id`, you will find nothing. Filter the payload.
-
-## Multi-seller orders
-
-When a checkout spans third-party sellers, one customer checkout becomes several seller fulfillments — the order stays the parent, each seller's portion gets its own status and tracking, and the order is not complete until every unit resolves. Write your integrations to iterate fulfillments rather than assuming one.
+Orders arrive by webhook and are fetched once, stored by Platform `id`, and reconciled by a slow poll that finds nothing new. State guards are checked before every action, line items are invoiced as charged, and a cancelled or returned order in your system always matches the Platform's record. When support asks "what happened to this order," your system and the Platform give the same answer.

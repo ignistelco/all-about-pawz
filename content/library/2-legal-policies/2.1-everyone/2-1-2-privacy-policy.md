@@ -2,7 +2,7 @@
 number: "2.1.2"
 title: "Privacy Policy"
 slug: "privacy-policy"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null

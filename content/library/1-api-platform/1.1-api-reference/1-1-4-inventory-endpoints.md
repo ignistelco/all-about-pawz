@@ -12,69 +12,96 @@ source: "1-api-platform/1.1-api-reference/1-1-4-inventory-endpoints.md"
 
 # Inventory Endpoints
 
-Inventory is an append-only movement ledger, not a quantity column. A quantity in stock is never updated directly. A row is written stating what happened — `opening`, `sale`, `receive`, `adjustment`, `damage`, `scrap`, `ship` — and stock is always a derivation from those rows.
+This document covers the inventory endpoints: reading stock levels for your products, recording stock changes, and reviewing the history of movements behind a level. Stock is tracked per variant and per location. The quantity a buyer can purchase is the quantity available: on hand, minus quantities already committed to open orders.
 
-Access through the developer API is issued by the Company and is limited to manufacturer and supplier accounts, for importing, under the Developer Agreement (§2.7.1). The admin surface below states its own module permission; nothing in this document grants broader access.
+Access through the developer API is issued by the Company and is limited by seller type — manufacturer and supplier accounts receive API access for importing data, under the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2). Adjustment endpoints require the import entitlement. Nothing in this document grants broader access.
 
-## The ledger: `erp_inventory_movements`
+## Endpoints
 
-Every stock change lands in `erp_inventory_movements`: `tenant_id`, `movement_type`, `sku_id`, `warehouse_id`, quantity, unit_cost, `source_type`, `source_id`, reason, `occurred_at`. Live columns also include `from_location_id`, `to_location_id`, `lot_id`, `serial_number_id`, `total_cost`, `metadata`, `performed_by`.
+| Method | Path | Purpose | Access |
+|---|---|---|---|
+| GET | `/inventory` | List stock levels for your variants, paginated | Any API key |
+| GET | `/inventory/{variant_id}` | Read the level for one variant, by location | Any API key |
+| GET | `/inventory/locations` | List the stocking locations on your account | Any API key |
+| POST | `/inventory/adjustments` | Record a stock change | Import entitlement |
+| GET | `/inventory/movements` | List recorded stock changes, newest first | Any API key |
 
-**Quantity is always positive** — there is a `CHECK (quantity > 0)` on the column. Direction is encoded entirely in `movement_type`. Reads subtract the outbound types (`'sale'`, `'damage'`, `'scrap'`, `'ship'`) and add everything else. A negative quantity is rejected by the constraint; a removal is recorded only as a positive-quantity row under a removal type. `src/lib/enterprise/catalog.ts` documents an incident here: a negative-delta adjustment was silently failing the CHECK, so `adjustInventory()` now converts any negative delta into a positive quantity under a removal movement type (the caller's own type if it already removes, else `'sale'` — the same shape the checkout webhook uses), preserving the requested type in the reason text.
+All paths are relative to the base URL `https://www.aapawz.com/api`. Collections paginate as specified in Pagination and Filtering (§1.1.19). Every adjustment accepts an `Idempotency-Key` header (Idempotency Keys (§1.1.20)) and shall carry one: a retried adjustment must never move stock twice.
 
-### Who writes movements
+## The inventory level object
 
-A search of the entire repository for `apply_stock_movement` callers returns exactly one result: nothing in `src/` or `supabase/functions` calls it. It exists in `supabase/schema.sql` as a SECURITY DEFINER function operating on legacy `inventory_items` / `inventory_transactions` tables. It has no writers of its own and nothing invokes it; references to it in older documents do not describe the current system. The writers that exist are:
+```json
+{
+  "variant_id": "var_51hd02",
+  "product_id": "prod_8f3ka9",
+  "seller_sku": "ACME-DOGFOOD-10LB",
+  "location_id": "loc_memphis_01",
+  "quantity_on_hand": 140,
+  "quantity_reserved": 12,
+  "quantity_available": 128,
+  "updated_at": "2026-10-14T08:15:44Z"
+}
+```
 
-- **`decrementInventoryForCartItems()`** in `src/lib/enterprise/catalog.ts` — called by the Stripe webhook after a successful shop payment (`checkout.session.completed`). For each cart line it resolves `catalog_item_id` → `sku_id` and inserts one `movement_type='sale'` row with a positive quantity, `source_type='ecommerce_order'`, `source_id` = the commerce order id. The comment in the code is explicit: this is the only way stock decreases at the moment of sale. No flat integer column is touched anywhere.
-- **`adjustInventory()`** in the same file — the admin manual-adjustment path. It handles the sign convention above and returns the new on-hand.
-- **`createCatalogProduct()`** — writes an `opening` movement when a product is created with `openingStock > 0`, recording the catalog item id as the source. The opening-stock load that seeded the store wrote 1,526 `opening` movements for the in-store shelf products.
-- **`POST /api/admin/inventory`** — the admin inventory actions route (stock-in, adjustments).
+Quantities are whole units. `quantity_available` is always `quantity_on_hand` minus `quantity_reserved`; do not compute availability yourself from stale reads — read the level. Field definitions are in Data Types and Enums (§1.1.16). Products and variants are defined in Catalog Endpoints (§1.1.3).
 
-All of them resolve the warehouse with `ensureMainWarehouse()`, which upserts the `erp_warehouses` row `(tenant_id, code='MAIN')` and returns its id. Today every movement resolves to MAIN; per-location stock does not exist in the movements model.
+## Recording a stock change
 
-### Availability math
+Stock changes are recorded as adjustments with a reason. The Platform applies the change and keeps the movement in history permanently; a level is never edited directly and a movement is never deleted.
 
-Two derivations answer "how much can be sold," at different points:
+```
+POST /inventory/adjustments
+Authorization: Bearer <your-api-key>
+Idempotency-Key: receiving-2026-10-14-po-4471
+Content-Type: application/json
+```
 
-1. **The movement-ledger derivation (storefront sale path):**
+```json
+{
+  "variant_id": "var_51hd02",
+  "location_id": "loc_memphis_01",
+  "change": 60,
+  "reason": "received",
+  "note": "Purchase order 4471"
+}
+```
 
-   ```sql
-   SUM(CASE WHEN movement_type IN ('sale','damage','scrap','ship')
-            THEN -quantity ELSE quantity END)
-   ```
+- `change` is a signed integer: positive to add stock, negative to remove it. An adjustment may not take `quantity_on_hand` below the quantity already reserved for open orders; such a request fails with `422` and code `insufficient_unreserved_stock`.
+- `reason` is required and is one of `received`, `sold`, `returned`, `damaged`, `expired`, `correction`, `count`. Use `count` with a `change` that brings the level to a physically counted total only when accompanied by a `note` stating the counted total.
+- `sold` and `returned` movements arising from marketplace orders are recorded by the Platform itself when an order is placed or a return is received (Orders Endpoints (§1.1.5), Returns Endpoints (§1.1.7)). Do not record them again for the same order.
 
-   This is what `getStockOnHand()`, `adjustInventory()`'s return value, and the CJ variant selector (`getProductVariantsByCjPid`) use. The variant selector's `inStock` flag is this sum `> 0` for the variant's SKU.
+A successful adjustment returns `201` and the movement object:
 
-2. **The `erp_stock_levels` view (admin path):** live columns are `tenant_id`, `sku_id`, `warehouse_id`, `location_id`, `on_hand`, `reserved`, `allocated`. The admin inventory route (`GET /api/admin/inventory`) reads per-warehouse `on_hand` and `reserved` from this view, defaulting to the tenant's MAIN warehouse. There is also `erp_inventory_availability`, which computes `GREATEST(on_hand − reserved − allocated − picked − packed, 0)` per SKU per warehouse.
+```json
+{
+  "id": "mov_93jd71",
+  "variant_id": "var_51hd02",
+  "location_id": "loc_memphis_01",
+  "change": 60,
+  "reason": "received",
+  "note": "Purchase order 4471",
+  "quantity_on_hand_after": 140,
+  "created_at": "2026-10-14T08:15:44Z"
+}
+```
 
-The distinction matters: the storefront's grid cards do **not** use the ledger derivation. `queryEnterpriseTaxProducts` reads `COALESCE((erp_product_variants.attributes->>'in_stock')::bool, true)` — a merchandising boolean carried on variant attributes, defaulting to true. A product can show `in_stock: true` on the grid while its ledger balance is zero, or the reverse, depending on which writer set the flag. The CJ variant selector uses the ledger; the grid uses the flag. Availability logic must state which source it means — the flag is fast merchandising state, the ledger is the financial record.
+## Reading movement history
 
-### Reservation discipline — and what is missing
+`GET /inventory/movements` returns the movements for your account and accepts `variant_id`, `location_id`, `reason`, and date-range filters (Pagination and Filtering (§1.1.19)). Use it to reconcile your warehouse records against the Platform's levels: if the totals disagree, the movement history is the record of what the Platform applied, in order.
 
-The schema has the columns (`reserved`, `allocated` on `erp_stock_levels`; the `erp_inventory_availability` view subtracts them), and the schema defines an `erp_inventory_movement_type` enum that includes `reserve`, `allocation`, `deallocation`, `pick`, `pack`, `ship` — but **no code path in the repository writes a reserve movement at add-to-bag or checkout time.** Stock is decremented at `checkout.session.completed`, after payment succeeds.
+## Holds and restricted stock
 
-Consequences:
+Stock under a compliance hold cannot be sold and is excluded from `quantity_available` while the hold stands; the hold and its reason are visible on the level object as `hold: true` and `hold_reason`. Holds are imposed and released under Governance Endpoints (§1.1.11), not through these endpoints. Stock of a brand-restricted product follows the brand rules in Brand and Manufacturer Endpoints (§1.1.12).
 
-- **Oversell window.** Between the moment two buyers see `inStock: true` and the webhook firing, nothing holds units. Two concurrent checkouts for the last unit both succeed at payment; both write `sale` movements; the ledger goes negative. Hard protection on low-stock SKUs requires a reservation write at checkout-session creation (a `reserve` movement with the session id in `source_id`, released or converted to `sale` on webhook outcome) — that build does not exist. Whether to build reservation-at-checkout is an open commercial and user-experience decision for the Company.
-- **Webhook failure.** If Stripe fires `checkout.session.completed` and the webhook is down, the order is paid and recorded in `commerce_orders` but the `sale` movements never land — stock stays inflated. The `decrementInventoryForCartItems` function's `source_id` (the commerce order id) is the idempotency key for a reconciliation job: any paid order without matching `sale` movements needs a replay. There is currently no automated reconciliation — this is a runbook item, not a live job.
-- **Double-fire.** If the webhook processes the same event twice, `decrementInventoryForCartItems` writes the `sale` movements twice. The webhook must deduplicate on Stripe event id before calling it. See Idempotency Keys (§1.1.20) for the pattern.
+## Events and errors
 
-### The balance table with no writer
+Subscribe to `inventory.low` and `inventory.out` events to react when a variant runs low or out (Webhook Event Schemas (§1.1.15)); set the low-stock threshold in the Seller Center. Fulfillment draws on these levels when a shipment is created (Fulfillment Endpoints (§1.1.6)).
 
-`erp_inventory_balances` exists in the schema with `on_hand`, `reserved`, and related columns — and it has **no live writer and zero rows for the master tenant**. An older version of the admin inventory GET read `on_hand` from this table, so every stocked product displayed 0. The current admin route reads the movement ledger via `erp_stock_levels` instead. Do not read `erp_inventory_balances` for current stock; do not write to it. A future balance writer requires a migration that seeds it from the ledger first.
+| Status | Code | Cause |
+|---|---|---|
+| 404 | `not_found` | No variant or location with that identifier exists in your account |
+| 422 | `validation_failed` | `change` is zero or missing, or `reason` is not an allowed value |
+| 422 | `insufficient_unreserved_stock` | The change would take on-hand stock below the reserved quantity |
+| 409 | `location_inactive` | The location no longer accepts stock changes |
 
-### Dropship vs. in-store
-
-The catalog splits on `erp_products.metadata->>'fulfillment_type'`:
-
-- **`in_store`** — the Company holds the units on its shelves (the admin route defines membership as the `in_store` flag OR having movement-ledger history, because the opening-stock load wrote movements without setting the flag). The stock math above applies.
-- **`supplier_dropship`** — the supplier ships it; the Company holds no stock. The admin inventory route's `dropship` tab shows these products with supplier and cost but no on-hand column, because there is nothing to count. Storefront availability for dropship SKUs comes from the feed's `in_stock` attribute, not the ledger.
-
-Brand gating (purchase order plus manufacturer authorization) applies to marketplace sellers only and never to first-party dropship — it gates onboarding, not inventory, so it never touches these endpoints. See Governance Endpoints (§1.1.11) and Brand and Manufacturer Endpoints (§1.1.12).
-
-### The admin inventory surface
-
-`GET /api/admin/inventory?tab=instore|dropship&q=&page=&warehouse_id=` (50 per page, module-gated `inventory:read` via `requireModuleApi`). The in-store tab returns per-SKU `on_hand` and `reserved` from `erp_stock_levels` at the selected warehouse (defaulting to MAIN), plus `reorder_point` and bin locations from `erp_warehouse_locations` where nonzero stock sits. Bin-level quantities read null today because per-location stock does not exist in the movements model — the interface shows '—' until that build lands. The dropship tab shows name, SKU, brand, unit price, cost, and supplier (joined from `vendors` on `metadata->>'supplier_id'`).
-
-See also: Catalog Endpoints (§1.1.3) (where the storefront surfaces stock and availability flags), Orders Endpoints (§1.1.5) (the commerce order that triggers the decrement), Fulfillment Endpoints (§1.1.6) (pick, pack, and ship movements), Webhook Event Schemas (§1.1.15) (the `checkout.session.completed` webhook contract), Data Types and Enums (§1.1.16) (movement-type enums), Idempotency Keys (§1.1.20) (idempotency for the decrement webhook).
+Error bodies follow Error Codes (§1.1.17).

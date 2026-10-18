@@ -12,58 +12,53 @@ source: "1-api-platform/1.2-developer-guide/1-2-14-franchise.md"
 
 # Franchise Integrations
 
-This guide covers building integrations for franchise locations on All About Pawz: the tenant contract every franchise integration follows, how data moves between the franchisor and a franchisee, how money is set up per location, and what franchisor and location tooling each build. The offer and sale of a franchise are governed by the Franchise Disclosure Document; this guide covers integration mechanics only, makes no representation about earnings, and promises nothing about whether or when a location opens.
+This guide covers building integrations for franchise locations on All About Pawz: how a location's data is scoped, what a location inherits from the franchisor and what it controls itself, how money readiness works per location, and what franchisor-side and location-side tooling each build. The offer and sale of a franchise are governed by the Franchise Disclosure Document and the franchise program documents in §2.4; this guide covers integration mechanics only, makes no representation about earnings, and promises nothing about whether or when a location opens.
 
-## Start with the tenant contract
+## The scoping rule
 
-The platform is multi-tenant: one codebase and one database serve the marketplace, the grooming businesses, and each franchise location as separate tenants.
+Every franchise location operates as its own account scope on the Platform, under the same API rules as every other account (Getting Started (§1.2.1)):
 
-1. Every row in every data table carries `tenant_id`, and row-level security enforces that a credential sees only its own tenant's rows. The database enforces this; it is not a filter your integration applies, so a defect in your query cannot expose another tenant's customers.
-2. The marketplace itself is a tenant. Each franchise location is a tenant. The grooming business is a tenant.
-3. Server code resolves the tenant through `TENANT_ID()` in `src/lib/crm/enterprise.ts`. It reads the environment first and falls back to the marketplace tenant when `SUPABASE_TENANT_ID` is not set. The fallback exists so development renders; in production the environment variable is always set. If your integration writes franchise data to the marketplace tenant, check the environment first.
-4. When your integration authenticates, it authenticates as a tenant, or as the platform operating across tenants with the platform's own elevated credential and an explicit tenant context on each request.
-5. Never cache data across tenant boundaries, never join across tenants, and never expose a tenant selector to anyone who is not entitled to use one. Tenant confusion is a data breach, not a display defect.
-6. The service-role key bypasses row-level security entirely — see Authentication and Authorization (§1.2.2). For that reason, every `withPg` query in the franchise paths passes the tenant explicitly: the key does not scope the query for you.
+1. **A location's key reaches that location's data.** Products, orders, customers, and settings a call returns are the calling location's. There is no parameter that widens a call into another location's records; an identifier from another location does not resolve under your key.
+2. **Authenticate as the location you are acting for.** Tooling that serves several locations holds each location's authorization separately, uses the one belonging to the location being acted on, and shows the operator which location is active before any write. Acting on the wrong location is a data incident, not a display defect.
+3. **Never mix locations' data on your side either.** Do not cache one location's records into another's views, exports, or reports. Scoping is enforced by the Platform on every call; your systems must preserve it after the response arrives.
+4. **Franchisor-level access is its own authorization.** Aggregate reporting across locations (below) is granted to the franchisor role explicitly; it is not something a location key can be stretched into, and location staff never receive it by accident of a shared login.
 
-## The franchise relationship
+Credential handling follows Authentication and Authorization (§1.2.2) without exception; the custody rules are in Security and Compliance (§1.2.21).
 
-A franchisee's tenant is linked to the franchisor's tenant as its parent through `parent_tenant_id`.
+## What a location inherits, and what it owns
 
-- The parent provides the brand and its assets, the service catalog and pricing templates, the operating procedures, and the shared platform services: payments, marketing tools, and analytics.
-- The franchisee provides the location, the staff, the customers, and local execution.
-- Data flows downhill by design. The franchisor publishes a service, a price, or a promotion; the franchisee inherits it and may override within the allowed bands. A local price override is legitimate; deleting a core service is not.
-- Data does not flow uphill without consent. The franchisor sees aggregate performance across locations, not individual customer records. Franchisee customer data stays in the franchisee's tenant.
-- The promotions module in `src/lib/enterprise/promotions.ts` implements the downhill pattern: a promotion's scope is a set of catalog products and/or taxonomy nodes, so a franchisor-level promotion can target exactly the part of the catalog a location inherits.
+- **The franchisor provides** the brand and its assets, the service and product catalog, pricing guidance and templates, operating procedures, and the shared platform services — payments, marketing tools, analytics.
+- **The location provides** its premises, staff, customers, and local execution, and owns its local operating data: its appointments, its customers' records at that location, its local settings.
+- **Data flows down by design.** The franchisor publishes a service, a price template, or a promotion; locations inherit it, and may override locally only within the bands the program allows. A local price override inside the band is legitimate; removing a core service the brand promises is not.
+- **Data does not flow up in detail.** The franchisor sees aggregate performance across its locations — the reporting below — not a location's individual customer records. A location's customer data stays that location's.
 
-## Money per tenant
+When your integration syncs catalog or pricing for a location, preserve this shape: inherited values arrive as the franchisor published them, local overrides are recorded as overrides, and a later franchisor update never silently erases a permitted local override — or quietly permits a forbidden one. Pricing mechanics are in Pricing (§1.2.10).
 
-Franchise money runs per tenant through Stripe Connect, in `src/lib/stripe-connect.ts`.
+## Money per location
 
-1. `tenant_stripe_accounts` holds one row per tenant: `stripe_account_id`, `charges_enabled`, `payouts_enabled`, and `onboarding_complete`, which tracks Stripe's `details_submitted`.
-2. The master tenant and every franchise tenant link their own bank account through Stripe Connect onboarding. Bank details are collected and held by Stripe; they are never typed into or stored in the application.
-3. The `account.updated` webhook keeps the cached flags in sync through `syncTenantStripeAccountByStripeId`.
-4. If you build franchise payouts or payroll funding, treat this table as the source of truth for whether a tenant's money setup is ready. Gate on `charges_enabled` and `payouts_enabled`, not on whether the tenant profile is filled in.
+Each location settles its own money:
 
-## Application and provisioning
+1. Payout setup is completed per location in the Seller Center: the location's own payout account, verified under the location's own business details. Until setup is complete, the location cannot receive payouts, whatever its sales.
+2. Gate your tooling on readiness as the API reports it through Payments Endpoints (§1.1.8) — charges and payouts enabled — not on whether a profile form looks filled in. The states and what each permits are defined there and in Data Types and Enums (§1.1.16).
+3. The money flow itself — collection on the seller's behalf, deductions, payout timing, reversals — is the model in Payments (§1.2.9), applied per location. A franchisor dashboard reads each location's payment state separately; locations never share a payout balance.
 
-Franchise signup is an application flow. The Franchise Disclosure Document controls the offer and sale of the franchise; nothing in this guide, in the portal, or in any integration content is an earnings representation, and no step in this flow is a promise that a location will open.
+## Provisioning a new location
 
-1. The applicant provides business details, location, ownership, and background information.
-2. The franchisor reviews and approves the application.
-3. Approval provisions the tenant: users, roles, the inherited catalog, the location record, the default settings, and the Stripe Connect onboarding link.
-4. Provisioning is idempotent and auditable. Re-running it for an existing franchise is a no-op, and every provisioned resource records its origin.
-5. Post-approval setup is the franchisee's checklist — staff, hours, services offered at the location, local overrides. Your integration's job is to make the checklist completable, not to complete it silently. A franchise that opens with the wrong hours because the system defaulted them is a franchise that blames the platform for its first bad review.
+1. The applicant completes the franchise application and review under the franchise program documents (§2.4). Nothing in the integration flow is a promise of approval or of an opening date.
+2. On approval, the location's account is provisioned: its scope, its users, the inherited catalog, the location record, its default settings, and its payout onboarding.
+3. Provisioning is safe to repeat: re-running it for an existing location leaves the location as it was rather than duplicating accounts, users, or catalog records. Anything your integration creates during setup should carry the same property — writes with idempotency keys (§1.1.20), matched on stable identifiers.
+4. Post-approval setup is the location's own checklist — staff, hours, services offered, local overrides — completed by the location in its tooling. Your integration's job is to make the checklist completable and its state visible, not to complete it silently with defaults the location never chose. A location that opens with wrong hours because a system assumed them blames the platform for its first bad review.
 
 ## Operating across locations
 
-- The franchisor's view is aggregate: revenue by location, service mix, customer satisfaction, and brand-standard compliance, computed across the tenants the franchisor is entitled to see, never by breaking tenant isolation.
-- Location switching in operational tools sets the tenant context explicitly. Every write carries the active tenant, and the interface always shows which location is active.
-- Shared services — the booking engine, payment processing, and marketing automation — run once at the platform level and serve all tenants. A franchise integration consumes them; it does not reimplement them per location.
+- **Franchisor view:** aggregate reporting — revenue by location, service mix, customer satisfaction, brand-standard compliance — read through Analytics Endpoints (§1.1.10) under the franchisor authorization, computed across exactly the locations that authorization covers.
+- **Location switching** in operational tools is explicit: the active location is chosen deliberately, shown continuously, and attached to every write. If an operator cannot tell which location they are acting on, the tool is not safe to ship.
+- **Shared services are consumed, not rebuilt.** Booking, payments, and marketing run once at the platform level and serve every location; a franchise integration uses them per location rather than reimplementing them per location.
 
 ## What to build
 
-- **Franchise management:** tenant provisioning, the inheritance-and-override model for catalog and pricing, aggregate reporting across entitled tenants, and brand-standard compliance checks.
-- **Location operations:** tenant-scoped customers, appointments, staff, and inventory, with the location context always visible.
-- **Franchisor finance:** the per-tenant Connect readiness flags, and the general ledger functions described in Analytics (§1.2.11) scoped per tenant for location profit-and-loss reporting.
+- **Franchisor tooling:** provisioning oversight, inherited catalog and pricing publication with override bands, aggregate reporting across entitled locations, brand-standard checks.
+- **Location tooling:** location-scoped customers, appointments, staff, and inventory, with the active location always visible and every action taken under that location's authorization.
+- **Franchisor finance:** per-location payout readiness and per-location reporting (Analytics (§1.2.11)), kept separate per location in your records as the Platform keeps them.
 
 Questions about a franchise integration: support@aapawz.com.

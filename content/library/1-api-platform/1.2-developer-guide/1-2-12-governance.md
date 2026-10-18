@@ -12,59 +12,58 @@ source: "1-api-platform/1.2-developer-guide/1-2-12-governance.md"
 
 # Governance
 
-The Platform's policies keep sellers honest, buyers protected, and the marketplace legally sound — enforced by software, not by hope. As an integrator, you do not write policy; you build against it. This guide teaches where the policy lives, how to check it at runtime, and what happens when it is violated.
+This guide is written for the integrator: how an integration stays in good standing — what the Platform measures, what happens when an account or an integration falls short, how certification works, and how to appeal. You do not write the Platform's policies, and your integration does not invent its own copy of them: it reads account standing from the API, surfaces it to the people who can act, and respects restrictions the moment they apply. The governing instruments are the Terms of Use (§2.1.1), the Selling Terms of Service (§2.3.1), the Developer Agreement (§2.7.1), and the API Access Tiers (§2.7.2).
 
-One methodology rule governs all of it: **reference, don't copy.** When your integration needs the return window, it reads it from the policy source — it does not hardcode "30 days" because someone remembered it in a meeting. Hardcoded policy is policy that cannot change without a deploy, and policy must be able to change without deploys. A developer's own obligations — fair use of the API, data use, rate-limit compliance — are stated in the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2).
+## The principle: apply the rule as written
 
-## The document hierarchy
+When your integration needs a rule — the return window, a response deadline, a certification requirement — take it from the governing document or from the API's current response, never from a value remembered in a meeting and hardcoded into your system. Rules change; a hardcoded rule keeps enforcing yesterday's version and calls it compliance. Where a rule affects your users, show them the rule, the document behind it, and the deadline — an account holder who can see the requirement, the evidence, and the way back is a manageable situation; one who sees only "restricted" becomes a dispute.
 
-Policy flows from the general to the specific: the Terms of Use (§2.1.1) binds everyone; the Selling Terms of Service (§2.3.1) binds sellers; program rules state the operational detail. Precedence is explicit — on conflict, the more specific document controls.
+## Checking standing
 
-Reference policy the way the documents reference each other: by title and section number, never by paraphrase. Paraphrase drifts; citations do not.
+Standing is the Platform's measure of an account, computed from the service levels in the Service Level Requirements (§2.3.2) — response times, fulfillment times, return handling — and from compliance with the instruments above. Governance Endpoints (§1.1.11) exposes standing and related records to accounts in the programs it serves.
 
-## The enforcement chain
+- **Query standing; do not compute it.** The computation belongs to the Platform and is applied identically to every account. An integration that derives its own verdict will disagree with the Platform's at the worst moment (see Analytics (§1.2.11) on shared definitions).
+- **Check at the gates that matter:** before listing new products, before a payout is expected, and on a schedule in between, so a change is discovered by your integration before it is discovered by a blocked action.
+- **Cache briefly.** Standing changes when an account remediates; a long cache delays the recovery your user has earned. Minutes, not days.
 
-Every obligation traces an unbroken path: a clause in the governing document → a clause in the audience document → a program rule → a policy registry entry → an enforcement mechanism (a table, a row-level security policy, an edge function, a scheduled job).
+## Certification
 
-Two rules follow. No obligation without an enforcement mechanism: if nothing in the system enforces a rule, the rule does not go in the documents, and your integration should not enforce it either. And no enforcement action without a written rule: if the system suspends a seller, a document says why.
+Integrations that will operate at scale or touch sensitive flows are certified before they rely on them, under the Integration Certification Policy (§2.7.22). In working terms, certification checks that the integration:
 
-When you build seller tooling, build the chain visibly: the interface shows the rule violated, the document behind it, and the enforcement action taken. A suspended seller who can see the rule, the evidence, and the appeal path is a manageable situation; a suspended seller who sees only "account restricted" is a chargeback and a public complaint.
+1. Authenticates and handles keys as Authentication and Authorization (§1.2.2) requires.
+2. Sends writes idempotently (§1.1.20) and verifies webhook signatures (Webhooks (§1.2.16)).
+3. Respects rate limits (§1.1.18) under load, including backing off rather than retrying into a `429`.
+4. Handles errors by `code` (§1.1.17), keeps account data inside the account's scope, and deletes data it should no longer hold.
 
-## Checking standing at runtime
+Prepare for certification by building to those standards from the start; an integration built to them certifies as a formality, and one built around them experiences certification as a rewrite. Keep the certified behavior in production — certification describes how the integration runs, not how it behaved during review.
 
-The integrations that matter most are the gates: before a seller lists, before a payout releases, before a dispute auto-resolves — check standing.
+## When things go wrong: enforcement
 
-Seller standing derives from the measurable service levels in the Service Level Requirements (§2.3.2) (response times, fulfillment times, return handling) and the enforcement state under the Seller Enforcement Policy (§2.3.3) (warnings, restrictions, suspensions). Your integration queries standing; it does not compute it. The computation belongs to the Platform, applied identically to every seller (see the warning in Analytics (§1.2.11) about two integrations computing the same metric differently).
+Enforcement against an account follows the Seller Enforcement Policy (§2.3.3); enforcement against an integration or partner follows the Developer Agreement (§2.7.1) and the Partner Suspension, Termination and Appeals policy (§2.7.21). The shape is graduated — notice, warning, restriction, suspension, removal — with each step stating its trigger, its effect, and its exit. Your integration's duties at each step:
 
-Cache standing briefly, not permanently: a seller who remediates should see the recovery promptly.
+- **Notice and warning:** surface the issue to the account holder with the evidence and the deadline. An integration that hides a warning from its own user has made the next step inevitable.
+- **Restriction:** respect the limitation everywhere it applies — for example, no new listings, or payouts held (see Payments (§1.2.9)) — in every flow your integration offers. A restriction honored in one screen and bypassed in another is not honored.
+- **Suspension:** stop the suspended operations cleanly. In-flight orders still deserve fulfillment where the Platform permits it, because restricting an account must not strand its buyers.
+- **Removal:** terminal and rare, and it is the Platform's decision, never an integration's. Your job is an orderly wind-down: stop calls, settle what can be settled, and delete the account's data on the schedule the Data Use, Retention and Deletion policy (§2.7.7) sets.
 
-## Enforcement steps
+Buyer-seller disputes are the adjacent track: they run under the Dispute Resolution Policy (§2.1.36), with defined response windows for the seller. Build those windows into your tooling as visible deadlines — a buyer who can see "the seller has a stated period to respond" waits; a buyer who sees nothing escalates elsewhere.
 
-The Seller Enforcement Policy (§2.3.3) defines a graduated response: notice, warning, restriction, suspension, removal. Each step has triggers (what behavior puts a seller here), actions (what the Platform does), and exits (what the seller does to come back). Your integration's job at each step is specific:
+## Appeals
 
-- **Notice and warning:** surface the issue to the seller, with the evidence and the deadline.
-- **Restriction:** enforce the limitation — no new listings, payouts held — in every flow the seller touches.
-- **Suspension:** block the seller's operations cleanly. In-flight orders still fulfill, because punishing the seller by stranding buyers is backwards.
-- **Removal:** terminal and rare, and it is the Platform's decision, not an integration's.
+An enforcement action can be appealed. Appeals on enforcement follow the Enforcement and Appeals Policy (§2.1.37); appeals under the developer instruments follow the channel the Developer Agreement (§2.7.1) and §2.7.21 provide, with notices to legal@aapawz.com where those instruments direct.
 
-The money-side enforcement already exists in code: the Stripe capability freeze (`transfers: {requested: False}`) is the technical form of a payout restriction, and transfer reversals are the technical form of a clawback (see Payments (§1.2.9)). When the policy says "hold payouts," that is the mechanism.
+- File within the window the governing policy states, with the evidence it requires. Read the window and the evidence list from the current policy — do not hardcode either, because both are set in the policy and change with it.
+- An appeal states what was decided, why it is said to be wrong, and what evidence supports that. "Please reconsider" without evidence is a delay, not an appeal.
+- While an appeal is pending, the action stands unless the decision says otherwise; keep respecting restrictions in your integration until notified of a change.
 
-## The AI disclosure records
+## Automated tooling under governance
 
-The AI disclosure rules are not just policy text — they have tables. `seller_ai_disclosures` records a per-seller, per-feature acknowledgement: a seller-operated AI feature stays off until the acknowledgement row exists. `ai_incidents` records agent-caused incidents.
-
-If your integration operates seller AI agents (support bots, listing generators, pricing advisors), it checks the disclosure row before enabling the feature and writes the incident row when the agent causes harm. The full contract is AI Agents and MCP (§1.2.20); the governance point is that disclosure is enforced in the data model, not in a terms checkbox nobody reads.
-
-## Disputes and appeals
-
-Buyer-seller disputes run under the Dispute Resolution Policy (§2.1.36): the chat-first interface gate, the 72-hour seller response window, escalation to the Platform, and the transfer-reversal remedy (see Payments (§1.2.9)).
-
-Enforcement appeals run under the Seller Enforcement Policy (§2.3.3). Three points in the appeal rules — the appeal window, whether a denied enforcement appeal can enter dispute resolution, and the invoice-evidence requirements — are set in the policy configuration. Your integration must not hardcode any of the three: read them from the configuration, so a change to the rules takes effect as a configuration change, not a code change. The appeal flow is then: file within the window, with the required evidence, through the defined channel; the Platform decides; the decision is recorded and enforced.
+If your integration includes automated or agent-driven features, the disclosure duties in AI Agents and MCP (§1.2.20) are part of standing: the feature operates only where its required disclosures and acknowledgements are in place, and incidents caused by automated behavior are recorded and reportable. An integration that enables an automated feature without its required acknowledgement is out of standing from the first action that feature takes.
 
 ## What to build
 
-- **Seller dashboards:** standing, open violations with evidence and deadlines, and the appeal path — all citing document and section.
-- **Operational tooling:** enforcement actions as API calls with the rule reference attached, so every action is auditable back to its written authority.
-- **Buyer flows:** the dispute path with its stages visible — a buyer who can see "seller has 72 hours to respond" waits patiently; a buyer who sees nothing files a chargeback.
+- **Account dashboards:** standing, open issues with evidence and deadlines, and the appeal path — each item citing the document and section it comes from.
+- **Operational tooling:** restrictions enforced at the action, not displayed as a banner the action ignores; standing checked before listing and payout flows.
+- **Buyer-facing flows:** dispute stages and their timelines shown honestly, so the process is legible to the person waiting on it.
 
-Governance integrations earn trust by being legible: the rules are written, the enforcement is traceable, and the appeal is real.
+Standing is maintained the way it is lost — in small, visible steps. An integration that keeps its account holder informed, compliant, and able to appeal has done the whole of this guide.

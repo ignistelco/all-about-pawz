@@ -12,140 +12,112 @@ source: "1-api-platform/1.1-api-reference/1-1-17-error-codes.md"
 
 # Error Codes
 
-This document covers the PostgREST error envelope, the HTTP status mapping, the PostgREST and Postgres codes a caller may receive, and the application error responses returned verbatim by the Platform's route handlers.
+This document specifies how the API reports failure: the error body every endpoint returns, the HTTP status codes in use, the error `code` values an integrator must handle, and the retry discipline that applies to each class.
 
-## Error envelope (PostgREST)
+## The error body
 
-Every table and RPC error is JSON:
+Every failed request returns a non-2xx status and this JSON body — the same shape on every endpoint:
 
 ```json
 {
-  "code": "PGRST116",
-  "details": "…",
-  "hint": "…",
-  "message": "…"
+  "error": {
+    "code": "validation_failed",
+    "message": "Field 'price' must be a decimal string with at most two decimal places."
+  }
 }
 ```
 
-`message` is human-readable and safe to surface. `details` and `hint` are diagnostic. `code` is the stable machine-readable value — switch on it, not on message text. Example:
+- `code` is the stable, machine-readable value. Switch on `code`, never on `message` text.
+- `message` is human-readable, safe to log and to show to an operator, and may be reworded over time without notice. It names the field or condition at fault where the fault is in the request.
+- Validation failures may add a `fields` object naming each offending field and its fault. Clients shall tolerate additional fields in the error object.
+- A response that is not JSON, or a connection failure, is a transport problem, not an API error: handle it under the retry rules below, not by parsing.
 
-```
-GET /rest/v1/erp_products?id=eq.not-a-uuid
-→ 400
-{"code": "22P02", "details": null, "hint": null, "message": "invalid input syntax for type uuid: \"not-a-uuid\""}
-```
+Success responses never contain an `error` object; failure responses contain nothing else.
 
-The application routes (`/api/shop/**`, `/api/pawzly/**`, `/api/admin/**`) do not use this envelope. They return their own small JSON shapes — `{"error": "…"}` or `{"ok": false, "error": "…", "message": "…"}` — documented route by route below. Two different error systems exist on this platform; know which surface you are calling.
+## HTTP status codes
 
-## HTTP status mapping (PostgREST)
-
-| HTTP | Meaning on this API |
+| Status | Meaning on this API |
 |---|---|
-| `200` | Success (GET, PATCH, DELETE, RPC) |
-| `201` | Created (POST insert; response includes the row and a `Location` header) |
-| `204` | Success, no content (DELETE with `Prefer: return=minimal`) |
-| `400` | Malformed request — bad filter syntax, invalid JSON, bad UUID format |
-| `401` | Missing or invalid `apikey` or `Authorization`; expired JWT |
-| `403` | Authenticated but RLS denied the row or rows — wrong tenant or no membership |
-| `404` | Table, RPC, or row not found |
-| `405` | Method not allowed on this path |
-| `409` | Conflict — duplicate unique key (`sku`, `option_signature`, `external_event_id`), or a violated exclusion |
-| `410` | Resource retired |
-| `413` | Payload too large |
-| `415` | Wrong `Content-Type` (must be `application/json`) |
-| `422` | Valid JSON, failed a check constraint or domain rule |
-| `429` | Rate limited (see Rate Limit Headers (§1.1.18)) |
-| `500` | Unhandled server error |
+| `200` | Success |
+| `201` | Created |
+| `400` | Malformed request — the body is not valid JSON, or a query parameter cannot be read |
+| `401` | Missing or invalid API key |
+| `403` | Authenticated, but the account's tier or standing does not permit this action |
+| `404` | No resource with that identifier exists in your account |
+| `409` | Conflict — the resource's current state forbids the action, or a uniqueness rule was hit |
+| `422` | Well-formed request that fails validation or a business rule |
+| `429` | Rate limit exceeded — see Rate Limit Headers (§1.1.18) |
+| `500` | An unexpected failure on the Platform's side |
+| `503` | The API is temporarily unavailable, for example during announced maintenance |
 
-## PostgREST codes (selection)
+A `404` is also the answer for an identifier that belongs to another account: the API does not confirm that another account's resource exists.
 
-| Code | Meaning |
-|---|---|
-| `PGRST100`–`PGRST109` | Invalid request parameters (bad `select`, unknown column, bad operator) |
-| `PGRST110`–`PGRST119` | Invalid headers or preferences |
-| `PGRST200`–`PGRST205` | JWT and authentication errors |
-| `PGRST300`–`PGRST303` | Configuration errors (server-side) |
-| `42P01` | Undefined table — the path does not exist |
-| `42703` | Undefined column — typo in `select` or filter |
-| `23505` | Unique violation (surfaced as `409`) |
-| `23503` | Foreign-key violation — referenced row missing |
-| `23514` | Check-constraint violation (surfaced as `422`) |
+## Error codes
 
-## Application error responses (verbatim from code)
+### Authentication and access
 
-### Shop checkout — `src/app/api/shop/checkout/route.ts`
-
-| HTTP | Body | When |
+| Code | Status | Meaning |
 |---|---|---|
-| `401` | `{"error": "Sign in required"}` | No session — the server-side backstop behind the client-side gate to `/access-customer`. No anonymous checkout exists. |
-| `400` | `{"error": "Your bag is empty."}` | `items` missing or empty |
-| `400` | `{"error": "A valid email is required."}` | Email missing or failing the regex |
-| `503` | `{"error": "Payments are not configured yet. Set STRIPE_SECRET_KEY in .env to enable shop checkout."}` | `STRIPE_SECRET_KEY` unset |
-| `404` | `{"error": "One of the products in your bag is no longer available."}` | Bag id fails the enterprise and legacy price-verification lookup |
-| `400` | `{"error": "\"<name>\" is not available for online purchase yet."}` | Item resolves but has no positive server-verified price |
-| `500` | `{"error": "<message>"}` | Anything else — the thrown error's message |
+| `missing_key` | 401 | No `Authorization` header was sent |
+| `invalid_key` | 401 | The key is unknown, revoked, or malformed |
+| `tier_forbidden` | 403 | The key's tier does not permit this endpoint or action |
+| `account_suspended` | 403 | The account's API access is suspended |
+| `not_a_party` | 403 | Your account is not a party to the record requested |
+| `not_brand_owner` | 403 | Your account does not own the brand record |
+| `location_forbidden` | 403 | The franchise location belongs to a different account |
 
-Note the exact strings — they include trailing periods, and the `401` text is `"Sign in required"`, not `"Sign in required."` with a period. The `503` tells the caller exactly what to fix; the `500` returns the raw message.
+### Request shape and validation
 
-### Account surface — `src/app/api/account/route.ts`
-
-| HTTP | Body | When |
+| Code | Status | Meaning |
 |---|---|---|
-| `503` | `{"error": "Supabase is not configured."}` | Supabase URL or key missing (thrown at module init) |
-| `503` | `{"error": "Accounts are not configured."}` | Accounts feature flag off |
-| `401` | `{"error": "Sign in required."}` | No session — note the period; different from checkout's periodless string |
+| `malformed_json` | 400 | The request body is not valid JSON |
+| `validation_failed` | 422 | A field is missing, malformed, or not an allowed value; `message` names the field |
+| `invalid_filter` | 422 | A list filter value cannot be applied |
+| `invalid_period` | 422 | A date range is reversed or malformed |
+| `period_too_long` | 422 | A reporting range exceeds the maximum span |
+| `invalid_barcode` | 422 | A barcode is not a valid GTIN |
+| `evidence_required` | 422 | A submission that requires an evidence document arrived without one |
+| `consent_required` | 422 | A submission that requires recorded consent arrived without it |
 
-### Pawzly chat — `src/app/api/pawzly/chat/route.ts`
+### State and conflicts
 
-| HTTP | Body | When |
+| Code | Status | Meaning |
 |---|---|---|
-| `429` | `{"message": "You're sending messages quickly — give me a moment and try again."}` | In-memory per-IP throttle: more than 20 requests in 60 seconds |
-| `400` | `{"error": "bad_request"}` | Body is not parseable JSON |
-| `400` | `{"error": "message_required"}` | Empty message without `open: true` |
+| `not_found` | 404 | The resource does not exist in your account |
+| `duplicate_sku` | 409 | The `seller_sku` is already in use in your account |
+| `already_shipped` | 409 | The order has shipped and cannot be cancelled |
+| `invalid_state` | 409 | The action is not available in the resource's current status |
+| `schedule_conflict` | 409 | A scheduled price change overlaps an existing schedule |
+| `location_inactive` | 409 | The stocking location no longer accepts changes |
+| `appeal_exists` | 409 | An appeal has already been filed for this violation |
+| `idempotency_conflict` | 409 | The idempotency key was already used with a different request body |
 
-The assistant also has a soft-failure path: if neither triage nor the gateway produces a reply, the client gets `200` with a human fallback message urging the caller to phone their vet — an operational degradation, not an error status.
+### Resource rules
 
-### Vet leads — `src/app/api/vet-leads/route.ts`
-
-| HTTP | Body | When |
+| Code | Status | Meaning |
 |---|---|---|
-| `429` | `{"error": "Too many requests. Please try again shortly."}` | In-memory per-IP throttle: more than 5 requests in 10 minutes |
-| `400` | `{"error": "Invalid request"}` | Body is not parseable JSON |
-| `400` | `{"error": "Name, symptoms and an email or phone are required."}` | Required fields missing |
-| `400` | `{"error": "Enter a valid email."}` | Email fails the regex |
-| `400` | `{"error": "Please agree to be contacted by a veterinarian."}` | `consent !== true` |
-| `500` | `{"error": "Could not submit right now. Please call (901) 722-1114."}` | Database write failed — fallback is the salon phone number in the source response |
+| `insufficient_unreserved_stock` | 422 | A stock change would take on-hand stock below the reserved quantity |
+| `quantity_exceeds_order` | 422 | Shipped quantities would exceed the order |
+| `invalid_tracking_number` | 422 | The tracking number does not match the carrier's format |
+| `amount_exceeds_balance` | 422 | A refund amount exceeds the payment's unrefunded balance |
+| `compare_at_below_price` | 422 | A reference price is below the selling price |
+| `vcpr_not_current` | 422 | A prescription action was attempted without a current VCPR |
 
-### Consultations — `src/app/api/consultations/convert/route.ts`
+### Platform
 
-| HTTP | Body | When |
+| Code | Status | Meaning |
 |---|---|---|
-| `400` | `{"error": "consultationId required"}` | No consultation id in body |
-| `404` | `{"error": "Consultation not found"}` | Unknown id |
+| `rate_limited` | 429 | Too many requests; wait for the interval in the rate-limit headers |
+| `internal_error` | 500 | An unexpected failure; safe to retry a read, and a write carrying an idempotency key |
+| `temporarily_unavailable` | 503 | Temporary unavailability; retry after a delay |
 
-### Admin pattern — "not configured" responses
+Endpoint references add endpoint-specific codes in their own error tables (for example Catalog Endpoints (§1.1.3) and Pricing Endpoints (§1.1.9)); the codes above are the shared set, and a code keeps the same meaning wherever it appears.
 
-The admin routes use 503 responses instead of returning substitute data. When an integration is missing, the API says so rather than returning mock values:
+## Retry discipline
 
-| HTTP | Body | Source |
-|---|---|---|
-| `503` | `{"error": "Supabase is not configured."}` | Most admin routes when env is missing |
-| `503` | `{"ok": false, "error": "stripe_not_configured"}` plus message | `src/app/api/admin/card-payments/route.ts` |
-| `503` | `{"ok": false, "error": "usps_not_configured", "message": "USPS is not configured — add USPS API credentials in Admin → Settings → Shipping."}` | `src/app/api/admin/commerce/actions/route.ts` |
-| `503` | `{"ok": false, "error": "shippo_not_configured", "message": "Shipping is not configured — set a Shippo API key in Admin → Settings → Shipping."}` | same |
+- **Retry with backoff:** `429` (after the wait stated in Rate Limit Headers (§1.1.18)), `500`, and `503`. Use increasing delays — for example 1, 4, and 16 seconds — and stop after a small number of attempts.
+- **Never retry unchanged:** `400`, `401`, `403`, `404`, `409`, `422`. The request or the resource state is the problem; repetition changes nothing and repeated authentication failures may be treated as misuse.
+- **On `409` for a create:** the resource may already exist (a prior attempt succeeded). Re-read it before deciding to resend, and send writes with an `Idempotency-Key` header so retries are applied once (Idempotency Keys (§1.1.20)).
+- **Log the `code`, the status, and the request path** for every failure you surface to an operator. Do not log your API key.
 
-## The client-safe sanitizer — `src/lib/api-error-text.ts`
-
-`sanitizeApiErrorText(text, fallback)` scans any client-bound error string for technical residue (PostgREST codes, `42xxx` Postgres codes, `relation … does not exist`, JSON error shapes) and, if matched, swaps the whole string for plain language:
-
-> "We hit a snag saving your details. Please try again — if it keeps happening, call the salon and we'll get you booked right away."
-
-The server-side mapper `src/lib/db-errors.ts` is the primary defense; the sanitizer is the fallback. It is a pure function, safe for client components. If a Postgres code appears in the UI, something upstream failed to sanitize.
-
-## Application codes
-
-No `PAWZ_*` application error code is emitted anywhere in the repository or schema. Clients must not switch on such codes; use the HTTP status, the PostgREST `code` where present, and the response bodies documented above.
-
-## Retry guidance
-
-Retry with backoff: `429`, `502`, `500` (once, then escalate). Never retry: `400`, `401`, `403`, `404`, `409`, `422` — the request is wrong, not unlucky. For `409` on idempotent creates, re-read the resource instead of resending (see Idempotency Keys (§1.1.20)). For the chat and vet-lead `429`s, the retry interval is measured in minutes — the throttle is per-minute or per-ten-minutes, so an immediate retry is guaranteed to fail again.
+If a `500` persists for a request that should succeed, contact support@aapawz.com with the time (UTC), the path, the status, and the `code` — never with your key.

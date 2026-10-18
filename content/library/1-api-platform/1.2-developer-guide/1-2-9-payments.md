@@ -12,79 +12,56 @@ source: "1-api-platform/1.2-developer-guide/1-2-9-payments.md"
 
 # Payments
 
-Payments on the Platform run on Stripe. This guide teaches two things, and keeps them distinct: how money moves in the deployed shop checkout today, and the Connect Express destination-charge model that marketplace sales use. Build to the model that governs your sale, and do not present one as the other.
+This guide covers money through the API as an integrator meets it: how a buyer's payment becomes a paid order, how your share reaches you as payouts, how refunds and reversals unwind a sale, and the records your integration keeps so any amount can be explained. Endpoint detail is in Payments Endpoints (§1.1.8). The legal basis for how the Platform handles sale proceeds is the Selling Terms of Service (§2.3.1), summarized below; the amounts your account is charged are in your account's fee terms, not in this guide.
 
-## How money moves today: the deployed path
+## Goal and prerequisites
 
-The shop checkout is `POST /api/checkout` (`src/app/api/checkout/route.ts`). It takes `{ productId, quantity }`, looks the product up server-side (the price is never trusted from the client), requires `product.stripePriceId` — no Stripe price, no sale, answered `400` — creates the order in `PAYMENT_PENDING` / `UNPAID` with frozen line items, then creates a Stripe Checkout Session: `mode: "payment"`, `line_items: [{ price: product.stripePriceId, quantity }]`, success and cancel URLs back to `/shop`, and `metadata: { orderId, productId, type: "product" }`. The browser redirects to the session URL.
+**Goal:** for any order, your integration can answer "show me the flow of funds" — what the buyer paid, what was deducted, what you received or will receive, and what was reversed and why — from records, not from reconstruction.
 
-Note what this is: a merchant-model charge. The buyer pays the Platform's Stripe account. There is no `application_fee_amount` and no `transfer_data.destination` in this path — destination charges are the marketplace model described below, not the deployed shop path. If `STRIPE_SECRET_KEY` is not set, the route fails with `503` outright rather than pretending.
+**Prerequisites:** an account in good standing with payout details completed in the Seller Center (buyers' payments cannot settle to an account whose payout setup is unfinished), orders flowing in (Orders (§1.2.6)), and a subscription to payment events (Webhooks (§1.2.16)).
 
-## The webhook is the money router
+## How money moves
 
-Everything after the charge lands in `src/app/api/stripe/webhook/route.ts`, keyed on `session.metadata.type` — one route, many flows: `gift_card` (issues the card, idempotently per session id), `shipping_club` (activates the membership row), `bath_club_signup` (activates the pending membership, posts perks points, sends the member welcome and the salon signup alert), `booking_payment` and `booking_deposit` (the idempotent applier flips the booking to CONFIRMED, sets paid and balance, sends the confirmation), and the shop order flow.
+1. **The buyer pays the Platform at checkout.** The order is created in a payment-pending state; its line items carry the prices as charged, and those frozen values are the record of the sale (Orders (§1.2.6)).
+2. **The Platform confirms payment.** Confirmation arrives through the Platform's payment processing — never through the buyer's return to a success page, which proves nothing. On confirmation the order moves to paid, and only then does fulfillment begin (Fulfillment (§1.2.7)).
+3. **Your share settles as a payout.** Under the Selling Terms of Service (§2.3.1), each seller appoints the Platform as its limited payment collection agent: the Platform accepts the buyer's payment on your behalf, deducts the amounts your terms provide for (platform fees, and any reserves or adjustments those terms allow), and pays the remainder to your payout account on the payout schedule in your terms. Payment by the buyer to the Platform is payment to you — the buyer's obligation is satisfied at that point, and settlement to you follows the schedule.
+4. **Payout timing is deliberate.** Payouts settle after a delay stated in your terms. The delay is the dispute window made mechanical: funds remain reachable for refunds and reversals while a buyer can still dispute the sale, instead of being clawed back from an empty balance.
 
-The shop branch — `handleCheckoutCompleted` — is the pipeline your integration must understand:
+Keep the three records distinct in your own books: the buyer's charge, the deductions, and your payout are three facts, and collapsing them into one net figure is how reconciliation fails.
 
-1. Stamp the order paid, with `stripe_payment_intent_id`.
-2. Decrement inventory from the session metadata's `cart_items`.
-3. Fan out to `createSupplierOrders`.
-4. Log the `payment_confirmed` fulfillment event.
-5. Post perks points (idempotent on source and source_id).
-6. Enroll the customer in the CRM.
-7. Send the branded order receipt.
-8. Post to the accounting general ledger via `postStripePaymentToGl` (revenue and cash for shop orders; deposit liability for bookings).
+## Reading payment state
 
-Each step is independently wrapped so a failure in one does not block the others — a failed receipt email never blocks the supplier split. The handler is idempotent on `processor_transaction_id` (the payment intent id): the same `checkout.session.completed` arriving twice does not double-post the ledger.
+Use Payments Endpoints (§1.1.8) to read, per order or per payout: the amount charged, the currency, the amounts deducted, the amount payable to you, the payout state, and any reversals. Money is always a decimal string with a `currency` (§1.1.1) — reconcile in decimal arithmetic, in the stated currency, and never assume a payout equals an order total: fees, reserves, and adjustments sit between them by design.
 
-The other events: `payment_intent.succeeded` is the POS and manual-payment twin (same ledger, CRM, and receipt shape); `charge.refunded` writes `commerce_refunds`; `invoice.paid` handles subscription renewals. Signature verification is `stripe.webhooks.constructEvent(rawBody, sig, webhookSecret)` — no signature, no processing.
+## Refunds and reversals
 
-## Counter card payments: the pending-charge pattern
+When a sale unwinds — a return (Returns (§1.2.8)), a cancellation, a fulfilled-never-delivered order, a buyer dispute — the money unwinds with it:
 
-`src/lib/card-payments.ts` is the best-designed money code in the repository and worth studying. A card payment at the register (or the header Process Payment modal) completes four ways — keyed (staff types the card via Stripe Elements), link (the customer pays on a Stripe Checkout page), on_file (charge the customer's saved Stripe payment method), and manual (recorded only, the pre-existing `take_payment` path).
+- **Refunds to the buyer** are issued through the returns and orders flows and recorded against the original payment. Issue them with an `Idempotency-Key` (§1.1.20); a retried refund must never pay twice.
+- **Reversals against your balance** recover amounts already earmarked or paid to you when the Platform makes the buyer whole: the reversal is recorded against the original sale with its reason, and appears in your payment records — read it there rather than discovering it in a short payout.
+- **Reserves and holds** may apply under your terms — for elevated dispute rates, new accounts, or specific orders. A hold is visible in the payment record with its ground; if your integration reconciles payouts, it must read holds as data, not treat every shortfall as an error.
+- **Capability consequences** follow sustained problems: an account whose disputes or fraud signals stay high can have payouts paused while the underlying issue is remediated, under the Seller Enforcement Policy (§2.3.3) and Governance (§1.2.12).
 
-Paths 1–3 all start by writing a `stripe_pending_charges` row snapshotting everything needed to finish the business write; when Stripe confirms, `finalizePendingCharge()` completes through the same code as a counter-paid sale (`completePosSale` for POS, the same `commerce_payments` insert `take_payment` makes). No parallel money logic. Finalization claims the row atomically, so the client confirm call and the Stripe webhook can race safely.
+## Card data never touches your integration
 
-Cards on file live on the Stripe customer — resolved through the chain CRM customer → shop twin → `customers."stripeCustomerId"` (`resolveStripeCustomer`); no local table stores Stripe payment-method ids, and new cards land on the Stripe customer via `setup_future_usage`. If Stripe is not configured, the module fails with `503`, code `stripe_not_configured`, and a message that says exactly what still works: "Cash, check, gift card, or a manual card record still work."
+Buyers' card details are collected and processed by the Platform's payment processing; they never pass through the API, and they must never pass through your systems. Your integration receives payment identifiers, amounts, and states — never card numbers, never security codes. If any part of your system finds itself accepting, logging, or transmitting raw card data, stop that flow and contact support@aapawz.com: handling raw card data forfeits payment-related scopes under the API Access Tiers (§2.7.2) and creates liability no integration benefit justifies.
 
-## Per-tenant Connect accounts
+## Reconciliation
 
-`src/lib/stripe-connect.ts` manages `tenant_stripe_accounts` — one row per tenant recording that business's Stripe Connect (Express) account: `stripe_account_id`, `charges_enabled`, `payouts_enabled`, and `onboarding_complete` (which tracks Stripe's `details_submitted`). The master tenant and every franchise tenant links its own bank through Stripe Connect onboarding; bank details are collected and held by Stripe, never typed into or stored in the application. The `account.updated` webhook keeps the cached flags in sync via `syncTenantStripeAccountByStripeId`.
+Reconcile on a short cadence — daily beats monthly, because drift is cheap to find the day it happens:
 
-This is the Connect footprint that exists today: tenant-level Express accounts for payouts.
+1. Pull payouts and their component sales through Payments Endpoints (§1.1.8) with cursor pagination (§1.1.19).
+2. Match each component to an order in your records by Platform `id`; match amounts in decimal, in currency.
+3. Account for every difference with a named category — fee, reserve, reversal, refund, timing (earned, not yet payable). A difference without a category is an open item, not a rounding note.
+4. Investigate open items older than one payout cycle with support@aapawz.com, quoting the payment and order identifiers.
 
-## Marketplace sales: Connect Express destination charges
+## Failure handling
 
-Marketplace sales — a buyer paying a seller through the Platform — use destination charges. Sellers hold Express accounts; Stripe handles seller onboarding, identity verification (KYC), and 1099-K generation; the Platform keeps control of branding, fees, and payout timing. At checkout the backend creates a PaymentIntent with the platform fee declared up front and the seller's Express account as the transfer destination:
-
-```python
-intent = stripe.PaymentIntent.create(
-    amount=10000,                  # $100.00 charged to the buyer
-    currency="usd",
-    application_fee_amount=1000,   # platform fee, skimmed automatically
-    transfer_data={"destination": "acct_123SellerExpressID"},  # $90.00 to the seller
-)
-```
-
-One API call: the charge settles to the platform balance, Stripe routes the seller's share to the Express balance, and keeps the application fee. Money moves Buyer → Stripe → Seller; the Platform's bank account never sits in the middle. Payouts settle on a 7–14 day rolling delay configured on each Express account's payout schedule — the dispute window made mechanical, so clawbacks pull from a balance that still holds the funds.
-
-Clawbacks are transfer reversals (`stripe.Transfer.create_reversal`, with `refund_application_fee=True` when the Platform makes the buyer whole); persist the transfer ID alongside every PaymentIntent, because without it you cannot reverse. Fraud velocity or ignored disputes trigger capability freezes (`transfers: {requested: False}`) — withdrawals stop, the balance stays available for reversals and refunds, and re-enable runs through the defined remediation path, not a phone call.
-
-## The legal basis: the limited payment collection agent
-
-The money model rests on the Selling Terms of Service (§2.3.1), which provides:
-
-1. **Limited agent appointment** — each seller appoints the Platform as its limited payment collection agent solely to accept buyer payments on the seller's behalf.
-2. **Satisfaction of buyer obligation** — payment to the Platform is payment to the seller, extinguishing the buyer's obligation, and the seller looks solely to the Platform for settlement, less fees, reserves, and chargebacks.
-3. **Platform remedy and clawbacks** — the Platform may delay or withhold payouts, execute transfer reversals from the Stripe balance or linked bank account, enforce rolling reserves or minimum balances, and freeze transfer capability.
-4. **Indemnification** — the seller holds the Platform harmless for losses, negative balances, and bank fees from seller-originated disputes, chargebacks, or fraud.
-
-Combined with the Buyer → Stripe → Seller flow discipline, this is the money-transmitter safe harbor. The Platform acts as the seller's limited payment collection agent; it does not custody third-party funds.
+- **Order paid but no payout line appears** — check the payout schedule first (settlement is delayed by design), then holds, then read the payment record directly before escalating.
+- **Amount mismatch** — re-read the payment record; the frozen line items on the order (§1.2.6), not the current catalog price, are what the buyer was charged.
+- **`5xx` on a refund or a payment write** — retry with the same idempotency key after backoff; never issue the same refund under a fresh key to "make it go through."
+- **Webhook received for an unknown payment id** — fetch it through Payments Endpoints (§1.1.8) under your account's scope; an id that does not resolve under your account is not yours to act on.
 
 ## What to persist
 
-Every payment writes a complete trail: the PaymentIntent or session ID, the transfer ID, the application fee amount, the destination account, the payout schedule in effect, and every reversal with its reason. "Show me the flow of funds" must have a one-query answer. Build the ledger first, the checkout second.
-
-## Card data
-
-Card data never touches your integration or the Platform's database. Stripe handles input, tokenization, and storage; the Platform sees PaymentIntent IDs, transfer IDs, and fee amounts — never card numbers, never security codes. An integration found handling raw card data loses its payment scopes immediately, under the API Access Tiers (§2.7.2).
+For every sale: the order `id`, the payment identifier the API returns, amounts charged, deducted, and payable, the payout it settled in, and every reversal with its reason. Keep these records for at least the dispute and tax windows your terms state. "Show me the flow of funds" must have a one-lookup answer in your system, because a buyer, an auditor, or a dispute will eventually ask it.

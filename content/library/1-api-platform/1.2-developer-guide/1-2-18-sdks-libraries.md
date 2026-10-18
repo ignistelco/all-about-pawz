@@ -12,54 +12,57 @@ source: "1-api-platform/1.2-developer-guide/1-2-18-sdks-libraries.md"
 
 # SDKs and Libraries
 
-No official client packages are published for the Pawz Shop API. None are needed to start: the API is plain REST over HTTPS with JSON bodies, and `curl`, any HTTP client, and the authentication header are enough. This guide states the client contract — the five behaviors every client must implement, the design decisions the platform's own code demonstrates, and the limits of what a client may do — so code you write today follows the same contract the official clients for Python, TypeScript/JavaScript, and Ruby are built to when they are released. API access itself is issued by the Company and is not self-serve; see API Policies (§1.2.25).
+No official client packages are published for the All About Pawz API, and none are needed to start: the API is HTTPS and JSON, and any standard HTTP client plus the authentication header is enough. This guide states the client contract — the behaviors every client, official or hand-built, must implement — so code you write today keeps working the same way if an official client is published later. The terms that govern client software built on the API are the SDK License Terms (§2.7.9); the rules of API use are summarized in API Policies (§1.2.25). API access itself is issued by the Company and is not self-service; see Getting Started (§1.2.1).
 
 ## The client contract
 
-Every client, official or hand-built, does the same five things:
+Every conforming client does the same five things:
 
-1. **It authenticates.** It takes the credential once, attaches it to every request, and never logs it.
-2. **It paginates.** Collection methods return iterators, not arrays, walking every page without you managing offsets, with a stable `order` so inserts mid-walk do not cause skips.
-3. **It retries.** Transient failures — `5xx`, `429`, network errors — get exponential backoff with jitter, honoring `Retry-After`. Permanent failures — `4xx` other than `429` — surface immediately with the platform's error shape; see Core Concepts (§1.2.3).
-4. **It is idempotent.** Write methods accept an idempotency key and generate a UUID when you do not provide one, mirroring the `commerce_idempotency` pattern the point-of-sale writer uses server-side. Retries never double-create.
-5. **It is versioned.** The client pins an API version. Upgrading the client library never silently changes the API version underneath you.
+1. **It authenticates.** It accepts the API key once, attaches it as the bearer token on every request (§1.1.2), and never logs it, never embeds it in distributed code, and never sends it to any host other than the Platform base URL.
+2. **It paginates.** Collection methods walk every page using the cursor the API returns (Pagination and Filtering (§1.1.19)) and hand your code a single stream of results, so a walk is one loop in your application rather than cursor bookkeeping in every call site.
+3. **It retries correctly.** Transient failures — `5xx`, `429`, network errors — are retried with exponential backoff and jitter, honoring the retry guidance in rate-limit responses (Rate Limit Headers (§1.1.18)). Permanent failures — other `4xx` — surface immediately with the API's error shape intact (Error Codes (§1.1.17)); see Core Concepts (§1.2.3).
+4. **It is idempotent.** Write methods accept an idempotency key and generate a unique one when you do not provide it (Idempotency Keys (§1.1.20)), and automatic retries reuse the same key, so a retry can never double-create a product, a price, or a refund.
+5. **It preserves the contract.** It sends money as decimal strings with currency, timestamps as ISO 8601 UTC, and ids as opaque strings, exactly as the Overview (§1.1.1) specifies — and it ignores unknown response fields rather than failing, so additive API changes do not break deployed clients.
 
-## What the platform's own code teaches
+## Error handling in client code
 
-The `repo` helper in `src/lib/repo.ts` is the closest thing to a client library in the codebase, and its design decisions are worth copying:
+Map the API's error shape — `{"error": {"code": "…", "message": "…"}}` — to distinct outcomes in your code, because the recovery differs by class:
 
-- **Typed resource mapping.** Resource names are decoupled from table names — `"products"` maps to `commerce_products` through the `CmsResource` map — so a table rename does not ripple through every call site.
-- **Caching with explicit invalidation.** Reads are cached through `src/lib/cache.ts`. The cache is a performance feature with a correctness contract, not a hope.
-- **Graceful degradation.** When keys are not configured, reads return empty results instead of throwing: the client fails in a way the interface can render, not in a way that crashes the page.
+- **Authentication failure (`401`)** — stop and alert a human. The key is wrong, corrupted, or revoked; retrying cannot fix any of those.
+- **Authorization failure (`403`)** — the key's scope or tier does not permit the call. Surface it; request scope (§1.2.2) rather than probing alternatives.
+- **Not found (`404`)** — the id does not resolve under this account. Check the id's provenance before retrying anything.
+- **Validation failure (`400`)** — your request is malformed. Log the `code` and the request; fix the data at its source.
+- **Rate limited (`429`)** — back off as the headers direct. A client that treats `429` as a generic error and retries immediately is a policy problem, not a bug.
+- **Server failure (`5xx`)** — retry with backoff and the same idempotency key on writes.
 
-For anything transactional — the point-of-sale writer, the card payments module, the supplier splitter — the codebase skips the REST wrapper and uses `withPg` in `src/lib/crm/enterprise.ts`, direct Postgres with retries, because transactions and exact SQL semantics do not survive the PostgREST translation. Your client should offer both paths: the convenient REST surface for reads and simple writes, and a direct path for the operations that need exact transactional behavior.
-
-## Patterns by language
-
-- **Python:** synchronous-first with an async variant, built on `httpx`. Construct the client once — `client = PawzShop(api_key=..., environment="sandbox")` — then call resource methods such as `client.orders.get(order_id)` and `client.products.list(...)`.
-- **TypeScript/JavaScript:** promise-based, with types generated from the API schema — a typed `Order` from `client.orders.retrieve(id)`, with types updating at each API version.
-- **Ruby:** the same shape, with blocks for pagination.
-
-All three share one error taxonomy: `AuthenticationError`, `NotFoundError`, `RateLimitError`, `ValidationError`, `IdempotencyConflictError`, `ServerError`. Catch the specific error, not the base class, because the recovery differs: rotate the key, fix the request, back off, or stop retrying.
+Catch the specific class, never the general one: code that handles all failures alike will retry `401`s, swallow validation errors, and double-send writes it meant to protect.
 
 ## What clients do not do
 
-Clients are transport and convention, not business logic.
+A client is transport and convention, never business logic:
 
-- They do not compute prices. Prices are stored — see Pricing (§1.2.10) — and the 1.55 multiplier lives in the pipeline, not in any client.
-- They do not decide tax. Tax follows the platform's tax configuration — see Payments (§1.2.9).
-- They do not apply enforcement decisions; those are the Company's, under the policies summarized in API Policies (§1.2.25).
-- They do not parse the platform's TEXT money columns silently. That is what `parseMoney` in `src/lib/orders/lifecycle.ts` is for; your client should expose the same helper rather than letting every integrator discover a value like `"$25.27"` the hard way.
-- They do not cache aggressively. Caching policy is your application's decision, because staleness tolerance varies by use case.
+- It does not compute prices. Prices are the price of record set through the pricing resource (Pricing (§1.2.10)); a client that adds its own arithmetic invents a second price.
+- It does not decide tax, fees, or payout amounts. Those come back from the API's payment resources (Payments (§1.2.9)).
+- It does not apply standing, authorization, or program decisions. Those are the Platform's, read from the API, not re-derived in client code.
+- It does not reformat money or timestamps "helpfully." The decimal string the API returned is the value; converting it to a float in the client loses the precision the format exists to protect.
+- It does not cache aggressively by default. Staleness tolerance is your application's decision, made per resource — prices and availability stale-cache very differently from a brand record.
 
-A client library that starts making business decisions stops being a client: two integrations on two client versions would then apply two different policies.
+A client that starts making business decisions stops being a client: two integrations on two client versions would then apply two different policies to the same data.
 
 ## Building your own client
 
-If you work in a language without an official client, build a thin one. Wrap authentication, add the retry policy, implement pagination iterators, generate idempotency keys on writes, map the error shape to exceptions, and add the `parseMoney` equivalent for the TEXT money columns. Keep it thin: every line of business logic in your client is a line that can drift from the platform's behavior. Because both your client and the official clients implement this same contract, moving to an official client later is mechanical — same method names, same patterns.
+If you work in an environment without a suitable HTTP stack, build a thin client:
+
+1. One constructor holding the key and the base URL — nothing else global.
+2. One request path that attaches authentication, sets JSON headers, and applies the retry policy.
+3. One pagination iterator per collection pattern.
+4. Idempotency-key generation on every write method.
+5. Error mapping exactly as above, with the API's `code` preserved on every raised error.
+
+Keep it thin. Every line of business logic in your client is a line that can drift from the Platform's behavior, and drift in client code is discovered by your users, in production, one integration at a time. Because your client and any future official client implement the same contract, moving later is mechanical: same method shapes, same error classes, same pagination pattern.
 
 ## Versioning and upgrades
 
-Client versions track API versions explicitly, and the changelog says so. Upgrading within a major version is safe: bug fixes and additive features only. A new major version means new API version support, with a migration guide covering renamed methods, reshaped responses, and retired patterns. Pin your client version in production. Using the latest version in development is fine; in production it is how an ordinary weekday deploy breaks checkout.
+Pin your client dependencies in production, as you pin any dependency. The API itself changes additively and announces non-additive change in advance (Changelog (§1.1.23); Deprecation and Breaking Changes Policy (§2.7.19)) — but your client's behavior is yours: upgrade deliberately, read the release notes of anything you depend on, and test writes against your integration environment before a client upgrade reaches the process that fulfills orders. "Latest" is a development convenience; in production it is how an ordinary weekday breaks checkout.
 
 Questions about clients: support@aapawz.com.

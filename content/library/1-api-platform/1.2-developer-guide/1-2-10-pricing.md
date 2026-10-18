@@ -12,53 +12,72 @@ source: "1-api-platform/1.2-developer-guide/1-2-10-pricing.md"
 
 # Pricing
 
-Pricing on the Platform follows one rule with no exceptions: the displayed price is computed once, at write time, and stored. Nothing in the read path — not the storefront, not an edge function, not the API — multiplies, adds, or adjusts. Price is data, not logic.
+This guide covers setting and reading prices through the API: how the price a buyer sees is the price you set, how changes take effect, how promotions differ from prices, and how to keep your prices correct when your costs change. Endpoint detail is in Pricing Endpoints (§1.1.9). Prices connect to the rest of the system in two places: the catalog (Catalog (§1.2.4)) holds the products prices attach to, and orders (Orders (§1.2.6)) freeze the price as charged at purchase time.
 
-Every pricing bug in the Platform's history came from something computing a price at read time that disagreed with the stored price, which is why the rule is absolute: if you see a wrong price on the site, the question is always "what was written to the price row," never "what did the frontend compute." One codebase fact worth knowing: the 1.55 multiplier appears nowhere in the application code — pricing is computed in the import and pricing pipeline (SQL), not in TypeScript. The read path does no arithmetic at all.
+## Goal and prerequisites
 
-## The formula
+**Goal:** every sellable product has exactly one current price — the price you intend — and a price change you make is the price buyers see, with no other system quietly recomputing it.
 
-Displayed price equals supplier cost times 1.55, plus shipping:
+**Prerequisites:** products in the catalog with stable identifiers (§1.2.4), an API key with pricing scope, and your own price decisions made in your system — the API records and applies prices; it does not decide your margins for you.
 
+## The one rule
+
+**The displayed price is the price of record.** The price stored for a product through the pricing resource is the price the storefront shows and the price the buyer is charged. Nothing recomputes it at display time, and your integration must not compute display prices on its own side either: read the price of record and show it, or set a new price of record and let that be shown. Two systems computing "the price" by their own arithmetic will eventually disagree, and the buyer sees the disagreement. If a price looks wrong, the question is always "what price of record was set, and when" — answerable from the pricing resource — never "what did some page calculate."
+
+## Step 1: Set a price
+
+Set or update a product's price through Pricing Endpoints (§1.1.9):
+
+```http
+POST https://www.aapawz.com/api/pricing
+Authorization: Bearer <your-api-key>
+Content-Type: application/json
+Idempotency-Key: <a-unique-value-for-this-write>
+
+{
+  "product_id": "<product-id>",
+  "amount": "24.99",
+  "currency": "USD"
+}
 ```
-price = (cost × 1.55) + shipping
-```
 
-The 1.55 is the Platform's 55% markup; the shipping component is the weight-based tier ($9 / $12 / $15 / $19 / $32 / $39 / $46 / $60 bands) for PetDropshipper items. The multiplication happens once, when the price row is written — by the import pipeline, the pricing function, or an admin action — and the result lands in `commerce_prices.price` against the catalog item.
+- Amounts are decimal strings with a `currency` (§1.1.1). Never send floating-point numbers for money.
+- Send every write with an `Idempotency-Key` (§1.1.20): concurrent or retried price writes must converge on one price of record, not stack into several.
+- The response confirms the price now in effect. Store that confirmation — amount, currency, and the time it took effect — in your system against the product, so your records and the Platform's can be compared at reconciliation.
 
-A product whose supplier cost changes gets its price recomputed and rewritten; the storefront never does the math. The price row also carries `cost_price` and `shipping_cost`: the audit trail of how the price was derived. If those are empty, the row's origin is unknown — treat it as suspect.
+Field detail, including effective dating where the resource supports it, is in Pricing Endpoints (§1.1.9) and Data Types and Enums (§1.1.16); complete calls are in Request and Response Examples (§1.1.21).
 
-## CJ freight: the landed-cost rule
+## Step 2: Change prices when your inputs change
 
-CJ Dropshipping items follow the same formula with one substitution: instead of the generic weight tier, the shipping component is the destination-specific freight quoted from CJ's `POST /api2.0/v1/logistic/freightCalculate`. CJ's freight is the Platform's actual shipping cost on those items — CJ ships directly to the customer — so the displayed price becomes `(product cost × 1.55) + quoted CJ freight`.
+Prices change when your costs, your freight, or your competitive position change. The working discipline:
 
-This is also why seller selection across duplicate CJ listings uses landed cost (product + freight), not product cost alone: suppliers who inflate freight to mask low product costs lose under landed-cost comparison. Until a CJ item has its freight quoted, its price row is incomplete — the item is sellable only once the freight component is in.
+1. Compute the new price in your own system, by your own pricing decisions.
+2. Send the result — the finished price, not the inputs to a formula. The API stores prices, not pricing recipes; a later reader sees the price that was in effect, not a reconstruction.
+3. Verify by reading the price back through Pricing Endpoints (§1.1.9) after bulk changes, and reconcile your price list against the Platform's on a schedule (pagination per §1.1.19).
+4. A product with no current price cannot be sold. Treat "sellable product, no price" as an alert condition in your reconciliation, not as a curiosity.
 
-## Reading prices
+## Promotions are not price edits
 
-Join `commerce_catalog_items` to `commerce_prices` for the current selling price. Two things to know:
+A sale is not a price change, and the two mechanisms must never be substituted for each other:
 
-- A catalog item may historically have multiple current price rows (a known data condition from overlapping writers). The read contract is one current price per item, so take the latest and report duplicates as a data-quality issue rather than summing or averaging them.
-- `manual_override = true` marks a hand-set price the pipeline must never overwrite: the pricing jobs skip flagged rows on recompute, so a merchandiser's price survives the next sync. If your integration sets prices, it sets the flag honestly — flagging a computed price as manual is how prices go stale.
+- **The price of record** is the everyday price. It changes when your pricing decision changes.
+- **A promotion** is a time-bounded reduction — a percentage off, an amount off, a bundled offer — with its own conditions (eligible products, minimum spend, maximum discount, dates), applied at checkout against the price of record.
 
-Price writers are idempotent upserts keyed on the catalog item: concurrent writers converge instead of multiplying rows. Changing a price never rewrites history — past orders keep the frozen line-item price from checkout (see Orders (§1.2.6)).
+Never run a promotion by overwriting prices and restoring them afterward: the restore fails silently somewhere, the everyday price is lost, and the promotion becomes unauditable. Never bake a promotion into the price of record either, for the same reason in reverse. Where your account has promotion tooling, it is exercised through the resources and rules Pricing Endpoints (§1.1.9) and your Seller Center provide; the price stays the price, and the reduction is recorded as a reduction — which is also how Analytics (§1.2.11) can later tell you what the promotion actually did.
 
-## Discounts are not price edits
+Subscription and repeat-delivery pricing follows the same separation: any subscriber reduction is an adjustment applied at checkout under its program's rules, never a second price of record for the same product.
 
-The codebase is explicit about this separation. `src/lib/enterprise/promotions.ts` implements the rule: promotions are the discount template (`commerce_promotions`: `percent_off`, `amount_off`, `bogo`, `set_price`, plus caps, rules, and actions); coupons are the redeemable code (`commerce_coupons`) that points at a promotion or stands alone. A coupon validates against its promotion's value, type, `minimum_subtotal`, and `maximum_discount` to compute the discount — and a promotion's scope is a set of targets in any mix: catalog products and/or taxonomy nodes at any level, a node covering its subtree.
+## Shipping and the displayed price
 
-The price row keeps the everyday price; the promotion carries the reduction; the storefront renders both. Never implement a sale by overwriting the price row: that destroys the everyday price, breaks the manual-override flag's meaning, and makes the promotion un-auditable. The POS writer (`completePosSale` in `pos.ts`) resolves eligible lines and computes the discount through `loadPromotionTargets`, `resolveEligibleLines`, and `computePromotionDiscount` — the same functions, the same math, one implementation.
+What a buyer pays for delivery follows your account's shipping terms and the Platform's checkout presentation; it is not a lever your integration pulls by editing prices. Do not inflate a product's price to mimic a shipping offer, and do not discount a price to mimic free delivery — both corrupt the price of record and mislead the buyer about what the product costs. Where a membership or program benefit changes what delivery costs the buyer, that benefit is applied by the Platform at checkout under its own rules, and the price of record is untouched.
 
-Subscription and autoship pricing follows the same pattern: eligibility is flagged on product metadata (`autoship_eligible`), the subscriber discount is a checkout-time adjustment, and the stored price does not move.
+## Failure handling
 
-## Free shipping is a membership benefit, not a price
+- **A price write succeeds but the storefront shows another figure** — read the price of record back. If the record is what you sent, the display is showing a promotion adjustment or a stale cached view; if the record is not what you sent, another writer (a teammate, another of your systems, a bulk job) overwrote it. One writer per price is the fix: designate which of your systems owns pricing and silence the others.
+- **Duplicate or conflicting prices after a bulk job** — your job retried without idempotency keys, or two jobs overlapped. Re-assert the intended price once, with a key, and read back to confirm convergence.
+- **`400` on a price write** — malformed amount (a number instead of a decimal string is the classic), missing currency, or a product id that does not resolve under your account. Error Codes (§1.1.17) names the class.
+- **An order charged a price you do not recognize** — the order's frozen line items (§1.2.6) are what was charged; compare them against the price of record in effect at that timestamp from your confirmations before concluding anything is wrong. Prices changed after the purchase do not reach backward into it.
 
-Only recurring-subscription members get free shipping. For everyone else, shipping is baked into the displayed price via the formula above. The shipping-club membership (`shipping_memberships`, activated by the Stripe webhook on `metadata.type = "shipping_club"`) is what the checkout checks — not a coupon, not a flag on the order.
+## What good looks like
 
-## What to build
-
-- **Building pricing:** write through the idempotent writer, recompute on cost or freight changes, flag manual overrides honestly, populate `cost_price` and `shipping_cost` on every row, and never compute at read.
-- **Building the storefront or cart:** read the stored price, apply promotions as adjustments through the promotions module, and treat the price row as the single source of truth.
-- **Building analytics:** margin is stored price minus landed cost (product cost + actual freight); the 1.55 is the policy input, not a number you re-derive.
-
-Pricing is the Platform's most consequential data — a wrong price either loses money on every sale or overcharges every customer — so the contract is conservative by design: write carefully, read simply, and never improvise arithmetic at the edge.
+One system owns your prices; every change is a deliberate write with an idempotency key and a stored confirmation; promotions live in their own mechanism; reconciliation compares your list to the Platform's and finds nothing unexplained. Pricing is the most consequential data your integration touches — a wrong price either loses money on every sale or overcharges every customer — so the working rule is conservative: write carefully, read simply, and never improvise arithmetic at the edge.

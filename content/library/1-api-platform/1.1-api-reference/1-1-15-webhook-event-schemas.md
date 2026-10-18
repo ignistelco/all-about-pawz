@@ -12,81 +12,114 @@ source: "1-api-platform/1.1-api-reference/1-1-15-webhook-event-schemas.md"
 
 # Webhook Event Schemas
 
-## The inbound contract: `POST /api/stripe/webhook`
+This document specifies the events the Platform sends to an endpoint you register: the envelope every delivery carries, the event catalog with each event's payload, how to verify a delivery's signature, and how deliveries are retried. Register and manage your endpoint in the Seller Center; the Developer Agreement (§2.7.1) governs webhook use.
 
-The route (`src/app/api/stripe/webhook/route.ts`, `runtime: "nodejs"`, `force-dynamic`) is the platform's real-time hub. Every Stripe event flows through it, and it fans out to the unified ledger, orders, inventory, CRM, fulfillment events, accounting, and email — then revalidates the customer portal, the admin panel, and the storefront paths so the new state renders immediately.
+Webhooks are outbound notifications from the Platform to your systems. They are authenticated by the delivery signature described below; your API key (Authentication Endpoints (§1.1.2)) is not used to receive them, and a delivery never carries your key.
 
-Access through the developer API is issued by the Company and is limited to manufacturer and supplier accounts, for importing, under the Developer Agreement (§2.7.1). Inbound webhooks are authenticated by signature verification, as stated below; no API key grants access to this route.
+## Registering an endpoint
 
-**Signature verification** is the first thing that happens, before the event is routed:
+- Your endpoint must be a public HTTPS URL that accepts `POST` with a JSON body and replies `200` within 10 seconds.
+- At registration you choose the event types you subscribe to and receive a signing secret, shown once. Store it as you store your API key; a replacement secret can be issued in the Seller Center, and the prior secret stays valid for 24 hours so you can rotate without losing deliveries.
+- Do the slow work after replying: acknowledge first, then process from your own queue. A delivery that times out is treated as failed and retried.
 
-```ts
-const sig = request.headers.get("stripe-signature")
-const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET
-if (sig && webhookSecret && stripe) {
-  event = stripe.webhooks.constructEvent(rawBody, sig, webhookSecret)
-} else if (process.env.NODE_ENV === "production") {
-  return 400 { error: "Signature required" }
-} else {
-  event = JSON.parse(rawBody) // dev only, with a warning log
+## The delivery envelope
+
+Every delivery is one JSON object:
+
+```json
+{
+  "id": "evt_60rp18",
+  "type": "order.created",
+  "created_at": "2026-10-13T19:22:08Z",
+  "account_id": "acct_7k2m9x",
+  "data": {
+    "order_id": "ord_64kx20",
+    "order_number": "AAP-2026-104821",
+    "status": "confirmed",
+    "total": "60.04",
+    "currency": "USD"
+  }
 }
 ```
 
-A failed `constructEvent` returns **400** `{ error: "Invalid signature" }`. In production, a missing signature or missing `STRIPE_WEBHOOK_SECRET` is a hard 400 — no unverified events are processed. In development only, the route parses the raw body directly and logs the skip. A handler that receives provider webhooks must copy this pattern: verify with the provider's SDK against the raw body (not the parsed JSON — re-serialization breaks signatures), reject loudly on failure, and keep the development bypass out of production.
+Headers on every delivery:
 
-**The response contract** is `{ processed: true, type: <event.type> }` on success, `{ error }` with 500 when a handler throws. An unhandled event type logs `unhandled event type: <type>` and still returns 200 — Stripe must not retry something the platform has no handler for.
+| Header | Meaning |
+|---|---|
+| `Pawz-Event` | The event type, matching the body's `type` |
+| `Pawz-Delivery` | A unique identifier for this delivery attempt |
+| `Pawz-Signature` | `t=<unix timestamp>,v1=<hex signature>` — see verification below |
 
-**Deduplication and idempotency** — there is no receipt-log table write. `commerce_webhook_events` exists in the schema (`provider`, `external_event_id`, `event_type`, `payload`, `signature_valid`, `status`, `processed_at`, `error_message`) but the route never inserts into it, and it had zero rows at verification. An older description presenting `commerce_webhook_events` as the inbound receipt log is wrong. Instead:
+Deliveries for your account carry only your account's data. Event `data` objects follow the resource shapes in the resource references: an order event's data matches the order fields in Orders Endpoints (§1.1.5), a shipment event's the fields in Fulfillment Endpoints (§1.1.6), and so on. Fields may be added over time; ignore fields you do not recognize.
 
-- `payment_transactions` rows are **upserted** with `onConflict: "provider_transaction_id"` — the Stripe payment-intent (or charge, or invoice payment-intent) id is the deduplication key. Stripe retries the same event; the upsert collapses it.
-- `mirrorToCommercePayments` is a no-op when a `commerce_payments` row with the same `processor_transaction_id` exists, and promotes pre-created PENDING rows (keyed by `external_reference` = the Stripe session id) instead of inserting duplicates. See Payments Endpoints (§1.1.8).
-- Dispute ticket filing deduplicates on `support_tickets.metadata->>'stripe_dispute_id'`.
-- Perks point posting is idempotent on (event, source_id).
-- Gift-card issuance is idempotent per session id; `applyBookingPayment` and `finalizePendingCharge` carry their own claim logic for the booking and counter races.
+## Verifying the signature
 
-The operational consequence: a crashed handler throws, the route returns 500, and Stripe retries — the second delivery replays through the same idempotent writes. A row "stuck in processing" is not a state this system has; the failure mode to watch is a handler that **succeeds partially** (for example, ledger written, general ledger failed) — the general ledger and email calls are individually try/catch'd and log, precisely so a downstream failure never returns a 500 from the webhook and triggers a redelivery storm.
+The signature proves the delivery came from the Platform and was not altered:
 
-## The actual event catalog
+1. Take the `t` value from the `Pawz-Signature` header and the exact raw request body, byte for byte — do not parse and re-encode the JSON first.
+2. Compute the hex-encoded HMAC-SHA256 of the string `<t>.<raw body>` using your signing secret.
+3. Compare the result with the header's `v1` value using a constant-time comparison. Reject the delivery if they differ.
+4. Reject a delivery whose `t` is more than five minutes from your server's current time, to limit replay.
 
-Eleven cases in the `switch`, enumerated from the code — this is the complete list of what the platform handles as of 2026-10-14:
+Process each event once: deliveries may repeat (see retries), so record the event `id` you have handled and skip a later delivery with the same `id`. This is the receiving side of the discipline in Idempotency Keys (§1.1.20).
 
-**`checkout.session.completed`** — the money event. Branches on `metadata.type` first: `gift_card` → issue (idempotent per session); `shipping_club` → activate the `shipping_memberships` row keyed by session id; `bath_club_signup` → activate membership, post `subscription_purchased` perks, send member welcome + salon signup alert; `booking_payment`/`booking_deposit` → `applyBookingPayment` (idempotent booking flip); `card_payment` + `pending_charge_id` → `finalizePendingCharge`, ledger-only write, return early so revenue is not double-posted. Then the generic path: upsert the `payment_transactions` row (`transaction_type: 'payment'`, `status: 'completed'`, metadata with `stripe_session_id`, `flow_type`, `cart_items`), run the commerce-payments mirror, and for `metadata.flow_type === 'shop'` flip the order to `confirmed`/`paid`, decrement inventory from `metadata.cart_items`, fan out supplier orders, log the `payment_confirmed` fulfillment event, post perks, enroll the CRM contact, send the receipt, and post the general ledger entry. Non-shop sessions (bookings) get the ledger + general ledger treatment (deposit liability) without the shop branches. Payload fields the code reads: `metadata.{flow_type, type, commerceOrderId, orderId, customerId, bookingId, cart_items, deliveryMethod, customer_name, pending_charge_id, promoCode}`, `customer_details.email`, `amount_total`, `currency`, `payment_intent`, `total_details.amount_tax`.
+## Retries and ordering
 
-**`payment_intent.succeeded`** — point-of-sale counter sales and manual/keyed payments. Upserts the ledger row, runs the mirror, enrolls the CRM contact. Two special shapes: `metadata.type === 'card_payment'` + `pending_charge_id` → finalize the pending charge first (the backstop for browser-closed finalizations; returns before the mirror because `completePosSale` already wrote the payment row); `metadata.flow_type === 'shop'` + `commerceOrderId` → the express-checkout shape, adapted into a session and routed through the full shop path. Fields read: `amount_received`, `currency`, `metadata.{customer_email, customer_id, bookingId, flow_type, commerceOrderId, type, pending_charge_id}`, `receipt_email`.
+- A delivery that fails (non-`200` reply, timeout, connection failure) is retried with increasing delays for up to 48 hours. After that the delivery is marked failed and the event is available for manual redelivery in the Seller Center.
+- Repeated failures over a day pause the endpoint and notify your technical contact; deliveries resume when the endpoint replies `200` again.
+- Events are delivered in the order they occurred for a given resource, but network retries can interleave deliveries across resources. Always read the resource's current state (for example, `GET /orders/{id}`) before acting on an older event, and prefer the resource's present status over the status in a delayed event.
 
-**`charge.refunded`** — writes a `payment_transactions` row with `transaction_type: 'refund'`, `status: 'completed'`, **negative** `amount` (-`amount_refunded` ÷ 100), `provider_transaction_id` = the charge's payment intent, metadata `{ charge_id, refund: true, original_amount }`. Note what it does *not* do: it does not write `commerce_refunds` — dashboard-initiated refunds land in the ledger only. Fields read: `amount_refunded`, `currency`, `payment_intent`, `id`.
+## The event catalog
 
-**`invoice.paid`** — subscription renewals. Ledger upsert with `transaction_type: 'subscription_payment'` (keyed on the invoice's payment intent), mirror, CRM enrollment, Bath Club renewal perks (`subscription_renewed`) and the `subscriptions` period rollover (`current_period_start/end`, `visits_used` reset). Fields read: `amount_paid`, `customer_email`, `payment_intent`, `subscription`, `period_start/end`.
+### Orders
 
-**`invoice.upcoming`** — log-only (`handleInvoiceUpcoming` writes a log line). The renewal-reminder backstop; no state changes.
+| Event | When it fires | `data` fields |
+|---|---|---|
+| `order.created` | An order is placed with your account and payment confirmed | `order_id`, `order_number`, `status`, `total`, `currency`, `placed_at` |
+| `order.cancelled` | An order is cancelled before shipment | `order_id`, `order_number`, `reason`, `cancelled_at` |
+| `order.updated` | An order's status changes for another reason | `order_id`, `order_number`, `status`, `previous_status` |
 
-**`customer.subscription.updated` / `customer.subscription.deleted`** — keeps the Free Shipping Club cache in step: `handleShippingClubSubscription` updates `shipping_memberships` (`status`, `current_period_end`) keyed by `stripe_subscription_id`, but only when `subscription.metadata.type === 'shipping_club'`. Deleted → `canceled`.
+### Fulfillment
 
-**`customer.updated`** — Stripe → CRM profile sync: `handleCustomerUpdated` updates `crm_customers` (`first_name`, `last_name`, `phone`) matched on `lower(email)`.
+| Event | When it fires | `data` fields |
+|---|---|---|
+| `shipment.created` | A shipment is created for an order | `shipment_id`, `order_id`, `carrier`, `tracking_number`, `status` |
+| `shipment.in_transit` | The carrier reports the shipment moving | `shipment_id`, `order_id`, `status`, `occurred_at` |
+| `shipment.out_for_delivery` | The shipment is out for delivery | `shipment_id`, `order_id`, `status`, `occurred_at` |
+| `shipment.delivered` | Delivery is confirmed | `shipment_id`, `order_id`, `status`, `delivered_at` |
+| `shipment.exception` | The carrier reports a problem | `shipment_id`, `order_id`, `status`, `detail` |
 
-**`account.updated`** — Connect account lifecycle: `handleAccountUpdated` calls `syncTenantStripeAccountByStripeId` (`src/lib/stripe-connect.ts`), which updates `tenant_stripe_accounts` (`charges_enabled`, `payouts_enabled`, `onboarding_complete` = `details_submitted`) for the row matching `stripe_account_id`. This is how the admin Stripe page stays truthful about onboarding between visits. Table live, zero rows at verification.
+### Returns
 
-**`charge.dispute.created`** — `fileDisputeTicket(event.data.object, stripe)` in `src/lib/support/webhook-intake.ts`. Files a Support Desk ticket: `category: 'payments'`, `priority: 'urgent'`, channel `other`, deduplicated on `metadata->>'stripe_dispute_id'`. The resolver chain (best-effort, failures do not block filing): dispute → `stripe.charges.retrieve(charge)` → `charge.customer` → `customers."stripeCustomerId"` → `crm_customers.source_customer_id`. Resolved disputes file with the customer attached; unresolved ones file as `external` with the Stripe ids in metadata. The ticket body carries amount, reason, status, and the evidence due-by date (`evidence_details.due_by`).
+| Event | When it fires | `data` fields |
+|---|---|---|
+| `return.requested` | A buyer opens a return on your order | `return_id`, `return_number`, `order_id`, `reason` |
+| `return.approved` | A return is approved | `return_id`, `order_id`, `status` |
+| `return.received` | The returned goods arrive | `return_id`, `order_id`, `status` |
+| `return.refunded` | The refund or credit is issued | `return_id`, `order_id`, `amount`, `currency`, `method` |
 
-**`charge.dispute.closed`** — `noteDisputeClosed` finds the existing ticket by `stripe_dispute_id` and appends the outcome (`status`) as a message — never a new ticket.
+Payload shapes follow Returns Endpoints (§1.1.7).
 
-## Outbound webhooks — the contract to build
+### Payments
 
-No outbound delivery infrastructure exists in the repository or the schema: no subscription table, no signing-secret management, no delivery worker, no retry queue. If the platform needs to push events to partners (seller systems, 3PLs), the contract to build is the standard one stated here; it is not an available service, and until it is built partners poll the REST API:
+| Event | When it fires | `data` fields |
+|---|---|---|
+| `payment.succeeded` | A charge for your order succeeds | `payment_id`, `order_id`, `amount`, `currency` |
+| `payment.failed` | A charge fails | `payment_id`, `order_id`, `amount`, `currency`, `failure_reason` |
+| `payment.refunded` | A refund completes outside the returns flow | `payment_id`, `order_id`, `amount`, `currency` |
+| `payout.paid` | A payout is sent to your bank | `payout_id`, `net`, `currency`, `period_start`, `period_end` |
 
-- **Subscription.** A `webhook_subscriptions` table (`tenant_id`, `url`, `events[]`, secret returned once, never readable again).
-- **Delivery.** `POST {url}` with `X-Pawz-Event`, `X-Pawz-Delivery` (uuid), `X-Pawz-Signature` (HMAC-SHA256 of the raw body), JSON body `{ id, type, created_at, tenant_id, data }`.
-- **Retries.** Exponential backoff on non-2xx/timeout; dead-letter after the retry budget, failure recorded per delivery.
-- **Intended event catalog.** `order.created`, `order.paid`, `order.shipped`, `order.delivered`, `order.cancelled`, `payment.succeeded`, `payment.failed`, `refund.issued`, `payout.sent`, `shipment.tracking_updated`.
+Payload shapes follow Payments Endpoints (§1.1.8).
 
-The domain event tables that *do* exist — `commerce_order_events`, `commerce_fulfillment_events`, `commerce_return_events`, `commerce_inventory_events`, `commerce_subscription_events`, `erp_tracking_events`, `seller_order_events` — are internal append-only streams, not a delivery mechanism.
+### Catalog and inventory
 
-## Building on this
+| Event | When it fires | `data` fields |
+|---|---|---|
+| `product.updated` | A product's content changes | `product_id`, `seller_sku`, `updated_at` |
+| `price.changed` | A variant's current price changes | `product_id`, `variant_id`, `price`, `currency`, `effective_from` |
+| `inventory.low` | Available stock crosses your low-stock threshold | `variant_id`, `seller_sku`, `quantity_available` |
+| `inventory.out` | Available stock reaches zero | `variant_id`, `seller_sku`, `quantity_available` |
 
-1. Verify signatures with the provider SDK against the **raw body**. Parse after verifying.
-2. Make every handler idempotent on a provider-supplied key before anything else — upsert conflicts and deduplication lookups, not in-memory sets.
-3. Keep notifying steps (email, perks, general ledger) inside individual try/catch blocks so a downstream failure degrades to a log line instead of a 500 that triggers redelivery.
-4. Never process an event into a domain table and then fail the response — Stripe will redeliver and the writes must collapse.
-5. If a new event type is added, add the case to the switch in `src/app/api/stripe/webhook/route.ts`, give it a ledger or event-table write with a conflict key, and update the catalog above.
+## Testing
 
-Related: Orders Endpoints (§1.1.5), Fulfillment Endpoints (§1.1.6), Returns Endpoints (§1.1.7), Payments Endpoints (§1.1.8), Idempotency Keys (§1.1.20).
+The Seller Center offers a test delivery for each event type, carrying a payload whose identifiers begin `test_` and whose `type` is the real event type. Use test deliveries to verify your signature check and handling before subscribing to live events, and never act on a `test_` payload as if it were a real order, shipment, or payment.

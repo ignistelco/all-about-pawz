@@ -2,7 +2,7 @@
 number: "2.1.6"
 title: "Intellectual Property Policy"
 slug: "intellectual-property-policy"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null

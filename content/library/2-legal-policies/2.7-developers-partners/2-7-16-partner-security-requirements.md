@@ -54,7 +54,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-16-partner-security-requir
 
 **4.1** The Developer shall hold secrets in server-side environment configuration or a secret store and shall read secrets at runtime. Secrets shall not appear in source files, client software, published artifacts, or logs.
 
-**4.2** A credential equivalent to a service-role key — a credential that bypasses row-level access controls — is the most sensitive secret in the Developer's estate. The Developer shall restrict such a credential to named server processes, shall never issue it to client software, and shall never commit it to a repository. A service-role-equivalent credential found in client software is an automatic review failure under the App Listing Standards (§2.7.13) and cause for immediate suspension under Article 12.
+**4.2** A credential that bypasses access controls entirely — one that can read and write without restriction — is the most sensitive secret in the Developer's estate. The Developer shall restrict such a credential to named server processes, shall never issue it to client software, and shall never commit it to a repository. A credential of that power found in client software is an automatic review failure under the App Listing Standards (§2.7.13) and cause for immediate suspension under Article 12.
 
 **4.3** No secret shall be hardcoded anywhere: not in source, not in committed configuration files, not in mobile application binaries, not in publicly shared collections of test requests, and not in error messages. Secrets used in build and deployment pipelines shall come from the pipeline's secret store, never from plaintext variables.
 
@@ -110,7 +110,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-16-partner-security-requir
 
 ## Article 11 — Review Consequences
 
-**11.1** The following are automatic security failures on review, without a remediation window under the App Listing Standards (§2.7.13): secrets or service-role-equivalent credentials in client software or public artifacts; transmission of credentials or personal data without Transport Layer Security; secrets or buyer personal data in retained logs; and absence of input validation on Platform-bound writes.
+**11.1** The following are automatic security failures on review, without a remediation window under the App Listing Standards (§2.7.13): secrets or unrestricted credentials in client software or public artifacts; transmission of credentials or personal data without Transport Layer Security; secrets or buyer personal data in retained logs; and absence of input validation on Platform-bound writes.
 
 **11.2** The following findings carry a thirty (30) day remediation window, after which the Developer shall re-submit for security sign-off: dependency hygiene gaps, exceeded patch windows, a missing or unreachable incident contact, and an unsigned or stale self-assessment.
 

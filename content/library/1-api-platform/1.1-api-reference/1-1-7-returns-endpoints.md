@@ -12,65 +12,135 @@ source: "1-api-platform/1.1-api-reference/1-1-7-returns-endpoints.md"
 
 # Returns Endpoints
 
-Returns move through two different record systems that join at the money. The **authorization** (RMA) is `erp_return_authorizations` — who approved what, where the goods are, what inspection decided. The **money** is `commerce_refunds` (linked to `commerce_payments`) — what was paid back and how. Between them sit inspection records and per-line detail and — when Stripe is involved — the actual Stripe refund plus a webhook event that closes the loop. Buyer-facing return rights are governed by the Returns and Refunds Policy (§2.1.19); seller obligations are governed by the Return and Refund Policy — Sellers (§2.3.6). This document states the endpoint mechanics. Live rows are thin: one RMA (`RMA-TEST-007`, status `inspection`), two completed refunds (`refund_method: 'cash'`).
+This document covers the returns endpoints: listing and reading return requests for your orders, approving or declining a return, confirming receipt and inspection, and issuing the refund or store credit that closes the return. Buyer-facing return rights are governed by the Returns and Refunds Policy (§2.1.19); seller obligations are governed by the Return and Refund Policy — Sellers (§2.3.6). This document states the endpoint mechanics.
 
-Access through the developer API is issued by the Company and is limited to manufacturer and supplier accounts, for importing, under the Developer Agreement (§2.7.1). The routes below state their own admin and seller session requirements as implemented; nothing in this document grants broader access.
+Access through the developer API is issued by the Company and is limited by seller type — manufacturer and supplier accounts receive API access for importing data, under the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2). Nothing in this document grants broader access.
 
-## The RMA document: `erp_return_authorizations`
+## Endpoints
 
-The live schema (verified against the schema description):
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/returns` | List returns for your orders, newest first, paginated |
+| GET | `/returns/{id}` | Read one return, with lines, inspection, and refund state |
+| POST | `/returns/{id}/approve` | Approve a requested return and issue return instructions |
+| POST | `/returns/{id}/decline` | Decline a requested return, with a reason |
+| POST | `/returns/{id}/receive` | Confirm the returned goods arrived and record inspection |
+| POST | `/returns/{id}/refund` | Issue the refund or store credit for an inspected return |
+
+All paths are relative to the base URL `https://www.aapawz.com/api`. Collections paginate as specified in Pagination and Filtering (§1.1.19). Refund writes accept an `Idempotency-Key` header (Idempotency Keys (§1.1.20)) and shall carry one: a retried refund request must never pay twice.
+
+## The return object
+
+```json
+{
+  "id": "ret_47pn83",
+  "return_number": "RMA-2026-00319",
+  "order_id": "ord_64kx20",
+  "order_number": "AAP-2026-104821",
+  "status": "approved",
+  "reason": "changed_mind",
+  "requested_at": "2026-10-15T11:04:52Z",
+  "approved_at": "2026-10-15T13:20:10Z",
+  "received_at": null,
+  "completed_at": null,
+  "lines": [
+    {
+      "id": "rline_01",
+      "order_line_id": "line_01",
+      "product_id": "prod_8f3ka9",
+      "seller_sku": "ACME-DOGFOOD-10LB",
+      "quantity_requested": 1,
+      "quantity_received": null,
+      "quantity_approved": null,
+      "condition": null,
+      "disposition": null
+    }
+  ],
+  "refund": null
+}
+```
+
+Returns are opened by the buyer, or by the Company on the buyer's behalf; sellers do not open returns against their own orders through the API. Field and status definitions are in Data Types and Enums (§1.1.16).
+
+## The return lifecycle
+
+| Status | Meaning |
+|---|---|
+| `requested` | The buyer has asked to return; awaiting your decision. |
+| `approved` | Approved; return instructions and label issued to the buyer. |
+| `awaiting_package` | Approved; the buyer has not yet handed over the package. |
+| `in_transit` | The return package is on its way. |
+| `received` | The package arrived; awaiting inspection. |
+| `inspection` | Inspection is under way. |
+| `approved_for_refund` | Inspection passed; the refund may be issued. |
+| `rejected` | Declined, or inspection failed; no refund is due. |
+| `restocked` | Approved goods are back in sellable stock. |
+| `refunded` | The refund or store credit has been issued. |
+| `exchanged` | Closed by a replacement shipment instead of a refund. |
+| `completed` | Closed. |
+| `cancelled` | Withdrawn by the buyer or the Company. |
+
+Status moves in this order. There are two distinct approvals: `approved` (the goods are expected back) and `approved_for_refund` (inspection has decided money may move). A return cannot move to `refunded` without passing inspection, except where the Returns and Refunds Policy (§2.1.19) directs a refund without return of the goods.
+
+## Approving, declining, receiving
+
+Approve with `POST /returns/{id}/approve`; the response carries the updated return with `return_label_url` where a prepaid label applies. Decline with a reason the buyer will see:
+
+```json
+{
+  "reason": "outside_window",
+  "note": "This item was delivered more than 60 days ago."
+}
+```
+
+On receipt, record what actually arrived, line by line:
+
+```json
+{
+  "lines": [
+    {
+      "id": "rline_01",
+      "quantity_received": 1,
+      "quantity_approved": 1,
+      "condition": "unopened",
+      "disposition": "restock"
+    }
+  ]
+}
+```
+
+`condition` is one of `unopened`, `opened_unused`, `used`, `damaged`. `disposition` is one of `restock`, `refurbish`, `dispose`. Recording a `restock` disposition does not itself change stock: put approved goods back on hand with an inventory adjustment (Inventory Endpoints (§1.1.4)), so the movement history stays complete.
+
+## Issuing the refund
 
 ```
-id, tenant_id, rma_number (text, required), order_id (required),
-crm_customer_id, status (enum, required), reason_code,
-requested_at (required), approved_at, received_at, completed_at,
-notes, created_by, created_at, updated_at
+POST /returns/ret_47pn83/refund
+Authorization: Bearer <your-api-key>
+Idempotency-Key: refund-ret_47pn83
+Content-Type: application/json
 ```
 
-The status enum is a real Postgres enum, so these are the only values the database accepts: `requested, approved, awaiting_package, in_transit, received, inspection, approved_for_refund, rejected, restocked, refunded, exchanged, completed, cancelled`. That is the whole lifecycle, and there are two distinct approved states: `approved` (the request is approved — the goods are expected back) and `approved_for_refund` (inspection signed off — money may move). Skipping straight to `refunded` without the inspection states is possible in the database, but the code's review flow does not do it.
+```json
+{
+  "method": "original_payment",
+  "amount": "24.99",
+  "currency": "USD"
+}
+```
 
-The operator surface is `POST /api/admin/commerce/actions` with the returns action set (`src/app/api/admin/commerce/actions/route.ts`, ~line 1319):
+- `method` is `original_payment` or `store_credit`. A return references exactly one of the two, never both.
+- `amount` may not exceed the unrefunded balance of the original payment (Payments Endpoints (§1.1.8)). Partial refunds — for fewer lines, or less than the line value where inspection reduced the approved quantity — are supported.
+- The refund object returned carries `id`, `status` (`pending`, `completed`, `failed`), `amount`, `currency`, `method`, and `processed_at`. Refund state also arrives as the `return.refunded` event (Webhook Event Schemas (§1.1.15)).
 
-- `list_returns` — all RMAs for the tenant, newest first, optional `status` filter, limit 100 (cap 500). Joins `crm_customers` for the customer name and resolves the order number from `erp_orders` when present, falling back to the commerce order id. (A join note: `erp_return_authorizations.order_id` is uuid while `commerce_orders.id` is text, so the join casts — and `erp_orders` is not present on the live REST surface, so expect the fallback.)
-- `review_return` — body `{ rma_id | return_id, decision, notes? }`. The decision map is explicit because an earlier version silently defaulted both "approve" and "reject" to `inspection` while telling the screen the return was rejected: `approve → inspection`, `reject → rejected`, plus passthrough for the raw enum values (`awaiting_package`, `in_transit`, `received`, `approved_for_refund`, `restocked`, `refunded`, `exchanged`, `completed`, `cancelled`). Unknown decisions are refused with a 400, not guessed. Timestamp stamps follow the target state: `approved_at` when moving to `approved_for_refund`/`restocked`/`completed`, `received_at` on `received`, `completed_at` on the terminal money states. Every review writes an audit row.
-- `track_return` — read-only: status plus the four key dates, for the pipeline view.
-- `view_return` — the full RMA plus `erp_return_lines` rows (`sku_id`, `quantity_requested`, `quantity_received`, `quantity_approved`) and an audit row.
+## Events and errors
 
-There is also a lighter-weight request surface on `POST /api/admin/orders/actions` (`create_return` → inserts into the return-request table with `status: 'requested'`; `review_return` → `approve`/`reject` maps to `approved`/`rejected`; `track_return` / `view_return` read it back). And `erp_return_inspections` holds the per-line inspection outcome — condition and disposition (`restock` / `refurbish` / `dispose`). No code in this repository auto-writes inventory on a `restock` disposition; putting returned stock back on hand is a manual stock movement through the inventory endpoints (see Inventory Endpoints (§1.1.4)). The RMA does not close the loop on inventory by itself.
+Subscribe to `return.requested`, `return.approved`, `return.received`, and `return.refunded` (Webhook Event Schemas (§1.1.15)) to drive warehouse and accounting workflows. The underlying order is read under Orders Endpoints (§1.1.5) and its shipment under Fulfillment Endpoints (§1.1.6).
 
-## The money: `commerce_refunds`
+| Status | Code | Cause |
+|---|---|---|
+| 404 | `not_found` | No return with that `id` exists in your account |
+| 409 | `invalid_state` | The action is not available in the return's current status |
+| 422 | `amount_exceeds_balance` | `amount` exceeds the payment's unrefunded balance |
+| 422 | `validation_failed` | A required field is missing or a value is not allowed |
 
-`src/app/api/admin/refunds/route.ts`. GET lists `commerce_refunds` joined to `commerce_sales` for customer context, plus `commerce_disputes` and per-refund `commerce_refund_lines`, with summary measures computed from live rows (month-to-date refunded, counts, pending approvals, dispute exposure, store-credit outstanding, refund rate against month-to-date `commerce_payments`). The two live refund rows are `refund_method: 'cash'`, `status: 'completed'`.
-
-POST processes a refund down one of three paths, and the order of operations is always **Stripe first, database second**:
-
-**Path 1 — Stripe refund.** When the caller supplies `paymentIntentId` or `chargeId` and `STRIPE_SECRET_KEY` is set, the route calls `stripe.refunds.create({ amount, reason })` first. Only then, inside a savepoint, it writes a `commerce_payments` ledger row (`status: 'refunded'`, `payment_number` minted, `processor_transaction_id` = the **Stripe refund id** — that is the reconciliation key, not the original charge) and a `commerce_refunds` row (`refund_number` like `RFN-…`, `payment_id` → the ledger row, `amount`, `reason`, `status: 'completed'`, `processor_reference` = the Stripe refund id, `refund_method: 'original_payment'`, `processed_at: now()`). Then a best-effort general ledger reversal: debit revenue 4000, credit cash 1000 (`postRefundGl`), plus a `platformAudit` row (`refund.processed`). A Stripe failure returns 502 with the message — the database is untouched, so a retry is safe. A database failure after a successful Stripe refund rolls back to the savepoint and logs a warning — the money moved but the record did not, which is why the processor_reference matters: reconcile by it.
-
-**Path 2 — store credit.** Body `refund_method: 'store_credit'` creates a `commerce_store_credits` row (`credit_number` like `SC-…`, `balance = original_amount = amount`, `status: 'active'`) and a `commerce_refunds` row with `store_credit_id` set, `payment_id` null, `refund_method: 'store_credit'`. The general ledger entry is Dr 4000 / Cr 2310 (store-credit liability) — no cash moves. A refund references exactly one of `payment_id` or `store_credit_id`; the code enforces it by construction.
-
-**Path 3 — manual/cash.** Neither Stripe nor store credit: a `commerce_payments` row (`status: 'refunded'`, external reference carried from the caller) plus the `commerce_refunds` row, general ledger Dr 4000 / Cr 1000.
-
-**The approval gate** applies to paths 2 and 3. `policy_settings` scope `refunds`, key `approval_required_above_cents` (default 10000 — $100): a refund at or above the threshold is inserted with `status: 'requires_approval'` and `requires_approval: true`, with **no** payment-ledger row, **no** store-credit row, and **no** journal entry. The money moves at approval time (`fin_approve_refund` in the finance actions — see Payments Endpoints (§1.1.8)), not before. The 201 response states this explicitly: the refund is pending approval and no money has moved yet.
-
-## The webhook's role: `charge.refunded`
-
-Refunds initiated in the Stripe dashboard (or by any path outside the admin route) still get recorded. `handleChargeRefunded` in `src/app/api/stripe/webhook/route.ts` writes a `payment_transactions` row: `transaction_type: 'refund'`, `provider_transaction_id` = the charge's `payment_intent`, **negative** `amount` (-refundAmount), `status: 'completed'`, metadata carrying `charge_id`, `refund: true`, and the original charge amount. It does not touch `commerce_refunds` — the ledger is the system of record for dashboard-initiated refunds, and reconciling those against `commerce_refunds` rows (join on `processor_transaction_id` = Stripe refund id vs `metadata.charge_id`) is a real operational task, not an automatic one.
-
-## Disputes
-
-`commerce_disputes` is live in the schema. A `charge.dispute.created` webhook event does not write a dispute row — it files a Support Desk ticket via `fileDisputeTicket` (`src/lib/support/webhook-intake.ts`): category `payments`, priority `urgent`, deduplicated on `metadata->>'stripe_dispute_id'` so retried webhooks do not double-file. The ticket resolver walks dispute → charge (Stripe API) → `customers."stripeCustomerId"` → `crm_customers` to attach the buyer; unresolved disputes file as `external` with the Stripe ids in metadata. `charge.dispute.closed` appends the outcome to the existing ticket (`noteDisputeClosed`) rather than filing a new one. See Webhook Event Schemas (§1.1.15) for the full event contract.
-
-## Seller returns — `GET/POST /api/seller/returns`
-
-The seller portal's returns surface probes rather than assumes (`src/app/api/seller/returns/route.ts`). It checks `information_schema` for `return_requests`, `return_rules`, `refunds`, `commerce_refunds`, and `disputes`, scopes each to the signed-in seller (`seller_id` column or `metadata->>'seller_id'`), and returns honest empty states for tables that are not there or cannot be scoped. `POST /api/seller/returns/rules` writes a seller's return rule — and returns an explicit **501** ("Return rules storage is not wired yet — your rule was not saved") when the table is not present, rather than a false success. The database does carry `seller_return_requests` / `seller_return_rules` definitions, but neither is exposed on the live REST surface, and the seller routes read them through direct pg — treat the seller returns flow as partially wired and verify before integrating.
-
-## Rules that hold across all paths
-
-1. Stripe first, database second. The database row is the record; Stripe is the money. Never reverse the order.
-2. A refund references `payment_id` (money back to the buyer) or `store_credit_id` (credit issued) — never both, never neither.
-3. Refund amounts must not exceed the payment's unrefunded balance — enforced in application code, not by constraint.
-4. Refunds go through `commerce_refunds`; a refunded payment keeps its `refunded` status and is never edited in place.
-5. The approval threshold gates non-Stripe refunds before any money moves; the Stripe path has no threshold because the money moves at `stripe.refunds.create` time.
-6. Inspection disposition does not automatically restock — `restock` is a manual inventory movement (see Inventory Endpoints (§1.1.4)).
-
-Related: Inventory Endpoints (§1.1.4), Orders Endpoints (§1.1.5), Fulfillment Endpoints (§1.1.6), Payments Endpoints (§1.1.8), Webhook Event Schemas (§1.1.15).
+Error bodies follow Error Codes (§1.1.17).

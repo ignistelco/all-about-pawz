@@ -2,7 +2,7 @@
 number: "2.1.26"
 title: "Conditions of Use"
 slug: "conditions-of-use"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null

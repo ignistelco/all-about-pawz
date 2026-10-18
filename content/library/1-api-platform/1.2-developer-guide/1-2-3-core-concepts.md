@@ -12,60 +12,81 @@ source: "1-api-platform/1.2-developer-guide/1-2-3-core-concepts.md"
 
 # Core Concepts
 
-This guide is the shared vocabulary the other developer guides assume: the commerce path, identifiers, pagination, idempotency, errors, rate limits, and versioning. Learn it before you touch a table.
+This guide is the shared vocabulary the other developer guides assume: the resources of a sale, identifiers, pagination, idempotency, errors, rate limits, and change over time. Learn it before you build; every domain guide — Catalog (§1.2.4), Orders (§1.2.6), Webhooks (§1.2.16), Feeds and Bulk Data (§1.2.17) — builds on the terms set out here. The Overview (§1.1.1) states the same conventions in reference form.
 
-## The commerce path
+## The resources of a sale
 
-Supplier feed → staging and normalization → `erp_products` → `erp_product_variants` → `erp_product_skus` → `commerce_catalog_items` (with media and prices) → storefront → cart and order → supplier fulfillment → Stripe → accounting.
+The API is organized around the resources of a sale, in the order a sale moves:
 
-One family is one `erp_products` row; variants are separate SKUs; the same product from two suppliers is one product with two supply sources, not two products. The enterprise tables are the standard. The old flat tables (`products`, `product_variants`, `product_media`, `product_nodes`) are legacy — never document or build against them as current.
+| Resource | What it holds | Reference |
+|---|---|---|
+| Catalog | Products, variants, and their content | Catalog Endpoints (§1.1.3) |
+| Inventory | Stock levels by product and location | Inventory Endpoints (§1.1.4) |
+| Orders | Orders placed with your account, line by line | Orders Endpoints (§1.1.5) |
+| Fulfillment | Shipments, tracking, and delivery state | Fulfillment Endpoints (§1.1.6) |
+| Returns | Return requests, labels, and refunds in progress | Returns Endpoints (§1.1.7) |
+| Payments | Charges, payouts, and payment state | Payments Endpoints (§1.1.8) |
+| Pricing | Prices and price changes for your products | Pricing Endpoints (§1.1.9) |
+| Analytics | Sales and performance reporting | Analytics Endpoints (§1.1.10) |
 
-One complication to know: the deployed shop checkout at `src/app/api/checkout/route.ts` still reads the legacy `commerce_products` table (via `repo.get("products", ...)`) and keys off `product.stripePriceId`. That is the deployed behavior; the enterprise path is the standard direction. Do not silently pick one — an integration you build new reads the enterprise tables.
+Program-specific resources — standing and compliance records, brand and manufacturer functions, franchise functions, and veterinary and pharmacy functions — are available only to accounts in those programs; see Governance Endpoints (§1.1.11), Brand and Manufacturer Endpoints (§1.1.12), Franchise Endpoints (§1.1.13), and Veterinary and Pharmacy Endpoints (§1.1.14). Field and enum definitions shared across resources are collected in Data Types and Enums (§1.1.16).
 
-## Data shapes that will surprise you
+A product, its stock, its price, and the orders against it are separate resources with separate endpoints, on purpose: each changes on its own cadence, for its own reasons, and an integration updates each through its own resource rather than through side effects on another.
 
-The codebase's own comments in `src/lib/orders/lifecycle.ts` warn about these, and they contradict what you would assume:
+## Identifiers
 
-- `commerce_orders.id` is TEXT — mixed UUIDs and slugs — so never cast it to `::uuid`.
-- Money columns (`subtotal`, `total_amount`, `commerce_order_items.unit_price`) are TEXT like `"$25.27"` — parse them with the `parseMoney` helper (strip non-numerics, then `Number()`); do not call `Number()` directly.
-- `shipping_address` is usually a plain string (`"1486 Charles St · Memphis, TN 38141"`, the shop checkout format) and only sometimes a JSON object. `parseShipTo` in `lifecycle.ts` handles both, and returns null rather than guessing when no ZIP is recoverable. A label must never be bought on a guessed address — that is the codebase's rule, and it should be yours.
-- `commerce_orders.customer_id` is the shop customer id (`customers.id`); the CRM twin is `crm_customers`, linked by `source_customer_id`.
-- `commerce_fulfillment_events.order_id` references `erp_orders` — commerce order events store `order_id` as NULL and put the real id in the payload (`logOrderEvent` does this; it is the pattern the shipping routes already use).
+Every resource has an `id` — an opaque string assigned by the Platform.
 
-The schema grew across eras. The guides tell you which era each table belongs to.
+- Treat ids as indivisible values: store them whole, compare them for equality, and pass them back unchanged. Do not parse, construct, sort by, or guess them.
+- An id identifies a resource within your account's scope. An id copied from another account, another integration, or an example in this documentation will not resolve for your key.
+- Your own references — your product codes, your order numbers — travel as fields on the resources you create, where the resource supports them, so you can match Platform records to your records without bending Platform ids into your numbering.
 
-## Objects and identifiers
+## Formats
 
-Every record carries `tenant_id`, and row-level security enforces that a credential sees only its own tenant's rows. Server code gets the tenant from `TENANT_ID()` in `src/lib/crm/enterprise.ts` — the `SUPABASE_TENANT_ID` environment variable first, the marketplace tenant `b2a3b20c-9816-5518-92db-f9395c063acd` as fallback.
-
-External identifiers ride alongside the UUID: `stripe_product_id` and `stripe_price_id` in product metadata, `stripe_checkout_id` and `stripe_payment_intent_id` on orders, supplier product IDs on ERP products, carrier tracking numbers on orders. Treat the Platform UUID as the primary identifier inside your integration and keep external IDs as attributes — when a supplier changes their product ID scheme (and they will), your joins do not break. Identifiers are opaque: never parse meaning out of a UUID.
+- **JSON.** Requests and responses are JSON, UTF-8 encoded. Send `Content-Type: application/json` on every request with a body.
+- **Timestamps.** All timestamps are ISO 8601 in UTC, for example `2026-10-14T10:42:32Z`. Store them as given; convert for display only.
+- **Money.** Amounts are decimal strings accompanied by a `currency` field, for example `"amount": "24.99", "currency": "USD"`. Never send or store floating-point numbers for money, and never assume a currency the response did not state.
+- **Unknown fields.** Responses may gain fields as the API develops. Ignore fields you do not recognize rather than failing.
 
 ## Pagination and filtering
 
-PostgREST collections paginate with `limit` and `offset`; the edge functions use their own paging (`api-plp` runs 24 per page). Always page with a stable `order` — rows inserted mid-page otherwise cause skips or duplicates.
+Collection endpoints return one page at a time. A response carries the page of results and a cursor for the next page; pass the cursor back to continue, and stop when no cursor is returned. The mechanics are specified in Pagination and Filtering (§1.1.19).
 
-Filter server-side with the query parameters (`eq`, `neq`, `gt`, `lt`, `like`, `in`): `is_sellable=eq.true&is_active=eq.true` is "everything a customer can buy right now." Pulling ten thousand rows to filter in your application is the most common performance failure in new integrations, and it is the one the rate limiter notices first. For bulk replication, use the feed path (see Feeds and Bulk Data (§1.2.17)), not pagination.
+- Filter on the server using the parameters each collection documents — status, date range, and the like — rather than pulling pages to filter in your application. Pulling ten thousand records to keep ten is the most common performance failure in new integrations, and it is the one rate limits notice first.
+- When you walk a collection, expect it to change underneath you: records are created and updated while you page. Design walks to tolerate seeing a record twice or not at all, and rely on each record's `id` to reconcile.
+- For bulk replication — a full copy of your catalog or your orders — use the feed and export path in Feeds and Bulk Data (§1.2.17), not repeated collection walks.
 
 ## Idempotency
 
-Idempotency is a table, not a convention. The POS writer in `src/lib/enterprise/pos.ts` implements it in full: `completePosSale` takes a client-generated `idempotencyKey` (a UUID), and before doing any work it checks `commerce_idempotency` for that key — `SELECT response_body ... WHERE idempotency_key = $1 AND tenant_id = $2 AND expires_at > now()`. Key found: return the cached response, do nothing else. Not found: run the whole sale inside one database transaction, then `INSERT INTO commerce_idempotency (tenant_id, idempotency_key, operation, request_hash, response_status, response_body, resource_type, resource_id, expires_at)`.
+Any request that changes state must be safe to retry. Writes accept an idempotency key in the `Idempotency-Key` header:
 
-The supplier-order splitter does the same thing at the SQL level: `ON CONFLICT (order_id, supplier_id) DO NOTHING` — unique on (`order_id`, `supplier_id`), which makes webhook retries harmless (`src/lib/supplier-orders.ts`). And the Stripe webhook is built for redelivery: `handleCheckoutCompleted` is idempotent on `processor_transaction_id` (the Stripe payment intent id), so the same `checkout.session.completed` event arriving twice does not double-post the ledger.
+- Generate a fresh, unique value for each distinct write, and send the same value again when you retry that write — after a timeout, a connection failure, or a `5xx` response, you often cannot know whether the first attempt was applied.
+- A retry with the same key and the same body returns the original result instead of applying the write twice.
+- Reusing a key for a different write is an error; treat it as a bug in your integration, not as a shortcut.
+- Keep your keys long enough to cover your retry horizon. The full semantics are specified in Idempotency Keys (§1.1.20).
 
-Three different mechanisms, one rule: any request that changes state must be safe to retry. Generate idempotency keys as UUIDs, keep them at least 24 hours, and never reuse a key across different operations.
+This rule is what makes webhook handling, fulfillment submission, and refund issuance safe to build: delivery and retries are at-least-once throughout the Platform, and idempotency is how your side stays correct anyway.
 
-## Error shapes
+## Errors
 
-PostgREST errors are JSON with a machine-readable code. The two you will meet first: `401` (bad credential — check for corruption before assuming revocation) and `404` with code `PGRST205` ("Could not find the table 'public.commerce_inventory' in the schema cache" is the real example — that table does not exist; do not retry, fix the request).
+A failed request returns a non-2xx status and a JSON error body:
 
-The application's own routes return plain `{ error: "..." }` JSON with HTTP status codes: `400` for bad input (`productId required`; "This product is not available for online purchase yet" when there is no `stripePriceId`), `503` when Stripe is not configured ("Payments are not configured yet. Set STRIPE_SECRET_KEY in .env"), and `500` for the rest. A `4xx` means your request is wrong — fix it. A `5xx` means retry with backoff and an idempotency key.
+```json
+{"error": {"code": "…", "message": "…"}}
+```
 
-## Rate limits and quotas
+- The `code` is the machine-readable value to branch on; the `message` is for humans and logs. Codes and their meanings are listed in Error Codes (§1.1.17).
+- A `4xx` means your request is wrong — the key, the scope, the id, or the body. Fix it; do not retry it unchanged.
+- A `5xx` means the failure is on the Platform side. Retry with exponential backoff and jitter, reusing the idempotency key on writes.
+- Log the status, the `code`, and the request you sent for every failure. That trio is what support@aapawz.com will ask for, and what API Troubleshooting (§1.2.24) works from.
 
-Per-credential, per-domain limits apply, answered with `429` and a `Retry-After` header. Honor the header with exponential backoff and jitter. Your use of the API, including rate-limit compliance, is governed by the API Access Tiers (§2.7.2).
+## Rate limits
 
-The codebase already models the right behavior in the feed sync: a supplier that answers `429` is marked rate-limited for thirty minutes while the other lanes keep moving. Design your integration the same way — back off the hot domain, keep the others moving. If you are hitting `429` in steady state, you are polling where you should be subscribed (see Webhooks (§1.2.16)) or exporting where you should be fed (see Feeds and Bulk Data (§1.2.17)).
+Requests are metered per key. Responses carry rate-limit headers that state your remaining budget; the limits and headers are specified in Rate Limit Headers (§1.1.18), and compliance is a condition of access under the API Access Tiers (§2.7.2).
 
-## Versioning and deprecation
+- On `429`, stop, honor the retry guidance in the response, and resume after the stated window with backoff. Retrying harder into a `429` extends the penalty and is a policy violation, not a technique.
+- If you are hitting limits in steady state, you are polling where you should be subscribed (Webhooks (§1.2.16)) or walking collections where you should be using feeds (Feeds and Bulk Data (§1.2.17)). Change the design, not the retry rate.
 
-Versions are explicit and pinned — never "latest." Breaking changes ship as new versions with migration guides. Deprecations come with timelines measured in months and keep working through the window. Handle deprecation warnings as alerts, not noise.
+## Change over time
+
+The API is not versioned by URL. Changes are additive wherever possible: new resources, new endpoints, and new response fields do not break existing integrations. A change that cannot be made additively is announced in advance in the Changelog (§1.1.23), which is the authoritative record of what changed and when. Build clients that ignore unknown fields, avoid depending on undocumented behavior, and read the Changelog as part of maintaining your integration.

@@ -2,7 +2,7 @@
 number: "2.1.8"
 title: "Trademark and Brand Protection Policy"
 slug: "trademark-and-brand-protection-policy"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null

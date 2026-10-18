@@ -2,7 +2,7 @@
 number: "2.1.4"
 title: "Accessibility Policy"
 slug: "accessibility-policy"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null

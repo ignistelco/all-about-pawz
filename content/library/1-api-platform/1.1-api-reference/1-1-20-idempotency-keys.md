@@ -12,72 +12,59 @@ source: "1-api-platform/1.1-api-reference/1-1-20-idempotency-keys.md"
 
 # Idempotency Keys
 
-This document covers how idempotency works on the Platform. Every mutating operation that can be retried (order create, payment post, refund issue, stock movement, supplier submission, POS sale, label purchase) must be idempotent: sending the same request twice has the effect of sending it once. The Platform implements that in five places, by five different mechanisms. There is no single global idempotency mechanism and no enforcing middleware for an `Idempotency-Key` request header — know which mechanism guards the operation you are calling.
+This document specifies how idempotency works on the API: the `Idempotency-Key` header, the guarantee it gives, how long a key is remembered, and the errors that arise from key misuse. The purpose is safe retries: networks fail and clients time out, and a retried write must have the effect of the write sent once.
 
-## 1. POS sales: `commerce_idempotency`
+## The header
 
-`src/lib/enterprise/pos.ts` → `completePosSale(input)` implements the client-key pattern end to end:
+Every write endpoint (`POST`, `PATCH`, `PUT`, `DELETE`) accepts the header, and writes that create a resource or move value — a shipment, a refund, a stock adjustment, a price change — shall carry one:
 
-- The caller supplies `input.idempotencyKey` (a UUID generated at the start of the cashier's action).
-- Before executing, the sale transaction reads `public.commerce_idempotency` for `(tenant_id, idempotency_key)` with `expires_at > now()`. On a hit, it parses `response_body` (jsonb) and returns the cached result directly — the sale is never re-executed.
-- Inside the transaction, after the journal balances, it inserts the cache row:
-
-```sql
-INSERT INTO public.commerce_idempotency
-  (tenant_id, idempotency_key, operation, request_hash,
-   response_status, response_body, resource_type, resource_id, expires_at)
-VALUES ($1, $2, 'pos_sale', $3, 200, $4, 'sale', $5, now() + interval '24 hours')
+```
+Idempotency-Key: ship-ord_64kx20-1
 ```
 
-- `request_hash` here is a 500-char summary of `{ lines: count, payments: count }` — a coarse fingerprint, not a full-body hash. The replay returns the cached receipt result minus `receiptRaw`.
-- The cached response lives 24 hours; expired keys are eligible for reuse.
+- A key is a string of 8 to 128 characters: letters, digits, hyphens, and underscores. Generate one per logical operation — a value unique to that operation in your systems, such as the operation's own identifier, works well.
+- Generate the key when the operation is decided, and reuse the same key on every retry of that operation. Generating a fresh key per attempt defeats the mechanism entirely.
+- A key is scoped to your account and to the endpoint it was sent to. The same key sent to a different endpoint is a different key.
 
-Table shape: `id`, `tenant_id`, `idempotency_key` (client-supplied, unique per tenant), `operation` text, `request_hash` text, `response_status` integer, `response_body` jsonb, `resource_type` text, `resource_id` uuid, `created_at`, `expires_at`.
+## The guarantee
 
-## 2. Stripe webhook: idempotent on `processor_transaction_id`
+- **First request.** The Platform executes the write and records the key with the request and its result.
+- **Retry with the same key and the same body.** The Platform does not execute the write again. It returns the recorded result — the same status code and the same response body, including the created resource's `id`.
+- **Retry with the same key but a different body.** The request fails with `409` and code `idempotency_conflict`: the key names one operation, and a different body is a different operation that needs its own key.
+- **Concurrent duplicates.** If two requests with the same key arrive together, one executes and the other returns its result when ready, or `409` with code `request_in_progress` if the first is still running after a short wait. Retry that response with the same key.
 
-`src/app/api/stripe/webhook/route.ts` → `mirrorToCommercePayments` keeps the admin Payments UI in sync with the Stripe ledger. The mirror is idempotent on the Stripe payment-intent id:
+Keys are remembered for 24 hours. A key reused after that window is treated as new and executes again — which is why a key should name the operation, not the attempt: a genuinely new operation the next day deserves a new key, and an old key recycled by accident is visible in your own logs.
 
-1. If a `commerce_payments` row already exists with `processor_transaction_id = <pi_...>`, the mirror is a no-op. Redelivered `checkout.session.completed` events cannot double-count the payment.
-2. If the booking or shop flow pre-created a `PENDING` row keyed by Stripe session id (`external_reference`), the mirror promotes it to `succeeded` with the payment-intent id instead of inserting a duplicate.
-3. Otherwise it inserts a fresh `succeeded` row with a generated `payment_number` (`PAY-<last-10-digits-of-epoch>-<3 random chars>`, for example `PAY-1760412345-x7k`).
+## Which operations rely on it
 
-A mirror failure never blocks the webhook — the payment is already recorded in `payment_transactions` (the unified ledger); the mirror is a read convenience for `/admin/payments`.
+| Operation | Why the key matters |
+|---|---|
+| Create product or variant (Catalog Endpoints (§1.1.3)) | A duplicate listing is hard to unwind once orders reference it |
+| Stock adjustment (Inventory Endpoints (§1.1.4)) | A doubled adjustment silently corrupts stock |
+| Order acknowledge or cancel (Orders Endpoints (§1.1.5)) | A repeated cancel must not refund twice |
+| Create shipment (Fulfillment Endpoints (§1.1.6)) | A duplicate shipment confuses carrier, buyer, and stock |
+| Refund on a return (Returns Endpoints (§1.1.7)) | Money must move once |
+| Price set or schedule (Pricing Endpoints (§1.1.9)) | A replayed stale price must not overwrite a newer one |
 
-## 3. Accounting RPC: `p_idempotency_key` on `acct_post_journal`
+Reads (`GET`) neither need nor use a key; the header is ignored on reads.
 
-The GL posting function takes an optional `p_idempotency_key text`. When supplied, it checks `acct_journal_batches` for `(tenant_id, idempotency_key)` and returns the existing batch id instead of posting again. Batch numbers themselves are timestamped (`B-YYYYMMDDHH24MISSMS`), so the idempotency check is what prevents a retried journal from double-posting, not the batch number.
+## Receiving webhooks is the mirror problem
 
-## 4. USPS labels: `X-Idempotency-Key` to the carrier
+Webhook deliveries can repeat for the same reason requests can: a timeout looks identical to a failure. The Platform retries deliveries (Webhook Event Schemas (§1.1.15)); on your side, record each event `id` handled and skip repeats, so a redelivered `order.created` creates one internal order, not two (Payments Endpoints (§1.1.8) reconciliations depend on the same discipline).
 
-`src/lib/shipping/usps-client.ts` generates `crypto.randomUUID()` per label purchase and sends it as the `X-Idempotency-Key` header on `POST /labels/v3/labels`. This protects against paying the carrier twice for the same parcel. The key is per-attempt, not per-parcel — a deliberate retry generates a new key, which is correct because a retry after a network failure genuinely does not know whether the label was created. Carrier-side idempotency covers the cases where USPS saw the request.
+## Errors
 
-## 5. Event tables: dedupe columns
+| Status | Code | Cause |
+|---|---|---|
+| 409 | `idempotency_conflict` | The key was already used with a different request body |
+| 409 | `request_in_progress` | The original request with this key is still executing; retry shortly with the same key |
+| 422 | `invalid_idempotency_key` | The key is too short, too long, or carries disallowed characters |
 
-- `support_ticket_events.idempotency_key` (added by `supabase/migrations/20261031_support_events_access.sql`, with a partial unique index where the key is not null): event producers can stamp a key and the insert dedupes.
-- `commerce_webhook_events.external_event_id`: the dedupe column for provider webhooks (see Webhook Event Schemas (§1.1.15)).
-- `erp_idempotency_keys` and `crm_idempotency_keys` exist in the schema (`id`, `tenant_id`, `idempotency_key`, `operation`, `response_status`, `response_body`, `created_at`, `expires_at` — note: no `request_hash`, no `resource_*` columns; store the resource reference inside `response_body`). The live `apply_stock_movement` signature carries no idempotency argument today.
-
-## Failure modes
-
-**The POS check-then-insert race.** `completePosSale` does the idempotency `SELECT` before `BEGIN`. Two identical submissions arriving simultaneously can both miss the cache, both execute the full sale, and then one of the cache `INSERT`s hits the `UNIQUE (tenant_id, idempotency_key)` constraint — the sale already happened twice before the key had a chance to protect it. The table guarantees at most one cache row, not at most one sale. For a cashier double-click the race window is milliseconds and the unique constraint turns the second insert into a loud error rather than silent duplication; for an automated retry storm with tight timing, the protection is weaker than it looks.
-
-**Expired keys replay.** `expires_at` is a soft boundary: after expiry, the same key executes again and overwrites the row. A POS key reused after 24 hours is a new sale by design — make sure your client is not recycling keys across business days.
-
-**The coarse `request_hash` can replay wrong.** The POS hash is `{ lines: count, payments: count }` — two different baskets with the same line count and payment count share a hash. The code replays on key hit without comparing hashes, so the fingerprint does not affect the outcome today. In practice the key is generated per cashier action and collisions require key reuse across different baskets, which is a client bug — but the code does not catch it.
-
-**Webhook mirror races.** `mirrorToCommercePayments` checks for an existing `processor_transaction_id` row before inserting. Two deliveries of the same event processed concurrently can both pass the check and insert duplicates. The platform treats the mirror as a read convenience (the ledger in `payment_transactions` is the source of truth), so a duplicate mirror row is cosmetic — but do not build reconciliation logic that assumes the mirror is unique.
-
-## What does not exist: the header convention
-
-No middleware, route, or edge function in this repository reads an `Idempotency-Key` header. Specifically:
-
-- `POST /api/shop/checkout` implements no client-key idempotency. Its duplicate protection is different: the Stripe Checkout Session is created once per POST, and the commerce order row is written before the Stripe call with `status='pending'`, `payment_status='unpaid'`. A double-POST creates a second `commerce_orders` row (the webhook then only pays the one whose Stripe session completes — see Orders Endpoints (§1.1.5) and Payments Endpoints (§1.1.8)). If your client retries checkout, it must resolve the existing pending order itself rather than relying on a key the route ignores.
-- Retrying with the same header on any route today is a no-op — the header is unread.
+Error bodies follow Error Codes (§1.1.17).
 
 ## Rules
 
-1. Generate the key at the start of the user action (form render), not at submit time — regenerating on retry defeats the mechanism.
-2. The key scopes to (`tenant_id`, `operation`) — the same UUID in two tenants or two operations is not a collision.
-3. Never reuse a key across different request bodies. A new body means a new key. (POS uses a coarse request fingerprint; it does not return `409` on mismatch — it replays on key hit regardless.)
-4. For operations without a real mechanism (shop checkout today), design the retry path around the resource: re-read the pending order, promote it, do not resend blindly.
+1. One operation, one key, for the life of the operation — across retries, restarts, and deploys of your client.
+2. Never reuse a key for a different operation, even after the 24-hour window; treat keys as single-use names.
+3. Store the key with the operation in your own records, so a crash between sending and recording the result can be resolved by retrying with the same key and reading the recorded result.
+4. A `409 idempotency_conflict` is a client bug: stop, compare the bodies, and assign the new operation its own key.

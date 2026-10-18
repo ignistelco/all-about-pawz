@@ -12,52 +12,77 @@ source: "1-api-platform/1.2-developer-guide/1-2-4-catalog.md"
 
 # Catalog
 
-The catalog has a strict shape, and confusing its parts is the root of every catalog bug: **products describe, variants differentiate, SKUs transact, catalog items sell.**
+This guide walks through the catalog as an integrator meets it: what a product is, how variants and barcodes attach, how to create and update products through the API, and how to keep a catalog imported from your own system correct over time. The endpoint and field detail is in Catalog Endpoints (§1.1.3); read Core Concepts (§1.2.3) first for identifiers, pagination, and idempotency.
 
-One product family is one row in `erp_products`. Its variants — size, flavor, count — are rows in `erp_product_variants`, with the machine detail in the `attributes` JSONB column (`sku`, `price`, `in_stock`, `stock_quantity`, `weight_grams`, `allow_backorder`, `compare_at_price`, and dimensions where the supplier provided them). There are no `option_size` or `option_color` columns; a write to variant columns that do not exist fails, and the schema is telling you that you are in the wrong place.
+## Goal and prerequisites
 
-Each purchasable combination is a row in `erp_product_skus` — the inventory-tracked, barcode-bearing record. Each SKU surfaces as one row in `commerce_catalog_items`: `name`, `description`, the customer-facing `sku` string, `sku_id` back to the SKU row, `item_type` (live value `dropship`), and tenant scope. The catalog item is what the storefront renders and the cart accepts.
+**Goal:** your products exist on the Platform exactly once each, with content a buyer can trust, prices and stock attached, and a placement where browsing buyers can find them.
 
-## Reading the product record
+**Prerequisites:** an issued API key with catalog scope (Getting Started (§1.2.1)), and your product data in your own system with one stable product code per product — that code is how you match your records to Platform records across every later update.
 
-`erp_products` holds the family: `name`, `brand` (text), `description`, `product_type` (live value `supplier_dropship`), and the three sellability flags `is_sellable`, `is_purchasable`, and `is_active`. A customer can buy the product only when all three are true — each answers a different question (offered? transacting? not archived?), so check all three.
+## The shape of a product
 
-The `metadata` JSONB carries the operational attachments: `slug` and `handle` for URLs, `supplier_id` (PetDropshipper `3ca6dd5a-3291-4c95-916f-acff25b77b2e`, or the CJ lane), `fulfillment_type`, `stripe_product_id` and `stripe_price_id` for payments, and `autoship_eligible` for subscriptions. `default_unit_price` is the reference cost basis, not the selling price — the selling price lives downstream in `commerce_prices`, stored at write time (see Pricing (§1.2.10)).
+Keep four ideas separate; confusing them is the root of most catalog defects:
 
-## The legacy read path
+- **Product** — the item as described: name, brand, description, images. The product is what a buyer reads about.
+- **Variant** — a purchasable difference within the product: size, flavor, count. A product with no meaningful differences has one variant.
+- **Your product code** — the identifier from your system, carried on the product so updates find the same record every time. The Platform's `id` is the Platform's identifier; your code is yours. Keep both, and match on either consistently.
+- **Placement** — where the product appears in the marketplace's category structure. A product with no placement exists but cannot be found by browsing; a product with no current price exists but cannot be sold. Both are data-quality problems to detect and fix, not states to leave in place.
 
-The deployed checkout at `src/app/api/checkout/route.ts` does `repo.get("products", productId)` — and the `repo` `TABLE` map sends `"products"` to the legacy `commerce_products` table — then requires `product.stripePriceId` before it will sell. The Pawzly chat route has the same history: its header comment notes that the `triage-chat` edge function "still reads the legacy `products` table and returns nothing," which is why product picks are resolved in the route itself against `search_enterprise_products`.
+Barcodes (GTIN/UPC), where you have them, belong on the variant that is actually sold under that barcode. Accurate barcodes prevent duplicate listings when the same item arrives from more than one source.
 
-The rule is explicit: the enterprise schema is the standard, and the flat tables are legacy. If you are building anything new, read `erp_products` → `commerce_catalog_items`. If you are debugging checkout or triage recommendations, know that those paths still read the old tables — that is a migration to finish, not a pattern to copy.
+## Step 1: Create a product
 
-## How the storefront lists products
+```http
+POST https://www.aapawz.com/api/catalog/products
+Authorization: Bearer <your-api-key>
+Content-Type: application/json
+Idempotency-Key: <a-unique-value-for-this-write>
 
-Category pages do not query the database directly. They call the `api-plp` edge function (`supabase/functions/api-plp/index.ts`): a `GET` with `category` (slug, required), and optional `pet`, `brand`, `price_min`, `price_max`, `sort=best|price_asc|price_desc|newest`, and `page` (24 per page). It returns `{ products[] (card fields), total, page, pages, facets: { brands[], price_buckets[] } }` and it always filters by the requested category — it never returns the whole catalog.
+{
+  "name": "Example Brand Grain-Free Dog Food, 10 lb",
+  "brand": "Example Brand",
+  "description": "…",
+  "your_product_code": "EB-DOGFOOD-10",
+  "variants": [
+    { "name": "10 lb bag", "your_variant_code": "EB-DOGFOOD-10-A", "barcode": "000000000000" }
+  ]
+}
+```
 
-Badges follow a strict priority, one maximum: SALE → SALON FAVORITE → NEW → BEST SELLER (`badgeFor` in the function source). If your integration renders product cards, match this contract: same page size, same badge priority, same facet shape.
+Field requirements, enums, and the full request and response shapes are in Catalog Endpoints (§1.1.3) and Data Types and Enums (§1.1.16). Request and Response Examples (§1.1.21) shows complete calls. The response returns the created product with its Platform `id` — store that id against your product code in your system. Creating the same product twice is the defect this step exists to prevent: always send an `Idempotency-Key` (§1.1.20), and always check for an existing product with your product code before creating a new one.
 
-A catalog item with no taxonomy placement exists but is unreachable by browsing; a catalog item with no current price row exists but cannot be sold. Both are data-quality problems to alert on, not edge cases to silently skip.
+## Step 2: Attach price and stock
 
-## Taxonomy placement
+A product becomes sellable when price and availability arrive through their own resources:
 
-`product_taxonomy_nodes` maps products to `taxonomy_nodes`, with `is_primary` marking the primary placement. The taxonomy is animal-first — dog, cat, fish, bird, reptile, and small animal trees — and the same product legitimately appears in more than one tree. Do not treat multi-placement as duplication. Category pages, facets, and breadcrumbs derive from this mapping.
+- Set the selling price through Pricing Endpoints (§1.1.9); the Pricing guide (§1.2.10) covers the rules. A price sent with a product is not a substitute for the pricing resource.
+- Report availability through Inventory Endpoints (§1.1.4); the Inventory guide (§1.2.5) covers the discipline.
+- Place the product in the category structure as Catalog Endpoints (§1.1.3) specifies. Category placement is merchandising: later price or stock updates must never change it as a side effect.
 
-If your integration moves products between categories, it writes here — and it never changes a product's category as a side effect of a price or stock sync. Category is merchandising; syncs do not merchandise. The feed-sync function states the same rule: "category never changes on re-sync."
+## Step 3: Update without duplicating
+
+Updates use the product's Platform `id` or your product code, exactly as Catalog Endpoints (§1.1.3) specifies — never a fresh create. The rules that keep a catalog clean over years of updates:
+
+1. **Match first.** Before any write, resolve the product in your system of record to the Platform product. If the match is missing, treat it as an exception to investigate, not as a cue to create.
+2. **Send changes, not churn.** Compare the fields you own before writing, and skip products that have not changed. Rewriting identical records wastes your rate budget and creates phantom change downstream.
+3. **Keep codes stable.** Never change your product code for an existing product, and never reuse a retired code for a different product. Changed codes are how one product becomes two listings with split history.
+4. **Discontinue explicitly.** When a product ends, mark it discontinued through the API rather than silently dropping it from your data, so it is withdrawn from sale in an orderly way and its order history stays intelligible.
 
 ## Brands
 
-The `brands` table is the manufacturer directory: `name`, `slug`, `logo_url`, `website`. Product rows carry brand as text; the table is the authority. Brand pages are real routes — `src/app/(site)/shop/brands/page.tsx` and `src/app/(site)/shop/brands/[brand]/page.tsx` — and there is an admin surface at `src/app/(portals)/admin/brands/page.tsx`.
+Every product names its brand, and the name must match the brand record the Platform holds — supply the brand name exactly as it appears in the brand directory available through Brand and Manufacturer Endpoints (§1.1.12), and flag a name that does not match rather than submitting a near-duplicate. "Example Brand" and "Example Brand, Inc." submitted as two brands split search facets, dilute brand pages, and defeat brand authorization checks. Which accounts may list which brands is a separate control, covered in Brand and Manufacturer (§1.2.13); the catalog's job is to name the brand exactly.
 
-When you render a brand, use the table's `logo_url`, link the `website`, and match on brand `name`, not a guessed slug — names are the stable key the Platform curates. The import pipeline normalizes brand names against the directory at ingestion; if your integration supplies products, supply the brand name exactly as the directory holds it and flag mismatches rather than creating near-duplicate brands. "KONG" versus "Kong" splits facets, dilutes brand pages, and makes gating unenforceable. Brand gating — which sellers may list which brands — is stated in Brand and Manufacturer (§1.2.13), not here: the catalog records the brand; the gating rules decide who sells it.
+## Images and content
 
-## Writing to the catalog
+Supply at least one clear image per product, plus the description and specifications a buyer needs to choose without guessing. Content you submit must be yours to submit — your own photography and copy, or the manufacturer's, supplied under your authorization. Submitting another seller's images or copied descriptions is an intellectual-property violation; see Security and Compliance (§1.2.21).
 
-Most integrations read; few should write. Product creation flows through the supplier import pipeline — feed → staging → normalization → ERP tables. The `feed-sync` edge function writes `erp_products`, `erp_product_variants`, `erp_product_skus`, `commerce_catalog_items`, and `commerce_product_media` directly.
+## Failure handling
 
-Direct inserts into `erp_products` bypass deduplication, taxonomy mapping, and price computation — they create exactly the duplicate-listing problems the pipeline exists to prevent. If your integration supplies products, it supplies a feed (see Feeds and Bulk Data (§1.2.17)) and the pipeline does the rest. The legitimate direct writes are merchandising metadata your integration owns, and even those go through review, because the catalog is shared truth.
+- `400` with a validation `code` — a required field is missing or malformed. Error Codes (§1.1.17) names the failing field class; fix the record in your system, not just the request, or the next sync reintroduces the defect.
+- `409` or a duplicate warning — a product with your product code, or a matching barcode, already exists. Resolve to the existing product and update it; do not force a second listing.
+- Partial success on a multi-product submission — record per-product outcomes from the response and retry only the failures, with their original idempotency keys. See Feeds and Bulk Data (§1.2.17) for volumes where per-product calls stop being the right tool.
 
-## Staying in sync
+## Keeping it correct
 
-Do not poll the catalog tables on a timer. For replication, use the feed and bulk path (§1.2.17); for change notifications, use webhooks (§1.2.16). If you must poll, track a high-water mark on `updated_at` — and understand that you are building a weaker version of what the Platform already offers.
-
-Syncs are diff-first by design: hash the fields you care about, skip what has not changed, and never rewrite an identical row. Rewrites churn `updated_at`, invalidate caches, and create phantom "changes" downstream.
+Reconcile on a schedule: compare your product codes against a catalog walk (Pagination and Filtering (§1.1.19)) or an export (§1.2.17), and alert on products that exist on one side only, products without a current price, and products without placement. Subscribe to catalog-relevant events where Webhooks (§1.2.16) offers them instead of polling for changes. A catalog integration earns its keep quietly: the same products, described the same way, every day.

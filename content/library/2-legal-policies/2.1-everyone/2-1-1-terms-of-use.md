@@ -2,7 +2,7 @@
 number: "2.1.1"
 title: "Terms of Use"
 slug: "terms-of-use"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null
@@ -23,6 +23,8 @@ source: "2-legal-policies/2.1-everyone/2-1-1-terms-of-use.md"
 **1.2** A User accepts this document by creating an Account, by placing an Order, or by accessing or using the Platform after this document has been posted. A User who does not accept this document shall not use the Platform.
 
 **1.3** If a provision of this document conflicts with a provision of another Company policy that governs a specific subject, the specific policy controls for that subject. If a provision of this document conflicts with the terms of a program in which the User participates, the program terms control for that program. Policies and help pages explain this document; they do not amend it, and in any conflict this document prevails, except as the preceding sentences provide for a specific policy or program terms.
+
+**1.4** The Conditions of Use (§2.1.26) states the conditions that apply to use of the Site and is subject to this document as there stated. Service and program instruments — including the Selling Terms of Service (§2.3.1) for Sellers and the Telemedicine Terms of Service (§2.1.45) for telemedicine consultations — are separate instruments that govern their subjects in addition to this document; none of them is a part of, or a substitute for, this document.
 
 ## Article 2 — Definitions
 
@@ -115,6 +117,8 @@ source: "2-legal-policies/2.1-everyone/2-1-1-terms-of-use.md"
 **10.1** Grooming, veterinary, pharmacy, and other Services offered through the Platform are governed by the terms for those Services in addition to this document. A Seller or provider of Services is responsible for the Services that provider performs.
 
 **10.2** Veterinary and pharmacy Services are subject to the law of the state in which the patient is located, including licensure and the veterinarian-client-patient relationship. No provision of this document authorizes the practice of veterinary medicine or pharmacy that applicable law forbids, and no provision promises a clinical outcome.
+
+**10.3** Telemedicine consultations booked through the Platform are governed by the Telemedicine Terms of Service (§2.1.45), which is a separate instrument and applies in addition to this document. The automated tele-triage service is a different service, governed by the Tele-Triage Terms (§2.1.24); tele-triage is not a telemedicine consultation and does not establish a veterinarian-client-patient relationship.
 
 ## Article 11 — Fees
 

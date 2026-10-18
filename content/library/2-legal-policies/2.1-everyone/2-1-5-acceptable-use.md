@@ -2,7 +2,7 @@
 number: "2.1.5"
 title: "Acceptable Use Policy"
 slug: "acceptable-use-policy"
-audience: "buyer"
+audience: "everyone"
 template: "A"
 content_type: "policy"
 seller_policy: null

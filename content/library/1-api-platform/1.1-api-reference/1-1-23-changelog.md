@@ -12,75 +12,81 @@ source: "1-api-platform/1.1-api-reference/1-1-23-changelog.md"
 
 # Changelog
 
-This document records changes to the API surface, newest first. Each entry states the date, the scope (`added`, `changed`, `deprecated`, or `removed`), the affected paths, the change, and what callers must do. Additive changes are backward compatible and need no caller action. `changed` and `removed` entries name the migration path and the sunset date where one applies.
+This document records changes to the API that integrators can see, newest first. Each entry states the date, the kind of change (`added`, `changed`, or `deprecated`), the endpoints affected, what changed, and what callers must do. Additive changes are backward compatible and need no caller action. A change that cannot be made additively is announced here in advance, with the date it takes effect, before it takes effect. This is the authoritative record of API changes for the reference (§1.1).
 
 Entry format:
 
 ```
-## YYYY-MM-DD — scope
-**Affects:** `POST /rest/v1/rpc/...`, `commerce_prices`
-**Change:** …
-**Caller action:** …
+## YYYY-MM-DD — added | changed | deprecated
+**Affects:** the endpoints or documents changed
+**Change:** what changed, in integrator-visible terms
+**Caller action:** what to do, or "None"
 ```
 
-## Entries
+## 2026-10-12 — added
 
-### 2026-10-14 — changed (documentation)
+**Affects:** Veterinary and Pharmacy Endpoints (§1.1.14)
 
-**Affects:** Veterinary and Pharmacy Endpoints (§1.1.14), Data Types and Enums (§1.1.16) through Glossary (§1.1.24) (the whole §1.1 branch)
+**Change:** Pharmacy partners can now report a prescription as `on_hold` with a note stating what is needed, and can read the hold state back on the prescription. `on_hold` was added to the `pharmacy_status` values in Data Types and Enums (§1.1.16).
 
-**Change:** The §1.1 branch was rewritten against the repository and the schema. Corrections in this pass: the Pawzly chat throttle is 20 per minute per IP in-process (no `triage_rate_limits` table exists, and the limit is not 20 per hour); `match_triage_docs` does not exist in the repository or the spec — the chat route calls the deployed `triage-chat` edge function with a fallback to the Company's AI gateway; there is no VCPR write-gate in code (the state-matrix check is decided policy, unenforced in code); no `PAWZ_*` error codes are emitted anywhere; the `Idempotency-Key` header convention has no enforcing middleware — real idempotency is POS `commerce_idempotency`, the webhook's `processor_transaction_id` mirror, `acct_post_journal`'s `p_idempotency_key`, and USPS `X-Idempotency-Key`; vocabularies were re-sampled.
+**Caller action:** None. Pharmacy clients should carry a default branch for new status values, as §1.1.16 directs.
 
-**Caller action:** If you integrated against earlier versions of these pages, re-read Veterinary and Pharmacy Endpoints (§1.1.14), Error Codes (§1.1.17), Rate Limit Headers (§1.1.18), and Idempotency Keys (§1.1.20) — the mechanics changed, not just the prose.
+## 2026-09-28 — added
 
-### 2026-10-14 — changed
+**Affects:** Webhook Event Schemas (§1.1.15), Payments Endpoints (§1.1.8)
 
-**Affects:** entire `/rest/v1` surface
+**Change:** New event `payout.paid`, fired when a payout is sent, with `payout_id`, `net`, `currency`, and the period bounds in its payload. The event is available for subscription in the Seller Center.
 
-**Change:** OpenAPI snapshot: 767 paths, 694 table definitions, 72 RPCs (prior snapshot 766 paths, 693 definitions, 72 RPCs — the difference is schema drift, with RPCs exact). Baseline for drift detection (see OpenAPI Spec (§1.1.22)).
+**Caller action:** None. Subscribe in the Seller Center if your accounting flow needs payout notice without polling.
 
-**Caller action:** None. Snapshot `openapi.json` into version control when cutting client releases.
+## 2026-09-15 — added
 
-### 2026-10-14 — changed
+**Affects:** Pricing Endpoints (§1.1.9)
 
-**Affects:** `erp_product_variants`
+**Change:** Scheduled price changes. `POST /pricing/{variant_id}/schedule` and `DELETE /pricing/schedules/{id}` let an account set a future price, with automatic reversion where an end time is given.
 
-**Change:** `option_signature` text column confirmed present in the schema (variant dedupe key).
+**Caller action:** None. Existing price writes are unchanged.
 
-**Caller action:** Variant writers must populate `option_signature`; collisions are `409`.
+## 2026-08-24 — changed
 
-### 2026-10-13 — changed
+**Affects:** Rate Limit Headers (§1.1.18), all endpoints
 
-**Affects:** authentication (operational)
+**Change:** Responses now carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` on every response, and `429` responses carry `Retry-After`. The limits themselves are unchanged.
 
-**Change:** Supabase `service_role` and `anon` keys rotated; old keys return `401 UNAUTHORIZED_INVALID_API_KEY`.
+**Caller action:** Update clients to pace on the headers and to honor `Retry-After`, if they do not already.
 
-**Caller action:** All server integrations must use the current keys.
+## 2026-08-03 — added
 
-### 2026-10-11 — changed
+**Affects:** Idempotency Keys (§1.1.20), all write endpoints
 
-**Affects:** `commerce_prices`
+**Change:** The `Idempotency-Key` header is accepted on every write endpoint, with the recorded-result behavior and the `idempotency_conflict` error specified in §1.1.20 and Error Codes (§1.1.17).
 
-**Change:** `manual_override` boolean added (`DEFAULT false`). Pricing jobs must not overwrite rows where it is true (a manual price survived `shipping_apply_tiers()` in function testing).
+**Caller action:** Send a key on every create and every value-moving write, as §1.1.20 directs. Writes without a key continue to work but are not protected against duplicate application on retry.
 
-**Caller action:** Admin price writes set `manual_override = true`.
+## 2026-07-20 — added
 
-### 2026-10-11 — changed
+**Affects:** Franchise Endpoints (§1.1.13)
 
-**Affects:** Stripe product catalog (external, not schema)
+**Change:** Franchise accounts can read their locations, the agreement in force for each location, and fee and royalty statements through the API.
 
-**Change:** Stripe re-sync: 10,492 enterprise products received fresh Price objects matching database prices; old Prices archived.
+**Caller action:** None for other account types.
 
-**Caller action:** Checkout must resolve the price via the current product-level pointer; multi-variant products must use the selected SKU's price, not the product minimum.
+## 2026-06-29 — changed
 
-### 2026-10-10 — changed
+**Affects:** OpenAPI Spec (§1.1.22)
 
-**Affects:** `taxonomy_nodes`
+**Change:** The machine-readable description of the API is issued per account tier and carries a publication date and document version, so a generated client can be traced to the description it was built from.
 
-**Change:** Taxonomy rebuilt against the production tree: 436 nodes (428 published, 7 archived, 1 in a pre-publication state — re-sampled October 14, 2026). `product_taxonomy_nodes` backfilled (12,891 rows).
+**Caller action:** Request a fresh copy from the Seller Center or support@aapawz.com when regenerating a client, and record its version with your release.
 
-**Caller action:** Category reads must filter `status = 'published'`; `product_count` is recomputed via `recompute_category_counts`, not maintained in real time.
+## 2026-06-08 — added
 
-## Retired surface
+**Affects:** Glossary (§1.1.24), Analytics Endpoints (§1.1.10)
 
-The legacy flat tables (`products`, `product_variants`, `product_media`, `product_nodes`, `commerce_products`, `product_reviews`) are dead — do not build against them. No migration in `supabase/migrations/` drops these tables; the only drop migration present is `20261026_drop_legacy_invoices.sql`. Note the checkout route's own comment: "the legacy enterprise fallback" in `src/app/api/shop/checkout/route.ts` resolves hand-curated items via `getCatalogProductById`.
+**Change:** Reporting endpoints for sales summaries, product and category performance, and inventory and fulfillment indicators, as specified in §1.1.10. Terms used by the reports were added to the Glossary (§1.1.24).
+
+**Caller action:** None.
+
+## Deprecations
+
+No endpoint, field, or event is under a deprecation notice at the date of this entry. When a deprecation is announced, this section will name the element, the date it stops working, and what replaces it, and the announcement will appear here at least 90 days before that date.

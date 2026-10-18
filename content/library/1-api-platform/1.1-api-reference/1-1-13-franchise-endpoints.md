@@ -12,62 +12,102 @@ source: "1-api-platform/1.1-api-reference/1-1-13-franchise-endpoints.md"
 
 # Franchise Endpoints
 
-The franchise model is tenants throughout. The parent company is a tenant; each franchise location is a child tenant linked by `parent_tenant_id`; the business-facing record lives in `franchise_locations` and the legal terms in `franchise_agreements`. RLS, module permissions, and every admin list already scope by `tenant_id`, so a franchise child tenant inherits the whole platform's isolation — that is the entire reason for the design. The Franchise Disclosure Document controls the offer and sale of franchises; franchise terms are governed by the Franchise Agreement Policy (§2.4.30) and the Franchise Fees & Royalties Policy (§2.4.34). As of 2026-10-14 the machinery exists and no franchise has been onboarded through it: `franchise_locations` and `franchise_agreements` returned no rows, and all 3 live `tenants` rows are `tenant_type = 'master'` with no `parent_tenant_id`.
+This document covers the franchise endpoints available to franchise accounts: reading your franchise locations, reading the agreement in force for each location, and reading the fee and royalty statements the Company issues. The Franchise Disclosure Document controls the offer and sale of franchises; franchise terms are governed by the Franchise Agreement Policy (§2.4.30) and the Franchise Fees & Royalties Policy (§2.4.34). This document states the endpoint mechanics. A franchise location in this reference is a business party — a franchised business operating under an agreement with the Company — and each location has its own franchise account.
 
-Access through the developer API is issued by the Company and is limited to manufacturer and supplier accounts, for importing, under the Developer Agreement (§2.7.1). The routes below state their own admin requirements as implemented; nothing in this document grants broader access.
+Access through the developer API is issued by the Company and is limited by seller type — manufacturer and supplier accounts receive API access for importing data, under the Developer Agreement (§2.7.1) and the API Access Tiers (§2.7.2). Franchise endpoints are available to an approved franchise account for its own locations only, authenticated as described in Authentication Endpoints (§1.1.2). Nothing in this document grants broader access.
 
-## The tenant hierarchy as it stands
+## Endpoints
 
-`tenants` holds 3 rows, all `tenant_type = 'master'`, all with `parent_tenant_id = null`:
-
-| id | slug | name |
+| Method | Path | Purpose |
 |---|---|---|
-| `b2a3b20c-9816-5518-92db-f9395c063acd` | `all-about-pawz` | All About Pawz |
-| `00000000-0000-0000-0000-000000000001` | `primary-workspace` | Primary Workspace |
-| `ffa61e73-099a-4e57-9a9c-0741796371e2` | `acme-operations` | Acme Operations |
+| GET | `/franchise/locations` | List the franchise locations on your franchise account |
+| GET | `/franchise/locations/{id}` | Read one location: business details, status, agreement summary |
+| GET | `/franchise/locations/{id}/agreement` | Read the agreement in force for a location |
+| GET | `/franchise/locations/{id}/statements` | List fee and royalty statements for a location |
+| GET | `/franchise/statements/{id}` | Read one statement in full, with its calculation lines |
 
-The marketplace tenant — the `b2a3b20c…` row from the multi-tenancy rule — is the `all-about-pawz` row. The franchise signup route finds the master by `WHERE slug = 'all-about-pawz'`, falling back to `TENANT_ID()` when the lookup misses, and hangs every new franchise child under it with `tenant_type = 'franchise'`.
+All paths are relative to the base URL `https://www.aapawz.com/api`. Collections paginate as specified in Pagination and Filtering (§1.1.19). These endpoints are read-only: locations are opened, and agreements are executed, through the Company's franchise onboarding process, not through the API.
 
-The `tenants` columns (verified in the live schema description): `id, name, slug, active, status, tenant_kind/tenant_type, parent_tenant_id, legal_name, dba_name, tax_id`, branding (`logo_url, logo_dark_url, favicon_url, primary_color, secondary_color, accent_color, brand_font`), `support_email, support_phone, website_url, custom_domain, primary_domain, social_links (jsonb), seo_identity, default_currency, settings (jsonb), stripe_connect_account_id, stripe_connect_status, plan_tier, subscription_status`.
+## The location object
 
-## Onboarding: POST /api/admin/franchise/signup
+```json
+{
+  "id": "frloc_28qp51",
+  "business_name": "Riverside Grooming and Boarding",
+  "trading_name": "All About Pawz — Riverside",
+  "status": "active",
+  "address": {
+    "line1": "1200 Riverwalk Drive",
+    "line2": null,
+    "city": "Memphis",
+    "region": "TN",
+    "postal_code": "38103",
+    "country": "US"
+  },
+  "phone": "+1 901 555 0142",
+  "opened_at": "2026-05-04",
+  "agreement": {
+    "id": "frag_71md08",
+    "status": "in_force",
+    "starts_at": "2026-05-01",
+    "expires_at": "2031-04-30"
+  }
+}
+```
 
-`src/app/api/admin/franchise/signup/route.ts` — full franchise onboarding in one call, gated by `requireAdminApi()`. This is the implemented workflow; there is no other writer for these tables.
+`status` is one of `pending_opening`, `active`, `suspended`, `closed`. A location is fully open for business under the Platform when its record is `active` and its agreement is `in_force`; an agreement recorded as `pending_signature` does not yet confer operating rights. Keep your location's business details current through your franchise contact at the Company; the API reflects changes once they are recorded.
 
-**Body:** `{ businessName, slug?, ownerName, ownerEmail, ownerPhone?, address_line1?, address_line2?, city?, state?, postal_code?, phone?, email?, wordpress_url?, royalty_rate?, sendInvite? }`. Only `businessName`, `ownerName`, and `ownerEmail` are required (400 otherwise). `slug` is derived from the business name when omitted, lowercased, non-alphanumerics collapsed to dashes, capped at 60 chars — and it must be unique across **both** `tenants.slug` and `franchise_locations.slug`, or the call fails with 400 `"Slug … is already taken"`.
+## The agreement object
 
-**What it creates, in order:**
+```json
+{
+  "id": "frag_71md08",
+  "location_id": "frloc_28qp51",
+  "type": "franchise",
+  "status": "in_force",
+  "signed_at": "2026-04-22T15:40:00Z",
+  "starts_at": "2026-05-01",
+  "expires_at": "2031-04-30",
+  "royalty_rate": "0.06",
+  "document_url": "https://www.aapawz.com/franchise/agreements/frag_71md08/executed.pdf"
+}
+```
 
-1. **Child tenant** — `INSERT INTO tenants (parent_tenant_id, tenant_type, name, slug, status)` with `tenant_type = 'franchise'`, `status = 'active'`, parent = the master lookup. The returned id is the franchise's `tenant_id` for everything downstream.
-2. **`franchise_locations`** (19 cols) — the business record: `tenant_id` (the child's own tenant), `parent_tenant_id` (the franchisor), `business_name, slug`, address fields, `phone, email, wordpress_url`, `status = 'active'`, `settings` jsonb.
-3. **`franchise_agreements`** (12 cols) — `tenant_id, parent_tenant_id, agreement_type = 'franchise', status = 'pending'`, `royalty_rate` from the body (or null — no invented default), `fee_schedule = '{}'::jsonb`. **Pending until signed**: the agreement is created unsigned, and it takes effect when `status` moves and `document_url` points at the executed agreement with `signed_at`/`starts_at`/`expires_at` filled. Royalty math reads `royalty_rate` and `fee_schedule` from this row — never hardcode rates in application code.
-4. **`tenant_locations`** — the primary physical location on the franchise tenant: name `"<businessName> — Main"`, the address as a JSONB blob, `timezone = 'America/Chicago'`, `is_primary = true`, `is_active = true`.
-5. **`portal_users`** — the franchise owner as a mini-owner of their tenant: `role_type = 'franchise_owner'`, `portal = 'admin'`, `is_owner = true`, `is_active = true`. The new user's id is written back to `franchise_locations.owner_portal_user_id`, and a `portal_permission_audit_log` row (`action = 'franchise_signup'`, details as JSONB) is recorded against the **master** tenant.
-6. **Invite email** — template `franchise-invite` to the owner, pointing at the admin portal with the three onboarding steps (business profile, locations/staff/services, connect the WordPress storefront). Fire-and-forget: signup succeeds even if the email fails (`sendInvite: false` skips it).
+- `royalty_rate` is the rate stated in the executed agreement for this location, expressed as a decimal fraction. Royalty and fee amounts are always computed from the agreement in force for the location and its fee schedule — never assume a network-wide rate, and never hard-code a rate in your systems.
+- `document_url` points at the executed agreement once signed. Before signature the agreement is `pending_signature` and `signed_at` and `document_url` are null.
+- The agreement, not this API summary, is the controlling document. If a value here and the executed agreement differ, tell the Company at once through your franchise contact.
 
-Every table write is guarded by a `tableExists()` check first — if the franchise schema has not been applied, the route returns 400 (`"franchise_locations table missing — run the franchise permissions schema first"`) instead of returning a 500 on a missing relation. The whole flow runs inside `withPg` against the service-role connection with the master tenant id pinned.
+## Fee and royalty statements
 
-## Operating the hierarchy
+A statement covers one location and one period. It lists the sales base for the period, each fee line with its basis, and the amount due.
 
-**Tenant switching.** `GET /api/admin/tenants/switchable` returns the tenants the calling admin may switch to: the master owner sees all tenants (master first); a `franchise_owner` sees every tenant they own via their `portal_users` rows; franchise employees see only their own tenant. `POST /api/admin/tenants/active` sets the `pawz_active_tenant` cookie (after re-checking the switchable rules) — and that cookie is what `resolveTenantId(req)` reads on every admin route, falling back to the marketplace tenant when it is absent. This is how one admin session moves between the parent and its franchise children without re-authenticating.
+```json
+{
+  "id": "frst_90xa37",
+  "location_id": "frloc_28qp51",
+  "period_start": "2026-09-01",
+  "period_end": "2026-09-30",
+  "currency": "USD",
+  "sales_base": "48210.00",
+  "lines": [
+    { "type": "royalty", "basis": "sales_base", "rate": "0.06", "amount": "2892.60" },
+    { "type": "brand_fund", "basis": "sales_base", "rate": "0.01", "amount": "482.10" }
+  ],
+  "total_due": "3374.70",
+  "status": "issued",
+  "issued_at": "2026-10-05T09:00:00Z",
+  "due_at": "2026-10-20"
+}
+```
 
-**Locations.** `src/app/api/admin/locations/route.ts` manages physical locations with `location_type: 'internal' | 'franchise'`. When a franchise location is created without a `tenant_id`, it lands on the master tenant and must be reassigned through the franchise signup — the route's own header says so. The GET enriches each `tenant_locations` row with `franchise_business_name` and `franchise_slug` via subselects against `franchise_locations` (only when that table exists), so the admin interface can show which franchise a location belongs to without a join the caller has to remember.
+Statement `status` is `issued`, `paid`, `overdue`, or `corrected`. A corrected statement supersedes the one it names and states the difference; the original is kept for audit. Amounts collected or paid settle through the payment arrangements described in Payments Endpoints (§1.1.8). Dispute a statement within the period the Franchise Fees & Royalties Policy (§2.4.34) allows, citing the statement `id` and the line in question.
 
-**Membership and access.** `tenant_memberships` links users to tenants — the RLS basis (8 rows live; see Authentication Endpoints (§1.1.2)). `portal_users` is the franchise-facing identity table (`tenant_id, role_type, portal, display_name, email, phone, is_owner, is_active`) — zero rows live, which is consistent with zero onboarded franchises. `src/app/api/admin/users/permissions/route.ts` reads both `franchise_locations` and `parent_tenant_id` when resolving what a caller may administer.
+## Errors
 
-**Money per location.** `tenant_stripe_accounts` (7 cols): `tenant_id, stripe_account_id, charges_enabled, payouts_enabled, onboarding_complete, created_at, updated_at` — each franchise location's own Stripe Connect account, the destination for its share of destination-charge payments. See Payments Endpoints (§1.1.8) for the Connect mechanics (application-fee, 7–14 day rolling payout delay, transfer-reversal clawbacks) — the franchise surface is a consumer of that design, not a second one.
+| Status | Code | Cause |
+|---|---|---|
+| 403 | `location_forbidden` | The location belongs to a different franchise account |
+| 404 | `not_found` | No location, agreement, or statement with that identifier exists on your account |
+| 422 | `invalid_period` | A statement filter's date range is malformed or reversed |
 
-## What the code does not yet do
-
-The signup route is implemented; the life of a franchise after signup is not, in any route observed:
-
-- **Royalty settlement.** The agreement carries `royalty_rate` and `fee_schedule`, but no route computes, invoices, or collects royalties from franchise sales. Royalty figures are never invented; the fee schedule schema (`fee_schedule` jsonb) is the shape a future settlement job would read.
-- **Franchise portal runtime.** What a `franchise_owner` sees in the admin portal beyond the standard tenant-scoped views, and how the parent monitors child tenants, has no dedicated route — today it is the standard admin surface scoped to the child tenant via the switcher.
-- **Agreement execution.** The `pending` → signed transition (collecting `document_url`, `signed_at`, `starts_at`, `expires_at`) has no route; it is a manual or future step. A franchise location is not complete until three rows exist: the child `tenants` row, the `franchise_locations` row, and an executed `franchise_agreements` row with `status` indicating signature.
-
-## Rules
-
-1. A franchise location is not complete until three rows exist: the child `tenants` row, the `franchise_locations` row, and a signed `franchise_agreements` row.
-2. Royalty math reads `royalty_rate` and `fee_schedule` from the agreement — never hardcode rates in application code, and never invent the figures.
-3. `settings` jsonb on tenants and locations is for operational toggles, not for anything that belongs in a typed column. Promote frequently-queried settings to columns.
-4. The master lookup is `slug = 'all-about-pawz'` with the marketplace tenant UUID as fallback — do not re-derive the parent any other way.
+Error bodies follow Error Codes (§1.1.17). Questions about a franchise account: support@aapawz.com.

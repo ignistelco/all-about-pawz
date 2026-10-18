@@ -12,52 +12,53 @@ source: "1-api-platform/1.2-developer-guide/1-2-19-solution-providers.md"
 
 # Solution Providers
 
-Solution providers are independent companies that build products on the Pawz Shop API for many sellers at once — repricing tools, inventory syncs, review managers, shipping optimizers, analytics dashboards, marketing automation. One provider does the integration work once and every seller it serves benefits. This guide states what providers build, how a provider is approved, and the technical obligations of building for many sellers at once. Provider access is issued by the Company after review; it is not self-serve, and the multi-tenant and credential disciplines below bind a provider from its first call.
+Solution providers are independent companies that build products on the All About Pawz API for many accounts at once — catalog tooling, inventory and order sync, repricing advice, shipping tools, analytics dashboards, marketing automation. One provider does the integration work once, and every account it serves benefits. This guide states what providers build, how a provider is approved, and the obligations that come from holding many accounts' access at once. Provider participation is governed by the Solution Provider Program (§2.7.10); access is issued by the Company after review and is not self-service.
 
 ## What providers build
 
 The categories that matter:
 
-- **Catalog tooling:** bulk editors, feed managers, duplicate resolvers.
-- **Pricing intelligence:** repricers that recommend. They never overwrite stored prices directly; price is data written by the pricing pipeline — see Pricing (§1.2.10).
-- **Inventory and order sync:** warehouse and ERP connectors working against the signals in Inventory (§1.2.5).
-- **Fulfillment:** shipping label generation and tracking aggregation.
-- **Customer communication:** review requests and post-purchase flows, within the messaging policy.
-- **Analytics:** the seller-facing dashboards built on the metrics in Analytics (§1.2.11).
-- **AI assistants:** built under the disclosure and metering contract in AI Agents and MCP (§1.2.20).
+- **Catalog tooling:** bulk editors, feed managers, duplicate resolvers — under the discipline in Catalog (§1.2.4) and Feeds and Bulk Data (§1.2.17).
+- **Pricing tools:** analysis and recommendations. A pricing tool advises; the price of record is set through the pricing resource by the account's own decision (Pricing (§1.2.10)).
+- **Inventory and order sync:** warehouse and ERP connectors working to the signals in Inventory (§1.2.5) and Orders (§1.2.6).
+- **Fulfillment tooling:** label and tracking workflows built on Fulfillment (§1.2.7).
+- **Customer communication:** review requests and post-purchase messaging, within the Platform's messaging and consent rules (Systems Integrations (§1.2.22)).
+- **Analytics:** account-facing dashboards built on the definitions in Analytics (§1.2.11).
+- **Automated assistants:** built under the registration and disclosure contract in AI Agents and MCP (§1.2.20).
 
-A product that moves money, writes catalog data, or contacts customers faces the highest review bar. Those are the capabilities where a bad provider does the most damage.
+A product that moves money, writes catalog data, or contacts customers faces the highest review bar. Those are the capabilities where a careless provider does the most damage per account connected.
 
 ## Becoming a provider
 
-1. Apply with the product described, the scopes it needs, and the data it touches. Approval is granted by the Company; there is no self-serve enrollment.
-2. Review runs on three axes:
-   - **Technical:** does the product implement the API contract — idempotency following the `commerce_idempotency` pattern, webhook signature verification following the Stripe webhook pattern in Webhooks (§1.2.16), and rate-limit discipline following the feed pattern in Feeds and Bulk Data (§1.2.17)?
-   - **Security:** credential handling, data retention, and incident response.
-   - **Commercial:** does the product compete with platform-native features in a way that confuses sellers, and does its pricing exploit the sellers it serves?
-3. Approval grants a provider identity, a public listing with verified capabilities, and elevated quota.
+1. **Apply** with the product described, the scopes it needs, the data it touches, and the accounts it is meant to serve. Write to support@aapawz.com.
+2. **Review** runs on three axes:
+   - *Technical:* does the product implement the API contract — idempotency on writes (§1.1.20), webhook signature verification (Webhooks (§1.2.16)), rate-limit discipline (Rate Limit Headers (§1.1.18)), error handling by `code` (§1.1.17)?
+   - *Security:* credential custody, per-account separation, data retention, and incident response, as Security and Compliance (§1.2.21) requires.
+   - *Commercial:* does the product serve the accounts it connects, on terms those accounts understand — pricing that is transparent, and no use of connected accounts' data beyond providing the service?
+3. **Approval** grants a provider identity, its authorized scopes, and a directory listing with the capabilities that were actually verified — not the ones the application hoped for.
 
-The review is neither a formality nor an obstacle course. It exists because sellers trust the provider directory, and that trust is the program's product.
+The review is neither a formality nor an obstacle course. It exists because accounts trust the provider directory, and that trust is the program's product.
 
-## The multi-tenant obligation
+## Serving many accounts: the separation obligations
 
-A provider serves many sellers from one codebase, and the tenant boundary is absolute.
+A provider holds many accounts' access in one system, and the separation between those accounts is absolute. These obligations bind from the first connected account:
 
-1. Seller A's data never appears in Seller B's context — not in the interface, not in exports, and not in aggregate "benchmarks" unless the sellers opted in with informed consent.
-2. The platform's own code models this: every `withPg` query carries the tenant explicitly, because the service-role key does not scope the query for you — see Authentication and Authorization (§1.2.2) and Core Concepts (§1.2.3). Your provider backend must do the same.
-3. Keep one credential set per seller, encrypted, with the grant's scope recorded. Never use one seller's grant to access another seller's data, even for a quick check.
-4. Never cache across tenant boundaries. Cross-tenant reads are the fastest way out of the program.
-5. When a seller disconnects, delete their data on the defined schedule — from your database, your caches, your exports, and your analytics. Deleting data from the application while keeping the warehouse export is not deletion. Build the deletion path when you build the storage.
+1. **One account's data never appears in another's context** — not in screens, not in exports, and not in "benchmarks" or aggregates, unless the accounts contributing data opted in knowingly and the aggregate cannot be reverse-engineered back to an account.
+2. **Keep each account's authorization separate.** Each account's access is granted for that account and used only for that account (Authentication and Authorization (§1.2.2)). Never use one account's grant to reach another's data — not for a comparison, not for a quick check.
+3. **Scope per account, recorded per account.** Store what each account authorized, when, and for what, so any action your product took can be attributed to the authorization that permitted it.
+4. **When an account disconnects, delete its data** on the schedule the Data Use, Retention and Deletion policy (§2.7.7) sets — from your database, your caches, your exports, and your analytics. Deleting from the application while keeping the warehouse copy is not deletion. Build the deletion path when you build the storage.
+5. **Core Concepts (§1.2.3) applies per account:** pagination, idempotency, and rate limits are per key; a provider's aggregate traffic is managed as the sum of its accounts' fair use, not as a pool to be spent on the loudest account.
 
 ## Provider responsibilities
 
-- **Uptime and support are yours, not the platform's.** If your repricer goes down, your sellers' prices go stale, and that is your incident to run.
-- **Monitor your own signals.** Track your error rates, your quota consumption, and your webhook deliveries. The platform exposes the signals; you build the alerting.
-- **Disclose incidents promptly.** A breach or data-integrity failure affecting sellers is reported to the platform and to affected sellers quickly and completely. Concealment is always worse than the incident.
-- **Follow the money-code discipline** in Payments (§1.2.9) inside your own systems: idempotent writes, complete audit trails, and no parallel money logic.
+- **Uptime and support are yours.** If your sync goes down, your accounts' prices and stock go stale, and that is your incident to run and your status to communicate. The Platform's availability does not cover your product's.
+- **Monitor your own signals.** Track error rates per account, rate-budget consumption, and webhook delivery health. The Platform exposes the signals; the alerting is your product's job.
+- **Disclose incidents promptly.** A breach or data-integrity failure affecting connected accounts is reported to the Company and to affected accounts quickly and completely, under the Breach Notification Requirements (§2.7.18). Concealment is always worse than the incident.
+- **Follow the money discipline** in Payments (§1.2.9) where your product touches payments: idempotent writes, complete audit trails, no parallel money logic.
+- **Stay inside your approved scopes.** A material change in what your product does — new data, new actions, new account types — is a new review, requested in advance, not a discovery the Platform makes later.
 
-## The directory and the badge
+## The directory and standing
 
-Approved providers are listed in the provider directory with verified capabilities, pricing, and support terms. The listing is earned continuously, not granted once: seller ratings, incident history, and scope hygiene feed the listing's standing, and providers that let security lapse or support deteriorate lose placement. Sellers choose providers from the directory trusting that the platform vetted them. The program's job is to keep that trust accurate — build as if your listing depends on it, because it does.
+Approved providers are listed with their verified capabilities, pricing, and support terms. The listing is earned continuously: account ratings, incident history, and scope hygiene feed its standing, and providers that let security lapse or support deteriorate lose placement and, ultimately, approval — under the enforcement and appeals framework in Governance (§1.2.12) and the Partner Suspension, Termination and Appeals policy (§2.7.21). Accounts choose providers from the directory trusting that the Platform vetted them. Build as if your listing depends on that trust being accurate, because it does.
 
 Questions about the provider program: support@aapawz.com.

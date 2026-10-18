@@ -4,6 +4,9 @@
 // Exit code 0 = zero violations. Every rule here is from the Charter; a
 // document that fails lint is not finished, whatever its prose quality.
 
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   AUDIENCES, BANNED_PATTERNS, CALLOUT_TYPES, EMAIL_RE, SECTION_TEMPLATE,
   emailAllowed, loadCorpus, numberFromFileName, policySlug,
@@ -141,6 +144,48 @@ for (const d of docs) byNumber.set(d.number, [...(byNumber.get(d.number) ?? []),
 for (const [n, paths] of byNumber) {
   if (paths.length > 1) fail(paths.join(" + "), "duplicate library number", n);
 }
+
+// --- Reader-UI provenance badges (owner ruling 2026-10-18) ------------------
+// No production metadata in reader-facing UI: no "[generated]" badges, no
+// GeneratedMarker component, no "will be generated" labels in any component
+// that renders documents to a reader (public center, policy pages, portal
+// doc/policy readers, the admin docs console tree).
+const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const UI_SCAN_PATHS = [
+  "src/components/site/document-center.tsx",
+  "src/components/documents",
+  "src/components/admin/docs-admin.tsx",
+  "src/app/(site)/docs",
+  "src/app/(site)/policies",
+  "src/app/(portals)/admin/docs",
+  "src/app/(portals)/seller/docs",
+  "src/app/(portals)/seller/governance",
+  "src/app/(portals)/employee/policies",
+];
+const UI_BADGE_PATTERNS: { label: string; re: RegExp }[] = [
+  { label: "[generated] badge", re: /\[generated\]/i },
+  { label: "GeneratedMarker component", re: /GeneratedMarker/ },
+  { label: "generated provenance label", re: /will be generated/i },
+  { label: "bare 'generated' badge text", re: />\s*generated\s*</i },
+];
+function scanUiFile(abs: string) {
+  const rel = relative(REPO, abs);
+  const lines = readFileSync(abs, "utf8").split("\n");
+  lines.forEach((line, i) => {
+    for (const { label, re } of UI_BADGE_PATTERNS) {
+      if (re.test(line)) fail(`${rel}:${i + 1}`, `reader-UI provenance badge: ${label}`);
+    }
+  });
+}
+function walkUi(p: string) {
+  if (!existsSync(p)) return;
+  if (statSync(p).isFile()) {
+    if (/\.tsx?$/.test(p)) scanUiFile(p);
+    return;
+  }
+  for (const name of readdirSync(p)) walkUi(join(p, name));
+}
+for (const p of UI_SCAN_PATHS) walkUi(join(REPO, p));
 
 console.log(`Linted ${docs.length} documents.`);
 if (violations.length) {
