@@ -3,8 +3,9 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE_NAME, verifySessionToken, sessionFromPayload } from "@/lib/pawz-auth";
 import { repo, ilikeLiteral } from "@/lib/repo";
 import { resolveTenantId } from "@/lib/admin-api";
+import { buildSplitShipmentParts } from "@/lib/orders/split-shipments";
 import pg from "pg";
-import { toTransactionPooler } from "@/lib/pg";
+import { pgQuery, toTransactionPooler } from "@/lib/pg";
 
 // GET /api/customer/orders
 //
@@ -88,6 +89,44 @@ export async function GET(req: NextRequest) {
           .catch(() => [])
       : [];
 
+    // Per-seller shipment progress for checkout-split orders: the
+    // children ride along in `orders` (they carry the same customer
+    // identity), so group them by their parent here. Seller display
+    // names come from the sellers table; a missing name degrades to a
+    // plain fallback in the shaping module, never a raw id.
+    const metaOf = (o: any) =>
+      typeof o?.metadata === "string"
+        ? (() => { try { return JSON.parse(o.metadata); } catch { return null; } })()
+        : o?.metadata ?? null;
+    const childrenByParent = new Map<string, any[]>();
+    const splitSellerIds = new Set<string>();
+    for (const o of orders as any[]) {
+      const m = metaOf(o);
+      if (m && m.split_from && m.split_by === "checkout") {
+        const key = String(m.split_from);
+        childrenByParent.set(key, [...(childrenByParent.get(key) || []), o]);
+        if (m.seller_id) splitSellerIds.add(String(m.seller_id));
+      }
+    }
+    const sellerNames = new Map<string, string>();
+    if (splitSellerIds.size) {
+      const sellerRows = await pgQuery<{
+        id: string;
+        display_name: string | null;
+        legal_name: string | null;
+        slug: string | null;
+      }>(
+        `SELECT id::text AS id, display_name, legal_name, slug
+           FROM public.sellers
+          WHERE tenant_id = $1 AND id::text = ANY($2::text[])`,
+        [tenant, [...splitSellerIds]],
+      ).catch(() => []);
+      for (const s of sellerRows) {
+        const name = s.display_name || s.legal_name || s.slug;
+        if (name) sellerNames.set(String(s.id), String(name));
+      }
+    }
+
     const mine = (orders as any[])
       .filter((o: any) => {
         // Checkout-split children (a multi-seller checkout's per-seller
@@ -130,6 +169,17 @@ export async function GET(req: NextRequest) {
         notes: o.notes || "",
         placedAt: o.created_at || null,
         createdAt: o.created_at || null,
+        // Split parents carry their per-seller packages; every other
+        // order simply has no parts list.
+        ...(childrenByParent.has(String(o.id))
+          ? {
+              shipments: buildSplitShipmentParts({
+                parent: o,
+                children: childrenByParent.get(String(o.id)) || [],
+                sellerNames,
+              }),
+            }
+          : {}),
         items: (items as any[])
           // FIX: column is `order_id` (snake_case) on commerce_order_items,
           // not `orderId`. The old code read it.orderId and matched nothing.

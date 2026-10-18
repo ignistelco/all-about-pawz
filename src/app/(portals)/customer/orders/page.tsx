@@ -12,6 +12,13 @@ interface OrderItem {
   unitPrice: string;
 }
 
+interface OrderShipment {
+  sellerName: string;
+  statusLabel: string;
+  carrier: string;
+  trackingNumber: string;
+}
+
 interface CustomerOrder {
   id: string;
   status: string;
@@ -24,6 +31,7 @@ interface CustomerOrder {
   notes: string;
   placedAt: string | null;
   items: OrderItem[];
+  shipments?: OrderShipment[];
 }
 
 const statusTone = (s: string) =>
@@ -172,6 +180,36 @@ export default function CustomerOrdersPage() {
                   <div className="px-4 py-3 text-[12px] text-muted-foreground">No line items recorded for this order.</div>
                 )}
               </div>
+
+              {/* Packages: orders fulfilled by more than one seller ship
+                  in separate packages — one row per seller's part, with
+                  its own progress and tracking. */}
+              {order.shipments && order.shipments.length > 0 && (
+                <div className="border-t border-border">
+                  <p className="px-4 pt-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Packages in this order
+                  </p>
+                  <div className="divide-y divide-border">
+                    {order.shipments.map((part, i) => (
+                      <div key={i} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[13px] text-foreground">
+                          From <span className="font-medium">{part.sellerName}</span>
+                        </p>
+                        <p className="text-[12px] text-muted-foreground">
+                          {part.statusLabel}
+                          {part.trackingNumber && (
+                            <>
+                              {' · '}Tracking:{' '}
+                              <span className="font-medium text-foreground tabular-nums">{part.trackingNumber}</span>
+                              {part.carrier ? ` (${part.carrier})` : ''}
+                            </>
+                          )}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Footer: total + delivery + tracking */}
               <div className="px-4 py-3 bg-muted/20 border-t border-border flex flex-wrap items-center justify-between gap-3">
