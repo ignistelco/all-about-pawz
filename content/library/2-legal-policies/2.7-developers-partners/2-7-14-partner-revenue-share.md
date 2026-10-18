@@ -102,7 +102,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-14-partner-revenue-share.m
 
 **7.2** A dispute shall include transaction-level evidence: the transaction references from the Statement, the Partner's own records for those transactions, and the specific arithmetic challenged. A dispute without transaction references is not a filed dispute; the Company shall request the references once, and shall close the matter if the references do not arrive within fifteen (15) days.
 
-**7.3** The Company shall investigate and respond within twenty (20) business days: by a corrected Statement with an adjustment paid on the next cycle, or by a written explanation of why the Statement stands, with the entries relied on identified. A Partner that disagrees with the explanation may appeal under the Suspension, Termination and Appeals Policy (§2.7.21).
+**7.3** The Company shall investigate and respond within twenty (20) business days: by a corrected Statement with an adjustment paid on the next cycle, or by a written explanation of why the Statement stands, with the entries relied on identified. A Partner that disagrees with the explanation may appeal under the Partner Suspension, Termination and Appeals (§2.7.21).
 
 **7.4** The Partner may request an early review of preliminary figures at any point where a negative balance appears to be developing. The sixty (60) day dispute window runs from the issued Statement; the early review does not shorten it.
 
@@ -126,7 +126,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-14-partner-revenue-share.m
 
 ## Article 10 — Revenue Fraud
 
-**10.1** Manipulation of revenue — fake installs, self-purchases made to inflate payouts, refund gaming, and collusive chargeback schemes — is fraud. The consequences are immediate suspension or termination under the Suspension, Termination and Appeals Policy (§2.7.21), forfeiture of the Payout at issue, recovery of fraudulently obtained Payouts under Article 9.3, and a permanent bar from the partner program.
+**10.1** Manipulation of revenue — fake installs, self-purchases made to inflate payouts, refund gaming, and collusive chargeback schemes — is fraud. The consequences are immediate suspension or termination under the Partner Suspension, Termination and Appeals (§2.7.21), forfeiture of the Payout at issue, recovery of fraudulently obtained Payouts under Article 9.3, and a permanent bar from the partner program.
 
 **10.2** Fraud is distinguished from failure. A defective release that drives legitimate Refunds is a business problem handled by Article 9, not a conduct problem. Fraud requires evidence of intent — fabricated accounts, coordinated self-dealing, or falsified transaction records — and the investigation record shall show the basis before the consequences in Article 10.1 are imposed.
 
@@ -156,7 +156,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-14-partner-revenue-share.m
 
 **13.3** **Opportunity to cure.** Where a violation is capable of cure, the Partner has ten (10) business days from notice to cure it and to confirm the cure in writing. No cure period applies to fraud, counterfeiting, a risk to the safety of a person or an animal, unlawful conduct, or a violation that by its nature cannot be cured.
 
-**13.4** **Measures.** If a violation is established and is not cured within the period allowed, the Company may, proportionate to the violation: (a) issue a written warning; (b) remove or suppress a listing or content; (c) suspend the Partner's credentials, listings, or program participation, in whole or in part; (d) terminate this Policy and the Account; and (e) exercise any other right or remedy available under this Policy or at law. Procedure for suspension, termination, and credential measures is governed by the Suspension, Termination and Appeals Policy (§2.7.21).
+**13.4** **Measures.** If a violation is established and is not cured within the period allowed, the Company may, proportionate to the violation: (a) issue a written warning; (b) remove or suppress a listing or content; (c) suspend the Partner's credentials, listings, or program participation, in whole or in part; (d) terminate this Policy and the Account; and (e) exercise any other right or remedy available under this Policy or at law. Procedure for suspension, termination, and credential measures is governed by the Partner Suspension, Termination and Appeals (§2.7.21).
 
 **13.5** **Appeal.** The Partner may appeal a measure under this Article by written notice to legal@aapawz.com within thirty (30) days of the measure, stating the grounds and attaching the records relied on. The appeal is decided by a person who did not make the original decision. The Company's decision on appeal is final. A measure remains in effect during an appeal unless the Company directs otherwise in writing.
 

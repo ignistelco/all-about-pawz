@@ -42,7 +42,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-18-breach-notification.md"
 
 **2.8** **Platform** — the websites, applications, and services the Company operates under the name All About Pawz, including aapawz.com.
 
-**2.9** **Platform Data** — buyer personal data, seller business data, order and transaction data, and anything derived from responses obtained through the Platform, as further stated in the Data Use, Retention and Deletion Policy (§2.7.7).
+**2.9** **Platform Data** — buyer personal data, seller business data, order and transaction data, and anything derived from responses obtained through the Platform, as further stated in the Data Use, Retention and Deletion (§2.7.7).
 
 ## Article 3 — The Notification Duty
 
@@ -58,7 +58,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-18-breach-notification.md"
 
 ## Article 4 — Containment Duties
 
-**4.1** On confirmation of a Breach, the Developer shall act in the following order: (a) revoke compromised credentials immediately — a compromised key shall be revoked within one (1) hour of discovery, as the API Key Management and Rotation Policy (§2.7.4) provides; (b) isolate affected systems, by taking the compromised integration offline or cutting its Platform access, rather than leaving a known-compromised connection open during investigation; (c) preserve forensic evidence — records, images, and access records are frozen before remediation destroys them; (d) assess scope — which keys, which data classes, which time window; and (e) notify under Article 3.
+**4.1** On confirmation of a Breach, the Developer shall act in the following order: (a) revoke compromised credentials immediately — a compromised key shall be revoked within one (1) hour of discovery, as the API Key Management and Rotation (§2.7.4) provides; (b) isolate affected systems, by taking the compromised integration offline or cutting its Platform access, rather than leaving a known-compromised connection open during investigation; (c) preserve forensic evidence — records, images, and access records are frozen before remediation destroys them; (d) assess scope — which keys, which data classes, which time window; and (e) notify under Article 3.
 
 **4.2** Containment is not a reason to delay notification. Revocation of a key takes minutes; the notice follows within the window in Article 3.1. A notice that states containment is in place and scope assessment is in progress satisfies Article 3; completeness is achieved through the updates in Article 3.4.
 
@@ -80,7 +80,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-18-breach-notification.md"
 
 **6.2** The Developer shall not mislead the investigation. Understating record counts, narrowing the exposure window without evidence, or attributing the Breach to the Company's systems without basis is concealment under Article 7.
 
-**6.3** The Company may suspend the Developer's keys, webhooks, or Applications during the investigation where continued access risks further exposure. Suspension under this Article is a protective action under the Suspension, Termination and Appeals Policy (§2.7.21), not a finding of fault; obstruction of the investigation converts the suspension into a fault-based measure.
+**6.3** The Company may suspend the Developer's keys, webhooks, or Applications during the investigation where continued access risks further exposure. Suspension under this Article is a protective action under the Partner Suspension, Termination and Appeals (§2.7.21), not a finding of fault; obstruction of the investigation converts the suspension into a fault-based measure.
 
 **6.4** Where the Breach touches the Company's own systems, the Company's incident response leads, and the Developer shall cooperate under this Article. The Developer shall not run a parallel public response about the Company's systems.
 
@@ -88,7 +88,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-18-breach-notification.md"
 
 ## Article 7 — Concealment
 
-**7.1** Each of the following is concealment, and each is a material breach of this document subject to immediate suspension and termination without a cure period under the Suspension, Termination and Appeals Policy (§2.7.21): (a) knowing of a Confirmed Breach and failing to notify within the window in Article 3.1; (b) filing a notice the Developer knows to be materially incomplete or misleading, including an understated record count, a narrowed exposure window, or an omitted data class; (c) destroying, altering, or withholding forensic evidence relevant to the Breach after the duty to preserve arose; (d) instructing employees, contractors, or subprocessors not to report, or to delay reporting; and (e) attributing the Breach to the Company or a third party without evidence, to deflect investigation.
+**7.1** Each of the following is concealment, and each is a material breach of this document subject to immediate suspension and termination without a cure period under the Partner Suspension, Termination and Appeals (§2.7.21): (a) knowing of a Confirmed Breach and failing to notify within the window in Article 3.1; (b) filing a notice the Developer knows to be materially incomplete or misleading, including an understated record count, a narrowed exposure window, or an omitted data class; (c) destroying, altering, or withholding forensic evidence relevant to the Breach after the duty to preserve arose; (d) instructing employees, contractors, or subprocessors not to report, or to delay reporting; and (e) attributing the Breach to the Company or a third party without evidence, to deflect investigation.
 
 **7.2** The following are not concealment: a good-faith underestimate corrected in a later update under Article 3.4; a delayed notice caused by the Company's published contact being unreachable, where the Developer documents the attempts; and a Developer that genuinely could not confirm within the window and filed the Credible Suspicion notice under Article 3.2 on time instead. The difference between concealment and an imperfect response is candor, documented in writing as facts develop.
 
@@ -120,7 +120,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-18-breach-notification.md"
 
 **10.3** **Opportunity to cure.** Where a violation is capable of cure, the Developer has ten (10) business days from notice to cure it and to confirm the cure in writing. No cure period applies to fraud, concealment under Article 7, a safety risk, unlawful conduct, or a violation that by its nature cannot be cured. Failure to notify within the windows in Article 3 is a material breach of this document.
 
-**10.4** **Measures.** If a violation is established and is not cured within the period allowed, the Company may, proportionate to the violation: (a) issue a written warning; (b) suspend the Developer's keys, webhooks, Applications, or program participation, in whole or in part, including immediate suspension under Article 6.3 during an investigation; (c) terminate this document and the Account; and (d) exercise any other right or remedy available under this document or at law. Procedure for suspension, termination, and credential measures is governed by the Suspension, Termination and Appeals Policy (§2.7.21).
+**10.4** **Measures.** If a violation is established and is not cured within the period allowed, the Company may, proportionate to the violation: (a) issue a written warning; (b) suspend the Developer's keys, webhooks, Applications, or program participation, in whole or in part, including immediate suspension under Article 6.3 during an investigation; (c) terminate this document and the Account; and (d) exercise any other right or remedy available under this document or at law. Procedure for suspension, termination, and credential measures is governed by the Partner Suspension, Termination and Appeals (§2.7.21).
 
 **10.5** **Appeal.** The Developer may appeal a measure under this Article by written notice to legal@aapawz.com within thirty (30) days of the measure, stating the grounds and attaching the records relied on. The appeal is decided by a person who did not make the original decision. The Company's decision on appeal is final. A measure remains in effect during an appeal unless the Company directs otherwise in writing.
 

@@ -42,7 +42,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-23-api-monetization-usage-
 
 **3.1** Usage is metered in three dimensions, and each dimension is billed independently. An account may owe a tier fee, call Overage, and artificial intelligence charges in the same month, and each appears as its own invoice line.
 
-**3.2** **Calls.** Each request to a billable endpoint counts as one call, attributed to the credential that made it. Calls are aggregated per account across all credentials. A webhook delivery to a Developer endpoint is not counted against the Developer's quota, as the API Rate Limits and Quotas Policy (§2.7.3) provides: the Company pushing data to the Developer is not the Developer calling the Company. A failed call the Company rejects before routing — an authentication failure or a malformed request — is not billed. A call that reaches the interface and returns an application-level error is billed, because the call consumed Platform resources.
+**3.2** **Calls.** Each request to a billable endpoint counts as one call, attributed to the credential that made it. Calls are aggregated per account across all credentials. A webhook delivery to a Developer endpoint is not counted against the Developer's quota, as the API Rate Limits and Quotas (§2.7.3) provides: the Company pushing data to the Developer is not the Developer calling the Company. A failed call the Company rejects before routing — an authentication failure or a malformed request — is not billed. A call that reaches the interface and returns an application-level error is billed, because the call consumed Platform resources.
 
 **3.3** **Data volume.** Data volume is billable where the Rate Card includes it: response payload volume for designated high-volume endpoints, measured at the response boundary, and inbound payload volume for bulk-write endpoints. The Rate Card names the endpoints where data volume applies; an endpoint not named is call-metered only.
 
@@ -52,7 +52,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-23-api-monetization-usage-
 
 ## Article 4 — Tier Fees and the Rate Card
 
-**4.1** Each paid tier carries a monthly fee stated in the Rate Card, billed in advance. The fee buys the tier's monthly quota, as the API Rate Limits and Quotas Policy (§2.7.3) states the quotas, and the tier's support level, as the Partner Support and Incident Escalation Policy (§2.7.24) states it. A fee is payable under this Policy only if the fee is stated in the Rate Card. No other charge of any kind is payable, and the Company shall not impose a fee the Rate Card does not state.
+**4.1** Each paid tier carries a monthly fee stated in the Rate Card, billed in advance. The fee buys the tier's monthly quota, as the API Rate Limits and Quotas (§2.7.3) states the quotas, and the tier's support level, as the Partner Support and Incident Escalation Policy (§2.7.24) states it. A fee is payable under this Policy only if the fee is stated in the Rate Card. No other charge of any kind is payable, and the Company shall not impose a fee the Rate Card does not state.
 
 **4.2** The Rate Card is the single source for amounts: tier fees, overage rates per one thousand (1,000) calls, data-volume rates per gigabyte, artificial intelligence rates per model per one thousand (1,000) tokens, and any annual-prepayment discount. The Rate Card is versioned; every invoice cites the Rate Card version under which the invoice was computed; and a superseded version remains available for the life of any dispute window touching it.
 
@@ -66,7 +66,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-23-api-monetization-usage-
 
 **5.2** The Company shall notify the Developer at eighty percent (80%) and at one hundred percent (100%) of quota, through the developer portal and the account's notification email address. The notice at one hundred percent (100%) states the current overage rate and a projection at the current rate of use, so the Developer can decide whether to upgrade, to reduce use, or to accept the Overage.
 
-**5.3** Sustained Overage above two hundred percent (200%) of quota for three (3) consecutive months requires a tier-upgrade discussion. The Company may require the upgrade: at two hundred percent (200%) sustained, the Developer is on the wrong tier and the Overage is no longer priced as an exception. Refusal of a required upgrade after thirty (30) days' notice is cause for limiting use to the quota under the API Rate Limits and Quotas Policy (§2.7.3).
+**5.3** Sustained Overage above two hundred percent (200%) of quota for three (3) consecutive months requires a tier-upgrade discussion. The Company may require the upgrade: at two hundred percent (200%) sustained, the Developer is on the wrong tier and the Overage is no longer priced as an exception. Refusal of a required upgrade after thirty (30) days' notice is cause for limiting use to the quota under the API Rate Limits and Quotas (§2.7.3).
 
 **5.4** Artificial intelligence usage has no separate quota: artificial intelligence usage is billed at the per-model rates from the first token. The notices in Article 5.2 apply to call quotas; for artificial intelligence spend, the developer portal shows a running monthly total, with a Developer-configurable alert threshold.
 
@@ -84,7 +84,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-23-api-monetization-usage-
 
 ## Article 7 — Non-Payment
 
-**7.1** The non-payment sequence is fixed and cumulative: (a) at fifteen (15) days past due, written notice to the account's billing contact, stating the amount, the invoice, and the date by which payment cures the default; (b) at thirty (30) days past due, production access is suspended and the account is downgraded to Sandbox-only access until the balance is cured — Sandbox access continues so that the Developer's integration remains maintained during the cure period; and (c) at sixty (60) days past due, the account is terminated under the Suspension, Termination and Appeals Policy (§2.7.21), with the data-deletion duties of the Data Use, Retention and Deletion Policy (§2.7.7) — deletion within thirty (30) days and certification within forty-five (45) days. Termination at sixty (60) days ends Sandbox access as well.
+**7.1** The non-payment sequence is fixed and cumulative: (a) at fifteen (15) days past due, written notice to the account's billing contact, stating the amount, the invoice, and the date by which payment cures the default; (b) at thirty (30) days past due, production access is suspended and the account is downgraded to Sandbox-only access until the balance is cured — Sandbox access continues so that the Developer's integration remains maintained during the cure period; and (c) at sixty (60) days past due, the account is terminated under the Partner Suspension, Termination and Appeals (§2.7.21), with the data-deletion duties of the Data Use, Retention and Deletion (§2.7.7) — deletion within thirty (30) days and certification within forty-five (45) days. Termination at sixty (60) days ends Sandbox access as well.
 
 **7.2** An amount sixty (60) days past due may be sent to collections, and the Developer bears the reasonable costs of collection.
 
@@ -104,7 +104,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-23-api-monetization-usage-
 
 **8.6** Where the two parties' evidence genuinely conflicts and neither party's records are defective, the contested window is resolved in favor of the Developer's records: the party asserting a charge bears the burden of proving it, and unexplained metering output does not meet that burden. The resolution applies per disputed window, not to the whole invoice.
 
-**8.7** Circumvention of metering — spreading load across credentials, accounts, or applications to evade a quota or Overage — is prohibited under the API Rate Limits and Quotas Policy (§2.7.3) and is a conduct violation under the Partner Code of Conduct (§2.7.15), not a billing dispute. A metering dispute is for an honest disagreement about counts; evasion is fraud.
+**8.7** Circumvention of metering — spreading load across credentials, accounts, or applications to evade a quota or Overage — is prohibited under the API Rate Limits and Quotas (§2.7.3) and is a conduct violation under the Partner Code of Conduct (§2.7.15), not a billing dispute. A metering dispute is for an honest disagreement about counts; evasion is fraud.
 
 ## Article 9 — Liability
 
@@ -132,7 +132,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-23-api-monetization-usage-
 
 **11.3** **Opportunity to cure.** Where a violation is capable of cure, the Developer has ten (10) business days from notice to cure it and to confirm the cure in writing. The periods in Article 7.1 are the cure periods for non-payment. No cure period applies to fraud, including metering circumvention under Article 8.7, a safety risk, unlawful conduct, or a violation that by its nature cannot be cured.
 
-**11.4** **Measures.** If a violation is established and is not cured within the period allowed, the Company may, proportionate to the violation: (a) issue a written warning; (b) downgrade the account to Sandbox-only access or suspend the Developer's credentials, in whole or in part; (c) terminate this Policy and the Account; and (d) exercise any other right or remedy available under this Policy or at law. Downgrade and termination follow the Suspension, Termination and Appeals Policy (§2.7.21).
+**11.4** **Measures.** If a violation is established and is not cured within the period allowed, the Company may, proportionate to the violation: (a) issue a written warning; (b) downgrade the account to Sandbox-only access or suspend the Developer's credentials, in whole or in part; (c) terminate this Policy and the Account; and (d) exercise any other right or remedy available under this Policy or at law. Downgrade and termination follow the Partner Suspension, Termination and Appeals (§2.7.21).
 
 **11.5** **Appeal.** The Developer may appeal a measure under this Article by written notice to legal@aapawz.com within thirty (30) days of the measure, stating the grounds and attaching the records relied on. The appeal is decided by a person who did not make the original decision. The Company's decision on appeal is final. A measure remains in effect during an appeal unless the Company directs otherwise in writing.
 

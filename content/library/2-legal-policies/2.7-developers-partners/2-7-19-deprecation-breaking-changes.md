@@ -20,7 +20,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-19-deprecation-breaking-ch
 
 **1.1** This Policy governs changes to the application programming interface, webhooks, software development kits, and data formats of the Platform. The Policy binds both parties: the Company owes the notice periods, version support, and migration support stated in Articles 3 through 5, and the Developer owes the tracking and migration duties stated in Article 6.
 
-**1.2** This Policy controls all change communication for the subjects it governs. On a conflict with the change right stated in the API Terms of Use (§2.7.1), the notice periods in this Policy control.
+**1.2** This Policy controls all change communication for the subjects it governs. On a conflict with the change right stated in the Developer Agreement (§2.7.1), the notice periods in this Policy control.
 
 **1.3** If a provision of this Policy conflicts with the Terms of Use (§2.1.1), this Policy controls for the subject it governs. If a provision of this Policy conflicts with the terms of a program in which the Developer participates, the program terms control for that program. Policies and help pages explain this Policy; they do not amend it, and in any conflict this Policy prevails.
 
@@ -82,7 +82,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-19-deprecation-breaking-ch
 
 **6.3** An Application held on a sunset version functions until the Sunset Date and not beyond. Operation past end-of-life is at the Developer's risk: the Company may disable an end-of-life version, and no grace traffic is owed. Holding a version buys stability during the notice period; holding a version does not buy continued operation after it.
 
-**6.4** Failure to migrate carries no penalty beyond the technical consequence. Late migration is not a violation of the Suspension, Termination and Appeals Policy (§2.7.21), is not a ground for a tier change, and is not held against the Developer in any review. The Company's remedy for an unmigrated integration is removal of the element at the Sunset Date, not punishment.
+**6.4** Failure to migrate carries no penalty beyond the technical consequence. Late migration is not a violation of the Partner Suspension, Termination and Appeals (§2.7.21), is not a ground for a tier change, and is not held against the Developer in any review. The Company's remedy for an unmigrated integration is removal of the element at the Sunset Date, not punishment.
 
 ## Article 7 — Company Shortfalls
 
@@ -116,7 +116,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-19-deprecation-breaking-ch
 
 **10.3** **Opportunity to cure.** Where a violation is capable of cure, the Developer has ten (10) business days from notice to cure it and to confirm the cure in writing. No cure period applies to fraud, a safety risk, unlawful conduct, or a violation that by its nature cannot be cured.
 
-**10.4** **Measures.** If a violation is established and is not cured within the period allowed, the Company may, proportionate to the violation: (a) issue a written warning; (b) remove or suppress a listing or content; (c) suspend the Developer's credentials, Application, or program participation, in whole or in part; (d) terminate this Policy and the Account; and (e) exercise any other right or remedy available under this Policy or at law. Procedure for suspension, termination, and credential measures is governed by the Suspension, Termination and Appeals Policy (§2.7.21).
+**10.4** **Measures.** If a violation is established and is not cured within the period allowed, the Company may, proportionate to the violation: (a) issue a written warning; (b) remove or suppress a listing or content; (c) suspend the Developer's credentials, Application, or program participation, in whole or in part; (d) terminate this Policy and the Account; and (e) exercise any other right or remedy available under this Policy or at law. Procedure for suspension, termination, and credential measures is governed by the Partner Suspension, Termination and Appeals (§2.7.21).
 
 **10.5** **Appeal.** The Developer may appeal a measure under this Article by written notice to legal@aapawz.com within thirty (30) days of the measure, stating the grounds and attaching the records relied on. The appeal is decided by a person who did not make the original decision. The Company's decision on appeal is final. A measure remains in effect during an appeal unless the Company directs otherwise in writing.
 

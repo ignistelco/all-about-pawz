@@ -50,7 +50,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-24-partner-support-inciden
 
 **3.2** A response means a person acknowledges the Ticket and triage begins; a response is not a resolution. A resolution target is communicated per Ticket or per Incident once triage establishes the scope. An acknowledgment that states the Incident number and the time of the next update is a response.
 
-**3.3** Company support covers: questions on documented interface behavior; reports of defects against the documented routes; investigation of webhook delivery — whether the Company sent the delivery and what the endpoint answered; authentication and session issues; and Incident handling under Article 5. Company support does not cover: debugging the Developer's own application code; custom development; recovery of data the Developer was required to retain under the Data Use, Retention and Deletion Policy (§2.7.7); and incident response for the Developer's own infrastructure.
+**3.3** Company support covers: questions on documented interface behavior; reports of defects against the documented routes; investigation of webhook delivery — whether the Company sent the delivery and what the endpoint answered; authentication and session issues; and Incident handling under Article 5. Company support does not cover: debugging the Developer's own application code; custom development; recovery of data the Developer was required to retain under the Data Use, Retention and Deletion (§2.7.7); and incident response for the Developer's own infrastructure.
 
 **3.4** Every channel through which a Developer reports files into the same queue, with the channel recorded. A report does not fail because the report arrived through a different channel than the one Article 5 prescribes for its Severity; the report is reclassified and handled, and the misdirection is addressed under Article 4.4.
 
@@ -101,7 +101,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-24-partner-support-inciden
 
 **6.3** The Company steps into a dispute between a publisher and an Installer only for a Platform-side cause: the interface the Application depends on is down, in which case the matter is a Company Incident under Article 5.1 and the publisher is one of the affected Developers; or the publisher has ceased to respond and Installers are stranded. Slow support by a publisher is not a Company Incident; slow support is a listing-quality matter under Article 6.4.
 
-**6.4** A sustained failure to meet Article 6.2 — three (3) violations in ninety (90) days — is a listing-quality violation under the App Listing Standards (§2.7.13) and is enforced through the Suspension, Termination and Appeals Policy (§2.7.21). An Installer who cannot reach a publisher's published contact at all may report the fact to the Company at support@aapawz.com as a listing complaint; the Company verifies the report and counts the verified report under this Article.
+**6.4** A sustained failure to meet Article 6.2 — three (3) violations in ninety (90) days — is a listing-quality violation under the App Listing Standards (§2.7.13) and is enforced through the Partner Suspension, Termination and Appeals (§2.7.21). An Installer who cannot reach a publisher's published contact at all may report the fact to the Company at support@aapawz.com as a listing complaint; the Company verifies the report and counts the verified report under this Article.
 
 ## Article 7 — Status Communication During Incidents
 

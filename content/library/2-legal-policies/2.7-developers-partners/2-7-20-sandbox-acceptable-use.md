@@ -18,9 +18,9 @@ source: "2-legal-policies/2.7-developers-partners/2-7-20-sandbox-acceptable-use.
 
 ## Article 1 — Introduction and Scope
 
-**1.1** This Policy governs use of the Sandbox: what the Sandbox is for, what data may enter it, the conduct rules that apply inside it, and the path from Sandbox work to production access. This Policy controls Sandbox use; on a conflict with the API Terms of Use (§2.7.1) as to the Sandbox, this Policy controls.
+**1.1** This Policy governs use of the Sandbox: what the Sandbox is for, what data may enter it, the conduct rules that apply inside it, and the path from Sandbox work to production access. This Policy controls Sandbox use; on a conflict with the Developer Agreement (§2.7.1) as to the Sandbox, this Policy controls.
 
-**1.2** The Sandbox is a functionally complete, data-isolated copy of the Platform surface — the same interface routes, the same webhook mechanics, the same integration contracts — operating against synthetic data, inside its own tenant boundary, with no path to production data or production money. The Sandbox exists for four purposes: development, integration testing, certification under the Integration Certification Policy (§2.7.22), and application review under the OAuth App Registration and Review Policy (§2.7.5) and the App Listing Standards (§2.7.13). The Sandbox is not a second production environment, not a staging area for real traffic, and not a free tier for serving users.
+**1.2** The Sandbox is a functionally complete, data-isolated copy of the Platform surface — the same interface routes, the same webhook mechanics, the same integration contracts — operating against synthetic data, inside its own tenant boundary, with no path to production data or production money. The Sandbox exists for four purposes: development, integration testing, certification under the Integration Certification Policy (§2.7.22), and application review under the OAuth App Registration and Review (§2.7.5) and the App Listing Standards (§2.7.13). The Sandbox is not a second production environment, not a staging area for real traffic, and not a free tier for serving users.
 
 **1.3** Isolation is structural. Sandbox credentials are rejected by production routes, and production tenant identifiers resolve to nothing inside the Sandbox. A Developer holding both sets of credentials shall treat the two environments as separate in all respects.
 
@@ -50,7 +50,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-20-sandbox-acceptable-use.
 
 **3.2** Sandbox payment flows run in the payment processor's test mode only. The Developer shall not make a real charge, a real payout, or a connection to a real bank account through the Sandbox. Validation of a production money path occurs in production under the production review, not by introducing a live credential into the Sandbox.
 
-**3.3** Data loaded into the Sandbox in breach of Article 3.1 does not acquire a lesser status by being in the Sandbox. Real personal data wrongly loaded into the Sandbox is governed in full by the Data Use, Retention and Deletion Policy (§2.7.7), and a compromise of such data is governed in full by the Breach Notification Requirements (§2.7.18).
+**3.3** Data loaded into the Sandbox in breach of Article 3.1 does not acquire a lesser status by being in the Sandbox. Real personal data wrongly loaded into the Sandbox is governed in full by the Data Use, Retention and Deletion (§2.7.7), and a compromise of such data is governed in full by the Breach Notification Requirements (§2.7.18).
 
 **3.4** A Developer that discovers another tenant's data inside the Developer's Sandbox workspace — fixture leakage or cross-tenant test data — shall report the discovery under the Vulnerability Disclosure Policy (§2.7.17) and shall delete the data. Retention, exploration, or use of such data is a violation of the Scraping Prohibition (§2.7.8) even though the data is synthetic.
 
@@ -60,11 +60,11 @@ source: "2-legal-policies/2.7-developers-partners/2-7-20-sandbox-acceptable-use.
 
 **4.2** The Developer shall keep the Developer's own copies of test scenarios and setup scripts. An integration that cannot be re-established from the Developer's own materials after a reset has not been built to the standard this Policy assumes.
 
-**4.3** An inactive Sandbox workspace is wiped after ninety (90) days without interface activity, and a full fixture refresh may accompany any Platform release. The Company gives notice of an inactivity wipe to the Developer contact on file fourteen (14) days before the wipe. Data that is Test Data never becomes subject to the production deletion-certification duties in the Data Use, Retention and Deletion Policy (§2.7.7); data wrongly loaded that is real personal data is governed by Article 3.3.
+**4.3** An inactive Sandbox workspace is wiped after ninety (90) days without interface activity, and a full fixture refresh may accompany any Platform release. The Company gives notice of an inactivity wipe to the Developer contact on file fourteen (14) days before the wipe. Data that is Test Data never becomes subject to the production deletion-certification duties in the Data Use, Retention and Deletion (§2.7.7); data wrongly loaded that is real personal data is governed by Article 3.3.
 
 ## Article 5 — Load and Conduct Rules
 
-**5.1** Sandbox rate limits apply as specified in the API Rate Limits and Quotas Policy (§2.7.3): sixty (60) requests per minute, within a monthly Sandbox quota of one hundred thousand (100,000) calls. The limits exist so that one Developer's testing does not become every Developer's outage.
+**5.1** Sandbox rate limits apply as specified in the API Rate Limits and Quotas (§2.7.3): sixty (60) requests per minute, within a monthly Sandbox quota of one hundred thousand (100,000) calls. The limits exist so that one Developer's testing does not become every Developer's outage.
 
 **5.2** Load and stress testing require the Company's prior written approval. A request shall be made at least ten (10) business days in advance and shall state the expected volumes, the duration, and the endpoints under test. An approved load test runs in a scheduled window with Company monitoring. Unapproved load testing is treated as a denial-of-service attempt, which the Vulnerability Disclosure Policy (§2.7.17) excludes from authorized research entirely.
 
@@ -80,13 +80,13 @@ source: "2-legal-policies/2.7-developers-partners/2-7-20-sandbox-acceptable-use.
 
 ## Article 7 — Promotion to Production
 
-**7.1** Promotion is a gate, not a gradient. Sandbox work becomes production-capable only through: (a) passing certification where the integration class requires it, under the Integration Certification Policy (§2.7.22), or application review where listing requires it, under the OAuth App Registration and Review Policy (§2.7.5) and the App Listing Standards (§2.7.13); (b) approval at the Standard tier under the API Access Tiers (§2.7.2), with identity verified and the use case reviewed; (c) issuance of production keys under the API Key Management and Rotation Policy (§2.7.4); and (d) re-registration of webhook endpoints for production under the Webhook Obligations (§2.7.6) — Sandbox subscriptions do not carry over, and production payload versions are set per subscription at registration.
+**7.1** Promotion is a gate, not a gradient. Sandbox work becomes production-capable only through: (a) passing certification where the integration class requires it, under the Integration Certification Policy (§2.7.22), or application review where listing requires it, under the OAuth App Registration and Review (§2.7.5) and the App Listing Standards (§2.7.13); (b) approval at the Standard tier under the API Access Tiers (§2.7.2), with identity verified and the use case reviewed; (c) issuance of production keys under the API Key Management and Rotation (§2.7.4); and (d) re-registration of webhook endpoints for production under the Webhook Obligations (§2.7.6) — Sandbox subscriptions do not carry over, and production payload versions are set per subscription at registration.
 
-**7.2** Configuration does not move with promotion. The Developer shall re-verify in production: granted scopes, including fresh end-user consent where a scope is enlarged; redirect addresses; webhook signing secrets; and the data-retention statement required by the Data Use, Retention and Deletion Policy (§2.7.7).
+**7.2** Configuration does not move with promotion. The Developer shall re-verify in production: granted scopes, including fresh end-user consent where a scope is enlarged; redirect addresses; webhook signing secrets; and the data-retention statement required by the Data Use, Retention and Deletion (§2.7.7).
 
 **7.3** The production review may impose conditions drawn from Sandbox behavior, including tighter rate limits for an integration that exceeded Sandbox limits, additional logging for an integration that handled fixtures carelessly, and delayed approval for an integration with abuse findings. Sandbox usage records are evidence in the review.
 
-**7.4** The Company may move a Developer to Sandbox-only access as an enforcement action under the API Access Tiers (§2.7.2) or for non-payment under the API Monetization and Usage Fees Policy (§2.7.23). Reinstatement to production follows the procedure in the Suspension, Termination and Appeals Policy (§2.7.21), not a new application.
+**7.4** The Company may move a Developer to Sandbox-only access as an enforcement action under the API Access Tiers (§2.7.2) or for non-payment under the API Monetization and Usage Fees Policy (§2.7.23). Reinstatement to production follows the procedure in the Partner Suspension, Termination and Appeals (§2.7.21), not a new application.
 
 ## Article 8 — Particular Cases
 
@@ -128,7 +128,7 @@ source: "2-legal-policies/2.7-developers-partners/2-7-20-sandbox-acceptable-use.
 
 **12.3** **Opportunity to cure.** Where a violation is capable of cure, the Developer has ten (10) business days from notice to cure it and to confirm the cure in writing. No cure period applies to fraud, a safety risk, unlawful conduct, or a violation that by its nature cannot be cured.
 
-**12.4** **Measures.** If a violation is established and is not cured within the period allowed, the Company may, proportionate to the violation: (a) issue a written warning; (b) suspend Sandbox access, as the least measure that stops the misuse — production access is unaffected by a Sandbox-only suspension unless the conduct indicates production risk, in which case the Company may act on both; (c) suspend the Developer's credentials or program participation, in whole or in part; (d) terminate this Policy and the Account; and (e) exercise any other right or remedy available under this Policy or at law. Procedure is governed by the Suspension, Termination and Appeals Policy (§2.7.21).
+**12.4** **Measures.** If a violation is established and is not cured within the period allowed, the Company may, proportionate to the violation: (a) issue a written warning; (b) suspend Sandbox access, as the least measure that stops the misuse — production access is unaffected by a Sandbox-only suspension unless the conduct indicates production risk, in which case the Company may act on both; (c) suspend the Developer's credentials or program participation, in whole or in part; (d) terminate this Policy and the Account; and (e) exercise any other right or remedy available under this Policy or at law. Procedure is governed by the Partner Suspension, Termination and Appeals (§2.7.21).
 
 **12.5** **Appeal.** The Developer may appeal a measure under this Article by written notice to legal@aapawz.com within thirty (30) days of the measure, stating the grounds and attaching the records relied on. The appeal is decided by a person who did not make the original decision. The Company's decision on appeal is final. A measure remains in effect during an appeal unless the Company directs otherwise in writing.
 
