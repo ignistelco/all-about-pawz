@@ -229,40 +229,16 @@ interface GateLite {
   data: Record<string, unknown> | null;
 }
 
-/** The signed-in person's veterinarian track, read from their engine
- *  case. Returns null when they have no veterinarian case — the caller
- *  then falls back to the legacy intake rows, so pre-door applicants
- *  keep the track they have always had. */
-export async function loadEngineVetTrack(
-  identity: { authUserId: string; email: string; name?: string },
+/** Pure synthesis: one engine case (+ its gates and capabilities) → the
+ *  track. Split from the loader so the derivation is provable without a
+ *  database round-trip; the loader below is only SQL + this. */
+export function buildEngineVetTrack(
+  kase: CaseLite,
+  gates: GateLite[],
+  caps: CapLite[],
+  identity: { email: string; name?: string },
   roster: RosterLite,
-): Promise<EngineVetTrack | null> {
-  const email = (identity.email || "").toLowerCase();
-  const cases = await pgQuery<CaseLite>(
-    `SELECT id::text AS id, tenant_id::text AS tenant_id, applicant_email, state,
-            metadata, created_at::text AS created_at
-       FROM public.onboarding_cases
-      WHERE type = 'veterinarian'
-        AND (user_id = $1::uuid OR ($2 <> '' AND lower(applicant_email) = $2))
-      ORDER BY (state = 'ACTIVE') DESC, updated_at DESC`,
-    [identity.authUserId, email],
-  );
-  const kase = cases[0];
-  if (!kase) return null;
-
-  const [gates, caps] = await Promise.all([
-    pgQuery<GateLite>(
-      `SELECT gate_key, status, data FROM public.onboarding_gates WHERE case_id = $1::uuid`,
-      [kase.id],
-    ),
-    pgQuery<CapLite>(
-      `SELECT jurisdiction, status, license_no, data FROM public.capabilities
-        WHERE case_id = $1::uuid AND capability = 'telemedicine'
-        ORDER BY jurisdiction`,
-      [kase.id],
-    ),
-  ]);
-
+): EngineVetTrack {
   // Answers live on the owning gate rows (data.answers, with some
   // writers stamping keys on data directly) — merge both, answers last.
   const answers: Record<string, unknown> = {};
@@ -324,4 +300,41 @@ export async function loadEngineVetTrack(
     })),
     caseState: kase.state,
   };
+}
+
+/** The signed-in person's veterinarian track, read from their engine
+ *  case. Returns null when they have no veterinarian case — the caller
+ *  then falls back to the legacy intake rows, so pre-door applicants
+ *  keep the track they have always had. */
+export async function loadEngineVetTrack(
+  identity: { authUserId: string; email: string; name?: string },
+  roster: RosterLite,
+): Promise<EngineVetTrack | null> {
+  const email = (identity.email || "").toLowerCase();
+  const cases = await pgQuery<CaseLite>(
+    `SELECT id::text AS id, tenant_id::text AS tenant_id, applicant_email, state,
+            metadata, created_at::text AS created_at
+       FROM public.onboarding_cases
+      WHERE type = 'veterinarian'
+        AND (user_id = $1::uuid OR ($2 <> '' AND lower(applicant_email) = $2))
+      ORDER BY (state = 'ACTIVE') DESC, updated_at DESC`,
+    [identity.authUserId, email],
+  );
+  const kase = cases[0];
+  if (!kase) return null;
+
+  const [gates, caps] = await Promise.all([
+    pgQuery<GateLite>(
+      `SELECT gate_key, status, data FROM public.onboarding_gates WHERE case_id = $1::uuid`,
+      [kase.id],
+    ),
+    pgQuery<CapLite>(
+      `SELECT jurisdiction, status, license_no, data FROM public.capabilities
+        WHERE case_id = $1::uuid AND capability = 'telemedicine'
+        ORDER BY jurisdiction`,
+      [kase.id],
+    ),
+  ]);
+
+  return buildEngineVetTrack(kase, gates, caps, identity, roster);
 }
