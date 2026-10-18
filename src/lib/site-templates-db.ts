@@ -141,7 +141,11 @@ export async function resolveTenantTemplatePage(
   tenant: SiteTenant,
   slug: string,
 ): Promise<{ template: SiteTemplate; page: TemplatePage } | null> {
-  if (tenant.isMaster || tenant.websiteMode !== "template") return null
+  // Master in either spelling: the master tenant id, or any master-typed
+  // row (live data carries the master domain on master-typed rows whose
+  // id is not the canonical one — the platform's own site must never
+  // serve tenant template pages).
+  if (tenant.isMaster || tenant.tenantType === "master" || tenant.websiteMode !== "template") return null
   const resolved = await resolveSiteTemplate(tenant)
   if (resolved.kind !== "custom" || !resolved.template.pages) return null
   const page = resolved.template.pages.find((p) => p.slug === slug)
