@@ -1,7 +1,7 @@
 ---
 number: "2.9.23"
 title: "Product Safety & Recalls"
-slug: "product-safety-and-recalls"
+slug: "product-safety-recalls"
 audience: "admin"
 template: "A"
 content_type: "policy"

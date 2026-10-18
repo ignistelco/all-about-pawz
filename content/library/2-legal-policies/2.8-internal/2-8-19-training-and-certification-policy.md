@@ -100,7 +100,7 @@ source: "RECON.md §3 (cited set; no raw source)"
 
 **9.5** No measure under this article may be imposed in retaliation for a report made in good faith under the Whistleblower and Internal Reporting Policy (§2.8.18) or for the exercise of a right protected by applicable law. The Company's delay in acting on a violation is not a waiver of the violation or of any later violation of the same kind.
 
-## Article 10 — Term
+## Article 10 — Term and Termination
 
 **10.1** This document applies from the commencement of employment until the employment ends for any reason. A Training Record is retained after separation as Article 6 states, and a Certification issued by an external body remains the issuer's record.
 

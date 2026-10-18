@@ -1,7 +1,7 @@
 ---
 number: "2.9.25"
 title: "Advertising & Price Accuracy"
-slug: "advertising-and-price-accuracy"
+slug: "advertising-price-accuracy"
 audience: "admin"
 template: "A"
 content_type: "policy"

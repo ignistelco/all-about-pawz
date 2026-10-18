@@ -104,7 +104,7 @@ source: "RECON.md §3 (cited set; no raw source)"
 
 **10.5** No measure under this article may be imposed in retaliation for a report made in good faith under the Whistleblower and Internal Reporting Policy (§2.8.18) or for the exercise of a right protected by applicable law. The Company's delay in acting on a violation is not a waiver of the violation or of any later violation of the same kind.
 
-## Article 11 — Term
+## Article 11 — Term and Termination
 
 **11.1** This document applies from the commencement of employment and takes its principal effect at separation. The duties in Articles 4, 5, and 6 continue to bind a former Employee after the Separation Date as those articles state.
 

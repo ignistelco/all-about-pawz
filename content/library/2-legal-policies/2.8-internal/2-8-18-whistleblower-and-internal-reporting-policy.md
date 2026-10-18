@@ -108,7 +108,7 @@ source: "RECON.md §3 (cited set; no raw source)"
 
 **10.5** No measure under this article may be imposed in retaliation for a Report made in good faith or for the exercise of a right protected by applicable law. The Company's delay in acting on a violation is not a waiver of the violation or of any later violation of the same kind.
 
-## Article 11 — Term
+## Article 11 — Term and Termination
 
 **11.1** This document applies from the commencement of employment until the employment ends for any reason. The protection of Article 6 attaches to a Report when the Report is made and does not end with the employment: Retaliation after separation, including an adverse reference given because of a Report, is prohibited by this document.
 

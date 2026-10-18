@@ -1,7 +1,7 @@
 ---
 number: "2.3.47"
 title: "Fulfillment by Pawz Shop — Program Terms"
-slug: "fulfillment-by-pawz-shop"
+slug: "fulfillment-by-pawz-shop-program-terms"
 audience: "seller"
 template: "A"
 content_type: "policy"

@@ -1,7 +1,7 @@
 ---
 number: "3.7.9"
 title: "Module Permissions: What You Can and Can't Touch"
-slug: "module-permissions-what-you-can-and-cant-touch"
+slug: "module-permissions-what-you-can-and-can-t-touch"
 audience: "employee"
 template: "B"
 content_type: "article"

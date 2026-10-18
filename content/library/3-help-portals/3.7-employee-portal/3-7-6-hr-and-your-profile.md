@@ -1,7 +1,7 @@
 ---
 number: "3.7.6"
 title: "HR & Your Profile"
-slug: "hr-and-your-profile"
+slug: "hr-your-profile"
 audience: "employee"
 template: "B"
 content_type: "article"
