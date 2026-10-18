@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { LayoutTemplate } from 'lucide-react';
+import TemplateBuilder from './template-builder';
 
 type SiteTemplate = { key: string; name: string; description: string; surfaces: string[] };
 type TenantRow = {
@@ -75,9 +76,10 @@ export default function WebsiteTemplatesPage() {
           <LayoutTemplate className="size-6" /> Website Templates
         </h1>
         <p className="text-[13px] text-muted-foreground mt-1">
-          The master template library. Templates are code — each renders a complete site from a
+          The master template library. Built-in templates are code; templates from the Template
+          Builder below are composed from content blocks. Both render a complete site from a
           tenant&rsquo;s brand settings. Assigning a template is a master-tenant action; franchise
-          tenants choose only among these registered templates from their own My Website page.
+          tenants choose only among these templates from their own My Website page.
         </p>
       </div>
 
@@ -111,6 +113,8 @@ export default function WebsiteTemplatesPage() {
               </div>
             )}
           </section>
+
+          <TemplateBuilder />
 
           <section className="space-y-3">
             <h2 className="text-sm font-semibold text-foreground">Tenant assignments</h2>

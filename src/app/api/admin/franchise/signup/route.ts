@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/admin/gate";
 import { TENANT_ID, withPg } from "@/lib/crm/enterprise";
+import { getSupabaseAdmin } from "@/lib/pawz-auth";
 import { sendEmail } from "@/lib/email";
 import { esc, simpleEmail } from "@/lib/email/design";
 
@@ -27,7 +28,10 @@ import { esc, simpleEmail } from "@/lib/email/design";
  *   2. franchise_locations row (business record, slug, WP url)
  *   3. franchise_agreements row (pending until signed)
  *   4. tenant_locations row (primary physical location)
- *   5. portal_users row (role_type='franchise_owner', is_owner=true)
+ *   5. The owner's auth account (found by email or invited/created —
+ *      portal_users.user_id is NOT NULL + FK, so the account must exist
+ *      first), then the portal_users row (role_type='franchise_owner',
+ *      is_owner=true, user_id = the account)
  *   5b. Module grants for the owner: portal_module_permissions rows for
  *       every franchise-scope module at 'all' (master-only modules are
  *       never granted) + a crm_staff 'owner' record on the new tenant
@@ -321,16 +325,58 @@ export async function POST(req: NextRequest) {
       let moduleGrants = 0;
       let moduleGrantsNote: string | null = null;
       let staffRecord: string | null = null;
+      let ownerAuthUserId: string | null = null;
+      // The owner's AUTH ACCOUNT comes first: portal_users.user_id is
+      // NOT NULL with an FK to auth.users, so the owner row cannot be
+      // written before the account exists — the previous version of
+      // this step omitted user_id entirely, the insert violated the
+      // constraint, and provisioning died here (tenant, locations and
+      // agreement committed; owner, grants, staff and audit never
+      // written; the owner could never sign in). Find the account by
+      // email, else invite/create it — the same find-or-invite pattern
+      // as Settings → Users and employee provisioning.
+      if (ownerEmail) {
+        const found = await client
+          .query(`SELECT id::text AS id FROM auth.users WHERE lower(email) = lower($1) LIMIT 1`, [ownerEmail])
+          .catch(() => ({ rows: [] as any[] }));
+        ownerAuthUserId = found.rows[0]?.id || null;
+        if (!ownerAuthUserId) {
+          const admin = getSupabaseAdmin();
+          if (admin) {
+            const inv: any = await admin.auth.admin
+              .inviteUserByEmail(ownerEmail)
+              .catch(() => null);
+            ownerAuthUserId = inv?.data?.user?.id || null;
+            if (!ownerAuthUserId) {
+              const created: any = await admin.auth.admin
+                .createUser({
+                  email: ownerEmail,
+                  email_confirm: true,
+                  user_metadata: { full_name: ownerName },
+                })
+                .catch(() => null);
+              ownerAuthUserId = created?.data?.user?.id || null;
+            }
+          }
+        }
+      }
       if (await tableExists(client, "portal_users")) {
-        const pu = await client.query(
-          `INSERT INTO public.portal_users
-             (tenant_id, role_type, portal, display_name, email, phone, is_owner, is_active)
-           VALUES ($1::uuid, 'franchise_owner', 'admin', $2, $3, $4, true, true)
-           RETURNING id::text AS id`,
-          [tenantId, ownerName, ownerEmail, String(body?.ownerPhone || "") || null],
-        );
+        if (!ownerAuthUserId) {
+          moduleGrantsNote =
+            "owner auth account could not be found or created — portal user, grants and staff record NOT provisioned; add the owner from Settings → Users (it links the account) before they sign in";
+        }
+        const pu = ownerAuthUserId
+          ? await client.query(
+              `INSERT INTO public.portal_users
+                 (tenant_id, role_type, portal, display_name, email, phone, is_owner, is_active, user_id)
+               VALUES ($1::uuid, 'franchise_owner', 'admin', $2, $3, $4, true, true, $5::uuid)
+               RETURNING id::text AS id`,
+              [tenantId, ownerName, ownerEmail, String(body?.ownerPhone || "") || null, ownerAuthUserId],
+            )
+          : { rows: [] as any[] };
         portalUserId = pu.rows[0]?.id || null;
 
+        if (portalUserId) {
         // Link owner to the franchise record.
         await client.query(
           `UPDATE public.franchise_locations SET owner_portal_user_id=$1::uuid WHERE id=$2::uuid`,
@@ -363,8 +409,8 @@ export async function POST(req: NextRequest) {
           const nameParts = ownerName.split(/\s+/).filter(Boolean);
           const ins = await client.query(
             `INSERT INTO public.crm_staff
-               (id, tenant_id, display_name, first_name, last_name, email, phone, role, is_groomer, is_active)
-             VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, 'owner', false, true)
+               (id, tenant_id, display_name, first_name, last_name, email, phone, role, is_groomer, is_active, user_id)
+             VALUES (gen_random_uuid(), $1::uuid, $2, $3, $4, $5, $6, 'owner', false, true, $7::uuid)
              RETURNING id::text AS id`,
             [
               tenantId,
@@ -373,6 +419,7 @@ export async function POST(req: NextRequest) {
               nameParts.slice(1).join(" ") || null,
               ownerEmail,
               String(body?.ownerPhone || "") || null,
+              ownerAuthUserId,
             ],
           ).catch(() => null);
           staffRecord = ins?.rows?.[0]?.id || null;
@@ -397,13 +444,14 @@ export async function POST(req: NextRequest) {
             ],
           ).catch(() => {});
         }
+        } // portalUserId — link/grants/staff/audit exist only with the owner row
       }
 
       return {
         tenantId, franchiseLocationId, agreementId, locationId, portalUserId, slug,
         templateAssigned, templateNote, domain,
         brandInitialized, starterContentRows, starterContentNote,
-        moduleGrants, moduleGrantsNote, staffRecord,
+        moduleGrants, moduleGrantsNote, staffRecord, ownerAuthUserId,
       };
     });
 
@@ -456,6 +504,7 @@ export async function POST(req: NextRequest) {
             agreements: (result as any).agreementId ? 1 : 0,
             locations: (result as any).locationId ? 1 : 0,
             portal_users: (result as any).portalUserId ? 1 : 0,
+            owner_auth_linked: !!(result as any).ownerAuthUserId,
             template: {
               assigned: !!(result as any).templateAssigned,
               key: (result as any).templateAssigned ? "house" : null,

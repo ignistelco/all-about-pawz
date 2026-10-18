@@ -4,7 +4,8 @@ import { HeroCtas } from "@/components/site/hero-ctas"
 import { BookingEntryCard } from "@/components/site/islands/booking-entry-cards"
 import { SITE_URL } from "@/lib/site-url"
 import { resolveSiteTenant } from "@/lib/site-tenant"
-import { getSiteTemplate } from "@/lib/site-templates"
+import { resolveSiteTemplate } from "@/lib/site-templates-db"
+import TemplateComposition from "@/components/site/template-composition"
 // The five appointment-flow steps — what happens on the flow page.
 const BOOKING_STEPS = [
   { n: "01", title: "SIGN IN", body: "Google or your email — one click and you're in." },
@@ -36,7 +37,18 @@ export default async function BookPage() {
   // step lists are code constants and BookingEntryCard / HeroCtas are
   // static — so both compositions stand with zero CMS rows.
   const tenant = await resolveSiteTenant()
-  const template = getSiteTemplate(tenant.templateKey)
+  const resolved = await resolveSiteTemplate(tenant)
+  // Custom (admin-authored) templates render from their blocks on this
+  // surface too — the booking entry points are blocks in the vocabulary.
+  if (resolved.kind === "custom") {
+    return (
+      <>
+        <PageHeader n="09" label="BOOK" />
+        <TemplateComposition tenant={tenant} template={resolved.template} />
+      </>
+    )
+  }
+  const template = resolved.template
 
   if (template.key === "salon") {
     const primary = tenant.primaryColor || "oklch(0.6 0.093 62)"

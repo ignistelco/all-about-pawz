@@ -72,19 +72,29 @@ export const SECTION_MODULE: Record<string, string> = {
   settings: 'administration',
   policies: 'policies',
   docs: 'docs',
+  // Franchise Management Portal (network administration — master-only
+  // in practice via MASTER_ONLY_SECTION_IDS below; the module mapping
+  // exists so master staff need the administration grant to see it).
+  franchise: 'administration',
+  'franchise/signup': 'administration',
 };
 
 /** Nav sections a child tenant never sees, at any role — the sections
- * whose module is master-only (franchise-access.ts), plus two surface
- * entries with no module mapping of their own: 'ai-ops' (module ai_ops,
- * unmapped above) and 'website-templates' (the master template
- * assignment surface — franchise tenants get My Website instead). */
+ * whose module is master-only (franchise-access.ts), plus surface
+ * entries whose master-only status doesn't come from their module
+ * mapping: 'ai-ops' (module ai_ops, unmapped above), 'website-templates'
+ * (the master template assignment surface — franchise tenants get My
+ * Website instead), and the Franchise Management Portal ('franchise',
+ * 'franchise/signup'): the admin manages the franchise NETWORK there;
+ * a franchise tenant administers its own business, never the network. */
 export const MASTER_ONLY_SECTION_IDS: string[] = [
   ...Object.keys(SECTION_MODULE).filter((s) =>
     (MASTER_ONLY_MODULES as string[]).includes(SECTION_MODULE[s]),
   ),
   'ai-ops',
   'website-templates',
+  'franchise',
+  'franchise/signup',
 ];
 
 /** Module keys that gate each pillar (mirrors the permission editor's groups). */

@@ -17,6 +17,31 @@
  */
 import { NextResponse } from "next/server";
 import { decodeBoundSelectionFromCookies } from "@/lib/admin/tenant-resolution";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/pawz-auth";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The caller's home tenant from their signed portal session, if the
+ *  session carries the claim (sessions minted before the claim existed
+ *  simply lack it). The payload is HMAC-verified — the tenant named
+ *  there was resolved from the caller's own provisioning records at
+ *  sign-in, so it is trustworthy as a DEFAULT (an explicit switcher
+ *  selection still wins). */
+function sessionHomeTenantFromCookies(cookie: string): string | null {
+  try {
+    for (const part of cookie.split(";")) {
+      const eq = part.indexOf("=");
+      if (eq < 0) continue;
+      if (part.slice(0, eq).trim() !== SESSION_COOKIE_NAME) continue;
+      const payload = verifySessionToken(decodeURIComponent(part.slice(eq + 1).trim()));
+      const home = payload?.homeTenantId;
+      return home && UUID_RE.test(home) ? home : null;
+    }
+  } catch {
+    /* fall through */
+  }
+  return null;
+}
 
 const SB_URL = (process.env.SUPABASE_URL || "https://qdgfkxbkqcnuhckhvhzd.supabase.co").replace(/\/$/, "");
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
@@ -33,19 +58,33 @@ export const ACTIVE_TENANT_COOKIE = "pawz_active_tenant";
  * The tenant switcher stores the admin's chosen tenant in a cookie —
  * but the stored value is honored ONLY when it is identity-bound to
  * this caller (see lib/admin/tenant-resolution): a selection written
- * under another sign-in, or a legacy unbound value, is ignored and the
- * master tenant applies. This sync path verifies the binding against
- * the portal session carried in the same request; routes that can
- * query the database should prefer resolveActiveTenantId(), which
- * additionally validates the selection against the caller's entitled
- * set and derives a franchise caller's home tenant from their
- * membership instead of defaulting to master.
+ * under another sign-in, or a legacy unbound value, is ignored. With
+ * no valid selection, the caller's home tenant from their signed
+ * portal session applies (a franchise caller defaults to THEIR
+ * tenant); the master tenant is only the last resort, for callers
+ * whose session carries no home-tenant claim. This sync path verifies
+ * the binding against the portal session carried in the same request;
+ * routes that can query the database should prefer
+ * resolveActiveTenantId(), which additionally validates the selection
+ * against the caller's entitled set live.
  */
 export function resolveTenantId(req?: Request): string {
   try {
     const cookie = req?.headers.get("cookie") || "";
     const selected = decodeBoundSelectionFromCookies(cookie);
     if (selected) return selected;
+    // No explicit selection: default to the CALLER'S home tenant from
+    // their signed session — NOT unconditionally to master. Before this,
+    // a franchise tenant who had not clicked the tenant switcher was
+    // silently scoped to the MASTER tenant across this whole data
+    // layer: they read headquarters' customers/orders and their own
+    // writes landed on the master tenant. Routes that can query the
+    // database should still prefer resolveActiveTenantId(), which
+    // validates membership live; this claim is the sign-in-time default
+    // for the sync surface (same trust model as the bound selection,
+    // which is likewise validated when written, then trusted).
+    const home = sessionHomeTenantFromCookies(cookie);
+    if (home) return home;
   } catch {
     /* fall through */
   }

@@ -70,6 +70,7 @@ function syntheticMaster(): SiteTenant {
     primaryDomain: null,
     socialLinks: null,
     templateKey: null,
+    websiteMode: "template",
   }
 }
 
@@ -98,6 +99,7 @@ function rowToTenant(r: Record<string, any>): SiteTenant {
     primaryDomain: r.primary_domain || null,
     socialLinks: social,
     templateKey: r.template_key || null,
+    websiteMode: r.website_mode || "template",
   }
 }
 
@@ -120,7 +122,7 @@ async function fetchTenantRows(path: string): Promise<Record<string, any>[] | nu
  * exist yet (pre-migration tolerance — code must not depend on the
  * migration having been applied). */
 async function readTenant(filter: string): Promise<SiteTenant | null> {
-  const withKey = await fetchTenantRows(`tenants?select=${TENANT_COLUMNS},template_key&${filter}&limit=1`)
+  const withKey = await fetchTenantRows(`tenants?select=${TENANT_COLUMNS},template_key,website_mode&${filter}&limit=1`)
   if (withKey && withKey[0]) return rowToTenant(withKey[0])
   if (withKey) return null // query worked; no such tenant
   const plain = await fetchTenantRows(`tenants?select=${TENANT_COLUMNS}&${filter}&limit=1`)

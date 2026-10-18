@@ -9,7 +9,8 @@ import { HomeShopBento } from "@/components/site/islands/home-shop-bento"
 import { HomePawzsly } from "@/components/site/islands/home-pawzsly"
 import { SITE_URL } from "@/lib/site-url"
 import { resolveSiteTenant } from "@/lib/site-tenant"
-import { getSiteTemplate } from "@/lib/site-templates"
+import { resolveSiteTemplate } from "@/lib/site-templates-db"
+import TemplateComposition from "@/components/site/template-composition"
 
 const STEPS = [
   { Icon: CalendarDays, title: "BOOK ONLINE", body: ["Choose your", "service & time."] },
@@ -38,7 +39,14 @@ export default async function HomePage() {
   // when its data is absent (testimonial, appointment modal), or is
   // fully static (shop bento, Pawzsly band, newsletter form).
   const tenant = await resolveSiteTenant()
-  const template = getSiteTemplate(tenant.templateKey)
+  const resolved = await resolveSiteTemplate(tenant)
+  // Custom (admin-authored) templates render from their blocks through
+  // the generic composition renderer; code templates keep the bespoke
+  // compositions below.
+  if (resolved.kind === "custom") {
+    return <TemplateComposition tenant={tenant} template={resolved.template} />
+  }
+  const template = resolved.template
 
   if (template.key === "salon") {
     const primary = tenant.primaryColor || "oklch(0.6 0.093 62)"

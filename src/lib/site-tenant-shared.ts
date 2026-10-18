@@ -39,6 +39,10 @@ export type SiteTenant = {
   /** Website template assignment (tenants.template_key, migration
    * 20261099). Null = the default template. */
   templateKey: string | null
+  /** How the tenant's website is provided (tenants.website_mode,
+   * migration 20261143): 'template' (a platform template renders
+   * their domain) or 'wordpress' (their connected WordPress). */
+  websiteMode: string
 }
 
 /** Lowercase, strip port / trailing dot / scheme residue. */
@@ -69,7 +73,21 @@ export function publicTenantView(t: SiteTenant) {
     websiteUrl: t.websiteUrl,
     socialLinks: t.socialLinks,
     templateKey: t.templateKey,
+    websiteMode: t.websiteMode,
   }
 }
 
 export type PublicSiteTenant = ReturnType<typeof publicTenantView>
+
+/**
+ * Tier rule (owner, 2026-10-17): the marketplace is a MASTER-tenant
+ * offering. A franchise (child) tenant's website comes one of two
+ * ways — an applied template or their connected WordPress — and never
+ * carries the shop/commerce surface. Before this check existed, any
+ * tenant host served the full shop (fed by the master's catalog) under
+ * the franchise's brand. Null means "tenant not resolved yet" — the
+ * resolution fallback is the master tenant, which keeps the shop.
+ */
+export function tenantHasMarketplace(tenant: PublicSiteTenant | null | undefined): boolean {
+  return !tenant || tenant.isMaster
+}

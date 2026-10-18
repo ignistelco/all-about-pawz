@@ -10,6 +10,7 @@
 
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { MASTER_TENANT_ID } from "@/lib/site-tenant-shared";
 
 // ---------------------------------------------------------------------------
 // Portal (door) definitions
@@ -192,6 +193,17 @@ export interface ResolvedPortalUser {
   scope: "admin" | "employee" | "customer" | "seller" | "vet" | "pharmacy";
   /** raw membership role, e.g. owner | admin | manager | groomer | seller | staff */
   membershipRole?: string;
+  /**
+   * The tenant this identity BELONGS to (its home tenant), taken from the
+   * winning resolution record — portal_users.tenant_id or the active
+   * tenant_memberships.tenant_id; the master tenant for platform admins.
+   * Carried into the signed session (SessionPayload.homeTenantId) so the
+   * sync admin data layer (lib/admin-api resolveTenantId) can default a
+   * franchise caller to THEIR tenant instead of the master tenant.
+   * Absent when the resolution leg carries no tenant (legacy staff /
+   * customer legs) — callers fall back to prior behavior.
+   */
+  homeTenantId?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -275,7 +287,7 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
   try {
     const { data: platformAdmins } = await admin.from("platform_admins").select("user_id").eq("user_id", authUserId).limit(1);
     if (platformAdmins && platformAdmins.length > 0) {
-      return { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole: "platform_admin" };
+      return { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole: "platform_admin", homeTenantId: MASTER_TENANT_ID };
     }
   } catch { /* table may not exist */ }
 
@@ -291,27 +303,55 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
       .eq("user_id", authUserId)
       .eq("is_active", true)
       .limit(1);
-    const pu = portalUsers && portalUsers.length > 0 ? (portalUsers[0] as any) : null;
+    let pu = portalUsers && portalUsers.length > 0 ? (portalUsers[0] as any) : null;
+    if (!pu && email) {
+      // EMAIL IS THE ASSOCIATION KEY when the user_id link has drifted —
+      // the same self-heal the staff and customer legs below already
+      // perform. portal_users.user_id is NOT NULL with an FK to
+      // auth.users, so a provisioned row always names SOME account; but
+      // when the person's auth account is recreated (or their email is
+      // re-registered), the row keeps pointing at the old account and
+      // matching strictly by user_id makes the person unresolvable —
+      // they sign in and land as an unprovisioned customer, never
+      // reaching their portal. The email on the row IS the provisioning
+      // intent (auth emails are unique in GoTrue, and the sign-in is
+      // already authenticated as that email), so claim the row by
+      // email and re-link it. Only ACTIVE rows are claimable.
+      const { data: byEmail } = await admin
+        .from("portal_users")
+        .select("id, role_type, portal, tenant_id, is_owner, display_name, user_id")
+        .ilike("email", email)
+        .eq("is_active", true)
+        .neq("user_id", authUserId)
+        .limit(1);
+      if (byEmail && byEmail.length > 0) {
+        pu = byEmail[0] as any;
+        try {
+          await admin.from("portal_users").update({ user_id: authUserId }).eq("id", pu.id);
+        } catch { /* heal is best-effort; resolution proceeds */ }
+      }
+    }
     if (pu) {
       const roleType = String(pu.role_type || "").toLowerCase();
       const name = pu.display_name || nameFromMeta;
+      const homeTenantId = (pu.tenant_id as string | null) || MASTER_TENANT_ID;
       if (roleType === "owner" || pu.is_owner) {
-        return { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: "owner" };
+        return { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: "owner", homeTenantId };
       }
       if (roleType === "seller") {
-        return { authUserId, email, name, role: "seller", avatarUrl, scope: "seller", membershipRole: "seller" };
+        return { authUserId, email, name, role: "seller", avatarUrl, scope: "seller", membershipRole: "seller", homeTenantId };
       }
       if (roleType === "vet") {
-        return { authUserId, email, name, role: "vet", avatarUrl, scope: "vet", membershipRole: "vet" };
+        return { authUserId, email, name, role: "vet", avatarUrl, scope: "vet", membershipRole: "vet", homeTenantId };
       }
       if (roleType === "pharmacy") {
-        return { authUserId, email, name, role: "pharmacy", avatarUrl, scope: "pharmacy", membershipRole: "pharmacy" };
+        return { authUserId, email, name, role: "pharmacy", avatarUrl, scope: "pharmacy", membershipRole: "pharmacy", homeTenantId };
       }
       if (["internal_employee", "franchise_owner"].includes(roleType)) {
-        return { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: roleType };
+        return { authUserId, email, name, role: "admin", avatarUrl, scope: "admin", membershipRole: roleType, homeTenantId };
       }
       if (["franchise_employee", "groomer_partner"].includes(roleType)) {
-        return { authUserId, email, name, role: "groomer", avatarUrl, scope: "employee", membershipRole: roleType };
+        return { authUserId, email, name, role: "groomer", avatarUrl, scope: "employee", membershipRole: roleType, homeTenantId };
       }
       // Unknown portal role → fall through to the other resolvers
     }
@@ -330,20 +370,21 @@ export async function resolvePortalUser(authUserId: string): Promise<ResolvedPor
     const active = (memberships || []).find((m: any) => m.status !== "suspended");
     if (active) {
       const membershipRole = String(active.role || "").toLowerCase();
+      const homeTenantId = (active.tenant_id as string | null) || MASTER_TENANT_ID;
       if (ADMIN_ROLES.includes(membershipRole)) {
-        return { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole };
+        return { authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "admin", membershipRole, homeTenantId };
       }
       if (SELLER_ROLES.includes(membershipRole)) {
         return {
           authUserId, email, name: nameFromMeta, role: "admin", avatarUrl, scope: "employee",
-          stationName: "Seller — Intake & Concierge", membershipRole,
+          stationName: "Seller — Intake & Concierge", membershipRole, homeTenantId,
         };
       }
       if (GROOMER_ROLES.includes(membershipRole)) {
-        return { authUserId, email, name: nameFromMeta, role: "groomer", avatarUrl, scope: "employee", membershipRole };
+        return { authUserId, email, name: nameFromMeta, role: "groomer", avatarUrl, scope: "employee", membershipRole, homeTenantId };
       }
       // Unknown staff role → employee/groomer portal by default
-      return { authUserId, email, name: nameFromMeta, role: "groomer", avatarUrl, scope: "employee", membershipRole };
+      return { authUserId, email, name: nameFromMeta, role: "groomer", avatarUrl, scope: "employee", membershipRole, homeTenantId };
     }
   } catch { /* table may not exist */ }
 
@@ -572,6 +613,11 @@ export interface SessionPayload {
    *  groomer | seller | staff | customer. Carried so the seller
    *  portal can identify a seller employee (vs a real admin). */
   membershipRole?: string;
+  /** The identity's home tenant (see ResolvedPortalUser.homeTenantId).
+   *  Signed with the rest of the payload, so the sync admin data layer
+   *  can trust it as the caller's default tenant. Sessions minted
+   *  before this claim existed simply lack it and fall back as before. */
+  homeTenantId?: string;
   exp: number; // epoch seconds
 }
 
@@ -585,6 +631,7 @@ export function signSession(user: ResolvedPortalUser): string {
     avatarUrl: user.avatarUrl,
     scope: user.scope,
     membershipRole: user.membershipRole,
+    homeTenantId: user.homeTenantId,
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
   };
   const body = b64url(JSON.stringify(payload));
@@ -625,6 +672,7 @@ export function sessionFromPayload(p: SessionPayload): ResolvedPortalUser {
     avatarUrl: p.avatarUrl,
     scope: (p.scope as any) || "customer",
     membershipRole: p.membershipRole,
+    homeTenantId: p.homeTenantId,
   };
 }
 
