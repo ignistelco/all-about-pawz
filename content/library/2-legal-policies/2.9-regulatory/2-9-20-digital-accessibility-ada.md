@@ -56,7 +56,7 @@ source: "2-legal-policies/2.9-regulatory/2-9-20-digital-accessibility-ada.md"
 
 **5.2 Barrier reports.** The Accessibility Policy (§2.1.4) is published on the Site with a feedback facility. A reported Barrier is triaged within five (5) business days, confirmed against the WCAG criteria, and remediated on a schedule set by severity: a Barrier that prevents completion of checkout or of another principal flow is remediated immediately; a significant Barrier is remediated within thirty (30) days; a minor Barrier is remediated in the next release cycle. The reporter receives a response stating the determination and the schedule.
 
-**5.3 Seller listing controls.** The listing flow prompts for alternative text on image upload, warns where an image has no alternative text, and flags text rendered as an image. A Seller whose listings repeatedly publish without alternative text after guidance has the affected listings returned to an unpublished state with guidance, until the content is remediated.
+**5.3 Seller listing controls.** The listing flow prompts for alternative text on image upload, warns where an image has no alternative text, and flags text rendered as an image. A Seller whose listings repeatedly publish without alternative text after guidance has the affected listings removed from publication, with guidance, until the content is remediated.
 
 **5.4 Vendor control.** A Conformance Report is required at procurement for each third-party component embedded in a Platform surface. A vendor that cannot produce a Conformance Report is not embedded in the checkout flow or another principal flow. A component found not to conform is replaced or remediated under clause 5.1.
 
