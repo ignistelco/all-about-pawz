@@ -151,7 +151,7 @@ async function main() {
       .map(
         (a) =>
           `(${T}, (SELECT id FROM public.doc_sections WHERE tenant_id = ${T} AND number = ${q(sectionNumber)}), ` +
-          `${q(a.number)}, ${q(a.title)}, ${q(a.slug)}, ${q(a.audience)}, ${q(a.contentType)}, ${dq(a.body)}, ${a.sort})`,
+          `${q(a.number)}, ${q(a.title)}, ${q(a.slug)}, ${q(a.audience)}, ${q(a.contentType)}, ${dq(a.body)}, ${a.sort}, 'published', now())`,
       )
       .join(",\n");
     await sql(
