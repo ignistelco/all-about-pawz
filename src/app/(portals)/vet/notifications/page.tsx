@@ -26,6 +26,7 @@ interface TelemedNotificationRow {
   readAt: string | null;
   createdAt: string | null;
   deliveryStatus?: string | null;
+  channel?: 'email' | 'in-app';
 }
 
 interface NotificationsPayload {
@@ -92,7 +93,8 @@ export default function VetNotificationsPage() {
         <div>
           <h1 className="text-lg font-bold leading-tight text-foreground">Notifications</h1>
           <p className="text-[13px] text-muted-foreground">
-            Telemedicine notifications sent to you — consults routed or assigned to you.
+            Telemedicine notifications sent to you — consults routed to you, and referral leads
+            delivered to you as a referral partner.
           </p>
         </div>
       </div>
@@ -123,9 +125,9 @@ export default function VetNotificationsPage() {
         <div className="mt-8 rounded-xl border border-border bg-card px-4 py-6">
           <h2 className="text-sm font-semibold text-foreground">No notifications yet</h2>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            When a telemedicine consult is routed or assigned to you, the notification sent to
-            your email (and text, when a phone is on file) is recorded here. Nothing has been
-            routed to you yet.
+            When a telemedicine consult is routed to you, or a referral lead is delivered to
+            you as a referral partner, the notification is recorded here. Nothing has been
+            sent to you yet.
           </p>
         </div>
       )}
@@ -137,13 +139,29 @@ export default function VetNotificationsPage() {
               key={n.id}
               className="flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3"
             >
-              {statusIcon(n.deliveryStatus)}
+              {n.channel === 'in-app' ? (
+                <Bell className="size-4 shrink-0 text-[#007C7D]" />
+              ) : (
+                statusIcon(n.deliveryStatus)
+              )}
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-foreground">{n.title}</p>
+                <p className="truncate text-sm font-medium text-foreground">
+                  {n.link ? (
+                    <a href={n.link} className="hover:underline">
+                      {n.title}
+                    </a>
+                  ) : (
+                    n.title
+                  )}
+                </p>
+                {n.body ? (
+                  <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{n.body}</p>
+                ) : null}
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {fmtWhen(n.createdAt)}
-                  {n.deliveryStatus ? ` · ${n.deliveryStatus}` : ''}
-                  {' · '}email
+                  {n.channel === 'in-app'
+                    ? ' · in your portal'
+                    : `${n.deliveryStatus ? ` · ${n.deliveryStatus}` : ''} · email`}
                 </p>
               </div>
             </li>

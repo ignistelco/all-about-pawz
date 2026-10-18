@@ -456,6 +456,47 @@ const QUERIES: Record<string, QueryFn> = {
     )
   },
 
+  // Referral deliveries (migration 20261145): the leads the platform
+  // DELIVERED to a referral partner for their state — the vet's own
+  // inbox (admin oversees all). Lifecycle sent → viewed → responded
+  // lives on the delivery row (referral-delivery.ts); the row id IS
+  // the delivery id the referral-inbox routes act on.
+  "leads:vet_lead_deliveries": async (client, actor) => {
+    if (actor.role === "pharmacy") return []
+    const vetId = actor.role === "vet" ? actor.vet.id : null
+    const res = await client.query(
+      `SELECT d.id, d.sent_at, d.jurisdiction, d.status AS delivery_status,
+              CASE d.status
+                WHEN 'sent' THEN 'Sent to you'
+                WHEN 'viewed' THEN 'Viewed'
+                WHEN 'responded' THEN 'Responded'
+                ELSE d.status
+              END AS delivery_label,
+              l.owner_name, l.pet_name, l.pet_species, l.urgency,
+              COALESCE(v.display_name,
+                       NULLIF(TRIM(COALESCE(v.first_name, '') || ' ' || COALESCE(v.last_name, '')), ''),
+                       'Veterinarian') AS vet_name
+         FROM clinical.vet_lead_deliveries d
+         JOIN clinical.vet_leads l ON l.id = d.lead_id
+         LEFT JOIN clinical.veterinarians v ON v.id = d.vet_id
+        WHERE d.tenant_id = $1 AND ($2::uuid IS NULL OR d.vet_id = $2::uuid)
+        ORDER BY d.sent_at DESC LIMIT 100`,
+      [T(), vetId],
+    )
+    return shape(
+      res.rows,
+      ["sent_at", "owner_name", "pet_name", "pet_species", "urgency", "jurisdiction", "vet_name", "delivery_label"],
+      (r) =>
+        actor.role !== "vet"
+          ? []
+          : r.delivery_status === "sent"
+            ? ["referral_view", "referral_respond"]
+            : r.delivery_status === "viewed"
+              ? ["referral_respond"]
+              : [],
+    )
+  },
+
   // ── Insurance Claims ────────────────────────────────────────────
   "claims:telemed_insurance_claims": async (client, actor) => {
     const mine = actor.role === "vet" ? actor.vet.id : null

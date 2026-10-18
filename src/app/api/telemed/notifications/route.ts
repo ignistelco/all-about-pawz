@@ -47,7 +47,10 @@ export async function GET() {
     const vet = await resolveTelemedVet(client, user.authUserId)
     if (vet) {
       const vetFace = await listVetTelemedNotifications(client, vet.id)
-      if (!vetFace.email) {
+      // The no-address state now applies only when there is NOTHING:
+      // a vet can hold in-app rows (vet_notifications) without a
+      // recorded contact email, and those rows are theirs to see.
+      if (!vetFace.email && vetFace.notifications.length === 0) {
         return {
           kind: "no_store" as const,
           party: { type: "vet" as const, name: vet.displayName },
