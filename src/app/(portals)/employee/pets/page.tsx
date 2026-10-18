@@ -21,8 +21,12 @@ interface PetRow {
   last_name: string | null;
   handling_notes: string | null;
   permanent_alert: string | null;
-  medical_alert: string | null;
-  special_handling: string | null;
+  // crm_pets.medical_alert / special_handling are BOOLEAN flags (the note
+  // text lives in medical_notes) — typed as strings they rendered as
+  // `{true}` in JSX, i.e. never displayed at all.
+  medical_alert: boolean;
+  medical_notes: string | null;
+  special_handling: boolean;
   nervous: boolean;
   aggressive: boolean;
   senior: boolean;
@@ -116,6 +120,8 @@ export default function GroomerPetsPage() {
               <div className="flex gap-1.5 flex-wrap">
                 {p.aggressive && flag('Aggressive', 'bg-destructive/10 text-destructive border-destructive/20')}
                 {p.nervous && flag('Nervous', 'bg-warning/10 text-warning border-warning/20')}
+                {p.medical_alert && flag('Medical Alert', 'bg-destructive/10 text-destructive border-destructive/20')}
+                {p.special_handling && flag('Special Handling', 'bg-warning/10 text-warning border-warning/20')}
                 {p.senior && flag('Senior', 'bg-muted text-muted-foreground border-border')}
                 {p.puppy && flag('Puppy', 'bg-primary/10 text-primary border-primary/20')}
               </div>
@@ -124,21 +130,16 @@ export default function GroomerPetsPage() {
                   <AlertTriangle className="size-3.5 mt-0.5 shrink-0" /> {p.permanent_alert}
                 </p>
               )}
-              {p.medical_alert && (
-                <p className="flex items-start gap-1.5 text-[12px] text-destructive">
-                  <AlertTriangle className="size-3.5 mt-0.5 shrink-0" /> {p.medical_alert}
-                </p>
+              {p.medical_notes && (
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Medical notes</p>
+                  <p className="text-[12px] text-foreground/90 mt-0.5 whitespace-pre-wrap">{p.medical_notes}</p>
+                </div>
               )}
               {p.handling_notes && (
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Handling notes</p>
                   <p className="text-[12px] text-foreground/90 mt-0.5 whitespace-pre-wrap">{p.handling_notes}</p>
-                </div>
-              )}
-              {p.special_handling && (
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Special handling</p>
-                  <p className="text-[12px] text-foreground/90 mt-0.5 whitespace-pre-wrap">{p.special_handling}</p>
                 </div>
               )}
               <p className="text-[11px] text-muted-foreground">Last visit {fmtDay(p.last_visit)}</p>

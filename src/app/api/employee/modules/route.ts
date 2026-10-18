@@ -41,29 +41,25 @@ const EMPLOYEE_MODULES: { code: string; label: string }[] = [
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
+  // Identity is the caller's own staff record, resolved from the
+  // session-authoritative user id (employeeUserId) — never a
+  // client-supplied staff_id. A staff_id parameter was previously
+  // honoured here and let any caller read another staff member's
+  // assignment list by id; no client ever used it (both doors send
+  // user_id), so it is gone.
   const userId = await employeeUserId(searchParams.get("user_id"));
-  const staffParam = searchParams.get("staff_id");
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
 
-      let staffId: string | null = staffParam;
-      if (staffId) {
-        const s = await client.query(
-          `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
-          [tenant, staffId],
-        );
-        staffId = s.rows[0]?.id || null;
-      } else if (userId) {
-        const s = await client.query(
-          `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
-          [tenant, userId],
-        );
-        staffId = s.rows[0]?.id || null;
-      }
+      const s = await client.query(
+        `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
+        [tenant, userId],
+      );
+      const staffId: string | null = s.rows[0]?.id || null;
       if (!staffId) return NextResponse.json({ modules: [] });
 
       const codes = EMPLOYEE_MODULES.map((m) => m.code);

@@ -38,6 +38,17 @@ interface StaffViewProps {
 
 type RoleFilter = 'all' | 'Groomer' | 'Seller' | 'Manager';
 
+type IncidentRow = {
+  id: string;
+  severity: string;
+  description: string;
+  action_taken: string | null;
+  created_at: string;
+  staff_name: string | null;
+  pet_name: string | null;
+  appointment_number: string | null;
+};
+
 const ROLE_OPTIONS: { value: RoleFilter; label: string }[] = [
   { value: 'all', label: 'All Roles' },
   { value: 'Groomer', label: 'Groomers' },
@@ -67,6 +78,7 @@ const inputCls =
 
 export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) => {
   const [staffList, setStaffList] = useState<StaffRow[]>([]);
+  const [incidents, setIncidents] = useState<IncidentRow[]>([]);
   const [weekDates, setWeekDates] = useState<string[]>([]);
   const [today, setToday] = useState<string>('');
   const [loading, setLoading] = useState(true);
@@ -87,6 +99,15 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
       if (!res.ok) throw new Error(`Staff list failed to load (${res.status})`);
       const data = await res.json();
       setStaffList(Array.isArray(data.staff) ? data.staff : []);
+      // Employee-filed incident reports (§5.1) — the admin read side.
+      // Best-effort: the roster stands even if this read fails.
+      try {
+        const ires = await fetch('/api/admin/crm/staff/incidents?limit=10');
+        if (ires.ok) {
+          const idata = await ires.json();
+          setIncidents(Array.isArray(idata.incidents) ? idata.incidents : []);
+        }
+      } catch { /* roster is the primary surface */ }
       setWeekDates(Array.isArray(data.weekDates) ? data.weekDates : []);
       setToday(typeof data.today === 'string' ? data.today : '');
       setLoadError(null);
@@ -235,7 +256,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
                 {actionBusy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Add Member
               </button>
             </div>
-            <p className="text-[11px] text-muted-foreground mt-2">Creates the staff profile in the CRM. Portal logins and permissions are provisioned under Settings → Users.</p>
+            <p className="text-[11px] text-muted-foreground mt-2">Creates the staff profile and emails them a sign-in invitation — they set their own password and land in the employee portal. Module permissions are granted under Settings → Users.</p>
           </div>
         )}
 
@@ -421,6 +442,31 @@ export const StaffView: React.FC<StaffViewProps> = ({ scheduleMode = false }) =>
             ))}
           </div>
         )}
+
+        {/* INCIDENT REPORTS — filed by employees (§5.1), read here */}
+        <div className="bg-card border border-border rounded-xl shadow-card p-4">
+          <p className="text-[13px] font-semibold text-foreground mb-1">Incident Reports</p>
+          <p className="text-[11px] text-muted-foreground mb-3">Filed by team members from their portal. Newest first.</p>
+          {incidents.length === 0 ? (
+            <p className="text-[12px] text-muted-foreground">No incident reports filed.</p>
+          ) : (
+            <div className="space-y-2">
+              {incidents.map((inc) => (
+                <div key={inc.id} className="border border-border rounded-md p-3 bg-muted/30">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[12px] font-semibold text-foreground">{inc.staff_name || 'Team member'}</span>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border border-border bg-background text-foreground uppercase tracking-wide">{inc.severity}</span>
+                  </div>
+                  <p className="text-[12px] text-foreground mt-1 leading-relaxed">{inc.description}</p>
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    {inc.pet_name ? `Pet: ${inc.pet_name} · ` : ''}{inc.appointment_number ? `Appt ${inc.appointment_number} · ` : ''}{new Date(inc.created_at).toLocaleString()}
+                  </p>
+                  {inc.action_taken && <p className="text-[11px] text-muted-foreground mt-0.5">Action taken: {inc.action_taken}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

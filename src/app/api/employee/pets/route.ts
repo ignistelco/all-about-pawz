@@ -13,14 +13,13 @@ import { employeeUserId } from "@/lib/employee/staff";
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const userId = await employeeUserId(searchParams.get("user_id"));
-  const staffParam = searchParams.get("staff_id");
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      let staffId: string | null = staffParam;
+      let staffId: string | null = null;
       if (!staffId && userId) {
         const s = await client.query(
           `SELECT id::text AS id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
@@ -32,7 +31,7 @@ export async function GET(req: NextRequest) {
 
       const r = await client.query(
         `SELECT p.id::text AS id, p.name, p.species, p.breed, p.coat_type, p.weight, p.weight_unit,
-                p.handling_notes, p.permanent_alert, p.medical_alert, p.special_handling,
+                p.handling_notes, p.permanent_alert, p.medical_alert, p.medical_notes, p.special_handling,
                 p.nervous, p.aggressive, p.senior, p.puppy,
                 c.first_name, c.last_name,
                 COUNT(DISTINCT a.id)::int AS visits,
@@ -45,7 +44,7 @@ export async function GET(req: NextRequest) {
           WHERE a.tenant_id = $1 AND a.assigned_groomer_id = $2::uuid
             AND a.status NOT IN ('cancelled', 'no_show')
           GROUP BY p.id, p.name, p.species, p.breed, p.coat_type, p.weight, p.weight_unit,
-                   p.handling_notes, p.permanent_alert, p.medical_alert, p.special_handling,
+                   p.handling_notes, p.permanent_alert, p.medical_alert, p.medical_notes, p.special_handling,
                    p.nervous, p.aggressive, p.senior, p.puppy, c.first_name, c.last_name
           ORDER BY MAX(a.starts_at) DESC
           LIMIT 200`,

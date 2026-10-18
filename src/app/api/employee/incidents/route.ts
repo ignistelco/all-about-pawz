@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withPg } from "@/lib/crm/enterprise";
 import { resolveTenantId } from "@/lib/admin-api";
 import { employeeUserId } from "@/lib/employee/staff";
+import { auditAction } from "@/lib/quick-actions/audit";
 
 // ============================================================================
 // /api/employee/incidents — SA-138 Add Incident Report.
@@ -16,14 +17,7 @@ import { employeeUserId } from "@/lib/employee/staff";
 
 const SEVERITIES = ["low", "medium", "high", "critical"];
 
-async function resolveStaff(client: any, tenant: string, userId: string | null, staffId: string | null) {
-  if (staffId) {
-    const s = await client.query(
-      `SELECT id::text AS id, user_id::text AS user_id FROM public.crm_staff WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
-      [tenant, staffId],
-    );
-    if (s.rows[0]) return s.rows[0];
-  }
+async function resolveStaff(client: any, tenant: string, userId: string | null) {
   if (userId) {
     const s = await client.query(
       `SELECT id::text AS id, user_id::text AS user_id FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
@@ -37,14 +31,13 @@ async function resolveStaff(client: any, tenant: string, userId: string | null, 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const userId = await employeeUserId(searchParams.get("user_id"));
-  const staffParam = searchParams.get("staff_id");
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      const staff = await resolveStaff(client, tenant, userId);
       if (!staff) return NextResponse.json({ incidents: [] });
       const r = await client.query(
         `SELECT i.id::text AS id, i.severity, i.description, i.action_taken,
@@ -76,7 +69,6 @@ export async function POST(req: NextRequest) {
   const actionTaken = String(body?.action_taken || "").trim().slice(0, 2000) || null;
   const appointmentId = body?.appointment_id ? String(body.appointment_id) : null;
   const userId = await employeeUserId(body?.user_id ? String(body.user_id) : null);
-  const staffParam = body?.staff_id ? String(body.staff_id) : null;
 
   if (!SEVERITIES.includes(severity)) {
     return NextResponse.json({ error: `severity must be one of ${SEVERITIES.join(", ")}` }, { status: 400 });
@@ -87,13 +79,13 @@ export async function POST(req: NextRequest) {
   if (description.length > 4000) {
     return NextResponse.json({ error: "Description is too long (4000 characters max)" }, { status: 400 });
   }
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      const staff = await resolveStaff(client, tenant, userId);
       if (!staff) return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
 
       let petId: string | null = body?.pet_id ? String(body.pet_id) : null;
@@ -119,6 +111,21 @@ export async function POST(req: NextRequest) {
         // created_by FKs to crm_staff.id (same landmine as the notes route).
         [tenant, staff.id, appointmentId, petId, severity, description, actionTaken, staff.id],
       );
+      // Admin reflection (employee audit 2026-10-17): before this, an
+      // employee-filed incident landed in a table NO admin surface read —
+      // the §5.1 M13 leg went nowhere. The filing now writes the audit
+      // trail the admin audit viewer reads (best-effort: the filing
+      // stands even if the audit insert fails), and admins read the
+      // reports themselves via GET /api/admin/crm/staff/incidents.
+      await auditAction({
+        domain: "crm",
+        action: "incident_reported",
+        tableName: "crm_staff_incident_reports",
+        recordId: ins.rows[0].id,
+        afterData: { severity, appointmentId, petId, staffId: staff.id },
+        actorUserId: staff.user_id || undefined,
+        ipAddress: null,
+      });
       return NextResponse.json({ ok: true, incident: ins.rows[0] }, { status: 201 });
     });
     return out ?? NextResponse.json({ error: "Database unavailable" }, { status: 500 });

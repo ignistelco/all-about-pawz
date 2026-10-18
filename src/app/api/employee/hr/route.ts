@@ -26,7 +26,12 @@ import { employeeUserId } from "@/lib/employee/staff";
 //            deletes the stored object). With ?document_id= it removes
 //            the caller's own document (§6.1: row + stored object).
 // Every statement is tenant-predicated and resolves the caller's OWN staff
-// row — a staffer can only ever touch their own profile.
+// row — a staffer can only ever touch their own profile. Identity comes
+// ONLY from the session-authoritative user id (employeeUserId →
+// crm_staff.user_id). A client-supplied staff_id was previously honoured
+// as an alternate identity and let any caller read or write another staff
+// member's HR file by id; no client ever sent it, so it is gone
+// (employee audit 2026-10-17, same fix as /api/employee/modules).
 // ============================================================================
 
 const PHOTO_BUCKET = "staff-photos";
@@ -77,16 +82,7 @@ async function deletePhotoObject(path: string): Promise<void> {
   } catch { /* best-effort — the record no longer points at it either way */ }
 }
 
-async function resolveStaff(client: any, tenant: string, userId: string | null, staffId: string | null) {
-  if (staffId) {
-    const s = await client.query(
-      `SELECT id::text AS id, user_id::text AS user_id, display_name, email, phone, bio, role, is_groomer, hire_date::text AS hire_date,
-              image_url, service_specialties
-         FROM public.crm_staff WHERE tenant_id = $1 AND id = $2::uuid LIMIT 1`,
-      [tenant, staffId],
-    );
-    if (s.rows[0]) return s.rows[0];
-  }
+async function resolveStaff(client: any, tenant: string, userId: string | null) {
   if (userId) {
     const s = await client.query(
       `SELECT id::text AS id, user_id::text AS user_id, display_name, email, phone, bio, role, is_groomer, hire_date::text AS hire_date,
@@ -136,14 +132,13 @@ async function deleteDocObject(path: string): Promise<void> {
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const userId = await employeeUserId(searchParams.get("user_id"));
-  const staffParam = searchParams.get("staff_id");
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      const staff = await resolveStaff(client, tenant, userId);
       if (!staff) {
         return NextResponse.json({ profile: null, documents: [], training: [], performance: null });
       }
@@ -251,9 +246,8 @@ export async function GET(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const userId = await employeeUserId(body?.user_id ? String(body.user_id) : null);
-  const staffParam = body?.staff_id ? String(body.staff_id) : null;
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   const phone = body?.phone !== undefined ? String(body.phone).slice(0, 40) : undefined;
   const bio = body?.bio !== undefined ? String(body.bio).slice(0, 1000) : undefined;
@@ -282,7 +276,7 @@ export async function PATCH(req: NextRequest) {
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      const staff = await resolveStaff(client, tenant, userId);
       if (!staff) return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
       const upd = await client.query(
         `UPDATE public.crm_staff
@@ -317,7 +311,6 @@ export async function PATCH(req: NextRequest) {
 async function uploadDocument(req: NextRequest, form: FormData) {
   const file = form.get("file");
   const userId = await employeeUserId(String(form.get("user_id") || "") || null);
-  const staffParam = String(form.get("staff_id") || "") || null;
   const docType = String(form.get("document_type") || "other").slice(0, 60) || "other";
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "A document file is required" }, { status: 400 });
@@ -328,13 +321,13 @@ async function uploadDocument(req: NextRequest, form: FormData) {
   if (file.type && !DOC_ALLOWED.test(file.type.toLowerCase())) {
     return NextResponse.json({ error: "Only PDF, image, Word, or plain-text documents can be uploaded" }, { status: 400 });
   }
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      const staff = await resolveStaff(client, tenant, userId);
       if (!staff) return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
 
       const docId = crypto.randomUUID();
@@ -355,7 +348,7 @@ async function uploadDocument(req: NextRequest, form: FormData) {
       const ins = await client.query(
         `INSERT INTO public.crm_staff_documents
            (tenant_id, staff_id, document_type, name, storage_path, status, uploaded_at)
-         VALUES ($1, $2::uuid, $3, $4, $5, 'on_file', now())
+         VALUES ($1, $2::uuid, $3, $4, $5, 'submitted', now())
          RETURNING id::text AS id, document_type, name, storage_path, status, uploaded_at::text AS uploaded_at`,
         [tenant, staff.id, docType, file.name.slice(0, 200), storagePath],
       );
@@ -387,7 +380,6 @@ export async function POST(req: NextRequest) {
   if (String(form.get("kind") || "") === "document") return uploadDocument(req, form);
   const file = form.get("file");
   const userId = await employeeUserId(String(form.get("user_id") || "") || null);
-  const staffParam = String(form.get("staff_id") || "") || null;
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "An image file is required" }, { status: 400 });
   }
@@ -397,13 +389,13 @@ export async function POST(req: NextRequest) {
   if (file.type && !PHOTO_ALLOWED.test(file.type.toLowerCase())) {
     return NextResponse.json({ error: "Only image files can be uploaded" }, { status: 400 });
   }
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      const staff = await resolveStaff(client, tenant, userId);
       if (!staff) return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
 
       const photoId = crypto.randomUUID();
@@ -448,11 +440,11 @@ export async function POST(req: NextRequest) {
 }
 
 // §6.1 — remove one of the caller's OWN documents (row + stored object).
-async function deleteDocument(req: NextRequest, documentId: string, userId: string | null, staffParam: string | null) {
+async function deleteDocument(req: NextRequest, documentId: string, userId: string | null) {
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      const staff = await resolveStaff(client, tenant, userId);
       if (!staff) return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
       const del = await client.query(
         `DELETE FROM public.crm_staff_documents
@@ -475,16 +467,15 @@ async function deleteDocument(req: NextRequest, documentId: string, userId: stri
 export async function DELETE(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const userId = await employeeUserId(searchParams.get("user_id"));
-  const staffParam = searchParams.get("staff_id");
-  if (!userId && !staffParam) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
   const documentId = searchParams.get("document_id");
-  if (documentId) return deleteDocument(req, documentId, userId, staffParam);
+  if (documentId) return deleteDocument(req, documentId, userId);
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
-      const staff = await resolveStaff(client, tenant, userId, staffParam);
+      const staff = await resolveStaff(client, tenant, userId);
       if (!staff) return NextResponse.json({ error: "No staff profile is linked to your login" }, { status: 404 });
       const previous = staff.image_url ? String(staff.image_url) : null;
       await client.query(

@@ -8,16 +8,18 @@ import { pickupReadyHtml, thankYouHtml } from "@/lib/email/templates/appointment
 
 // GET /api/employee/appointments — appointments assigned to the logged-in groomer.
 // Resolves the groomer via crm_staff.user_id matched to the session user.
-// The session is the identity authority (employeeUserId); ?staff_id /
-// ?user_id are accepted for the portal's own client, which sends the
-// session user's id.
+// The session is the identity authority (employeeUserId): identity comes
+// ONLY from the session user id. A client-supplied staff_id was previously
+// honoured as the identity and let a caller read — and transition, with
+// commission accrual — another groomer's appointments; no client ever
+// sent it, so it is gone (employee audit 2026-10-17, the same fix applied
+// across the /api/employee routes).
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const staffId = searchParams.get("staff_id");
   const userId = await employeeUserId(searchParams.get("user_id"));
 
-  if (!staffId && !userId) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
 
   try {
@@ -25,7 +27,7 @@ export async function GET(req: NextRequest) {
       const tenant = resolveTenantId(req);
 
       // Resolve the staff ID: direct, or via the linked auth user.
-      let resolvedStaffId: string | null = staffId;
+      let resolvedStaffId: string | null = null;
       if (!resolvedStaffId && userId) {
         const s = await client.query(
           `SELECT id::text FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,
@@ -121,7 +123,6 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const appointmentId = body?.appointment_id ? String(body.appointment_id) : "";
   const action = body?.action ? String(body.action) : "";
-  const staffId = body?.staff_id ? String(body.staff_id) : null;
   const userId = await employeeUserId(body?.user_id ? String(body.user_id) : null);
 
   const transition = TRANSITIONS[action];
@@ -132,15 +133,15 @@ export async function PATCH(req: NextRequest) {
   if (!appointmentId || (!transition && action !== "release" && action !== "sub_step" && action !== "send_images" && action !== "send_thank_you")) {
     return NextResponse.json({ error: "appointment_id and a valid action (check_in | in_service | hold | resume | complete | release | sub_step | send_images | send_thank_you) are required" }, { status: 400 });
   }
-  if (!staffId && !userId) {
-    return NextResponse.json({ error: "staff_id or user_id required" }, { status: 400 });
+  if (!userId) {
+    return NextResponse.json({ error: "user_id required" }, { status: 400 });
   }
 
   try {
     const out = await withPg(async (client) => {
       const tenant = resolveTenantId(req);
 
-      let resolvedStaffId: string | null = staffId;
+      let resolvedStaffId: string | null = null;
       if (!resolvedStaffId && userId) {
         const s = await client.query(
           `SELECT id::text FROM public.crm_staff WHERE tenant_id = $1 AND user_id = $2::uuid LIMIT 1`,

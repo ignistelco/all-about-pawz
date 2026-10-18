@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
 import { guardPayloadIds, guardRequiredFields } from "@/lib/quick-actions/validate";
 import { resolveTenantId } from "@/lib/admin-api";
 import { requireAdminApi } from "@/lib/admin/gate";
@@ -49,6 +50,84 @@ async function saveSiteSetting(tenant: string, key: string, label: string, value
      DO UPDATE SET value_text = EXCLUDED.value_text, label = EXCLUDED.label, updated_at = now()`,
     [tenant, key, label, value],
   );
+}
+
+// ---------------------------------------------------------------------------
+// Employee sign-in provisioning (employee audit 2026-10-17).
+//
+// A crm_staff profile alone can NEVER sign in: resolvePortalUser reads
+// platform_admins → portal_users → tenant_memberships → legacy staff →
+// customers, and crm_staff is not in that chain. The old add_member stopped
+// at the profile and told the operator to "use Supabase admin to invite
+// the user" by hand — so team members added here could not log in Monday
+// morning. This helper completes the chain the same way POST
+// /api/admin/users does: find-or-invite the auth user (they set their own
+// password from the invite email), upsert the tenant membership, upsert
+// the legacy staff row bound to the auth user, and link crm_staff.user_id.
+// Best-effort by design: the profile stands even if the invite cannot be
+// sent, and the outcome is reported honestly to the operator.
+// ---------------------------------------------------------------------------
+const MEMBERSHIP_ROLES = ["owner", "admin", "manager", "staff", "viewer", "groomer", "seller", "stylist", "bather", "reception"];
+
+async function provisionEmployeeSignIn(opts: {
+  tenant: string; email: string; displayName: string; phone: string | null;
+  role: string; isGroomer: boolean; crmStaffId: string;
+}): Promise<{ authUserId: string | null; invited: boolean; note: string }> {
+  const email = opts.email.trim();
+  if (!email || !email.includes("@")) {
+    return { authUserId: null, invited: false, note: "No email on the profile — no sign-in was provisioned. Add an email and re-add the member to invite them." };
+  }
+  const roleLower = opts.role.trim().toLowerCase();
+  const membershipRole = MEMBERSHIP_ROLES.includes(roleLower) ? roleLower : opts.isGroomer ? "groomer" : "staff";
+
+  let authUserId: string | null = null;
+  let invited = false;
+  try {
+    const sbUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+    const sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+    if (sbUrl && sbKey) {
+      const supabaseAdmin = createClient(sbUrl, sbKey, { auth: { autoRefreshToken: false, persistSession: false } });
+      const { data: existing } = await supabaseAdmin.auth.admin.listUsers();
+      const found = existing?.users?.find((u) => u.email?.toLowerCase() === email.toLowerCase());
+      if (found) {
+        authUserId = found.id;
+        if (!found.email_confirmed_at) {
+          await supabaseAdmin.auth.admin.inviteUserByEmail(email, { data: found.user_metadata || {} });
+          invited = true;
+        }
+      } else {
+        const { data: invitedUser, error } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
+          data: { full_name: opts.displayName, role: membershipRole },
+        });
+        if (!error && invitedUser?.user) { authUserId = invitedUser.user.id; invited = true; }
+      }
+    }
+  } catch { /* auth provisioning is best-effort; reported below */ }
+
+  if (!authUserId) {
+    return { authUserId: null, invited: false, note: "Profile saved, but the sign-in invite could not be completed — check Supabase auth configuration, then re-add the member to retry the invite." };
+  }
+
+  await pgExec(
+    `INSERT INTO public.tenant_memberships (id, tenant_id, user_id, role, active, status, mfa_enabled, created_at, updated_at)
+     VALUES (gen_random_uuid(), $1, $2::uuid, $3, true, 'active', false, NOW(), NOW())
+     ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = EXCLUDED.role, active = true, status = 'active', updated_at = NOW()`,
+    [opts.tenant, authUserId, membershipRole],
+  );
+  await pgExec(
+    `INSERT INTO public.staff (id, name, email, phone, role, active, "userId", tenant_id)
+     VALUES (gen_random_uuid(), $1, $2, $3, $4, true, $5, $6) ON CONFLICT DO NOTHING`,
+    [opts.displayName, email, opts.phone, membershipRole, authUserId, opts.tenant],
+  );
+  await pgExec(`UPDATE public.staff SET active = true WHERE "userId"::text = $1`, [authUserId]);
+  await pgExec(`UPDATE public.crm_staff SET user_id = $2::uuid, updated_at = now() WHERE id = $1::uuid AND tenant_id = $3`, [opts.crmStaffId, authUserId, opts.tenant]);
+  return {
+    authUserId,
+    invited,
+    note: invited
+      ? `Sign-in invitation emailed to ${email} — they set their own password from the link and land in the employee portal.`
+      : `${email} already has an account — employee portal access is active for them now.`,
+  };
 }
 
 export async function POST(req: NextRequest) {
@@ -290,10 +369,10 @@ export async function POST(req: NextRequest) {
       case "add_employee":
       case "add_member": {
         // org_add_user / accts_add_employee / staff_add_member all collapse
-        // to adding a row in crm_staff. The Supabase auth.user creation is
-        // performed separately by the Supabase admin API (we can't do it
-        // here without a separate auth-admin endpoint). We log the request
-        // so the operator knows the staff profile exists.
+        // to adding a row in crm_staff AND completing the sign-in chain via
+        // provisionEmployeeSignIn (auth invite + tenant_memberships + legacy
+        // staff + crm_staff.user_id) — a profile alone can never sign in,
+        // because resolvePortalUser never reads crm_staff.
         const firstName = String(payload.first_name || "").trim();
         const lastName = String(payload.last_name || "").trim();
         if (!firstName || !lastName) {
@@ -332,7 +411,8 @@ export async function POST(req: NextRequest) {
               [existing[0].id, firstName, lastName, displayName, role, isGroomer, phone, tenant],
             );
             await auditAction({ action: "add_member_rehire", domain: "crm", tableName: "crm_staff", recordId: existing[0].id, afterData: { firstName, lastName, email, role, isGroomer, rehired: true }, actorUserId: actorId, ipAddress: ip });
-            return NextResponse.json({ ok: true, staffId: existing[0].id, email, role, rehired: true, message: `${displayName} was previously on the team — their existing profile has been reactivated` });
+            const rehireSignIn = await provisionEmployeeSignIn({ tenant, email, displayName, phone, role, isGroomer, crmStaffId: existing[0].id });
+            return NextResponse.json({ ok: true, staffId: existing[0].id, email, role, rehired: true, signIn: rehireSignIn, message: `${displayName} was previously on the team — their existing profile has been reactivated. ${rehireSignIn.note}` });
           }
         }
         const rows = await pgQuery<{ id: string }>(
@@ -348,7 +428,8 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "Staff profile could not be created — the profile was not saved" }, { status: 500 });
         }
         await auditAction({ action, domain: "crm", tableName: "crm_staff", recordId: staffId, afterData: { firstName, lastName, email, role, isGroomer }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, staffId, email, role, message: "Staff profile created — use Supabase admin to invite the user and link auth.users.id" });
+        const signIn = await provisionEmployeeSignIn({ tenant, email, displayName, phone, role, isGroomer, crmStaffId: staffId });
+        return NextResponse.json({ ok: true, staffId, email, role, signIn, message: `Staff profile created. ${signIn.note}` });
       }
 
       case "assign_shifts": {
@@ -1414,15 +1495,38 @@ export async function POST(req: NextRequest) {
       }
 
       case "suspend_user": {
-        // Suspend a staff member by setting is_active=false.
+        // Suspend a staff member AND revoke their sign-in (employee audit
+        // 2026-10-17). crm_staff.is_active alone never revoked anything —
+        // resolvePortalUser does not read crm_staff — so the suspension now
+        // cascades to every store resolution reads: tenant_memberships
+        // (status suspended + inactive), legacy staff (active = false),
+        // and portal_users (is_active = false).
         const staffId = String(payload.staff_id || "");
         const reason = payload.reason ? String(payload.reason) : null;
+        const tenant = resolveTenantId(req);
+        const target = await pgQuery<{ user_id: string | null; email: string | null }>(
+          `SELECT user_id::text AS user_id, email FROM public.crm_staff WHERE id = $1::uuid AND tenant_id = $2 LIMIT 1`,
+          [staffId, tenant],
+        );
         const updated = await pgExec(
           `UPDATE public.crm_staff SET is_active = false, notes = COALESCE(notes || ' | ', '') || $1 WHERE id = $2::uuid AND tenant_id = $3`,
-          [reason ? `Suspended: ${reason} at ${new Date().toISOString()}` : `Suspended at ${new Date().toISOString()}`, staffId, resolveTenantId(req)],
+          [reason ? `Suspended: ${reason} at ${new Date().toISOString()}` : `Suspended at ${new Date().toISOString()}`, staffId, tenant],
         );
-        await auditAction({ action, domain: "crm", tableName: "crm_staff", recordId: staffId, afterData: { suspended: true, reason, updated }, actorUserId: actorId, ipAddress: ip });
-        return NextResponse.json({ ok: true, staffId, updated, message: updated ? "User suspended" : "Staff not found" });
+        let accessRevoked = false;
+        const t = target[0];
+        if (t?.user_id) {
+          await pgExec(`UPDATE public.tenant_memberships SET status = 'suspended', active = false, updated_at = NOW() WHERE user_id = $1::uuid AND tenant_id = $2`, [t.user_id, tenant]);
+          await pgExec(`UPDATE public.staff SET active = false WHERE "userId"::text = $1`, [t.user_id]);
+          await pgExec(`UPDATE public.portal_users SET is_active = false, updated_at = now() WHERE user_id = $1::uuid AND tenant_id = $2`, [t.user_id, tenant]);
+          accessRevoked = true;
+        }
+        if (t?.email) {
+          // Unlinked profile: still deactivate any legacy staff row that
+          // the email-based sign-in fallback would have matched.
+          await pgExec(`UPDATE public.staff SET active = false WHERE lower(email) = lower($1) AND tenant_id = $2`, [t.email, tenant]);
+        }
+        await auditAction({ action, domain: "crm", tableName: "crm_staff", recordId: staffId, afterData: { suspended: true, reason, updated, accessRevoked }, actorUserId: actorId, ipAddress: ip });
+        return NextResponse.json({ ok: true, staffId, updated, accessRevoked, message: updated ? "User suspended — portal access revoked" : "Staff not found" });
       }
 
       case "edit_deposit_settings": {
